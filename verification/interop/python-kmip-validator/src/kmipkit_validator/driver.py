@@ -2631,6 +2631,13 @@ class PythonKmipDriver:
                 else:
                     target = self._build_item(test_case, target_identifier, name=unique_name, related_identifiers=identifiers)
             result = self._exchange(target)
+            if operation == "Archive" and result.get("result_status_code") in (None, 0):
+                restored = self._exchange(self._extensions.client_batch_item_recover(target_identifier))
+                if (restored["status"] != "passed"
+                        or target_identifier not in restored.get("_identifiers", ())):
+                    result.update(status="failed", library_correctness="failed",
+                                  server_compatibility="unknown", parity="not_compared",
+                                  diagnostic="Archive fixture could not be recovered with its original identifier")
             if operation == "Activate" and result.get("result_status_code") in (None, 0) and target_identifier is not None:
                 activated_ids.append(target_identifier)
             if operation == "Revoke" and result["status"] == "passed" and target_identifier in activated_ids:

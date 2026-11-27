@@ -385,6 +385,24 @@ class DirectTagValidatorTests(unittest.TestCase):
                             archive_rejected=True, route=route, normative=True,
                         )
 
+    def test_archive_and_recover_validate_successful_identifiers(self):
+        for language, available in installed_validators():
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language == "rust":
+                routes += ("high-level",)
+            for minor in (0, 1):
+                for route in routes:
+                    for name, operation in (("archive", 21), ("recover", 22)):
+                        for invalid in (False, True):
+                            with self.subTest(language=language, minor=minor, route=route,
+                                              operation=name, invalid=invalid):
+                                if not available:
+                                    self.skipTest(f"Installed {language} validator required")
+                                self.owned_key_exchange(
+                                    language, minor, f"test-op-{name}", operation,
+                                    invalid=invalid, route=route, normative=True,
+                                )
+
     def test_get_usage_allocation_unsupported_response(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv", "typed-protocol", "fluent")
@@ -1380,6 +1398,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                             route == "generic-ttlv" or language not in {"c", "python"}
                         )
                         operations = (1, target, 19, 20) if revokes_allocation_fixture else (1, target, 20)
+                        if target == 21:
+                            operations = (1, 21, 22, 20)
                         if target == 22:
                             operations = (1, 21, 20) if archive_rejected else (1, 21, target, 20)
                         if target in {21, 22} and language == "rust" and route != "generic-ttlv":
@@ -1409,6 +1429,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), b"owned-attribute-fixture")
                                     fields = [identifier]
+                                    if operation == target and invalid and target in {21, 22}:
+                                        fields = [wire_item(0x420094, 7, b"wrong-lifecycle-id")]
                                     if operation == 17 and language in {"c", "java"}:
                                         count = 1 if language == "c" and route != "generic-ttlv" else 32
                                         self.assertEqual(only(payload, 0x420096, 3), struct.pack(">q", count))
@@ -1426,6 +1448,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     if operation == 16:
                                         fields.extend((number(0x420049, 2 if invalid else 10, 60),
                                                        wire_item(0x420048, 9, struct.pack(">q", 1))))
+                                if operation == 22 and target == 21:
+                                    self.assertEqual(only(payload, 0x420094, 7), b"owned-attribute-fixture")
                                 reject = (operation == target and unsupported) or (operation == 21 and archive_rejected)
                                 response = ([number(0x42007F, 5, 1), number(0x42007E, 5, 5)]
                                             if reject else

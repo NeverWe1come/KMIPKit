@@ -6665,6 +6665,22 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
                  "KMIPKit %s response did not match the created key or cryptographic data", operation_name);
     }
+    /* Archive must be reversible before fixture teardown. This also keeps the
+     * object available when the Archive response itself failed validation. */
+    if (archive && meta.result_status == KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS) {
+        int32_t restore_status = 0;
+        status = kmipkit_client_batch_item_recover(&key_id, &prep_item);
+        if (status == 0) status = execute_single_typed_item(
+            client, &prep_item, "archive-restore", true, &prep_resp, &prep_res, &meta,
+            &outcome, KMIPKIT_ENUMERATION_OPERATION_RECOVER, "Archive fixture Recover");
+        if (status != 0 || meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS ||
+            !recover_response_matches_key(prep_res, &key_id, &restore_status)) {
+            if (outcome.success) outcome.success = false;
+            outcome.library_failed = status != 0 || restore_status != 0;
+            snprintf(outcome.result_reason, sizeof(outcome.result_reason),
+                     "KMIPKit could not restore the archived fixture before cleanup");
+        }
+    }
 
 cleanup:
     if (key_id_backing) {

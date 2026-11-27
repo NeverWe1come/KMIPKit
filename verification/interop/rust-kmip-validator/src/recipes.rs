@@ -6,8 +6,8 @@ use kmipkit::protocol::{
     ActivateRequest, ArchiveRequest, CreateKeyPairRequest, CreateRequest, CreateSplitKeyRequest,
     CryptographicParameters, CryptographicParametersBuilder, DecryptRequest, DestroyRequest,
     EncryptRequest, JoinSplitKeyRequest, LoginRequest, LogoutRequest, ObjectType, OperationData,
-    RevocationReason, RevokeRequest, SecretBytes, SignRequest, SplitKeyMethod, SplitKeyReference,
-    UniqueIdentifier,
+    RecoverRequest, RevocationReason, RevokeRequest, SecretBytes, SignRequest, SplitKeyMethod,
+    SplitKeyReference, UniqueIdentifier,
 };
 use kmipkit::{Client, ClientRequest};
 
@@ -298,6 +298,24 @@ impl Attempt<'_> {
             request
         };
         let response = self.exchange(request)?;
+        if case.operation == "Archive" && response.status == 0 {
+            let restored = self.exchange(ClientRequest::Recover(RecoverRequest::new(
+                target_identifier.clone(),
+            )))?;
+            if restored.status != 0 || restored.identifier != target_identifier {
+                return Err(Failure::Assertion(
+                    "Archive fixture could not be recovered with its original identifier",
+                ));
+            }
+        }
+        if ["Archive", "Recover"].contains(&case.operation.as_str())
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "KMIP lifecycle response returned a different identifier",
+            ));
+        }
         if case.operation == "Destroy" && response.status == 0 {
             self.owned
                 .retain(|id| Some(id) != target_identifier.as_ref());
