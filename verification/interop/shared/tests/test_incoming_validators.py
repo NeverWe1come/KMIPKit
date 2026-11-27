@@ -1406,7 +1406,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                         )
                         operations = (1, target, 19, 20) if revokes_allocation_fixture else (1, target, 20)
                         if target == 21:
-                            operations = (1, 21, 22, 20)
+                            operations = (1, 21, 20) if unsupported else (1, 21, 22, 20)
                         if target == 22:
                             operations = (1, 21, 20) if archive_rejected else (1, 21, target, 20)
                         if target in {21, 22} and language == "rust" and route != "generic-ttlv":
