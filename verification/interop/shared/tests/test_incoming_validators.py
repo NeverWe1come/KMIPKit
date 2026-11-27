@@ -3,6 +3,7 @@
 from functools import lru_cache
 import hashlib
 import importlib.util
+from importlib.metadata import PackageNotFoundError, distribution
 import json
 import os
 import select
@@ -123,9 +124,15 @@ def normative_catalog(version):
 
 
 def installed_validators():
+    try:
+        distribution("kmipkit")
+        python_package_installed = True
+    except PackageNotFoundError:
+        python_package_installed = False
     validators = (
         ("rust", RUST.is_file()), ("c", C.is_file()), ("java", JAVA.is_file()),
-        ("python", PYTHON_MANIFEST.is_file() and importlib.util.find_spec("kmipkit") is not None),
+        ("python", PYTHON_MANIFEST.is_file() and python_package_installed
+         and importlib.util.find_spec("kmipkit_validator") is not None),
     )
     required = os.environ.get("KMIPKIT_REQUIRED_INTEROP_VALIDATOR")
     if not required:
