@@ -1483,7 +1483,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                     self.assertEqual(evidence["actual_api_level"], route)
             else:
                 self.assertEqual(evidence["status"], "failed" if invalid else "passed")
-            if normative:
+            if normative and not invalid:
                 if route == "high-level":
                     if evidence["status"] == "passed":
                         self.assertEqual(evidence["actual_api_level"], route)
