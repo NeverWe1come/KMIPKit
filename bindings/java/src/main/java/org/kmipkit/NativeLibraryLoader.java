@@ -46,7 +46,8 @@ final class NativeLibraryLoader {
             PosixFilePermission.OWNER_EXECUTE);
     private static final Set<PosixFilePermission> PRIVATE_FILE_PERMISSIONS = Set.of(
             PosixFilePermission.OWNER_READ,
-            PosixFilePermission.OWNER_WRITE);
+            PosixFilePermission.OWNER_WRITE,
+            PosixFilePermission.OWNER_EXECUTE);
 
     @FunctionalInterface
     interface PrivateDirectoryFactory {
