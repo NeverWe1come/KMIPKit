@@ -375,9 +375,7 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_get_usage_allocation_unsupported_response(self):
         for language, available in installed_validators():
-            routes = ("generic-ttlv",)
-            if language in {"rust", "python", "java"}:
-                routes += ("typed-protocol", "fluent")
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
             if language == "rust":
                 routes += ("high-level",)
             for minor in (0, 1):
@@ -390,20 +388,20 @@ class DirectTagValidatorTests(unittest.TestCase):
                             unsupported=True, route=route, normative=True,
                         )
 
-    def test_java_usage_allocation_checks_returned_identifier(self):
-        if not JAVA.is_file():
-            self.skipTest("Installed Java validator required")
-        required = os.environ.get("KMIPKIT_REQUIRED_INTEROP_VALIDATOR")
-        if required and required != "java":
-            self.skipTest("Java validator is outside the selected test scope")
-        for minor in (0, 1):
-            for route in ("generic-ttlv", "typed-protocol", "fluent"):
-                for invalid in (False, True):
-                    with self.subTest(minor=minor, route=route, invalid=invalid):
-                        self.owned_key_exchange(
-                            "java", minor, "test-op-get-usage-allocation", 17,
-                            invalid=invalid, route=route, normative=True,
-                        )
+    def test_usage_allocation_checks_returned_identifier(self):
+        for language, available in installed_validators():
+            if language not in {"c", "java"}:
+                continue
+            for minor in (0, 1):
+                for route in ("generic-ttlv", "typed-protocol", "fluent"):
+                    for invalid in (False, True):
+                        with self.subTest(language=language, minor=minor, route=route, invalid=invalid):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, "test-op-get-usage-allocation", 17,
+                                invalid=invalid, route=route, normative=True,
+                            )
 
     def test_query_operations_and_message_envelopes_across_api_levels(self):
         for language, available in installed_validators():
@@ -1118,7 +1116,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_obtain_lease_validates_result_and_cleans_up(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv",)
-            if language == "java":
+            if language in {"c", "java"}:
                 routes += ("typed-protocol", "fluent")
             for minor in (0, 1):
                 for route in routes:
@@ -1366,10 +1364,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                 tls.load_cert_chain(PKI / "server-cert.pem", PKI / "server-key.pem")
                 with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
                     try:
-                        operations = ((1, target, 20)
-                                      if target == 17 and language == "python" and route != "generic-ttlv"
-                                      else (1, target, 19, 20) if target == 17
-                                      else (1, target, 20))
+                        revokes_allocation_fixture = target == 17 and (
+                            route == "generic-ttlv" or language not in {"c", "python"}
+                        )
+                        operations = (1, target, 19, 20) if revokes_allocation_fixture else (1, target, 20)
                         for operation in operations:
                             raw, _ = self.accept_request(listener, process, f"operation {operation}")
                             raw.settimeout(5)
@@ -1395,8 +1393,9 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), b"owned-attribute-fixture")
                                     fields = [identifier]
-                                    if operation == 17 and language == "java":
-                                        self.assertEqual(only(payload, 0x420096, 3), struct.pack(">q", 32))
+                                    if operation == 17 and language in {"c", "java"}:
+                                        count = 1 if language == "c" and route != "generic-ttlv" else 32
+                                        self.assertEqual(only(payload, 0x420096, 3), struct.pack(">q", count))
                                         if invalid:
                                             fields = [wire_item(0x420094, 7, b"wrong-allocation-id")]
                                     if operation == 11:

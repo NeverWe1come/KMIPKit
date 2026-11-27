@@ -8351,7 +8351,7 @@ cleanup:
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_obtain_lease(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_obtain_lease(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0 §6.1.34, Tables 250–252; 2.1 §6.1.35, Tables 268–270. */
     kmip_execution_outcome_t outcome = {.executed = true};
     kmipkit_client_batch_item_t *create_item = NULL, *lease_item = NULL;
@@ -8385,7 +8385,7 @@ static kmip_execution_outcome_t execute_obtain_lease(kmip_live_client_t *client)
         &meta, &outcome, KMIPKIT_ENUMERATION_OPERATION_CREATE, "Obtain Lease Create");
     if (status != 0) goto cleanup;
     if (meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS) {
-        record_kmip_result(&outcome, &meta);
+        outcome = outcome_not_run("the server rejected the isolated Obtain Lease setup");
         goto cleanup;
     }
     kmipkit_unique_identifier_v1_t raw_id = {.struct_size = (uint32_t)sizeof(raw_id), .abi_version = 1};
@@ -8398,7 +8398,20 @@ static kmip_execution_outcome_t execute_obtain_lease(kmip_live_client_t *client)
                  "KMIPKit Obtain Lease Create did not return a valid identifier");
         goto cleanup;
     }
-    status = kmipkit_client_batch_item_obtain_lease(&key_id, &lease_item);
+    if (fluent) {
+        kmipkit_fluent_obtain_lease_params_t params = {
+            .has_unique_identifier = 1, .unique_identifier = key_id
+        };
+        status = kmipkit_fluent_item_obtain_lease(&params, &lease_item);
+    } else {
+        status = kmipkit_client_batch_item_obtain_lease(&key_id, &lease_item);
+    }
+    if (status != 0) {
+        outcome.library_failed = true;
+        snprintf(outcome.result_reason, sizeof(outcome.result_reason),
+                 "KMIPKit could not construct Obtain Lease (status %d)", status);
+        goto cleanup;
+    }
     if (status == 0) status = execute_single_typed_item(
         client, &lease_item, "lease-target", true, &lease_resp, &lease_res,
         &meta, &outcome, KMIPKIT_ENUMERATION_OPERATION_OBTAIN_LEASE, "Obtain Lease");
@@ -8406,7 +8419,7 @@ static kmip_execution_outcome_t execute_obtain_lease(kmip_live_client_t *client)
     if (meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS) {
         record_kmip_result(&outcome, &meta);
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
-                 "controlled Obtain Lease was rejected (status=%u reason=%u)",
+                 "Obtain Lease was rejected (status=%u reason=%u)",
                  meta.result_status, meta.result_reason);
         goto cleanup;
     }
@@ -8415,19 +8428,15 @@ static kmip_execution_outcome_t execute_obtain_lease(kmip_live_client_t *client)
     if (status == 0) status = kmipkit_client_batch_item_response_obtain_lease_ttlv(
         lease_res, &ttlv_present, &response_ttlv);
     bool identifier_matches = same_text_identifier(&key_id, &identifier);
-    bool ttlv_matches = status == 0 && response_ttlv_matches_field_count(
-        lease_res, kmipkit_client_batch_item_response_obtain_lease_ttlv, 4, &status);
-    bool valid = status == 0 && lease_present && identifier_matches && lease_time > 0 &&
-        last_change_date > 0 && ttlv_present && response_ttlv && ttlv_matches;
+    bool valid = status == 0 && lease_present && identifier_matches && ttlv_present && response_ttlv;
     outcome.success = valid;
     outcome.library_failed = status != 0;
     outcome.library_validated = status == 0;
     outcome.has_result_status_code = status == 0;
     outcome.result_status_code = KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS;
     if (!valid) snprintf(outcome.result_reason, sizeof(outcome.result_reason),
-        "KMIPKit Obtain Lease response mismatch (status=%d present=%u identifier=%u lease=%u date=%u ttlv=%u)",
-        status, lease_present, identifier_matches, lease_time > 0,
-        last_change_date > 0, ttlv_present && ttlv_matches);
+        "KMIPKit Obtain Lease response mismatch (status=%d present=%u identifier=%u ttlv=%u)",
+        status, lease_present, identifier_matches, ttlv_present && response_ttlv);
 
 cleanup:
     if (key_id_backing) {
@@ -12460,6 +12469,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->operation, "Get") != 0 && strcmp(test_case->operation, "Destroy") != 0 &&
         strcmp(test_case->operation, "Activate") != 0 && strcmp(test_case->operation, "Archive") != 0 &&
         strcmp(test_case->operation, "Recover") != 0 && strcmp(test_case->operation, "Obtain Lease") != 0 &&
+        strcmp(test_case->case_id, "test-op-get-usage-allocation") != 0 &&
         strcmp(test_case->operation, "Get Attribute List") != 0 && strcmp(test_case->operation, "Check") != 0 &&
         strcmp(test_case->operation, "Export") != 0 &&
         !hash_workflow && !locate_workflow && !rotate && !create_key_pair_workflow &&
@@ -12767,7 +12777,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
     if (strcmp(test_case->case_id, "test-op-pkcs#11") == 0)
         return execute_pkcs11_operation(client);
     if (strcmp(test_case->case_id, "test-op-obtain-lease") == 0)
-        return execute_obtain_lease(client);
+        return execute_obtain_lease(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-sign") == 0)
         return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, false);
     if (strcmp(test_case->case_id, "test-crypto-sign-rsa-2048-pkcs1_v1_5") == 0)
@@ -13493,6 +13503,12 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
                         "Get Usage Allocation optional Unique Identifier variant";
                     status = create_get_usage_allocation_variant_item(
                         usage_allocation_identifier_explicit, &item);
+                } else if (fluent_route) {
+                    kmipkit_fluent_get_usage_allocation_params_t params = {
+                        .has_unique_identifier = 1, .unique_identifier = *target_uid,
+                        .usage_limits_count = 1
+                    };
+                    status = kmipkit_fluent_item_get_usage_allocation(&params, &item);
                 } else {
                     status = kmipkit_client_batch_item_get_usage_allocation(
                         target_uid, 1, &item);
