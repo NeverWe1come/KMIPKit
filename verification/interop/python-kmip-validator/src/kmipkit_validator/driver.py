@@ -1857,6 +1857,8 @@ class PythonKmipDriver:
                         *(observed.split_key_unique_identifiers or ()),
                         *(payload.unique_identifier for payload in (
                             getattr(observed, "activate_response", None),
+                            getattr(observed, "archive_response", None),
+                            getattr(observed, "recover_response", None),
                             getattr(observed, "revoke_response", None),
                             getattr(observed, "register_response", None),
                             getattr(observed, "create_group_response", None),
@@ -2466,6 +2468,16 @@ class PythonKmipDriver:
                     }
                 identifiers.extend(created_ids)
                 target_identifier = created_ids[0]
+                if operation == "Recover":
+                    archived = self._exchange(self._extensions.client_batch_item_archive(target_identifier))
+                    if archived["status"] != "passed":
+                        outcome = self._blocked_prerequisite("server rejected Archive during Recover setup")
+                        return outcome
+                    if target_identifier not in archived.get("_identifiers", ()):
+                        outcome = {"status": "failed", "library_correctness": "failed",
+                                   "server_compatibility": "unknown", "parity": "not_compared",
+                                   "diagnostic": "Archive setup returned a different identifier"}
+                        return outcome
                 if operation in {"Encrypt", "Decrypt", "MAC", "MAC Verify", "Sign", "Signature Verify"} and case_id != "test-neg-encrypt-preactive-key":
                     for key_identifier in created_ids:
                         activated = self._exchange(self._extensions.client_batch_item_activate(key_identifier))
@@ -2625,7 +2637,7 @@ class PythonKmipDriver:
                 activated_ids.remove(target_identifier)
             if built_high_level:
                 result["actual_api_level"] = "high-level"
-            if (operation in {"Activate", "Revoke"} and result["status"] == "passed"
+            if (operation in {"Activate", "Archive", "Recover", "Revoke"} and result["status"] == "passed"
                     and target_identifier not in result.get("_identifiers", ())):
                 result.update(status="failed", library_correctness="failed", server_compatibility="unknown",
                               diagnostic="KMIP lifecycle response returned a different identifier")

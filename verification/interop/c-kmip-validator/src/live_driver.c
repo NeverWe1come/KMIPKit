@@ -6404,6 +6404,7 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
     bool archive = operation == KMIPKIT_ENUMERATION_OPERATION_ARCHIVE;
     bool recover = operation == KMIPKIT_ENUMERATION_OPERATION_RECOVER;
     bool archived_lifecycle = archive || recover;
+    bool fluent = strcmp(client->api_level, "fluent") == 0;
     bool preactive_encrypt_rejection = preactive_rejection &&
         operation == KMIPKIT_ENUMERATION_OPERATION_ENCRYPT;
     bool decrypt = operation == KMIPKIT_ENUMERATION_OPERATION_DECRYPT;
@@ -6471,6 +6472,10 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
         &outcome, KMIPKIT_ENUMERATION_OPERATION_CREATE, "isolated Create");
     if (status != 0) goto cleanup;
     if (meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS) {
+        if (archived_lifecycle) {
+            outcome = outcome_not_run("the server rejected the isolated Create setup");
+            goto cleanup;
+        }
         record_kmip_result(&outcome, &meta);
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
                  "isolated %s setup Create was rejected (status=%u reason=%u)",
@@ -6516,7 +6521,8 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
         if (status != 0) goto cleanup;
         if (meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS ||
             !archive_response_matches_key(prep_res, &key_id, &status)) {
-            if (meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS) record_kmip_result(&outcome, &meta);
+            if (meta.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS)
+                outcome = outcome_not_run("the server rejected Archive during Recover setup");
             else outcome.library_failed = status != 0;
             snprintf(outcome.result_reason, sizeof(outcome.result_reason),
                      "isolated Recover Archive setup failed (status=%u reason=%u)",
@@ -6593,9 +6599,25 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
     else if (status == 0 && decrypt) status = kmipkit_client_batch_item_decrypt(
         &key_id, parameters, plaintext, aes256_cbc ? &cbc_iv : NULL,
         NULL, NULL, 0, 0, NULL, &target_item);
-    else if (status == 0 && archive) status = kmipkit_client_batch_item_archive(&key_id, &target_item);
-    else if (status == 0 && recover) status = kmipkit_client_batch_item_recover(&key_id, &target_item);
-    else if (status == 0) status = kmipkit_client_batch_item_encrypt(
+    else if (status == 0 && archive) {
+        if (fluent) {
+            kmipkit_fluent_archive_params_t params = {
+                .has_unique_identifier = 1, .unique_identifier = key_id
+            };
+            status = kmipkit_fluent_item_archive(&params, &target_item);
+        } else {
+            status = kmipkit_client_batch_item_archive(&key_id, &target_item);
+        }
+    } else if (status == 0 && recover) {
+        if (fluent) {
+            kmipkit_fluent_recover_params_t params = {
+                .has_unique_identifier = 1, .unique_identifier = key_id
+            };
+            status = kmipkit_fluent_item_recover(&params, &target_item);
+        } else {
+            status = kmipkit_client_batch_item_recover(&key_id, &target_item);
+        }
+    } else if (status == 0) status = kmipkit_client_batch_item_encrypt(
         &key_id, parameters, plaintext, aes256_cbc ? &cbc_iv : NULL,
         NULL, 0, 0, NULL, &target_item);
     if (status != 0) {

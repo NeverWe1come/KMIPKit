@@ -362,16 +362,28 @@ class DirectTagValidatorTests(unittest.TestCase):
                 self.assertIsNone(case.get("result_status_code"))
                 self.assertIsNone(case.get("result_reason_code"))
 
-    def test_archive_unsupported_response_preserves_cleanup(self):
+    def test_archive_and_recover_unsupported_responses_preserve_cleanup(self):
         for language, available in installed_validators():
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language == "rust":
+                routes += ("high-level",)
             for minor in (0, 1):
-                with self.subTest(language=language, minor=minor):
-                    if not available:
-                        self.skipTest(f"Installed {language} validator required")
-                    self.owned_key_exchange(
-                        language, minor, "test-op-archive", 21,
-                        unsupported=True, route="generic-ttlv", normative=True,
-                    )
+                for route in routes:
+                    for name, operation in (("archive", 21), ("recover", 22)):
+                        with self.subTest(language=language, minor=minor, route=route, operation=name):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, f"test-op-{name}", operation,
+                                unsupported=True, route=route, normative=True,
+                            )
+                    with self.subTest(language=language, minor=minor, route=route, rejected_setup="archive"):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.owned_key_exchange(
+                            language, minor, "test-op-recover", 22,
+                            archive_rejected=True, route=route, normative=True,
+                        )
 
     def test_get_usage_allocation_unsupported_response(self):
         for language, available in installed_validators():
@@ -1332,7 +1344,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             raise AssertionError(f"{stage} did not reach the peer") from error
 
     def owned_key_exchange(self, language, minor, case_id, target, *, attribute=None, invalid=False,
-                           unsupported=False, route="generic-ttlv", normative=False):
+                           unsupported=False, archive_rejected=False, route="generic-ttlv", normative=False):
         tag, kind, value = attribute or (None, None, None)
         identifier = wire_item(0x420094, 7, b"owned-attribute-fixture")
         with tempfile.TemporaryDirectory(prefix="kmipkit-read-attributes-") as dirname:
@@ -1368,6 +1380,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                             route == "generic-ttlv" or language not in {"c", "python"}
                         )
                         operations = (1, target, 19, 20) if revokes_allocation_fixture else (1, target, 20)
+                        if target == 22:
+                            operations = (1, 21, 20) if archive_rejected else (1, 21, target, 20)
+                        if target in {21, 22} and language == "rust" and route != "generic-ttlv":
+                            operations = (*operations[:-1], 19, 20)
                         for operation in operations:
                             raw, _ = self.accept_request(listener, process, f"operation {operation}")
                             raw.settimeout(5)
@@ -1410,8 +1426,9 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     if operation == 16:
                                         fields.extend((number(0x420049, 2 if invalid else 10, 60),
                                                        wire_item(0x420048, 9, struct.pack(">q", 1))))
+                                reject = (operation == target and unsupported) or (operation == 21 and archive_rejected)
                                 response = ([number(0x42007F, 5, 1), number(0x42007E, 5, 5)]
-                                            if operation == target and unsupported else
+                                            if reject else
                                             [number(0x42007F, 5, 0), structure(0x42007C, *fields)])
                                 channel.sendall(structure(
                                     0x42007B,
@@ -1422,7 +1439,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                               *response),
                                 ))
                         _, stderr = process.communicate(timeout=10)
-                        if not unsupported:
+                        if not unsupported and not archive_rejected:
                             self.assertEqual(process.returncode != 0, invalid, stderr.decode(errors="replace"))
                     finally:
                         if process.poll() is None:
@@ -1430,10 +1447,16 @@ class DirectTagValidatorTests(unittest.TestCase):
                             process.communicate(timeout=5)
             evidence, = json.loads(report.read_text())["cases"]
             self.assertEqual(evidence["case_id"], case_id)
-            if unsupported:
+            if archive_rejected:
+                self.assertEqual(evidence["status"], "not_run")
+                self.assertIsNone(evidence.get("result_status_code"))
+                self.assertIsNone(evidence.get("result_reason_code"))
+            elif unsupported:
                 self.assertEqual(evidence["status"], "server_unsupported")
                 self.assertEqual(evidence["result_status_code"], 1)
                 self.assertEqual(evidence["result_reason_code"], 5)
+                if route == "high-level":
+                    self.assertEqual(evidence["actual_api_level"], route)
             else:
                 self.assertEqual(evidence["status"], "failed" if invalid else "passed")
             if normative:
