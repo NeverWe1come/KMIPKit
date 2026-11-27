@@ -605,12 +605,12 @@ public final class JavaKmipDriver implements AutoCloseable {
 
     static boolean ownedObjectCase(CatalogLoader.CatalogCase testCase) {
         return asymmetricFormat(testCase) != 0 || keyBlockCase(testCase) || attributeRead(testCase) || typedOnlyKeyProbe(testCase)
-                || Set.of("test-op-get", "test-op-destroy", "test-op-archive",
+                || Set.of("test-op-get", "test-op-destroy", "test-op-archive", "test-op-obtain-lease",
                 "test-op-recover", "test-op-activate", "test-op-revoke").contains(testCase.caseId());
     }
 
     private static boolean typedOnlyKeyProbe(CatalogLoader.CatalogCase testCase) {
-        return Set.of("test-op-check", "test-op-obtain-lease").contains(testCase.caseId());
+        return "test-op-check".equals(testCase.caseId());
     }
 
     static boolean registerOpaqueCase(CatalogLoader.CatalogCase testCase) {
@@ -1005,7 +1005,15 @@ public final class JavaKmipDriver implements AutoCloseable {
     }
 
     private CaseOutcome obtainLeaseTarget(CatalogLoader.CatalogCase testCase, UniqueIdentifier id, long start) {
-        return executeRequest(testCase, withBatchId(ClientBatchItem.obtainLease(id)), result ->
+        ClientBatchItem request;
+        if ("fluent".equals(connection.apiLevel())) {
+            try (var builder = client.request().obtainLease()) {
+                request = builder.uniqueIdentifier(id).build();
+            }
+        } else {
+            request = ClientBatchItem.obtainLease(id);
+        }
+        return executeRequest(testCase, withBatchId(request), result ->
                 result.obtainLeaseResponse().filter(payload -> {
                     try (payload) {
                         return sameIdentifier(id, payload.uniqueIdentifier());
@@ -1908,8 +1916,21 @@ public final class JavaKmipDriver implements AutoCloseable {
                         r -> r.exportResponse().isPresent(), start);
             }
             if ("Get Usage Allocation".equals(op)) {
-                return executeRequest(testCase, withBatchId(ClientBatchItem.getUsageAllocation(keyId, 32L)),
-                        r -> r.getUsageAllocationResponse().isPresent(), start);
+                ClientBatchItem request;
+                if (fluent) {
+                    try (var builder = client.request().getUsageAllocation()) {
+                        request = builder.uniqueIdentifier(keyId).usageLimitsCount(32L).build();
+                    }
+                } else {
+                    request = ClientBatchItem.getUsageAllocation(keyId, 32L);
+                }
+                return executeRequest(testCase, withBatchId(request), result -> {
+                    var response = result.getUsageAllocationResponse();
+                    if (response.isEmpty()) return false;
+                    try (var payload = response.orElseThrow()) {
+                        return sameIdentifier(keyId, payload.uniqueIdentifier());
+                    }
+                }, start);
             }
             if ("Derive Key".equals(op)) {
                 executeRequest(testCase, withBatchId(ClientBatchItem.activate(keyId)), r -> true, start);

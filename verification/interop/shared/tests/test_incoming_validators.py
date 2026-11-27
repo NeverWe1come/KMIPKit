@@ -376,7 +376,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_get_usage_allocation_unsupported_response(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv",)
-            if language in {"rust", "python"}:
+            if language in {"rust", "python", "java"}:
                 routes += ("typed-protocol", "fluent")
             if language == "rust":
                 routes += ("high-level",)
@@ -388,6 +388,21 @@ class DirectTagValidatorTests(unittest.TestCase):
                         self.owned_key_exchange(
                             language, minor, "test-op-get-usage-allocation", 17,
                             unsupported=True, route=route, normative=True,
+                        )
+
+    def test_java_usage_allocation_checks_returned_identifier(self):
+        if not JAVA.is_file():
+            self.skipTest("Installed Java validator required")
+        required = os.environ.get("KMIPKIT_REQUIRED_INTEROP_VALIDATOR")
+        if required and required != "java":
+            self.skipTest("Java validator is outside the selected test scope")
+        for minor in (0, 1):
+            for route in ("generic-ttlv", "typed-protocol", "fluent"):
+                for invalid in (False, True):
+                    with self.subTest(minor=minor, route=route, invalid=invalid):
+                        self.owned_key_exchange(
+                            "java", minor, "test-op-get-usage-allocation", 17,
+                            invalid=invalid, route=route, normative=True,
                         )
 
     def test_query_operations_and_message_envelopes_across_api_levels(self):
@@ -1103,10 +1118,11 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_obtain_lease_validates_result_and_cleans_up(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv",)
+            if language == "java":
+                routes += ("typed-protocol", "fluent")
             for minor in (0, 1):
                 for route in routes:
-                    verdicts = ("passed", "failed", "server_unsupported") if route == "generic-ttlv" else ("passed",)
-                    for verdict in verdicts:
+                    for verdict in ("passed", "failed", "server_unsupported"):
                         with self.subTest(language=language, minor=minor, route=route, verdict=verdict):
                             if not available:
                                 self.skipTest(f"Installed {language} validator required")
@@ -1361,6 +1377,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 request = only(read_message(channel), 0x420078, 1)
                                 batch = only(request, 0x42000F, 1)
                                 self.assertEqual(only(batch, 0x42005C, 5), struct.pack(">I", operation))
+                                batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                             if tag == 0x420093]
                                 payload = only(batch, 0x420079, 1)
                                 if operation == 1:
                                     attributes = only(payload, 0x420125, 1)
@@ -1377,6 +1395,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), b"owned-attribute-fixture")
                                     fields = [identifier]
+                                    if operation == 17 and language == "java":
+                                        self.assertEqual(only(payload, 0x420096, 3), struct.pack(">q", 32))
+                                        if invalid:
+                                            fields = [wire_item(0x420094, 7, b"wrong-allocation-id")]
                                     if operation == 11:
                                         self.assertEqual(only(payload, 0x42013B, 5), struct.pack(">I", tag))
                                         if kind == 7:
@@ -1397,7 +1419,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     structure(0x42007A, version(minor),
                                               wire_item(0x420092, 9, struct.pack(">Q", 1)),
                                               number(0x42000D, 2, 1)),
-                                    structure(0x42000F, number(0x42005C, 5, operation),
+                                    structure(0x42000F, number(0x42005C, 5, operation), *batch_ids,
                                               *response),
                                 ))
                         _, stderr = process.communicate(timeout=10)
