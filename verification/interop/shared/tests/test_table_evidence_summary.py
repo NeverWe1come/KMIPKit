@@ -4,6 +4,20 @@ from verification.interop.shared.tools.table_evidence_summary import summarize
 
 
 class TableEvidenceSummaryTests(unittest.TestCase):
+    def test_incoming_success_matches_controlled_but_not_provider_expectation(self):
+        case_id = "test-s2c-notify"
+        success = {"case_id": case_id, "status": "passed", "library_correctness": "passed",
+                   "result_status_code": 0}
+        cell = {"language": "java", "api_level": "typed-protocol",
+                "expectation": "verify_unsupported_response",
+                "case_results": [{**success, "scope": "controlled"}]}
+        inventory = {"protocol_version": "2.1", "rows": [{"server_cases": [case_id], "obligations": [cell]}]}
+        catalog = {"test_cases": [{"case_id": case_id, "requires": {"workflow_type": "server_to_client"}}]}
+        summarize(inventory, catalog)
+        self.assertEqual({"matched": [case_id], "missing": []}, cell["expected_case_outcomes"]["controlled"])
+        self.assertEqual({"matched": [], "missing": [case_id]}, cell["expected_case_outcomes"]["live"])
+        self.assertEqual("missing_provider_evidence", cell["completion_status"])
+
     def test_scope_and_route_counts_need_actual_evidence(self):
         controlled = {"case_id": "archive", "scope": "controlled", "status": "server_unsupported",
                       "library_correctness": "passed", "result_status_code": 1, "result_reason_code": 5}

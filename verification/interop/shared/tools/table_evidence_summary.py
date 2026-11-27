@@ -60,6 +60,10 @@ def required_observation(expectation, recipe, scope):
         return "boundary"
     if required_status == "OperationFailed":
         return "negative"
+    if scope == "controlled" and requirements.get("workflow_type") == "server_to_client":
+        # The controlled peer sends an incoming request to exercise the binding.
+        # The provider's support for initiating that request is a live obligation.
+        return "success"
     return {
         "verify_result": "success",
         "verify_provider_fixture": "success",
