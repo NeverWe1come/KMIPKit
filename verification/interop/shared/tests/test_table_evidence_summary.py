@@ -94,7 +94,7 @@ class TableEvidenceSummaryTests(unittest.TestCase):
         }}, summarize(inventory, catalog)["completion"])
         self.assertTrue(summarize(inventory, catalog, {"rust"})["completion"]["complete"])
 
-    def test_boundary_needs_a_rejection_and_vendor_fixture_needs_a_binding_route(self):
+    def test_boundary_needs_a_rejection_and_vendor_fixture_needs_binding_evidence(self):
         boundary = {"language": "c", "api_level": "generic-ttlv", "expectation": "verify_version_boundary",
                     "local_fixture_results": [{"expected": "rejected", "checks": {"construction": "rejected"}}]}
         vendor = {"language": "c", "api_level": "generic-ttlv", "expectation": "verify_provider_fixture"}
@@ -103,7 +103,13 @@ class TableEvidenceSummaryTests(unittest.TestCase):
             {"obligations": [vendor], "provider_fixture_results": [{"scope": "live"}]},
         ]}
         summary = summarize(inventory, {"test_cases": []})
-        self.assertEqual({"complete": 1, "missing_provider_fixture": 1}, summary["completion"]["cells_by_status"])
+        self.assertEqual({"complete": 1, "missing_binding_route_evidence": 1},
+                         summary["completion"]["cells_by_status"])
+        self.assertEqual("missing_binding_route_evidence", vendor["completion_status"])
+        no_fixture = {"language": "java", "api_level": "fluent", "expectation": "verify_provider_fixture"}
+        inventory["rows"].append({"obligations": [no_fixture]})
+        summary = summarize(inventory, {"test_cases": []})
+        self.assertEqual("missing_provider_fixture", no_fixture["completion_status"])
         boundary["local_fixture_results"][0]["checks"]["construction"] = "accepted"
         summarize(inventory, {"test_cases": []})
         self.assertEqual("failed_local_assertion", boundary["completion_status"])

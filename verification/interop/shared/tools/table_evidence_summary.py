@@ -140,10 +140,11 @@ def completion_status(row, cell, required_cases, local):
         if not controlled["missing"] and controlled["matched"]:
             return "complete"
         return "missing_version_boundary"
-    if cell["expectation"] == "verify_provider_fixture" and not any(
-        controlled[key] for key in ("missing", "matched")
-    ):
-        return "missing_provider_fixture"
+    if cell["expectation"] == "verify_provider_fixture":
+        if not row.get("provider_fixture_results"):
+            return "missing_provider_fixture"
+        if not row.get("server_cases") and not any(controlled[key] for key in ("missing", "matched")):
+            return "missing_binding_route_evidence"
     if not row.get("server_cases"):
         return "missing_exchange_recipe"
     if controlled["missing"] or not controlled["matched"]:
