@@ -113,6 +113,9 @@ public final class JavaKmipDriver implements AutoCloseable {
         if (registerOpaqueCase(testCase)) {
             return executeRegisterOpaque(testCase, start);
         }
+        if (Set.of("test-obj-private-key", "test-obj-public-key").contains(testCase.caseId())) {
+            return executeCreateKeyPairObjectCase(testCase, start);
+        }
         if (createSplitKeyCase(testCase)) {
             return executeCreateSplitKey(testCase, start);
         }
@@ -833,6 +836,38 @@ public final class JavaKmipDriver implements AutoCloseable {
             cleaned &= "passed".equals(cleanup.status());
         }
         return cleaned ? target : CaseOutcome.failed("Cleanup Destroy failed for a split key part.", elapsedMillis(start));
+    }
+
+    private CaseOutcome executeCreateKeyPairObjectCase(CatalogLoader.CatalogCase testCase, long start) {
+        var ids = new ArrayList<UniqueIdentifier>();
+        CaseOutcome target;
+        try (var algorithm = appendValue(TtlvStructure.create(), 0x420028, TtlvValue.Enumeration(4));
+                var common = appendValue(algorithm, 0x42002a, TtlvValue.Integer(2048))) {
+            ClientBatchItem request;
+            if ("fluent".equals(connection.apiLevel())) {
+                try (var builder = client.request().createKeyPair()) {
+                    request = withBatchId(builder.algorithm(4).length(2048).build());
+                }
+            } else {
+                request = withBatchId(ClientBatchItem.createKeyPair(common, null, null, null, null, null));
+            }
+            target = executeRequest(testCase, request, result -> result.createKeyPairResponse().map(pair -> {
+                ids.add(pair.privateKeyUniqueIdentifier());
+                ids.add(pair.publicKeyUniqueIdentifier());
+                return !sameIdentifier(ids.get(0), ids.get(1));
+            }).orElse(false), start);
+        } catch (RuntimeException exception) {
+            target = exchangeFailure(exception, start);
+        }
+        boolean cleaned = true;
+        for (var id : ids) {
+            var cleanup = executeRequest(testCase, withBatchId(ClientBatchItem.destroy(id)), result ->
+                    result.destroyResponse().map(payload -> sameIdentifier(payload.uniqueIdentifier(), id))
+                            .orElse(false), start);
+            cleaned &= "passed".equals(cleanup.status());
+        }
+        return cleaned ? target : CaseOutcome.failed(
+                "Cleanup Destroy failed for a Create Key Pair object.", elapsedMillis(start));
     }
 
     private ClientBatchItem splitKeyRequest(TtlvStructure source, boolean fluent) {

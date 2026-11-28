@@ -219,6 +219,23 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.create_key_pair_exchange(language, minor, route)
 
+    def test_private_and_public_key_rows_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id in ("test-obj-private-key", "test-obj-public-key"):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          managed_object=case_id):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.create_key_pair_exchange(language, minor, route, case_id)
+
     def test_create_split_key_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
@@ -233,6 +250,22 @@ class DirectTagValidatorTests(unittest.TestCase):
                         if not available:
                             self.skipTest(f"Installed {language} validator required")
                         self.create_split_key_exchange(language, minor, route)
+
+    def test_split_key_object_row_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                      managed_object="Split Key"):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.create_split_key_exchange(language, minor, route, "test-obj-split-key")
 
     def test_join_split_key_operation_across_supported_api_levels(self):
         routes = {
@@ -2508,8 +2541,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual("passed", results[0]["status"], report.read_text())
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-get")
 
-    def create_split_key_exchange(self, language, minor, route):
-        case_id = "test-op-create-split-key"
+    def create_split_key_exchange(self, language, minor, route, case_id="test-op-create-split-key"):
         identifiers = (b"kmipkit-split-share-one", b"kmipkit-split-share-two")
         with tempfile.TemporaryDirectory(prefix="kmipkit-create-split-key-") as dirname:
             work = Path(dirname)
@@ -2575,6 +2607,29 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertTrue({0x420057, 0x42008A, 0x42008B, 0x42008C} <= tags,
                                                         f"Create Split Key fields absent: {tags!r}")
                                         fields = [wire_item(0x420094, 7, value) for value in identifiers]
+                                    elif operation == 10:
+                                        request_id = next((wire_item(tag, kind, value) for tag, kind, value in payload
+                                                           if tag == 0x420094 and kind == 7), None)
+                                        self.assertIn(request_id, [wire_item(0x420094, 7, value)
+                                                                   for value in identifiers])
+                                        part_value = request_id[8:8 + len(identifiers[0])]
+                                        part = identifiers.index(part_value) + 1
+                                        key_block = structure(
+                                            0x420040,
+                                            number(0x420042, 5, 1),
+                                            structure(0x420045, wire_item(0x420043, 8, bytes(32))),
+                                            number(0x420028, 5, 3),
+                                            number(0x42002A, 2, 256),
+                                        )
+                                        split_key = structure(
+                                            0x420089,
+                                            number(0x42008B, 2, 2),
+                                            number(0x420044, 2, part),
+                                            number(0x42008C, 2, 2),
+                                            number(0x42008A, 5, 1),
+                                            key_block,
+                                        )
+                                        fields = [number(0x420057, 5, 5), request_id, split_key]
                                     else:
                                         self.assertIn(operation, (19, 20), f"unexpected cleanup operation {operation}")
                                         named = [wire_item(tag, kind, value) for tag, kind, value in payload
@@ -2607,10 +2662,9 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, len(results), report.read_text())
             self.assertEqual(case_id, results[0]["case_id"])
             self.assertEqual("passed", results[0]["status"], report.read_text())
-            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-create-split-key")
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}")
 
-    def create_key_pair_exchange(self, language, minor, route):
-        case_id = "test-op-create-key-pair"
+    def create_key_pair_exchange(self, language, minor, route, case_id="test-op-create-key-pair"):
         private_id_value, public_id_value = b"kmipkit-created-private", b"kmipkit-created-public"
         private_id = wire_item(0x420066, 7, private_id_value)
         public_id = wire_item(0x42006F, 7, public_id_value)
@@ -2708,7 +2762,9 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, len(results), report.read_text())
             self.assertEqual(case_id, results[0]["case_id"])
             self.assertEqual("passed", results[0]["status"], report.read_text())
-            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-create-key-pair")
+            if route == "high-level":
+                self.assertEqual("high-level", results[0].get("actual_api_level"), report.read_text())
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}")
 
     def create_exchange(self, language, minor, route):
         case_id = "test-op-create"

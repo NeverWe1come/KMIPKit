@@ -145,6 +145,7 @@ def _operation(case, version):
     if case.get("requires", {}).get("block_cipher_mode") == "GCM":
         return {"Encrypt": ENCRYPT, "Decrypt": DECRYPT}.get(case["operation"])
     return {"test-op-create": CREATE, "test-op-create-key-pair": CREATE_KEY_PAIR,
+            "test-obj-private-key": CREATE_KEY_PAIR, "test-obj-public-key": CREATE_KEY_PAIR,
             "test-op-register": REGISTER, "test-op-re-key": RE_KEY,
             "test-op-derive-key": DERIVE_KEY, "test-op-certify": CERTIFY,
             "test-op-re-certify": RE_CERTIFY, "test-op-check": CHECK, "test-op-get": GET,
@@ -170,7 +171,7 @@ def _operation(case, version):
             "test-crypto-signature-verify-ecdsa-256-p_256": SIGNATURE_VERIFY,
             "test-op-mac": MAC, "test-crypto-mac-hmac_sha256-256": MAC,
             "test-op-mac-verify": MAC_VERIFY, "test-crypto-mac-verify-hmac_sha256-256": MAC_VERIFY,
-            "test-op-create-split-key": CREATE_SPLIT_KEY,
+            "test-op-create-split-key": CREATE_SPLIT_KEY, "test-obj-split-key": CREATE_SPLIT_KEY,
             "test-op-join-split-key": JOIN_SPLIT_KEY,
             "test-op-import": IMPORT, "test-op-export": EXPORT,
             "test-op-add-attribute": ADD_ATTRIBUTE, "test-op-modify-attribute": MODIFY_ATTRIBUTE,

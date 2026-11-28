@@ -119,7 +119,7 @@ final class GenericExchange {
         if (JavaKmipDriver.transparentRegisterCase(testCase)) return REGISTER;
         return switch (testCase.caseId()) {
             case "test-op-create" -> CREATE;
-            case "test-op-create-key-pair" -> CREATE_KEY_PAIR;
+            case "test-op-create-key-pair", "test-obj-private-key", "test-obj-public-key" -> CREATE_KEY_PAIR;
             case "test-op-register" -> REGISTER;
             case "test-op-re-key" -> RE_KEY;
             case "test-op-derive-key" -> DERIVE_KEY;
@@ -158,7 +158,7 @@ final class GenericExchange {
                     "test-crypto-signature-verify-ecdsa-256-p_256" -> SIGNATURE_VERIFY;
             case "test-op-mac", "test-crypto-mac-hmac_sha256-256" -> MAC;
             case "test-op-mac-verify", "test-crypto-mac-verify-hmac_sha256-256" -> MAC_VERIFY;
-            case "test-op-create-split-key" -> CREATE_SPLIT_KEY;
+            case "test-op-create-split-key", "test-obj-split-key" -> CREATE_SPLIT_KEY;
             case "test-op-join-split-key" -> JOIN_SPLIT_KEY;
             case "test-op-import" -> IMPORT;
             case "test-op-export" -> EXPORT;

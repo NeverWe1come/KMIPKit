@@ -64,7 +64,7 @@ pub(crate) fn supports(case: &Case) -> bool {
         && (case.operation != "Create"
             || matches!(
                 case.requires["object_type"].as_str(),
-                None | Some("Symmetric Key")
+                None | Some("Symmetric Key" | "Private Key" | "Public Key" | "Split Key")
             ))
 }
 

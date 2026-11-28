@@ -83,7 +83,11 @@ pub(crate) fn classify(case: &Case, connection: &Connection) -> Option<CaseResul
         return Some(CaseResult::non_run(
             case,
             "not_run",
-            "no equivalent Rust Fluent request recipe".to_owned(),
+            format!(
+                "no equivalent Rust Fluent request recipe for operation {:?} (workflow {:?})",
+                case.operation,
+                case.requires["workflow_type"]
+            ),
         ));
     }
     None

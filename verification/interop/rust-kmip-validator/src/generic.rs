@@ -134,7 +134,9 @@ fn operation(case: &Case, connection: &Connection) -> Option<u32> {
         "test-query-attestation-nonce" | "test-query-username-password-credential" => Some(0x18),
         _ if case.operation == "Query" && case.requires["query_function"].is_string() => Some(0x18),
         "test-op-create" => Some(CREATE),
-        "test-op-create-key-pair" => Some(CREATE_KEY_PAIR),
+        "test-op-create-key-pair" | "test-obj-private-key" | "test-obj-public-key" => {
+            Some(CREATE_KEY_PAIR)
+        }
         "test-op-register" => Some(REGISTER),
         _ if case.operation == "Register" && case.requires["register_object_ttlv"].is_string() => {
             Some(REGISTER)
@@ -197,7 +199,7 @@ fn operation(case: &Case, connection: &Connection) -> Option<u32> {
         | "test-crypto-signature-verify-ecdsa-256-p_256" => Some(SIGNATURE_VERIFY),
         "test-op-mac" | "test-crypto-mac-hmac_sha256-256" => Some(MAC),
         "test-op-mac-verify" | "test-crypto-mac-verify-hmac_sha256-256" => Some(MAC_VERIFY),
-        "test-op-create-split-key" => Some(CREATE_SPLIT_KEY),
+        "test-op-create-split-key" | "test-obj-split-key" => Some(CREATE_SPLIT_KEY),
         "test-op-join-split-key" => Some(JOIN_SPLIT_KEY),
         "test-op-import" => Some(IMPORT),
         "test-op-export" => Some(EXPORT),

@@ -11293,7 +11293,9 @@ static void generic_ext_cleanup(kmip_live_client_t *client, const generic_ext_ct
 }
 
 static uint32_t generic_extended_operation(const char *id) {
-    if (strcmp(id, "test-op-create-key-pair") == 0) return 0x02;
+    if (strcmp(id, "test-op-create-key-pair") == 0 ||
+        strcmp(id, "test-obj-private-key") == 0 ||
+        strcmp(id, "test-obj-public-key") == 0) return 0x02;
     if (strcmp(id, "test-op-register") == 0) return 0x03;
     if (strcmp(id, "test-op-re-key") == 0) return 0x04;
     if (strcmp(id, "test-op-derive-key") == 0) return 0x05;
@@ -11312,7 +11314,8 @@ static uint32_t generic_extended_operation(const char *id) {
         strcmp(id, "test-crypto-signature-verify-ecdsa-256-p_256") == 0) return 0x22;
     if (strcmp(id, "test-op-mac") == 0 || strcmp(id, "test-crypto-mac-hmac_sha256-256") == 0) return 0x23;
     if (strcmp(id, "test-op-mac-verify") == 0 || strcmp(id, "test-crypto-mac-verify-hmac_sha256-256") == 0) return 0x24;
-    if (strcmp(id, "test-op-create-split-key") == 0) return 0x28;
+    if (strcmp(id, "test-op-create-split-key") == 0 ||
+        strcmp(id, "test-obj-split-key") == 0) return 0x28;
     if (strcmp(id, "test-op-join-split-key") == 0) return 0x29;
     if (strcmp(id, "test-op-import") == 0) return 0x2a;
     if (strcmp(id, "test-op-export") == 0) return 0x2b;
