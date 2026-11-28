@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[4]
 if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
-from verification.interop.shared.tools.oasis_ttlv import WireValues, encode
+from verification.interop.shared.tools.oasis_ttlv import WireValues, encode, runner_working_directory
 from verification.interop.shared.tools.table_ttlv import ALLOWED_VERSIONS, KEY_FORMATS, LEGACY_VALUES, field, structure
 from verification.interop.shared.tools.cosmian_minimum import normal
 
@@ -93,6 +93,7 @@ def collect_node_checks(cases, runners, command, *, rust_typed_constructor=False
         result = subprocess.run(
             [str(executable.resolve(strict=True)), command],
             input=inputs, text=True, capture_output=True, check=False,
+            cwd=runner_working_directory(ROOT, language),
         )
         lines = result.stdout.splitlines()
         if result.returncode != 0 or len(lines) != len(fixtures) + 1:

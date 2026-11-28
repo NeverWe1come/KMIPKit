@@ -18,7 +18,8 @@ if __package__ in (None, ""):
 from verification.interop.shared.tools.cosmian_minimum import ALLOWED_VERSIONS, normal
 from verification.interop.shared.tools.matrix.oasis_xml import OASIS_FIXTURES
 from verification.interop.shared.tools.oasis_ttlv import (
-    CONSTRUCTORS, DECODERS, WireValues, encode, inspect_vectors, vectors as oasis_vectors,
+    CONSTRUCTORS, DECODERS, WireValues, encode, inspect_vectors, runner_working_directory,
+    vectors as oasis_vectors,
 )
 
 # Public synthetic values. These fixtures exercise the KMIP structures and scalar
@@ -474,6 +475,7 @@ def check_boundaries(root, runners, artifacts):
             [str(executable.resolve(strict=True)), "--inspect-table-version"],
             input="".join(f"{kind} {code}\n" for kind, code in cases.values()),
             text=True, capture_output=True, check=False,
+            cwd=runner_working_directory(root, language),
         )
         lines = completed.stdout.splitlines()
         if completed.returncode != 0 or len(lines) != 1 + 2 * len(cases):

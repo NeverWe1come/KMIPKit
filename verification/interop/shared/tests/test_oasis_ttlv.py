@@ -9,6 +9,14 @@ from verification.interop.shared.tools import campaign, oasis_ttlv
 
 
 class OasisTtlvTests(unittest.TestCase):
+    def test_java_fixture_runner_uses_project_directory_for_relative_manifest(self):
+        root = Path("/worktree")
+        self.assertEqual(
+            root / "verification/interop/java-kmip-validator",
+            oasis_ttlv.runner_working_directory(root, "java"),
+        )
+        self.assertIsNone(oasis_ttlv.runner_working_directory(root, "rust"))
+
     def test_prepares_every_pinned_request_and_response(self):
         messages = Counter()
         cases = set()

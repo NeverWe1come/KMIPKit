@@ -16,7 +16,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
 from verification.interop.shared.tools.cosmian_minimum import ALLOWED_VERSIONS
-from verification.interop.shared.tools.oasis_ttlv import WireValues, encode
+from verification.interop.shared.tools.oasis_ttlv import WireValues, encode, runner_working_directory
 from verification.interop.shared.tools.table_key_material import validate_provenance
 from verification.interop.shared.tools.table_ttlv import field
 
@@ -78,6 +78,7 @@ def collect(root, runners):
         result = subprocess.run(
             [str(executable.resolve(strict=True)), "--inspect-table-typed-attributes"],
             input=input_text, text=True, capture_output=True, check=False,
+            cwd=runner_working_directory(root, language),
         )
         lines = result.stdout.splitlines()
         if result.returncode != 0 or len(lines) != len(records) + 1:

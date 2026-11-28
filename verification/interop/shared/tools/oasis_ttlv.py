@@ -19,6 +19,13 @@ ROOT = Path(__file__).resolve().parents[4]
 if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT))
 
+
+def runner_working_directory(root, language):
+    """Return the checkout required by validators with relative artifact manifests."""
+    if language == "java":
+        return root / "verification/interop/java-kmip-validator"
+    return None
+
 from verification.interop.shared.tools.matrix.kmip30_inventory import source_inventory
 from verification.interop.shared.tools.matrix.oasis_xml import normalize, xml_rows
 from verification.interop.shared.tools.matrix.pkcs11 import referenced_values
@@ -213,6 +220,7 @@ def inspect_vectors(rows, runners, *, construct=False):
         completed = subprocess.run(
             [str(executable.resolve(strict=True)), command],
             input=source, text=True, capture_output=True, check=False,
+            cwd=runner_working_directory(ROOT, language),
         )
         output = completed.stdout.splitlines()
         if completed.returncode != 0 or len(output) != len(positions) + 1:
