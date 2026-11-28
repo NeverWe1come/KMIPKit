@@ -909,6 +909,152 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual({source_id, derived_id}, destroyed, operations)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-derive-key")
 
+    def test_encrypt_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for operation in ("Encrypt",):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          operation=operation):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.crypto_operation_exchange(language, minor, route, operation)
+
+    def crypto_operation_exchange(self, language, minor, route, operation_name):
+        operation_id = 0x1F if operation_name == "Encrypt" else 0x20
+        case_id = f"test-op-{operation_name.lower()}"
+        source_id = f"crypto-source-{language}-{minor}-{operation_name}".encode()
+        ciphertext = b"B" * 16
+        plaintext = b"A" * 16
+        with tempfile.TemporaryDirectory(prefix="kmipkit-crypto-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                operations = []
+                source_created = source_active = target_completed = False
+                destroyed = set()
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while time.monotonic() < deadline:
+                            if process.poll() is not None:
+                                break
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batches = [(kind, value) for tag, kind, value in request if tag == 0x42000F]
+                                self.assertTrue(batches, f"{operation_name} request contained no Batch Items")
+                                responses = []
+                                for kind, batch in batches:
+                                    self.assertEqual(kind, 1)
+                                    current = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    operations.append(current)
+                                    payload = only(batch, 0x420079, 1)
+                                    batch_ids = [wire_item(tag, item_kind, value)
+                                                 for tag, item_kind, value in batch if tag == 0x420093]
+                                    if current == 1:
+                                        self.assertFalse(source_created, "crypto fixture created more than one source key")
+                                        self.assertEqual(2, int.from_bytes(only(payload, 0x420057, 5), "big"))
+                                        source_created = True
+                                        fields = [number(0x420057, 5, 2), wire_item(0x420094, 7, source_id)]
+                                    elif current == 18:
+                                        self.assertTrue(source_created, "Activate preceded source Create")
+                                        self.assertEqual(source_id, only(payload, 0x420094, 7))
+                                        source_active = True
+                                        fields = [wire_item(0x420094, 7, source_id)]
+                                    elif current == 0x1F:
+                                        self.assertTrue(source_active, "Encrypt ran before key activation")
+                                        self.assertEqual(source_id, only(payload, 0x420094, 7))
+                                        data = only(payload, 0x4200C2, 8)
+                                        self.assertEqual(16, len(data), "Encrypt input must be one AES block")
+                                        fields = [wire_item(0x420094, 7, source_id),
+                                                  wire_item(0x4200C2, 8, ciphertext)]
+                                        if operation_name == "Encrypt":
+                                            target_completed = True
+                                    elif current == 0x20:
+                                        self.assertEqual("Decrypt", operation_name)
+                                        self.assertTrue(source_active, "Decrypt ran before key activation")
+                                        self.assertEqual(source_id, only(payload, 0x420094, 7))
+                                        self.assertEqual(ciphertext, only(payload, 0x4200C2, 8))
+                                        fields = [wire_item(0x420094, 7, source_id),
+                                                  wire_item(0x4200C2, 8, plaintext)]
+                                        target_completed = True
+                                    elif current == 19:
+                                        self.assertTrue(target_completed, "Revoke cleanup preceded target operation")
+                                        self.assertEqual(source_id, only(payload, 0x420094, 7))
+                                        fields = [wire_item(0x420094, 7, source_id)]
+                                    elif current == 20:
+                                        self.assertTrue(target_completed, "Destroy cleanup preceded target operation")
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertEqual(source_id, identifier)
+                                        self.assertNotIn(identifier, destroyed, "crypto source destroyed twice")
+                                        destroyed.add(identifier)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    else:
+                                        self.fail(f"unexpected {operation_name} workflow operation {current}")
+                                    responses.append(structure(
+                                        0x42000F, number(0x42005C, 5, current), *batch_ids,
+                                        number(0x42007F, 5, 0), structure(0x42007C, *fields),
+                                    ))
+                                header = structure(
+                                    0x42007A, version(minor),
+                                    wire_item(0x420092, 9, struct.pack(">Q", len(operations))),
+                                    number(0x42000D, 2, len(responses)),
+                                )
+                                channel.sendall(structure(0x42007B, header, *responses))
+                        if process.poll() is None:
+                            self.fail(f"{operation_name} validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=10)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertTrue(source_created and source_active and target_completed, operations)
+            self.assertEqual({source_id}, destroyed, operations)
+            save_evidence(report, catalog_path,
+                          f"{language}-2.{minor}-{route}-{operation_name.lower()}")
+
     def test_import_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "high-level"),
