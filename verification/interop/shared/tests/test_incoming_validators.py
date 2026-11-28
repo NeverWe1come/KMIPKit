@@ -1612,6 +1612,16 @@ class DirectTagValidatorTests(unittest.TestCase):
         if language == "c":
             return [str(C), "run", "--allow-mutations", "--output", str(report)], env
         if language == "java":
+            # The JNI loader stages a private native library copy for each
+            # validator process. Keep those copies inside this test's
+            # TemporaryDirectory so repeated Java cases do not fill the host
+            # temp filesystem.
+            java_options = [
+                option for option in env.get("JAVA_TOOL_OPTIONS", "").split()
+                if not option.startswith("-Djava.io.tmpdir=")
+            ]
+            java_options.append(f"-Djava.io.tmpdir={report.parent}")
+            env["JAVA_TOOL_OPTIONS"] = " ".join(java_options)
             return [str(JAVA), "run", "--enable-mutations", "--output-dir", str(report.parent),
                     "--artifact-manifest", str(JAR_CONSUMER / "build/artifact-manifest.json")], env
         env["PYTHONPATH"] = str(PYTHON_CONSUMER / "src")
