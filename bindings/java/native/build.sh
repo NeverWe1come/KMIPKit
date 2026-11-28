@@ -88,12 +88,17 @@ case "$(uname -s)" in
         if [ "${KMIPKIT_JNI_COVERAGE:-}" = "llvm" ]; then
             set -- "$@" -fprofile-instr-generate -fcoverage-mapping
         fi
+        if [ -n "${OPENSSL_LIB_DIR:-}" ]; then
+            set -- "$@" -L"$OPENSSL_LIB_DIR"
+        fi
+        set -- "$@" -Wl,--no-as-needed
         "${CXX:-c++}" "$@" \
             -I"$java_home/include" -I"$java_home/include/linux" \
             -I"$repository_root/bindings/c/include" \
             -I"$repository_root/bindings/shared/fixtures/api/generated" \
             "$script_dir/kmipkit_jni.cpp" "$rust_library" \
-            -ldl -lpthread -lm -o "$native_output/libkmipkit_jni.so"
+            -ldl -lpthread -lm -lssl -lcrypto -Wl,--as-needed \
+            -o "$native_output/libkmipkit_jni.so"
         ;;
     Darwin*)
         rust_library="$cargo_target_directory/$rust_profile/libkmipkit_ffi.a"
