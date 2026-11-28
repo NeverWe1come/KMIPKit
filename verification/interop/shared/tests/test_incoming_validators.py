@@ -2180,6 +2180,8 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, operations.count(1))
             self.assertGreaterEqual(operations.count(20), 1)
             self.assertEqual(1, operations[0])
+            self.assertEqual(20, operations[1], operations)
+            self.assertTrue(set(operations[2:]) <= {19, 20}, operations)
             save_evidence(report, catalog_path,
                           f"{language}-2.{minor}-{route}-destroy" +
                           ("-invalid-response" if invalid_response else ""))
