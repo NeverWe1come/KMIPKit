@@ -119,7 +119,9 @@ final class GenericExchange {
         if (JavaKmipDriver.asymmetricFormat(testCase) != 0) return GET;
         if (JavaKmipDriver.transparentRegisterCase(testCase)) return REGISTER;
         return switch (testCase.caseId()) {
-            case "test-op-create", "test-obj-symmetric-key" -> CREATE;
+            case "test-op-create", "test-obj-symmetric-key",
+                    "test-op-create-protection-storage-masks-present",
+                    "test-op-create-protection-storage-masks-omitted" -> CREATE;
             case "test-op-create-key-pair", "test-obj-private-key", "test-obj-public-key" -> CREATE_KEY_PAIR;
             case "test-op-register", "test-obj-certificate", "test-obj-pgp-key", "test-obj-opaque-object",
                     "test-obj-secret-data" -> REGISTER;
@@ -197,7 +199,8 @@ final class GenericExchange {
             return runKeyBlock(connection, minor, "wrapped".equals(testCase.requires().path("key_block_shape").asText()), start);
         int strictTag = keyAttributeReference(testCase.caseId());
         int attributeTag = strictTag != 0 ? strictTag : attributeReferenceTag(testCase);
-        if (usesOwnedKey(operation)) return runOwnedKey(connection, operation, minor, attributeTag, strictTag != 0, start);
+        if (usesOwnedKey(operation)) return runOwnedKey(connection, operation, minor, attributeTag,
+                strictTag != 0, testCase.caseId(), start);
         if (usesExtendedOp(operation)) return runExtended(testCase, connection, operation, minor, start);
         return execute(connection, operation, minor, null, payload -> matches(payload, operation, minor), start);
     }
@@ -331,9 +334,10 @@ final class GenericExchange {
     }
 
     private static JavaKmipDriver.CaseOutcome runOwnedKey(ConnectionConfig connection, int operation,
-            int minor, int attributeTag, boolean strictAttribute, long start) {
+            int minor, int attributeTag, boolean strictAttribute, String caseId, long start) {
         var createdId = new AtomicReference<byte[]>();
-        int initialTag = operation == DELETE_ATTRIBUTE ? 0x4200fd
+        int initialTag = "test-op-create-protection-storage-masks-present".equals(caseId) ? -2
+                : operation == DELETE_ATTRIBUTE ? 0x4200fd
                 : (changesDescription(operation) && operation != ADD_ATTRIBUTE ? DESCRIPTION : attributeTag);
         var create = execute(connection, CREATE, minor, null, initialTag, payload -> {
             byte[] id = textIdentifier(payload);
@@ -785,6 +789,18 @@ final class GenericExchange {
     }
 
     private static TtlvItem createPayload(int attributeTag) {
+        if (attributeTag == -2) {
+            try (var objectType = item(0x420057, TtlvValue.Enumeration(2));
+                    var algorithm = item(0x420028, TtlvValue.Enumeration(3));
+                    var length = item(0x42002a, TtlvValue.Integer(256));
+                    var usage = item(0x42002c, TtlvValue.Integer(4));
+                    var attributes = structureItem(0x420125, algorithm, length, usage);
+                    var masks = structureItem(0x42015f,
+                            item(0x42015e, TtlvValue.Integer(258)),
+                            item(0x42015e, TtlvValue.Integer(257)))) {
+                return structureItem(0x420079, objectType, attributes, masks);
+            }
+        }
         try (var algorithm = item(0x420028, TtlvValue.Enumeration(3));
                 var length = item(0x42002a, TtlvValue.Integer(256));
                 var usage = item(0x42002c, TtlvValue.Integer(4));

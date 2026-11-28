@@ -133,7 +133,10 @@ fn operation(case: &Case, connection: &Connection) -> Option<u32> {
     match case.case_id.as_str() {
         "test-query-attestation-nonce" | "test-query-username-password-credential" => Some(0x18),
         _ if case.operation == "Query" && case.requires["query_function"].is_string() => Some(0x18),
-        "test-op-create" | "test-obj-symmetric-key" => Some(CREATE),
+        "test-op-create"
+        | "test-obj-symmetric-key"
+        | "test-op-create-protection-storage-masks-present"
+        | "test-op-create-protection-storage-masks-omitted" => Some(CREATE),
         "test-op-create-key-pair" | "test-obj-private-key" | "test-obj-public-key" => {
             Some(CREATE_KEY_PAIR)
         }
@@ -370,6 +373,41 @@ fn run_owned_key(
                 }),
             Err(_) => Err("invalid certificate registration fixture"),
         }
+    } else if matches!(
+        case.case_id.as_str(),
+        "test-op-create-protection-storage-masks-present"
+            | "test-op-create-protection-storage-masks-omitted"
+    ) {
+        let present = case.case_id.ends_with("present");
+        let fields = (|| {
+            let mut payload = vec![
+                item(0x0042_0057, Value::enumeration(2))?,
+                node(
+                    0x0042_0125,
+                    vec![
+                        item(0x0042_0028, Value::enumeration(3))?,
+                        item(0x0042_002a, Value::integer(256))?,
+                        item(0x0042_002c, Value::integer(4))?,
+                    ],
+                )?,
+            ];
+            if present {
+                payload.push(node(
+                    0x0042_015f,
+                    vec![
+                        item(0x0042_015e, Value::integer(258))?,
+                        item(0x0042_015e, Value::integer(257))?,
+                    ],
+                )?);
+            }
+            Ok(payload)
+        })();
+        fields.and_then(|fields| {
+            exchange_payload(connection, version, CREATE, fields, |batch| {
+                identifier = text_identifier(batch);
+                Ok(identifier.is_some())
+            })
+        })
     } else {
         exchange_with_reference(
             connection,

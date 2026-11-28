@@ -145,6 +145,8 @@ def _operation(case, version):
     if case.get("requires", {}).get("block_cipher_mode") == "GCM":
         return {"Encrypt": ENCRYPT, "Decrypt": DECRYPT}.get(case["operation"])
     return {"test-op-create": CREATE, "test-obj-symmetric-key": CREATE,
+            "test-op-create-protection-storage-masks-present": CREATE,
+            "test-op-create-protection-storage-masks-omitted": CREATE,
             "test-op-create-key-pair": CREATE_KEY_PAIR,
             "test-obj-private-key": CREATE_KEY_PAIR, "test-obj-public-key": CREATE_KEY_PAIR,
             "test-op-register": REGISTER,
@@ -591,7 +593,22 @@ def _run_owned_key(driver, operation, case):
         reference = DESCRIPTION
     elif operation == DELETE_ATTRIBUTE:
         reference = 0x4200FD
-    created = _checked_exchange(driver, CREATE, attribute_reference=reference)
+    create_payload = None
+    if case_id in {
+        "test-op-create-protection-storage-masks-present",
+        "test-op-create-protection-storage-masks-omitted",
+    }:
+        item, node = driver._item, driver._structure_item
+        create_payload = [
+            item(0x420057, "enumeration", 2),
+            node(0x420125, [item(0x420028, "enumeration", 3),
+                            item(0x42002A, "integer", 256), item(0x42002C, "integer", 4)]),
+        ]
+        if case_id.endswith("present"):
+            create_payload.append(node(0x42015F, [
+                item(0x42015E, "integer", 258), item(0x42015E, "integer", 257),
+            ]))
+    created = _checked_exchange(driver, CREATE, attribute_reference=reference, custom_payload=create_payload)
     identifier = created.pop("created_identifier", None)
     if identifier is None:
         if operation == CREATE or created["status"] == "failed":

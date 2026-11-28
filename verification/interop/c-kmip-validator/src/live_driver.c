@@ -10167,7 +10167,7 @@ static bool add_generic_description(kmip_live_client_t *client, kmipkit_ttlv_str
 }
 
 static bool add_generic_create_fields(kmip_live_client_t *client, kmipkit_ttlv_structure_t **payload,
-                                      uint32_t attribute_tag) {
+                                      uint32_t attribute_tag, bool protection_storage_masks) {
     kmipkit_ttlv_structure_t *attrs = NULL;
     bool valid = add_generic_number(client, payload, 0x420057, 2, true) &&
         kmipkit_ttlv_structure_create(&attrs) == 0 &&
@@ -10186,6 +10186,14 @@ static bool add_generic_create_fields(kmip_live_client_t *client, kmipkit_ttlv_s
     }
     valid = valid && add_generic_structure(client, payload, 0x420125, &attrs);
     if (attrs) kmipkit_ttlv_structure_release(attrs);
+    if (valid && protection_storage_masks) {
+        kmipkit_ttlv_structure_t *masks = NULL;
+        valid = kmipkit_ttlv_structure_create(&masks) == 0 &&
+            add_generic_number(client, &masks, 0x42015e, 258, false) &&
+            add_generic_number(client, &masks, 0x42015e, 257, false) &&
+            add_generic_structure(client, payload, 0x42015f, &masks);
+        if (masks) kmipkit_ttlv_structure_release(masks);
+    }
     return valid;
 }
 
@@ -10210,7 +10218,8 @@ static bool add_generic_rng_seed(kmip_live_client_t *client, kmipkit_ttlv_struct
 
 static kmipkit_ttlv_item_t *generic_request(kmip_live_client_t *client, uint32_t operation,
                                              const generic_identifier_t *identifier, uint32_t attribute_tag,
-                                             const generic_hash_frame_t *frame, const char *rotate_attribute) {
+                                             const generic_hash_frame_t *frame, const char *rotate_attribute,
+                                             const char *attribute_case_id) {
     kmipkit_ttlv_structure_t *root = NULL, *header = NULL, *batch = NULL, *payload = NULL;
     kmipkit_ttlv_value_t *value = NULL;
     kmipkit_raw_tag_t *raw = NULL;
@@ -10225,7 +10234,9 @@ static kmipkit_ttlv_item_t *generic_request(kmip_live_client_t *client, uint32_t
         add_generic_number(client, &batch, 0x42005c, (int32_t)operation, true) &&
         kmipkit_ttlv_structure_create(&payload) == 0;
     if (valid && operation == KMIPKIT_ENUMERATION_OPERATION_CREATE)
-        valid = add_generic_create_fields(client, &payload, attribute_tag);
+        valid = add_generic_create_fields(client, &payload, attribute_tag,
+            attribute_case_id && strcmp(attribute_case_id,
+                "test-op-create-protection-storage-masks-present") == 0);
     if (valid && identifier)
         valid = kmipkit_ttlv_value_text_string(client->limits, identifier->data, identifier->size, &value) == 0 &&
             append_ttlv_value(client, &payload, 0x420094, &value);
@@ -10816,7 +10827,8 @@ static kmip_execution_outcome_t execute_generic_frame(kmip_live_client_t *client
                                                      const generic_description_t *description,
                                                      const char *rotate_attribute, const char *attribute_case_id) {
     kmip_execution_outcome_t outcome = {.executed = true};
-    kmipkit_ttlv_item_t *request = generic_request(client, operation, id, attribute_tag, frame, rotate_attribute);
+    kmipkit_ttlv_item_t *request = generic_request(client, operation, id, attribute_tag, frame,
+                                                   rotate_attribute, attribute_case_id);
     kmipkit_ttlv_item_view_t *view = NULL;
     size_t capacity = 512;
     if (id) capacity += (size_t)id->size;
@@ -12018,8 +12030,13 @@ static kmip_execution_outcome_t execute_generic_owned_key(kmip_live_client_t *cl
         ? 0x4200fdU
         : (generic_changes_description(operation) &&
             operation != KMIPKIT_ENUMERATION_OPERATION_ADD_ATTRIBUTE ? 0x4200fcU : attribute_tag);
-    kmip_execution_outcome_t outcome = execute_generic_exchange_with_reference(
-        client, KMIPKIT_ENUMERATION_OPERATION_CREATE, NULL, &id, initial_tag);
+    kmip_execution_outcome_t outcome =
+        (strcmp(test_case->case_id, "test-op-create-protection-storage-masks-present") == 0 ||
+         strcmp(test_case->case_id, "test-op-create-protection-storage-masks-omitted") == 0)
+        ? execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_CREATE, NULL, &id,
+            initial_tag, NULL, NULL, NULL, test_case->case_id)
+        : execute_generic_exchange_with_reference(
+            client, KMIPKIT_ENUMERATION_OPERATION_CREATE, NULL, &id, initial_tag);
     if (!id.data) {
         if (operation != KMIPKIT_ENUMERATION_OPERATION_CREATE && (outcome.server_unsupported || outcome.policy_restricted))
             return outcome_not_run("server rejected isolated Create setup");
@@ -12287,7 +12304,9 @@ static kmip_execution_outcome_t receive_generic_case(kmip_live_client_t *client,
 
 static uint32_t generic_owned_operation(const kmip_test_case_t *test_case) {
     const char *id = test_case->case_id;
-    if (strcmp(id, "test-op-create") == 0 || strcmp(id, "test-obj-symmetric-key") == 0)
+    if (strcmp(id, "test-op-create") == 0 || strcmp(id, "test-obj-symmetric-key") == 0 ||
+        strcmp(id, "test-op-create-protection-storage-masks-present") == 0 ||
+        strcmp(id, "test-op-create-protection-storage-masks-omitted") == 0)
         return KMIPKIT_ENUMERATION_OPERATION_CREATE;
     if (strcmp(id, "test-op-check") == 0) return KMIPKIT_ENUMERATION_OPERATION_CHECK;
     if (strcmp(id, "test-op-get") == 0) return KMIPKIT_ENUMERATION_OPERATION_GET;

@@ -206,10 +206,10 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_create_protection_storage_masks_across_typed_api_levels(self):
         routes = {
-            "rust": ("typed-protocol", "fluent", "high-level"),
-            "c": ("typed-protocol", "fluent"),
-            "java": ("typed-protocol", "fluent"),
-            "python": ("typed-protocol", "fluent"),
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
         for language, available in installed_validators():
             if not available:

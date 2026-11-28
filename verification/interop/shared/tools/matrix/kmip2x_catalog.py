@@ -1243,7 +1243,7 @@ def _protection_storage_masks_route_cases(normative_targets: list[dict]) -> list
             "category": "object_lifecycle",
             "operation": "Create",
             "oasis_section": "6.1.8",
-            "description": f"Exercise the {suffix} Protection Storage Masks branch through typed Create routes.",
+            "description": f"Exercise the {suffix} Protection Storage Masks branch through generic TTLV, typed, Fluent, and applicable high-level Create routes.",
             "requires": {
                 "normative_target_id": attribute["target_id"],
                 "normative_target_ids": field_ids,

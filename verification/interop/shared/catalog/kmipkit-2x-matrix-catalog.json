@@ -207211,7 +207211,7 @@
       "category": "object_lifecycle",
       "operation": "Create",
       "oasis_section": "6.1.8",
-      "description": "Exercise the present Protection Storage Masks branch through typed Create routes.",
+      "description": "Exercise the present Protection Storage Masks branch through generic TTLV, typed, Fluent, and applicable high-level Create routes.",
       "requires": {
         "normative_target_id": "KMIPKIT-ELEM-ATTRIBUTE-PROTECTION-STORAGE-MASK",
         "normative_target_ids": [
@@ -207286,7 +207286,7 @@
       "category": "object_lifecycle",
       "operation": "Create",
       "oasis_section": "6.1.8",
-      "description": "Exercise the omitted Protection Storage Masks branch through typed Create routes.",
+      "description": "Exercise the omitted Protection Storage Masks branch through generic TTLV, typed, Fluent, and applicable high-level Create routes.",
       "requires": {
         "normative_target_id": "KMIPKIT-ELEM-ATTRIBUTE-PROTECTION-STORAGE-MASK",
         "normative_target_ids": [
