@@ -872,6 +872,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                     for case_id, object_name in (
                         ("test-obj-pgp-key", "PGP Key"),
                         ("test-obj-opaque-object", "Opaque Object"),
+                        ("test-obj-secret-data", "Secret Data"),
                     ):
                         with self.subTest(language=language, version=f"2.{minor}", route=route,
                                           managed_object=object_name):
@@ -945,6 +946,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                             "test-op-register": 2,
                                             "test-obj-pgp-key": 9,
                                             "test-obj-opaque-object": 8,
+                                            "test-obj-secret-data": 7,
                                         }[case_id]
                                         self.assertEqual([expected_object_type], object_types, payload)
                                         object_tags = [tag for tag, kind, value in payload

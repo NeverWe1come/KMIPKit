@@ -1644,6 +1644,35 @@ public final class JavaKmipDriver implements AutoCloseable {
                         }).orElse(false), start);
                     }
                 }
+                if ("Secret Data".equals(objectType)) {
+                    try (var attrs = appendValue(TtlvStructure.create(), 0x42002c, TtlvValue.Integer(12));
+                            var type = GenericExchange.item(0x420086, TtlvValue.Enumeration(1));
+                            var fmt = TtlvValue.Enumeration(1);
+                            var mat = TtlvValue.ByteString(new byte[32], CODEC_LIMITS);
+                            var kv = appendValue(TtlvStructure.create(), 0x420043, mat);
+                            var kb0 = appendValue(TtlvStructure.create(), 0x420042, fmt);
+                            var kb1 = appendValue(kb0, 0x420045, TtlvValue.structure(kv, CODEC_LIMITS));
+                            var keyBlock = GenericExchange.item(0x420040, TtlvValue.structure(kb1, CODEC_LIMITS));
+                            var managed = ManagedObject.secretData(List.of(type, keyBlock))) {
+                        ClientBatchItem req;
+                        if (fluent) {
+                            try (var attrSet = AttributeSet.tryNew(attrs);
+                                    var b = client.request().register()) {
+                                req = withBatchId(b.object(managed).attributes(attrSet).build());
+                            }
+                        } else {
+                            try (var view = managed.view();
+                                    var secretItem = view.copy();
+                                    var registerReq = RegisterRequest.create(7, attrs, secretItem)) {
+                                req = withBatchId(ClientBatchItem.register(registerReq));
+                            }
+                        }
+                        return executeRequest(testCase, req, r -> r.registerResponse().map(p -> {
+                            cleanup.add(p.uniqueIdentifier());
+                            return true;
+                        }).orElse(false), start);
+                    }
+                }
                 try (var attrs = symmetricKeyAttributes("register-" + UUID.randomUUID(), 256, 12);
                         var fmt = TtlvValue.Enumeration(1);
                         var mat = TtlvValue.ByteString(new byte[32], CODEC_LIMITS);
