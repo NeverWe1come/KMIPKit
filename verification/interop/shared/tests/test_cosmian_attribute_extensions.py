@@ -26,9 +26,11 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
         url = urlsplit(config["endpoints"]["https"]["url"])
         if url.scheme != "https" or url.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("extension tests require a disposable HTTPS listener on loopback")
-        if url.path != "/kmip/2_1":
-            raise ValueError("expected Cosmian's KMIP 2.1 JSON endpoint")
+        versions = {"/kmip/2_0": "2.0", "/kmip/2_1": "2.1"}
+        if url.path not in versions:
+            raise ValueError("expected Cosmian's KMIP 2.0 or 2.1 JSON endpoint")
         cls.url = url
+        cls.protocol_version = versions[url.path]
         cls.report_path = os.environ.get("KMIPKIT_COSMIAN_EXTENSION_TEST_REPORT")
         cls.observations = {}
         cls.server = None
@@ -47,7 +49,7 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
         source = json.loads((ROOT / SUPPORT_TABLE).read_text(encoding="utf-8"))
         report = {
             "schema_version": "1.0", "scope": "live", "transport": "https", "encoding": "JSON",
-            "protocol_version": "2.1", "source_sha256": source["source_sha256"],
+            "protocol_version": cls.protocol_version, "source_sha256": source["source_sha256"],
             "server": cls.server, "observations": cls.observations,
         }
         with Path(cls.report_path).open("x", encoding="utf-8") as stream:

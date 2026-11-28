@@ -27,7 +27,7 @@ def attach_evidence(root, inventory, paths):
     for path in paths:
         report = json.loads(path.read_text(encoding="utf-8"))
         if ((report["schema_version"], report["scope"], report["transport"], report["encoding"])
-                != ("1.0", "live", "https", "JSON") or report["protocol_version"] != "2.1"
+                != ("1.0", "live", "https", "JSON") or report["protocol_version"] not in {"2.0", "2.1"}
                 or report["source_sha256"] != source["source_sha256"]):
             raise ValueError(f"{path.name}: unexpected extension fixture, version, or table source")
         server = report["server"]

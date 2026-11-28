@@ -36,10 +36,25 @@ class VendorExtensionEvidenceTests(unittest.TestCase):
             path.write_text(json.dumps(report), encoding="utf-8")
             attach_evidence(ROOT, {"protocol_version": "2.0", "rows": rows}, [path])
             self.assertFalse(any("provider_fixture_results" in row for row in rows))
+
+            # A report for one protocol version must not populate another
+            # version's matrix cells.
+            report["protocol_version"] = "2.0"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            inventory = {"protocol_version": "2.0", "rows": rows}
+            attach_evidence(ROOT, inventory, [path])
+            for row in rows:
+                observation, = [item for item in row["provider_fixture_results"]
+                                if item["protocol_version"] == "2.0"]
+                self.assertEqual("2.0", observation["protocol_version"])
+
+            report["protocol_version"] = "2.1"
+            path.write_text(json.dumps(report), encoding="utf-8")
             inventory = {"protocol_version": "2.1", "rows": rows}
             attach_evidence(ROOT, inventory, [path])
             for row in rows:
-                observation, = row["provider_fixture_results"]
+                observation, = [item for item in row["provider_fixture_results"]
+                                if item["protocol_version"] == "2.1"]
                 self.assertEqual(("2.1", "https", "JSON"),
                                  (observation["protocol_version"], observation["transport"], observation["encoding"]))
                 self.assertNotIn("case_results", row["obligations"][0])
