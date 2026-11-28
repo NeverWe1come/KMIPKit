@@ -618,7 +618,24 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.async_exchange(language, minor, route, 0x1A, case_id)
 
-    def async_exchange(self, language, minor, route, operation, case_id):
+    def test_cancel_and_poll_table_unsupported_responses_across_supported_api_levels(self):
+        routes = {
+            "rust": ("typed-protocol", "fluent", "generic-ttlv"),
+            "c": ("typed-protocol", "fluent", "generic-ttlv"),
+            "java": ("typed-protocol", "fluent", "generic-ttlv"),
+            "python": ("typed-protocol", "fluent", "generic-ttlv"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id, operation in (("test-op-cancel", 0x19), ("test-op-poll", 0x1A)):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route, case=case_id):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.async_exchange(language, minor, route, operation, case_id,
+                                                provider_unsupported=True)
+
+    def async_exchange(self, language, minor, route, operation, case_id, *, provider_unsupported=False):
         catalog = normative_catalog(f"2.{minor}")
         cases = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
         self.assertEqual(len(cases), 1)
@@ -687,12 +704,22 @@ class DirectTagValidatorTests(unittest.TestCase):
                                                           wire_item(0x420094, 7, identifier)]
                             elif operation_code == 0x19:
                                 self.assertEqual(only(only(batch, 0x420079, 1), 0x420006, 8), initial)
-                                response_status = 0
-                                payload_fields = [wire_item(0x420006, 8, initial),
-                                                  number(0x420012, 5, cancel_results.get(case_id, 1))]
+                                if provider_unsupported and operation == 0x19:
+                                    response_status = 1
+                                    payload_fields = []
+                                    response_reason = 5
+                                else:
+                                    response_status = 0
+                                    payload_fields = [wire_item(0x420006, 8, initial),
+                                                      number(0x420012, 5, cancel_results.get(case_id, 1))]
                             elif operation_code == 0x1A:
                                 correlation = only(only(batch, 0x420079, 1), 0x420006, 8)
-                                if case_id == "test-async-unknown-correlation-rejected":
+                                if provider_unsupported and operation == 0x1A:
+                                    self.assertEqual(correlation, initial)
+                                    response_status = 1
+                                    payload_fields = []
+                                    response_reason = 5
+                                elif case_id == "test-async-unknown-correlation-rejected":
                                     self.assertEqual(correlation, b"unknown-unissued-value")
                                     response_status = 1
                                     payload_fields = []
@@ -786,23 +813,33 @@ class DirectTagValidatorTests(unittest.TestCase):
                     expected = [1, operation, operation, 0x19]
                 if language == "python":
                     expected = [1, operation, operation, 8, 20]
-            if case_id == "test-op-cancel" and language == "rust" and route == "generic-ttlv":
-                expected = [1, operation, 0x13, 20]
-            if case_id == "test-op-cancel" and language == "python":
-                expected = [1, operation, 0x08, 20]
-            if case_id == "test-op-poll" and language == "rust":
-                expected = [1, operation, operation, 0x13, 20]
-            if case_id == "test-op-poll" and language == "python":
-                expected = [1, operation, operation, 0x08, 20]
-            if language == "java" and case_id == "test-op-cancel":
-                expected = [1, operation]
-            self.assertEqual(operations, expected,
-                             json.loads(report.read_text())["cases"][0])
+            if provider_unsupported:
+                self.assertEqual(operations[:2], [1, operation],
+                                 json.loads(report.read_text())["cases"][0])
+                self.assertTrue(set(operations[2:]) <= {0x08, 0x13, 0x14, 0x19}, operations)
+            else:
+                if case_id == "test-op-cancel" and language == "rust" and route == "generic-ttlv":
+                    expected = [1, operation, 0x13, 20]
+                if case_id == "test-op-cancel" and language == "python":
+                    expected = [1, operation, 0x08, 20]
+                if case_id == "test-op-poll" and language == "rust":
+                    expected = [1, operation, operation, 0x13, 20]
+                if case_id == "test-op-poll" and language == "python":
+                    expected = [1, operation, operation, 0x08, 20]
+                if language == "java" and case_id == "test-op-cancel":
+                    expected = [1, operation]
+                self.assertEqual(operations, expected,
+                                 json.loads(report.read_text())["cases"][0])
             evidence, = json.loads(report.read_text())["cases"]
             self.assertEqual(evidence["case_id"], case_id)
-            self.assertEqual(evidence["status"], "passed")
+            if provider_unsupported:
+                self.assertEqual(evidence["status"], "server_unsupported", evidence)
+                self.assertEqual(evidence.get("result_status_code"), 1)
+                self.assertEqual(evidence.get("result_reason_code"), 5)
+            else:
+                self.assertEqual(evidence["status"], "passed")
             evidence_suffix = ("unknown-correlation" if case_id == "test-async-unknown-correlation-rejected"
-                               else "correlated-cleanup")
+                               else "table-unsupported" if provider_unsupported else "correlated-cleanup")
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}-{evidence_suffix}")
 
     def reject_certificate_prerequisite(self, language, minor, api):
