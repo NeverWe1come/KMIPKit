@@ -1892,6 +1892,7 @@ class PythonKmipDriver:
                         *(payload.unique_identifier for payload in (
                             getattr(observed, "activate_response", None),
                             getattr(observed, "certify_response", None),
+                            getattr(observed, "destroy_response", None),
                             getattr(observed, "archive_response", None),
                             getattr(observed, "recover_response", None),
                             getattr(observed, "revoke_response", None),
@@ -3018,7 +3019,8 @@ class PythonKmipDriver:
                 activated_ids.remove(target_identifier)
             if built_high_level:
                 result["actual_api_level"] = "high-level"
-            if (operation in {"Activate", "Archive", "Recover", "Revoke"} and result["status"] == "passed"
+            if (operation in {"Activate", "Archive", "Recover", "Revoke", "Destroy"}
+                    and result["status"] == "passed"
                     and target_identifier not in result.get("_identifiers", ())):
                 result.update(status="failed", library_correctness="failed", server_compatibility="unknown",
                               diagnostic="KMIP lifecycle response returned a different identifier")

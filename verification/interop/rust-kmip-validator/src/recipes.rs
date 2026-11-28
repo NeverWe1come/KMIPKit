@@ -341,6 +341,14 @@ impl Attempt<'_> {
                 "Revoke response returned a different identifier",
             ));
         }
+        if case.operation == "Destroy"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Destroy response returned a different identifier",
+            ));
+        }
         if case.operation == "Delete Attribute"
             && response.status == 0
             && response.identifier != target_identifier

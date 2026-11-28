@@ -2065,6 +2065,125 @@ class DirectTagValidatorTests(unittest.TestCase):
             suffix = "revoke-invalid-response" if invalid_response else "revoke"
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{suffix}")
 
+    def test_destroy_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for invalid_response in (False, True):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          invalid_response_identifier=invalid_response):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.destroy_operation_exchange(
+                                language, minor, route, invalid_response=invalid_response,
+                            )
+
+    def destroy_operation_exchange(self, language, minor, route, *, invalid_response=False):
+        case_id = "test-op-destroy"
+        identifier = b"kmipkit-destroy-object-fixture"
+        with tempfile.TemporaryDirectory(prefix=f"kmipkit-{language}-destroy-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                operations = []
+                destroy_responses = 0
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while process.poll() is None and time.monotonic() < deadline:
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch = only(request, 0x42000F, 1)
+                                operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                operations.append(operation)
+                                payload = only(batch, 0x420079, 1)
+                                batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                             if tag == 0x420093]
+                                if operation == 1:
+                                    self.assertEqual(only(payload, 0x420057, 5), struct.pack(">I", 2))
+                                    fields = [number(0x420057, 5, 2), wire_item(0x420094, 7, identifier)]
+                                elif operation in (18, 19, 20):
+                                    self.assertEqual(only(payload, 0x420094, 7), identifier)
+                                    fields = [wire_item(0x420094, 7, identifier)]
+                                    if operation == 19:
+                                        reason = only(payload, 0x420081, 1)
+                                        self.assertIn(only(reason, 0x420082, 5),
+                                                      [struct.pack(">I", code) for code in range(1, 8)])
+                                    if operation == 20:
+                                        destroy_responses += 1
+                                        if invalid_response and destroy_responses == 1:
+                                            fields = [wire_item(0x420094, 7, b"wrong-destroy-response-id")]
+                                else:
+                                    self.fail(f"unexpected Destroy workflow operation {operation}")
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", len(operations))),
+                                              number(0x42000D, 2, 1)),
+                                    structure(0x42000F, number(0x42005C, 5, operation), *batch_ids,
+                                              number(0x42007F, 5, 0), structure(0x42007C, *fields)),
+                                ))
+                        if process.poll() is None:
+                            self.fail(f"Destroy validator exceeded the controlled exchange deadline: {operations}")
+                        stdout, stderr = process.communicate(timeout=10)
+                        output = ((stdout + stderr).decode(errors="replace") +
+                                  (report.read_text() if report.is_file() else "no report"))
+                        if invalid_response:
+                            self.assertNotEqual(0, process.returncode, output)
+                        else:
+                            self.assertEqual(0, process.returncode, output)
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("failed" if invalid_response else "passed",
+                             results[0]["status"], report.read_text())
+            self.assertGreaterEqual(destroy_responses, 1)
+            self.assertEqual(1, operations.count(1))
+            self.assertGreaterEqual(operations.count(20), 1)
+            self.assertEqual(1, operations[0])
+            save_evidence(report, catalog_path,
+                          f"{language}-2.{minor}-{route}-destroy" +
+                          ("-invalid-response" if invalid_response else ""))
+
     def test_locate_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
