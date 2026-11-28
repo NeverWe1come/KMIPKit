@@ -34,6 +34,8 @@ import org.kmipkit.ttlv.TtlvStructure;
 import org.kmipkit.ttlv.TtlvValue;
 
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -112,6 +114,9 @@ public final class JavaKmipDriver implements AutoCloseable {
         }
         if (registerOpaqueCase(testCase)) {
             return executeRegisterOpaque(testCase, start);
+        }
+        if (registerCertificateCase(testCase)) {
+            return executeRegisterCertificate(testCase, start);
         }
         if (Set.of("test-obj-private-key", "test-obj-public-key").contains(testCase.caseId())) {
             return executeCreateKeyPairObjectCase(testCase, start);
@@ -270,7 +275,7 @@ public final class JavaKmipDriver implements AutoCloseable {
                 || "async_unknown_poll".equals(wf) && !"Poll".equals(testCase.operation())) {
             return false;
         }
-        return (registerOpaqueCase(testCase) || createSplitKeyCase(testCase)
+        return (registerOpaqueCase(testCase) || registerCertificateCase(testCase) || createSplitKeyCase(testCase)
                 || ownedObjectCase(testCase) || readOnlyProbe(testCase) || multipartHash(testCase)
                 || EXTENDED_FLUENT_OPERATIONS.contains(testCase.operation())
                 || Set.of("Cancel", "Poll").contains(testCase.operation())
@@ -631,6 +636,64 @@ public final class JavaKmipDriver implements AutoCloseable {
 
     static boolean registerOpaqueCase(CatalogLoader.CatalogCase testCase) {
         return "test-obj-opaque-object".equals(testCase.caseId());
+    }
+
+    static boolean registerCertificateCase(CatalogLoader.CatalogCase testCase) {
+        return "test-obj-certificate".equals(testCase.caseId());
+    }
+
+    private CaseOutcome executeRegisterCertificate(CatalogLoader.CatalogCase testCase, long start) {
+        var registered = new AtomicReference<UniqueIdentifier>();
+        CaseOutcome target;
+        try {
+            byte[] der = Files.readAllBytes(Path.of(testCase.requires().path("register_object_path").asText()));
+            try (var certificateType = GenericExchange.item(0x42001d, TtlvValue.Enumeration(1));
+                    var certificateValue = GenericExchange.item(0x42001e,
+                            TtlvValue.ByteString(der, CODEC_LIMITS));
+                    var usageMask = GenericExchange.item(0x42002c, TtlvValue.Integer(0x20));
+                    var algorithm = GenericExchange.item(0x420028, TtlvValue.Enumeration(6));
+                    var length = GenericExchange.item(0x42002a, TtlvValue.Integer(256));
+                    var certificateLength = GenericExchange.item(0x4200ad,
+                            TtlvValue.Integer(Math.multiplyExact(der.length, 8)));
+                    var certificate = ManagedObject.certificate(List.of(certificateType, certificateValue))) {
+                ClientBatchItem request;
+                if ("fluent".equals(connection.apiLevel())) {
+                    try (var builder = client.request().register()) {
+                        request = withBatchId(builder.attributeItem(usageMask)
+                                .attributeItem(algorithm).attributeItem(length).attributeItem(certificateLength)
+                                .object(certificate).build());
+                    }
+                } else {
+                    try (var view = certificate.view(); var object = view.copy();
+                            var attributes = TtlvStructure.create();
+                            var withMask = appendValue(attributes, 0x42002c,
+                                    TtlvValue.Integer(0x20));
+                            var withAlgorithm = appendValue(withMask, 0x420028,
+                                    TtlvValue.Enumeration(6));
+                            var withLength = appendValue(withAlgorithm, 0x42002a,
+                                    TtlvValue.Integer(256));
+                            var completeAttributes = appendValue(withLength, 0x4200ad,
+                                    TtlvValue.Integer(Math.multiplyExact(der.length, 8)));
+                            var register = RegisterRequest.create(1, completeAttributes, object)) {
+                        request = withBatchId(ClientBatchItem.register(register));
+                    }
+                }
+                target = executeRequest(testCase, request, result -> result.registerResponse().filter(payload -> {
+                    try (payload) {
+                        registered.set(payload.uniqueIdentifier());
+                        return registered.get() != null;
+                    }
+                }).isPresent(), start);
+            }
+        } catch (IOException | RuntimeException exception) {
+            target = exchangeFailure(exception, start);
+        }
+        var id = registered.get();
+        if (id == null) return target;
+        var cleanup = executeRequest(testCase, withBatchId(ClientBatchItem.destroy(id)), result ->
+                result.destroyResponse().map(value -> sameIdentifier(value.uniqueIdentifier(), id)).orElse(false), start);
+        return "passed".equals(cleanup.status()) ? target
+                : CaseOutcome.failed("Cleanup Destroy failed for the registered Certificate.", elapsedMillis(start));
     }
 
     private CaseOutcome executeAsymmetricKey(CatalogLoader.CatalogCase testCase, int format, long start) {

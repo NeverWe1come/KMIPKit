@@ -138,6 +138,7 @@ fn operation(case: &Case, connection: &Connection) -> Option<u32> {
             Some(CREATE_KEY_PAIR)
         }
         "test-op-register"
+        | "test-obj-certificate"
         | "test-obj-pgp-key"
         | "test-obj-opaque-object"
         | "test-obj-secret-data" => Some(REGISTER),

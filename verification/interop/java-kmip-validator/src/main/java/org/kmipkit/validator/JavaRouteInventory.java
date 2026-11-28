@@ -48,6 +48,10 @@ public final class JavaRouteInventory {
             return new Route(testCase.operation(), Status.EXECUTABLE_TYPED,
                     "The typed outbound role request requires explicit mutation opt-in.");
         }
+        if (JavaKmipDriver.registerCertificateCase(testCase)) {
+            return new Route(testCase.operation(), Status.EXECUTABLE_TYPED,
+                    "The driver registers and destroys an isolated Certificate object.");
+        }
         if (JavaKmipDriver.registerOpaqueCase(testCase)) {
             return new Route(testCase.operation(), Status.EXECUTABLE_TYPED,
                     "The driver registers, reads and destroys an isolated Opaque Object.");

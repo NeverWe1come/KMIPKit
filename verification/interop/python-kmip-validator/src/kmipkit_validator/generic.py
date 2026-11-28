@@ -148,7 +148,7 @@ def _operation(case, version):
             "test-op-create-key-pair": CREATE_KEY_PAIR,
             "test-obj-private-key": CREATE_KEY_PAIR, "test-obj-public-key": CREATE_KEY_PAIR,
             "test-op-register": REGISTER,
-            "test-obj-pgp-key": REGISTER, "test-obj-opaque-object": REGISTER,
+            "test-obj-certificate": REGISTER, "test-obj-pgp-key": REGISTER, "test-obj-opaque-object": REGISTER,
             "test-obj-secret-data": REGISTER, "test-op-re-key": RE_KEY,
             "test-op-derive-key": DERIVE_KEY, "test-op-certify": CERTIFY,
             "test-op-re-certify": RE_CERTIFY, "test-op-check": CHECK, "test-op-get": GET,
@@ -291,7 +291,7 @@ def run(driver, case):
     if operation == REGISTER and "register_object_ttlv" in case["requires"]:
         return _register_transparent(driver, case["requires"])
     if operation == REGISTER and case["case_id"] in {
-        "test-obj-pgp-key", "test-obj-opaque-object", "test-obj-secret-data",
+        "test-obj-certificate", "test-obj-pgp-key", "test-obj-opaque-object", "test-obj-secret-data",
     }:
         return _register_managed_object(driver, case)
     if operation in EXTENDED_OPERATIONS:

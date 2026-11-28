@@ -859,7 +859,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.register_operation_exchange(language, minor, route)
 
-    def test_pgp_and_opaque_object_rows_across_supported_api_levels(self):
+    def test_managed_object_rows_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
             "c": ("generic-ttlv", "typed-protocol"),
@@ -870,6 +870,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             for minor in (0, 1):
                 for route in routes[language]:
                     for case_id, object_name in (
+                        ("test-obj-certificate", "Certificate"),
                         ("test-obj-pgp-key", "PGP Key"),
                         ("test-obj-opaque-object", "Opaque Object"),
                         ("test-obj-secret-data", "Secret Data"),
@@ -887,6 +888,10 @@ class DirectTagValidatorTests(unittest.TestCase):
             catalog = normative_catalog(f"2.{minor}")
             selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
             self.assertEqual(1, len(selected))
+            if case_id == "test-obj-certificate":
+                selected[0]["requires"]["register_object_path"] = str(
+                    INTEROP / "rust-kmip-validator/tests/fixtures/certificate.der"
+                )
             catalog = with_cases(catalog, selected)
             catalog_path = work / "catalog.json"
             catalog_path.write_text(json.dumps(catalog))
@@ -944,13 +949,14 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertEqual(1, len(object_types), payload)
                                         expected_object_type = {
                                             "test-op-register": 2,
+                                            "test-obj-certificate": 1,
                                             "test-obj-pgp-key": 9,
                                             "test-obj-opaque-object": 8,
                                             "test-obj-secret-data": 7,
                                         }[case_id]
                                         self.assertEqual([expected_object_type], object_types, payload)
                                         object_tags = [tag for tag, kind, value in payload
-                                                       if tag in {0x42005B, 0x420064, 0x42006D, 0x420085,
+                                                       if tag in {0x420013, 0x42005B, 0x420064, 0x42006D, 0x420085,
                                                                   0x42008F, 0x4200BD} and kind == 1]
                                         self.assertEqual(1, len(object_tags), payload)
                                         fields = [wire_item(0x420094, 7, identifier_value)]

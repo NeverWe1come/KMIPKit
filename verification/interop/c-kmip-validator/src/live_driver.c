@@ -11288,16 +11288,21 @@ static kmip_execution_outcome_t execute_generic_transparent_register(
 static void generic_ext_cleanup(kmip_live_client_t *client, const generic_ext_ctx_t *ctx);
 
 static kmip_execution_outcome_t execute_generic_managed_object_register(
-    kmip_live_client_t *client, const char *object_name) {
+    kmip_live_client_t *client, const kmip_test_case_t *test_case) {
     static const uint8_t key_material[32] = {
         0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
         0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
         0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
         0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41,
     };
+    const char *object_name = test_case ? test_case->object_type : NULL;
     uint32_t object_type = 0;
     uint32_t object_tag = 0;
-    if (strcmp(object_name, "PGP Key") == 0) {
+    if (!object_name) return outcome_not_run("The generic Register fixture has no managed object type.");
+    if (strcmp(object_name, "Certificate") == 0) {
+        object_type = 1;
+        object_tag = 0x420013;
+    } else if (strcmp(object_name, "PGP Key") == 0) {
         object_type = 9;
         object_tag = 0x4200bd;
     } else if (strcmp(object_name, "Opaque Object") == 0) {
@@ -11316,7 +11321,19 @@ static kmip_execution_outcome_t execute_generic_managed_object_register(
     kmipkit_ttlv_structure_t *key_block = make_ttlv_struct();
     kmipkit_ttlv_structure_t *key_value = make_ttlv_struct();
     bool built = payload && attributes && object && append_ttlv_enum(client, &payload, 0x420057, object_type);
-    if (built && object_type == 8) {
+    uint8_t *certificate_data = NULL;
+    uint64_t certificate_length = 0;
+    if (built && object_type == 1) {
+        const char *path = test_case->register_object_path[0] ?
+            test_case->register_object_path : test_case->certificate_object_path;
+        built = read_register_fixture_bytes(path, &certificate_data, &certificate_length) == 0 &&
+            append_ttlv_enum(client, &attributes, 0x420028, 6) &&
+            append_ttlv_int(client, &attributes, 0x42002a, 256) &&
+            append_ttlv_int(client, &attributes, 0x42002c, 0x20) &&
+            append_ttlv_int(client, &attributes, 0x4200ad, (int64_t)certificate_length * 8) &&
+            append_ttlv_enum(client, &object, 0x42001d, 1) &&
+            append_ttlv_bytes(client, &object, 0x42001e, certificate_data, (size_t)certificate_length);
+    } else if (built && object_type == 8) {
         static const uint8_t opaque_data[] = "KMIPKit generic opaque fixture";
         built = append_ttlv_enum(client, &object, 0x420059, 0x80000001) &&
             append_ttlv_bytes(client, &object, 0x42005a, opaque_data, sizeof(opaque_data) - 1);
@@ -11341,6 +11358,10 @@ static kmip_execution_outcome_t execute_generic_managed_object_register(
     if (object) kmipkit_ttlv_structure_release(object);
     if (key_block) kmipkit_ttlv_structure_release(key_block);
     if (key_value) kmipkit_ttlv_structure_release(key_value);
+    if (certificate_data) {
+        OPENSSL_cleanse(certificate_data, (size_t)certificate_length);
+        free(certificate_data);
+    }
     if (!built) {
         if (payload) kmipkit_ttlv_structure_release(payload);
         kmip_execution_outcome_t failure = {.executed = true, .library_failed = true};
@@ -11366,6 +11387,7 @@ static uint32_t generic_extended_operation(const char *id) {
         strcmp(id, "test-obj-private-key") == 0 ||
         strcmp(id, "test-obj-public-key") == 0) return 0x02;
     if (strcmp(id, "test-op-register") == 0 ||
+        strcmp(id, "test-obj-certificate") == 0 ||
         strcmp(id, "test-obj-pgp-key") == 0 ||
         strcmp(id, "test-obj-opaque-object") == 0 ||
         strcmp(id, "test-obj-secret-data") == 0) return 0x03;
@@ -12788,8 +12810,9 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
             (strcmp(test_case->mutation, "read_only") == 0 || ((rng || owned || extended || hash_workflow || multipart_hash || get_key_block || key_material_format) && client->allow_mutations))) {
             if (strcmp(case_id, "test-obj-pgp-key") == 0 ||
                 strcmp(case_id, "test-obj-opaque-object") == 0 ||
-                strcmp(case_id, "test-obj-secret-data") == 0)
-                return execute_generic_managed_object_register(client, test_case->object_type);
+                strcmp(case_id, "test-obj-secret-data") == 0 ||
+                strcmp(case_id, "test-obj-certificate") == 0)
+                return execute_generic_managed_object_register(client, test_case);
             if (key_material_format && client->allow_mutations && strcmp(test_case->mutation, "mutating") == 0)
                 return execute_generic_asymmetric_key(client, key_material_format);
             if (get_key_block && client->allow_mutations && strcmp(test_case->mutation, "mutating") == 0)

@@ -121,7 +121,7 @@ final class GenericExchange {
         return switch (testCase.caseId()) {
             case "test-op-create", "test-obj-symmetric-key" -> CREATE;
             case "test-op-create-key-pair", "test-obj-private-key", "test-obj-public-key" -> CREATE_KEY_PAIR;
-            case "test-op-register", "test-obj-pgp-key", "test-obj-opaque-object",
+            case "test-op-register", "test-obj-certificate", "test-obj-pgp-key", "test-obj-opaque-object",
                     "test-obj-secret-data" -> REGISTER;
             case "test-op-re-key" -> RE_KEY;
             case "test-op-derive-key" -> DERIVE_KEY;
@@ -1498,7 +1498,7 @@ final class GenericExchange {
             if (JavaKmipDriver.transparentRegisterCase(testCase)) {
                 return runTransparentRegister(testCase, connection, minor, start);
             }
-            if (Set.of("test-obj-pgp-key", "test-obj-opaque-object", "test-obj-secret-data")
+            if (Set.of("test-obj-certificate", "test-obj-pgp-key", "test-obj-opaque-object", "test-obj-secret-data")
                     .contains(testCase.caseId())) {
                 return runManagedObjectRegister(testCase, connection, minor, cleanup, start);
             }
@@ -1613,6 +1613,7 @@ final class GenericExchange {
             ConnectionConfig connection, int minor, List<byte[]> cleanup, long start) {
         String objectName = testCase.requires().path("object_type").asText();
         int type = switch (objectName) {
+            case "Certificate" -> 1;
             case "PGP Key" -> 9;
             case "Opaque Object" -> 8;
             case "Secret Data" -> 7;
@@ -1620,9 +1621,25 @@ final class GenericExchange {
         };
         if (type == 0) return JavaKmipDriver.CaseOutcome.notRun(
                 "The generic Register recipe does not support this managed object.", elapsed(start));
-        try (var objectType = item(0x420057, TtlvValue.Enumeration(type));
+        try {
+            byte[] certificateData = type == 1 ? Files.readAllBytes(
+                    Path.of(testCase.requires().path("register_object_path").asText())) : new byte[0];
+            try (var objectType = item(0x420057, TtlvValue.Enumeration(type));
                 var usageMask = item(0x42002c, TtlvValue.Integer(type == 7 ? 12 : 4));
-                var attributes = type == 8 ? structureItem(0x420125) : structureItem(0x420125, usageMask);
+                var certificateUsageMask = item(0x42002c, TtlvValue.Integer(0x20));
+                var certificateAlgorithm = item(0x420028, TtlvValue.Enumeration(6));
+                var certificateLengthBits = item(0x42002a, TtlvValue.Integer(256));
+                var certificateValueLength = item(0x4200ad,
+                        TtlvValue.Integer(Math.multiplyExact(certificateData.length, 8)));
+                var attributes = switch (type) {
+                    case 8 -> structureItem(0x420125);
+                    case 1 -> structureItem(0x420125, certificateAlgorithm, certificateLengthBits,
+                            certificateUsageMask, certificateValueLength);
+                    default -> structureItem(0x420125, usageMask);
+                };
+                var certificateType = item(0x42001d, TtlvValue.Enumeration(1));
+                var certificateValue = item(0x42001e, TtlvValue.ByteString(certificateData, LIMITS));
+                var certificate = structureItem(0x420013, certificateType, certificateValue);
                 var opaqueType = item(0x420059, TtlvValue.Enumeration(0x80000001L));
                 var opaqueBytes = item(0x42005a, TtlvValue.ByteString(
                         "KMIPKit generic opaque fixture".getBytes(StandardCharsets.US_ASCII), LIMITS));
@@ -1640,6 +1657,7 @@ final class GenericExchange {
                 var secretType = item(0x420086, TtlvValue.Enumeration(1));
                 var secret = structureItem(0x420085, secretType, keyBlock.copy());
                 var object = switch (type) {
+                    case 1 -> certificate.copy();
                     case 8 -> opaqueObject.copy();
                     case 9 -> pgp.copy();
                     default -> secret.copy();
@@ -1650,6 +1668,10 @@ final class GenericExchange {
                 if (identifier != null) cleanup.add(identifier);
                 return identifier != null;
             }, start);
+            }
+        } catch (IOException exception) {
+            return JavaKmipDriver.CaseOutcome.notRun(
+                    "The Certificate fixture could not be read: " + exception.getMessage(), elapsed(start));
         }
     }
 
