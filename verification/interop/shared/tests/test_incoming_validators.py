@@ -801,8 +801,9 @@ class DirectTagValidatorTests(unittest.TestCase):
             evidence, = json.loads(report.read_text())["cases"]
             self.assertEqual(evidence["case_id"], case_id)
             self.assertEqual(evidence["status"], "passed")
-            save_evidence(report, catalog_path,
-                          f"{language}-2.{minor}-{route}-{case_id}-correlated-cleanup")
+            evidence_suffix = ("unknown-correlation" if case_id == "test-async-unknown-correlation-rejected"
+                               else "correlated-cleanup")
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}-{evidence_suffix}")
 
     def reject_certificate_prerequisite(self, language, minor, api):
         catalog = version_catalog(f"2.{minor}")
