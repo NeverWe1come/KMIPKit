@@ -12942,11 +12942,11 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->case_id, "test-attr-certificate-attributes") == 0 &&
         register_object_path[0] != '\0';
     bool register_certificate_object_workflow =
-        strcmp(test_case->case_id, "test-op-register") == 0 ||
         strcmp(test_case->case_id, "test-obj-certificate") == 0;
     bool register_certificate_request_workflow =
         strcmp(test_case->case_id, "test-obj-certificate-request") == 0;
     bool register_opaque_object_workflow =
+        strcmp(test_case->case_id, "test-op-register") == 0 ||
         strcmp(test_case->case_id, "test-obj-opaque-object") == 0;
     bool register_pgp_key_workflow =
         strcmp(test_case->case_id, "test-obj-pgp-key") == 0;

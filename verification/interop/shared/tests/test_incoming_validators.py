@@ -646,6 +646,129 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, operations.count(0x1D), operations)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-re-key-key-pair")
 
+    def test_register_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.register_operation_exchange(language, minor, route)
+
+    def register_operation_exchange(self, language, minor, route):
+        case_id = "test-op-register"
+        identifier_value = b"kmipkit-registered-object-fixture"
+        with tempfile.TemporaryDirectory(prefix="kmipkit-register-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                operations = []
+                registered = False
+                destroyed = False
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while time.monotonic() < deadline:
+                            if process.poll() is not None:
+                                break
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch_items = [(kind, value) for tag, kind, value in request
+                                               if tag == 0x42000F]
+                                self.assertTrue(batch_items, "Register request contained no Batch Items")
+                                response_items = []
+                                for batch_kind, batch in batch_items:
+                                    self.assertEqual(batch_kind, 1)
+                                    operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    operations.append(operation)
+                                    payload = only(batch, 0x420079, 1)
+                                    batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                                 if tag == 0x420093]
+                                    if operation == 3:
+                                        self.assertFalse(registered, "Register ran more than once")
+                                        object_types = [int.from_bytes(value, "big") for tag, kind, value in payload
+                                                        if tag == 0x420057 and kind == 5]
+                                        self.assertEqual(1, len(object_types), payload)
+                                        object_tags = [tag for tag, kind, value in payload
+                                                       if tag in {0x42005B, 0x420064, 0x42006D, 0x420085,
+                                                                  0x42008F, 0x4200BD} and kind == 1]
+                                        self.assertEqual(1, len(object_tags), payload)
+                                        fields = [wire_item(0x420094, 7, identifier_value)]
+                                        registered = True
+                                    elif operation == 19:
+                                        self.assertTrue(registered, "Revoke cleanup preceded Register")
+                                        self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                        fields = [wire_item(0x420094, 7, identifier_value)]
+                                    elif operation == 20:
+                                        self.assertTrue(registered, "Destroy cleanup preceded Register")
+                                        self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                        fields = [wire_item(0x420094, 7, identifier_value)]
+                                        destroyed = True
+                                    else:
+                                        self.fail(f"unexpected Register workflow operation {operation}")
+                                    response_items.append(structure(
+                                        0x42000F, number(0x42005C, 5, operation), *batch_ids,
+                                        number(0x42007F, 5, 0), structure(0x42007C, *fields),
+                                    ))
+                                header = structure(
+                                    0x42007A, version(minor),
+                                    wire_item(0x420092, 9, struct.pack(">Q", len(operations))),
+                                    number(0x42000D, 2, len(response_items)),
+                                )
+                                channel.sendall(structure(0x42007B, header, *response_items))
+                        if process.poll() is None:
+                            self.fail("Register validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=10)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertTrue(registered and destroyed, operations)
+            self.assertTrue(operations in ([3, 20], [3, 19, 20]), operations)
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-register")
+
     def test_import_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "high-level"),
