@@ -221,6 +221,13 @@ pub(crate) fn run_case(case: &Case, connection: &Connection, client: &mut Client
             result.library_correctness = "failed";
             result
         }
+        Err(crate::recipes::Failure::ObservedAssertion(observed, reason)) => {
+            let mut result = result_from_observation(case, connection, &observed);
+            result.status = "failed";
+            result.server_compatibility = "unknown";
+            reason.clone_into(&mut result.diagnostic);
+            result
+        }
         Err(crate::recipes::Failure::Library(error)) => {
             if let Some(result) = error.server_operation_result() {
                 observed_result(

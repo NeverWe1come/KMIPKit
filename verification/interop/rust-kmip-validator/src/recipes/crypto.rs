@@ -1,6 +1,6 @@
 //! Build the same single-part KMIP 2.x inputs through the typed and Fluent APIs.
 
-use super::{parameters, plain, Attempt, Failure};
+use super::{Attempt, Failure, parameters, plain};
 use crate::driver::Observed;
 use crate::models::Case;
 use kmipkit::protocol::{
@@ -26,8 +26,7 @@ impl Attempt<'_> {
         let input = b"abc";
         let request = self.hash_request(input, None, None)?;
         let response = self.exchange(request)?;
-        verify_digest(&response, input)?;
-        Ok(response)
+        verify_digest(response, input)
     }
 
     pub(super) fn multipart_hash(&mut self) -> Result<Observed, Failure> {
@@ -39,17 +38,23 @@ impl Attempt<'_> {
         if observed.status != 0 {
             return Ok(observed);
         }
-        let correlation = observed
+        let Some(correlation) = observed
             .correlation
+            .as_ref()
             .filter(|value| value.with_bytes(|bytes| !bytes.is_empty()))
-            .ok_or(Failure::Assertion(
+        else {
+            return Err(Failure::ObservedAssertion(
+                observed,
                 "multipart Hash did not return a correlation value",
-            ))?;
+            ));
+        };
         if observed.bytes.is_some() {
-            return Err(Failure::Assertion(
+            return Err(Failure::ObservedAssertion(
+                observed,
                 "multipart Hash returned a digest before Final",
             ));
         }
+        let correlation = SecretBytes::new(correlation.with_bytes(<[u8]>::to_vec));
         let update = self.hash_request(UPDATE, None, Some(&correlation))?;
         let observed = self.exchange(update)?;
         if observed.status != 0 {
@@ -59,14 +64,14 @@ impl Attempt<'_> {
             returned.with_bytes(|value| correlation.with_bytes(|expected| value == expected))
         });
         if observed.bytes.is_some() || !update_correlation_matches {
-            return Err(Failure::Assertion(
+            return Err(Failure::ObservedAssertion(
+                observed,
                 "multipart Hash returned unexpected Update fields",
             ));
         }
         let final_request = self.hash_request(LAST, Some(true), Some(&correlation))?;
         let response = self.exchange(final_request)?;
-        verify_digest(&response, b"KMIP Hash!")?;
-        Ok(response)
+        verify_digest(response, b"KMIP Hash!")
     }
 
     fn hash_request(
@@ -287,7 +292,7 @@ impl Attempt<'_> {
     }
 }
 
-fn verify_digest(response: &Observed, input: &[u8]) -> Result<(), Failure> {
+fn verify_digest(response: Observed, input: &[u8]) -> Result<Observed, Failure> {
     let digest = Sha256::digest(input);
     if response.status == 0
         && !response
@@ -295,11 +300,12 @@ fn verify_digest(response: &Observed, input: &[u8]) -> Result<(), Failure> {
             .as_ref()
             .is_some_and(|bytes| bytes.with_bytes(|value| value == &digest[..]))
     {
-        return Err(Failure::Assertion(
+        return Err(Failure::ObservedAssertion(
+            response,
             "Hash did not return the SHA-256 known answer",
         ));
     }
-    Ok(())
+    Ok(response)
 }
 
 fn required_proof(proof: Option<SecretBytes>) -> Result<SecretBytes, Failure> {

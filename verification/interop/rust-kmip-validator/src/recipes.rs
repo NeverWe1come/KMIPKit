@@ -21,6 +21,7 @@ pub(crate) enum Failure {
     Prerequisite(&'static str),
     Library(kmipkit::ClientError),
     Assertion(&'static str),
+    ObservedAssertion(Observed, &'static str),
 }
 impl From<kmipkit::ClientError> for Failure {
     fn from(error: kmipkit::ClientError) -> Self {
