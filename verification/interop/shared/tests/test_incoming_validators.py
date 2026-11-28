@@ -249,6 +249,113 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.get_operation_exchange(language, minor, route)
 
+    def test_get_attribute_list_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.get_attribute_list_exchange(language, minor, route)
+
+    def get_attribute_list_exchange(self, language, minor, route):
+        case_id = "test-op-get-attribute-list"
+        identifier_value = b"kmipkit-attribute-list-fixture"
+        identifier = wire_item(0x420094, 7, identifier_value)
+        with tempfile.TemporaryDirectory(prefix="kmipkit-get-attribute-list-") as dirname:
+            work = Path(dirname)
+            full_catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in full_catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(full_catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        exchanges = 0
+                        seen = []
+                        deadline = time.monotonic() + 60
+                        while process.poll() is None and time.monotonic() < deadline:
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch = only(request, 0x42000F, 1)
+                                operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                self.assertIn(operation, (1, 12, 19, 20),
+                                              f"unexpected Get Attribute List operation {operation}")
+                                seen.append(operation)
+                                item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                            if tag == 0x420093]
+                                payload = only(batch, 0x420079, 1)
+                                if operation == 1:
+                                    self.assertEqual(only(payload, 0x420057, 5), struct.pack(">I", 2))
+                                    fields = [number(0x420057, 5, 2), identifier]
+                                elif operation == 12:
+                                    self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                    fields = [identifier,
+                                              number(0x42013B, 5, 0x420028),
+                                              number(0x42013B, 5, 0x42002A),
+                                              number(0x42013B, 5, 0x420053),
+                                              number(0x42013B, 5, 0x42008D)]
+                                else:
+                                    self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                    fields = [identifier]
+                                exchanges += 1
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", exchanges)),
+                                              number(0x42000D, 2, 1)),
+                                    structure(0x42000F, number(0x42005C, 5, operation), *item_ids,
+                                              number(0x42007F, 5, 0), structure(0x42007C, *fields)),
+                                ))
+                        if process.poll() is None:
+                            self.fail("Get Attribute List validator exceeded the controlled exchange deadline")
+                        self.assertIn(12, seen, f"Get Attribute List target was not exchanged: {seen!r}")
+                        stdout, stderr = process.communicate(timeout=15)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-get-attribute-list")
+
     def get_operation_exchange(self, language, minor, route):
         case_id = "test-op-get"
         identifier_value = b"kmipkit-get-object-fixture"
