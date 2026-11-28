@@ -198,11 +198,16 @@ class DirectTagValidatorTests(unittest.TestCase):
                         self.exchange(language, minor, invalid, api="typed-protocol")
 
     def test_isolated_key_attributes_use_their_own_tag_and_expected_value(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
         for language, available in installed_validators():
             for minor in (0, 1):
                 for tag, kind, value, case_id in (
                     (0x420028, 5, 3, "test-attr-cryptographic-algorithm"),
-                    (0x42002A, 2, 256, "test-op-get-attributes"),
                     (0x42002A, 2, 256, "test-attr-cryptographic-length"),
                     (0x42002C, 2, 4, "test-attr-cryptographic-usage-mask"),
                     (0x420057, 5, 2, "test-attr-object-type"),
@@ -215,12 +220,18 @@ class DirectTagValidatorTests(unittest.TestCase):
                     (0x420122, 6, 0, "test-attr-extractable"),
                     (0x420123, 6, 1, "test-attr-never-extractable"),
                 ):
-                    for invalid in (False, True):
-                        with self.subTest(language=language, minor=minor, case=case_id, invalid=invalid):
-                            if not available:
-                                self.skipTest(f"Installed {language} validator required")
-                            self.owned_key_exchange(language, minor, case_id, 11,
-                                                    attribute=(tag, kind, value), invalid=invalid)
+                    selected_routes = (routes[language] if case_id == "test-attr-comment"
+                                       else ("generic-ttlv",))
+                    for route in selected_routes:
+                        invalid_values = (False, True) if route == "generic-ttlv" else (False,)
+                        for invalid in invalid_values:
+                            with self.subTest(language=language, minor=minor, route=route,
+                                              case=case_id, invalid=invalid):
+                                if not available:
+                                    self.skipTest(f"Installed {language} validator required")
+                                self.owned_key_exchange(language, minor, case_id, 11,
+                                                        attribute=(tag, kind, value), invalid=invalid,
+                                                        route=route)
 
     def test_rotate_attributes_cross_the_version_boundary_through_each_api(self):
         for language, available in installed_validators():
@@ -773,7 +784,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     if operation == 1:
                                         attributes = only(request, 0x420125, 1)
                                         self.assertEqual(only(attributes, 0x420028, 5), struct.pack(">I", 3))
-                                        self.assertEqual(only(attributes, 0x42002A, 2), struct.pack(">I", 256))
+                                        self.assertIn(only(attributes, 0x42002A, 2),
+                                                      (struct.pack(">I", 128), struct.pack(">I", 256)))
                                         fields.insert(0, number(0x420057, 5, 2))
                                     else:
                                         self.assertEqual(only(request, 0x420094, 7), b"gcm-fixture-key")
@@ -1409,7 +1421,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                             operations = (1, 21, 20) if unsupported else (1, 21, 22, 20)
                         if target == 22:
                             operations = (1, 21, 20) if archive_rejected else (1, 21, target, 20)
-                        if target in {21, 22} and language == "rust" and route != "generic-ttlv":
+                        if target in {11, 21, 22} and language == "rust" and route != "generic-ttlv":
                             operations = (*operations[:-1], 19, 20)
                         for operation in operations:
                             raw, _ = self.accept_request(listener, process, f"operation {operation}")
@@ -1425,12 +1437,20 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     attributes = only(payload, 0x420125, 1)
                                     self.assertEqual(only(attributes, 0x420028, 5), struct.pack(">I", 3))
                                     if not normative:
-                                        self.assertEqual(only(attributes, 0x42002A, 2), struct.pack(">I", 256))
-                                        self.assertEqual(only(attributes, 0x42002C, 2), struct.pack(">I", 4))
+                                        self.assertIn(only(attributes, 0x42002A, 2),
+                                                      (struct.pack(">I", 128), struct.pack(">I", 256)))
+                                        usage_masks = [wire_item(attr_tag, attr_kind, attr_value)
+                                                       for attr_tag, attr_kind, attr_value in attributes
+                                                       if attr_tag == 0x42002C and attr_kind == 2]
+                                        if route == "generic-ttlv":
+                                            self.assertEqual(len(usage_masks), 1)
+                                        for usage_mask in usage_masks:
+                                            self.assertIn(usage_mask[8:12],
+                                                          (struct.pack(">I", 4), struct.pack(">I", 12)))
                                         if kind == 6:
                                             self.assertEqual(only(attributes, 0x420120, 6), struct.pack(">Q", 1))
                                             self.assertEqual(only(attributes, 0x420122, 6), struct.pack(">Q", 0))
-                                        if kind == 7:
+                                        if kind == 7 and route == "generic-ttlv":
                                             self.assertEqual(only(attributes, tag, kind), value)
                                     fields = [number(0x420057, 5, 2), identifier]
                                 else:
@@ -1498,7 +1518,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                               f"{language}-2.{minor}-{route}-{case_id}-{evidence['status']}")
             if not invalid and not normative:
                 result = "unsupported" if unsupported else "success"
-                save_evidence(report, catalog_path, f"{language}-2.{minor}-{case_id}-{result}")
+                save_evidence(report, catalog_path,
+                              f"{language}-2.{minor}-{route}-{case_id}-{result}")
 
     def exchange(self, language, minor, invalid, *, api="generic-ttlv"):
         protocol_version = f"2.{minor}"

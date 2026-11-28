@@ -12507,6 +12507,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->operation, "Get") != 0 && strcmp(test_case->operation, "Destroy") != 0 &&
         strcmp(test_case->operation, "Activate") != 0 && strcmp(test_case->operation, "Archive") != 0 &&
         strcmp(test_case->operation, "Recover") != 0 && strcmp(test_case->operation, "Obtain Lease") != 0 &&
+        strcmp(test_case->operation, "Get Attributes") != 0 &&
         strcmp(test_case->case_id, "test-op-get-usage-allocation") != 0 &&
         strcmp(test_case->operation, "Get Attribute List") != 0 && strcmp(test_case->operation, "Check") != 0 &&
         strcmp(test_case->operation, "Export") != 0 &&
@@ -13585,10 +13586,28 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
                         attribute_reference.attribute_name_data = (const uint8_t *)attr_name;
                         attribute_reference.attribute_name_length = (uint64_t)strlen(attr_name);
                     }
-                    status = build_get_attributes_item(
-                        get_attr_uid, &attribute_reference, 1, &item);
+                    if (fluent_route) {
+                        kmipkit_fluent_get_attributes_params_t params =
+                            KMIPKIT_FLUENT_GET_ATTRIBUTES_PARAMS_INIT;
+                        params.has_unique_identifier = get_attr_uid != NULL;
+                        if (get_attr_uid) params.unique_identifier = *get_attr_uid;
+                        params.attribute_references = &attribute_reference;
+                        params.attribute_reference_count = 1;
+                        status = kmipkit_fluent_item_get_attributes(&params, &item);
+                    } else {
+                        status = build_get_attributes_item(
+                            get_attr_uid, &attribute_reference, 1, &item);
+                    }
                 } else {
-                    status = build_get_attributes_item(get_attr_uid, NULL, 0, &item);
+                    if (fluent_route) {
+                        kmipkit_fluent_get_attributes_params_t params =
+                            KMIPKIT_FLUENT_GET_ATTRIBUTES_PARAMS_INIT;
+                        params.has_unique_identifier = get_attr_uid != NULL;
+                        if (get_attr_uid) params.unique_identifier = *get_attr_uid;
+                        status = kmipkit_fluent_item_get_attributes(&params, &item);
+                    } else {
+                        status = build_get_attributes_item(get_attr_uid, NULL, 0, &item);
+                    }
                 }
             } else if (add_attribute_workflow) {
                 status = build_comment_attribute_mutation_item(
