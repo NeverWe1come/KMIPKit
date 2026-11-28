@@ -2438,8 +2438,9 @@ class PythonKmipDriver:
             if outcome["status"] != "passed":
                 return outcome
             expected_digest = hashlib.sha256(b"".join(chunks)).digest() if end else None
-            valid_correlation = bool(returned) if init else returned is None
-            if not valid_correlation or outcome["_bytes"] != expected_digest:
+            correlation_matches = init or returned is None or returned == correlation
+            valid_correlation = bool(returned) if init else correlation_matches
+            if not valid_correlation or not correlation_matches or outcome["_bytes"] != expected_digest:
                 return {**outcome, "status": "failed", "library_correctness": "failed",
                         "server_compatibility": "unknown", "diagnostic": "Multipart Hash response fields did not match the stage"}
             if init:

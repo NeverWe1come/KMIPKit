@@ -589,18 +589,28 @@ final class GenericExchange {
             for (int index = 0; index < chunks.size(); index++) {
                 var frame = new HashFrame(index, chunks.get(index).getBytes(StandardCharsets.US_ASCII), correlation.get());
                 outcome = execute(connection, HASH, minor, null, 0, frame, payload -> {
-                    if (frame.index() == 1) return payload.itemCount() == 0;
-                    if (payload.itemCount() != 1) return false;
-                    try (var field = payload.itemAt(0); var tag = field.tag(); var value = field.value()) {
-                        if (field.itemType() != TtlvItemType.ByteString) return false;
-                        if (frame.index() == 0 && tag.raw() == 0x4200d6) {
-                            byte[] bytes = value.bytes();
-                            correlation.set(bytes);
-                            return bytes.length != 0;
+                    byte[] returnedData = null;
+                    byte[] returnedCorrelation = null;
+                    for (int fieldIndex = 0; fieldIndex < payload.itemCount(); fieldIndex++) {
+                        try (var field = payload.itemAt(fieldIndex); var tag = field.tag(); var value = field.value()) {
+                            if (field.itemType() != TtlvItemType.ByteString) return false;
+                            if (tag.raw() == 0x4200d6 && returnedCorrelation == null) {
+                                returnedCorrelation = value.bytes();
+                            } else if (tag.raw() == 0x4200c2 && returnedData == null) {
+                                returnedData = value.bytes();
+                            } else {
+                                return false;
+                            }
                         }
-                        return frame.index() == 2 && tag.raw() == 0x4200c2
-                                && Arrays.equals(value.bytes(), expected);
                     }
+                    if (frame.index() == 0) {
+                        if (returnedData != null || returnedCorrelation == null || returnedCorrelation.length == 0) return false;
+                        correlation.set(returnedCorrelation);
+                        return true;
+                    }
+                    if (returnedCorrelation != null && !Arrays.equals(returnedCorrelation, frame.correlation())) return false;
+                    if (frame.index() == 1) return returnedData == null;
+                    return returnedData != null && Arrays.equals(returnedData, expected);
                 }, start);
                 if (!"passed".equals(outcome.status())) return outcome;
             }

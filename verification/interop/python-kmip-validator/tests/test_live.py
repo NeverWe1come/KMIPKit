@@ -16,6 +16,73 @@ from kmipkit_validator.controlled_peer import (
 
 
 class ControlledExchangeTests(unittest.TestCase):
+    def test_multipart_hash_accepts_optional_matching_update_correlation(self):
+        catalog = json.loads(DEFAULT_CATALOG.read_text(encoding="utf-8"))
+        case = next(entry for entry in catalog["test_cases"]
+                    if entry["case_id"] == "test-multipart-hash-sha256")
+        correlation = b"controlled-multipart-correlation"
+        digest = hashlib.sha256(b"KMIP Hash!").digest()
+        for version in ("2.0", "2.1"):
+            minor = int(version[-1])
+            for api_level in ("generic-ttlv", "typed-protocol", "fluent"):
+                for repeat_update_correlation in (False, True):
+                    with self.subTest(version=version, api_level=api_level,
+                                      repeat_update_correlation=repeat_update_correlation):
+                        stage = [0]
+
+                        def response_factory(request):
+                            tree = parse_children(request[8:])
+                            batch = next(parse_children(value) for tag, kind, value in tree
+                                         if tag == 0x42000F and kind == 1)
+                            self.assertEqual(0x27, int.from_bytes(find_value(batch, 0x42005C), "big"))
+                            request_id = find_value(batch, 0x420093)
+                            response_payload = []
+                            if stage[0] == 0 or (stage[0] == 1 and repeat_update_correlation):
+                                response_payload.append(item(0x4200D6, 8, correlation))
+                            if stage[0] == 2:
+                                response_payload.append(item(0x4200C2, 8, digest))
+                                response_payload.append(item(0x4200D6, 8, correlation))
+                            response_item = [enumeration(0x42005C, 0x27)]
+                            if request_id is not None:
+                                response_item.append(item(0x420093, 8, request_id))
+                            response_item.extend((enumeration(0x42007F, 0),
+                                                  structure(0x42007C, *response_payload)))
+                            response_header = structure(
+                                0x42007A,
+                                structure(0x420069, item(0x42006A, 2, struct.pack(">i", 2)),
+                                          item(0x42006B, 2, struct.pack(">i", minor))),
+                                item(0x420092, 9, struct.pack(">q", 1_794_268_800)),
+                                item(0x42000D, 2, struct.pack(">i", 1)),
+                            )
+                            stage[0] += 1
+                            return structure(0x42007B, response_header,
+                                             structure(0x42000F, *response_item))
+
+                        peer = ControlledTlsPeer(protocol_version=version, response_factory=response_factory,
+                                                connection_count=3)
+                        connection = {
+                            "server_id": "loopback", "protocol_version": version,
+                            "transport": "raw_tls", "encoding": "TTLV", "api_level": api_level,
+                            "endpoints": {"raw_tls": {"host": "127.0.0.1", "port": peer.port}},
+                            "tls": {
+                                "ca_cert_path": str(PKI / "server-cert.pem"),
+                                "client_cert_path": str(PKI / "client-cert.pem"),
+                                "client_key_path": str(PKI / "client-key.pem"),
+                                "server_name_override": "localhost",
+                                "connect_timeout_seconds": 5, "read_timeout_seconds": 5,
+                            },
+                        }
+                        driver = None
+                        try:
+                            driver = PythonKmipDriver(connection)
+                            result = driver.execute_case(case)
+                            self.assertEqual("passed", result["status"], result.get("diagnostic"))
+                            self.assertEqual(3, len(peer.requests))
+                        finally:
+                            if driver is not None:
+                                driver.close()
+                            peer.close()
+
     def test_every_applicable_catalog_operation_is_sent_to_a_controlled_kmip_peer(self):
         from kmipkit import extensions, protocol_values
 
@@ -37,7 +104,7 @@ class ControlledExchangeTests(unittest.TestCase):
                 and case.get("requires", {}).get("workflow_type") != "server_to_client"
                 and PythonKmipDriver.supports(case, "typed-protocol")
             ]
-            self.assertEqual(len(cases), {"2.0": 128, "2.1": 135}[protocol_version])
+            self.assertEqual(len(cases), {"2.0": 129, "2.1": 136}[protocol_version])
             for case in cases:
                 for encoding, transport in network_combinations:
                     with self.subTest(

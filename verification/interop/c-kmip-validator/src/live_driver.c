@@ -1717,6 +1717,8 @@ static bool hash_response_ttlv_matches(
     const uint8_t *expected_bytes,
     uint64_t expected_bytes_length,
     uint32_t field_tag,
+    const uint8_t *optional_correlation,
+    uint64_t optional_correlation_length,
     int32_t *out_status) {
     uint8_t present = 0;
     kmipkit_ttlv_structure_t *payload = NULL;
@@ -1750,10 +1752,40 @@ static bool hash_response_ttlv_matches(
     if (status == 0 && response_payload_found)
         status = kmipkit_ttlv_structure_view_item_count(payload_view, &payload_field_count);
     valid = valid && status == 0 && response_payload_found &&
-        payload_field_count == (field_tag ? 1U : 0U);
-    if (valid && field_tag) {
+        (field_tag ? (payload_field_count == 1U ||
+                      (optional_correlation && payload_field_count == 2U))
+                   : payload_field_count <= 1U);
+    if (valid && field_tag == UINT32_C(0x4200c2) && optional_correlation) {
+        bool data_matches = false;
+        bool correlation_matches = false;
+        for (uint64_t index = 0; valid && index < payload_field_count; ++index) {
+            kmipkit_ttlv_item_view_t *field = NULL;
+            kmipkit_ttlv_value_view_t *value = NULL;
+            status = kmipkit_ttlv_structure_view_item_at(payload_view, index, &field);
+            if (status == 0 && item_view_has_tag(field, field_tag,
+                    KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &value) && !data_matches) {
+                data_matches = byte_value_matches(value, expected_bytes, expected_bytes_length);
+            } else if (status == 0 && item_view_has_tag(field, UINT32_C(0x4200d6),
+                    KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &value) && !correlation_matches) {
+                correlation_matches = byte_value_matches(
+                    value, optional_correlation, optional_correlation_length);
+            } else {
+                valid = false;
+            }
+            if (value) kmipkit_ttlv_value_view_release(value);
+            if (field) kmipkit_ttlv_item_view_release(field);
+        }
+        valid = valid && status == 0 && data_matches &&
+            (payload_field_count == 1U || correlation_matches);
+    } else if (valid && field_tag) {
         valid = kmipkit_ttlv_structure_view_item_at(payload_view, 0, &byte_item) == 0 &&
             item_view_has_tag(byte_item, field_tag,
+                              KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &byte_value) &&
+            byte_value_matches(byte_value, expected_bytes,
+                               expected_bytes_length);
+    } else if (valid && payload_field_count == 1) {
+        valid = kmipkit_ttlv_structure_view_item_at(payload_view, 0, &byte_item) == 0 &&
+            item_view_has_tag(byte_item, UINT32_C(0x4200d6),
                               KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &byte_value) &&
             byte_value_matches(byte_value, expected_bytes,
                                expected_bytes_length);
@@ -1911,11 +1943,17 @@ static kmip_execution_outcome_t execute_multipart_hash_route(kmip_live_client_t 
                     memcmp(response_data.data, multipart_hash_digest, sizeof(multipart_hash_digest)) == 0 :
                 data_present == 0 && response_data.data == NULL && response_data.length == 0;
             if (!data_matches) response_shape_mismatch |= 16U;
-            if (correlation_present != (first_response ? 1 : 0)) response_shape_mismatch |= 32U;
+            bool correlation_matches = first_response ? correlation_present == 1 :
+                ((correlation_present == 0 && response_correlation.data == NULL &&
+                  response_correlation.length == 0) ||
+                 (correlation_present == 1 && response_correlation.data &&
+                  response_correlation.length == correlation_length &&
+                  CRYPTO_memcmp(response_correlation.data, correlation_storage, correlation_length) == 0));
+            if (!correlation_matches) response_shape_mismatch |= 32U;
             bool expected_response_shape = metadata.operation == KMIPKIT_ENUMERATION_OPERATION_HASH &&
                 metadata.result_status == KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS &&
                 metadata.has_result_reason == 0 && present == 1 && data_matches &&
-                correlation_present == (first_response ? 1 : 0);
+                correlation_matches;
             if (first_response) {
                 if (expected_response_shape && response_correlation.data &&
                     response_correlation.length > 0 && response_correlation.length <= SIZE_MAX) {
@@ -1927,11 +1965,6 @@ static kmip_execution_outcome_t execute_multipart_hash_route(kmip_live_client_t 
                 if (!correlation_storage) response_shape_mismatch |= 64U;
                 expected_response_shape = expected_response_shape && correlation_storage;
 
-            } else {
-                bool correlation_absent = response_correlation.data == NULL &&
-                    response_correlation.length == 0;
-                if (!correlation_absent) response_shape_mismatch |= 128U;
-                expected_response_shape = expected_response_shape && correlation_absent;
             }
             if (!expected_response_shape) {
                 status = KMIPKIT_ERROR_INVALID_INPUT;
@@ -1941,9 +1974,11 @@ static kmip_execution_outcome_t execute_multipart_hash_route(kmip_live_client_t 
         if (status == 0 && !outcome.server_unsupported && !outcome.policy_restricted) {
             failed_stage = "response TTLV accessor";
             if (!hash_response_ttlv_matches(
-                    response_item, first_response ? correlation_storage : multipart_hash_digest,
-                    first_response ? correlation_length : sizeof(multipart_hash_digest),
-                    first_response ? 0x4200d6 : final_response ? 0x4200c2 : 0, &status) && status == 0) {
+                    response_item, first_response || !final_response ? correlation_storage : multipart_hash_digest,
+                    first_response || !final_response ? correlation_length : sizeof(multipart_hash_digest),
+                    first_response ? 0x4200d6 : final_response ? 0x4200c2 : 0,
+                    final_response ? correlation_storage : NULL,
+                    final_response ? correlation_length : 0, &status) && status == 0) {
                 status = KMIPKIT_ERROR_INVALID_INPUT;
             }
         }
@@ -10589,7 +10624,30 @@ static bool generic_hash_matches(kmipkit_ttlv_structure_view_t *payload, uint64_
                                  generic_hash_frame_t *frame) {
     kmipkit_ttlv_value_view_t *data = NULL;
     uint64_t size = 0;
-    if (frame && frame->stage == 1) return fields == 0;
+    if (frame && frame->stage == 1) {
+        if (fields == 0) return true;
+        bool valid = fields == 1 &&
+            structure_view_find_value(payload, UINT32_C(0x4200d6),
+                                      KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &data) &&
+            byte_value_matches(data, frame->correlation, frame->correlation_length);
+        if (data) kmipkit_ttlv_value_view_release(data);
+        return valid;
+    }
+    if (frame && frame->stage == 2) {
+        kmipkit_ttlv_value_view_t *returned_correlation = NULL;
+        bool valid = (fields == 1 || fields == 2) &&
+            structure_view_find_value(payload, UINT32_C(0x4200c2),
+                                      KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &data) &&
+            byte_value_matches(data, multipart_hash_digest, sizeof(multipart_hash_digest));
+        if (valid && fields == 2) {
+            valid = structure_view_find_value(payload, UINT32_C(0x4200d6),
+                                              KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &returned_correlation) &&
+                byte_value_matches(returned_correlation, frame->correlation, frame->correlation_length);
+        }
+        if (returned_correlation) kmipkit_ttlv_value_view_release(returned_correlation);
+        if (data) kmipkit_ttlv_value_view_release(data);
+        return valid;
+    }
     uint32_t tag = frame && frame->stage == 0 ? 0x4200d6 : 0x4200c2;
     bool valid = fields == 1 &&
         structure_view_find_value(payload, tag, KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, &data);

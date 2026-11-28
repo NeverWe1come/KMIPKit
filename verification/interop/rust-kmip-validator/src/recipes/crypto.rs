@@ -1,6 +1,6 @@
 //! Build the same single-part KMIP 2.x inputs through the typed and Fluent APIs.
 
-use super::{Attempt, Failure, parameters, plain};
+use super::{parameters, plain, Attempt, Failure};
 use crate::driver::Observed;
 use crate::models::Case;
 use kmipkit::protocol::{
@@ -55,7 +55,10 @@ impl Attempt<'_> {
         if observed.status != 0 {
             return Ok(observed);
         }
-        if observed.bytes.is_some() || observed.correlation.is_some() {
+        let update_correlation_matches = observed.correlation.as_ref().is_none_or(|returned| {
+            returned.with_bytes(|value| correlation.with_bytes(|expected| value == expected))
+        });
+        if observed.bytes.is_some() || !update_correlation_matches {
             return Err(Failure::Assertion(
                 "multipart Hash returned unexpected Update fields",
             ));

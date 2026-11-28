@@ -554,16 +554,43 @@ def _multipart_hash(driver):
         def check(payload):
             nonlocal correlation
             if stage == 1:
-                return ttlv.ttlv_structure_view_item_count(payload) == 0
-            wanted = 0x4200D6 if stage == 0 else 0x4200C2
-            if ttlv.ttlv_structure_view_item_count(payload) != 1 or not _has_field(payload, wanted, "ByteString"):
+                count = ttlv.ttlv_structure_view_item_count(payload)
+                if count == 0:
+                    return True
+                if count != 1:
+                    return False
+                with ttlv.ttlv_structure_view_item_at(payload, 0) as field:
+                    with ttlv.ttlv_item_view_tag(field) as tag, ttlv.ttlv_item_view_value(field) as value:
+                        return (ttlv.tag_value(tag) == 0x4200D6
+                                and ttlv.ttlv_item_view_type(field) == ttlv.ItemType.ByteString
+                                and ttlv.ttlv_value_view_bytes(value) == correlation)
+            count = ttlv.ttlv_structure_view_item_count(payload)
+            if stage == 0:
+                if count != 1 or not _has_field(payload, 0x4200D6, "ByteString"):
+                    return False
+                with ttlv.ttlv_structure_view_item_at(payload, 0) as field, ttlv.ttlv_item_view_value(field) as value:
+                    correlation = ttlv.ttlv_value_view_bytes(value)
+                    return bool(correlation)
+            if count not in (1, 2):
                 return False
-            with ttlv.ttlv_structure_view_item_at(payload, 0) as field, ttlv.ttlv_item_view_value(field) as value:
-                data = ttlv.ttlv_value_view_bytes(value)
-                if stage == 0:
-                    correlation = data
-                    return bool(data)
-                return data == digest
+            data = None
+            returned_correlation = None
+            for index in range(count):
+                with ttlv.ttlv_structure_view_item_at(payload, index) as field:
+                    with ttlv.ttlv_item_view_tag(field) as tag, ttlv.ttlv_item_view_value(field) as value:
+                        field_tag = ttlv.tag_value(tag)
+                        if (ttlv.ttlv_item_view_type(field) != ttlv.ItemType.ByteString
+                                or field_tag not in (0x4200C2, 0x4200D6)):
+                            return False
+                        field_data = ttlv.ttlv_value_view_bytes(value)
+                        if field_tag == 0x4200C2 and data is None:
+                            data = field_data
+                        elif field_tag == 0x4200D6 and returned_correlation is None:
+                            returned_correlation = field_data
+                        else:
+                            return False
+            return (data == digest
+                    and (returned_correlation is None or returned_correlation == correlation))
 
         outcome = _execute(driver, 0x27, expected=check, hash_frame=(stage, chunk, correlation))
         if outcome["status"] != "passed":

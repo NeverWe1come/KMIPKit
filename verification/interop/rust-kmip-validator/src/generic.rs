@@ -1,14 +1,14 @@
 //! KMIP 2.x exchanges constructed using public raw-tag models.
-use crate::driver::{Observed, item, structure, transport_config};
+use crate::driver::{item, structure, transport_config, Observed};
 use crate::generic_wire::encode;
 use crate::models::{Case, CaseResult, Connection, Result};
-use kmipkit::RequestOptions;
 use kmipkit::protocol::{
     CancelResponse, DiscoverVersionsResponse, HashResponse, LocateResponse, PingResponse,
     PollResponse, ProtocolVersion, ResponseBatchItemView, ResponseHeaderView, ResponseMessage,
     RngRetrieveResponse, SecretBytes,
 };
-use kmipkit::ttlv::{Item, Value, ValueView, codec};
+use kmipkit::ttlv::{codec, Item, Value, ValueView};
+use kmipkit::RequestOptions;
 use kmipkit_transport::RawTlsTransport;
 use sha2::{Digest, Sha256};
 
@@ -978,7 +978,42 @@ fn multipart_hash(connection: &Connection, version: ProtocolVersion) -> Exchange
                 .with_response_payload(|payload| {
                     let children = payload.children();
                     if stage == 1 {
-                        return children.is_empty();
+                        if children.is_empty() {
+                            return true;
+                        }
+                        let [field] = children else { return false };
+                        return field.tag().raw() == 0x0042_00d6
+                            && field.with_value(|value| match value {
+                                ValueView::ByteString(bytes) => bytes == correlation.as_slice(),
+                                _ => false,
+                            });
+                    }
+                    if stage == 2 {
+                        if !(1..=2).contains(&children.len()) {
+                            return false;
+                        }
+                        let mut data_matches = false;
+                        let mut correlation_matches = false;
+                        for field in children {
+                            let valid = match field.tag().raw() {
+                                0x0042_00c2 if !data_matches => field.with_value(|value| {
+                                    matches!(value, ValueView::ByteString(bytes) if bytes == &digest[..])
+                                }),
+                                0x0042_00d6 if !correlation_matches => field.with_value(|value| {
+                                    matches!(value, ValueView::ByteString(bytes) if bytes == correlation.as_slice())
+                                }),
+                                _ => false,
+                            };
+                            if !valid {
+                                return false;
+                            }
+                            if field.tag().raw() == 0x0042_00c2 {
+                                data_matches = true;
+                            } else {
+                                correlation_matches = true;
+                            }
+                        }
+                        return data_matches;
                     }
                     let [field] = children else { return false };
                     let expected_tag = if stage == 0 { 0x0042_00d6 } else { 0x0042_00c2 };

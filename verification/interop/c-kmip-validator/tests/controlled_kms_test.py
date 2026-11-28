@@ -319,6 +319,8 @@ def response(operations: tuple[int, ...], protocol_minor: int,
         elif operation == 39:
             if final_hash:
                 payload_value = tlv(0x4200C2, 8, hashlib.sha256(b"KMIP Hash!").digest())
+                if hash_correlation_value is not None:
+                    payload_value += tlv(0x4200D6, 8, hash_correlation_value)
             elif multipart_hash:
                 payload_value = (tlv(0x4200D6, 8, hash_correlation_value)
                                  if hash_correlation_value is not None else b"")
@@ -1943,7 +1945,7 @@ def main() -> int:
                                 )
                                 hash_correlation_value = (
                                     b"fixture-hash-correlation"
-                                    if multipart_hash and multipart_hash_exchange_count == 0 else None
+                                    if multipart_hash and multipart_hash_exchange_count < 3 else None
                                 )
                                 returned_uid = (
                                     b"fixture-imported-secret-data" if operations == (42, 20)

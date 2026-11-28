@@ -450,6 +450,48 @@ class LiveContract(unittest.TestCase):
                     self.assertEqual(peer.operations, [operation])
                 self.assertEqual(report["cases"][0]["status"], result)
 
+    def test_generic_multipart_hash_accepts_optional_update_correlation(self):
+        correlation = b"controlled-multipart-correlation"
+        digest = hashlib.sha256(b"KMIP Hash!").digest()
+        for version in ("2.0", "2.1"):
+            minor = int(version[-1])
+            for repeat_update_correlation in (False, True):
+                with self.subTest(version=version, repeat_update_correlation=repeat_update_correlation):
+                    stage = [0]
+
+                    def answer(tree):
+                        self.assertEqual(find(tree, 0x42005c), 0x27)
+                        payload = find(tree, 0x420079)
+                        chunk = find(payload, 0x4200c2)
+                        if stage[0] == 0:
+                            self.assertEqual(chunk, b"KMIP ")
+                            self.assertEqual(find(payload, 0x4200d7), 1)
+                            self.assertIsNone(find(payload, 0x4200d6))
+                            fields = [ttlv(0x4200d6, 8, correlation)]
+                        elif stage[0] == 1:
+                            self.assertEqual(chunk, b"Hash")
+                            self.assertEqual(find(payload, 0x4200d6), correlation)
+                            self.assertIsNone(find(payload, 0x4200d7))
+                            self.assertIsNone(find(payload, 0x4200d8))
+                            fields = ([ttlv(0x4200d6, 8, correlation)]
+                                      if repeat_update_correlation else [])
+                        else:
+                            self.assertEqual(chunk, b"!")
+                            self.assertEqual(find(payload, 0x4200d6), correlation)
+                            self.assertEqual(find(payload, 0x4200d8), 1)
+                            fields = [ttlv(0x4200c2, 8, digest), ttlv(0x4200d6, 8, correlation)]
+                        stage[0] += 1
+                        return response(0x27, minor, 0, None, fields)
+
+                    with ControlledPeer(self.pki, answer) as peer:
+                        _, report = self.command(
+                            self.connection(peer.port, version=version, api="generic-ttlv", mutations=True),
+                            self.rows("test-multipart-hash-sha256"),
+                        )
+                    self.assertEqual("passed", report["cases"][0]["status"], report["cases"][0])
+                    self.assertEqual(3, stage[0])
+                    self.assertEqual([0x27, 0x27, 0x27], peer.operations)
+
     def test_generic_key_lifecycle_uses_created_identifier_and_checks_cleanup(self):
         routes = {"create": [1, 20], "get": [1, 10, 20], "get-attributes": [1, 11, 20], "destroy": [1, 20],
                   "check": [1, 18, 9, 19, 20], "activate": [1, 18, 19, 20], "revoke": [1, 18, 19, 20],
@@ -818,7 +860,7 @@ class LiveContract(unittest.TestCase):
                             else:
                                 self.assertEqual(find(batch, 0x4200c2), b"Hash")
                                 self.assertIsNone(find(batch, 0x4200d8))
-                                payload = []
+                                payload = [ttlv(0x4200d6, 8, b"controlled-multipart")]
                         else:
                             status, reason, payload = 1, 5, None
                     elif find(batch, 0x4200d7) == 1:

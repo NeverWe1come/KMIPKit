@@ -769,8 +769,9 @@ class ControlledTlsPeerTest {
                 Files.writeString(file, config.put("protocol_version", version).toString());
                 var peer = new FutureTask<>(() -> List.of(
                         serveOneResponse(listener, legacyKeyResponse(minor, 0x27, correlation)),
-                        serveOneResponse(listener, legacyKeyResponse(minor, 0x27)),
-                        serveOneResponse(listener, legacyKeyResponse(minor, 0x27, item(0x4200c2, 8, digest)))));
+                        serveOneResponse(listener, legacyKeyResponse(minor, 0x27, correlation)),
+                        serveOneResponse(listener, legacyKeyResponse(minor, 0x27,
+                                item(0x4200c2, 8, digest), correlation))));
                 Thread thread = new Thread(peer, "java-validator-multipart-hash");
                 thread.setDaemon(true);
                 thread.start();

@@ -367,11 +367,11 @@ public final class JavaKmipDriver implements AutoCloseable {
             byte[] update = "Hash".getBytes(StandardCharsets.US_ASCII);
             CaseOutcome updated = executeRequest(testCase,
                     withBatchId(hashRequest(fluent, update, correlation, null, null)),
-                    result -> checkHashOutput(result, null), start);
+                    result -> checkHashOutput(result, null, correlation), start);
             if (!"passed".equals(updated.status())) return updated;
             byte[] last = "!".getBytes(StandardCharsets.US_ASCII);
             return executeRequest(testCase, withBatchId(hashRequest(fluent, last, correlation, null, true)),
-                    result -> checkHashOutput(result, expected), start);
+                    result -> checkHashOutput(result, expected, correlation), start);
         } catch (RuntimeException exception) {
             return exchangeFailure(exception, start);
         } finally {
@@ -380,11 +380,13 @@ public final class JavaKmipDriver implements AutoCloseable {
         }
     }
 
-    private static boolean checkHashOutput(ClientBatchItemResult result, byte[] expected) {
+    private static boolean checkHashOutput(ClientBatchItemResult result, byte[] expected, byte[] expectedCorrelation) {
         var payload = result.hashResponse().orElse(null);
         if (payload == null) return false;
         try (var ttlv = payload.responseTtlv()) {
-            return payload.correlationValue().isEmpty() && Arrays.equals(payload.data().orElse(null), expected);
+            byte[] returnedCorrelation = payload.correlationValue().orElse(null);
+            return (returnedCorrelation == null || Arrays.equals(returnedCorrelation, expectedCorrelation))
+                    && Arrays.equals(payload.data().orElse(null), expected);
         }
     }
 
