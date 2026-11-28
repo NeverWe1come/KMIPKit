@@ -109,6 +109,42 @@ jobs:
             --runner rust verification/interop/rust-kmip-validator/target/debug/kmip30-campaign \
             --output "$KMIPKIT_TABLE_EVIDENCE_DIR/table-managed-objects.json"
 
+      - name: Summarize Rust KMIP 2.0 and 2.1 table evidence
+        env:
+          KMIPKIT_TABLE_EVIDENCE_DIR: ${{ runner.temp }}/kmip2x-table-evidence
+        run: |
+          set -eu
+          for version in 2.0 2.1; do
+            report_args=()
+            catalog_args=()
+            boundary_args=()
+            for report in "$KMIPKIT_TABLE_EVIDENCE_DIR"/results-rust-"$version"-*.json; do
+              report_args+=(--controlled-report "$report")
+            done
+            for catalog in "$KMIPKIT_TABLE_EVIDENCE_DIR"/catalog-*.json; do
+              catalog_args+=(--catalog-source "$catalog")
+            done
+            if [ "$version" = "2.0" ]; then
+              boundary_args=(
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-rust-2.0-generic-ttlv-rotate-boundary.json"
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-rust-2.0-typed-protocol-rotate-boundary.json"
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-rust-2.0-fluent-rotate-boundary.json"
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-rust-2.0-high-level-rotate-boundary.json"
+              )
+            fi
+            verification/interop/.local/rust-ci-venv/bin/python \
+              verification/interop/shared/tools/campaign.py \
+              --version "$version" --language rust --cosmian-minimum \
+              "${report_args[@]}" "${catalog_args[@]}" "${boundary_args[@]}" \
+              --table-ttlv-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-ttlv.json" \
+              --table-key-material-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-key-material.json" \
+              --table-typed-attributes-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-typed-attributes.json" \
+              --table-managed-objects-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-managed-objects.json" \
+              --oasis-ttlv-report "$KMIPKIT_TABLE_EVIDENCE_DIR/oasis-decode.jsonl" \
+              --oasis-construction-report "$KMIPKIT_TABLE_EVIDENCE_DIR/oasis-construction.jsonl" \
+              --output-dir "$KMIPKIT_TABLE_EVIDENCE_DIR/campaign-$version"
+          done
+
       - name: Upload KMIP 2.x table evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # actions/upload-artifact v7.0.1

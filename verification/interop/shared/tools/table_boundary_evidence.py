@@ -50,7 +50,10 @@ def attach_evidence(inventory, paths, languages, expected_commit=None):
         controlled_profile = (
             server.get("id"), server.get("product"), server.get("version"), fingerprint
         ) == ("controlled-fixture", "controlled", "1", "a" * 64)
-        if not (cosmian_profile or controlled_profile):
+        unverified_local_profile = (
+            server.get("id"), server.get("product"), server.get("version"), fingerprint
+        ) == ("controlled-fixture", "unverified server", "unverified", "a" * 64)
+        if not (cosmian_profile or controlled_profile or unverified_local_profile):
             raise ValueError(f"{path.name}: invalid server provenance")
         run_id = report.get("run_id")
         run_key = language, api_level, run_id

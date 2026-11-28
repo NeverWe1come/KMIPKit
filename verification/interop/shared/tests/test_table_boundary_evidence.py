@@ -47,6 +47,16 @@ class TableBoundaryEvidenceTests(unittest.TestCase):
         self.assertEqual("local_preflight", generic["local_boundary_results"][0]["scope"])
         self.assertNotIn("local_boundary_results", fluent)
 
+    def test_accepts_the_python_local_peer_profile_without_claiming_a_server(self):
+        self.report["server"] = {
+            "id": "controlled-fixture", "product": "unverified server", "version": "unverified",
+            "configuration_fingerprint": "a" * 64,
+        }
+        attach_evidence(self.inventory, [self.write_report(self.report)], ("rust",))
+        generic, = [item for item in self.inventory["rows"][0]["obligations"]
+                    if item["api_level"] == "generic-ttlv"]
+        self.assertEqual("local_preflight", generic["local_boundary_results"][0]["scope"])
+
     def test_rejects_response_only_evidence_for_a_not_sent_boundary(self):
         self.report["cases"][0]["diagnostic"] = "response verified"
         with self.assertRaisesRegex(ValueError, "before transport"):
