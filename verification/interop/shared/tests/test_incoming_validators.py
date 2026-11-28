@@ -249,6 +249,136 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.get_operation_exchange(language, minor, route)
 
+    def test_export_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.export_operation_exchange(language, minor, route)
+
+    def export_operation_exchange(self, language, minor, route):
+        case_id = "test-op-export"
+        identifier = wire_item(0x420094, 7, b"kmipkit-export-object-fixture")
+        with tempfile.TemporaryDirectory(prefix="kmipkit-export-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                created = False
+                exported = False
+                key_length = 256
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while time.monotonic() < deadline:
+                            if process.poll() is not None:
+                                break
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch = only(request, 0x42000F, 1)
+                                operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                payload = only(batch, 0x420079, 1)
+                                batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                             if tag == 0x420093]
+                                if operation == 1:
+                                    attributes = only(payload, 0x420125, 1)
+                                    self.assertEqual(only(attributes, 0x420028, 5), struct.pack(">I", 3))
+                                    lengths = [int.from_bytes(value, "big") for tag, kind, value in attributes
+                                               if tag == 0x42002A and kind == 2]
+                                    if lengths:
+                                        key_length = lengths[0]
+                                    self.assertIn(key_length, (128, 256))
+                                    fields = [number(0x420057, 5, 2), identifier]
+                                    created = True
+                                elif operation == 18:
+                                    self.assertTrue(created, "Activate preceded Export fixture creation")
+                                    self.assertEqual(only(payload, 0x420094, 7), b"kmipkit-export-object-fixture")
+                                    fields = [identifier]
+                                elif operation == 43:
+                                    self.assertTrue(created, "Export preceded fixture creation")
+                                    self.assertEqual(only(payload, 0x420094, 7), b"kmipkit-export-object-fixture")
+                                    fields = [
+                                        number(0x420057, 5, 2),
+                                        identifier,
+                                        structure(0x420125, number(0x420028, 5, 3),
+                                                  number(0x42002A, 2, key_length)),
+                                        structure(0x42008F, structure(
+                                            0x420040,
+                                            number(0x420042, 5, 1),
+                                            structure(0x420045,
+                                                      wire_item(0x420043, 8, b"K" * (key_length // 8))),
+                                            number(0x420028, 5, 3),
+                                            number(0x42002A, 2, key_length),
+                                        )),
+                                    ]
+                                    exported = True
+                                elif operation in (19, 20):
+                                    self.assertTrue(exported, "cleanup preceded Export")
+                                    self.assertEqual(only(payload, 0x420094, 7), b"kmipkit-export-object-fixture")
+                                    fields = [identifier]
+                                else:
+                                    self.fail(f"unexpected Export workflow operation {operation}")
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", 1)),
+                                              number(0x42000D, 2, 1)),
+                                    structure(0x42000F, number(0x42005C, 5, operation), *batch_ids,
+                                              number(0x42007F, 5, 0), structure(0x42007C, *fields)),
+                                ))
+                        if process.poll() is None:
+                            self.fail("Export validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=10)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertTrue(exported, report.read_text())
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-export")
+
     def test_locate_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),

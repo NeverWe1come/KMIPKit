@@ -1817,6 +1817,7 @@ class PythonKmipDriver:
         set_attribute_identifier: Any | None = None,
         modify_attribute_identifier: Any | None = None,
         delete_attribute_identifier: Any | None = None,
+        export_identifier: Any | None = None,
     ) -> dict[str, Any]:
         from kmipkit import protocol_values, ttlv
 
@@ -2051,6 +2052,18 @@ class PythonKmipDriver:
                     raise ValueError("Locate returned an invalid bounded result")
                 if locate_response is not None:
                     result["_identifiers"].extend(locate_response.unique_identifiers)
+                if export_identifier is not None and success:
+                    from .generic import key_block_matches
+
+                    export = getattr(observed, "export_response", None)
+                    if (export is None or export.unique_identifier != export_identifier
+                            or export.object_type_raw != 2 or export.any_object is None
+                            or not key_block_matches(export.any_object, None, 7)):
+                        result.update(
+                            status="failed", library_correctness="failed",
+                            server_compatibility="unknown",
+                            diagnostic="Export did not return the requested symmetric key and Key Block",
+                        )
                 return result
             finally:
                 response.close()
@@ -2944,6 +2957,7 @@ class PythonKmipDriver:
                 set_attribute_identifier=(target_identifier if operation == "Set Attribute" else None),
                 modify_attribute_identifier=(target_identifier if operation == "Modify Attribute" else None),
                 delete_attribute_identifier=(target_identifier if operation == "Delete Attribute" else None),
+                export_identifier=(target_identifier if operation == "Export" else None),
             )
             if operation == "Archive" and result.get("result_status_code") in (None, 0):
                 restored = self._exchange(self._extensions.client_batch_item_recover(target_identifier))
