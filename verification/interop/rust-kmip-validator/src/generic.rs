@@ -137,7 +137,10 @@ fn operation(case: &Case, connection: &Connection) -> Option<u32> {
         "test-op-create-key-pair" | "test-obj-private-key" | "test-obj-public-key" => {
             Some(CREATE_KEY_PAIR)
         }
-        "test-op-register" => Some(REGISTER),
+        "test-op-register"
+        | "test-obj-pgp-key"
+        | "test-obj-opaque-object"
+        | "test-obj-secret-data" => Some(REGISTER),
         _ if case.operation == "Register" && case.requires["register_object_ttlv"].is_string() => {
             Some(REGISTER)
         }
@@ -223,7 +226,11 @@ pub(crate) fn run(case: &Case, connection: &Connection) -> CaseResult {
         Some(operation) if uses_owned_key(operation) => {
             run_owned_key(case, connection, version, operation)
         }
-        Some(REGISTER) if case.requires["register_object_ttlv"].is_string() => {
+        Some(REGISTER)
+            if case.operation == "Register"
+                && (case.requires["register_object_ttlv"].is_string()
+                    || case.requires["object_type"].is_string()) =>
+        {
             register_fixture(case, connection, version)
         }
         Some(operation) if is_extended_mutating_op(operation) => {

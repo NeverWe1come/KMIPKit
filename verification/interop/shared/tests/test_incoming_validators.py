@@ -861,7 +861,7 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_pgp_and_opaque_object_rows_across_supported_api_levels(self):
         routes = {
-            "rust": ("typed-protocol", "fluent", "high-level"),
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
             "c": ("typed-protocol",),
             "java": ("typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),

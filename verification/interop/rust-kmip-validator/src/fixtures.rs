@@ -100,6 +100,14 @@ pub(crate) fn register(name: &str, version: &str) -> Result<kmipkit::ClientReque
 }
 
 pub(crate) fn registration_fields(case: &Case) -> Result<(ObjectType, Item, Item)> {
+    if let Some(name) = case.requires["object_type"].as_str() {
+        let (kind, object, attributes) = object(name, "2.0")?;
+        let attributes = item(
+            0x0042_0125,
+            Value::structure(structure(0x0042_0125, attributes.into_items())?),
+        )?;
+        return Ok((kind, object, attributes));
+    }
     let decode = |field: &str| {
         let input = case.requires[field]
             .as_str()
