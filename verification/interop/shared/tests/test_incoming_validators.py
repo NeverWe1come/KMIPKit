@@ -859,8 +859,27 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.register_operation_exchange(language, minor, route)
 
-    def register_operation_exchange(self, language, minor, route):
-        case_id = "test-op-register"
+    def test_pgp_and_opaque_object_rows_across_supported_api_levels(self):
+        routes = {
+            "rust": ("typed-protocol", "fluent", "high-level"),
+            "c": ("typed-protocol",),
+            "java": ("typed-protocol", "fluent"),
+            "python": ("typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id, object_name in (
+                        ("test-obj-pgp-key", "PGP Key"),
+                        ("test-obj-opaque-object", "Opaque Object"),
+                    ):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          managed_object=object_name):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.register_operation_exchange(language, minor, route, case_id)
+
+    def register_operation_exchange(self, language, minor, route, case_id="test-op-register"):
         identifier_value = b"kmipkit-registered-object-fixture"
         with tempfile.TemporaryDirectory(prefix="kmipkit-register-operation-") as dirname:
             work = Path(dirname)
@@ -922,6 +941,12 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         object_types = [int.from_bytes(value, "big") for tag, kind, value in payload
                                                         if tag == 0x420057 and kind == 5]
                                         self.assertEqual(1, len(object_types), payload)
+                                        expected_object_type = {
+                                            "test-op-register": 2,
+                                            "test-obj-pgp-key": 9,
+                                            "test-obj-opaque-object": 8,
+                                        }[case_id]
+                                        self.assertEqual([expected_object_type], object_types, payload)
                                         object_tags = [tag for tag, kind, value in payload
                                                        if tag in {0x42005B, 0x420064, 0x42006D, 0x420085,
                                                                   0x42008F, 0x4200BD} and kind == 1]
@@ -932,6 +957,18 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertTrue(registered, "Revoke cleanup preceded Register")
                                         self.assertEqual(only(payload, 0x420094, 7), identifier_value)
                                         fields = [wire_item(0x420094, 7, identifier_value)]
+                                    elif operation == 10 and case_id == "test-obj-opaque-object":
+                                        request_id = wire_item(0x420094, 7, identifier_value)
+                                        self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                        fields = [
+                                            number(0x420057, 5, 8),
+                                            request_id,
+                                            structure(
+                                                0x42005B,
+                                                number(0x420059, 5, 0x80000001),
+                                                wire_item(0x42005A, 8, b"KMIPKit dedicated opaque fixture"),
+                                            ),
+                                        ]
                                     elif operation == 20:
                                         self.assertTrue(registered, "Destroy cleanup preceded Register")
                                         self.assertEqual(only(payload, 0x420094, 7), identifier_value)
@@ -964,7 +1001,10 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(case_id, results[0]["case_id"])
             self.assertEqual("passed", results[0]["status"], report.read_text())
             self.assertTrue(registered and destroyed, operations)
-            self.assertTrue(operations in ([3, 20], [3, 19, 20]), operations)
+            allowed_register_flows = ([3, 20], [3, 19, 20])
+            if case_id == "test-obj-opaque-object":
+                allowed_register_flows += ([3, 10, 20],)
+            self.assertIn(operations, allowed_register_flows)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-register")
 
     def test_derive_key_operation_across_supported_api_levels(self):
