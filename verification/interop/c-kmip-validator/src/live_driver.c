@@ -11069,20 +11069,27 @@ static bool read_generic_response(kmip_live_client_t *client, const uint8_t *wir
         version.major == 2 && version.minor == client->protocol_minor &&
         kmipkit_response_message_batch_item_count(message, &count) == 0 && count == 1 &&
         kmipkit_response_message_batch_item_at(message, 0, &batch) == 0 &&
-        kmipkit_response_batch_item_view_operation(batch, &present, &actual_operation) == 0 &&
-        present && actual_operation == operation &&
         kmipkit_response_batch_item_view_result_status(batch, &present, &status) == 0 && present &&
         kmipkit_response_batch_item_view_ttlv(batch, &batch_ttlv) == 0 &&
         kmipkit_ttlv_structure_view(batch_ttlv, &batch_view) == 0;
     if (valid) {
         bool has_reason = generic_enum_field(batch_view, 0x42007e, &reason);
-        kmipkit_client_batch_item_metadata_v2_t metadata = {
-            .result_status = status, .has_result_reason = has_reason, .result_reason = reason,
-        };
-        record_kmip_result(outcome, &metadata);
-        if (outcome->success) {
-            valid = !has_reason && check_generic_payload(batch_view, operation, client->protocol_minor,
-                expected, created, attribute_tag, frame, description, attribute_case_id);
+        uint8_t operation_present = 0;
+        bool operation_valid = kmipkit_response_batch_item_view_operation(
+            batch, &operation_present, &actual_operation) == 0 &&
+            ((operation_present && actual_operation == operation) ||
+             (!operation_present &&
+              status == KMIPKIT_ENUMERATION_RESULT_STATUS_OPERATION_FAILED && has_reason));
+        valid = operation_valid;
+        if (valid) {
+            kmipkit_client_batch_item_metadata_v2_t metadata = {
+                .result_status = status, .has_result_reason = has_reason, .result_reason = reason,
+            };
+            record_kmip_result(outcome, &metadata);
+            if (outcome->success) {
+                valid = !has_reason && check_generic_payload(batch_view, operation, client->protocol_minor,
+                    expected, created, attribute_tag, frame, description, attribute_case_id);
+            }
         }
     }
     if (batch_view) kmipkit_ttlv_structure_view_release(batch_view);
