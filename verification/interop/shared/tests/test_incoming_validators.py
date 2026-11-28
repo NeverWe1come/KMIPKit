@@ -328,7 +328,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_join_split_key_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -491,7 +491,7 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_export_operation_across_supported_api_levels(self):
         routes = {
-            "rust": ("generic-ttlv", "typed-protocol", "high-level"),
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
             "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
@@ -622,7 +622,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_rekey_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -747,7 +747,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_rekey_key_pair_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -889,7 +889,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_register_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -904,7 +904,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_managed_object_rows_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -923,6 +923,24 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 self.skipTest(f"Installed {language} validator required")
                             self.register_operation_exchange(language, minor, route, case_id)
 
+    def test_certificate_attributes_readback_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id in ("test-attr-certificate-attributes",
+                                    "test-attr-certificate-attributes-normative"):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          case=case_id):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.register_operation_exchange(language, minor, route, case_id)
+
     def register_operation_exchange(self, language, minor, route, case_id="test-op-register"):
         identifier_value = b"kmipkit-registered-object-fixture"
         with tempfile.TemporaryDirectory(prefix="kmipkit-register-operation-") as dirname:
@@ -930,10 +948,12 @@ class DirectTagValidatorTests(unittest.TestCase):
             catalog = normative_catalog(f"2.{minor}")
             selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
             self.assertEqual(1, len(selected))
-            if case_id == "test-obj-certificate":
-                selected[0]["requires"]["register_object_path"] = str(
-                    INTEROP / "rust-kmip-validator/tests/fixtures/certificate.der"
-                )
+            if case_id in {"test-obj-certificate", "test-attr-certificate-attributes",
+                           "test-attr-certificate-attributes-normative"}:
+                fixture = selected[0]["requires"]["register_object_path"]
+                fixture_path = work / fixture
+                fixture_path.parent.mkdir(parents=True, exist_ok=True)
+                fixture_path.symlink_to(ROOT / fixture)
             catalog = with_cases(catalog, selected)
             catalog_path = work / "catalog.json"
             catalog_path.write_text(json.dumps(catalog))
@@ -992,12 +1012,14 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         expected_object_type = {
                                             "test-op-register": 2,
                                             "test-obj-certificate": 1,
+                                            "test-attr-certificate-attributes": 1,
+                                            "test-attr-certificate-attributes-normative": 1,
                                             "test-obj-pgp-key": 9,
                                             "test-obj-opaque-object": 8,
                                             "test-obj-secret-data": 7,
                                         }[case_id]
                                         if (case_id == "test-op-register" and language == "c"
-                                                and route == "typed-protocol"):
+                                                and route in ("typed-protocol", "fluent")):
                                             # The C Register smoke recipe uses a valid Opaque Object fixture.
                                             expected_object_type = 8
                                         self.assertEqual([expected_object_type], object_types, payload)
@@ -1011,6 +1033,26 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertTrue(registered, "Revoke cleanup preceded Register")
                                         self.assertEqual(only(payload, 0x420094, 7), identifier_value)
                                         fields = [wire_item(0x420094, 7, identifier_value)]
+                                    elif operation == 11 and case_id in {
+                                        "test-attr-certificate-attributes",
+                                        "test-attr-certificate-attributes-normative",
+                                    }:
+                                        self.assertTrue(registered, "Get Attributes preceded certificate Register")
+                                        self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                        references = [value for tag, kind, value in payload if tag == 0x42013B]
+                                        if language == "c" and route == "generic-ttlv":
+                                            self.assertEqual([], references)
+                                        else:
+                                            self.assertEqual(
+                                                [struct.pack(">I", 0x4200B6), struct.pack(">I", 0x4200B7)],
+                                                references,
+                                            )
+                                        fields = [
+                                            wire_item(0x420094, 7, identifier_value),
+                                            structure(0x420125,
+                                                      structure(0x4200B6),
+                                                      structure(0x4200B7)),
+                                        ]
                                     elif operation == 10 and case_id == "test-obj-opaque-object":
                                         request_id = wire_item(0x420094, 7, identifier_value)
                                         self.assertEqual(only(payload, 0x420094, 7), identifier_value)
@@ -1056,6 +1098,9 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual("passed", results[0]["status"], report.read_text())
             self.assertTrue(registered and destroyed, operations)
             allowed_register_flows = ([3, 20], [3, 19, 20])
+            if case_id in {"test-attr-certificate-attributes",
+                           "test-attr-certificate-attributes-normative"}:
+                allowed_register_flows = [[3, 11, 20], [3, 11, 19, 20]]
             if case_id == "test-obj-opaque-object":
                 allowed_register_flows += ([3, 10, 20],)
             self.assertIn(operations, allowed_register_flows)
@@ -1064,7 +1109,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_derive_key_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -1204,7 +1249,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_encrypt_decrypt_operations_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -1310,7 +1355,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertEqual("Decrypt", operation_name)
                                         self.assertTrue(source_active, "Decrypt ran before key activation")
                                         self.assertEqual(source_id, only(payload, 0x420094, 7))
-                                        if not (language == "c" and route == "typed-protocol"):
+                                        if not (language == "c" and route in ("typed-protocol", "fluent")):
                                             self.assertEqual(ciphertext, only(payload, 0x4200C2, 8))
                                         fields = [wire_item(0x420094, 7, source_id),
                                                   wire_item(0x4200C2, 8, plaintext)]
@@ -1360,7 +1405,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_mac_operations_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -1373,9 +1418,14 @@ class DirectTagValidatorTests(unittest.TestCase):
                             if not available:
                                 self.skipTest(f"Installed {language} validator required")
                             self.mac_operation_exchange(language, minor, route, operation_name)
+                        evidence_case = ("test-crypto-mac-hmac_sha256-256" if operation_name == "MAC"
+                                         else "test-crypto-mac-verify-hmac_sha256-256")
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          operation=evidence_case):
+                            self.mac_operation_exchange(language, minor, route, operation_name, evidence_case)
 
-    def mac_operation_exchange(self, language, minor, route, operation_name):
-        case_id = "test-op-mac" if operation_name == "MAC" else "test-op-mac-verify"
+    def mac_operation_exchange(self, language, minor, route, operation_name, case_id=None):
+        case_id = case_id or ("test-op-mac" if operation_name == "MAC" else "test-op-mac-verify")
         source_id = f"mac-source-{language}-{minor}-{operation_name}".encode()
         mac_value = b"M" * 32
         with tempfile.TemporaryDirectory(prefix="kmipkit-mac-operation-") as dirname:
@@ -1509,12 +1559,12 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertTrue(source_created and source_active and mac_created and target_completed, operations)
             self.assertEqual({source_id}, destroyed, operations)
             save_evidence(report, catalog_path,
-                          f"{language}-2.{minor}-{route}-{operation_name.lower().replace(' ', '-')}")
+                          f"{language}-2.{minor}-{route}-{case_id}")
 
     def test_sign_operations_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -1527,9 +1577,16 @@ class DirectTagValidatorTests(unittest.TestCase):
                             if not available:
                                 self.skipTest(f"Installed {language} validator required")
                             self.signature_operation_exchange(language, minor, route, operation_name)
+                        evidence_case = ("test-crypto-sign-rsa-2048-pkcs1_v1_5" if operation_name == "Sign"
+                                         else "test-crypto-signature-verify-rsa-2048-pkcs1_v1_5")
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          operation=evidence_case):
+                            self.signature_operation_exchange(
+                                language, minor, route, operation_name, evidence_case
+                            )
 
-    def signature_operation_exchange(self, language, minor, route, operation_name):
-        case_id = "test-op-sign" if operation_name == "Sign" else "test-op-signature-verify"
+    def signature_operation_exchange(self, language, minor, route, operation_name, case_id=None):
+        case_id = case_id or ("test-op-sign" if operation_name == "Sign" else "test-op-signature-verify")
         private_id, public_id = b"signature-private-key", b"signature-public-key"
         signature = b"S" * 256
         signed_data = None
@@ -1625,7 +1682,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                             verified = True
                                     elif operation == 0x22:
                                         self.assertEqual("Signature Verify", operation_name)
-                                        if not (language == "c" and route == "typed-protocol"):
+                                        if not (language == "c" and route in ("typed-protocol", "fluent")):
                                             self.assertTrue(signed, "Signature Verify preceded Sign setup")
                                         self.assertEqual(public_id, only(payload, 0x420094, 7))
                                         if signed_data is not None:
@@ -1633,7 +1690,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertTrue(only(payload, 0x4200C3, 8),
                                                         "Signature Verify omitted signature data")
                                         verified = True
-                                        validity = 2 if language == "c" and route == "typed-protocol" else 1
+                                        validity = 2 if language == "c" and route in ("typed-protocol", "fluent") else 1
                                         fields = [wire_item(0x420094, 7, public_id),
                                                   number(0x42009B, 5, validity)]
                                     elif operation == 19:
@@ -1678,16 +1735,16 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertTrue(pair_created)
             self.assertTrue({private_id, public_id} <= created)
             self.assertTrue(verified)
-            self.assertTrue(signed or (language == "c" and route == "typed-protocol" and
+            self.assertTrue(signed or (language == "c" and route in ("typed-protocol", "fluent") and
                                        operation_name == "Signature Verify"))
             self.assertEqual(created, destroyed)
             save_evidence(report, catalog_path,
-                          f"{language}-2.{minor}-{route}-{operation_name.lower().replace(' ', '-')}")
+                          f"{language}-2.{minor}-{route}-{case_id}")
 
     def test_validate_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -1838,7 +1895,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_certify_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -1977,8 +2034,8 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_import_operation_across_supported_api_levels(self):
         routes = {
-            "rust": ("generic-ttlv", "typed-protocol", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol"),
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
@@ -4562,8 +4619,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_key_block_get_checks_wrapping_and_transparent_material(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv", "typed-protocol")
-            if language != "c":
-                routes += ("fluent",)
+            routes += ("fluent",)
             if language == "rust":
                 routes += ("high-level",)
             for minor in (0, 1):
@@ -5419,7 +5475,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             env["JAVA_TOOL_OPTIONS"] = " ".join(java_options)
             return [str(JAVA), "run", "--enable-mutations", "--output-dir", str(report.parent),
                     "--artifact-manifest", str(JAR_CONSUMER / "build/artifact-manifest.json")], env
-        env["PYTHONPATH"] = str(PYTHON_CONSUMER / "src")
+        env["PYTHONPATH"] = str((PYTHON_CONSUMER / "src").resolve())
         env.setdefault("KMIPKIT_INTEROP_LIBRARY_COMMIT", json.loads(PYTHON_MANIFEST.read_text())["library_commit"])
         return [sys.executable, "-m", "kmipkit_validator", "run", "--enable-mutations",
                 "--output-dir", str(report.parent), "--artifact-manifest", str(PYTHON_MANIFEST)], env

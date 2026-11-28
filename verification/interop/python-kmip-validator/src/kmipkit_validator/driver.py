@@ -353,7 +353,7 @@ class PythonKmipDriver:
         if not name:
             return [reference.tag(0x0042_0053)]
         if name == "Certificate Attributes":
-            return [reference.tag(0x0042_001D), reference.tag(0x0042_00AD)]
+            return [reference.tag(0x0042_00B6), reference.tag(0x0042_00B7)]
         if name == "Vendor Attribute":
             return [reference.name(requires.get("attribute_vendor_identification", "KMIPKit.Interop"),
                                    requires.get("attribute_reference_name", "probe"))]
@@ -2797,6 +2797,32 @@ class PythonKmipDriver:
                     }
                 target_identifier = registered_ids[0]
                 identifiers.extend(registered_ids)
+            elif (operation == "Get Attributes"
+                    and test_case.get("requires", {}).get("attribute") == "Certificate Attributes"):
+                certificate_case = dict(test_case)
+                certificate_case["requires"] = dict(test_case.get("requires", {}))
+                certificate_case["requires"]["object_type"] = "Certificate"
+                if self._api_level == "fluent":
+                    from kmipkit.fluent import Request
+
+                    register_item = self._register_item(
+                        certificate_case, unique_name, fluent_request=Request(self._client),
+                    )
+                else:
+                    register_item = self._register_item(certificate_case, unique_name)
+                setup = self._exchange(register_item)
+                if setup["status"] != "passed":
+                    return self._blocked_prerequisite("server did not register the certificate fixture")
+                registered_ids = setup.get("_identifiers", [])
+                if len(registered_ids) != 1:
+                    return {
+                        "status": "failed", "library_correctness": "failed",
+                        "server_compatibility": "unknown", "parity": "not_compared",
+                        "diagnostic": "successful certificate Register omitted Unique Identifier",
+                    }
+                target_identifier = registered_ids[0]
+                identifiers.extend(registered_ids)
+                setup_required = False
             if setup_required:
                 attributes = self._fixture_attributes(
                     unique_name,

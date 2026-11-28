@@ -610,8 +610,8 @@ pub(crate) fn request(
             let refs = if let Some(attribute) = case.requires["attribute"].as_str() {
                 match attribute {
                     "Certificate Attributes" => vec![
-                        AttributeReference::tag(0x0042_00b5),
                         AttributeReference::tag(0x0042_00b6),
+                        AttributeReference::tag(0x0042_00b7),
                     ],
                     "Vendor Attribute" => {
                         vec![AttributeReference::name("KMIPKit.Interop", "probe")]

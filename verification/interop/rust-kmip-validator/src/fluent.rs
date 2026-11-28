@@ -45,6 +45,8 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "Join Split Key"
                     | "Re-key"
                     | "Re-key Key Pair"
+                    | "Export"
+                    | "Import"
                     | "Re-certify"
                     | "Register"
                     | "Revoke"
@@ -631,6 +633,28 @@ fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequ
                 )
                 .build(),
         ),
+        ClientRequest::Export(source) => {
+            let mut builder = request.export();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            ClientRequest::Export(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::Import(source) => {
+            let mut builder = request
+                .import_object()
+                .unique_identifier(source.unique_identifier().clone())
+                .object_type(source.object_type())
+                .attributes(attributes(source.attributes())?)
+                .object(source.object().try_clone().map_err(|_| "Import object copy failed")?);
+            if let Some(value) = source.replace_existing() {
+                builder = builder.replace_existing(value);
+            }
+            if let Some(value) = source.key_wrap_type() {
+                builder = builder.key_wrap_type(value);
+            }
+            ClientRequest::Import(builder.build().map_err(invalid)?)
+        }
         _ => return Err("no equivalent Rust Fluent request recipe"),
     })
 }

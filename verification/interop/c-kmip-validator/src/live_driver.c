@@ -4786,7 +4786,8 @@ static int32_t read_register_fixture_bytes(
 static int32_t build_certificate_register_item(
     kmip_live_client_t *client,
     const char *certificate_path,
-    kmipkit_client_batch_item_t **out_item) {
+    kmipkit_client_batch_item_t **out_item,
+    bool fluent) {
     if (!client || !certificate_path || certificate_path[0] == '\0' || !out_item) return -1;
     uint8_t *certificate_data = NULL;
     uint64_t certificate_length = 0;
@@ -4836,13 +4837,21 @@ static int32_t build_certificate_register_item(
     if (status == 0) status = kmipkit_ttlv_raw_tag_try_checked(raw_tag, &tag);
     if (status == 0) status = kmipkit_ttlv_item_create(
         tag, object_value, client->limits, &object_item);
-    if (status == 0) {
-        kmipkit_ttlv_structure_t *owned_attributes = certificate_attributes;
-        certificate_attributes = NULL;
-        status = kmipkit_register_request_create(
-            KMIPKIT_ENUMERATION_OBJECT_TYPE_CERTIFICATE, owned_attributes, object_item, &request);
+    if (status == 0 && fluent) {
+        kmipkit_fluent_register_params_t params = KMIPKIT_FLUENT_REGISTER_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_CERTIFICATE;
+        params.attributes = certificate_attributes;
+        params.object = object_item;
+        status = kmipkit_fluent_item_register(&params, out_item);
+    } else {
+        if (status == 0) {
+            kmipkit_ttlv_structure_t *owned_attributes = certificate_attributes;
+            certificate_attributes = NULL;
+            status = kmipkit_register_request_create(
+                KMIPKIT_ENUMERATION_OBJECT_TYPE_CERTIFICATE, owned_attributes, object_item, &request);
+        }
+        if (status == 0) status = kmipkit_client_batch_item_register(request, out_item);
     }
-    if (status == 0) status = kmipkit_client_batch_item_register(request, out_item);
     if (request) kmipkit_register_request_release(request);
     if (object_item) kmipkit_ttlv_item_release(object_item);
     if (tag) kmipkit_tag_release(tag);
@@ -4861,7 +4870,8 @@ static int32_t build_certificate_register_item(
 
 static int32_t build_pgp_key_register_item(
     kmip_live_client_t *client,
-    kmipkit_client_batch_item_t **out_item) {
+    kmipkit_client_batch_item_t **out_item,
+    bool fluent) {
     if (!client || !out_item) return KMIPKIT_ERROR_INVALID_INPUT;
     uint8_t key_material_bytes[] = {UINT8_C(0xA1)};
     kmipkit_ttlv_value_t *pgp_key_version_value = NULL;
@@ -4940,17 +4950,25 @@ static int32_t build_pgp_key_register_item(
             client, &attributes, UINT32_C(0x42002C), &usage_mask_value)) {
         status = KMIPKIT_ERROR_INVALID_INPUT;
     }
-    if (status == 0) {
-        kmipkit_ttlv_structure_t *owned_attributes = attributes;
-        attributes = NULL;
-        status = kmipkit_register_request_create(
-            KMIPKIT_ENUMERATION_OBJECT_TYPE_PGP_KEY,
-            owned_attributes, pgp_key_item, &request);
-        pgp_key_item = NULL;
-    }
-    if (status == 0) {
-        status = kmipkit_client_batch_item_register(request, out_item);
-        request = NULL;
+    if (status == 0 && fluent) {
+        kmipkit_fluent_register_params_t params = KMIPKIT_FLUENT_REGISTER_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_PGP_KEY;
+        params.attributes = attributes;
+        params.object = pgp_key_item;
+        status = kmipkit_fluent_item_register(&params, out_item);
+    } else {
+        if (status == 0) {
+            kmipkit_ttlv_structure_t *owned_attributes = attributes;
+            attributes = NULL;
+            status = kmipkit_register_request_create(
+                KMIPKIT_ENUMERATION_OBJECT_TYPE_PGP_KEY,
+                owned_attributes, pgp_key_item, &request);
+            pgp_key_item = NULL;
+        }
+        if (status == 0) {
+            status = kmipkit_client_batch_item_register(request, out_item);
+            request = NULL;
+        }
     }
     if (request) kmipkit_register_request_release(request);
     if (attributes) kmipkit_ttlv_structure_release(attributes);
@@ -4976,7 +4994,8 @@ static int32_t build_pgp_key_register_item(
 
 static int32_t build_secret_data_register_item(
     kmip_live_client_t *client,
-    kmipkit_client_batch_item_t **out_item) {
+    kmipkit_client_batch_item_t **out_item,
+    bool fluent) {
     /* OASIS KMIP 2.0 §2.7/Table 8 and §6.1.39/Table 267; KMIP 2.1 §2.7/Table 8 and
      * §6.1.43/Table 293 define the Secret Data structure and require the Register Usage Mask.
      * DERIVE_KEY is selected explicitly as the fixture's Password usage; §6.1.14 requires
@@ -5054,15 +5073,23 @@ static int32_t build_secret_data_register_item(
     if (status == 0 && !append_ttlv_value(
             client, &attributes, UINT32_C(0x42002C), &usage_mask_value))
         status = KMIPKIT_ERROR_INVALID_INPUT;
-    if (status == 0) {
-        status = kmipkit_register_request_create(
-            KMIPKIT_ENUMERATION_OBJECT_TYPE_SECRET_DATA, attributes, secret_data_item, &request);
-        attributes = NULL;
-        secret_data_item = NULL;
-    }
-    if (status == 0) {
-        status = kmipkit_client_batch_item_register(request, out_item);
-        request = NULL;
+    if (status == 0 && fluent) {
+        kmipkit_fluent_register_params_t params = KMIPKIT_FLUENT_REGISTER_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_SECRET_DATA;
+        params.attributes = attributes;
+        params.object = secret_data_item;
+        status = kmipkit_fluent_item_register(&params, out_item);
+    } else {
+        if (status == 0) {
+            status = kmipkit_register_request_create(
+                KMIPKIT_ENUMERATION_OBJECT_TYPE_SECRET_DATA, attributes, secret_data_item, &request);
+            attributes = NULL;
+            secret_data_item = NULL;
+        }
+        if (status == 0) {
+            status = kmipkit_client_batch_item_register(request, out_item);
+            request = NULL;
+        }
     }
     if (request) kmipkit_register_request_release(request);
     if (attributes) kmipkit_ttlv_structure_release(attributes);
@@ -5087,7 +5114,8 @@ static int32_t build_secret_data_register_item(
 
 static int32_t build_opaque_object_register_item(
     kmip_live_client_t *client,
-    kmipkit_client_batch_item_t **out_item) {
+    kmipkit_client_batch_item_t **out_item,
+    bool fluent) {
     if (!client || !out_item) return KMIPKIT_ERROR_INVALID_INPUT;
     static const uint8_t opaque_data[] = "opaque-register-data";
     kmipkit_ttlv_value_t *opaque_data_type_value = NULL;
@@ -5125,16 +5153,26 @@ static int32_t build_opaque_object_register_item(
         status = kmipkit_opaque_object_from_fields(opaque_fields, 2, &opaque_object_item);
     }
     if (status == 0) status = kmipkit_ttlv_structure_create(&attributes);
-    if (status == 0) {
-        kmipkit_ttlv_structure_t *owned_attributes = attributes;
-        attributes = NULL;
-        status = kmipkit_register_request_create(
-            KMIPKIT_ENUMERATION_OBJECT_TYPE_OPAQUE_OBJECT,
-            owned_attributes, opaque_object_item, &request);
+    if (status == 0 && fluent) {
+        kmipkit_fluent_register_params_t params = KMIPKIT_FLUENT_REGISTER_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_OPAQUE_OBJECT;
+        params.attributes = attributes;
+        params.object = opaque_object_item;
+        params.has_opaque_object_context = 1;
+        params.opaque_object_context = KMIPKIT_OPAQUE_OBJECT_CONTEXT_GENERIC;
+        status = kmipkit_fluent_item_register(&params, out_item);
+    } else {
+        if (status == 0) {
+            kmipkit_ttlv_structure_t *owned_attributes = attributes;
+            attributes = NULL;
+            status = kmipkit_register_request_create(
+                KMIPKIT_ENUMERATION_OBJECT_TYPE_OPAQUE_OBJECT,
+                owned_attributes, opaque_object_item, &request);
+        }
+        if (status == 0) status = kmipkit_register_request_with_opaque_object_context(
+            request, KMIPKIT_OPAQUE_OBJECT_CONTEXT_GENERIC, &contextual_request);
+        if (status == 0) status = kmipkit_client_batch_item_register(contextual_request, out_item);
     }
-    if (status == 0) status = kmipkit_register_request_with_opaque_object_context(
-        request, KMIPKIT_OPAQUE_OBJECT_CONTEXT_GENERIC, &contextual_request);
-    if (status == 0) status = kmipkit_client_batch_item_register(contextual_request, out_item);
     if (contextual_request) kmipkit_register_request_release(contextual_request);
     if (request) kmipkit_register_request_release(request);
     if (attributes) kmipkit_ttlv_structure_release(attributes);
@@ -6619,14 +6657,62 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
             goto cleanup;
         }
         mac_data = mac_span;
-        status = kmipkit_client_batch_item_mac_verify(
-            &key_id, parameters, plaintext, &mac_data, NULL, 0, 0, &target_item);
+        if (fluent) {
+            kmipkit_crypto_operation_builder_t *builder = NULL;
+            const kmipkit_byte_span_v1_t data_span = {
+                .data = input, .length = sizeof(BATCH_CRYPTO_PLAINTEXT)
+            };
+            status = kmipkit_mac_verify_builder_create(&builder);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_unique_identifier(
+                builder, &key_id);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_cryptographic_parameters_structure(
+                builder, parameters);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_data(builder, &data_span);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_mac_data(builder, &mac_data);
+            if (status == 0) status = kmipkit_crypto_operation_builder_build_batch_item(builder, &target_item);
+            if (builder) kmipkit_crypto_operation_builder_release(builder);
+        } else {
+            status = kmipkit_client_batch_item_mac_verify(
+                &key_id, parameters, plaintext, &mac_data, NULL, 0, 0, &target_item);
+        }
     }
-    else if (status == 0 && mac) status = kmipkit_client_batch_item_mac(
-        &key_id, parameters, plaintext, NULL, 0, 0, &target_item);
-    else if (status == 0 && decrypt) status = kmipkit_client_batch_item_decrypt(
-        &key_id, parameters, plaintext, aes256_cbc ? &cbc_iv : NULL,
-        NULL, NULL, 0, 0, NULL, &target_item);
+    else if (status == 0 && mac) {
+        if (fluent) {
+            kmipkit_crypto_operation_builder_t *builder = NULL;
+            const kmipkit_byte_span_v1_t data_span = {
+                .data = input, .length = sizeof(BATCH_CRYPTO_PLAINTEXT)
+            };
+            status = kmipkit_mac_builder_create(&builder);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_unique_identifier(
+                builder, &key_id);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_cryptographic_parameters_structure(
+                builder, parameters);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_data(builder, &data_span);
+            if (status == 0) status = kmipkit_crypto_operation_builder_build_batch_item(builder, &target_item);
+            if (builder) kmipkit_crypto_operation_builder_release(builder);
+        } else status = kmipkit_client_batch_item_mac(
+            &key_id, parameters, plaintext, NULL, 0, 0, &target_item);
+    }
+    else if (status == 0 && decrypt) {
+        if (fluent) {
+            kmipkit_crypto_operation_builder_t *builder = NULL;
+            const kmipkit_byte_span_v1_t data_span = {
+                .data = input, .length = sizeof(BATCH_CRYPTO_PLAINTEXT)
+            };
+            status = kmipkit_decrypt_builder_create(&builder);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_unique_identifier(
+                builder, &key_id);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_cryptographic_parameters_structure(
+                builder, parameters);
+            if (status == 0) status = kmipkit_crypto_operation_builder_set_data(builder, &data_span);
+            if (status == 0 && aes256_cbc) status = kmipkit_crypto_operation_builder_set_iv_counter_nonce(
+                builder, &cbc_iv);
+            if (status == 0) status = kmipkit_crypto_operation_builder_build_batch_item(builder, &target_item);
+            if (builder) kmipkit_crypto_operation_builder_release(builder);
+        } else status = kmipkit_client_batch_item_decrypt(
+            &key_id, parameters, plaintext, aes256_cbc ? &cbc_iv : NULL,
+            NULL, NULL, 0, 0, NULL, &target_item);
+    }
     else if (status == 0 && archive) {
         if (fluent) {
             kmipkit_fluent_archive_params_t params = {
@@ -6645,6 +6731,21 @@ static kmip_execution_outcome_t execute_created_key_action(kmip_live_client_t *c
         } else {
             status = kmipkit_client_batch_item_recover(&key_id, &target_item);
         }
+    } else if (status == 0 && fluent) {
+        kmipkit_crypto_operation_builder_t *builder = NULL;
+        const kmipkit_byte_span_v1_t data_span = {
+            .data = input, .length = sizeof(BATCH_CRYPTO_PLAINTEXT)
+        };
+        status = kmipkit_encrypt_builder_create(&builder);
+        if (status == 0) status = kmipkit_crypto_operation_builder_set_unique_identifier(
+            builder, &key_id);
+        if (status == 0) status = kmipkit_crypto_operation_builder_set_cryptographic_parameters_structure(
+            builder, parameters);
+        if (status == 0) status = kmipkit_crypto_operation_builder_set_data(builder, &data_span);
+        if (status == 0 && aes256_cbc) status = kmipkit_crypto_operation_builder_set_iv_counter_nonce(
+            builder, &cbc_iv);
+        if (status == 0) status = kmipkit_crypto_operation_builder_build_batch_item(builder, &target_item);
+        if (builder) kmipkit_crypto_operation_builder_release(builder);
     } else if (status == 0) status = kmipkit_client_batch_item_encrypt(
         &key_id, parameters, plaintext, aes256_cbc ? &cbc_iv : NULL,
         NULL, 0, 0, NULL, &target_item);
@@ -7096,7 +7197,7 @@ static kmip_execution_outcome_t execute_create_split_key(kmip_live_client_t *cli
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_import_opaque_object(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_import_opaque_object(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0 §6.1.24 and KMIP 2.1 §6.1.25 define Import's required
      * Object Type, Attributes, and Any Object. The fixture imports a nonsecret
      * Opaque Object, verifies the typed/full response, then destroys it. */
@@ -7138,9 +7239,18 @@ static kmip_execution_outcome_t execute_import_opaque_object(kmip_live_client_t 
     if (status == 0) status = kmipkit_ttlv_structure_create(&any_object);
     if (status == 0 && !append_ttlv_value(client, &any_object, UINT32_C(0x42005B), &value))
         status = KMIPKIT_ERROR_INVALID_INPUT;
-    if (status == 0) status = kmipkit_client_batch_item_import(
-        &identifier, KMIPKIT_ENUMERATION_OBJECT_TYPE_OPAQUE_OBJECT, 0, 0, 0, 0,
-        attributes, any_object, &items[0]);
+    if (status == 0 && fluent) {
+        kmipkit_fluent_import_object_params_t params = KMIPKIT_FLUENT_IMPORT_OBJECT_PARAMS_INIT;
+        params.unique_identifier = identifier;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_OPAQUE_OBJECT;
+        params.attributes = attributes;
+        params.any_object = any_object;
+        status = kmipkit_fluent_item_import_object(&params, &items[0]);
+    } else if (status == 0) {
+        status = kmipkit_client_batch_item_import(
+            &identifier, KMIPKIT_ENUMERATION_OBJECT_TYPE_OPAQUE_OBJECT, 0, 0, 0, 0,
+            attributes, any_object, &items[0]);
+    }
     if (status == 0) status = kmipkit_client_batch_item_destroy(&identifier, &items[1]);
     char diagnostic[256] = {0};
     for (size_t index = 0; status == 0 && index < 2; ++index) {
@@ -7219,7 +7329,7 @@ static kmip_execution_outcome_t execute_import_opaque_object(kmip_live_client_t 
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_join_split_key(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_join_split_key(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0 §6.1.26 and 2.1 §6.1.27 join the two returned parts. */
     static const uint32_t operations[] = {
         KMIPKIT_ENUMERATION_OPERATION_CREATE_SPLIT_KEY,
@@ -7333,7 +7443,13 @@ static kmip_execution_outcome_t execute_join_split_key(kmip_live_client_t *clien
     for (size_t index = 0; status == 0 && index < 2; ++index)
         status = kmipkit_split_key_reference_create(
             &split_id_copies[index], 2, &references[index]);
-    if (status == 0) status = kmipkit_client_batch_item_join_split_key(
+    if (fluent) {
+        kmipkit_fluent_join_split_key_params_t params = KMIPKIT_FLUENT_JOIN_SPLIT_KEY_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY;
+        params.references = references;
+        params.reference_count = 2;
+        if (status == 0) status = kmipkit_fluent_item_join_split_key(&params, &items[0]);
+    } else if (status == 0) status = kmipkit_client_batch_item_join_split_key(
         KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY, references, 2,
         0, 0, NULL, NULL, &items[0]);
     if (status == 0) status = set_batch_item_id(&items[0], item_ids[1]);
@@ -7433,7 +7549,7 @@ static kmip_execution_outcome_t execute_join_split_key(kmip_live_client_t *clien
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_rekey(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_rekey(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0 §6.1.42 and 2.1 §6.1.46 return a replacement identifier. */
     kmip_execution_outcome_t outcome = {.executed = true};
     kmipkit_client_batch_item_t *create_item = NULL, *rekey_item = NULL;
@@ -7483,7 +7599,14 @@ static kmip_execution_outcome_t execute_rekey(kmip_live_client_t *client) {
                  "KMIPKit Re-key Create did not return a valid identifier");
         goto cleanup;
     }
-    status = kmipkit_client_batch_item_rekey(&orig_id, 0, 0, NULL, NULL, &rekey_item);
+    if (fluent) {
+        kmipkit_fluent_rekey_params_t params = KMIPKIT_FLUENT_REKEY_PARAMS_INIT;
+        params.has_unique_identifier = 1;
+        params.unique_identifier = orig_id;
+        status = kmipkit_fluent_item_rekey(&params, &rekey_item);
+    } else {
+        status = kmipkit_client_batch_item_rekey(&orig_id, 0, 0, NULL, NULL, &rekey_item);
+    }
     if (status != 0) {
         outcome.library_failed = true;
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
@@ -7552,7 +7675,7 @@ cleanup:
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_derive_key(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_derive_key(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0/2.1 §6.1.14 and §7.12: derive from an explicitly permitted AES key. */
     static const uint8_t derivation_data[] = "synthetic-derivation-data";
     static const uint8_t derivation_salt[] = "synthetic-derivation-salt";
@@ -7645,10 +7768,21 @@ static kmip_execution_outcome_t execute_derive_key(kmip_live_client_t *client) {
         (int32_t)KMIPKIT_BITMASK_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT, &value);
     if (status == 0 && !append_ttlv_value(client, &output_attributes, UINT32_C(0x42002C), &value))
         status = KMIPKIT_ERROR_INVALID_INPUT;
-    if (status == 0) status = kmipkit_client_batch_item_derive_key(
-        KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY, &source_id, 1,
-        KMIPKIT_ENUMERATION_DERIVATION_METHOD_PBKDF2, derivation_parameters,
-        output_attributes, &derive_item);
+    if (status == 0 && fluent) {
+        kmipkit_fluent_derive_key_params_t params = KMIPKIT_FLUENT_DERIVE_KEY_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY;
+        params.unique_identifiers = &source_id;
+        params.unique_identifier_count = 1;
+        params.derivation_method = KMIPKIT_ENUMERATION_DERIVATION_METHOD_PBKDF2;
+        params.derivation_parameters = derivation_parameters;
+        params.attributes = output_attributes;
+        status = kmipkit_fluent_item_derive_key(&params, &derive_item);
+    } else if (status == 0) {
+        status = kmipkit_client_batch_item_derive_key(
+            KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY, &source_id, 1,
+            KMIPKIT_ENUMERATION_DERIVATION_METHOD_PBKDF2, derivation_parameters,
+            output_attributes, &derive_item);
+    }
     if (status != 0) {
         outcome.library_failed = true;
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
@@ -7723,7 +7857,7 @@ cleanup:
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_rekey_key_pair(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_rekey_key_pair(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0 §6.1.43 and 2.1 §6.1.47 return both replacement key identifiers. */
     kmip_execution_outcome_t outcome = {.executed = true};
     kmipkit_client_batch_item_t *create_item = NULL, *activate_item = NULL, *target_item = NULL;
@@ -7801,8 +7935,15 @@ static kmip_execution_outcome_t execute_rekey_key_pair(kmip_live_client_t *clien
         goto cleanup;
     }
     orig_priv_active = true;
-    status = kmipkit_client_batch_item_rekey_key_pair(
-        &orig_priv, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, &target_item);
+    if (fluent) {
+        kmipkit_fluent_rekey_key_pair_params_t params = KMIPKIT_FLUENT_REKEY_KEY_PAIR_PARAMS_INIT;
+        params.has_unique_identifier = 1;
+        params.unique_identifier = orig_priv;
+        status = kmipkit_fluent_item_rekey_key_pair(&params, &target_item);
+    } else {
+        status = kmipkit_client_batch_item_rekey_key_pair(
+            &orig_priv, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, &target_item);
+    }
     if (status == 0) status = execute_single_typed_item(
         client, &target_item, "rekey-pair-target", true, &target_resp, &target_res,
         &meta, &outcome, KMIPKIT_ENUMERATION_OPERATION_RE_KEY_KEY_PAIR, "Re-key Key Pair");
@@ -7879,7 +8020,7 @@ cleanup:
 }
 
 static kmip_execution_outcome_t execute_certify_public_key(
-    kmip_live_client_t *client, bool recertify) {
+    kmip_live_client_t *client, bool recertify, bool fluent) {
     /* OASIS KMIP 2.0/2.1 §6.1.6 and §12.1: Certify the Public Key;
      * §6.1.41/§6.1.45 renews the resulting certificate for the same key pair. */
     const char *create_id = recertify ? "recertify-create-pair" : "certify-create-pair";
@@ -7969,8 +8110,16 @@ static kmip_execution_outcome_t execute_certify_public_key(
         goto cleanup;
     }
     priv_active = true;
-    status = kmipkit_client_batch_item_certify(
-        &pub_id, 0, 0, NULL, certify_attributes, NULL, &cert_item);
+    if (fluent) {
+        kmipkit_fluent_certify_params_t params = KMIPKIT_FLUENT_CERTIFY_PARAMS_INIT;
+        params.has_unique_identifier = 1;
+        params.unique_identifier = pub_id;
+        params.attributes = certify_attributes;
+        status = kmipkit_fluent_item_certify(&params, &cert_item);
+    } else {
+        status = kmipkit_client_batch_item_certify(
+            &pub_id, 0, 0, NULL, certify_attributes, NULL, &cert_item);
+    }
     if (status == 0) status = execute_single_typed_item(
         client, &cert_item, cert_id_str, true, &cert_resp, &cert_res,
         &meta, &outcome, KMIPKIT_ENUMERATION_OPERATION_CERTIFY, "Certify");
@@ -8078,7 +8227,7 @@ cleanup:
     return outcome;
 }
 
-static kmip_execution_outcome_t execute_validate_certificate_chain(kmip_live_client_t *client) {
+static kmip_execution_outcome_t execute_validate_certificate_chain(kmip_live_client_t *client, bool fluent) {
     /* OASIS KMIP 2.0 §6.1.51 Tables 308–309 and 2.1 §6.1.57 Tables 340–341. */
     static const char item_id[] = "validate-certificate-chain";
     kmip_execution_outcome_t outcome = {.executed = true};
@@ -8116,8 +8265,15 @@ static kmip_execution_outcome_t execute_validate_certificate_chain(kmip_live_cli
             client, &certificate, UINT32_C(0x42001E), &value))
         status = KMIPKIT_ERROR_INVALID_INPUT;
     certificates[0] = certificate;
-    if (status == 0) status = kmipkit_client_batch_item_validate(
-        certificates, 1, NULL, 0, NULL, 0, 0, 0, &item);
+    if (status == 0 && fluent) {
+        kmipkit_fluent_validate_params_t params = KMIPKIT_FLUENT_VALIDATE_PARAMS_INIT;
+        params.certificates = certificates;
+        params.certificate_count = 1;
+        status = kmipkit_fluent_item_validate(&params, &item);
+    } else if (status == 0) {
+        status = kmipkit_client_batch_item_validate(
+            certificates, 1, NULL, 0, NULL, 0, 0, 0, &item);
+    }
     if (status == 0) status = set_batch_item_id(&item, item_id);
     if (status == 0 && !request_item_is_valid(
             item, validation_diagnostic, sizeof(validation_diagnostic))) {
@@ -8550,7 +8706,8 @@ cleanup:
 static kmip_execution_outcome_t execute_created_key_signature(kmip_live_client_t *client,
                                                                uint32_t operation,
                                                                bool expect_missing_parameters,
-                                                               bool ecdsa) {
+                                                               bool ecdsa,
+                                                               bool fluent) {
     /* OASIS KMIP 2.0 §§6.1.49–6.1.50, 2.1 §§6.1.55–6.1.56, and §12.1. */
     bool verify = operation == KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY;
     const char *create_id = verify ? "verify-create-pair" : "sign-create-pair";
@@ -8661,7 +8818,22 @@ static kmip_execution_outcome_t execute_created_key_signature(kmip_live_client_t
         status = KMIPKIT_ERROR_INVALID_INPUT;
     if (status == 0) status = batch_crypto_secret_value(
         BATCH_CRYPTO_PLAINTEXT, sizeof(BATCH_CRYPTO_PLAINTEXT), &data);
-    if (status == 0 && verify) status = kmipkit_client_batch_item_signature_verify(
+    if (status == 0 && fluent) {
+        kmipkit_crypto_operation_builder_t *builder = NULL;
+        const kmipkit_byte_span_v1_t data_span = {
+            .data = BATCH_CRYPTO_PLAINTEXT, .length = sizeof(BATCH_CRYPTO_PLAINTEXT)
+        };
+        status = verify ? kmipkit_signature_verify_builder_create(&builder) :
+            kmipkit_sign_builder_create(&builder);
+        if (status == 0) status = kmipkit_crypto_operation_builder_set_unique_identifier(builder, target);
+        if (status == 0 && parameters) status =
+            kmipkit_crypto_operation_builder_set_cryptographic_parameters_structure(builder, parameters);
+        if (status == 0) status = kmipkit_crypto_operation_builder_set_data(builder, &data_span);
+        if (status == 0 && verify) status =
+            kmipkit_crypto_operation_builder_set_signature_data(builder, &signature_data);
+        if (status == 0) status = kmipkit_crypto_operation_builder_build_batch_item(builder, &target_item);
+        if (builder) kmipkit_crypto_operation_builder_release(builder);
+    } else if (status == 0 && verify) status = kmipkit_client_batch_item_signature_verify(
         target, parameters, data, NULL, &signature_data, NULL, 0, 0, &target_item);
     else if (status == 0) status = kmipkit_client_batch_item_sign(
         target, parameters, data, NULL, NULL, 0, 0, &target_item);
@@ -9558,13 +9730,22 @@ static bool make_key_block_attributes(kmip_live_client_t *client, uint32_t mask,
 }
 
 static bool create_typed_key_block_fixture(kmip_live_client_t *client, uint32_t mask,
-    kmipkit_unique_identifier_v1_t *id, kmipkit_client_batch_item_response_t **created) {
+    bool fluent, kmipkit_unique_identifier_v1_t *id,
+    kmipkit_client_batch_item_response_t **created) {
     kmipkit_ttlv_structure_t *attributes = NULL;
     kmipkit_client_batch_item_t *request = NULL;
     uint32_t object_type = 0;
     uint8_t present = 0;
-    bool valid = make_key_block_attributes(client, mask, &attributes) &&
-        kmipkit_client_batch_item_create(2, attributes, NULL, &request) == 0 &&
+    bool valid = make_key_block_attributes(client, mask, &attributes);
+    if (valid && fluent) {
+        const kmipkit_fluent_create_params_t params = {
+            .object_type = 2, .attributes = attributes,
+        };
+        valid = kmipkit_fluent_item_create(&params, &request) == 0;
+    } else if (valid) {
+        valid = kmipkit_client_batch_item_create(2, attributes, NULL, &request) == 0;
+    }
+    valid = valid &&
         execute_typed_single_item(client, &request, 1, created).success &&
         kmipkit_client_batch_item_response_create(*created, &present, &object_type, id) == 0 &&
         present && object_type == 2 && id->text_data && id->text_length;
@@ -9574,24 +9755,35 @@ static bool create_typed_key_block_fixture(kmip_live_client_t *client, uint32_t 
 }
 
 static bool cleanup_typed_key_block(kmip_live_client_t *client,
-    const kmipkit_unique_identifier_v1_t *id, bool active) {
+    const kmipkit_unique_identifier_v1_t *id, bool active, bool fluent) {
     if (!id->text_data || !id->text_length) return true;
     kmipkit_client_batch_item_t *request = NULL;
     kmipkit_client_batch_item_response_t *response = NULL;
-    if (active && create_revocation_item(id, &request) == 0)
-        (void)execute_typed_single_item(client, &request, 0x13, &response);
+    if (active) {
+        if (fluent) (void)build_fluent_revocation_item(id, &request);
+        else (void)create_revocation_item(id, &request);
+        if (request) (void)execute_typed_single_item(client, &request, 0x13, &response);
+    }
     if (request) kmipkit_client_batch_item_release(request);
     if (response) kmipkit_client_batch_item_response_release(response);
     request = NULL;
     response = NULL;
-    bool destroyed = kmipkit_client_batch_item_destroy(id, &request) == 0 &&
+    if (fluent) {
+        const kmipkit_fluent_destroy_params_t params = {
+            .has_unique_identifier = 1, .unique_identifier = *id,
+        };
+        (void)kmipkit_fluent_item_destroy(&params, &request);
+    } else {
+        (void)kmipkit_client_batch_item_destroy(id, &request);
+    }
+    bool destroyed = request &&
         execute_typed_single_item(client, &request, 0x14, &response).success;
     if (request) kmipkit_client_batch_item_release(request);
     if (response) kmipkit_client_batch_item_response_release(response);
     return destroyed;
 }
 
-static kmip_execution_outcome_t execute_typed_key_block(kmip_live_client_t *client, bool wrapped) {
+static kmip_execution_outcome_t execute_typed_key_block(kmip_live_client_t *client, bool wrapped, bool fluent) {
     kmipkit_client_batch_item_response_t *owned = NULL, *wrapping = NULL, *result = NULL;
     kmipkit_client_batch_item_t *request = NULL;
     kmipkit_ttlv_structure_t *spec = NULL, *object = NULL;
@@ -9603,11 +9795,16 @@ static kmip_execution_outcome_t execute_typed_key_block(kmip_live_client_t *clie
     uint32_t object_type = 0;
     bool active = false;
     kmip_execution_outcome_t out = outcome_not_run("The prerequisite Create request failed.");
-    if (!create_typed_key_block_fixture(client, 12, &id, &owned) ||
-        (wrapped && !create_typed_key_block_fixture(client, 48, &wrapper, &wrapping))) goto cleanup;
+    if (!create_typed_key_block_fixture(client, 12, fluent, &id, &owned) ||
+        (wrapped && !create_typed_key_block_fixture(client, 48, fluent, &wrapper, &wrapping))) goto cleanup;
     if (wrapped) {
         out = outcome_not_run("The prerequisite Activate request failed.");
-        if (kmipkit_client_batch_item_activate(&wrapper, &request) != 0) goto cleanup;
+        if (fluent) {
+            const kmipkit_fluent_activate_params_t params = {
+                .has_unique_identifier = 1, .unique_identifier = wrapper,
+            };
+            if (kmipkit_fluent_item_activate(&params, &request) != 0) goto cleanup;
+        } else if (kmipkit_client_batch_item_activate(&wrapper, &request) != 0) goto cleanup;
         kmip_execution_outcome_t activation = execute_typed_single_item(client, &request, 0x12, &result);
         active = activation.success;
         if (!active || kmipkit_client_batch_item_response_activate(result, &present, &returned) != 0 ||
@@ -9617,8 +9814,15 @@ static kmip_execution_outcome_t execute_typed_key_block(kmip_live_client_t *clie
         if (!create_get_wrapping_spec(client, wrapper.text_data, wrapper.text_length, &spec)) goto cleanup;
     }
     out = outcome_not_run("Could not construct the Key Block Get request.");
-    if (kmipkit_client_batch_item_get(&id, wrapped ? 0 : 1, wrapped ? 0 : 7, 0, 0, 0, 0, spec, &request) != 0)
-        goto cleanup;
+    if (fluent) {
+        const kmipkit_fluent_get_params_t params = {
+            .has_unique_identifier = 1, .unique_identifier = id,
+            .has_key_format_type = wrapped ? 0 : 1, .key_format_type = 7,
+            .key_wrapping_specification = spec,
+        };
+        if (kmipkit_fluent_item_get(&params, &request) != 0) goto cleanup;
+    } else if (kmipkit_client_batch_item_get(
+            &id, wrapped ? 0 : 1, wrapped ? 0 : 7, 0, 0, 0, 0, spec, &request) != 0) goto cleanup;
     out = execute_typed_single_item(client, &request, 0x0a, &result);
     if (out.success) {
         out.success = kmipkit_client_batch_item_response_get(
@@ -9635,8 +9839,8 @@ cleanup:
     if (view) kmipkit_ttlv_structure_view_release(view);
     if (object) kmipkit_ttlv_structure_release(object);
     if (result) kmipkit_client_batch_item_response_release(result);
-    bool wrapping_destroyed = cleanup_typed_key_block(client, &wrapper, active);
-    bool target_destroyed = cleanup_typed_key_block(client, &id, false);
+    bool wrapping_destroyed = cleanup_typed_key_block(client, &wrapper, active, fluent);
+    bool target_destroyed = cleanup_typed_key_block(client, &id, false, fluent);
     if (!wrapping_destroyed || !target_destroyed) {
         out.success = false;
         snprintf(out.result_reason, sizeof(out.result_reason), "Could not destroy a Key Block fixture.");
@@ -9667,7 +9871,8 @@ static bool asymmetric_key_attributes(kmip_live_client_t *client, uint32_t forma
     return valid;
 }
 
-static kmip_execution_outcome_t execute_typed_asymmetric_key(kmip_live_client_t *client, uint32_t format) {
+static kmip_execution_outcome_t execute_typed_asymmetric_key(
+    kmip_live_client_t *client, uint32_t format, bool fluent) {
     kmipkit_ttlv_structure_t *attributes[3] = {NULL}, *object = NULL;
     kmipkit_ttlv_structure_view_t *view = NULL;
     kmipkit_client_batch_item_t *request = NULL;
@@ -9680,16 +9885,30 @@ static kmip_execution_outcome_t execute_typed_asymmetric_key(kmip_live_client_t 
     bool public_key = format == 11 || format == 21;
     const kmipkit_unique_identifier_v1_t *target = public_key ? &public_id : &private_id;
     kmip_execution_outcome_t outcome = outcome_not_run("The prerequisite Create Key Pair failed.");
-    if (!asymmetric_key_attributes(client, format, attributes) ||
-        kmipkit_client_batch_item_create_key_pair(attributes[0], attributes[1], attributes[2],
-            NULL, NULL, NULL, &request) != 0 ||
+    if (!asymmetric_key_attributes(client, format, attributes)) goto cleanup;
+    if (fluent) {
+        const kmipkit_fluent_create_key_pair_params_t params = {
+            .common_attributes = attributes[0], .private_key_attributes = attributes[1],
+            .public_key_attributes = attributes[2],
+        };
+        if (kmipkit_fluent_item_create_key_pair(&params, &request) != 0) goto cleanup;
+    } else if (kmipkit_client_batch_item_create_key_pair(
+            attributes[0], attributes[1], attributes[2], NULL, NULL, NULL, &request) != 0) goto cleanup;
+    if (
         !execute_typed_single_item(client, &request, 2, &created).success ||
         kmipkit_client_batch_item_response_create_key_pair(created, &present, &private_id, &public_id) != 0 ||
         !present || !private_id.text_data || !private_id.text_length || !public_id.text_data ||
         !public_id.text_length || same_text_identifier(&private_id, &public_id))
         goto cleanup;
     outcome = outcome_not_run("Could not construct the transparent key Get request.");
-    if (kmipkit_client_batch_item_get(target, 1, format, 0, 0, 0, 0, NULL, &request) != 0) goto cleanup;
+    if (fluent) {
+        const kmipkit_fluent_get_params_t params = {
+            .has_unique_identifier = 1, .unique_identifier = *target,
+            .has_key_format_type = 1, .key_format_type = format,
+        };
+        if (kmipkit_fluent_item_get(&params, &request) != 0) goto cleanup;
+    } else if (kmipkit_client_batch_item_get(target, 1, format, 0, 0, 0, 0, NULL, &request) != 0)
+        goto cleanup;
     outcome = execute_typed_single_item(client, &request, 0x0a, &response);
     if (outcome.success) {
         outcome.success = kmipkit_client_batch_item_response_get(
@@ -9706,8 +9925,8 @@ cleanup:
     if (view) kmipkit_ttlv_structure_view_release(view);
     if (object) kmipkit_ttlv_structure_release(object);
     if (response) kmipkit_client_batch_item_response_release(response);
-    bool cleanup_private = cleanup_typed_key_block(client, &private_id, false);
-    bool cleanup_public = cleanup_typed_key_block(client, &public_id, false);
+    bool cleanup_private = cleanup_typed_key_block(client, &private_id, false, fluent);
+    bool cleanup_public = cleanup_typed_key_block(client, &public_id, false, fluent);
     if (!cleanup_private || !cleanup_public) {
         outcome.success = false;
         snprintf(outcome.result_reason, sizeof(outcome.result_reason), "Could not destroy an asymmetric fixture key.");
@@ -11299,6 +11518,49 @@ static kmip_execution_outcome_t execute_generic_transparent_register(
 
 static void generic_ext_cleanup(kmip_live_client_t *client, const generic_ext_ctx_t *ctx);
 
+typedef struct {
+    const char *identifier;
+    bool matched;
+} generic_certificate_attributes_t;
+
+static bool check_generic_certificate_attributes(
+    kmipkit_ttlv_structure_view_t *payload, void *raw) {
+    generic_certificate_attributes_t *context = raw;
+    kmipkit_ttlv_structure_view_t *attributes = NULL;
+    kmipkit_ttlv_structure_view_t *issuer = NULL;
+    kmipkit_ttlv_structure_view_t *subject = NULL;
+    context->matched = structure_view_has_text(
+            payload, UINT32_C(0x420094), (const uint8_t *)context->identifier,
+            (uint64_t)strlen(context->identifier)) &&
+        generic_structure_field(payload, UINT32_C(0x420125), &attributes) &&
+        generic_structure_field(attributes, UINT32_C(0x4200b6), &issuer) &&
+        generic_structure_field(attributes, UINT32_C(0x4200b7), &subject);
+    if (subject) kmipkit_ttlv_structure_view_release(subject);
+    if (issuer) kmipkit_ttlv_structure_view_release(issuer);
+    if (attributes) kmipkit_ttlv_structure_view_release(attributes);
+    return true;
+}
+
+static kmip_execution_outcome_t read_generic_certificate_attributes(
+    kmip_live_client_t *client, const char *identifier) {
+    kmipkit_ttlv_structure_t *payload = make_ttlv_struct();
+    if (!payload || !append_ttlv_text(client, &payload, UINT32_C(0x420094), identifier)) {
+        kmipkit_ttlv_structure_release(payload);
+        return (kmip_execution_outcome_t){.executed = true, .library_failed = true};
+    }
+    generic_certificate_attributes_t context = {.identifier = identifier};
+    kmip_execution_outcome_t outcome = execute_generic_custom(
+        client, KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES, payload,
+        check_generic_certificate_attributes, &context);
+    if (outcome.success && !context.matched) {
+        outcome.success = false;
+        outcome.library_failed = true;
+        snprintf(outcome.result_reason, sizeof(outcome.result_reason),
+                 "Get Attributes omitted the requested X.509 issuer or subject fields.");
+    }
+    return outcome;
+}
+
 static kmip_execution_outcome_t execute_generic_managed_object_register(
     kmip_live_client_t *client, const kmip_test_case_t *test_case) {
     static const uint8_t key_material[32] = {
@@ -11383,6 +11645,9 @@ static kmip_execution_outcome_t execute_generic_managed_object_register(
     generic_ext_ctx_t owned = {0};
     kmip_execution_outcome_t outcome = execute_generic_custom(
         client, KMIPKIT_ENUMERATION_OPERATION_REGISTER, payload, check_ext_single_id, &owned);
+    if (outcome.success && strcmp(test_case->attribute, "Certificate Attributes") == 0 &&
+        owned.count == 1)
+        outcome = read_generic_certificate_attributes(client, owned.ids[0]);
     generic_ext_cleanup(client, &owned);
     return outcome;
 }
@@ -12727,6 +12992,30 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->case_id, "test-norm-payload-client-add-attribute-request-21-002") != 0 &&
         strcmp(test_case->case_id, "test-op-set-attribute") != 0 &&
         strcmp(test_case->case_id, "test-op-delete-attribute") != 0 &&
+        strcmp(test_case->case_id, "test-op-encrypt") != 0 &&
+        strcmp(test_case->case_id, "test-op-decrypt") != 0 &&
+        strcmp(test_case->case_id, "test-op-mac") != 0 &&
+        strcmp(test_case->case_id, "test-op-mac-verify") != 0 &&
+        strcmp(test_case->case_id, "test-op-sign") != 0 &&
+        strcmp(test_case->case_id, "test-op-signature-verify") != 0 &&
+        strcmp(test_case->case_id, "test-op-register") != 0 &&
+        strcmp(test_case->case_id, "test-attr-certificate-attributes") != 0 &&
+        strcmp(test_case->case_id, "test-attr-certificate-attributes-normative") != 0 &&
+        strcmp(test_case->case_id, "test-obj-certificate") != 0 &&
+        strcmp(test_case->case_id, "test-obj-pgp-key") != 0 &&
+        strcmp(test_case->case_id, "test-obj-secret-data") != 0 &&
+        strcmp(test_case->case_id, "test-obj-opaque-object") != 0 &&
+        strcmp(test_case->case_id, "test-crypto-sign-rsa-2048-pkcs1_v1_5") != 0 &&
+        strcmp(test_case->case_id, "test-crypto-signature-verify-rsa-2048-pkcs1_v1_5") != 0 &&
+        strcmp(test_case->case_id, "test-crypto-mac-hmac_sha256-256") != 0 &&
+        strcmp(test_case->case_id, "test-crypto-mac-verify-hmac_sha256-256") != 0 &&
+        strcmp(test_case->case_id, "test-op-re-key-key-pair") != 0 &&
+        strcmp(test_case->case_id, "test-op-re-key") != 0 &&
+        strcmp(test_case->case_id, "test-op-join-split-key") != 0 &&
+        strcmp(test_case->case_id, "test-op-import") != 0 &&
+        strcmp(test_case->case_id, "test-op-derive-key") != 0 &&
+        strcmp(test_case->case_id, "test-op-certify") != 0 &&
+        strcmp(test_case->case_id, "test-op-validate") != 0 &&
         strcmp(test_case->operation, "Cancel") != 0 &&
         strcmp(test_case->operation, "Poll") != 0 &&
         strcmp(test_case->operation, "Re-certify") != 0) {
@@ -12735,9 +13024,9 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
     if (strcmp(test_case->mode, "server_exchange") == 0 &&
         strcmp(client->api_level, "generic-ttlv") != 0) {
         if (client->protocol_major == 2 && key_material_format && strcmp(test_case->mutation, "mutating") == 0)
-            return execute_typed_asymmetric_key(client, key_material_format);
+            return execute_typed_asymmetric_key(client, key_material_format, fluent_route);
         if (client->protocol_major == 2 && get_key_block && strcmp(test_case->mutation, "mutating") == 0)
-            return execute_typed_key_block(client, wrapped_key);
+            return execute_typed_key_block(client, wrapped_key, fluent_route);
         if (client->protocol_major == 2 && gcm_operation && strcmp(test_case->mutation, "mutating") == 0)
             return execute_typed_gcm(client, gcm_operation, fluent_route, gcm_invalid_tag);
         if (strcmp(test_case->operation, "Set Endpoint Role") == 0 &&
@@ -12830,7 +13119,9 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
             if (strcmp(case_id, "test-obj-pgp-key") == 0 ||
                 strcmp(case_id, "test-obj-opaque-object") == 0 ||
                 strcmp(case_id, "test-obj-secret-data") == 0 ||
-                strcmp(case_id, "test-obj-certificate") == 0)
+                strcmp(case_id, "test-obj-certificate") == 0 ||
+                strcmp(case_id, "test-attr-certificate-attributes") == 0 ||
+                strcmp(case_id, "test-attr-certificate-attributes-normative") == 0)
                 return execute_generic_managed_object_register(client, test_case);
             if (key_material_format && client->allow_mutations && strcmp(test_case->mutation, "mutating") == 0)
                 return execute_generic_asymmetric_key(client, key_material_format);
@@ -13016,44 +13307,46 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->case_id, "test-obj-split-key") == 0)
         return execute_create_split_key(client);
     if (strcmp(test_case->case_id, "test-op-join-split-key") == 0)
-        return execute_join_split_key(client);
+        return execute_join_split_key(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-re-key") == 0)
-        return execute_rekey(client);
+        return execute_rekey(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-re-key-key-pair") == 0)
-        return execute_rekey_key_pair(client);
+        return execute_rekey_key_pair(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-import") == 0)
-        return execute_import_opaque_object(client);
+        return execute_import_opaque_object(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-derive-key") == 0)
-        return execute_derive_key(client);
+        return execute_derive_key(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-certify") == 0)
-        return execute_certify_public_key(client, false);
+        return execute_certify_public_key(client, false, fluent_route);
     if (strcmp(test_case->case_id, "test-op-re-certify") == 0)
-        return execute_certify_public_key(client, true);
+        return execute_certify_public_key(client, true, false);
     if (strcmp(test_case->case_id, "test-op-validate") == 0)
-        return execute_validate_certificate_chain(client);
+        return execute_validate_certificate_chain(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-pkcs#11") == 0)
         return execute_pkcs11_operation(client);
     if (strcmp(test_case->case_id, "test-op-obtain-lease") == 0)
         return execute_obtain_lease(client, fluent_route);
     if (strcmp(test_case->case_id, "test-op-sign") == 0)
-        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, false);
+        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, false,
+            fluent_route);
     if (strcmp(test_case->case_id, "test-crypto-sign-rsa-2048-pkcs1_v1_5") == 0)
-        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, false);
+        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, false,
+            fluent_route);
     if (strcmp(test_case->case_id, "test-crypto-sign-ecdsa-256-p_256") == 0)
-        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, true);
+        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, false, true, false);
     if (strcmp(test_case->case_id,
                "test-sign-missing-managed-object-cryptographic-parameters") == 0)
-        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, true, false);
+        return execute_created_key_signature(client, KMIPKIT_ENUMERATION_OPERATION_SIGN, true, false, false);
     if (strcmp(test_case->case_id, "test-op-signature-verify") == 0)
         return execute_created_key_signature(
-            client, KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY, false, false);
+            client, KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY, false, false, fluent_route);
     if (strcmp(test_case->case_id, "test-crypto-signature-verify-ecdsa-256-p_256") == 0)
         return execute_created_key_signature(
-            client, KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY, false, true);
+            client, KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY, false, true, false);
     if (strcmp(test_case->case_id,
                "test-crypto-signature-verify-rsa-2048-pkcs1_v1_5") == 0)
         return execute_created_key_signature(
-            client, KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY, false, false);
+            client, KMIPKIT_ENUMERATION_OPERATION_SIGNATURE_VERIFY, false, false, fluent_route);
     bool cryptographic_algorithm_attribute_workflow =
         strcmp(test_case->case_id, "test-attr-cryptographic-algorithm") == 0;
     bool cryptographic_length_attribute_workflow =
@@ -13061,7 +13354,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
     const char *register_object_path = test_case->register_object_path[0] != '\0' ?
         test_case->register_object_path : test_case->certificate_object_path;
     bool certificate_attributes_workflow =
-        strcmp(test_case->case_id, "test-attr-certificate-attributes") == 0 &&
+        strcmp(test_case->attribute, "Certificate Attributes") == 0 &&
         register_object_path[0] != '\0';
     bool register_certificate_object_workflow =
         strcmp(test_case->case_id, "test-obj-certificate") == 0;
@@ -13079,6 +13372,9 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         register_pgp_key_workflow ||
         register_secret_data_workflow ||
         register_certificate_request_workflow;
+    bool fluent_register_workflow = register_certificate_object_workflow ||
+        register_opaque_object_workflow || register_pgp_key_workflow ||
+        register_secret_data_workflow;
     bool register_certificate_workflow = certificate_attributes_workflow ||
         register_certificate_object_workflow;
     if ((register_certificate_object_workflow || register_certificate_request_workflow) &&
@@ -13140,6 +13436,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         !read_back_attribute_workflow;
     bool get_attributes_workflow = strcmp(test_case->case_id, "test-op-get-attributes") == 0 ||
         cryptographic_algorithm_attribute_workflow || cryptographic_length_attribute_workflow ||
+        certificate_attributes_workflow ||
         read_back_attribute_workflow || extra_catalog_attribute_workflow;
     bool normative_get_attribute_list_payload_workflow =
         strcmp(test_case->case_id,
@@ -13250,7 +13547,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
     bool sequential_object_lifecycle = object_lifecycle_workflow &&
         !create_workflow && !explicit_batch_placeholder_workflow;
     if (fluent_route && strcmp(test_case->operation, "Create") == 0 &&
-        (!create_workflow || register_object_workflow)) {
+        (!create_workflow || (register_object_workflow && !fluent_register_workflow))) {
         return outcome_not_run("C Fluent Create requires an isolated Create request fixture");
     }
     if (strcmp(test_case->operation, "Create") == 0 && !create_workflow &&
@@ -13553,7 +13850,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         }
         if (status == 0 && register_pgp_key_workflow) {
             status = build_pgp_key_register_item(
-                client, create_workflow ? &item : &setup_item);
+                client, create_workflow ? &item : &setup_item, fluent_route);
             if (status == 0 && !request_item_is_valid(
                     create_workflow ? item : setup_item,
                     request_validation_diagnostic, sizeof(request_validation_diagnostic))) {
@@ -13561,7 +13858,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
             }
         } else if (status == 0 && register_secret_data_workflow) {
             status = build_secret_data_register_item(
-                client, create_workflow ? &item : &setup_item);
+                client, create_workflow ? &item : &setup_item, fluent_route);
             if (status == 0 && !request_item_is_valid(
                     create_workflow ? item : setup_item,
                     request_validation_diagnostic, sizeof(request_validation_diagnostic))) {
@@ -13569,7 +13866,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
             }
         } else if (status == 0 && register_opaque_object_workflow) {
             status = build_opaque_object_register_item(
-                client, create_workflow ? &item : &setup_item);
+                client, create_workflow ? &item : &setup_item, fluent_route);
             if (status == 0 && !request_item_is_valid(
                     create_workflow ? item : setup_item,
                     request_validation_diagnostic, sizeof(request_validation_diagnostic))) {
@@ -13580,7 +13877,8 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
                 build_certificate_request_register_item(
                     client, register_object_path, create_workflow ? &item : &setup_item) :
                 build_certificate_register_item(
-                    client, register_object_path, create_workflow ? &item : &setup_item);
+                    client, register_object_path, create_workflow ? &item : &setup_item,
+                    fluent_route);
             if (status == 0 && !request_item_is_valid(
                     create_workflow ? item : setup_item,
                     request_validation_diagnostic, sizeof(request_validation_diagnostic))) {
@@ -13779,7 +14077,33 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
             } else if (get_attributes_workflow) {
                 const kmipkit_unique_identifier_v1_t *get_attr_uid =
                     sequential_object_lifecycle ? target_uid : NULL;
-                if ((read_back_attribute_workflow && !attribute_reference_by_all) ||
+                if (certificate_attributes_workflow) {
+                    kmipkit_attribute_reference_v1_t references[2] = {
+                        {
+                            .struct_size = (uint32_t)sizeof(kmipkit_attribute_reference_v1_t),
+                            .abi_version = 1,
+                            .kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+                            .tag_value = UINT32_C(0x4200b6)
+                        },
+                        {
+                            .struct_size = (uint32_t)sizeof(kmipkit_attribute_reference_v1_t),
+                            .abi_version = 1,
+                            .kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+                            .tag_value = UINT32_C(0x4200b7)
+                        }
+                    };
+                    if (fluent_route) {
+                        kmipkit_fluent_get_attributes_params_t params =
+                            KMIPKIT_FLUENT_GET_ATTRIBUTES_PARAMS_INIT;
+                        params.has_unique_identifier = get_attr_uid != NULL;
+                        if (get_attr_uid) params.unique_identifier = *get_attr_uid;
+                        params.attribute_references = references;
+                        params.attribute_reference_count = 2;
+                        status = kmipkit_fluent_item_get_attributes(&params, &item);
+                    } else {
+                        status = build_get_attributes_item(get_attr_uid, references, 2, &item);
+                    }
+                } else if ((read_back_attribute_workflow && !attribute_reference_by_all) ||
                     cryptographic_algorithm_attribute_workflow ||
                     cryptographic_length_attribute_workflow ||
                     extra_catalog_attribute_workflow) {
@@ -14989,6 +15313,11 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
             (attribute_reference_by_all ?
                 attributes_contain_field_list(response_attributes,
                                               test_case->attribute_response_fields) :
+             certificate_attributes_workflow ?
+                attributes_contain_typed_tag(response_attributes, UINT32_C(0x4200b6),
+                                             KMIPKIT_TTLV_ITEM_TYPE_STRUCTURE) &&
+                attributes_contain_typed_tag(response_attributes, UINT32_C(0x4200b7),
+                                             KMIPKIT_TTLV_ITEM_TYPE_STRUCTURE) :
              read_back_attribute_workflow ?
                 attributes_contain_typed_tag(response_attributes, read_back_attribute_response_tag,
                                              read_back_attribute_type) :

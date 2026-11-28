@@ -2910,7 +2910,8 @@
       "oasis_section": "§2",
       "description": "Validate Certificate object construction, encoding roundtrip, and cleanup.",
       "requires": {
-        "object_type": "Certificate"
+        "object_type": "Certificate",
+        "register_object_path": "verification/interop/rust-kmip-validator/tests/fixtures/certificate.der"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-obj-certificate",
@@ -3634,14 +3635,16 @@
       "oasis_section": "§4",
       "description": "Verify read/write semantics and policies for attribute 'Certificate Attributes'.",
       "requires": {
-        "attribute": "Certificate Attributes"
+        "attribute": "Certificate Attributes",
+        "object_type": "Certificate",
+        "register_object_path": "verification/interop/rust-kmip-validator/tests/fixtures/certificate.der"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-attr-certificate-attributes",
         "setup_steps": [
-          "Create unique SymmetricKey with attribute"
+          "Register an isolated X.509 Certificate from the repository fixture"
         ],
-        "target_step": "GetAttributes for Certificate Attributes",
+        "target_step": "GetAttributes for the certificate fields represented by Certificate Attributes",
         "teardown_steps": [
           "Destroy object"
         ],

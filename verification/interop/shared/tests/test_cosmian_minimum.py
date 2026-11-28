@@ -98,8 +98,17 @@ class CosmianMinimumTests(unittest.TestCase):
             for row in report["rows"]:
                 routes = {(item["language"], item["api_level"]) for item in row["obligations"]
                           if item["api_level"] != "high-level"}
-                self.assertEqual(routes, {(language, api) for language in ("rust", "c", "java", "python")
-                                          for api in ("typed-protocol", "fluent", "generic-ttlv")})
+                expected_routes = {(language, api) for language in ("rust", "c", "java", "python")
+                                   for api in ("typed-protocol", "fluent", "generic-ttlv")}
+                if row["kind"] == "operation" and row["name"] in {"Notify", "Put"}:
+                    expected_routes -= {(language, "fluent") for language in ("rust", "c", "java", "python")}
+                    self.assertEqual(row["route_applicability_exceptions"], [{
+                        "api_level": "fluent",
+                        "reason": "fluent_request_builders_do_not_construct_server_initiated_messages",
+                    }])
+                else:
+                    self.assertFalse(row["route_applicability_exceptions"])
+                self.assertEqual(routes, expected_routes)
                 self.assertLessEqual(set(row["server_cases"]) | set(row["local_cases"]), cases.keys())
                 if row["declared_support"] == "not_applicable":
                     self.assertEqual(row["disposition"], "version_boundary_required")

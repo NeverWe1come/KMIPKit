@@ -199,6 +199,8 @@ final class GenericExchange {
             return runKeyBlock(connection, minor, "wrapped".equals(testCase.requires().path("key_block_shape").asText()), start);
         int strictTag = keyAttributeReference(testCase.caseId());
         int attributeTag = strictTag != 0 ? strictTag : attributeReferenceTag(testCase);
+        if ("Certificate Attributes".equals(testCase.requires().path("attribute").asText()))
+            return runManagedObjectRegister(testCase, connection, minor, new java.util.ArrayList<>(), start);
         if (usesOwnedKey(operation)) return runOwnedKey(connection, operation, minor, attributeTag,
                 strictTag != 0, testCase.caseId(), start);
         if (usesExtendedOp(operation)) return runExtended(testCase, connection, operation, minor, start);
@@ -1218,6 +1220,22 @@ final class GenericExchange {
         return id;
     }
 
+    private static boolean hasAttributeStructure(TtlvStructureView payload, int wanted) {
+        for (long index = 0; index < payload.itemCount(); index++) {
+            try (var field = payload.itemAt(index); var tag = field.tag()) {
+                if (tag.raw() != 0x420125 || field.itemType() != TtlvItemType.Structure) continue;
+                try (var value = field.value(); var attributes = value.structure()) {
+                    for (long attributeIndex = 0; attributeIndex < attributes.itemCount(); attributeIndex++) {
+                        try (var attribute = attributes.itemAt(attributeIndex); var attributeTag = attribute.tag()) {
+                            if (attributeTag.raw() == wanted) return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private static boolean hasField(TtlvStructureView payload, int wanted, TtlvItemType type, int expected) {
         boolean found = false;
         for (long index = 0; index < payload.itemCount(); index++) {
@@ -1679,11 +1697,32 @@ final class GenericExchange {
                     default -> secret.copy();
                 };
                 var payload = structureItem(0x420079, objectType, attributes, object)) {
-            return executePayload(connection, REGISTER, minor, payload, fields -> {
+            var result = executePayload(connection, REGISTER, minor, payload, fields -> {
                 byte[] identifier = textIdentifier(fields);
                 if (identifier != null) cleanup.add(identifier);
                 return identifier != null;
             }, start);
+            if ("Certificate Attributes".equals(testCase.requires().path("attribute").asText())
+                    && !cleanup.isEmpty()) {
+                byte[] identifier = cleanup.get(cleanup.size() - 1);
+                try (var id = item(0x420094, TtlvValue.TextString(identifier, LIMITS));
+                        var issuer = item(0x42013b, TtlvValue.Enumeration(0x4200b6));
+                        var subject = item(0x42013b, TtlvValue.Enumeration(0x4200b7));
+                        var request = structureItem(0x420079, id, issuer, subject)) {
+                    var readback = executePayload(connection, GET_ATTRIBUTES, minor, request,
+                            fields -> Arrays.equals(identifier, textIdentifier(fields))
+                                    && hasAttributeStructure(fields, 0x4200b6)
+                                    && hasAttributeStructure(fields, 0x4200b7), start);
+                    if (!"passed".equals(readback.status())) result = readback;
+                }
+                cleanup.remove(cleanup.size() - 1);
+                var destroyed = execute(connection, DESTROY, minor, identifier,
+                        fields -> Arrays.equals(identifier, textIdentifier(fields)), start);
+                if (!"passed".equals(destroyed.status()))
+                    return JavaKmipDriver.CaseOutcome.failed(
+                            "Could not destroy the certificate-attributes fixture.", elapsed(start));
+            }
+            return result;
             }
         } catch (IOException exception) {
             return JavaKmipDriver.CaseOutcome.notRun(

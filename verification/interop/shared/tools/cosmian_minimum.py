@@ -250,9 +250,19 @@ def build_selection(root: Path, version: str) -> tuple[dict, dict]:
             "vendor_extension": "verify_provider_fixture",
             "not_applicable": "verify_version_boundary",
         }[row["declared_support"]]
+        route_exceptions = []
+        if row["kind"] == "operation" and operation_direction(row["name"]) == "server_to_client":
+            # Fluent builders construct client requests. Server-initiated operations are
+            # exercised through the generic TTLV listener and typed listener instead.
+            route_exceptions.append({
+                "api_level": "fluent",
+                "reason": "fluent_request_builders_do_not_construct_server_initiated_messages",
+            })
+        row["route_applicability_exceptions"] = route_exceptions
         row["obligations"] = [
             {"language": language, "api_level": api, "expectation": expectation}
             for language in LANGUAGES for api in CONSTRUCTION_APIS
+            if not any(exception["api_level"] == api for exception in route_exceptions)
         ]
         for language, operations in HIGH_LEVEL_OPERATIONS.items():
             direct = [case_id for case_id in row["server_cases"] + row.get("boundary_cases", [])

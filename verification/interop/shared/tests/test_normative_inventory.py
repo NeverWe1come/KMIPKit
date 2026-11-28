@@ -179,8 +179,13 @@ class NormativeInventoryTests(unittest.TestCase):
     def test_every_target_has_one_case_per_applicable_version(self) -> None:
         cases_by_target: dict[str, list[dict]] = {}
         for case in self.catalog["test_cases"]:
-            target_id = case.get("requires", {}).get("normative_target_id")
-            if target_id:
+            requires = case.get("requires", {})
+            target_id = requires.get("normative_target_id")
+            # Some cross-row branch fixtures name a primary normative target
+            # as well as one or more payload targets. Keep those supplemental
+            # cases in the catalog, but count only the primary target's own
+            # normative inventory case here.
+            if target_id and not requires.get("normative_target_ids"):
                 cases_by_target.setdefault(target_id, []).append(case)
         for target in self.targets:
             with self.subTest(target=target["target_id"]):

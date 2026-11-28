@@ -165,7 +165,12 @@ def build_normative_catalog(root: Path, version: str) -> tuple[dict, list[dict]]
             if execution["assertions"] == cases[case_id]["execution"]["assertions"]:
                 obligations.append(case)
                 continue
+            baseline = cases[case_id]
             requires = {**requires, "baseline_case_id": case_id}
+            if requires.get("attribute") == "Certificate Attributes":
+                for key in ("object_type", "register_object_path"):
+                    if key in baseline.get("requires", {}):
+                        requires[key] = baseline["requires"][key]
             case_id = f"{case_id}-normative"
             if case_id in cases:
                 raise ValueError(f"duplicate normative case identifier: {case_id}")

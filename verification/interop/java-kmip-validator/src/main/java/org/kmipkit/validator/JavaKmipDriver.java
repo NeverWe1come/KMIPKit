@@ -639,7 +639,8 @@ public final class JavaKmipDriver implements AutoCloseable {
     }
 
     static boolean registerCertificateCase(CatalogLoader.CatalogCase testCase) {
-        return "test-obj-certificate".equals(testCase.caseId());
+        return "test-obj-certificate".equals(testCase.caseId())
+                || "Certificate Attributes".equals(testCase.requires().path("attribute").asText());
     }
 
     private CaseOutcome executeRegisterCertificate(CatalogLoader.CatalogCase testCase, long start) {
@@ -690,6 +691,9 @@ public final class JavaKmipDriver implements AutoCloseable {
         }
         var id = registered.get();
         if (id == null) return target;
+        if ("Certificate Attributes".equals(testCase.requires().path("attribute").asText())) {
+            target = readAttributes(testCase, id, "certificate-attributes", start);
+        }
         var cleanup = executeRequest(testCase, withBatchId(ClientBatchItem.destroy(id)), result ->
                 result.destroyResponse().map(value -> sameIdentifier(value.uniqueIdentifier(), id)).orElse(false), start);
         return "passed".equals(cleanup.status()) ? target
@@ -1315,7 +1319,7 @@ public final class JavaKmipDriver implements AutoCloseable {
             references = List.of(AttributeReference.name("KMIPKit.Interop", "probe"));
             strictTag = 0;
         } else if ("Certificate Attributes".equals(attrName)) {
-            references = List.of(AttributeReference.tag(0x0042_00b5), AttributeReference.tag(0x0042_00b6));
+            references = List.of(AttributeReference.tag(0x0042_00b6), AttributeReference.tag(0x0042_00b7));
             strictTag = 0;
         } else {
             int lookedUp = switch (testCase.caseId()) {

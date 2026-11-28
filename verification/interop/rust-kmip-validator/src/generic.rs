@@ -730,8 +730,8 @@ fn get_attributes(
     } else if name == "Certificate Attributes" {
         vec![
             item(0x0042_0094, Value::text_string(id.to_owned()))?,
-            item(0x0042_013b, Value::enumeration(0x0042_00b5))?,
             item(0x0042_013b, Value::enumeration(0x0042_00b6))?,
+            item(0x0042_013b, Value::enumeration(0x0042_00b7))?,
         ]
     } else {
         let tag =
