@@ -219,6 +219,122 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.create_key_pair_exchange(language, minor, route)
 
+    def test_create_split_key_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.create_split_key_exchange(language, minor, route)
+
+    def create_split_key_exchange(self, language, minor, route):
+        case_id = "test-op-create-split-key"
+        identifiers = (b"kmipkit-split-share-one", b"kmipkit-split-share-two")
+        with tempfile.TemporaryDirectory(prefix="kmipkit-create-split-key-") as dirname:
+            work = Path(dirname)
+            full_catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in full_catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(full_catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        exchanges = 0
+                        deadline = time.monotonic() + 45
+                        while process.poll() is None and time.monotonic() < deadline:
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                header = only(request, 0x420077, 1)
+                                batch_items = [value for tag, kind, value in request
+                                               if tag == 0x42000F and kind == 1]
+                                self.assertTrue(batch_items)
+                                replies = []
+                                for item in batch_items:
+                                    operation = int.from_bytes(only(item, 0x42005C, 5), "big")
+                                    item_ids = [wire_item(tag, kind, value) for tag, kind, value in item
+                                                if tag == 0x420093]
+                                    payload = only(item, 0x420079, 1)
+                                    if operation == 1:
+                                        fields = [number(0x420057, 5, 2),
+                                                  wire_item(0x420094, 7, b"kmipkit-split-source")]
+                                    elif operation == 0x28:
+                                        tags = set()
+                                        def collect_tags(nodes):
+                                            for tag, kind, value in nodes:
+                                                tags.add(tag)
+                                                if kind == 1:
+                                                    collect_tags(value)
+                                        collect_tags(payload)
+                                        self.assertTrue({0x420057, 0x42008A, 0x42008B, 0x42008C} <= tags,
+                                                        f"Create Split Key fields absent: {tags!r}")
+                                        fields = [wire_item(0x420094, 7, value) for value in identifiers]
+                                    else:
+                                        self.assertIn(operation, (19, 20), f"unexpected cleanup operation {operation}")
+                                        named = [wire_item(tag, kind, value) for tag, kind, value in payload
+                                                 if tag == 0x420094 and kind == 7]
+                                        self.assertEqual(1, len(named), "cleanup must name one created share")
+                                        fields = named
+                                    replies.append(structure(
+                                        0x42000F, number(0x42005C, 5, operation), *item_ids,
+                                        number(0x42007F, 5, 0), structure(0x42007C, *fields),
+                                    ))
+                                exchanges += 1
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", exchanges)),
+                                              number(0x42000D, 2, len(replies))),
+                                    *replies,
+                                ))
+                        if process.poll() is None:
+                            self.fail("Create Split Key validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=5)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-create-split-key")
+
     def create_key_pair_exchange(self, language, minor, route):
         case_id = "test-op-create-key-pair"
         private_id_value, public_id_value = b"kmipkit-created-private", b"kmipkit-created-public"

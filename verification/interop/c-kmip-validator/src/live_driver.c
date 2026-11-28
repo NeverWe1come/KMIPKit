@@ -6965,10 +6965,22 @@ static kmip_execution_outcome_t execute_create_split_key(kmip_live_client_t *cli
     if (status == 0 && !append_ttlv_value(
             client, &attributes, UINT32_C(0x42002C), &value))
         status = KMIPKIT_ERROR_INVALID_INPUT;
-    if (status == 0) status = kmipkit_client_batch_item_create_split_key(
-        KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY, NULL, 2, 2,
-        KMIPKIT_ENUMERATION_SPLIT_KEY_METHOD_XOR, 0, NULL, 0,
-        attributes, NULL, &items[0]);
+    if (status == 0 && strcmp(client->api_level, "fluent") == 0) {
+        kmipkit_fluent_create_split_key_params_t params =
+            KMIPKIT_FLUENT_CREATE_SPLIT_KEY_PARAMS_INIT;
+        params.object_type = KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY;
+        params.split_key_parts = 2;
+        params.split_key_threshold = 2;
+        params.split_key_method = KMIPKIT_ENUMERATION_SPLIT_KEY_METHOD_XOR;
+        params.attributes = attributes;
+        params.limits = client->limits;
+        status = kmipkit_fluent_item_create_split_key(&params, &items[0]);
+    } else if (status == 0) {
+        status = kmipkit_client_batch_item_create_split_key(
+            KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY, NULL, 2, 2,
+            KMIPKIT_ENUMERATION_SPLIT_KEY_METHOD_XOR, 0, NULL, 0,
+            attributes, NULL, &items[0]);
+    }
     char diagnostic[256] = {0};
     if (status == 0) status = set_batch_item_id(&items[0], item_ids[0]);
     if (status == 0 && !request_item_is_valid(items[0], diagnostic, sizeof(diagnostic)))
@@ -12590,6 +12602,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->case_id, "test-op-get-usage-allocation") != 0 &&
         strcmp(test_case->operation, "Get Attribute List") != 0 && strcmp(test_case->operation, "Check") != 0 &&
         strcmp(test_case->operation, "Export") != 0 &&
+        strcmp(test_case->operation, "Create Split Key") != 0 &&
         !hash_workflow && !locate_workflow && !rotate && !create_key_pair_workflow &&
         strcmp(test_case->case_id, "test-op-revoke") != 0 && strcmp(test_case->case_id, "test-op-add-attribute") != 0 &&
         strcmp(test_case->case_id, "test-op-modify-attribute") != 0 &&
