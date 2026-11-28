@@ -115,6 +115,12 @@ fn result_from_observation(
         result.server_compatibility = "unknown";
         "Query did not advertise any operations".clone_into(&mut result.diagnostic);
     }
+    mark_query_payload_mismatch(
+        case,
+        observed.status,
+        &observed.nonempty_structure_tags,
+        &mut result,
+    );
     if case.requires["workflow_type"] == "async_cancel" && observed.status == 0 {
         let expected = match case.requires["protocol_scenario"]["expected"]["cancel_response_value"]
             .as_str()
@@ -155,6 +161,25 @@ fn result_from_observation(
         });
     }
     result
+}
+
+fn mark_query_payload_mismatch(
+    case: &Case,
+    status: u32,
+    structure_tags: &[u32],
+    result: &mut CaseResult,
+) {
+    let Some(tag) = case.requires["query_result_tag"]
+        .as_str()
+        .and_then(|value| value.parse::<u32>().ok())
+    else {
+        return;
+    };
+    if case.operation == "Query" && status == 0 && !structure_tags.contains(&tag) {
+        result.status = "failed";
+        result.server_compatibility = "unknown";
+        "Query did not return the requested nonempty structure".clone_into(&mut result.diagnostic);
+    }
 }
 
 pub(crate) fn run_case(case: &Case, connection: &Connection, client: &mut Client) -> CaseResult {
@@ -287,4 +312,30 @@ pub(crate) fn observed_result(case: &Case, status: u32, reason: Option<u32>) -> 
             .map_or_else(|| format!("0x{r:08x}"), str::to_owned)
     });
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mark_query_payload_mismatch, observed_result};
+    use crate::models::Case;
+
+    #[test]
+    fn query_payload_mismatch_keeps_success_status_as_provider_evidence() {
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "case_id": "test-query-rng-parameters",
+            "operation": "Query",
+            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "read_only"},
+            "normative_refs": [],
+            "requires": {"query_result_tag": "4325593"}
+        })).expect("fixture case is valid");
+        let mut result = observed_result(&case, 0, None);
+
+        mark_query_payload_mismatch(&case, 0, &[], &mut result);
+
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.library_correctness, "passed");
+        assert_eq!(result.server_compatibility, "unknown");
+        assert_eq!(result.result_status_code, Some(0));
+        assert_eq!(result.result_status.as_deref(), Some("Success"));
+    }
 }
