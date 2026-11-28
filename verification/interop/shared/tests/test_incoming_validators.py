@@ -899,6 +899,117 @@ class DirectTagValidatorTests(unittest.TestCase):
                 self.assertIsNone(case.get("result_status_code"))
                 self.assertIsNone(case.get("result_reason_code"))
 
+    def test_recertify_unsupported_after_valid_certificate_prerequisites(self):
+        routes = {
+            "rust": ("typed-protocol", "generic-ttlv", "high-level"),
+            "c": ("typed-protocol", "generic-ttlv"),
+            "java": ("typed-protocol", "fluent", "generic-ttlv"),
+            "python": ("typed-protocol", "fluent", "generic-ttlv"),
+        }
+        case_id = "test-op-re-certify"
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        catalog = normative_catalog(f"2.{minor}")
+                        cases = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+                        self.assertEqual(len(cases), 1)
+                        with tempfile.TemporaryDirectory(prefix="kmipkit-recertify-unsupported-") as dirname:
+                            work = Path(dirname)
+                            catalog_path = work / "catalog.json"
+                            catalog_path.write_text(json.dumps(with_cases(catalog, cases)))
+                            profile = work / "profile.json"
+                            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                                        "product": "controlled", "version": "1"},
+                                                           "operations": {}}))
+                            report = work / "results.json"
+                            command, env = self.command(language, profile, report)
+                            listener = socket.create_server(("127.0.0.1", 0))
+                            listener.settimeout(0.5)
+                            connection = work / "connection.json"
+                            config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                            config["api_level"] = route
+                            connection.write_text(json.dumps(config))
+                            command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                                        "--case", case_id]
+                            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                            tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                            tls.verify_mode = ssl.CERT_REQUIRED
+                            tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                            tls.load_cert_chain(PKI / "server-cert.pem", PKI / "server-key.pem")
+                            operations = []
+                            with listener, subprocess.Popen(command, cwd=work, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                                try:
+                                    deadline = time.monotonic() + 30
+                                    while process.poll() is None and time.monotonic() < deadline:
+                                        try:
+                                            raw, _ = listener.accept()
+                                        except TimeoutError:
+                                            continue
+                                        raw.settimeout(5)
+                                        with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                            request = only(read_message(channel), 0x420078, 1)
+                                            header = only(request, 0x420077, 1)
+                                            batch = only(request, 0x42000F, 1)
+                                            op = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                            operations.append(op)
+                                            batch_ids = [wire_item(tag, kind, value)
+                                                         for tag, kind, value in batch if tag == 0x420093]
+                                            fields = []
+                                            status, reason = 0, None
+                                            if op == 2:
+                                                fields = [wire_item(0x420066, 7, b"fixture-private-key"),
+                                                          wire_item(0x42006F, 7, b"fixture-public-key")]
+                                            elif op == 3:
+                                                fields = [wire_item(0x420094, 7, b"fixture-certificate")]
+                                            elif op == 6:
+                                                fields = [wire_item(0x420094, 7, b"fixture-certificate")]
+                                            elif op == 7:
+                                                requested_id = only(only(batch, 0x420079, 1), 0x420094, 7)
+                                                self.assertEqual(requested_id, b"fixture-certificate")
+                                                status, reason = 1, 5
+                                            elif op == 18:
+                                                requested_id = only(only(batch, 0x420079, 1), 0x420094, 7)
+                                                fields = [wire_item(0x420094, 7, requested_id)]
+                                            elif op in (19, 20):
+                                                requested_id = only(only(batch, 0x420079, 1), 0x420094, 7)
+                                                fields = [wire_item(0x420094, 7, requested_id)]
+                                            response = structure(
+                                                0x42007B,
+                                                structure(0x42007A, version(minor),
+                                                          wire_item(0x420092, 9, bytes(8)),
+                                                          number(0x42000D, 2, 1)),
+                                                structure(0x42000F, number(0x42005C, 5, op), *batch_ids,
+                                                          number(0x42007F, 5, status),
+                                                          *([number(0x42007E, 5, reason)] if reason is not None else []),
+                                                          *([structure(0x42007C, *fields)] if status == 0 else [])),
+                                            )
+                                            channel.sendall(response)
+                                    if process.poll() is None:
+                                        self.fail(f"{language} {route} Re-certify exchange timed out: {operations}")
+                                    stdout, stderr = process.communicate(timeout=5)
+                                    self.assertEqual(process.returncode, 0,
+                                                     (stdout + stderr).decode(errors="replace") + str(operations) +
+                                                     (report.read_text() if report.is_file() else "missing report"))
+                                    self.assertTrue(report.is_file(), (stdout + stderr).decode(errors="replace"))
+                                finally:
+                                    if process.poll() is None:
+                                        process.terminate()
+                                        process.communicate(timeout=5)
+                            self.assertIn(7, operations, operations)
+                            self.assertIn(operations[0], {2, 3}, operations)
+                            if operations[0] == 2:
+                                self.assertLess(operations.index(6), operations.index(7), operations)
+                            evidence, = json.loads(report.read_text())["cases"]
+                            self.assertEqual(evidence["status"], "server_unsupported", evidence)
+                            self.assertEqual((evidence.get("result_status_code"),
+                                              evidence.get("result_reason_code")), (1, 5))
+                            save_evidence(report, catalog_path,
+                                          f"{language}-2.{minor}-{route}-{case_id}-table-unsupported")
+
     def test_archive_and_recover_unsupported_responses_preserve_cleanup(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv", "typed-protocol", "fluent")
