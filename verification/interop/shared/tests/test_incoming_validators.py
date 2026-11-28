@@ -204,7 +204,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.create_exchange(language, minor, route)
 
-    def test_create_protection_storage_masks_across_typed_api_levels(self):
+    def test_create_protection_storage_masks_across_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
             "c": ("generic-ttlv", "typed-protocol", "fluent"),
@@ -223,6 +223,28 @@ class DirectTagValidatorTests(unittest.TestCase):
                         ):
                             with self.subTest(protection_storage_masks=case_id.endswith("omitted")):
                                 self.create_exchange(language, minor, route, case_id)
+
+    def test_protection_storage_mask_attribute_readback_across_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            if not available:
+                continue
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id in (
+                        "test-attr-protection-storage-mask",
+                        "test-attr-protection-storage-mask-normative",
+                    ):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route, case=case_id):
+                            self.owned_key_exchange(
+                                language, minor, case_id, 11,
+                                attribute=(0x42015E, 2, 258), route=route, normative=True,
+                            )
 
     def test_symmetric_key_object_row_across_supported_api_levels(self):
         routes = {
