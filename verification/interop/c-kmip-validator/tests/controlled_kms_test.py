@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections import Counter
 from pathlib import Path
 import re
 import socket
@@ -1042,6 +1043,7 @@ def main() -> int:
     expected_operations += (3, 20)
     expected_operations += (42, 20)
     expected_cases += ("test-op-import",)
+    expected_cases += ("test-op-register",)
     expected_cases += ("test-obj-opaque-object",)
     expected_cases += ("test-obj-pgp-key",)
     expected_cases += ("test-obj-secret-data",)
@@ -1143,6 +1145,14 @@ def main() -> int:
     expected_cases += ("test-crypto-signature-verify-ecdsa-256-p_256",)
     expected_cases += ("test-crypto-signature-verify-rsa-2048-pkcs1_v1_5",)
     expected_cases += ("test-op-create-key-pair",)
+    expected_operations += (1, 20, 1, 20)
+    # The C matrix exercises the Recover and Register fixture setup/cleanup in
+    # separate calls from the operation catalog rows above.
+    expected_operations += (3, 22, 20)
+    expected_cases += (
+        "test-op-create-protection-storage-masks-present",
+        "test-op-create-protection-storage-masks-omitted",
+    )
     expected_cases += ("test-op-create-split-key",)
     expected_cases += ("test-op-join-split-key",)
     expected_cases += ("test-op-re-key",)
@@ -2069,9 +2079,15 @@ def main() -> int:
                 (case.get("case_id"), case.get("status"), case.get("diagnostic"))
                 for case in result.get("cases", []) if case.get("status") == "failed"
             ]
+            missing_operations = Counter(expected_operations) - Counter(handled_operations)
+            unexpected_operations = Counter(handled_operations) - Counter(expected_operations)
             raise AssertionError(
                 f"C validator exited {run.returncode}; failed_cases={failed_cases!r}; "
-                f"batches={handled_batches!r}; stdout={run.stdout[:1200]!r}; stderr={run.stderr[-1200:]!r}"
+                f"handled_operations={handled}/{len(expected_operations)}; "
+                f"missing_operations={dict(missing_operations)!r}; "
+                f"unexpected_operations={dict(unexpected_operations)!r}; "
+                f"recent_batches={handled_batches[-12:]!r}; "
+                f"stdout={run.stdout[:1200]!r}; stderr={run.stderr[-1200:]!r}"
             )
         if (handled != len(expected_operations) or sorted(handled_operations) != sorted(expected_operations)
                 or (11,) not in handled_batches
@@ -2186,9 +2202,14 @@ def main() -> int:
             "not_run": len(version_cases) - len(expected_cases) - local_value_cases,
         }
         if protocol_version == "2.1" and result["summary"] != expected_summary:
+            unexpected_passes = sorted(
+                case["case_id"] for case in result["cases"]
+                if case["status"] == "passed" and case["case_id"] not in expected_cases
+            )
             raise AssertionError(
                 f"controlled run must execute only the mapped recipes and classify all other cases: "
-                f"actual={result['summary']!r}; expected={expected_summary!r}"
+                f"actual={result['summary']!r}; expected={expected_summary!r}; "
+                f"unexpected_passes={unexpected_passes!r}"
             )
         expected_kmip20_summary = {
             "total": len(version_cases),
