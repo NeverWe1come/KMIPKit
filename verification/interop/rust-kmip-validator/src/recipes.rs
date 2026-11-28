@@ -333,6 +333,14 @@ impl Attempt<'_> {
                 "Check response returned a different identifier",
             ));
         }
+        if case.operation == "Revoke"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Revoke response returned a different identifier",
+            ));
+        }
         if case.operation == "Delete Attribute"
             && response.status == 0
             && response.identifier != target_identifier

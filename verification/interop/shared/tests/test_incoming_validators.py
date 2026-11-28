@@ -1960,12 +1960,16 @@ class DirectTagValidatorTests(unittest.TestCase):
                 routes += ("high-level",)
             for minor in (0, 1):
                 for route in routes:
-                    with self.subTest(language=language, version=f"2.{minor}", route=route):
-                        if not available:
-                            self.skipTest(f"Installed {language} validator required")
-                        self.revoke_operation_exchange(language, minor, route)
+                    for invalid_response in (False, True):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          invalid_response_identifier=invalid_response):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.revoke_operation_exchange(
+                                language, minor, route, invalid_response=invalid_response,
+                            )
 
-    def revoke_operation_exchange(self, language, minor, route):
+    def revoke_operation_exchange(self, language, minor, route, *, invalid_response=False):
         case_id = "test-op-revoke"
         identifier_value = b"kmipkit-revoke-object-fixture"
         identifier = wire_item(0x420094, 7, identifier_value)
@@ -2031,7 +2035,9 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         reason = only(payload, 0x420081, 1)
                                         self.assertIn(only(reason, 0x420082, 5),
                                                       [struct.pack(">I", code) for code in range(1, 8)])
-                                    fields = [identifier]
+                                    target_revoke = operation == 19 and 19 not in operations[:-1]
+                                    fields = ([wire_item(0x420094, 7, b"wrong-revoke-response-id")]
+                                              if invalid_response and target_revoke else [identifier])
                                 channel.sendall(structure(
                                     0x42007B,
                                     structure(0x42007A, version(minor),
@@ -2041,18 +2047,23 @@ class DirectTagValidatorTests(unittest.TestCase):
                                               number(0x42007F, 5, 0), structure(0x42007C, *fields)),
                                 ))
                         stdout, stderr = process.communicate(timeout=15)
-                        self.assertEqual(0, process.returncode,
-                                         (stdout + stderr).decode(errors="replace") +
-                                         (report.read_text() if report.is_file() else "no report"))
+                        output = ((stdout + stderr).decode(errors="replace") +
+                                  (report.read_text() if report.is_file() else "no report"))
+                        if invalid_response:
+                            self.assertNotEqual(0, process.returncode, output)
+                        else:
+                            self.assertEqual(0, process.returncode, output)
                     finally:
                         if process.poll() is None:
                             process.terminate()
                             process.communicate(timeout=5)
             results = json.loads(report.read_text())["cases"]
             self.assertEqual(1, len(results), report.read_text())
-            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertEqual("failed" if invalid_response else "passed",
+                             results[0]["status"], report.read_text())
             self.assertEqual(expected_operations, operations)
-            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-revoke")
+            suffix = "revoke-invalid-response" if invalid_response else "revoke"
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{suffix}")
 
     def test_locate_operation_across_supported_api_levels(self):
         routes = {
