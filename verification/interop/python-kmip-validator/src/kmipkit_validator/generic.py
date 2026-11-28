@@ -323,12 +323,20 @@ def wrapping_specification_fields(driver, identifier):
     ]
 
 
-def key_block_matches(object_wrapper, wrapping_id, format_code=7):
+def key_block_matches(object_wrapper, wrapping_id, format_code=7, expected_bits=None):
     from kmipkit import ttlv
 
     with ExitStack() as stack:
         def structure(parent, wanted):
-            for member in _fields(parent):
+            parent_view = (
+                parent
+                if isinstance(parent, ttlv.TtlvStructureView)
+                else stack.enter_context(ttlv.ttlv_structure_view(parent))
+            )
+            for index in range(ttlv.ttlv_structure_view_item_count(parent_view)):
+                member = stack.enter_context(
+                    ttlv.ttlv_structure_view_item_at(parent_view, index)
+                )
                 with ttlv.ttlv_item_view_tag(member) as tag:
                     if ttlv.tag_value(tag) != wanted or ttlv.ttlv_item_view_type(member) != ttlv.ItemType.Structure:
                         continue
@@ -346,18 +354,28 @@ def key_block_matches(object_wrapper, wrapping_id, format_code=7):
             return 0
 
         try:
-            asymmetric = format_code != 7
+            asymmetric = format_code not in {1, 7}
             ec = format_code in {20, 21}
             object_tag = 0x42008F if not asymmetric else 0x420064 if format_code in {10, 20} else 0x42006D
             algorithms = (6, 14, 26) if ec else (4,) if asymmetric else (3,)
-            bits = 2048 if asymmetric and not ec else 256
+            if expected_bits is not None:
+                bits = (expected_bits,)
+            elif asymmetric and not ec:
+                bits = (2048,)
+            elif ec or format_code != 1:
+                bits = (256,)
+            else:
+                bits = (128, 192, 256)
             block = structure(structure(object_wrapper, object_tag), 0x420040)
             if not (any(_has_field(block, 0x420028, "Enumeration", algorithm) for algorithm in algorithms)
-                    and _has_field(block, 0x42002A, "Integer", bits)):
+                    and any(_has_field(block, 0x42002A, "Integer", bit_count) for bit_count in bits)):
                 return False
             if wrapping_id is None:
                 if not _has_field(block, 0x420042, "Enumeration", format_code) or _has_field(block, 0x420046, "Structure"):
                     return False
+                if format_code == 1:
+                    material_length = byte_length(structure(block, 0x420045), 0x420043)
+                    return any(material_length == bit_count // 8 for bit_count in bits)
                 material = structure(structure(block, 0x420045), 0x420043)
                 if format_code == 7:
                     return byte_length(material, 0x42003F) == 32

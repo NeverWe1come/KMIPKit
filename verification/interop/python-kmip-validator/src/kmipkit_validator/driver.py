@@ -2056,13 +2056,23 @@ class PythonKmipDriver:
                     from .generic import key_block_matches
 
                     export = getattr(observed, "export_response", None)
-                    if (export is None or export.unique_identifier != export_identifier
-                            or export.object_type_raw != 2 or export.any_object is None
-                            or not key_block_matches(export.any_object, None, 7)):
+                    if export is None:
+                        diagnostic = "Export response omitted its typed payload"
+                    elif export.unique_identifier != export_identifier:
+                        diagnostic = "Export response returned a different Unique Identifier"
+                    elif export.object_type_raw != 2:
+                        diagnostic = "Export response did not identify a Symmetric Key"
+                    elif export.any_object is None:
+                        diagnostic = "Export response omitted its Any Object"
+                    elif not key_block_matches(export.any_object, None, 1):
+                        diagnostic = "Export response Any Object did not match its Raw AES Key Block"
+                    else:
+                        diagnostic = None
+                    if diagnostic is not None:
                         result.update(
                             status="failed", library_correctness="failed",
                             server_compatibility="unknown",
-                            diagnostic="Export did not return the requested symmetric key and Key Block",
+                            diagnostic=diagnostic,
                         )
                 return result
             finally:
