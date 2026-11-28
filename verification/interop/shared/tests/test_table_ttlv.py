@@ -90,6 +90,7 @@ class TableTtlvTests(unittest.TestCase):
                              for result in item.get("version_gate_results", [])]
                 self.assertEqual(boundary["status"], "passed")
                 self.assertEqual(boundary["accepted"], inventory["protocol_version"] == "2.1")
+                self.assertFalse(rows["attribute", "Rotate Date"].get("local_applicability_results"))
                 reserved, = rows["transparent_key", "ECDH Private Key"]["named_value_results"]
                 self.assertEqual((reserved["language"], reserved["code"], reserved["status"]), ("rust", 0x10, "passed"))
                 target = tuple(fixture["rows"][0])

@@ -107,11 +107,12 @@ def summarize_cases(row, cell, recipes):
 
 
 def local_boundary_verified(row, cell):
-    if any(
-        result.get("status") == "passed" and result.get("language") == cell["language"]
-        for result in row.get("local_applicability_results", ())
-    ):
-        return True
+    for result in cell.get("local_boundary_results", ()):
+        if (result.get("status") == "passed"
+                and result.get("language") == cell["language"]
+                and result.get("api_level") == cell["api_level"]
+                and set(result.get("case_ids", ())) == set(row.get("boundary_cases", ()))):
+            return True
     for fixture in cell.get("local_fixture_results", ()):
         if fixture.get("expected") == "rejected" and fixture_matches(fixture):
             return True
@@ -134,9 +135,9 @@ def completion_status(row, cell, required_cases, local):
     if local["failed"]:
         return "failed_local_assertion"
     if cell["expectation"] == "verify_version_boundary":
-        if not controlled["missing"] and controlled["matched"]:
+        if local_boundary_verified(row, cell):
             return "complete"
-        if not row.get("boundary_cases") and local_boundary_verified(row, cell):
+        if not controlled["missing"] and controlled["matched"]:
             return "complete"
         return "missing_version_boundary"
     if cell["expectation"] == "verify_provider_fixture" and not any(

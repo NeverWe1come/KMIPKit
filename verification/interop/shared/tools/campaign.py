@@ -375,6 +375,8 @@ def main():
                         help="Import local typed attribute evidence with --cosmian-minimum")
     parser.add_argument("--table-managed-objects-report", type=Path, action="append", default=[],
                         help="Import local typed managed object evidence with --cosmian-minimum")
+    parser.add_argument("--table-boundary-report", type=Path, action="append", default=[],
+                        help="Import route-specific pre-transport version-boundary evidence with --cosmian-minimum")
     parser.add_argument("--table-vendor-extensions-report", type=Path, action="append", default=[],
                         help="Import the provider HTTPS JSON extension fixture observations")
     parser.add_argument("evidence", nargs="*", type=Path)
@@ -386,7 +388,7 @@ def main():
             raise ValueError("give one runner per selected, supported language")
         table_reports = (args.table_ttlv_report, args.table_key_material_report,
                          args.table_typed_attributes_report, args.table_managed_objects_report,
-                         args.table_vendor_extensions_report)
+                         args.table_vendor_extensions_report, args.table_boundary_report)
         if any(table_reports) and not args.cosmian_minimum:
             raise ValueError("table evidence reports require --cosmian-minimum")
         if args.connection and not runners:
@@ -436,6 +438,7 @@ def main():
                 attach_evidence as attach_managed_object_evidence,
             )
             from verification.interop.shared.tools.table_ttlv import attach_fixture_evidence
+            from verification.interop.shared.tools.table_boundary_evidence import attach_evidence as attach_boundary_evidence
             from verification.interop.shared.tools.table_typed_attributes import (
                 attach_evidence as attach_typed_attribute_evidence,
             )
@@ -450,6 +453,8 @@ def main():
                         attach_oasis_operation_evidence(inventory, result)
                     if args.table_ttlv_report:
                         attach_fixture_evidence(ROOT, inventory, args.table_ttlv_report, languages, args.library_commit)
+                    if args.table_boundary_report:
+                        attach_boundary_evidence(inventory, args.table_boundary_report, languages, args.library_commit)
                     if args.table_key_material_report:
                         attach_key_material_evidence(ROOT, inventory, args.table_key_material_report,
                                                      languages, args.library_commit)

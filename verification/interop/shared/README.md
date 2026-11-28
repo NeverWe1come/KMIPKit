@@ -81,6 +81,13 @@ case results by language and construction API. A row can have several case
 results with distinct assertions. Cases requiring a provider fixture or a
 runtime version boundary remain visible in the inventory.
 
+For N/A rows whose boundary is enforced by the client, collect one
+`results.json` report per language and API route with all listed boundary
+cases. Import each with `--table-boundary-report`. The importer only accepts
+passed results that explicitly identify rejection before transport, and binds
+them to the exact language/API cell; a generic version-gate fixture does not
+close Fluent or high-level cells by itself.
+
 The four installed-package CI jobs run `table_ttlv.py` and upload the local
 fixture reports. Each report records construction, decoding, and the public
 version gate with the package digest. The fixtures exercise the eight

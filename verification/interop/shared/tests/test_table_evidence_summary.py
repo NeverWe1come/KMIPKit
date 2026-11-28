@@ -107,3 +107,37 @@ class TableEvidenceSummaryTests(unittest.TestCase):
         boundary["local_fixture_results"][0]["checks"]["construction"] = "accepted"
         summarize(inventory, {"test_cases": []})
         self.assertEqual("failed_local_assertion", boundary["completion_status"])
+
+    def test_boundary_evidence_closes_only_the_route_it_covers(self):
+        boundary = {"language": "rust", "api_level": "generic-ttlv", "status": "passed",
+                    "case_ids": ["test-v20-locate-rotate-automatic"]}
+        generic = {"language": "rust", "api_level": "generic-ttlv",
+                   "expectation": "verify_version_boundary"}
+        typed = {"language": "rust", "api_level": "typed-protocol",
+                 "expectation": "verify_version_boundary"}
+        fluent = {"language": "rust", "api_level": "fluent", "expectation": "verify_version_boundary"}
+        row = {"boundary_cases": ["test-v20-locate-rotate-automatic"],
+               "obligations": [generic, typed, fluent]}
+        generic["local_boundary_results"] = [boundary]
+        catalog = {"test_cases": [{"case_id": "test-v20-locate-rotate-automatic",
+                                   "requires": {"expected_status": "NotSent"}}]}
+        summary = summarize({"protocol_version": "2.0", "rows": [row]}, catalog)
+        self.assertEqual("complete", generic["completion_status"])
+        self.assertEqual("missing_version_boundary", typed["completion_status"])
+        self.assertEqual("missing_version_boundary", fluent["completion_status"])
+        self.assertEqual({"complete": 1, "missing_version_boundary": 2},
+                         summary["completion"]["cells_by_status"])
+
+    def test_route_boundary_report_must_cover_every_boundary_case(self):
+        cell = {"language": "rust", "api_level": "fluent", "expectation": "verify_version_boundary",
+                "local_boundary_results": [{"language": "rust", "api_level": "fluent",
+                                            "case_ids": ["test-v20-locate-rotate-automatic"],
+                                            "status": "passed"}]}
+        row = {"boundary_cases": ["test-v20-locate-rotate-automatic", "test-v20-locate-rotate-date"],
+               "obligations": [cell]}
+        catalog = {"test_cases": [
+            {"case_id": "test-v20-locate-rotate-automatic", "requires": {"expected_status": "NotSent"}},
+            {"case_id": "test-v20-locate-rotate-date", "requires": {"expected_status": "NotSent"}},
+        ]}
+        summarize({"protocol_version": "2.0", "rows": [row]}, catalog)
+        self.assertEqual("missing_version_boundary", cell["completion_status"])
