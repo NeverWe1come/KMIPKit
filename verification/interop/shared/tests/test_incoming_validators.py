@@ -2814,7 +2814,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_isolated_key_attributes_use_their_own_tag_and_expected_value(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("typed-protocol", "fluent"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
         }
@@ -2834,9 +2834,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                     (0x420122, 6, 0, "test-attr-extractable"),
                     (0x420123, 6, 1, "test-attr-never-extractable"),
                 ):
-                    selected_routes = (routes[language] if case_id == "test-attr-comment"
-                                       else ("generic-ttlv",))
+                    selected_routes = routes[language]
                     for route in selected_routes:
+                        route_value = (128 if language == "c" and route != "generic-ttlv" and
+                                       tag == 0x42002A else value)
                         invalid_values = (False, True) if route == "generic-ttlv" else (False,)
                         for invalid in invalid_values:
                             with self.subTest(language=language, minor=minor, route=route,
@@ -2844,7 +2845,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 if not available:
                                     self.skipTest(f"Installed {language} validator required")
                                 self.owned_key_exchange(language, minor, case_id, 11,
-                                                        attribute=(tag, kind, value), invalid=invalid,
+                                                        attribute=(tag, kind, route_value), invalid=invalid,
                                                         route=route)
 
     def test_rotate_attributes_cross_the_version_boundary_through_each_api(self):
