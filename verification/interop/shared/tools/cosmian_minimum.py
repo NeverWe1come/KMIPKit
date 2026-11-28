@@ -203,6 +203,10 @@ def build_selection(root: Path, version: str) -> tuple[dict, dict]:
         if kind == "message":
             ids.update(case["case_id"] for case in catalog["test_cases"]
                        if case["case_id"] == "test-op-query")
+        if kind == "attribute" and name == "Vendor Attribute" and "test-register-attribute-structure" in candidates:
+            # This isolated fixture verifies the registration, exact named readback, and cleanup
+            # path. The legacy/normative Get Attributes probes do not create the vendor value.
+            ids = {"test-register-attribute-structure"}
         ids = {case_id for case_id in ids if candidates[case_id]["execution"]["status"] != "not_applicable"}
         used.update(ids)
         live = sorted(case_id for case_id in ids if candidates[case_id]["execution"]["mode"] == "server_exchange")

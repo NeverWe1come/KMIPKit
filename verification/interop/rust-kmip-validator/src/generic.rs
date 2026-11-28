@@ -329,6 +329,9 @@ fn run_owned_key(
     operation: u32,
 ) -> CaseResult {
     let mut identifier = None;
+    let certificate_attribute = case.requires["attribute"]
+        .as_str()
+        .is_some_and(|name| name.contains("Certificate") || name.starts_with("X.509"));
     let create_reference = if operation == DELETE_ATTRIBUTE {
         0x0042_00fd
     } else if changes_description(operation) && operation != ADD_ATTRIBUTE {
@@ -336,20 +339,43 @@ fn run_owned_key(
     } else {
         key_attribute_reference(&case.case_id).unwrap_or_default()
     };
-    let create = exchange_with_reference(
-        connection,
-        version,
-        CREATE,
-        None,
-        create_reference,
-        |batch| {
-            identifier = text_identifier(batch);
-            Ok(identifier.is_some()
-                && has_field(batch, 0x0042_0057, |v| {
-                    matches!(v, ValueView::Enumeration(2))
-                }))
-        },
-    );
+    let create = if certificate_attribute && operation == GET_ATTRIBUTES {
+        match crate::fixtures::object("Certificate", &connection.protocol_version) {
+            Ok((kind, object, attrs)) => item(0x0042_0057, Value::enumeration(kind.raw()))
+                .and_then(|object_type| {
+                    node(0x0042_0125, attrs.into_items()).map(|attrs| (object_type, attrs))
+                })
+                .and_then(|attrs| {
+                    let (object_type, attrs) = attrs;
+                    exchange_payload(
+                        connection,
+                        version,
+                        REGISTER,
+                        vec![object_type, attrs, object],
+                        |batch| {
+                            identifier = text_identifier(batch);
+                            Ok(identifier.is_some())
+                        },
+                    )
+                }),
+            Err(_) => Err("invalid certificate registration fixture"),
+        }
+    } else {
+        exchange_with_reference(
+            connection,
+            version,
+            CREATE,
+            None,
+            create_reference,
+            |batch| {
+                identifier = text_identifier(batch);
+                Ok(identifier.is_some()
+                    && has_field(batch, 0x0042_0057, |v| {
+                        matches!(v, ValueView::Enumeration(2))
+                    }))
+            },
+        )
+    };
     let Some(id) = identifier else {
         if operation != CREATE && matches!(create, Ok((1, _))) {
             return CaseResult::non_run(
@@ -1244,6 +1270,7 @@ pub(crate) fn asynchronous(
         usable_nonce: false,
         query_operation_count: None,
         fixture_attribute_returned: false,
+        cryptographic_length: None,
         identifier: None,
         identifiers,
         correlation,

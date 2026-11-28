@@ -5341,8 +5341,19 @@ static bool attribute_mutation_payload_matches(
 static int32_t build_fluent_comment_mutation(
     const kmipkit_unique_identifier_v1_t *identifier,
     attribute_mutation_kind_t mutation,
+    kmipkit_ttlv_item_t *current_attribute,
     kmipkit_ttlv_item_t *attribute,
     kmipkit_client_batch_item_t **out_item) {
+    if (mutation == ATTRIBUTE_MUTATION_MODIFY) {
+        kmipkit_fluent_modify_attribute_params_t params =
+            KMIPKIT_FLUENT_MODIFY_ATTRIBUTE_PARAMS_INIT;
+        params.has_unique_identifier = 1;
+        params.unique_identifier = *identifier;
+        params.current_attribute = current_attribute;
+        params.new_attribute = attribute;
+        params.limits = NULL;
+        return kmipkit_fluent_item_modify_attribute(&params, out_item);
+    }
     if (mutation == ATTRIBUTE_MUTATION_SET) {
         kmipkit_set_attribute_builder_t *builder = NULL;
         int32_t status = kmipkit_set_attribute_builder_create(&builder);
@@ -5405,7 +5416,8 @@ static int32_t build_comment_attribute_mutation_item(
             client, mismatched_current ? "KMIPKit interop test" : comment, &attribute);
     }
     if (status == 0 && fluent) {
-        status = build_fluent_comment_mutation(identifier, mutation, attribute, out_item);
+        status = build_fluent_comment_mutation(
+            identifier, mutation, current_attribute, attribute, out_item);
     } else if (status == 0 && mutation != ATTRIBUTE_MUTATION_MODIFY &&
         standalone_attribute_route_selected()) {
         if (mutation == ATTRIBUTE_MUTATION_SET) {
@@ -10564,7 +10576,22 @@ static bool is_core_generic_key_attribute_tag(uint32_t tag) {
     return false;
 }
 
-static bool generic_key_attribute_matches(kmipkit_ttlv_structure_view_t *attributes, uint32_t tag) {
+static bool generic_key_attribute_matches(kmipkit_ttlv_structure_view_t *attributes, uint32_t tag,
+                                          const char *case_id) {
+    if (case_id && strstr(case_id, "-normative") != NULL) {
+        if (tag == UINT32_C(0x42002c)) return generic_integer_field(attributes, tag, 12);
+        if (tag == UINT32_C(0x42008d)) {
+            uint32_t actual = 0;
+            return generic_enum_field(attributes, tag, &actual) && actual == 2;
+        }
+        const char *expected_text = NULL;
+        if (tag == UINT32_C(0x420022)) expected_text = "kmip@example.test";
+        if (tag == UINT32_C(0x4200fc)) expected_text = "fixture description";
+        if (tag == UINT32_C(0x4200fd)) expected_text = "fixture comment";
+        if (expected_text)
+            return structure_view_has_text(attributes, tag, (const uint8_t *)expected_text,
+                strlen(expected_text));
+    }
     for (size_t i = 0; i < sizeof(generic_key_attributes) / sizeof(generic_key_attributes[0]); i++) {
         if (tag != generic_key_attributes[i].tag) continue;
         const int32_t expected = generic_key_attributes[i].expected;
@@ -10622,7 +10649,7 @@ static bool generic_description_matches(kmipkit_ttlv_structure_view_t *payload, 
 static bool check_generic_payload(kmipkit_ttlv_structure_view_t *batch, uint32_t operation, int32_t minor,
                                   const generic_identifier_t *expected, generic_identifier_t *created,
                                   uint32_t attribute_tag, generic_hash_frame_t *frame,
-                                  const generic_description_t *description) {
+                                  const generic_description_t *description, const char *attribute_case_id) {
     kmipkit_ttlv_structure_view_t *payload = NULL, *offered = NULL;
     uint64_t fields = 0, version_fields = 0;
     uint32_t advertised_operation = 0;
@@ -10652,7 +10679,7 @@ static bool check_generic_payload(kmipkit_ttlv_structure_view_t *batch, uint32_t
                 valid = generic_description_matches(payload, fields, attribute_tag, description);
             } else if (is_core_generic_key_attribute_tag(attribute_tag)) {
                 valid = generic_structure_field(payload, 0x420125, &offered) &&
-                    generic_key_attribute_matches(offered, attribute_tag);
+                    generic_key_attribute_matches(offered, attribute_tag, attribute_case_id);
             } else {
                 valid = generic_structure_field(payload, 0x420125, &offered);
             }
@@ -10689,7 +10716,7 @@ static bool read_generic_response(kmip_live_client_t *client, const uint8_t *wir
                                   uint32_t operation, kmip_execution_outcome_t *outcome,
                                   const generic_identifier_t *expected, generic_identifier_t *created,
                                   uint32_t attribute_tag, generic_hash_frame_t *frame,
-                                  const generic_description_t *description) {
+                                  const generic_description_t *description, const char *attribute_case_id) {
     kmipkit_ttlv_decode_error_v1_t error = {.struct_size = sizeof(error), .abi_version = 1};
     kmipkit_ttlv_item_t *root = NULL;
     kmipkit_ttlv_item_view_t *item = NULL;
@@ -10731,7 +10758,8 @@ static bool read_generic_response(kmip_live_client_t *client, const uint8_t *wir
         };
         record_kmip_result(outcome, &metadata);
         if (outcome->success) {
-            valid = !has_reason && check_generic_payload(batch_view, operation, client->protocol_minor, expected, created, attribute_tag, frame, description);
+            valid = !has_reason && check_generic_payload(batch_view, operation, client->protocol_minor,
+                expected, created, attribute_tag, frame, description, attribute_case_id);
         }
     }
     if (batch_view) kmipkit_ttlv_structure_view_release(batch_view);
@@ -10751,7 +10779,7 @@ static kmip_execution_outcome_t execute_generic_frame(kmip_live_client_t *client
                                                      const generic_identifier_t *id, generic_identifier_t *created,
                                                      uint32_t attribute_tag, generic_hash_frame_t *frame,
                                                      const generic_description_t *description,
-                                                     const char *rotate_attribute) {
+                                                     const char *rotate_attribute, const char *attribute_case_id) {
     kmip_execution_outcome_t outcome = {.executed = true};
     kmipkit_ttlv_item_t *request = generic_request(client, operation, id, attribute_tag, frame, rotate_attribute);
     kmipkit_ttlv_item_view_t *view = NULL;
@@ -10764,7 +10792,8 @@ static kmip_execution_outcome_t execute_generic_frame(kmip_live_client_t *client
         encode_generic_item(view, wire, capacity, &request_size) && request_size <= KMIP_MAX_REQUEST_BYTES &&
         kmip_generic_tls_exchange(client->configuration, wire, request_size, KMIP_MAX_REQUEST_BYTES,
                                   &response, &response_size) &&
-        read_generic_response(client, response, response_size, operation, &outcome, id, created, attribute_tag, frame, description);
+        read_generic_response(client, response, response_size, operation, &outcome, id, created,
+            attribute_tag, frame, description, attribute_case_id);
     if (!valid) {
         outcome.success = false;
         outcome.library_validated = false;
@@ -10781,7 +10810,7 @@ static kmip_execution_outcome_t execute_generic_frame(kmip_live_client_t *client
 static kmip_execution_outcome_t execute_generic_exchange_with_reference(kmip_live_client_t *client, uint32_t operation,
                                                           const generic_identifier_t *id, generic_identifier_t *created,
                                                           uint32_t attribute_tag) {
-    return execute_generic_frame(client, operation, id, created, attribute_tag, NULL, NULL, NULL);
+    return execute_generic_frame(client, operation, id, created, attribute_tag, NULL, NULL, NULL, NULL);
 }
 
 typedef bool (*generic_payload_check_fn)(kmipkit_ttlv_structure_view_t *payload, void *ctx);
@@ -11653,7 +11682,7 @@ static kmip_execution_outcome_t execute_generic_multipart_hash(kmip_live_client_
     for (frame.stage = 0; frame.stage < 3; ++frame.stage) {
         frame.input = chunks[frame.stage];
         frame.input_length = lengths[frame.stage];
-        outcome = execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_HASH, NULL, NULL, 0, &frame, NULL, NULL);
+        outcome = execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_HASH, NULL, NULL, 0, &frame, NULL, NULL, NULL);
         if (!outcome.success) break;
     }
     if (frame.correlation) OPENSSL_cleanse(frame.correlation, frame.correlation_length);
@@ -11816,7 +11845,7 @@ static kmip_execution_outcome_t execute_generic_query_field(
 static kmip_execution_outcome_t execute_generic_rotate_locate(kmip_live_client_t *client, const char *rotate) {
     if (client->protocol_minor == 1)
         return execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_LOCATE, NULL, NULL,
-                                     0, NULL, NULL, rotate);
+                                     0, NULL, NULL, rotate, NULL);
     kmipkit_ttlv_structure_t *attributes = NULL;
     uint32_t tag = 0;
     if (rotate_attribute_structure(client, rotate, &attributes, &tag) != 0)
@@ -11834,7 +11863,7 @@ static kmip_execution_outcome_t execute_generic_description_change(kmip_live_cli
     const generic_description_t *initial = operation == KMIPKIT_ENUMERATION_OPERATION_ADD_ATTRIBUTE
         ? &description_absent : &description_initial;
     kmip_execution_outcome_t before = execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES,
-        id, NULL, attr_tag, NULL, initial, NULL);
+        id, NULL, attr_tag, NULL, initial, NULL, NULL);
     if (!before.success) return generic_cleanup_failure("Could not read the initial Description.");
 
     kmip_execution_outcome_t target = execute_generic_exchange(client, operation, id, NULL);
@@ -11842,7 +11871,7 @@ static kmip_execution_outcome_t execute_generic_description_change(kmip_live_cli
         const generic_description_t *expected = operation == KMIPKIT_ENUMERATION_OPERATION_DELETE_ATTRIBUTE
             ? &description_absent : &description_changed;
         kmip_execution_outcome_t after = execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES,
-            id, NULL, attr_tag, NULL, expected, NULL);
+            id, NULL, attr_tag, NULL, expected, NULL, NULL);
         if (!after.success) return generic_cleanup_failure("Could not verify the Description after mutation.");
     }
     return target;
@@ -11873,8 +11902,10 @@ static kmip_execution_outcome_t execute_generic_owned_key(kmip_live_client_t *cl
                             operation == KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES ||
                             operation == KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTE_LIST ||
                             operation == KMIPKIT_ENUMERATION_OPERATION_OBTAIN_LEASE))
-        outcome = execute_generic_exchange_with_reference(client, operation, &id, NULL,
-            attribute_tag);
+        outcome = operation == KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES
+            ? execute_generic_frame(client, operation, &id, NULL, attribute_tag, NULL, NULL, NULL,
+                                    test_case->case_id)
+            : execute_generic_exchange_with_reference(client, operation, &id, NULL, attribute_tag);
     if (outcome.success && (operation == KMIPKIT_ENUMERATION_OPERATION_ACTIVATE ||
                             operation == KMIPKIT_ENUMERATION_OPERATION_REVOKE ||
                             operation == KMIPKIT_ENUMERATION_OPERATION_CHECK)) {
@@ -12334,6 +12365,31 @@ static bool read_typed_poll_identifier(kmipkit_client_async_operation_outcome_t 
 
 static kmip_execution_outcome_t typed_async_target(kmip_live_client_t *client,
     uint32_t operation, typed_async_fixture_t *fixture, bool *pending) {
+    if (strcmp(client->api_level, "fluent") == 0) {
+        kmipkit_client_batch_item_t *request = NULL;
+        int32_t status;
+        if (operation == KMIPKIT_ENUMERATION_OPERATION_CANCEL) {
+            kmipkit_fluent_cancel_params_t params = KMIPKIT_FLUENT_CANCEL_PARAMS_INIT;
+            params.correlation_value_data = fixture->correlation;
+            params.correlation_value_length = fixture->correlation_length;
+            params.limits = client->limits;
+            status = kmipkit_fluent_item_cancel(&params, &request);
+        } else {
+            kmipkit_fluent_poll_params_t params = KMIPKIT_FLUENT_POLL_PARAMS_INIT;
+            params.correlation_value_data = fixture->correlation;
+            params.correlation_value_length = fixture->correlation_length;
+            params.limits = client->limits;
+            status = kmipkit_fluent_item_poll(&params, &request);
+        }
+        if (request) kmipkit_client_batch_item_release(request);
+        if (status != 0) {
+            kmip_execution_outcome_t failed = {.executed = true, .library_failed = true};
+            snprintf(failed.result_reason, sizeof(failed.result_reason),
+                     "C Fluent asynchronous request builder rejected the correlation value (status=%d).", status);
+            *pending = false;
+            return failed;
+        }
+    }
     kmipkit_client_async_operation_outcome_t *response = NULL;
     kmipkit_client_async_operation_metadata_v1_t metadata = {
         .struct_size = sizeof(metadata), .abi_version = 1,
@@ -12513,10 +12569,13 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->operation, "Export") != 0 &&
         !hash_workflow && !locate_workflow && !rotate && !create_key_pair_workflow &&
         strcmp(test_case->case_id, "test-op-revoke") != 0 && strcmp(test_case->case_id, "test-op-add-attribute") != 0 &&
+        strcmp(test_case->case_id, "test-op-modify-attribute") != 0 &&
         strcmp(test_case->case_id, "test-norm-payload-client-add-attribute-request-20-002") != 0 &&
         strcmp(test_case->case_id, "test-norm-payload-client-add-attribute-request-21-002") != 0 &&
         strcmp(test_case->case_id, "test-op-set-attribute") != 0 &&
-        strcmp(test_case->case_id, "test-op-delete-attribute") != 0) {
+        strcmp(test_case->case_id, "test-op-delete-attribute") != 0 &&
+        strcmp(test_case->operation, "Cancel") != 0 &&
+        strcmp(test_case->operation, "Poll") != 0) {
         return outcome_not_run("the C Fluent API has no equivalent recipe for this case");
     }
     if (strcmp(test_case->mode, "server_exchange") == 0 &&

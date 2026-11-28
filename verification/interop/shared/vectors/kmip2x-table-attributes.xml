@@ -83,6 +83,7 @@
   <Fixture row="Protect Stop Date"><ProtectStopDate type="DateTime" value="1700000030"/></Fixture>
   <Fixture row="Protection Level"><ProtectionLevel type="Enumeration" value="High"/></Fixture>
   <Fixture row="Protection Period"><ProtectionPeriod type="Interval" value="600"/></Fixture>
+  <Fixture row="Protection Storage Masks"><ProtectionStorageMask type="Integer" value="Hardware OnPremises"/></Fixture>
   <Fixture row="Quantum Safe"><QuantumSafe type="Boolean" value="false"/></Fixture>
   <Fixture row="Random Number Generator">
     <RandomNumberGenerator><RNGAlgorithm type="Enumeration" value="Unspecified"/></RandomNumberGenerator>

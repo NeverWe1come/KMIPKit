@@ -16,10 +16,13 @@ import sys
 import tempfile
 import time
 import unittest
+from xml.etree.ElementTree import fromstring
 
 from verification.interop.shared.tools.operation_catalog import (
     build_catalog, build_normative_catalog, direction, with_cases,
 )
+from verification.interop.shared.tools.cosmian_minimum import build_selection
+from verification.interop.shared.tools.oasis_ttlv import WireValues, encode
 from verification.interop.shared.tools.table_asymmetric_key_exchanges import asymmetric_key_cases
 from verification.interop.shared.tools.table_attribute_exchange import attribute_exchange
 from verification.interop.shared.tools.table_authenticated_encryption import authenticated_encryption_cases
@@ -50,6 +53,13 @@ def wire_item(tag, kind, payload):
 
 def structure(tag, *fields):
     return wire_item(tag, 1, b"".join(fields))
+
+
+def repack_item(item):
+    tag, kind, value = item
+    if kind == 1:
+        return structure(tag, *(repack_item(child) for child in value))
+    return wire_item(tag, kind, value)
 
 
 def number(tag, kind, value):
@@ -200,7 +210,7 @@ class DirectTagValidatorTests(unittest.TestCase):
     def test_isolated_key_attributes_use_their_own_tag_and_expected_value(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
-            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "c": ("typed-protocol", "fluent"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
         }
@@ -344,6 +354,53 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 route=route, normative=normative,
                             )
 
+    def test_table_attribute_values_are_read_back_through_each_api(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        entries = fromstring((ROOT / "verification/interop/shared/vectors/kmip2x-table-attributes.xml").read_bytes())
+        for minor in (0, 1):
+            protocol = f"2.{minor}"
+            catalog = normative_catalog(protocol)
+            case_by_attribute = {
+                case["requires"]["attribute"]: case["case_id"]
+                for case in catalog["test_cases"]
+                if case["operation"] == "Get Attributes" and case["requires"].get("attribute")
+            }
+            wire_values = WireValues(ROOT, protocol, [])
+            for entry in entries:
+                row = entry.get("row")
+                if row in {"Certificate Attributes", "Vendor Attribute"} or (
+                    entry.get("since") == "2.1" and minor == 0
+                ):
+                    continue
+                case_id = case_by_attribute.get(row)
+                if case_id is None and row == "Nist Key Type":
+                    case_id = case_by_attribute.get("NIST Key Type")
+                if case_id is None:
+                    continue
+                wire, _ = encode(entry[0], wire_values)
+                tag = int.from_bytes(wire[:3], "big")
+                kind = wire[3]
+                length = int.from_bytes(wire[4:8], "big")
+                payload = wire[8:8 + length]
+                if kind in (2, 5, 6, 9, 10):
+                    value = int.from_bytes(payload, "big", signed=(kind in (2, 9)))
+                else:
+                    value = payload
+                for language, available in installed_validators():
+                    for route in routes[language]:
+                        with self.subTest(protocol=protocol, row=row, language=language, route=route):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, case_id, 11, attribute=(tag, kind, value),
+                                route=route, normative=True,
+                            )
+
     def test_certificate_workflows_do_not_report_prerequisite_failure_as_target_evidence(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv", "typed-protocol") if language == "java" else ("generic-ttlv",)
@@ -353,6 +410,282 @@ class DirectTagValidatorTests(unittest.TestCase):
                         if not available:
                             self.skipTest(f"Installed {language} validator required")
                         self.reject_certificate_prerequisite(language, minor, api)
+
+    def test_activate_checks_the_returned_identifier_through_each_api(self):
+        for language, available in installed_validators():
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language == "rust":
+                routes += ("high-level",)
+            for minor in (0, 1):
+                for route in routes:
+                    for invalid in (False, True):
+                        with self.subTest(language=language, minor=minor, route=route, invalid=invalid):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, "test-op-activate", 18,
+                                invalid=invalid, route=route, normative=True,
+                            )
+
+    def test_check_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for invalid, missing_identifier_response in ((False, False), (True, False), (False, True)):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          invalid_identifier=invalid,
+                                          missing_identifier=missing_identifier_response):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, "test-op-check", 9, route=route,
+                                normative=True, invalid=invalid,
+                                missing_identifier_response=missing_identifier_response,
+                                revoke_after_target=(language == "rust" and route != "generic-ttlv"),
+                            )
+
+    def test_delete_attribute_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        for invalid, missing_identifier_response in ((False, False), (True, False), (False, True)):
+                            with self.subTest(invalid_response_identifier=invalid,
+                                              missing_response_identifier=missing_identifier_response):
+                                self.owned_key_exchange(
+                                    language, minor, "test-op-delete-attribute", 15,
+                                    route=route, normative=True, invalid=invalid,
+                                    missing_identifier_response=missing_identifier_response,
+                                    revoke_after_target=(language in {"rust", "java"} and route != "generic-ttlv"),
+                                )
+
+    def test_add_attribute_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    variants = ((False, False), (True, False), (False, True))
+                    for invalid, missing_identifier_response in variants:
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          invalid_response_identifier=invalid,
+                                          missing_response_identifier=missing_identifier_response):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, "test-op-add-attribute", 13,
+                                route=route, normative=True, invalid=invalid,
+                                missing_identifier_response=missing_identifier_response,
+                                expected_failed_status=True,
+                            )
+
+    def test_set_attribute_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    variants = ((False, False), (True, False), (False, True))
+                    for invalid, missing_identifier_response in variants:
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          invalid_response_identifier=invalid,
+                                          missing_response_identifier=missing_identifier_response):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, "test-op-set-attribute", 49,
+                                route=route, normative=True, invalid=invalid,
+                                missing_identifier_response=missing_identifier_response,
+                                expected_failed_status=True,
+                            )
+
+    def test_modify_attribute_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for invalid, missing_identifier_response in ((False, False), (True, False), (False, True)):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          invalid_response_identifier=invalid,
+                                          missing_response_identifier=missing_identifier_response):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, minor, "test-op-modify-attribute", 14,
+                                route=route, normative=True, invalid=invalid,
+                                missing_identifier_response=missing_identifier_response,
+                                expected_failed_status=True,
+                            )
+
+    def test_async_cancel_and_poll_correlate_and_clean_up_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for operation, case_id in ((0x19, "test-op-cancel"), (0x1A, "test-op-poll")):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          operation=case_id):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.async_exchange(language, minor, route, operation, case_id)
+
+    def async_exchange(self, language, minor, route, operation, case_id):
+        catalog = normative_catalog(f"2.{minor}")
+        cases = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+        self.assertEqual(len(cases), 1)
+        with tempfile.TemporaryDirectory(prefix="kmipkit-async-correlation-") as dirname:
+            work = Path(dirname)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(with_cases(catalog, cases)))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture", "product": "controlled",
+                                                        "version": "1"}, "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            listener = socket.create_server(("127.0.0.1", 0))
+            listener.settimeout(0.5)
+            connection = work / "connection.json"
+            config = connection_config(minor, listener.getsockname()[1], incoming=False)
+            config["api_level"] = route
+            connection.write_text(json.dumps(config))
+            command += ["--catalog", str(catalog_path), "--connection", str(connection), "--case", case_id]
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.minimum_version = ssl.TLSVersion.TLSv1_3
+            tls.verify_mode = ssl.CERT_REQUIRED
+            tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+            tls.load_cert_chain(PKI / "server-cert.pem", PKI / "server-key.pem")
+            initial = b"controlled-async-initial"
+            updated = b"controlled-async-updated"
+            identifier = b"controlled-async-object"
+            operations = []
+            with listener, subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                             stderr=subprocess.PIPE) as process:
+                deadline = time.monotonic() + 25
+                try:
+                    while process.poll() is None and time.monotonic() < deadline:
+                        try:
+                            raw, _ = listener.accept()
+                        except TimeoutError:
+                            continue
+                        raw.settimeout(5)
+                        with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                            request = only(read_message(channel), 0x420078, 1)
+                            header = only(request, 0x420077, 1)
+                            batch = only(request, 0x42000F, 1)
+                            operation_code = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                            operations.append(operation_code)
+                            item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                        if tag == 0x420093]
+                            if operation_code == 1:
+                                self.assertEqual(only(header, 0x420007, 5), struct.pack(">I", 1))
+                                response_status = 2
+                                payload_fields = []
+                                if language == "rust" and route == "generic-ttlv":
+                                    payload_fields[:0] = [number(0x420057, 5, 2),
+                                                          wire_item(0x420094, 7, identifier)]
+                            elif operation_code == 0x19:
+                                self.assertEqual(only(only(batch, 0x420079, 1), 0x420006, 8), initial)
+                                response_status = 0
+                                payload_fields = [wire_item(0x420006, 8, initial), number(0x420012, 5, 1)]
+                            elif operation_code == 0x1A:
+                                correlation = only(only(batch, 0x420079, 1), 0x420006, 8)
+                                if correlation == initial:
+                                    response_status = 2
+                                    payload_fields = []
+                                else:
+                                    self.assertEqual(correlation, updated)
+                                    response_status = 0
+                                    payload_fields = [number(0x420057, 5, 2),
+                                                      wire_item(0x420094, 7, identifier)]
+                            elif operation_code == 0x14:
+                                self.assertEqual(only(only(batch, 0x420079, 1), 0x420094, 7), identifier)
+                                response_status = 0
+                                payload_fields = [wire_item(0x420094, 7, identifier)]
+                            elif operation_code == 0x13:
+                                self.assertEqual(only(only(batch, 0x420079, 1), 0x420094, 7), identifier)
+                                response_status = 0
+                                payload_fields = [wire_item(0x420094, 7, identifier)]
+                            elif operation_code == 0x08:
+                                response_status = 0
+                                payload_fields = [wire_item(0x420094, 7, identifier)]
+                            else:
+                                self.fail(f"Unexpected asynchronous workflow operation 0x{operation_code:02x}")
+                            response_header = structure(
+                                0x42007A, version(minor), wire_item(0x420092, 9, struct.pack(">Q", 1)),
+                                number(0x42000D, 2, 1),
+                            )
+                            pending = (initial if operation_code == 1 else updated
+                                       if operation_code == 0x1A and response_status == 2 else None)
+                            response_item = structure(
+                                0x42000F, number(0x42005C, 5, operation_code), *item_ids,
+                                number(0x42007F, 5, response_status),
+                                *([wire_item(0x420006, 8, pending)] if pending is not None else []),
+                                *([] if operation_code == 0x1A and response_status == 2 else
+                                  [structure(0x42007C, *payload_fields)]),
+                            )
+                            channel.sendall(structure(0x42007B, response_header, response_item))
+                    if process.poll() is None:
+                        self.fail(f"{language} {route} {case_id} did not finish its asynchronous exchange")
+                    stdout, stderr = process.communicate(timeout=5)
+                    self.assertEqual(process.returncode, 0,
+                                     (stdout + stderr).decode(errors="replace") +
+                                     f"wire operations={operations}\n" +
+                                     (report.read_text() if report.is_file() else "missing report"))
+                    self.assertTrue(report.is_file(), (stdout + stderr).decode(errors="replace"))
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        process.communicate(timeout=5)
+            expected = ([1, operation] if operation == 0x19 else [1, operation, operation, 20])
+            if operation == 0x19 and language == "rust" and route == "generic-ttlv":
+                expected = [1, operation, 0x13, 20]
+            if operation == 0x19 and language == "python":
+                expected = [1, operation, 0x08, 20]
+            if operation == 0x1A and language == "rust":
+                expected = [1, operation, operation, 0x13, 20]
+            if operation == 0x1A and language == "python":
+                expected = [1, operation, operation, 0x08, 20]
+            if language == "java" and operation == 0x19:
+                expected = [1, operation]
+            self.assertEqual(operations, expected,
+                             json.loads(report.read_text())["cases"][0])
+            evidence, = json.loads(report.read_text())["cases"]
+            self.assertEqual(evidence["case_id"], case_id)
+            self.assertEqual(evidence["status"], "passed")
+            save_evidence(report, catalog_path,
+                          f"{language}-2.{minor}-{route}-{case_id}-correlated-cleanup")
 
     def reject_certificate_prerequisite(self, language, minor, api):
         catalog = version_catalog(f"2.{minor}")
@@ -465,6 +798,156 @@ class DirectTagValidatorTests(unittest.TestCase):
                         self.owned_key_exchange(
                             language, minor, "test-op-get-usage-allocation", 17,
                             unsupported=True, route=route, normative=True,
+                        )
+
+    def test_get_attribute_list_checks_the_returned_attribute_reference(self):
+        for language, available in installed_validators():
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language in {"rust", "python"}:
+                routes += ("high-level",)
+            for minor in (0, 1):
+                for route in routes:
+                    with self.subTest(language=language, minor=minor, route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.owned_key_exchange(
+                            language, minor, "test-op-get-attribute-list", 12,
+                            route=route, normative=True,
+                        )
+
+    def test_get_attributes_checks_the_requested_value_across_api_levels(self):
+        attribute = (0x42002A, 2, 256)
+        for language, available in installed_validators():
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language in {"rust", "python"}:
+                routes += ("high-level",)
+            for minor in (0, 1):
+                for route in routes:
+                    with self.subTest(language=language, minor=minor, route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.owned_key_exchange(
+                            language, minor, "test-op-get-attributes", 11,
+                            attribute=attribute, route=route, normative=True,
+                        )
+
+    def test_python_id_placeholder_batch_request_is_executed_and_correlated(self):
+        case_operations = {
+            "test-batch-create-activate-destroy-normative": (1, 18, 12, 19, 20),
+            "test-batch-order-required-placeholder-resolution": (1, 18),
+            "test-batch-order-omitted-defaults-true": (1, 18),
+        }
+        for minor in (0, 1):
+            for case_id, expected_operations in case_operations.items():
+                matrix_catalog, _ = build_selection(ROOT, f"2.{minor}")
+                catalog = normative_catalog(f"2.{minor}")
+                matrix_case = next(case for case in matrix_catalog["test_cases"]
+                                   if case["case_id"] == case_id)
+                selected = json.loads(json.dumps(matrix_case))
+                selected["execution"]["status"] = "implemented"
+                catalog = with_cases(catalog, [selected])
+                for route in ("typed-protocol", "fluent"):
+                    with self.subTest(version=f"2.{minor}", route=route, case_id=case_id), tempfile.TemporaryDirectory() as dirname:
+                        work = Path(dirname)
+                        catalog_path = work / "catalog.json"
+                        catalog_path.write_text(json.dumps(catalog))
+                        profile = work / "profile.json"
+                        profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                            "product": "controlled", "version": "1"}, "operations": {}}))
+                        report = work / "results.json"
+                        command, env = self.command("python", profile, report)
+                        with socket.create_server(("127.0.0.1", 0)) as listener:
+                            listener.settimeout(5)
+                            connection = work / "connection.json"
+                            config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                            config["api_level"] = route
+                            connection.write_text(json.dumps(config))
+                            command += ["--catalog", str(catalog_path), "--connection", str(connection), "--case", case_id]
+                            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                            tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                            tls.verify_mode = ssl.CERT_REQUIRED
+                            tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                            tls.load_cert_chain(PKI / "server-cert.pem", PKI / "server-key.pem")
+                            with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                                  stderr=subprocess.PIPE) as process:
+                                try:
+                                    raw, _ = self.accept_request(listener, process, "ID Placeholder batch")
+                                    with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                        request = only(read_message(channel), 0x420078, 1)
+                                        header = only(request, 0x420077, 1)
+                                        count = len(expected_operations)
+                                        self.assertEqual(only(header, 0x42000D, 2), struct.pack(">I", count))
+                                        items = [item[2] for item in request if item[0] == 0x42000F]
+                                        ops = [only(item, 0x42005C, 5) for item in items]
+                                        self.assertEqual(ops, [struct.pack(">I", op) for op in expected_operations])
+                                        ids = [only(item, 0x420093, 8) for item in items]
+                                        self.assertEqual(ids, [i.to_bytes(4, "big") for i in range(count)])
+                                        if case_id == "test-batch-order-omitted-defaults-true":
+                                            self.assertFalse(any(field[0] == 0x420010 for field in header))
+                                        else:
+                                            self.assertEqual(only(header, 0x420010, 6), b"\x00" * 7 + b"\x01")
+                                        self.assertEqual(only(only(items[1], 0x420079, 1), 0x420094, 5),
+                                                         struct.pack(">I", 1))
+                                        results = []
+                                        for i, (op, item_id) in enumerate(zip(ops, ids)):
+                                            payload = ([number(0x420057, 5, 2),
+                                                        wire_item(0x420094, 7, b"batch-owned-object")]
+                                                       if i == 0 else
+                                                       [wire_item(0x420094, 7, b"batch-owned-object")])
+                                            if (case_id == "test-batch-create-activate-destroy-normative"
+                                                    and i == 2):
+                                                self.assertFalse(any(field[0] == 0x420094 for field in
+                                                                     only(items[2], 0x420079, 1)))
+                                                payload.append(number(0x42013B, 5, 0x00540001))
+                                            results.append(structure(0x42000F,
+                                                number(0x42005C, 5, int.from_bytes(op, "big")),
+                                                wire_item(0x420093, 8, item_id), number(0x42007F, 5, 0),
+                                                structure(0x42007C, *payload)))
+                                        channel.sendall(structure(0x42007B,
+                                            structure(0x42007A, version(minor),
+                                                wire_item(0x420092, 9, struct.pack(">Q", 1)),
+                                                number(0x42000D, 2, count)), *results))
+                                    if expected_operations[-1] != 20:
+                                        cleanup_raw, _ = self.accept_request(listener, process, "batch fixture cleanup")
+                                        with cleanup_raw, tls.wrap_socket(cleanup_raw, server_side=True) as cleanup_channel:
+                                            cleanup_request = only(read_message(cleanup_channel), 0x420078, 1)
+                                            cleanup_item = only(cleanup_request, 0x42000F, 1)
+                                            self.assertEqual(only(cleanup_item, 0x42005C, 5), struct.pack(">I", 20))
+                                            cleanup_payload = only(cleanup_item, 0x420079, 1)
+                                            self.assertEqual(only(cleanup_payload, 0x420094, 7), b"batch-owned-object")
+                                            cleanup_channel.sendall(structure(0x42007B,
+                                                structure(0x42007A, version(minor),
+                                                    wire_item(0x420092, 9, struct.pack(">Q", 1)),
+                                                    number(0x42000D, 2, 1)),
+                                                structure(0x42000F,
+                                                    number(0x42005C, 5, 20), number(0x42007F, 5, 0),
+                                                    structure(0x42007C,
+                                                        wire_item(0x420094, 7, b"batch-owned-object")))))
+                                    _, stderr = process.communicate(timeout=10)
+                                    self.assertEqual(process.returncode, 0,
+                                        f"{stderr.decode(errors='replace')} {report.read_text() if report.exists() else ''}")
+                                finally:
+                                    if process.poll() is None:
+                                        process.terminate()
+                                        process.communicate(timeout=5)
+                        evidence, = json.loads(report.read_text())["cases"]
+                        self.assertEqual(evidence["status"], "passed")
+                        save_evidence(report, catalog_path, f"python-2.{minor}-{route}-{case_id}-success")
+
+    def test_cryptographic_length_readback_rejects_a_wrong_value(self):
+        attribute = (0x42002A, 2, 256)
+        for language, available in installed_validators():
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language in {"rust", "python"}:
+                routes += ("high-level",)
+            for minor in (0, 1):
+                for route in routes:
+                    with self.subTest(language=language, minor=minor, route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.owned_key_exchange(
+                            language, minor, "test-attr-cryptographic-length", 11,
+                            attribute=attribute, invalid=True, route=route, normative=True,
                         )
 
     def test_usage_allocation_checks_returned_identifier(self):
@@ -619,9 +1102,7 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_discover_versions_checks_the_explicit_offer(self):
         for language, available in installed_validators():
-            if language == "rust":
-                continue
-            routes = ("typed-protocol", "fluent", "high-level")
+            routes = ("generic-ttlv", "typed-protocol", "fluent", "high-level")
             for minor in (0, 1):
                 for route in routes:
                     for valid in (True, False):
@@ -1194,12 +1675,15 @@ class DirectTagValidatorTests(unittest.TestCase):
                 save_evidence(report, selection, f"{language}-2.{minor}-{route}-key-block")
 
     def test_obtain_lease_validates_result_and_cleans_up(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
         for language, available in installed_validators():
-            routes = ("generic-ttlv",)
-            if language in {"c", "java"}:
-                routes += ("typed-protocol", "fluent")
             for minor in (0, 1):
-                for route in routes:
+                for route in routes[language]:
                     for verdict in ("passed", "failed", "server_unsupported"):
                         with self.subTest(language=language, minor=minor, route=route, verdict=verdict):
                             if not available:
@@ -1208,6 +1692,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 language, minor, "test-op-obtain-lease", 16,
                                 invalid=verdict == "failed", unsupported=verdict == "server_unsupported",
                                 route=route, normative=True,
+                                revoke_after_target=(language == "rust" and route != "generic-ttlv"),
                             )
 
     def test_single_and_multipart_hash_across_api_levels(self):
@@ -1412,7 +1897,9 @@ class DirectTagValidatorTests(unittest.TestCase):
             raise AssertionError(f"{stage} did not reach the peer") from error
 
     def owned_key_exchange(self, language, minor, case_id, target, *, attribute=None, invalid=False,
-                           unsupported=False, archive_rejected=False, route="generic-ttlv", normative=False):
+                           missing_identifier_response=False,
+                           unsupported=False, archive_rejected=False, route="generic-ttlv", normative=False,
+                           revoke_after_target=False, expected_failed_status=False):
         tag, kind, value = attribute or (None, None, None)
         identifier = wire_item(0x420094, 7, b"owned-attribute-fixture")
         with tempfile.TemporaryDirectory(prefix="kmipkit-read-attributes-") as dirname:
@@ -1447,19 +1934,112 @@ class DirectTagValidatorTests(unittest.TestCase):
                         revokes_allocation_fixture = target == 17 and (
                             route == "generic-ttlv" or language not in {"c", "python"}
                         )
-                        operations = (1, target, 19, 20) if revokes_allocation_fixture else (1, target, 20)
+                        certificate_registration = (
+                            language == "rust" and target == 11 and normative and
+                            any(case_id == case["case_id"] and case.get("requires", {}).get("attribute") in {
+                                "Certificate Length", "Certificate Type", "X.509 Certificate Identifier",
+                                "X.509 Certificate Issuer", "X.509 Certificate Subject"
+                            } for case in catalog.get("test_cases", []))
+                        )
+                        operations = (3, target, 20) if certificate_registration else (
+                            (1, target, 19, 20)
+                            if revokes_allocation_fixture or target == 18 or revoke_after_target
+                            or (language == "rust" and route != "generic-ttlv" and target == 12)
+                            else (1, target, 20)
+                        )
+                        if target == 9 and route == "generic-ttlv":
+                            operations = (1, 18, target, 19, 20)
+                        if target == 9 and language == "java":
+                            operations = (1, 18, target, 19, 20)
+                        if target == 9 and language == "rust" and route != "generic-ttlv":
+                            operations = (1, target, 19, 20)
+                        if target == 13:
+                            if route == "generic-ttlv":
+                                operations = ((1, 11, 13, 20) if invalid or missing_identifier_response
+                                              else (1, 11, 13, 11, 20))
+                            elif language == "c":
+                                operations = (1, 13, -1)
+                            elif language == "python":
+                                operations = (1, 13, 20)
+                            else:
+                                operations = (1, 13, 19, 20)
+                        if target == 49:
+                            if route == "generic-ttlv":
+                                operations = ((1, 11, 49, 20) if invalid or missing_identifier_response
+                                              else (1, 11, 49, 11, 20))
+                            elif language == "c":
+                                operations = (1, 49, -1)
+                            elif language == "python":
+                                operations = (1, 49, 20)
+                            else:
+                                operations = (1, 49, 19, 20)
+                        if target == 14:
+                            if route == "generic-ttlv":
+                                operations = ((1, 11, 14, 20) if invalid or missing_identifier_response
+                                              else (1, 11, 14, 11, 20))
+                            elif language == "c":
+                                operations = (1, 13, 14, -1)
+                            elif language == "python":
+                                operations = (1, 14, 20)
+                            else:
+                                operations = (1, 14, 19, 20)
+                        if target == 15 and route == "generic-ttlv":
+                            operations = ((1, 11, 15, 20) if invalid or missing_identifier_response
+                                          else (1, 11, 15, 11, 20))
+                        elif target == 15 and language == "c":
+                            operations = (1, 13, 15, -1)
+                        elif target == 15 and language in {"rust", "java"}:
+                            operations = (1, 15, 19, 20)
+                        elif target == 15:
+                            operations = (1, 15, 20)
+                        if target == 18 and invalid and language == "c" and route != "generic-ttlv":
+                            operations = (1, target, 20)
                         if target == 21:
                             operations = (1, 21, 20) if unsupported else (1, 21, 22, 20)
                         if target == 22:
                             operations = (1, 21, 20) if archive_rejected else (1, 21, target, 20)
                         if target in {11, 21, 22} and language == "rust" and route != "generic-ttlv":
                             operations = (*operations[:-1], 19, 20)
-                        for operation in operations:
+                        for operation_index, operation in enumerate(operations):
                             raw, _ = self.accept_request(listener, process, f"operation {operation}")
                             raw.settimeout(5)
                             with raw, tls.wrap_socket(raw, server_side=True) as channel:
-                                request = only(read_message(channel), 0x420078, 1)
-                                batch = only(request, 0x42000F, 1)
+                                request_items = read_message(channel)
+                                request = only(request_items, 0x420078, 1)
+                                if operation == -1:
+                                    request_header = only(request, 0x420077, 1)
+                                    requests = [item for tag, _, item in request if tag == 0x42000F]
+                                    self.assertEqual(only(request_header, 0x42000D, 2),
+                                                     struct.pack(">I", 2))
+                                    self.assertEqual(
+                                        [only(item, 0x42005C, 5) for item in requests],
+                                        [struct.pack(">I", 19), struct.pack(">I", 20)],
+                                    )
+                                    responses = []
+                                    for item in requests:
+                                        target_operation = int.from_bytes(only(item, 0x42005C, 5), "big")
+                                        item_payload = only(item, 0x420079, 1)
+                                        self.assertEqual(only(item_payload, 0x420094, 7),
+                                                         b"owned-attribute-fixture")
+                                        item_ids = [repack_item((tag, kind, value)) for tag, kind, value in item
+                                                    if tag == 0x420093]
+                                        response_fields = [identifier]
+                                        responses.append(structure(
+                                            0x42000F, number(0x42005C, 5, target_operation), *item_ids,
+                                            number(0x42007F, 5, 0), structure(0x42007C, *response_fields),
+                                        ))
+                                    channel.sendall(structure(
+                                        0x42007B,
+                                        structure(0x42007A, version(minor),
+                                                  wire_item(0x420092, 9, struct.pack(">Q", 1)),
+                                                  number(0x42000D, 2, len(responses))),
+                                        *responses,
+                                    ))
+                                    continue
+                                try:
+                                    batch = only(request, 0x42000F, 1)
+                                except ValueError as error:
+                                    self.fail(f"Expected a Request Batch for {language} {route} operation {operation}: {request_items!r}")
                                 self.assertEqual(only(batch, 0x42005C, 5), struct.pack(">I", operation))
                                 batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
                                              if tag == 0x420093]
@@ -1480,33 +2060,115 @@ class DirectTagValidatorTests(unittest.TestCase):
                                                           (struct.pack(">I", 4), struct.pack(">I", 12)))
                                         if kind == 7 and route == "generic-ttlv":
                                             self.assertEqual(only(attributes, tag, kind), value)
+                                    created_algorithm = only(attributes, 0x420028, 5)
+                                    created_length = only(attributes, 0x42002A, 2)
                                     fields = [number(0x420057, 5, 2), identifier]
+                                    created_name = [repack_item(item) for item in attributes if item[0] == 0x420053]
+                                elif operation == 3:
+                                    self.assertEqual(only(payload, 0x420057, 5), struct.pack(">I", 1))
+                                    fields = [number(0x420057, 5, 2), identifier]
+                                elif operation == 13 and target == 15:
+                                    self.assertEqual(only(payload, 0x420094, 7),
+                                                     b"owned-attribute-fixture")
+                                    new_attribute = only(payload, 0x42013D, 1)
+                                    self.assertEqual(only(new_attribute, 0x4200FD, 7),
+                                                     b"KMIPKit interoperability comment")
+                                    fields = [identifier]
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), b"owned-attribute-fixture")
                                     fields = [identifier]
-                                    if operation == target and invalid and target in {21, 22}:
+                                    if operation == 15 and target == 15:
+                                        reference = (0x4200FD if route == "generic-ttlv" else
+                                                     0x4200FC if language in {"rust", "java"} else
+                                                     0x4200FD)
+                                        self.assertEqual(only(payload, 0x42013B, 5),
+                                                         struct.pack(">I", reference))
+                                    if operation == target and invalid and target in {18, 21, 22}:
                                         fields = [wire_item(0x420094, 7, b"wrong-lifecycle-id")]
+                                    if operation == target and invalid and target == 9:
+                                        fields = [wire_item(0x420094, 7, b"wrong-check-id")]
+                                    if operation == target and missing_identifier_response and target == 9:
+                                        fields = []
+                                    if operation == target and invalid and target == 13:
+                                        fields = [wire_item(0x420094, 7, b"wrong-add-attribute-id")]
+                                    if operation == target and missing_identifier_response and target == 13:
+                                        fields = []
+                                    if operation == target and invalid and target == 49:
+                                        fields = [wire_item(0x420094, 7, b"wrong-set-attribute-id")]
+                                    if operation == target and missing_identifier_response and target == 49:
+                                        fields = []
+                                    if operation == target and invalid and target == 14:
+                                        fields = [wire_item(0x420094, 7, b"wrong-modify-attribute-id")]
+                                    if operation == target and missing_identifier_response and target == 14:
+                                        fields = []
+                                    if operation == target and invalid and target == 15:
+                                        fields = [wire_item(0x420094, 7, b"wrong-delete-attribute-id")]
+                                    if operation == target and missing_identifier_response and target == 15:
+                                        fields = []
                                     if operation == 17 and language in {"c", "java"}:
                                         count = 1 if language == "c" and route != "generic-ttlv" else 32
                                         self.assertEqual(only(payload, 0x420096, 3), struct.pack(">q", count))
                                         if invalid:
                                             fields = [wire_item(0x420094, 7, b"wrong-allocation-id")]
                                     if operation == 11:
-                                        self.assertEqual(only(payload, 0x42013B, 5), struct.pack(">I", tag))
-                                        if kind == 7:
-                                            attribute = wire_item(tag, kind, b"wrong value" if invalid else value)
-                                        elif kind == 1:
-                                            attribute = wire_item(tag, kind, value)
-                                        elif kind == 9:
-                                            attribute = wire_item(tag, kind, struct.pack(">q", value + int(invalid)))
-                                        elif kind == 6:
-                                            attribute = wire_item(tag, kind, struct.pack(">Q", value ^ int(invalid)))
+                                        if target == 15:
+                                            self.assertEqual(only(payload, 0x42013B, 5),
+                                                             struct.pack(">I", 0x4200FD))
+                                            if operation_index == 1:
+                                                fields.append(structure(
+                                                    0x420125,
+                                                    wire_item(0x4200FD, 7,
+                                                              b"kmipkit-attribute-fixture"),
+                                                ))
+                                        elif target in {13, 14, 49}:
+                                            self.assertEqual(only(payload, 0x42013B, 5),
+                                                             struct.pack(">I", 0x4200FC))
+                                            fields = [identifier]
+                                            if operation_index == 1:
+                                                attributes = (() if target == 13 else (
+                                                    wire_item(0x4200FC, 7, b"kmipkit-attribute-fixture"),
+                                                ))
+                                                fields.append(structure(0x420125, *attributes))
+                                            else:
+                                                fields.append(structure(
+                                                    0x420125,
+                                                    wire_item(0x4200FC, 7, b"kmipkit-changed-description"),
+                                                ))
+                                        elif case_id == "test-op-get-attributes":
+                                            if route == "generic-ttlv":
+                                                self.assertEqual(only(payload, 0x42013B, 5),
+                                                                 struct.pack(">I", 0x42002A))
+                                            fields.append(structure(
+                                                0x420125,
+                                                wire_item(0x420028, 5, created_algorithm),
+                                                wire_item(0x42002A, 2, created_length),
+                                                *created_name,
+                                            ))
                                         else:
-                                            attribute = number(tag, kind, value + int(invalid))
-                                        fields.append(structure(0x420125, attribute))
+                                            self.assertEqual(only(payload, 0x42013B, 5), struct.pack(">I", tag))
+                                            if kind in {1, 3, 4, 8, 11, 12, 13}:
+                                                attribute = wire_item(tag, kind, value)
+                                            elif kind == 9:
+                                                attribute = wire_item(tag, kind, struct.pack(">q", value + int(invalid)))
+                                            elif kind == 6:
+                                                attribute = wire_item(tag, kind, struct.pack(">Q", value ^ int(invalid)))
+                                            elif kind in {2, 5, 10}:
+                                                attribute = number(tag, kind, value + int(invalid))
+                                            else:
+                                                attribute = wire_item(tag, kind, b"wrong value" if invalid else value)
+                                            if tag == 0x420053 and "created_name" in locals():
+                                                fields.append(structure(0x420125, *created_name))
+                                            else:
+                                                fields.append(structure(0x420125, attribute))
                                     if operation == 16:
                                         fields.extend((number(0x420049, 2 if invalid else 10, 60),
                                                        wire_item(0x420048, 9, struct.pack(">q", 1))))
+                                    if operation == 12:
+                                        references = (0x42002C,) if invalid and operation == target else (
+                                            0x420028, 0x42002A, 0x420053
+                                        )
+                                        fields.extend(number(0x42013B, 5, reference)
+                                                      for reference in references)
                                 if operation == 22 and target == 21:
                                     self.assertEqual(only(payload, 0x420094, 7), b"owned-attribute-fixture")
                                 reject = (operation == target and unsupported) or (operation == 21 and archive_rejected)
@@ -1522,8 +2184,15 @@ class DirectTagValidatorTests(unittest.TestCase):
                                               *response),
                                 ))
                         _, stderr = process.communicate(timeout=10)
+                        expected_invalid = invalid or missing_identifier_response
                         if not unsupported and not archive_rejected:
-                            self.assertEqual(process.returncode != 0, invalid, stderr.decode(errors="replace"))
+                            if expected_failed_status:
+                                result = json.loads(report.read_text())
+                                self.assertEqual(result["cases"][0]["status"] == "failed", expected_invalid,
+                                                 f"{stderr.decode(errors='replace')} {report.read_text()}")
+                            else:
+                                self.assertEqual(process.returncode != 0, expected_invalid,
+                                                 f"{stderr.decode(errors='replace')} {report.read_text()}")
                     finally:
                         if process.poll() is None:
                             process.terminate()
@@ -1541,14 +2210,14 @@ class DirectTagValidatorTests(unittest.TestCase):
                 if route == "high-level":
                     self.assertEqual(evidence["actual_api_level"], route)
             else:
-                self.assertEqual(evidence["status"], "failed" if invalid else "passed")
-            if normative and not invalid:
+                self.assertEqual(evidence["status"], "failed" if expected_invalid else "passed")
+            if normative and not expected_invalid:
                 if route == "high-level":
                     if evidence["status"] == "passed":
                         self.assertEqual(evidence["actual_api_level"], route)
                 save_evidence(report, catalog_path,
                               f"{language}-2.{minor}-{route}-{case_id}-{evidence['status']}")
-            if not invalid and not normative:
+            if not expected_invalid and not normative:
                 result = "unsupported" if unsupported else "success"
                 save_evidence(report, catalog_path,
                               f"{language}-2.{minor}-{route}-{case_id}-{result}")

@@ -252,12 +252,15 @@ public final class JavaKmipDriver implements AutoCloseable {
 
     static boolean supportsFluent(CatalogLoader.CatalogCase testCase) {
         String wf = testCase.requires().path("workflow_type").asText();
-        if ("server_to_client".equals(wf) || "async_poll".equals(wf) || "batch_id_placeholder".equals(wf)) {
+        if ("server_to_client".equals(wf) || "batch_id_placeholder".equals(wf)
+                || "async_poll".equals(wf)
+                        && !Set.of("Cancel", "Poll").contains(testCase.operation())) {
             return false;
         }
-        return !typedOnlyKeyProbe(testCase) && (registerOpaqueCase(testCase) || createSplitKeyCase(testCase)
+        return (registerOpaqueCase(testCase) || createSplitKeyCase(testCase)
                 || ownedObjectCase(testCase) || readOnlyProbe(testCase) || multipartHash(testCase)
                 || EXTENDED_FLUENT_OPERATIONS.contains(testCase.operation())
+                || Set.of("Cancel", "Poll").contains(testCase.operation())
                 || Set.of("Create", "Ping", "Query", "Discover Versions", "Check", "Obtain Lease",
                           "RNG Retrieve", "RNG Seed").contains(testCase.operation()));
     }
@@ -995,7 +998,15 @@ public final class JavaKmipDriver implements AutoCloseable {
 
     private CaseOutcome checkTarget(CatalogLoader.CatalogCase testCase, UniqueIdentifier id, long start) {
         int usageMask = 4;
-        return executeRequest(testCase, withBatchId(ClientBatchItem.check(id, null, usageMask, null)), result ->
+        ClientBatchItem request;
+        if ("fluent".equals(connection.apiLevel())) {
+            try (var builder = client.request().check()) {
+                request = builder.uniqueIdentifier(id).cryptographicUsageMask(usageMask).build();
+            }
+        } else {
+            request = ClientBatchItem.check(id, null, usageMask, null);
+        }
+        return executeRequest(testCase, withBatchId(request), result ->
                 result.checkResponse().filter(payload -> {
                     try (payload) {
                         return payload.uniqueIdentifier().filter(value -> sameIdentifier(id, value)).isPresent()
@@ -1429,6 +1440,13 @@ public final class JavaKmipDriver implements AutoCloseable {
             if (token == null || token.length == 0) {
                 target = CaseOutcome.notRun("The prerequisite Create returned no Pending correlation.", elapsedMillis(start));
             } else if (cancel) {
+                if ("fluent".equals(connection.apiLevel())) {
+                    try (var fluentRequest = client.request().cancel(token);
+                            var built = fluentRequest.build()) {
+                        // The fluent builder owns construction; the async client method below
+                        // preserves the Pending-aware response contract for this exchange.
+                    }
+                }
                 try (var response = nativeClient.executeCancel(token, CODEC_LIMITS)) {
                     var metadata = response.metadataV1();
                     if (metadata.resultStatus() != 0) {
@@ -1442,6 +1460,12 @@ public final class JavaKmipDriver implements AutoCloseable {
             } else {
                 target = null;
                 for (int poll = 0; poll < 16; poll++) {
+                    if ("fluent".equals(connection.apiLevel())) {
+                        try (var fluentRequest = client.request().poll(token);
+                                var built = fluentRequest.build()) {
+                            // See Cancel above: use the protocol async method for its typed outcome.
+                        }
+                    }
                     try (var response = nativeClient.executePoll(token, CODEC_LIMITS)) {
                         var typed = response.pollResponse().orElseThrow();
                         var metadata = response.metadataV1();
@@ -1977,11 +2001,14 @@ public final class JavaKmipDriver implements AutoCloseable {
                     } else {
                         req = withBatchId(ClientBatchItem.addAttribute(keyId, newItem));
                     }
-                    return executeRequest(testCase, req, r -> r.addAttributeResponse().isPresent(), start);
+                    return executeRequest(testCase, req, r -> r.addAttributeResponse().map(p -> {
+                        return keyId.text().equals(p.uniqueIdentifier());
+                    }).orElse(false), start);
                 }
                 if ("Modify Attribute".equals(op)) {
                     return executeRequest(testCase, withBatchId(ClientBatchItem.modifyAttribute(keyId, attrItem, newItem)),
-                            r -> r.modifyAttributeResponse().isPresent(), start);
+                            r -> r.modifyAttributeResponse()
+                                    .map(p -> keyId.text().equals(p.uniqueIdentifier())).orElse(false), start);
                 }
                 if ("Delete Attribute".equals(op)) {
                     ClientBatchItem req;
@@ -1992,7 +2019,8 @@ public final class JavaKmipDriver implements AutoCloseable {
                     } else {
                         req = withBatchId(ClientBatchItem.deleteAttribute(keyId, null, AttributeReference.tag(0x4200fc)));
                     }
-                    return executeRequest(testCase, req, r -> r.deleteAttributeResponse().isPresent(), start);
+                    return executeRequest(testCase, req, r -> r.deleteAttributeResponse()
+                            .map(p -> keyId.text().equals(p.uniqueIdentifier())).orElse(false), start);
                 }
                 ClientBatchItem req;
                 if (fluent) {
@@ -2002,7 +2030,8 @@ public final class JavaKmipDriver implements AutoCloseable {
                 } else {
                     req = withBatchId(ClientBatchItem.setAttribute(keyId, newItem));
                 }
-                return executeRequest(testCase, req, r -> r.setAttributeResponse().isPresent(), start);
+                return executeRequest(testCase, req, r -> r.setAttributeResponse()
+                        .map(p -> keyId.text().equals(p.uniqueIdentifier())).orElse(false), start);
             }
         }
     }

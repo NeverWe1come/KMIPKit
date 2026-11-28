@@ -8,8 +8,10 @@ use kmipkit::{Client, ClientRequest};
 pub(crate) fn supports(case: &Case) -> bool {
     !matches!(
         case.requires["workflow_type"].as_str(),
-        Some("server_to_client" | "async_poll" | "batch_id_placeholder")
+        Some("server_to_client" | "batch_id_placeholder")
     ) && (case.requires["workflow_type"] != "multipart_streaming" || case.operation == "Hash")
+        && (case.requires["workflow_type"] != "async_poll"
+            || matches!(case.operation.as_str(), "Cancel" | "Poll"))
         && (crate::recipes::CRYPTO_OPERATIONS.contains(&case.operation.as_str())
             || matches!(
                 case.operation.as_str(),
@@ -47,6 +49,8 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "Archive"
                     | "Recover"
                     | "Destroy"
+                    | "Cancel"
+                    | "Poll"
             ))
         && (case.operation != "Create"
             || matches!(

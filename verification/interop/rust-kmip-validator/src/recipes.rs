@@ -298,6 +298,58 @@ impl Attempt<'_> {
             request
         };
         let response = self.exchange(request)?;
+        if case.operation == "Check"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Check response returned a different identifier",
+            ));
+        }
+        if case.operation == "Delete Attribute"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Delete Attribute response returned a different identifier",
+            ));
+        }
+        if case.operation == "Add Attribute"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Add Attribute response returned a different identifier",
+            ));
+        }
+        if case.operation == "Set Attribute"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Set Attribute response returned a different identifier",
+            ));
+        }
+        if case.operation == "Modify Attribute"
+            && response.status == 0
+            && response.identifier != target_identifier
+        {
+            return Err(Failure::Assertion(
+                "Modify Attribute response returned a different identifier",
+            ));
+        }
+        if case.operation == "Get Attributes"
+            && matches!(
+                case.case_id.as_str(),
+                "test-op-get-attributes" | "test-attr-cryptographic-length"
+            )
+            && response.status == 0
+            && response.cryptographic_length != Some(256)
+        {
+            return Err(Failure::Assertion(
+                "Get Attributes did not return the requested Cryptographic Length",
+            ));
+        }
         if case.operation == "Archive" && response.status == 0 {
             let restored = self.exchange(ClientRequest::Recover(RecoverRequest::new(
                 target_identifier.clone(),
@@ -308,7 +360,7 @@ impl Attempt<'_> {
                 ));
             }
         }
-        if ["Archive", "Recover"].contains(&case.operation.as_str())
+        if ["Activate", "Archive", "Recover"].contains(&case.operation.as_str())
             && response.status == 0
             && response.identifier != target_identifier
         {
@@ -397,6 +449,14 @@ impl Attempt<'_> {
             if self.connection.api_level == "generic-ttlv" {
                 crate::generic::asynchronous(self.connection, operation, token)
                     .map_err(Failure::Assertion)
+            } else if self.connection.api_level == "fluent" {
+                let correlation = SecretBytes::new(token.to_vec());
+                let _target = match operation {
+                    "Cancel" => self.client.request().cancel(correlation).to_batch_item(),
+                    _ => self.client.request().poll(correlation).to_batch_item(),
+                };
+                driver::asynchronous(self.client, self.connection, operation, token)
+                    .map_err(Failure::Library)
             } else {
                 driver::asynchronous(self.client, self.connection, operation, token)
                     .map_err(Failure::Library)

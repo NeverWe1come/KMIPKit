@@ -4,6 +4,22 @@ from verification.interop.shared.tools.table_evidence_summary import summarize
 
 
 class TableEvidenceSummaryTests(unittest.TestCase):
+    def test_normative_case_evidence_satisfies_its_declared_baseline_case(self):
+        baseline = {"case_id": "test-attr-comment", "requires": {}}
+        normative = {"case_id": "test-attr-comment-normative",
+                     "requires": {"baseline_case_id": "test-attr-comment"}}
+        record = {"case_id": normative["case_id"], "scope": "controlled", "status": "passed",
+                  "library_correctness": "passed", "result_status_code": 0}
+        cell = {"language": "rust", "api_level": "typed-protocol", "expectation": "verify_result",
+                "case_ids": [baseline["case_id"], normative["case_id"]], "case_results": [record]}
+        summary = summarize({"protocol_version": "2.0", "rows": [
+            {"server_cases": cell["case_ids"], "obligations": [cell]},
+        ]}, {"test_cases": [baseline, normative]})
+        self.assertEqual({"matched": cell["case_ids"], "missing": []},
+                         cell["expected_case_outcomes"]["controlled"])
+        self.assertEqual("missing_provider_evidence", cell["completion_status"])
+        self.assertEqual(1, summary["routes"][0]["controlled_cells"])
+
     def test_incoming_success_matches_controlled_but_not_provider_expectation(self):
         case_id = "test-s2c-notify"
         success = {"case_id": case_id, "status": "passed", "library_correctness": "passed",

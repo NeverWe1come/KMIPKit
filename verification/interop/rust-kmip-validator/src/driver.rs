@@ -171,6 +171,7 @@ pub(crate) struct Observed {
     pub usable_nonce: bool,
     pub query_operation_count: Option<NonZeroUsize>,
     pub fixture_attribute_returned: bool,
+    pub cryptographic_length: Option<i32>,
     pub identifier: Option<kmipkit::protocol::UniqueIdentifier>,
     pub identifiers: Vec<kmipkit::protocol::UniqueIdentifier>,
     pub correlation: Option<kmipkit::protocol::SecretBytes>,
@@ -247,6 +248,29 @@ fn response_contains_fixture_attribute(response: &ClientBatchItemResponse) -> bo
     })
 }
 
+fn response_cryptographic_length(response: &ClientBatchItemResponse) -> Option<i32> {
+    let payload = response.raw()?;
+    payload.children().iter().find_map(|field| {
+        if field.tag().raw() != 0x0042_0125 {
+            return None;
+        }
+        field.with_value(|value| {
+            let kmipkit::ttlv::ValueView::Structure(attributes) = value else {
+                return None;
+            };
+            attributes.children().iter().find_map(|attribute| {
+                if attribute.tag().raw() != 0x0042_002a {
+                    return None;
+                }
+                attribute.with_value(|value| match value {
+                    kmipkit::ttlv::ValueView::Integer(length) => Some(*length),
+                    _ => None,
+                })
+            })
+        })
+    })
+}
+
 pub(crate) fn observed(response: &ClientBatchItemResponse) -> Observed {
     use kmipkit::ttlv::ValueView;
     let view = response.outcome().response();
@@ -318,6 +342,7 @@ pub(crate) fn observed(response: &ClientBatchItemResponse) -> Observed {
         usable_nonce: response_contains_usable_nonce(response),
         query_operation_count: raw.as_ref().and_then(query_operation_count),
         fixture_attribute_returned: response_contains_fixture_attribute(response),
+        cryptographic_length: response_cryptographic_length(response),
         identifier,
         identifiers,
         correlation,
@@ -750,6 +775,7 @@ pub(crate) fn asynchronous(
         usable_nonce: false,
         query_operation_count: None,
         fixture_attribute_returned: false,
+        cryptographic_length: None,
         identifier: None,
         identifiers: response
             .poll_response()

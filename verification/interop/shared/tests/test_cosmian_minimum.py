@@ -26,7 +26,7 @@ class CosmianMinimumTests(unittest.TestCase):
                 catalog, inventory = build_selection(ROOT, version)
                 rows = {(row["kind"], row["name"]): row for row in inventory["rows"]}
                 self.assertEqual(rows["base_object", "Attribute"]["server_cases"], [case_id])
-                self.assertIn(case_id, rows["attribute", "Vendor Attribute"]["server_cases"])
+                self.assertEqual(rows["attribute", "Vendor Attribute"]["server_cases"], [case_id])
                 self.assertNotIn(case_id, rows["operation", "Register"]["server_cases"])
                 case = next(case for case in catalog["test_cases"] if case["case_id"] == case_id)
                 self.assertEqual(case["execution"]["mutation"], "mutating")

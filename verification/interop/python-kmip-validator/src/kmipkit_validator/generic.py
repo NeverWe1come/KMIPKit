@@ -944,32 +944,37 @@ def _has_length_reference(payload):
 def _has_key_attribute(payload, tag_code, kind, expected):
     from kmipkit import ttlv
 
-    if not _has_field(payload, 0x420125, "Structure"):
-        return False
     read_value = {
         "Boolean": ttlv.ttlv_value_view_boolean,
         "Integer": ttlv.ttlv_value_view_integer,
         "TextString": ttlv.ttlv_value_view_bytes,
     }.get(kind)
+
+    def matches(attrs):
+        if kind == "Enumeration":
+            return _has_field(attrs, tag_code, kind, expected)
+        found = False
+        for attr in _fields(attrs):
+            with ttlv.ttlv_item_view_tag(attr) as attr_tag:
+                if ttlv.tag_value(attr_tag) != tag_code:
+                    continue
+                if found or ttlv.ttlv_item_view_type(attr) != getattr(ttlv.ItemType, kind):
+                    return False
+                with ttlv.ttlv_item_view_value(attr) as attr_value:
+                    if read_value(attr_value) != expected:
+                        return False
+                found = True
+        return found
+
+    has_attributes_wrapper = _has_field(payload, 0x420125, "Structure")
+    if not has_attributes_wrapper:
+        return matches(payload)
     for field in _fields(payload):
         with ttlv.ttlv_item_view_tag(field) as tag:
             if ttlv.tag_value(tag) != 0x420125:
                 continue
             with ttlv.ttlv_item_view_value(field) as value, ttlv.ttlv_value_view_structure(value) as attrs:
-                if kind == "Enumeration":
-                    return _has_field(attrs, tag_code, kind, expected)
-                found = False
-                for attr in _fields(attrs):
-                    with ttlv.ttlv_item_view_tag(attr) as attr_tag:
-                        if ttlv.tag_value(attr_tag) != tag_code:
-                            continue
-                        if found or ttlv.ttlv_item_view_type(attr) != getattr(ttlv.ItemType, kind):
-                            return False
-                        with ttlv.ttlv_item_view_value(attr) as attr_value:
-                            if read_value(attr_value) != expected:
-                                return False
-                        found = True
-                return found
+                return matches(attrs)
     return False
 
 

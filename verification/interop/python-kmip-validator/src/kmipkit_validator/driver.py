@@ -135,9 +135,9 @@ class PythonKmipDriver:
     _DRAFT = _DRAFT_CREATE | _DRAFT_KEM | {"Deactivate", "Obliterate"}
 
     _HIGH_LEVEL_OPERATIONS = {
-        "Add Attribute", "Adjust Attribute", "Delete Attribute", "Get Attributes",
+        "Add Attribute", "Adjust Attribute", "Check", "Delete Attribute", "Get Attributes",
         "Discover Versions", "Get Attribute List", "Modify Attribute", "Set Attribute",
-        "Query", "Query Asynchronous Requests",
+        "Query", "Query Asynchronous Requests", "Cancel", "Poll",
     }
     _FLUENT_OPERATIONS = _DRAFT | {
         "Create", "Create Key Pair", "Create Split Key", "Register", "Re-certify", "Certify",
@@ -148,6 +148,7 @@ class PythonKmipDriver:
         "Activate", "Archive", "Recover", "Destroy", "Revoke", "Re-key", "Re-key Key Pair",
         "Add Attribute", "Set Attribute", "Delete Attribute",
         "Encrypt", "Decrypt", "Hash", "MAC", "MAC Verify", "Sign", "Signature Verify",
+        "Cancel", "Poll",
     }
     _OPERATIONS = _DRAFT | {
         "Set Endpoint Role",
@@ -284,11 +285,22 @@ class PythonKmipDriver:
         workflow = case.get("requires", {}).get("workflow_type")
         if workflow == "multipart_streaming":
             return case["case_id"] == "test-multipart-hash-sha256" and api_level in {"typed-protocol", "fluent"}
-        if workflow in {"server_to_client", "batch_id_placeholder"}:
+        if workflow == "server_to_client":
             return False
+        if workflow == "batch_id_placeholder":
+            return case.get("case_id") in {
+                "test-batch-create-activate-destroy",
+                "test-batch-create-activate-destroy-normative",
+            } and api_level in {"typed-protocol", "fluent"}
+        if case.get("case_id") in {
+            "test-batch-order-required-placeholder-resolution",
+            "test-batch-order-omitted-defaults-true",
+        }:
+            return api_level in {"typed-protocol", "fluent"}
         if api_level == "fluent":
             return (
-                workflow != "async_poll" and case["operation"] in cls._FLUENT_OPERATIONS
+                (workflow != "async_poll" or case["operation"] in {"Cancel", "Poll"})
+                and case["operation"] in cls._FLUENT_OPERATIONS
                 and (case["operation"] != "Create" or case.get("requires", {}).get("object_type")
                      in (None, "Symmetric Key", "Private Key", "Public Key", "Split Key"))
             )
@@ -302,7 +314,7 @@ class PythonKmipDriver:
                     or "query_function" in case.get("requires", {}))
         return (
             api_level == "high-level"
-            and workflow != "async_poll"
+            and (workflow != "async_poll" or case["operation"] in {"Cancel", "Poll"})
             and case["operation"] in cls._HIGH_LEVEL_OPERATIONS
         )
 
@@ -321,8 +333,11 @@ class PythonKmipDriver:
             return "the pinned Python package provides a KMIP client and no server-initiated Request Message handler"
         if workflow == "multipart_streaming":
             return "the pinned Python package has no public multipart Init, Update and Final client workflow"
-        if workflow == "batch_id_placeholder":
-            return "the pinned Python package has no public UniqueIdentifier ID Placeholder request builder"
+        if workflow == "batch_id_placeholder" or case.get("case_id") in {
+            "test-batch-order-required-placeholder-resolution",
+            "test-batch-order-omitted-defaults-true",
+        }:
+            return "the selected Python API route has no executable ID Placeholder batch recipe for this catalog case"
         if case.get("operation") not in cls._OPERATIONS:
             return f"the pinned Python package has no typed client constructor for {case.get('operation', 'this operation')}"
         return "no executable Python request recipe is registered for this catalog case"
@@ -1792,6 +1807,12 @@ class PythonKmipDriver:
         high_level_exchange: Callable[[Any], Any] | None = None, expect_nonce: bool = False,
         key_block: tuple[Any, Any | None, int] | None = None,
         register_readback: tuple[Any, dict[str, Any]] | None = None,
+        attribute_readback: tuple[Any, int, str, Any] | None = None,
+        check_identifier: Any | None = None,
+        add_attribute_identifier: Any | None = None,
+        set_attribute_identifier: Any | None = None,
+        modify_attribute_identifier: Any | None = None,
+        delete_attribute_identifier: Any | None = None,
     ) -> dict[str, Any]:
         from kmipkit import protocol_values, ttlv
 
@@ -1932,6 +1953,62 @@ class PythonKmipDriver:
                     if not verified:
                         result.update(status="failed", server_compatibility="unknown",
                                       diagnostic="Get Attributes did not return the registered vendor value")
+                if attribute_readback is not None and success:
+                    from .generic import _has_key_attribute
+
+                    identifier, tag, kind, expected = attribute_readback
+                    payload = observed.get_attributes_response
+                    verified = False
+                    if payload is not None:
+                        try:
+                            if payload.unique_identifier == identifier.text and payload.attributes is not None:
+                                with ttlv.ttlv_structure_view(payload.attributes) as view:
+                                    verified = _has_key_attribute(view, tag, kind, expected)
+                        finally:
+                            payload.close()
+                    if not verified:
+                        result.update(status="failed", server_compatibility="unknown",
+                                      diagnostic="Get Attributes did not return the requested attribute value")
+                if check_identifier is not None and success:
+                    payload = observed.check_response
+                    verified = False
+                    if payload is not None:
+                        try:
+                            returned = payload.unique_identifier
+                            verified = returned is not None and returned.text == check_identifier.text
+                        finally:
+                            payload.close()
+                    if not verified:
+                        result.update(status="failed", server_compatibility="unknown",
+                                      diagnostic="Check did not return the requested Unique Identifier")
+                if add_attribute_identifier is not None and success:
+                    payload = observed.add_attribute_response
+                    verified = (payload is not None
+                                and payload.unique_identifier == add_attribute_identifier.text)
+                    if not verified:
+                        result.update(status="failed", server_compatibility="unknown",
+                                      diagnostic="Add Attribute did not return the requested Unique Identifier")
+                if set_attribute_identifier is not None and success:
+                    payload = observed.set_attribute_response
+                    verified = (payload is not None
+                                and payload.unique_identifier == set_attribute_identifier.text)
+                    if not verified:
+                        result.update(status="failed", server_compatibility="unknown",
+                                      diagnostic="Set Attribute did not return the requested Unique Identifier")
+                if modify_attribute_identifier is not None and success:
+                    payload = observed.modify_attribute_response
+                    verified = (payload is not None
+                                and payload.unique_identifier == modify_attribute_identifier.text)
+                    if not verified:
+                        result.update(status="failed", server_compatibility="unknown",
+                                      diagnostic="Modify Attribute did not return the requested Unique Identifier")
+                if delete_attribute_identifier is not None and success:
+                    payload = observed.delete_attribute_response
+                    verified = (payload is not None
+                                and payload.unique_identifier == delete_attribute_identifier.text)
+                    if not verified:
+                        result.update(status="failed", server_compatibility="unknown",
+                                      diagnostic="Delete Attribute did not return the requested Unique Identifier")
                 if expect_nonce and success:
                     from .generic import nonce_in_header
 
@@ -2126,6 +2203,17 @@ class PythonKmipDriver:
     def _run_async_case(self, test_case: dict[str, Any], name: str, *, exchange=None) -> dict[str, Any]:
         exchange = self._async_exchange if exchange is None else exchange
         operation = test_case["operation"]
+        if exchange == self._async_exchange and self._api_level == "fluent":
+            from kmipkit.fluent import Request
+
+            def fluent_exchange(target, correlation=None):
+                request = Request(self._client)
+                builder = request.cancel(correlation) if target == "Cancel" else request.poll(correlation)
+                with builder, builder.build():
+                    pass
+                return self._async_exchange(target, correlation)
+
+            exchange = fluent_exchange
         if test_case.get("requires", {}).get("expected_status") == "NotSent":
             return self._run_version_boundary(test_case)
         if operation == "Query Asynchronous Requests":
@@ -2303,6 +2391,140 @@ class PythonKmipDriver:
                                    diagnostic="Cleanup Destroy failed for an asymmetric key fixture")
         return outcome
 
+    def _execute_id_placeholder_batch(self, case: dict[str, Any], name: str) -> dict[str, Any]:
+        """Execute the catalog's ordered object-creation batch scenarios."""
+        from kmipkit import client, extensions
+        from kmipkit.fluent import Request
+
+        placeholder = extensions.UniqueIdentifier.id_placeholder()
+        case_id = case["case_id"]
+        if case_id in {"test-batch-create-activate-destroy", "test-batch-create-activate-destroy-normative"}:
+            operations = ["Create", "Activate", "Get Attribute List", "Revoke", "Destroy"]
+        elif case_id == "test-batch-order-required-placeholder-resolution":
+            operations = ["Create", "Activate"]
+        elif case_id == "test-batch-order-omitted-defaults-true":
+            operations = ["Create", "Activate"]
+        else:
+            raise LocalRecipeUnavailable("Python has no recipe for this ID Placeholder batch scenario")
+        ordered = case_id != "test-batch-order-omitted-defaults-true"
+        attributes = self._fixture_attributes(name)
+        requests = []
+        response = None
+        batch = None
+        fluent_batch = None
+        try:
+            if self._api_level == "fluent":
+                request = Request(self._client)
+                with attributes as source:
+                    from kmipkit import attribute_operations
+                    with attribute_operations.AttributeSet.try_new(source) as attribute_set:
+                        with request.create() as builder:
+                            requests.append(builder.object_type(2).attributes(attribute_set).build())
+                for operation in operations[1:]:
+                    if operation == "Activate":
+                        requests.append(request.activate(placeholder).build())
+                    elif operation == "Get Attribute List":
+                        requests.append(request.get_attribute_list().build())
+                    elif operation == "Revoke":
+                        requests.append(request.revoke(placeholder, 1).build())
+                    elif operation == "Destroy":
+                        requests.append(request.destroy(placeholder).build())
+                fluent_batch = self._client.batch()
+                if ordered:
+                    fluent_batch.ordered()
+                for index, item in enumerate(requests):
+                    requests[index] = extensions.with_unique_batch_item_id(
+                        item, index.to_bytes(4, "big")
+                    )
+                    fluent_batch.add(requests[index])
+                response = fluent_batch.execute()
+            else:
+                requests.append(extensions.client_batch_item_create(2, attributes))
+                attributes = None
+                for operation in operations[1:]:
+                    if operation == "Activate":
+                        requests.append(extensions.client_batch_item_activate(placeholder))
+                    elif operation == "Get Attribute List":
+                        requests.append(extensions.client_batch_item_get_attribute_list())
+                    elif operation in {"Revoke", "Destroy"}:
+                        requests.append(self._build_item({"operation": operation, "requires": {}},
+                                                         placeholder, name=name))
+                batch = client.Batch.create()
+                if ordered:
+                    batch.set_ordered(True)
+                for index, item in enumerate(requests):
+                    requests[index] = extensions.with_unique_batch_item_id(
+                        item, index.to_bytes(4, "big")
+                    )
+                    batch.add_item(requests[index])
+                response = self._client.execute(batch, self._client.codec_limits)
+                batch = None
+
+            expected = len(operations)
+            if response.item_count() != expected:
+                raise ValueError(f"ID Placeholder batch returned {response.item_count()} items, expected {expected}")
+            failures = [int(response.item_at(index).result_status) for index in range(expected)]
+            if any(status != 0 for status in failures):
+                created = response.item_at(0).unique_identifier
+                if failures[0] == 0 and created is not None:
+                    build = self._build_fluent_item if self._api_level == "fluent" else self._build_item
+                    if failures[1] == 0:
+                        try:
+                            with build({"operation": "Revoke", "requires": {}},
+                                       created, name=name) as revoke:
+                                self._exchange(revoke)
+                        except Exception:
+                            pass
+                    try:
+                        with build({"operation": "Destroy", "requires": {}},
+                                   created, name=name) as destroy:
+                            self._exchange(destroy)
+                    except Exception:
+                        pass
+                return {
+                    "status": "failed", "library_correctness": "passed",
+                    "server_compatibility": "unknown", "parity": "not_compared",
+                    "result_status_code": next(status for status in failures if status != 0),
+                    "diagnostic": f"ID Placeholder batch item statuses were {failures}",
+                }
+            if operations[-1] != "Destroy":
+                created = response.item_at(0).unique_identifier
+                if created is None:
+                    return {
+                        "status": "failed", "library_correctness": "passed",
+                        "server_compatibility": "unknown", "parity": "not_compared",
+                        "diagnostic": "Create succeeded but did not return an identifier for cleanup",
+                    }
+                build = self._build_fluent_item if self._api_level == "fluent" else self._build_item
+                with build({"operation": "Destroy", "requires": {}}, created, name=name) as destroy:
+                    cleanup = self._exchange(destroy)
+                if cleanup["status"] != "passed":
+                    return {
+                        "status": "failed", "library_correctness": "passed",
+                        "server_compatibility": "unknown", "parity": "not_compared",
+                        "diagnostic": "The ordered placeholder scenario passed but fixture cleanup failed",
+                    }
+            return {
+                "status": "passed", "library_correctness": "passed",
+                "server_compatibility": "supported", "parity": "not_compared",
+                "result_status_code": 0,
+                "diagnostic": f"All {expected} catalog batch operations succeeded through the ID Placeholder.",
+            }
+        finally:
+            if response is not None:
+                response.close()
+            if batch is not None:
+                batch.close()
+            if fluent_batch is not None:
+                fluent_batch.close()
+            if attributes is not None:
+                attributes.close()
+            for item in requests:
+                try:
+                    item.close()
+                except Exception:
+                    pass
+
     def _execute_key_block(self, wrapped: bool) -> dict[str, Any]:
         from .generic import key_block_attributes, wrapping_specification_fields
 
@@ -2365,6 +2587,13 @@ class PythonKmipDriver:
     def execute_case(self, test_case: dict[str, Any]) -> dict[str, Any]:
         case_id = test_case["case_id"]
         operation = test_case["operation"]
+        if case_id in {
+            "test-batch-create-activate-destroy",
+            "test-batch-create-activate-destroy-normative",
+            "test-batch-order-required-placeholder-resolution",
+            "test-batch-order-omitted-defaults-true",
+        }:
+            return self._execute_id_placeholder_batch(test_case, self._fixture_name(test_case))
         if operation == "Hash":
             return (self._run_multipart_hash(test_case) if case_id == "test-multipart-hash-sha256"
                     else self._run_single_hash(test_case))
@@ -2557,6 +2786,7 @@ class PythonKmipDriver:
                     self._own_kem_fixture(identifiers, outcome)
                 return outcome
             built_high_level = False
+            high_level_exchange = None
             if operation == "Logout":
                 login = self._exchange(self._extensions.client_batch_item_login(request_count=2))
                 if login["status"] != "passed":
@@ -2621,7 +2851,13 @@ class PythonKmipDriver:
                         related_identifiers=identifiers,
                     )
             else:
-                if self._api_level == "fluent":
+                if operation == "Check" and self._api_level == "high-level":
+                    target = None
+                    high_level_exchange = lambda limits: self._client.check_by_id(
+                        target_identifier, limits, cryptographic_usage_mask=4,
+                    )
+                    built_high_level = True
+                elif self._api_level == "fluent":
                     target = self._build_fluent_item(
                         test_case, target_identifier, name=unique_name, related_identifiers=identifiers
                     )
@@ -2630,7 +2866,23 @@ class PythonKmipDriver:
                     built_high_level = True
                 else:
                     target = self._build_item(test_case, target_identifier, name=unique_name, related_identifiers=identifiers)
-            result = self._exchange(target)
+            attribute_readback = None
+            if operation == "Get Attributes" and case_id in {
+                "test-op-get-attributes", "test-attr-cryptographic-length",
+            }:
+                from .generic import KEY_ATTRIBUTES
+
+                tag, kind, expected = KEY_ATTRIBUTES[case_id]
+                attribute_readback = (target_identifier, tag, kind, expected)
+            result = self._exchange(
+                target, attribute_readback=attribute_readback,
+                high_level_exchange=high_level_exchange,
+                check_identifier=target_identifier if operation == "Check" else None,
+                add_attribute_identifier=(target_identifier if operation == "Add Attribute" else None),
+                set_attribute_identifier=(target_identifier if operation == "Set Attribute" else None),
+                modify_attribute_identifier=(target_identifier if operation == "Modify Attribute" else None),
+                delete_attribute_identifier=(target_identifier if operation == "Delete Attribute" else None),
+            )
             if operation == "Archive" and result.get("result_status_code") in (None, 0):
                 restored = self._exchange(self._extensions.client_batch_item_recover(target_identifier))
                 if (restored["status"] != "passed"

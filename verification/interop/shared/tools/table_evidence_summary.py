@@ -84,12 +84,17 @@ def summarize_cases(row, cell, recipes):
         scope, case_id = record["scope"], record["case_id"]
         if scope not in observations:
             continue
-        observed = observation_kind(record, recipes[case_id])
-        if observed is None:
-            continue
-        observations[scope][observed] += 1
-        if observed == requirements[scope].get(case_id):
-            matching[scope].add(case_id)
+        aliases = [case_id]
+        baseline = recipes[case_id].get("requires", {}).get("baseline_case_id")
+        if baseline in requirements[scope]:
+            aliases.append(baseline)
+        for expected_case_id in aliases:
+            observed = observation_kind(record, recipes[expected_case_id])
+            if observed is None:
+                continue
+            observations[scope][observed] += 1
+            if observed == requirements[scope].get(expected_case_id):
+                matching[scope].add(expected_case_id)
     case_results = {}
     for scope, matched in matching.items():
         required = {case_id for case_id, expected in requirements[scope].items()
