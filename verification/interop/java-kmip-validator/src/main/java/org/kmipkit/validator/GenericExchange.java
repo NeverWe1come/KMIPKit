@@ -659,7 +659,8 @@ final class GenericExchange {
                 try (var view = attribute.view(); var tag = view.tag()) {
                     return VersionGate.validateTag(2, minor, tag.raw())
                             ? JavaKmipDriver.CaseOutcome.failed("The Rotate tag was accepted under KMIP 2.0.", elapsed(start))
-                            : JavaKmipDriver.CaseOutcome.localModelPassed(elapsed(start));
+                            : JavaKmipDriver.CaseOutcome.localModelPassed(
+                                    "Rotate tag rejected before transport.", elapsed(start));
                 }
             }
             return executeConstructed(connection, LOCATE, minor,

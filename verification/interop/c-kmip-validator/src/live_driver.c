@@ -12320,7 +12320,10 @@ static kmip_execution_outcome_t execute_generic_rotate_locate(kmip_live_client_t
     kmipkit_ttlv_structure_release(attributes);
     if (kmipkit_version_gate_validate_tag(2, 0, tag) == 0)
         return generic_cleanup_failure("The Rotate tag was accepted under KMIP 2.0.");
-    return (kmip_execution_outcome_t){.executed = true, .success = true, .library_validated = true};
+    kmip_execution_outcome_t outcome = {.executed = true, .success = true, .library_validated = true};
+    snprintf(outcome.result_reason, sizeof(outcome.result_reason),
+             "Rotate tag rejected before transport by the KMIP version gate.");
+    return outcome;
 }
 
 static kmip_execution_outcome_t execute_generic_description_change(kmip_live_client_t *client, uint32_t operation,

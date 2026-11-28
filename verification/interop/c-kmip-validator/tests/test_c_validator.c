@@ -27,6 +27,8 @@ static kmip_execution_outcome_t test_execute_case(
         .policy_restricted = strcmp(test_case->case_id, "test-policy-restricted") == 0,
         .result_reason = {0}
     };
+    if (strcmp(test_case->case_id, "test-create") == 0)
+        snprintf(outcome.result_reason, sizeof(outcome.result_reason), "test success diagnostic");
     return outcome;
 }
 
@@ -305,6 +307,7 @@ int main(void) {
     assert(summary.unsupported == 1);
     assert(summary.policy_restricted == 1);
     assert(summary.results[0].status == CASE_STATUS_PASSED);
+    assert(strcmp(summary.results[0].detail, "test success diagnostic") == 0);
     assert(summary.results[1].status == CASE_STATUS_NOT_RUN);
     assert(summary.results[2].status == CASE_STATUS_SERVER_UNSUPPORTED);
     assert(summary.results[3].status == CASE_STATUS_POLICY_RESTRICTED);

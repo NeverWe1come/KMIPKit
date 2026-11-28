@@ -2259,11 +2259,16 @@ class PythonKmipDriver:
         except errors.ClientExecutionError as error:
             rejected_before_transport = error.delivery is errors.DeliveryState.NOT_SENT
         status = "passed" if rejected_before_transport else "failed"
+        diagnostic = ("KMIPKit rejected the Rotate tag before transport."
+                      if "rotate_attribute_ttlv" in test_case.get("requires", {})
+                      else "KMIPKit rejected the version boundary before transport.")
         return {
             "status": status,
             "library_correctness": status,
             "server_compatibility": "unknown",
             "parity": "not_compared",
+            "diagnostic": diagnostic if rejected_before_transport
+            else "The request was not rejected before transport.",
         }
 
     def _run_async_case(self, test_case: dict[str, Any], name: str, *, exchange=None) -> dict[str, Any]:

@@ -466,6 +466,7 @@ void kmip_run_suite(
             out_summary->unsupported++;
         } else if (outcome.success) {
             res->status = CASE_STATUS_PASSED;
+            strncpy(res->detail, outcome.result_reason, sizeof(res->detail) - 1);
             out_summary->passed++;
         } else {
             res->status = CASE_STATUS_FAILED;

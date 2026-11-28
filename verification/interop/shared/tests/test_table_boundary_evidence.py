@@ -23,7 +23,8 @@ class TableBoundaryEvidenceTests(unittest.TestCase):
         }
         self.report = {
             "schema_version": "2.0", "protocol_version": "2.0", "language": "rust",
-            "run_id": "run-1", "server": {"id": "kms", "product": "Cosmian KMS", "version": "5.28.0",
+            "run_id": "run-1", "catalog_sha256": "d" * 64,
+            "server": {"id": "kms", "product": "Cosmian KMS", "version": "5.28.0",
                                                 "configuration_fingerprint": "a" * 64},
             "execution": {"api_level": "generic-ttlv", "encoding": "TTLV", "transport": "raw_tls",
                           "library_commit": "b" * 40, "artifact_sha256": "c" * 64},

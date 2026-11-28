@@ -442,7 +442,8 @@ public final class JavaKmipDriver implements AutoCloseable {
             }
         } catch (ClientOperationException exception) {
             if (exception.deliveryStateCode() == 1 && exception.categoryCode() == 1 && exception.causeCode() == 1) {
-                return CaseOutcome.localModelPassed(elapsedMillis(start));
+                return CaseOutcome.localModelPassed(
+                        "KMIPKit rejected the Rotate attribute before transport.", elapsedMillis(start));
             }
             return exchangeFailure(exception, start);
         }
@@ -486,7 +487,8 @@ public final class JavaKmipDriver implements AutoCloseable {
                     && exception.deliveryStateCode() == 1
                     && exception.categoryCode() == 1
                     && exception.causeCode() == 1) {
-                return CaseOutcome.localModelPassed(elapsedMillis(start));
+                return CaseOutcome.localModelPassed(
+                        "KMIPKit rejected the request before transport.", elapsedMillis(start));
             }
             return exchangeFailure(exception, start);
         } catch (Exception exception) {
@@ -2286,8 +2288,12 @@ public final class JavaKmipDriver implements AutoCloseable {
         }
 
         static CaseOutcome localModelPassed(double elapsed) {
+            return localModelPassed("Local model validation passed.", elapsed);
+        }
+
+        static CaseOutcome localModelPassed(String diagnostic, double elapsed) {
             return new CaseOutcome("passed", "passed", "unknown", "not_compared", elapsed,
-                    null, null, null);
+                    null, null, diagnostic);
         }
 
         static CaseOutcome failed(String diagnostic, double elapsed) {
