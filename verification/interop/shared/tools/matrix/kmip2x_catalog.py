@@ -1072,13 +1072,15 @@ def _protocol_scenario_cases(
         expected={"correlation_value": "stable across polls", "final_payload": "original Create response"},
         steps=["submit_async_create", "poll_pending_twice", "poll_until_success", "inspect_original_operation_payload", "cleanup_created_object"],
         assertions=["correlation_value_is_preserved", "each_pending_response_has_no_final_payload", "final_result_matches_create_shape", "no_poll_is_retried_automatically"],
-        sections=async_base + ["6.1.38"], setup=["Create a uniquely named test object"])
+        sections=async_base + ["6.1.38"], setup=["Create a uniquely named test object"],
+        workflow_type="async_poll")
     add("test-async-poll-final-operation-failure", "asynchronous_workflows", ["Create", "Poll"],
         [indicator, correlation, create_op, poll_op], parameters={"poll_responses": ["Pending", "OperationFailed"]},
         expected={"final_status": "OperationFailed", "final_shape": "original Create response"},
         steps=["submit_async_create_with_controlled_failure", "poll_until_final_failure", "inspect_result_reason_and_payload"],
         assertions=["final_status_is_operation_failed", "original_operation_result_shape_is_used", "correlation_value_matches_request"],
-        sections=async_base + ["6.1.38"], setup=["Configure controlled peer to fail Create"])
+        sections=async_base + ["6.1.38"], setup=["Configure controlled peer to fail Create"],
+        workflow_type="async_poll")
     add("test-async-unknown-correlation-rejected", "asynchronous_workflows", ["Poll"],
         [correlation, poll_op], parameters={"correlation_value": "unknown-unissued-value"},
         expected={"status": "OperationFailed or a more specific normative failure"},

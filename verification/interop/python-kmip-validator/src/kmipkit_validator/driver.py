@@ -283,7 +283,7 @@ class PythonKmipDriver:
         if case["execution"]["mode"] != "server_exchange":
             return False
         workflow = case.get("requires", {}).get("workflow_type")
-        operation = "Cancel" if workflow == "async_cancel" else case["operation"]
+        operation = "Cancel" if workflow == "async_cancel" else "Poll" if workflow == "async_poll" else case["operation"]
         if workflow == "multipart_streaming":
             return case["case_id"] == "test-multipart-hash-sha256" and api_level in {"typed-protocol", "fluent"}
         if workflow == "server_to_client":
@@ -322,7 +322,7 @@ class PythonKmipDriver:
     @classmethod
     def route_limitation(cls, case: dict[str, Any], api_level: str) -> str:
         workflow = case.get("requires", {}).get("workflow_type")
-        operation = "Cancel" if workflow == "async_cancel" else case["operation"]
+        operation = "Cancel" if workflow == "async_cancel" else "Poll" if workflow == "async_poll" else case["operation"]
         if api_level == "fluent":
             return "the installed Python Fluent API has no equivalent recipe for this catalog case"
         if api_level == "high-level":
@@ -2307,6 +2307,11 @@ class PythonKmipDriver:
                 server_compatibility="unknown",
                 diagnostic="asynchronous fixture cleanup failed",
             )
+        if (test_case.get("requires", {}).get("workflow_type") == "async_poll"
+                and test_case["requires"]["protocol_scenario"]["expected"].get("final_status") == "OperationFailed"
+                and final.get("result_status_code") == 1 and final.get("result_reason_code") == 256):
+            final.update(status="passed", library_correctness="passed",
+                         server_compatibility="supported", parity="not_compared")
         return final
 
     @staticmethod

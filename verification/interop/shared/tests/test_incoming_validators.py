@@ -584,6 +584,24 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 self.skipTest(f"Installed {language} validator required")
                             self.async_exchange(language, minor, route, 0x19, case_id)
 
+    def test_async_poll_pending_success_and_final_failure_across_supported_api_levels(self):
+        routes = {
+            "rust": ("typed-protocol", "fluent", "high-level"),
+            "c": ("typed-protocol", "fluent"),
+            "java": ("typed-protocol", "fluent"),
+            "python": ("typed-protocol", "fluent", "high-level"),
+        }
+        cases = ("test-async-poll-repeated-pending-to-success",
+                 "test-async-poll-final-operation-failure")
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id in cases:
+                        with self.subTest(language=language, version=f"2.{minor}", route=route, case=case_id):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.async_exchange(language, minor, route, 0x1A, case_id)
+
     def async_exchange(self, language, minor, route, operation, case_id):
         catalog = normative_catalog(f"2.{minor}")
         cases = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
@@ -609,10 +627,12 @@ class DirectTagValidatorTests(unittest.TestCase):
             tls.verify_mode = ssl.CERT_REQUIRED
             tls.load_verify_locations(cafile=PKI / "client-cert.pem")
             tls.load_cert_chain(PKI / "server-cert.pem", PKI / "server-key.pem")
-            initial = (b"fixture-cancel-correlation" if case_id.startswith("test-async-cancel-result-")
+            initial = (b"fixture-cancel-correlation" if case_id.startswith(("test-async-cancel-result-", "test-async-poll-"))
                        else b"controlled-async-initial")
             updated = b"controlled-async-updated"
-            identifier = b"controlled-async-object"
+            identifier = (b"fixture-key-1" if case_id == "test-async-poll-repeated-pending-to-success"
+                          else b"controlled-async-object")
+            poll_count = 0
             cancel_results = {
                 "test-async-cancel-result-canceled": 1,
                 "test-async-cancel-result-unable-to-cancel": 2,
@@ -639,8 +659,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                             operations.append(operation_code)
                             item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
                                         if tag == 0x420093]
+                            response_reason = None
+                            result_message = None
                             if operation_code == 1:
-                                if not case_id.startswith("test-async-cancel-result-"):
+                                if not case_id.startswith(("test-async-cancel-result-", "test-async-poll-")):
                                     self.assertEqual(only(header, 0x420007, 5), struct.pack(">I", 1))
                                 response_status = 2
                                 payload_fields = []
@@ -654,7 +676,28 @@ class DirectTagValidatorTests(unittest.TestCase):
                                                   number(0x420012, 5, cancel_results.get(case_id, 1))]
                             elif operation_code == 0x1A:
                                 correlation = only(only(batch, 0x420079, 1), 0x420006, 8)
-                                if correlation == initial:
+                                if case_id == "test-async-poll-repeated-pending-to-success":
+                                    self.assertEqual(correlation, initial)
+                                    poll_count += 1
+                                    if poll_count < 3:
+                                        response_status = 2
+                                        payload_fields = []
+                                    else:
+                                        response_status = 0
+                                        payload_fields = [number(0x420057, 5, 2),
+                                                          wire_item(0x420094, 7, identifier)]
+                                elif case_id == "test-async-poll-final-operation-failure":
+                                    self.assertEqual(correlation, initial)
+                                    poll_count += 1
+                                    if poll_count == 1:
+                                        response_status = 2
+                                        payload_fields = []
+                                    else:
+                                        response_status = 1
+                                        payload_fields = []
+                                        response_reason = 256
+                                        result_message = b"controlled Create failure"
+                                elif correlation == initial:
                                     response_status = 2
                                     payload_fields = []
                                 else:
@@ -679,11 +722,15 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 0x42007A, version(minor), wire_item(0x420092, 9, struct.pack(">Q", 1)),
                                 number(0x42000D, 2, 1),
                             )
-                            pending = (initial if operation_code == 1 else updated
-                                       if operation_code == 0x1A and response_status == 2 else None)
+                            pending = (initial if operation_code == 1 else
+                                       initial if case_id.startswith("test-async-poll-")
+                                       and operation_code == 0x1A and response_status == 2 else
+                                       updated if operation_code == 0x1A and response_status == 2 else None)
                             response_item = structure(
                                 0x42000F, number(0x42005C, 5, operation_code), *item_ids,
                                 number(0x42007F, 5, response_status),
+                                *([number(0x42007E, 5, response_reason)] if response_reason is not None else []),
+                                *([wire_item(0x42007D, 7, result_message)] if result_message is not None else []),
                                 *([wire_item(0x420006, 8, pending)] if pending is not None else []),
                                 *([structure(0x42007C, *payload_fields)]
                                   if response_status == 0 or (operation_code == 1 and response_status == 2)
@@ -705,15 +752,27 @@ class DirectTagValidatorTests(unittest.TestCase):
             expected = ([1, operation] if operation == 0x19 else [1, operation, operation, 20])
             if case_id.startswith("test-async-cancel-result-"):
                 expected = [1, operation]
-            if operation == 0x19 and language == "rust" and route == "generic-ttlv":
+            if case_id == "test-async-poll-repeated-pending-to-success":
+                expected = [1, operation, operation, operation, 20]
+                if language == "rust":
+                    expected = [1, operation, operation, operation, 19, 20]
+                if language == "python":
+                    expected = [1, operation, operation, operation, 8, 20]
+            if case_id == "test-async-poll-final-operation-failure":
+                expected = [1, operation, operation]
+                if language == "rust":
+                    expected = [1, operation, operation, 0x19]
+                if language == "python":
+                    expected = [1, operation, operation, 8, 20]
+            if case_id == "test-op-cancel" and language == "rust" and route == "generic-ttlv":
                 expected = [1, operation, 0x13, 20]
-            if operation == 0x19 and language == "python":
+            if case_id == "test-op-cancel" and language == "python":
                 expected = [1, operation, 0x08, 20]
-            if operation == 0x1A and language == "rust":
+            if case_id == "test-op-poll" and language == "rust":
                 expected = [1, operation, operation, 0x13, 20]
-            if operation == 0x1A and language == "python":
+            if case_id == "test-op-poll" and language == "python":
                 expected = [1, operation, operation, 0x08, 20]
-            if language == "java" and operation == 0x19:
+            if language == "java" and case_id == "test-op-cancel":
                 expected = [1, operation]
             self.assertEqual(operations, expected,
                              json.loads(report.read_text())["cases"][0])

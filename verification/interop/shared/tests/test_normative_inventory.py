@@ -797,6 +797,9 @@ class NormativeInventoryTests(unittest.TestCase):
             self.assertEqual("planned", case["execution"]["status"], case_id)
             if case_id.startswith("test-async-cancel-result-"):
                 self.assertEqual("async_cancel", case["requires"].get("workflow_type"), case_id)
+            if case_id in {"test-async-poll-repeated-pending-to-success",
+                            "test-async-poll-final-operation-failure"}:
+                self.assertEqual("async_poll", case["requires"].get("workflow_type"), case_id)
             operation_target_ids = {
                 target["target_id"] for target in self.targets
                 if target["kind"] == "operation" and target["name"] in scenario["operations"]

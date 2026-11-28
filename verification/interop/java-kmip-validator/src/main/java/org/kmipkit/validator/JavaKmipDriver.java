@@ -89,6 +89,9 @@ public final class JavaKmipDriver implements AutoCloseable {
         if ("async_cancel".equals(testCase.requires().path("workflow_type").asText())) {
             return executeAsynchronous(testCase, true, start);
         }
+        if ("async_poll".equals(testCase.requires().path("workflow_type").asText())) {
+            return executeAsynchronous(testCase, false, start);
+        }
         if (asymmetricFormat(testCase) != 0) {
             return executeAsymmetricKey(testCase, asymmetricFormat(testCase), start);
         }
@@ -257,7 +260,7 @@ public final class JavaKmipDriver implements AutoCloseable {
         String wf = testCase.requires().path("workflow_type").asText();
         if ("server_to_client".equals(wf) || "batch_id_placeholder".equals(wf)
                 || "async_poll".equals(wf)
-                        && !Set.of("Cancel", "Poll").contains(testCase.operation())) {
+                        && !"Create".equals(testCase.operation())) {
             return false;
         }
         return (registerOpaqueCase(testCase) || createSplitKeyCase(testCase)
@@ -2065,6 +2068,11 @@ public final class JavaKmipDriver implements AutoCloseable {
     }
 
     private static boolean expectedReason(CatalogLoader.CatalogCase testCase, long reason) {
+        if ("async_poll".equals(testCase.requires().path("workflow_type").asText())
+                && "OperationFailed".equals(testCase.requires().path("protocol_scenario")
+                        .path("expected").path("final_status").asText())) {
+            return reason == KmipValues.ResultReason.GENERAL_FAILURE;
+        }
         var reasons = testCase.requires().get("expected_result_reasons");
         if (reasons == null || !reasons.isArray()) return false;
         for (var expected : reasons) {
