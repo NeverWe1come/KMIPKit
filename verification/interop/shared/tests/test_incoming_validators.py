@@ -1365,6 +1365,176 @@ class DirectTagValidatorTests(unittest.TestCase):
             save_evidence(report, catalog_path,
                           f"{language}-2.{minor}-{route}-{operation_name.lower().replace(' ', '-')}")
 
+    def test_sign_operations_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for operation_name in ("Sign", "Signature Verify"):
+                        with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                          operation=operation_name):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.signature_operation_exchange(language, minor, route, operation_name)
+
+    def signature_operation_exchange(self, language, minor, route, operation_name):
+        case_id = "test-op-sign" if operation_name == "Sign" else "test-op-signature-verify"
+        private_id, public_id = b"signature-private-key", b"signature-public-key"
+        signature = b"S" * 256
+        signed_data = None
+        created = set()
+        activated = set()
+        pair_created = False
+        signed = verified = False
+        destroyed = set()
+        with tempfile.TemporaryDirectory(prefix="kmipkit-signature-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                exchanges = 0
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while process.poll() is None and time.monotonic() < deadline:
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch_items = [value for tag, kind, value in request
+                                               if tag == 0x42000F and kind == 1]
+                                self.assertTrue(batch_items, "signature workflow sent an empty batch")
+                                replies = []
+                                for batch in batch_items:
+                                    operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    payload = only(batch, 0x420079, 1)
+                                    item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                                if tag == 0x420093]
+                                    if operation == 1:
+                                        identifier = b"signature-operation-source"
+                                        self.assertNotIn(identifier, created, "fixture Create ran twice")
+                                        created.add(identifier)
+                                        fields = [number(0x420057, 5, 2),
+                                                  wire_item(0x420094, 7, identifier)]
+                                    elif operation == 2:
+                                        attrs = only(payload, 0x420126, 1)
+                                        self.assertEqual(4, int.from_bytes(only(attrs, 0x420028, 5), "big"))
+                                        self.assertGreater(int.from_bytes(only(attrs, 0x42002A, 2), "big"), 0)
+                                        self.assertFalse(pair_created, "Create Key Pair ran twice")
+                                        pair_created = True
+                                        created.update((private_id, public_id))
+                                        fields = [wire_item(0x420066, 7, private_id),
+                                                  wire_item(0x42006F, 7, public_id)]
+                                    elif operation == 18:
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertIn(identifier, created, "Activate preceded Create Key Pair")
+                                        activated.add(identifier)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    elif operation == 0x21:
+                                        self.assertIn(private_id, activated, "Sign preceded private-key activation")
+                                        self.assertEqual(private_id, only(payload, 0x420094, 7))
+                                        signed_data = only(payload, 0x4200C2, 8)
+                                        self.assertTrue(signed_data, "Sign input was empty")
+                                        params = only(payload, 0x42002B, 1)
+                                        self.assertTrue(any(tag in (0x42004E, 0x42005F) and kind == 5
+                                                            for tag, kind, _ in params),
+                                                        "Sign omitted its signature algorithm parameters")
+                                        signed = True
+                                        fields = [wire_item(0x420094, 7, private_id),
+                                                  wire_item(0x4200C3, 8, signature)]
+                                        if operation_name == "Sign":
+                                            verified = True
+                                    elif operation == 0x22:
+                                        self.assertEqual("Signature Verify", operation_name)
+                                        if not (language == "c" and route == "typed-protocol"):
+                                            self.assertTrue(signed, "Signature Verify preceded Sign setup")
+                                        self.assertEqual(public_id, only(payload, 0x420094, 7))
+                                        if signed_data is not None:
+                                            self.assertEqual(signed_data, only(payload, 0x4200C2, 8))
+                                        self.assertTrue(only(payload, 0x4200C3, 8),
+                                                        "Signature Verify omitted signature data")
+                                        verified = True
+                                        validity = 2 if language == "c" and route == "typed-protocol" else 1
+                                        fields = [wire_item(0x420094, 7, public_id),
+                                                  number(0x42009B, 5, validity)]
+                                    elif operation == 19:
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertIn(identifier, created)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    elif operation == 20:
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertIn(identifier, created)
+                                        self.assertNotIn(identifier, destroyed, "key destroyed twice")
+                                        destroyed.add(identifier)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    else:
+                                        self.fail(f"unexpected signature workflow operation {operation}")
+                                    replies.append(structure(
+                                        0x42000F, number(0x42005C, 5, operation), *item_ids,
+                                        number(0x42007F, 5, 0), structure(0x42007C, *fields),
+                                    ))
+                                exchanges += 1
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", exchanges)),
+                                              number(0x42000D, 2, len(replies))),
+                                    *replies,
+                                ))
+                        if process.poll() is None:
+                            self.fail(f"{operation_name} validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=5)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertTrue(pair_created)
+            self.assertTrue({private_id, public_id} <= created)
+            self.assertTrue(verified)
+            self.assertTrue(signed or (language == "c" and route == "typed-protocol" and
+                                       operation_name == "Signature Verify"))
+            self.assertEqual(created, destroyed)
+            save_evidence(report, catalog_path,
+                          f"{language}-2.{minor}-{route}-{operation_name.lower().replace(' ', '-')}")
+
     def test_import_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "high-level"),

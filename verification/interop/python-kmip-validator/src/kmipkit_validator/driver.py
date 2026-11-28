@@ -2735,6 +2735,8 @@ class PythonKmipDriver:
         algorithm_name = test_case.get("requires", {}).get("algorithm", "AES")
         if operation == "Re-key Key Pair":
             algorithm_name = "RSA"
+        elif operation in {"Sign", "Signature Verify"}:
+            algorithm_name = "RSA"
         elif operation in {"MAC", "MAC Verify"}:
             algorithm_name = "HMAC_SHA256"
         algorithm = {"AES": 3, "RSA": 4, "ECDSA": 6, "HMAC_SHA256": 9}.get(algorithm_name, 3)
