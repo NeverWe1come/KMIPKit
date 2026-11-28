@@ -2938,6 +2938,7 @@ class PythonKmipDriver:
             result = self._exchange(
                 target, attribute_readback=attribute_readback,
                 high_level_exchange=high_level_exchange,
+                verify_locate=(operation == "Locate"),
                 check_identifier=target_identifier if operation == "Check" else None,
                 add_attribute_identifier=(target_identifier if operation == "Add Attribute" else None),
                 set_attribute_identifier=(target_identifier if operation == "Set Attribute" else None),
