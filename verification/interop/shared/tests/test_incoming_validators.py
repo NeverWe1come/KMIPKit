@@ -996,6 +996,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                                             "test-obj-opaque-object": 8,
                                             "test-obj-secret-data": 7,
                                         }[case_id]
+                                        if (case_id == "test-op-register" and language == "c"
+                                                and route == "typed-protocol"):
+                                            # The C Register smoke recipe uses a valid Opaque Object fixture.
+                                            expected_object_type = 8
                                         self.assertEqual([expected_object_type], object_types, payload)
                                         object_tags = [tag for tag, kind, value in payload
                                                        if tag in {0x420013, 0x42005B, 0x420064, 0x42006D, 0x420085,
