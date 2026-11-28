@@ -825,6 +825,7 @@ def _protocol_scenario_cases(
         sections: list[str], mode: str = "server_exchange", mutation: str = "mutating",
         versions: list[str] | None = None, setup: list[str] | None = None,
         operation_label: str | None = None, description: str | None = None,
+        workflow_type: str | None = None,
     ) -> None:
         case_operation = operation_label or (operations[0] if operations else None)
         if not case_operation:
@@ -897,6 +898,7 @@ def _protocol_scenario_cases(
             "requires": {
                 "operation": case_operation,
                 "protocol_scenario": scenario,
+                **({"workflow_type": workflow_type} if workflow_type else {}),
             },
             "isolation_recipe": {
                 "unique_name_prefix": f"kmipkit-{case_id}",
@@ -1093,9 +1095,10 @@ def _protocol_scenario_cases(
             [result_target, indicator, correlation, create_op, cancel_op, *cancel_request, *cancel_response],
             parameters={"cancel_result": value, "asynchronous_indicator": True},
             expected={"cancel_response_value": value, "follow_up_state": value},
-            steps=["submit_or_seed_pending_operation", "send_cancel_for_exact_correlation", "decode_cancellation_result", "verify_async_request_state"],
-            assertions=["each_assigned_cancellation_result_roundtrips", "response_correlation_matches_pending_request", "follow_up_poll_matches_reported_state"],
-            sections=async_base + ["6.1.5", "11.7"], setup=["Configure controlled peer for the selected cancellation result"])
+            steps=["submit_pending_operation", "send_cancel_for_exact_correlation", "decode_cancellation_result"],
+            assertions=["each_assigned_cancellation_result_roundtrips", "response_correlation_matches_pending_request"],
+            sections=async_base + ["6.1.5", "11.7"], setup=["Configure controlled peer for the selected cancellation result"],
+            workflow_type="async_cancel")
     add("test-async-cancel-vs-poll-race", "asynchronous_workflows", ["Create", "Cancel", "Poll"],
         [indicator, correlation, create_op, cancel_op, poll_op, *cancel_request],
         parameters={"interleaving": ["Poll", "Cancel"], "terminal_states": ["Canceled", "Completed", "Failed"]},

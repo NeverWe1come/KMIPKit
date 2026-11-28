@@ -283,6 +283,7 @@ class PythonKmipDriver:
         if case["execution"]["mode"] != "server_exchange":
             return False
         workflow = case.get("requires", {}).get("workflow_type")
+        operation = "Cancel" if workflow == "async_cancel" else case["operation"]
         if workflow == "multipart_streaming":
             return case["case_id"] == "test-multipart-hash-sha256" and api_level in {"typed-protocol", "fluent"}
         if workflow == "server_to_client":
@@ -299,32 +300,33 @@ class PythonKmipDriver:
             return api_level in {"typed-protocol", "fluent"}
         if api_level == "fluent":
             return (
-                (workflow != "async_poll" or case["operation"] in {"Cancel", "Poll"})
-                and case["operation"] in cls._FLUENT_OPERATIONS
-                and (case["operation"] != "Create" or case.get("requires", {}).get("object_type")
+                (workflow not in {"async_poll", "async_cancel"} or operation in {"Cancel", "Poll"})
+                and operation in cls._FLUENT_OPERATIONS
+                and (operation != "Create" or case.get("requires", {}).get("object_type")
                      in (None, "Symmetric Key", "Private Key", "Public Key", "Split Key"))
             )
         if api_level == "typed-protocol":
-            return case["operation"] in cls._OPERATIONS
-        if api_level == "high-level" and case["operation"] == "Discover Versions":
+            return operation in cls._OPERATIONS
+        if api_level == "high-level" and operation == "Discover Versions":
             return case["case_id"] == "test-op-discover-versions"
-        if api_level == "high-level" and case["operation"] == "Query":
+        if api_level == "high-level" and operation == "Query":
             return (case["case_id"] in {"test-op-query", "test-query-attestation-nonce",
                                         "test-query-username-password-credential"}
                     or "query_function" in case.get("requires", {}))
         return (
             api_level == "high-level"
-            and (workflow != "async_poll" or case["operation"] in {"Cancel", "Poll"})
-            and case["operation"] in cls._HIGH_LEVEL_OPERATIONS
+            and (workflow not in {"async_poll", "async_cancel"} or operation in {"Cancel", "Poll"})
+            and operation in cls._HIGH_LEVEL_OPERATIONS
         )
 
     @classmethod
     def route_limitation(cls, case: dict[str, Any], api_level: str) -> str:
         workflow = case.get("requires", {}).get("workflow_type")
+        operation = "Cancel" if workflow == "async_cancel" else case["operation"]
         if api_level == "fluent":
             return "the installed Python Fluent API has no equivalent recipe for this catalog case"
         if api_level == "high-level":
-            if case.get("operation") in cls._HIGH_LEVEL_OPERATIONS:
+            if operation in cls._HIGH_LEVEL_OPERATIONS:
                 return "the high-level request model is available only for the selected attribute or asynchronous operation"
             return "the pinned Python package exposes no high-level request model for this operation; select typed-protocol"
         if api_level == "generic-ttlv":
@@ -2138,6 +2140,9 @@ class PythonKmipDriver:
                 "result_status_code": status_code,
                 "result_reason_code": None if reason_code is None else int(reason_code),
                 "_pending": is_pending,
+                "_cancellation_result": (
+                    None if response is None else getattr(response, "cancellation_result", None)
+                ),
                 "_correlation": next_correlation,
             }
         finally:
@@ -2239,7 +2244,7 @@ class PythonKmipDriver:
                     "parity": "not_compared",
                     "diagnostic": "server completed the asynchronous Create inline; no correlation value was available",
                 }
-            elif operation == "Poll" or test_case.get("requires", {}).get("workflow_type") == "async_poll":
+            elif operation == "Poll" or test_case.get("requires", {}).get("workflow_type") in {"async_poll", "async_cancel"}:
                 current = correlation
                 final = {
                     "status": "not_run",
@@ -2248,8 +2253,19 @@ class PythonKmipDriver:
                     "parity": "not_compared",
                     "diagnostic": "server remained Pending after the bounded Poll sequence",
                 }
-                for _ in range(16):
-                    final = exchange("Poll", current)
+                target = "Cancel" if test_case.get("requires", {}).get("workflow_type") == "async_cancel" else "Poll"
+                for _ in range(1 if target == "Cancel" else 16):
+                    final = exchange(target, current)
+                    if target == "Cancel":
+                        expected = test_case["requires"]["protocol_scenario"]["expected"]["cancel_response_value"]
+                        expected_value = {"Canceled": 1, "Unable to Cancel": 2, "Completed": 3,
+                                          "Failed": 4, "Unavailable": 5}[expected]
+                        if final.pop("_cancellation_result", None) != expected_value:
+                            final.update(status="failed", library_correctness="failed",
+                                         diagnostic="Cancel did not preserve the selected Cancellation Result")
+                        final.pop("_pending", None)
+                        final.pop("_correlation", None)
+                        break
                     if final["status"] != "passed" or not final["_pending"]:
                         final.pop("_pending", None)
                         final.pop("_correlation", None)
@@ -2657,7 +2673,7 @@ class PythonKmipDriver:
             with build(test_case, None, name=unique_name) as item:
                 outcome = self._exchange(item, verify_locate=True)
             return {key: value for key, value in outcome.items() if not key.startswith("_")}
-        if operation in {"Poll", "Process", "Cancel", "Query Asynchronous Requests"} or test_case.get("requires", {}).get("workflow_type") == "async_poll":
+        if operation in {"Poll", "Process", "Cancel", "Query Asynchronous Requests"} or test_case.get("requires", {}).get("workflow_type") in {"async_poll", "async_cancel"}:
             return self._run_async_case(test_case, unique_name)
         identifiers: list[Any] = []
         target_identifier = None

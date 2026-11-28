@@ -86,6 +86,9 @@ public final class JavaKmipDriver implements AutoCloseable {
     /** Executes one available typed operation and records only numeric KMIP result codes. */
     public CaseOutcome execute(CatalogLoader.CatalogCase testCase) {
         long start = System.nanoTime();
+        if ("async_cancel".equals(testCase.requires().path("workflow_type").asText())) {
+            return executeAsynchronous(testCase, true, start);
+        }
         if (asymmetricFormat(testCase) != 0) {
             return executeAsymmetricKey(testCase, asymmetricFormat(testCase), start);
         }
@@ -1453,7 +1456,19 @@ public final class JavaKmipDriver implements AutoCloseable {
                         target = nonSuccessOutcome(testCase, metadata.resultStatus(), metadata.resultReason().orElse(-1), start);
                     } else {
                         long value = response.cancelResponse().orElseThrow().cancellationResult().orElse(-1);
-                        target = value >= 1 && value <= 5 ? CaseOutcome.passed(elapsedMillis(start), 0L, null)
+                        String expected = testCase.requires().path("protocol_scenario").path("expected")
+                                .path("cancel_response_value").asText("");
+                        long expectedValue = switch (expected) {
+                            case "Canceled" -> 1;
+                            case "Unable to Cancel" -> 2;
+                            case "Completed" -> 3;
+                            case "Failed" -> 4;
+                            case "Unavailable" -> 5;
+                            default -> -1;
+                        };
+                        boolean valid = "async_cancel".equals(testCase.requires().path("workflow_type").asText())
+                                ? value == expectedValue : value >= 1 && value <= 5;
+                        target = valid ? CaseOutcome.passed(elapsedMillis(start), 0L, null)
                                 : CaseOutcome.failed("The Cancel response omitted a valid Cancellation Result.", elapsedMillis(start));
                     }
                 }

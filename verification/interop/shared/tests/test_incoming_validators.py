@@ -561,6 +561,29 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 self.skipTest(f"Installed {language} validator required")
                             self.async_exchange(language, minor, route, operation, case_id)
 
+    def test_each_async_cancel_result_is_correlated_across_supported_api_levels(self):
+        routes = {
+            "rust": ("typed-protocol", "fluent", "high-level"),
+            "c": ("typed-protocol", "fluent"),
+            "java": ("typed-protocol", "fluent"),
+            "python": ("typed-protocol", "fluent", "high-level"),
+        }
+        cases = (
+            "test-async-cancel-result-canceled",
+            "test-async-cancel-result-unable-to-cancel",
+            "test-async-cancel-result-completed",
+            "test-async-cancel-result-failed",
+            "test-async-cancel-result-unavailable",
+        )
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    for case_id in cases:
+                        with self.subTest(language=language, version=f"2.{minor}", route=route, case=case_id):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.async_exchange(language, minor, route, 0x19, case_id)
+
     def async_exchange(self, language, minor, route, operation, case_id):
         catalog = normative_catalog(f"2.{minor}")
         cases = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
@@ -586,9 +609,17 @@ class DirectTagValidatorTests(unittest.TestCase):
             tls.verify_mode = ssl.CERT_REQUIRED
             tls.load_verify_locations(cafile=PKI / "client-cert.pem")
             tls.load_cert_chain(PKI / "server-cert.pem", PKI / "server-key.pem")
-            initial = b"controlled-async-initial"
+            initial = (b"fixture-cancel-correlation" if case_id.startswith("test-async-cancel-result-")
+                       else b"controlled-async-initial")
             updated = b"controlled-async-updated"
             identifier = b"controlled-async-object"
+            cancel_results = {
+                "test-async-cancel-result-canceled": 1,
+                "test-async-cancel-result-unable-to-cancel": 2,
+                "test-async-cancel-result-completed": 3,
+                "test-async-cancel-result-failed": 4,
+                "test-async-cancel-result-unavailable": 5,
+            }
             operations = []
             with listener, subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
                                              stderr=subprocess.PIPE) as process:
@@ -609,7 +640,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                             item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
                                         if tag == 0x420093]
                             if operation_code == 1:
-                                self.assertEqual(only(header, 0x420007, 5), struct.pack(">I", 1))
+                                if not case_id.startswith("test-async-cancel-result-"):
+                                    self.assertEqual(only(header, 0x420007, 5), struct.pack(">I", 1))
                                 response_status = 2
                                 payload_fields = []
                                 if language == "rust" and route == "generic-ttlv":
@@ -618,7 +650,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                             elif operation_code == 0x19:
                                 self.assertEqual(only(only(batch, 0x420079, 1), 0x420006, 8), initial)
                                 response_status = 0
-                                payload_fields = [wire_item(0x420006, 8, initial), number(0x420012, 5, 1)]
+                                payload_fields = [wire_item(0x420006, 8, initial),
+                                                  number(0x420012, 5, cancel_results.get(case_id, 1))]
                             elif operation_code == 0x1A:
                                 correlation = only(only(batch, 0x420079, 1), 0x420006, 8)
                                 if correlation == initial:
@@ -652,8 +685,9 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 0x42000F, number(0x42005C, 5, operation_code), *item_ids,
                                 number(0x42007F, 5, response_status),
                                 *([wire_item(0x420006, 8, pending)] if pending is not None else []),
-                                *([] if operation_code == 0x1A and response_status == 2 else
-                                  [structure(0x42007C, *payload_fields)]),
+                                *([structure(0x42007C, *payload_fields)]
+                                  if response_status == 0 or (operation_code == 1 and response_status == 2)
+                                  else []),
                             )
                             channel.sendall(structure(0x42007B, response_header, response_item))
                     if process.poll() is None:
@@ -669,6 +703,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                         process.terminate()
                         process.communicate(timeout=5)
             expected = ([1, operation] if operation == 0x19 else [1, operation, operation, 20])
+            if case_id.startswith("test-async-cancel-result-"):
+                expected = [1, operation]
             if operation == 0x19 and language == "rust" and route == "generic-ttlv":
                 expected = [1, operation, 0x13, 20]
             if operation == 0x19 and language == "python":

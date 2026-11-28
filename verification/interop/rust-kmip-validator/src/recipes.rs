@@ -138,6 +138,7 @@ impl Attempt<'_> {
     #[allow(clippy::too_many_lines)] // Prerequisite ordering remains adjacent to the corresponding target.
     fn run(&mut self, case: &Case) -> std::result::Result<Observed, Failure> {
         match case.requires["workflow_type"].as_str() {
+            Some("async_cancel") => return self.asynchronous("Cancel"),
             Some("async_poll") => return self.asynchronous("Poll"),
             Some("batch_id_placeholder") => return self.batch(case),
             Some("multipart_streaming") => return self.multipart(case),

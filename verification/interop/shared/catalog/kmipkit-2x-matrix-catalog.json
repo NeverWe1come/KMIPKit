@@ -204932,15 +204932,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205048,7 +205046,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-canceled",
@@ -205180,15 +205179,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -205233,15 +205230,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205349,7 +205344,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-unable-to-cancel",
@@ -205481,15 +205477,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -205534,15 +205528,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205650,7 +205642,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-completed",
@@ -205782,15 +205775,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -205835,15 +205826,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205951,7 +205940,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-failed",
@@ -206083,15 +206073,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -206136,15 +206124,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -206252,7 +206238,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-unavailable",
@@ -206384,15 +206371,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"

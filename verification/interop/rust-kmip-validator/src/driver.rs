@@ -786,7 +786,10 @@ pub(crate) fn asynchronous(
         bytes: None,
         authentication_tag: None,
         key_block_shape: None,
-        validity: None,
+        validity: response
+            .cancel_response()
+            .and_then(|value| value.cancellation_result())
+            .map(kmipkit::protocol::CancellationResult::raw),
         ticket: None,
         correlation: response.with_asynchronous_correlation_value(|value| {
             kmipkit::protocol::SecretBytes::new(value.to_vec())

@@ -111,6 +111,25 @@ fn result_from_observation(
         result.server_compatibility = "unknown";
         "Query did not advertise any operations".clone_into(&mut result.diagnostic);
     }
+    if case.requires["workflow_type"] == "async_cancel" && observed.status == 0 {
+        let expected = match case.requires["protocol_scenario"]["expected"]["cancel_response_value"]
+            .as_str()
+        {
+            Some("Canceled") => Some(1),
+            Some("Unable to Cancel") => Some(2),
+            Some("Completed") => Some(3),
+            Some("Failed") => Some(4),
+            Some("Unavailable") => Some(5),
+            _ => None,
+        };
+        if observed.validity != expected {
+            result.status = "failed";
+            result.library_correctness = "failed";
+            result.server_compatibility = "unknown";
+            "Cancel response did not preserve the selected Cancellation Result"
+                .clone_into(&mut result.diagnostic);
+        }
+    }
     if case.requires["base_object"] == "Attribute"
         && observed.status == 0
         && !observed.fixture_attribute_returned
@@ -150,6 +169,7 @@ pub(crate) fn run_case(case: &Case, connection: &Connection, client: &mut Client
     }
     if connection.api_level == "generic-ttlv"
         && !matches!(case.operation.as_str(), "Poll" | "Cancel")
+        && case.requires["workflow_type"] != "async_cancel"
     {
         return crate::generic::run(case, connection);
     }

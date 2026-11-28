@@ -2262,25 +2262,40 @@ static kmip_execution_outcome_t execute_cancel_route(kmip_live_client_t *client,
     kmipkit_byte_span_v1_t correlation = {0};
     uint8_t response_present = 0;
     uint32_t expected_cancel_result = KMIPKIT_ENUMERATION_CANCELLATION_RESULT_CANCELED;
+    const char *failed_stage = "Cancellation Result selection";
     kmip_execution_outcome_t outcome = { .executed = true };
     int32_t status = cancellation_result_from_name(cancellation_result,
                                                    &expected_cancel_result) ? 0 :
         KMIPKIT_ERROR_INVALID_INPUT;
-    if (status == 0) status = create_symmetric_key_attributes(client, &attributes) ? 0 : -1;
+    if (status == 0) {
+        failed_stage = "Create attributes";
+        status = create_symmetric_key_attributes(client, &attributes) ? 0 : -1;
+    }
+    if (status == 0) failed_stage = "Create item construction";
     if (status == 0) status = kmipkit_client_batch_item_create(
         KMIPKIT_ENUMERATION_OBJECT_TYPE_SYMMETRIC_KEY, attributes, NULL, &create_item);
+    if (status == 0) failed_stage = "asynchronous batch construction";
     if (status == 0) status = kmipkit_client_batch_create(&seed_batch);
     if (status == 0) status = kmipkit_client_batch_set_asynchronous_indicator(seed_batch, 1);
     if (status == 0) status = set_async_seed_authentication(client, seed_batch);
     if (status == 0) status = kmipkit_client_batch_add_item(seed_batch, &create_item);
-    if (status == 0) status = kmipkit_client_execute(
-        client->client, &seed_batch, client->limits, &seed_response);
-    if (status == 0) status = read_pending_create_correlation(
+    if (status == 0) {
+        failed_stage = "asynchronous Create exchange";
+        status = kmipkit_client_execute(client->client, &seed_batch, client->limits, &seed_response);
+    }
+    if (status == 0) {
+        failed_stage = "Pending Create response validation";
+        status = read_pending_create_correlation(
         seed_response, expected_correlation, sizeof(expected_correlation) - 1,
         &seed_response_item, &correlation);
-    if (status == 0) status = kmipkit_client_execute_cancel(
-        client->client, correlation.data, correlation.length, client->limits, &async_outcome);
+    }
     if (status == 0) {
+        failed_stage = "Cancel exchange";
+        status = kmipkit_client_execute_cancel(
+            client->client, correlation.data, correlation.length, client->limits, &async_outcome);
+    }
+    if (status == 0) {
+        failed_stage = "typed Cancel response decoding";
         status = kmipkit_client_async_operation_outcome_cancel_response_v1(
             async_outcome, &response_present, &cancel_response);
     }
@@ -2313,7 +2328,8 @@ static kmip_execution_outcome_t execute_cancel_route(kmip_live_client_t *client,
         (void)kmipkit_last_error_get(&status, &category, &cause, &delivery);
         outcome.library_failed = true;
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
-                 "%s (category=%u cause=%u delivery=%u)", failure, category, cause, delivery);
+                 "%s during %s (status=%d category=%u cause=%u delivery=%u)",
+                 failure, failed_stage, status, category, cause, delivery);
     }
     if (async_outcome) kmipkit_client_async_operation_outcome_release(async_outcome);
     if (seed_response_item) kmipkit_client_batch_item_response_release(seed_response_item);
