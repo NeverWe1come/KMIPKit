@@ -504,6 +504,99 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, operations.count(4), operations)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-re-key")
 
+    def test_rust_revoke_operation_across_supported_api_levels(self):
+        for language, available in installed_validators():
+            if language != "rust":
+                continue
+            for minor in (0, 1):
+                for route in ("generic-ttlv", "typed-protocol", "fluent", "high-level"):
+                    with self.subTest(version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest("Installed Rust validator required")
+                        self.rust_revoke_operation_exchange(minor, route)
+
+    def rust_revoke_operation_exchange(self, minor, route):
+        case_id = "test-op-revoke"
+        identifier_value = b"kmipkit-revoke-object-fixture"
+        identifier = wire_item(0x420094, 7, identifier_value)
+        with tempfile.TemporaryDirectory(prefix="kmipkit-rust-revoke-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command("rust", profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                operations = []
+                expected_operations = [1, 18, 19, 20] if route == "generic-ttlv" else [1, 19, 19, 20]
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        for expected in expected_operations:
+                            raw, _ = self.accept_request(listener, process, f"Revoke workflow operation {expected}")
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch = only(request, 0x42000F, 1)
+                                operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                operations.append(operation)
+                                self.assertEqual(expected, operation, operations)
+                                payload = only(batch, 0x420079, 1)
+                                batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                             if tag == 0x420093]
+                                if operation == 1:
+                                    self.assertEqual(only(payload, 0x420057, 5), struct.pack(">I", 2))
+                                    attrs = only(payload, 0x420125, 1)
+                                    self.assertEqual(only(attrs, 0x420028, 5), struct.pack(">I", 3))
+                                    self.assertEqual(only(attrs, 0x42002A, 2), struct.pack(">I", 256))
+                                    fields = [number(0x420057, 5, 2), identifier]
+                                else:
+                                    self.assertEqual(only(payload, 0x420094, 7), identifier_value)
+                                    if operation == 19:
+                                        reason = only(payload, 0x420081, 1)
+                                        self.assertEqual(only(reason, 0x420082, 5), struct.pack(">I", 6))
+                                    fields = [identifier]
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", operation)),
+                                              number(0x42000D, 2, 1)),
+                                    structure(0x42000F, number(0x42005C, 5, operation), *batch_ids,
+                                              number(0x42007F, 5, 0), structure(0x42007C, *fields)),
+                                ))
+                        stdout, stderr = process.communicate(timeout=15)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertEqual(expected_operations, operations)
+            save_evidence(report, catalog_path, f"rust-2.{minor}-{route}-revoke")
+
     def test_locate_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
