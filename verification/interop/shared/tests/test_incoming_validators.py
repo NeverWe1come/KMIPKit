@@ -217,7 +217,12 @@ class DirectTagValidatorTests(unittest.TestCase):
             for minor in (0, 1):
                 for route in routes[language]:
                     with self.subTest(language=language, version=f"2.{minor}", route=route):
-                        self.create_exchange(language, minor, route, "test-op-create-protection-storage-masks")
+                        for case_id in (
+                            "test-op-create-protection-storage-masks",
+                            "test-op-create-protection-storage-masks-omitted",
+                        ):
+                            with self.subTest(protection_storage_masks=case_id.endswith("omitted")):
+                                self.create_exchange(language, minor, route, case_id)
 
     def test_symmetric_key_object_row_across_supported_api_levels(self):
         routes = {
@@ -2852,10 +2857,13 @@ class DirectTagValidatorTests(unittest.TestCase):
             work = Path(dirname)
             source_cases = normative_catalog(f"2.{minor}")["test_cases"]
             selected = next(case for case in source_cases if case["case_id"] == "test-op-create")
-            if case_id == "test-op-create-protection-storage-masks":
+            if case_id in {
+                "test-op-create-protection-storage-masks",
+                "test-op-create-protection-storage-masks-omitted",
+            }:
                 selected = json.loads(json.dumps(selected))
                 selected["case_id"] = case_id
-                selected["requires"]["protection_storage_masks"] = True
+                selected["requires"]["protection_storage_masks"] = not case_id.endswith("omitted")
                 selected["requires"]["normative_target_id"] = (
                     f"KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-{20 if minor == 0 else 21}-003"
                 )
@@ -2914,6 +2922,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                                             [value for tag, kind, value in masks if tag == 0x42015E and kind == 2],
                                             [struct.pack(">I", 258), struct.pack(">I", 257)],
                                         )
+                                    elif case_id == "test-op-create-protection-storage-masks-omitted":
+                                        self.assertFalse(any(tag == 0x42015F for tag, _, _ in payload))
                                     response_payload = [number(0x420057, 5, 2), identifier]
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), identifier_value)
@@ -2939,7 +2949,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, len(results), report.read_text())
             self.assertEqual(case_id, results[0]["case_id"])
             self.assertEqual("passed", results[0]["status"], report.read_text())
-            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-create")
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}")
 
     def test_each_installed_validator_receives_direct_tags(self):
         for language, available in installed_validators():

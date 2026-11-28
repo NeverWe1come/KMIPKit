@@ -13193,6 +13193,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->case_id, "test-norm-payload-client-create-request-20-002") == 0 ||
         strcmp(test_case->case_id, "test-norm-payload-client-create-request-21-001") == 0 ||
         strcmp(test_case->case_id, "test-norm-payload-client-create-request-21-002") == 0 ||
+        strcmp(test_case->case_id, "test-op-create-protection-storage-masks-omitted") == 0 ||
         create_storage_masks_workflow;
     bool create_workflow = strcmp(test_case->case_id, "test-op-create") == 0 ||
         strcmp(test_case->case_id, "test-obj-symmetric-key") == 0 || rsa_key_workflow ||
