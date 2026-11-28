@@ -34,9 +34,12 @@ def cases(root, versions=ALLOWED_VERSIONS):
         names = WireValues(root, version, [])
         for entry in fixtures:
             row = entry.attrib["row"]
-            # Certificate Attributes denotes a set of flattened certificate Name
-            # fields. Protection Storage Masks has its own request context.
-            if row == "Certificate Attributes" or (entry.get("since") == "2.1" and version == "2.0"):
+            # Certificate Attributes denotes flattened certificate Name fields.
+            # Protection Storage Masks is a Create request field, not an
+            # Attribute value; table_ttlv.py exercises that separate context.
+            if row in {"Certificate Attributes", "Protection Storage Masks"} or (
+                entry.get("since") == "2.1" and version == "2.0"
+            ):
                 continue
             attribute, = entry
             wire, _ = encode(attribute, names)

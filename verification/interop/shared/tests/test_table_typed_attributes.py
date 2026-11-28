@@ -10,10 +10,11 @@ from verification.interop.shared.tools.table_typed_attributes import ROOT, attac
 class TypedAttributeFixtureTests(unittest.TestCase):
     def test_version_and_type_boundaries(self):
         fixtures = [fixture for fixture, _ in cases(ROOT)]
-        for version, count in (("2.0", 55), ("2.1", 62)):
+        for version, count in (("2.0", 54), ("2.1", 61)):
             scoped = [fixture for fixture in fixtures if fixture["protocol_version"] == version]
             self.assertEqual(3 * count, len(scoped))
             self.assertEqual(count, len({fixture["row"] for fixture in scoped}))
+            self.assertNotIn("Protection Storage Masks", {fixture["row"] for fixture in scoped})
             rotate = {fixture["row"] for fixture in scoped if fixture["row"].startswith("Rotate ")}
             self.assertEqual(0 if version == "2.0" else 7, len(rotate))
         self.assertEqual({"construct": "not-applicable", "read": "rejected"}, expected_checks("wrong-type", "rust"))
@@ -33,7 +34,7 @@ class TypedAttributeFixtureTests(unittest.TestCase):
             attach_evidence(ROOT, inventory, [path], ("python",), artifact["library_commit"])
             covered = [item for row in inventory["rows"] for item in row["obligations"]
                        if "local_typed_attribute_results" in item]
-            self.assertEqual(62, len(covered))
+            self.assertEqual(61, len(covered))
             for item in covered:
                 self.assertEqual(("python", "typed-protocol"), (item["language"], item["api_level"]))
                 for result in item["local_typed_attribute_results"]:
