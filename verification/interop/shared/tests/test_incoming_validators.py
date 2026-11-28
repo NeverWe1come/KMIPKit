@@ -864,7 +864,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             "rust": ("typed-protocol", "fluent", "high-level"),
             "c": ("typed-protocol",),
             "java": ("typed-protocol", "fluent"),
-            "python": ("typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
         }
         for language, available in installed_validators():
             for minor in (0, 1):
@@ -1007,7 +1007,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             if case_id == "test-obj-opaque-object":
                 allowed_register_flows += ([3, 10, 20],)
             self.assertIn(operations, allowed_register_flows)
-            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-register")
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}")
 
     def test_derive_key_operation_across_supported_api_levels(self):
         routes = {

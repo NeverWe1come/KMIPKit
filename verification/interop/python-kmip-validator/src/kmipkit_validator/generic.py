@@ -147,7 +147,9 @@ def _operation(case, version):
     return {"test-op-create": CREATE, "test-obj-symmetric-key": CREATE,
             "test-op-create-key-pair": CREATE_KEY_PAIR,
             "test-obj-private-key": CREATE_KEY_PAIR, "test-obj-public-key": CREATE_KEY_PAIR,
-            "test-op-register": REGISTER, "test-op-re-key": RE_KEY,
+            "test-op-register": REGISTER,
+            "test-obj-pgp-key": REGISTER, "test-obj-opaque-object": REGISTER,
+            "test-obj-secret-data": REGISTER, "test-op-re-key": RE_KEY,
             "test-op-derive-key": DERIVE_KEY, "test-op-certify": CERTIFY,
             "test-op-re-certify": RE_CERTIFY, "test-op-check": CHECK, "test-op-get": GET,
             "test-op-get-attribute-list": GET_ATTRIBUTE_LIST,
@@ -288,6 +290,10 @@ def run(driver, case):
         return driver._run_async_case(case, driver._fixture_name(case), exchange=partial(_async_target, driver))
     if operation == REGISTER and "register_object_ttlv" in case["requires"]:
         return _register_transparent(driver, case["requires"])
+    if operation == REGISTER and case["case_id"] in {
+        "test-obj-pgp-key", "test-obj-opaque-object", "test-obj-secret-data",
+    }:
+        return _register_managed_object(driver, case)
     if operation in EXTENDED_OPERATIONS:
         return _run_extended(driver, operation, case["requires"])
     if case["case_id"] == "test-multipart-hash-sha256":
@@ -568,8 +574,8 @@ def _checked_exchange(driver, operation, identifier=None, expected=None, attribu
     try:
         return _execute(driver, operation, identifier, expected, attribute_reference, custom_payload=custom_payload,
                         expect_nonce=expect_nonce, use_credential=use_credential)
-    except (OSError, ValueError, RuntimeError, KmipKitError):
-        return _failure("The generic TLS exchange or response validation failed.")
+    except (OSError, ValueError, RuntimeError, KmipKitError) as error:
+        return _failure(f"The generic TLS exchange or response validation failed ({type(error).__name__}).")
 
 
 def _failure(diagnostic, status="failed"):
@@ -1170,6 +1176,36 @@ def _register_transparent(driver, requires):
         )
         if cleanup["status"] != "passed" and cleanup.get("result_reason_code") != 1:
             result.update(status="failed", diagnostic="Could not destroy the transparent Register fixture")
+    return result
+
+
+def _register_managed_object(driver, case):
+    from kmipkit import ttlv
+
+    object_type, attributes, managed_object = driver._register_fixture(
+        case, "generic-" + case["requires"]["object_type"].lower().replace(" ", "-")
+    )
+    with ttlv.ttlv_structure_view(attributes) as attribute_fields:
+        fields = [ttlv.ttlv_item_view_copy(field) for field in _fields(attribute_fields)]
+    attributes_item = driver._structure_item(0x420125, fields)
+    identifier = None
+
+    def check(payload):
+        nonlocal identifier
+        identifier = _text_identifier(payload)
+        return identifier is not None
+
+    with (driver._item(0x420057, "enumeration", object_type) as kind,
+          attributes, attributes_item, managed_object):
+        result = _checked_exchange(driver, REGISTER, expected=check,
+                                   custom_payload=[kind, attributes_item, managed_object])
+    if identifier is not None:
+        cleanup = _checked_exchange(
+            driver, DESTROY, identifier,
+            expected=lambda payload: _text_identifier(payload) == identifier,
+        )
+        if cleanup["status"] != "passed":
+            result.update(status="failed", diagnostic="Could not destroy the registered managed-object fixture")
     return result
 
 
