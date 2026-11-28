@@ -379,16 +379,26 @@ pub(crate) fn attributes(
     bits: i32,
     version: &str,
 ) -> Result<AttributeSet> {
+    attributes_with_usage(name, algorithm, bits, version, None)
+}
+
+pub(crate) fn attributes_with_usage(
+    name: &str,
+    algorithm: u32,
+    bits: i32,
+    version: &str,
+    usage_mask: Option<i32>,
+) -> Result<AttributeSet> {
     AttributeSet::try_new(vec![
         item(0x0042_0028, Value::enumeration(algorithm))?,
         item(0x0042_002a, Value::integer(bits))?,
         item(
             0x0042_002c,
-            Value::integer(match algorithm {
+            Value::integer(usage_mask.unwrap_or_else(|| match algorithm {
                 4 | 6 => 3,
                 9 => 0x180,
                 _ => 0x0c,
-            }),
+            })),
         )?,
         fixture_label(name, version)?,
     ])

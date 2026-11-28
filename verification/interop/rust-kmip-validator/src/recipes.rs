@@ -66,13 +66,28 @@ impl Attempt<'_> {
         bits: i32,
         active: bool,
     ) -> std::result::Result<(UniqueIdentifier, UniqueIdentifier), Failure> {
+        self.key_with_usage(algorithm, bits, active, None)
+    }
+    fn key_with_usage(
+        &mut self,
+        algorithm: &str,
+        bits: i32,
+        active: bool,
+        usage_mask: Option<i32>,
+    ) -> std::result::Result<(UniqueIdentifier, UniqueIdentifier), Failure> {
         let raw = match algorithm {
             "RSA" => 4,
             "ECDSA" => 6,
             "HMAC_SHA256" => 9,
             _ => 3,
         };
-        let attrs = adapters::attributes(&self.name, raw, bits, &self.connection.protocol_version)?;
+        let attrs = adapters::attributes_with_usage(
+            &self.name,
+            raw,
+            bits,
+            &self.connection.protocol_version,
+            usage_mask,
+        )?;
         let request = if [4, 6].contains(&raw) {
             ClientRequest::CreateKeyPair(CreateKeyPairRequest::new().with_common_attributes(attrs))
         } else {
@@ -274,6 +289,8 @@ impl Attempt<'_> {
                 identifier = response.identifier;
             } else if case.operation == "Re-key Key Pair" {
                 identifier = Some(self.key("RSA", 2048, false)?.0);
+            } else if case.operation == "Derive Key" {
+                identifier = Some(self.key_with_usage("AES", 256, true, Some(512))?.0);
             } else {
                 identifier = Some(self.key("AES", 256, false)?.0);
             }

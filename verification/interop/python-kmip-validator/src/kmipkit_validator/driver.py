@@ -478,7 +478,7 @@ class PythonKmipDriver:
                 return builder.certificate_request_type(1).certificate_request_value(self._certificate_request()).build()
         if operation == "Derive Key":
             with (
-                self._fixture_attributes(name) as attrs,
+                self._fixture_attributes(name, usage_mask=4) as attrs,
                 self._structure([
                     self._item(0x0042_0084, "bytes", b"KMIPKit-PBKDF2-Salt"),
                     self._item(0x0042_003C, "integer", 1000),
@@ -1338,7 +1338,7 @@ class PythonKmipDriver:
     @classmethod
     def _attributes(
         cls, name: str, algorithm: int = 3, bits: int = 256, *, include_comment: bool = False,
-        protocol_version: str = "2.1"
+        protocol_version: str = "2.1", usage_mask: int | None = None,
     ) -> Any:
         # The pinned AttributeSet accepts Structure for Name. Use a disposable Description for 3.0.
         name_value = cls._item(0x0042_00FC, "text", name) if protocol_version == "3.0" else cls._structure_item(
@@ -1351,7 +1351,9 @@ class PythonKmipDriver:
             cls._item(
                 0x0042_002C,
                 "integer",
-                0x03 if algorithm in (4, 6) else 0x180 if algorithm == 9 else 0x0C,
+                usage_mask if usage_mask is not None else (
+                    0x03 if algorithm in (4, 6) else 0x180 if algorithm == 9 else 0x0C
+                ),
             ),
             name_value,
         ]
@@ -2774,6 +2776,7 @@ class PythonKmipDriver:
                     algorithm,
                     bits,
                     include_comment=operation in {"Set Attribute", "Modify Attribute", "Delete Attribute"},
+                    usage_mask=512 if operation == "Derive Key" else None,
                 )
                 try:
                     if operation == "Join Split Key":
@@ -2814,6 +2817,19 @@ class PythonKmipDriver:
                         if activated["status"] != "passed":
                             outcome = self._blocked_prerequisite("server did not activate the owned key fixture")
                             return outcome
+                if operation == "Derive Key":
+                    for key_identifier in created_ids:
+                        activated = self._exchange(self._extensions.client_batch_item_activate(key_identifier))
+                        if activated.get("result_status_code") in (None, 0):
+                            activated_ids.append(key_identifier)
+                        if activated["status"] != "passed":
+                            return self._blocked_prerequisite("server did not activate the Derive Key source fixture")
+                        if key_identifier not in activated.get("_identifiers", ()):
+                            return {
+                                "status": "failed", "library_correctness": "failed",
+                                "server_compatibility": "unknown", "parity": "not_compared",
+                                "diagnostic": "Activate setup returned a different Derive Key source identifier",
+                            }
                 if operation == "Signature Verify" and len(created_ids) > 1:
                     target_identifier = created_ids[1]
             if operation == "Revoke":
