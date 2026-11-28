@@ -285,6 +285,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                 tls.load_verify_locations(cafile=PKI / "client-cert.pem")
                 tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
                 exchanges = 0
+                operations = []
                 with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE) as process:
                     try:
@@ -303,6 +304,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 replies = []
                                 for batch in batch_items:
                                     operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    operations.append(operation)
                                     payload = only(batch, 0x420079, 1)
                                     item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
                                                 if tag == 0x420093]
@@ -367,6 +369,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                         stdout, stderr = process.communicate(timeout=5)
                         self.assertEqual(0, process.returncode,
                                          (stdout + stderr).decode(errors="replace") +
+                                         f"wire operations={operations}\n" +
                                          (report.read_text() if report.is_file() else "no report"))
                     finally:
                         if process.poll() is None:
@@ -1420,6 +1423,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                 tls.load_verify_locations(cafile=PKI / "client-cert.pem")
                 tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
                 exchanges = 0
+                operations = []
                 with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE) as process:
                     try:
@@ -1438,6 +1442,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 replies = []
                                 for batch in batch_items:
                                     operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    operations.append(operation)
                                     payload = only(batch, 0x420079, 1)
                                     item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
                                                 if tag == 0x420093]
@@ -1517,6 +1522,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                         stdout, stderr = process.communicate(timeout=5)
                         self.assertEqual(0, process.returncode,
                                          (stdout + stderr).decode(errors="replace") +
+                                         f"wire operations={operations}\n" +
                                          (report.read_text() if report.is_file() else "no report"))
                     finally:
                         if process.poll() is None:
@@ -1586,6 +1592,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                 tls.load_verify_locations(cafile=PKI / "client-cert.pem")
                 tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
                 exchanges = 0
+                operations = []
                 with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE) as process:
                     try:
@@ -1604,6 +1611,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 replies = []
                                 for batch in batch_items:
                                     operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    operations.append(operation)
                                     payload = only(batch, 0x420079, 1)
                                     item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
                                                 if tag == 0x420093]
@@ -1670,6 +1678,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                         stdout, stderr = process.communicate(timeout=5)
                         self.assertEqual(0, process.returncode,
                                          (stdout + stderr).decode(errors="replace") +
+                                         f"wire operations={operations}\n" +
                                          (report.read_text() if report.is_file() else "no report"))
                     finally:
                         if process.poll() is None:
@@ -1682,6 +1691,146 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertTrue(validated)
             self.assertEqual(created, destroyed)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-validate")
+
+    def test_certify_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.certify_operation_exchange(language, minor, route)
+
+    def certify_operation_exchange(self, language, minor, route):
+        case_id = "test-op-certify"
+        private_id, public_id = b"certify-private-key", b"certify-public-key"
+        certificate_id = b"certified-certificate"
+        created, activated, destroyed = set(), set(), set()
+        pair_created = certified = False
+        with tempfile.TemporaryDirectory(prefix="kmipkit-certify-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                exchanges = 0
+                operations = []
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while process.poll() is None and time.monotonic() < deadline:
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch_items = [value for tag, kind, value in request
+                                               if tag == 0x42000F and kind == 1]
+                                self.assertTrue(batch_items, "Certify workflow sent an empty batch")
+                                replies = []
+                                for batch in batch_items:
+                                    operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                    operations.append(operation)
+                                    payload = only(batch, 0x420079, 1)
+                                    item_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                                if tag == 0x420093]
+                                    if operation == 2:
+                                        attrs = only(payload, 0x420126, 1)
+                                        self.assertEqual(4, int.from_bytes(only(attrs, 0x420028, 5), "big"))
+                                        pair_created = True
+                                        created.update((private_id, public_id))
+                                        fields = [wire_item(0x420066, 7, private_id),
+                                                  wire_item(0x42006F, 7, public_id)]
+                                    elif operation == 18:
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertIn(identifier, created, "Activate preceded Create Key Pair")
+                                        activated.add(identifier)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    elif operation == 6:
+                                        values = [(tag, kind, value) for tag, kind, value in payload]
+                                        has_request = any(tag in (0x420019, 0x420140) for tag, _, _ in values)
+                                        has_target = any(tag == 0x420094 and kind == 7
+                                                         for tag, kind, _ in values)
+                                        self.assertTrue(has_request or has_target,
+                                                        "Certify omitted its request or target key")
+                                        if pair_created:
+                                            self.assertIn(public_id, [value for tag, kind, value in values
+                                                                      if tag == 0x420094 and kind == 7])
+                                        fields = [wire_item(0x420094, 7, certificate_id)]
+                                        created.add(certificate_id)
+                                        certified = True
+                                    elif operation == 19:
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertIn(identifier, created)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    elif operation == 20:
+                                        identifier = only(payload, 0x420094, 7)
+                                        self.assertIn(identifier, created)
+                                        self.assertNotIn(identifier, destroyed, "Certify object destroyed twice")
+                                        destroyed.add(identifier)
+                                        fields = [wire_item(0x420094, 7, identifier)]
+                                    else:
+                                        self.fail(f"unexpected Certify workflow operation {operation}")
+                                    replies.append(structure(
+                                        0x42000F, number(0x42005C, 5, operation), *item_ids,
+                                        number(0x42007F, 5, 0), structure(0x42007C, *fields),
+                                    ))
+                                exchanges += 1
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", exchanges)),
+                                              number(0x42000D, 2, len(replies))),
+                                    *replies,
+                                ))
+                        if process.poll() is None:
+                            self.fail("Certify validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=5)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         f"wire operations={operations}\n" +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertTrue(certified)
+            self.assertEqual(created, destroyed)
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-certify")
 
     def test_import_operation_across_supported_api_levels(self):
         routes = {

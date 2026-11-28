@@ -38,6 +38,7 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "RNG Retrieve"
                     | "RNG Seed"
                     | "Check"
+                    | "Certify"
                     | "Validate"
                     | "Obtain Lease"
                     | "Create Split Key"
@@ -123,6 +124,7 @@ pub(crate) fn build(
         | ClientRequest::Recertify(_)
         | ClientRequest::Rekey(_)
         | ClientRequest::RekeyKeyPair(_)
+        | ClientRequest::Certify(_)
         | ClientRequest::Validate(_) => build_lifecycle(client, source),
         ClientRequest::Register(_)
         | ClientRequest::CreateSplitKey(_)
@@ -449,6 +451,45 @@ fn build_lifecycle(
                 })?;
             }
             ClientRequest::Recertify(builder.build_request().map_err(invalid)?)
+        }
+        ClientRequest::Certify(source) => {
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Certify fixture payload invalid")?;
+            let mut builder = request.certify();
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0094, ValueView::TextString(identifier)) => Ok(builder
+                        .unique_identifier(UniqueIdentifier::TextString((*identifier).to_owned()))),
+                    (0x0042_0094, ValueView::Enumeration(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Enumeration(*identifier)))
+                    }
+                    (0x0042_0094, ValueView::Integer(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Integer(*identifier)))
+                    }
+                    (0x0042_0019, ValueView::Enumeration(value)) => {
+                        Ok(builder.certificate_request_type(*value))
+                    }
+                    (0x0042_0140, ValueView::ByteString(value)) => {
+                        Ok(builder.certificate_request_value(SecretBytes::new(value.to_vec())))
+                    }
+                    (0x0042_0125 | 0x0042_015f, ValueView::Structure(value)) => {
+                        let value = value
+                            .try_clone()
+                            .map_err(|_| "Certify structure copy failed")?;
+                        if field.tag().raw() == 0x0042_0125 {
+                            Ok(builder.attributes(value))
+                        } else {
+                            Ok(builder.protection_storage_masks(value))
+                        }
+                    }
+                    (0x0042_0094 | 0x0042_0019 | 0x0042_0140 | 0x0042_0125 | 0x0042_015f, _) => {
+                        Err("Certify fixture field has wrong type")
+                    }
+                    _ => Err("Certify fixture has fields without a Fluent recipe"),
+                })?;
+            }
+            ClientRequest::Certify(builder.build().map_err(invalid)?)
         }
         ClientRequest::Validate(source) => {
             let payload = source

@@ -1891,6 +1891,7 @@ class PythonKmipDriver:
                         ) if identifier is not None),
                         *(payload.unique_identifier for payload in (
                             getattr(observed, "activate_response", None),
+                            getattr(observed, "certify_response", None),
                             getattr(observed, "archive_response", None),
                             getattr(observed, "recover_response", None),
                             getattr(observed, "revoke_response", None),
