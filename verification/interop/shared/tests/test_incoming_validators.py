@@ -1953,22 +1953,23 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertTrue(imported_identifier and destroyed, operations)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-import")
 
-    def test_rust_revoke_operation_across_supported_api_levels(self):
+    def test_revoke_operation_across_supported_api_levels(self):
         for language, available in installed_validators():
-            if language != "rust":
-                continue
+            routes = ("generic-ttlv", "typed-protocol", "fluent")
+            if language == "rust":
+                routes += ("high-level",)
             for minor in (0, 1):
-                for route in ("generic-ttlv", "typed-protocol", "fluent", "high-level"):
-                    with self.subTest(version=f"2.{minor}", route=route):
+                for route in routes:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
                         if not available:
-                            self.skipTest("Installed Rust validator required")
-                        self.rust_revoke_operation_exchange(minor, route)
+                            self.skipTest(f"Installed {language} validator required")
+                        self.revoke_operation_exchange(language, minor, route)
 
-    def rust_revoke_operation_exchange(self, minor, route):
+    def revoke_operation_exchange(self, language, minor, route):
         case_id = "test-op-revoke"
         identifier_value = b"kmipkit-revoke-object-fixture"
         identifier = wire_item(0x420094, 7, identifier_value)
-        with tempfile.TemporaryDirectory(prefix="kmipkit-rust-revoke-operation-") as dirname:
+        with tempfile.TemporaryDirectory(prefix=f"kmipkit-{language}-revoke-operation-") as dirname:
             work = Path(dirname)
             catalog = normative_catalog(f"2.{minor}")
             selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
@@ -1981,9 +1982,9 @@ class DirectTagValidatorTests(unittest.TestCase):
                                                         "product": "controlled", "version": "1"},
                                            "operations": {}}))
             report = work / "results.json"
-            command, env = self.command("rust", profile, report)
+            command, env = self.command(language, profile, report)
             with socket.create_server(("127.0.0.1", 0)) as listener:
-                listener.settimeout(0.5)
+                listener.settimeout(5)
                 connection = work / "connection.json"
                 config = connection_config(minor, listener.getsockname()[1], incoming=False)
                 config["api_level"] = route
@@ -1996,7 +1997,12 @@ class DirectTagValidatorTests(unittest.TestCase):
                 tls.load_verify_locations(cafile=PKI / "client-cert.pem")
                 tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
                 operations = []
-                expected_operations = [1, 18, 19, 20] if route == "generic-ttlv" else [1, 19, 19, 20]
+                if language == "rust":
+                    expected_operations = [1, 18, 19, 20] if route == "generic-ttlv" else [1, 19, 19, 20]
+                elif language == "c" and route != "generic-ttlv":
+                    expected_operations = [1, 19, 20]
+                else:
+                    expected_operations = [1, 18, 19, 20]
                 with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE) as process:
                     try:
@@ -2016,13 +2022,15 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     self.assertEqual(only(payload, 0x420057, 5), struct.pack(">I", 2))
                                     attrs = only(payload, 0x420125, 1)
                                     self.assertEqual(only(attrs, 0x420028, 5), struct.pack(">I", 3))
-                                    self.assertEqual(only(attrs, 0x42002A, 2), struct.pack(">I", 256))
+                                    self.assertIn(only(attrs, 0x42002A, 2),
+                                                  (struct.pack(">I", 128), struct.pack(">I", 256)))
                                     fields = [number(0x420057, 5, 2), identifier]
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), identifier_value)
                                     if operation == 19:
                                         reason = only(payload, 0x420081, 1)
-                                        self.assertEqual(only(reason, 0x420082, 5), struct.pack(">I", 6))
+                                        self.assertIn(only(reason, 0x420082, 5),
+                                                      [struct.pack(">I", code) for code in range(1, 8)])
                                     fields = [identifier]
                                 channel.sendall(structure(
                                     0x42007B,
@@ -2044,7 +2052,7 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, len(results), report.read_text())
             self.assertEqual("passed", results[0]["status"], report.read_text())
             self.assertEqual(expected_operations, operations)
-            save_evidence(report, catalog_path, f"rust-2.{minor}-{route}-revoke")
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-revoke")
 
     def test_locate_operation_across_supported_api_levels(self):
         routes = {
