@@ -1,7 +1,9 @@
 //! Construct the target of an existing recipe with the installed Fluent API.
 
 use crate::models::Case;
-use kmipkit::protocol::{AttributeSet, GetRequest, OpaqueObjectContext, SecretBytes};
+use kmipkit::protocol::{
+    AttributeSet, CryptographicAlgorithm, GetRequest, OpaqueObjectContext, SecretBytes,
+};
 use kmipkit::ttlv::ValueView;
 use kmipkit::{Client, ClientRequest};
 
@@ -16,6 +18,7 @@ pub(crate) fn supports(case: &Case) -> bool {
             || matches!(
                 case.operation.as_str(),
                 "Create"
+                    | "Create Key Pair"
                     | "Create Group"
                     | "Create User"
                     | "Create Credential"
@@ -116,7 +119,9 @@ pub(crate) fn build(
         | ClientRequest::Recertify(_)
         | ClientRequest::Rekey(_)
         | ClientRequest::RekeyKeyPair(_) => build_lifecycle(client, source),
-        ClientRequest::Register(_) | ClientRequest::CreateSplitKey(_) => {
+        ClientRequest::Register(_)
+        | ClientRequest::CreateSplitKey(_)
+        | ClientRequest::CreateKeyPair(_) => {
             build_managed(client, source)
         }
         other => build_object(client, other),
@@ -130,6 +135,44 @@ fn build_managed(
     let request = client.request();
     let invalid = |_| "Fluent builder rejected the managed object fixture";
     Ok(match source {
+        ClientRequest::CreateKeyPair(source) => {
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Create Key Pair fixture payload invalid")?;
+            if payload.view().children().iter().any(|field| {
+                !matches!(field.tag().raw(), 0x0042_0126 | 0x0042_0127 | 0x0042_0128)
+            }) {
+                return Err("Create Key Pair fixture has fields without an equivalent Fluent recipe");
+            }
+            let common = attribute_group(&payload, 0x0042_0126)?
+                .ok_or("Create Key Pair Fluent recipe requires Common Attributes")?;
+            let (algorithm, length) = key_pair_algorithm_and_length(&common)?;
+            let common = AttributeSet::try_new(
+                common
+                    .as_items()
+                    .iter()
+                    .filter(|item| !matches!(item.tag().raw(), 0x0042_0028 | 0x0042_002a))
+                    .map(|item| item.try_clone().map_err(|_| "Create Key Pair attribute copy failed"))
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+            .map_err(|_| "Create Key Pair common attributes are invalid")?;
+            let mut builder = request
+                .create_key_pair()
+                .algorithm(CryptographicAlgorithm::from_raw(algorithm))
+                .length(length)
+                .common_attributes(common);
+            if let Some(attributes) = attribute_group(&payload, 0x0042_0127)? {
+                builder = builder.private_key_attributes(attributes);
+            }
+            if let Some(attributes) = attribute_group(&payload, 0x0042_0128)? {
+                builder = builder.public_key_attributes(attributes);
+            }
+            ClientRequest::CreateKeyPair(
+                builder
+                    .build_request()
+                    .map_err(|_| "Fluent Create Key Pair fixture rejected")?,
+            )
+        }
         ClientRequest::CreateSplitKey(source) => {
             let mut builder = request
                 .create_split_key()
@@ -204,6 +247,44 @@ fn payload_structure(
             })
         })
         .transpose()
+}
+
+fn attribute_group(
+    payload: &kmipkit::ttlv::Structure,
+    tag: u32,
+) -> Result<Option<AttributeSet>, &'static str> {
+    let Some(group) = payload_structure(payload, tag)? else {
+        return Ok(None);
+    };
+    let items = group
+        .view()
+        .children()
+        .iter()
+        .map(|item| item.try_clone().map_err(|_| "Create Key Pair attribute copy failed"))
+        .collect::<Result<Vec<_>, _>>()?;
+    AttributeSet::try_new(items)
+        .map(Some)
+        .map_err(|_| "Create Key Pair attribute group is invalid")
+}
+
+fn key_pair_algorithm_and_length(attributes: &AttributeSet) -> Result<(u32, i32), &'static str> {
+    let mut algorithm = None;
+    let mut length = None;
+    for item in attributes.as_items() {
+        match (item.tag().raw(), item.with_value(|value| match value {
+            ValueView::Enumeration(value) => Ok(Some((*value, true))),
+            ValueView::Integer(value) => Ok(Some((*value as u32, false))),
+            _ => Ok(None),
+        })?) {
+            (0x0042_0028, Some((value, true))) => algorithm = Some(value),
+            (0x0042_002a, Some((value, false))) => length = i32::try_from(value).ok(),
+            _ => {}
+        }
+    }
+    Ok((
+        algorithm.ok_or("Create Key Pair common attributes omit Cryptographic Algorithm")?,
+        length.ok_or("Create Key Pair common attributes omit Cryptographic Length")?,
+    ))
 }
 
 fn build_lifecycle(
