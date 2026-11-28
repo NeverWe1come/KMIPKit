@@ -7,6 +7,7 @@ import unittest
 from verification.interop.shared.tools.cosmian_minimum import ALIASES, build_selection, normal
 from verification.interop.shared.tools.matrix.oasis_xml import xml_rows
 from verification.interop.shared.tools import table_ttlv
+from verification.interop.shared.tools.table_evidence_summary import summarize
 
 
 class TableTtlvTests(unittest.TestCase):
@@ -59,8 +60,8 @@ class TableTtlvTests(unittest.TestCase):
 
     def test_fixture_and_boundary_evidence_is_local_and_bound_to_its_version(self):
         root = table_ttlv.ROOT
-        _, inventory_20 = build_selection(root, "2.0")
-        _, inventory_21 = build_selection(root, "2.1")
+        catalog_20, inventory_20 = build_selection(root, "2.0")
+        catalog_21, inventory_21 = build_selection(root, "2.1")
         fixture = next(table_ttlv.fixture_vectors(root, ("2.1",)))
         artifact = {
             "library_commit": "a" * 40,
@@ -83,7 +84,7 @@ class TableTtlvTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "table-ttlv.json"
             report.write_text(json.dumps(payload), encoding="utf-8")
-            for inventory in (inventory_20, inventory_21):
+            for inventory, catalog in ((inventory_20, catalog_20), (inventory_21, catalog_21)):
                 table_ttlv.attach_fixture_evidence(root, inventory, [report], ("rust",), "a" * 40)
                 rows = {(row["kind"], row["name"]): row for row in inventory["rows"]}
                 boundary, = [result for item in rows["attribute", "Rotate Date"]["obligations"]
@@ -93,6 +94,16 @@ class TableTtlvTests(unittest.TestCase):
                 self.assertFalse(rows["attribute", "Rotate Date"].get("local_applicability_results"))
                 reserved, = rows["transparent_key", "ECDH Private Key"]["named_value_results"]
                 self.assertEqual((reserved["language"], reserved["code"], reserved["status"]), ("rust", 0x10, "passed"))
+                structures = rows["base_object", "Transparent Key Structures"]
+                generic, = [item for item in structures["obligations"]
+                            if (item["language"], item["api_level"]) == ("rust", "generic-ttlv")]
+                self.assertEqual(6, len(generic["version_gate_results"]))
+                summarize(inventory, catalog)
+                self.assertEqual("complete", generic["completion_status"])
+                self.assertEqual("missing_version_boundary", next(
+                    item["completion_status"] for item in structures["obligations"]
+                    if (item["language"], item["api_level"]) == ("rust", "fluent")
+                ))
                 target = tuple(fixture["rows"][0])
                 matches = [item for item in rows[target]["obligations"] if "local_fixture_results" in item]
                 if inventory["protocol_version"] == "2.1":

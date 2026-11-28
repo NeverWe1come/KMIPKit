@@ -584,6 +584,18 @@ def attach_fixture_evidence(root, inventory, reports, languages, expected_commit
                                 "name": name, "code": code, "library_commit": artifact["library_commit"],
                                 "artifact_sha256": artifact["artifact_sha256"],
                             })
+                            generic_obligation = next(
+                                item for item in structures_row["obligations"]
+                                if (item["language"], item["api_level"]) == (language, "generic-ttlv")
+                            )
+                            generic_obligation.setdefault("version_gate_results", []).append({
+                                "language": language, "api_level": "generic-ttlv", "scope": "local",
+                                "name": name, "code": code, "accepted": assigned, "expected": False,
+                                "status": "failed" if assigned else "passed",
+                                "api_symbol": GATE_SYMBOLS[language],
+                                "library_commit": artifact["library_commit"],
+                                "artifact_sha256": artifact["artifact_sha256"],
+                            })
             for result in report["fixtures"]:
                 if result["protocol_version"] != version:
                     continue
