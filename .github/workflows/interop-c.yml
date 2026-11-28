@@ -86,10 +86,19 @@ jobs:
         run: |
           set -eu
           for version in 2.0 2.1; do
+            boundary_args=()
+            if [ "$version" = "2.0" ]; then
+              boundary_args=(
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-c-2.0-generic-ttlv-rotate-boundary.json"
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-c-2.0-typed-protocol-rotate-boundary.json"
+                --table-boundary-report "$KMIPKIT_TABLE_EVIDENCE_DIR/results-c-2.0-fluent-rotate-boundary.json"
+              )
+            fi
             python3 verification/interop/shared/tools/campaign.py \
               --version "$version" --language c --cosmian-minimum \
               --controlled-report "$KMIPKIT_TABLE_EVIDENCE_DIR/c-controlled-$version.json" \
               --catalog-source "$KMIPKIT_TABLE_EVIDENCE_DIR/cosmian-$version-catalog.json" \
+              "${boundary_args[@]}" \
               --table-ttlv-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-ttlv.json" \
               --table-key-material-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-key-material.json" \
               --table-typed-attributes-report "$KMIPKIT_TABLE_EVIDENCE_DIR/table-typed-attributes.json" \

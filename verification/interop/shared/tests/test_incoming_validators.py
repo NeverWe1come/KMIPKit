@@ -3168,8 +3168,12 @@ class DirectTagValidatorTests(unittest.TestCase):
             for case in evidence["cases"]:
                 self.assertEqual(("passed", "passed"), (case["status"], case["library_correctness"]))
                 self.assertEqual(0 if minor == 1 else None, case.get("result_status_code"))
+                if minor == 0:
+                    case["diagnostic"] = "KMIP 2.0 Rotate tag rejected before transport; controlled peer received no request."
                 if api == "high-level":
                     self.assertEqual(api, case.get("actual_api_level"))
+            if minor == 0:
+                report.write_text(json.dumps(evidence, indent=2) + "\n")
             save_evidence(report, catalog_path, f"{language}-{protocol_version}-{api}-rotate-boundary")
 
     def test_rotate_attribute_values_are_read_back_through_each_api(self):

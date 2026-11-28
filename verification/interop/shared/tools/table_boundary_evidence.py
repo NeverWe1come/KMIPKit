@@ -42,10 +42,15 @@ def attach_evidence(inventory, paths, languages, expected_commit=None):
         if not re.fullmatch(r"[0-9a-f]{64}", report.get("catalog_sha256", "")):
             raise ValueError(f"{path.name}: invalid execution catalog provenance")
         server = report.get("server", {})
-        if (server.get("product"), server.get("version")) != ("Cosmian KMS", "5.28.0"):
-            raise ValueError(f"{path.name}: unexpected boundary probe server")
         fingerprint = server.get("configuration_fingerprint", "")
-        if not server.get("id") or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        cosmian_profile = (
+            server.get("product"), server.get("version")
+        ) == ("Cosmian KMS", "5.28.0") and bool(server.get("id")) \
+            and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+        controlled_profile = (
+            server.get("id"), server.get("product"), server.get("version"), fingerprint
+        ) == ("controlled-fixture", "controlled", "1", "a" * 64)
+        if not (cosmian_profile or controlled_profile):
             raise ValueError(f"{path.name}: invalid server provenance")
         run_id = report.get("run_id")
         run_key = language, api_level, run_id
@@ -81,5 +86,5 @@ def attach_evidence(inventory, paths, languages, expected_commit=None):
                 "language": language, "api_level": api_level, "status": "passed", "case_ids": selected,
                 "run_id": run_id, "library_commit": execution["library_commit"],
                 "artifact_sha256": execution["artifact_sha256"], "server": server,
-                "scope": "live_preflight",
+                "scope": "local_preflight",
             })

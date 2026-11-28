@@ -24,8 +24,8 @@ class TableBoundaryEvidenceTests(unittest.TestCase):
         self.report = {
             "schema_version": "2.0", "protocol_version": "2.0", "language": "rust",
             "run_id": "run-1", "catalog_sha256": "d" * 64,
-            "server": {"id": "kms", "product": "Cosmian KMS", "version": "5.28.0",
-                                                "configuration_fingerprint": "a" * 64},
+            "server": {"id": "controlled-fixture", "product": "controlled", "version": "1",
+                       "configuration_fingerprint": "a" * 64},
             "execution": {"api_level": "generic-ttlv", "encoding": "TTLV", "transport": "raw_tls",
                           "library_commit": "b" * 40, "artifact_sha256": "c" * 64},
             "cases": [{"case_id": "test-v20-locate-rotate-date", "status": "passed",
@@ -44,6 +44,7 @@ class TableBoundaryEvidenceTests(unittest.TestCase):
         row = self.inventory["rows"][0]
         generic, fluent = row["obligations"]
         self.assertEqual("generic-ttlv", generic["local_boundary_results"][0]["api_level"])
+        self.assertEqual("local_preflight", generic["local_boundary_results"][0]["scope"])
         self.assertNotIn("local_boundary_results", fluent)
 
     def test_rejects_response_only_evidence_for_a_not_sent_boundary(self):
