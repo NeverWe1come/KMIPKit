@@ -20,6 +20,21 @@ from verification.interop.shared.tools.run_all import (
 
 
 class CosmianMinimumTests(unittest.TestCase):
+    def test_operation_rows_select_direct_probes_not_every_contextual_workflow(self):
+        for version in ("2.0", "2.1"):
+            catalog, inventory = build_selection(ROOT, version)
+            cases = {case["case_id"]: case for case in catalog["test_cases"]}
+            for row in inventory["rows"]:
+                if row["kind"] != "operation":
+                    continue
+                with self.subTest(version=version, operation=row["name"]):
+                    self.assertTrue(row["server_cases"])
+                    for case_id in row["server_cases"]:
+                        self.assertTrue(case_id.startswith(("test-op-", "test-s2c-")), case_id)
+                        self.assertEqual(direction(cases[case_id]),
+                                         "server_to_client" if row["name"] in {"Notify", "Put"}
+                                         else "client_to_server")
+
     def test_non_applicable_rows_need_source_backed_evidence_for_each_language(self):
         row = {
             "declared_support": "not_applicable",

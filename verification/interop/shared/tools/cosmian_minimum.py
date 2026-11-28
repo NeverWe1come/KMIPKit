@@ -207,6 +207,25 @@ def build_selection(root: Path, version: str) -> tuple[dict, dict]:
             # This isolated fixture verifies the registration, exact named readback, and cleanup
             # path. The legacy/normative Get Attributes probes do not create the vendor value.
             ids = {"test-register-attribute-structure"}
+        if kind == "operation":
+            # This report describes table support cells. Keep a direct operation
+            # probe here; batch and lifecycle workflows remain in the normative
+            # campaign, where they are not mistaken for standalone operation support.
+            operation_names = {normal(alias) for alias in ALIASES.get((kind, name), (name,))}
+            prefix = "test-s2c-" if operation_direction(name) == "server_to_client" else "test-op-"
+            direct_ids = {
+                prefix + re.sub(r"[^a-z0-9]+", "-", alias.casefold()).strip("-")
+                for alias in ALIASES.get((kind, name), (name,))
+            }
+            direct_probes = {
+                case_id for case_id, case in candidates.items()
+                if case_id in direct_ids
+                and normal(case.get("operation", "")) in operation_names
+                and direction(case) == operation_direction(name)
+            }
+            if not direct_probes:
+                raise ValueError(f"No direct table probe for {name} under KMIP {version}")
+            ids &= direct_probes
         ids = {case_id for case_id in ids if candidates[case_id]["execution"]["status"] != "not_applicable"}
         used.update(ids)
         live = sorted(case_id for case_id in ids if candidates[case_id]["execution"]["mode"] == "server_exchange")
