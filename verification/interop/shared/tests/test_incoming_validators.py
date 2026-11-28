@@ -313,6 +313,37 @@ class DirectTagValidatorTests(unittest.TestCase):
                     self.assertEqual(api, case.get("actual_api_level"))
             save_evidence(report, catalog_path, f"{language}-{protocol_version}-{api}-rotate-boundary")
 
+    def test_rotate_attribute_values_are_read_back_through_each_api(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        attributes = (
+            (0x42016B, 6, 1, "test-attr-rotate-automatic"),
+            (0x42016D, 9, 1730000000, "test-attr-rotate-date"),
+            (0x42016E, 2, 2, "test-attr-rotate-generation"),
+            (0x42016A, 10, 86400, "test-attr-rotate-interval"),
+            (0x420172, 6, 0, "test-attr-rotate-latest"),
+            (0x42016F, 1, wire_item(0x420170, 7, b"fixture-rotate") + number(0x420171, 5, 1),
+             "test-attr-rotate-name"),
+            (0x42016C, 10, 300, "test-attr-rotate-offset"),
+        )
+        for language, available in installed_validators():
+            for route in routes[language]:
+                for tag, kind, value, base_case_id in attributes:
+                    for normative in (False, True):
+                        case_id = base_case_id + ("-normative" if normative else "")
+                        with self.subTest(language=language, route=route, attribute=base_case_id,
+                                          normative=normative):
+                            if not available:
+                                self.skipTest(f"Installed {language} validator required")
+                            self.owned_key_exchange(
+                                language, 1, case_id, 11, attribute=(tag, kind, value),
+                                route=route, normative=normative,
+                            )
+
     def test_certificate_workflows_do_not_report_prerequisite_failure_as_target_evidence(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv", "typed-protocol") if language == "java" else ("generic-ttlv",)
@@ -1447,9 +1478,6 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         for usage_mask in usage_masks:
                                             self.assertIn(usage_mask[8:12],
                                                           (struct.pack(">I", 4), struct.pack(">I", 12)))
-                                        if kind == 6:
-                                            self.assertEqual(only(attributes, 0x420120, 6), struct.pack(">Q", 1))
-                                            self.assertEqual(only(attributes, 0x420122, 6), struct.pack(">Q", 0))
                                         if kind == 7 and route == "generic-ttlv":
                                             self.assertEqual(only(attributes, tag, kind), value)
                                     fields = [number(0x420057, 5, 2), identifier]
@@ -1467,6 +1495,10 @@ class DirectTagValidatorTests(unittest.TestCase):
                                         self.assertEqual(only(payload, 0x42013B, 5), struct.pack(">I", tag))
                                         if kind == 7:
                                             attribute = wire_item(tag, kind, b"wrong value" if invalid else value)
+                                        elif kind == 1:
+                                            attribute = wire_item(tag, kind, value)
+                                        elif kind == 9:
+                                            attribute = wire_item(tag, kind, struct.pack(">q", value + int(invalid)))
                                         elif kind == 6:
                                             attribute = wire_item(tag, kind, struct.pack(">Q", value ^ int(invalid)))
                                         else:
