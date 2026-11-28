@@ -3614,6 +3614,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                     expected = [1, operation, 0x13, 20]
                 if case_id == "test-op-cancel" and language == "python":
                     expected = [1, operation, 0x08, 20]
+                if language == "python" and case_id.startswith("test-async-cancel-result-"):
+                    expected = [1, operation, 0x08, 20]
                 if case_id == "test-op-poll" and language == "rust":
                     expected = [1, operation, operation, 0x13, 20]
                 if case_id == "test-op-poll" and language == "python":
