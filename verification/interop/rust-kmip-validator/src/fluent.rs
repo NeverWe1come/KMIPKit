@@ -2,7 +2,8 @@
 
 use crate::models::Case;
 use kmipkit::protocol::{
-    AttributeSet, CryptographicAlgorithm, GetRequest, OpaqueObjectContext, SecretBytes,
+    AttributeSet, CryptographicAlgorithm, GetRequest, ObjectType, OpaqueObjectContext,
+    SecretBytes, SplitKeyReference,
 };
 use kmipkit::ttlv::ValueView;
 use kmipkit::{Client, ClientRequest};
@@ -39,6 +40,7 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "Check"
                     | "Obtain Lease"
                     | "Create Split Key"
+                    | "Join Split Key"
                     | "Re-key"
                     | "Re-key Key Pair"
                     | "Re-certify"
@@ -122,6 +124,7 @@ pub(crate) fn build(
         | ClientRequest::RekeyKeyPair(_) => build_lifecycle(client, source),
         ClientRequest::Register(_)
         | ClientRequest::CreateSplitKey(_)
+        | ClientRequest::JoinSplitKey(_)
         | ClientRequest::CreateKeyPair(_) => build_managed(client, source),
         other => build_object(client, other),
     }
@@ -203,6 +206,38 @@ fn build_managed(
                 );
             }
             ClientRequest::CreateSplitKey(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::JoinSplitKey(source) => {
+            let references = source
+                .references()
+                .iter()
+                .map(|reference| {
+                    let value = SplitKeyReference::new(reference.unique_identifier().clone());
+                    match reference.split_key_threshold() {
+                        Some(threshold) => value.with_split_key_threshold(threshold),
+                        None => value,
+                    }
+                })
+                .collect();
+            let mut builder = request
+                .join_split_key()
+                .object_type(ObjectType::from_raw(source.object_type().raw()))
+                .references(references);
+            if let Some(value) = source.secret_data_type() {
+                builder = builder.secret_data_type(value);
+            }
+            if let Some(value) = source.attributes() {
+                builder = builder.attributes(attributes(value)?);
+            }
+            if let Some(value) = source.protection_storage_masks() {
+                builder = builder.protection_storage_masks(
+                    value
+                        .view()
+                        .try_clone()
+                        .map_err(|_| "protection masks copy failed")?,
+                );
+            }
+            ClientRequest::JoinSplitKey(builder.build().map_err(invalid)?)
         }
         ClientRequest::Register(source) => {
             let object_type = source.object_type();
