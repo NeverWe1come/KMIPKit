@@ -7983,8 +7983,15 @@ static kmip_execution_outcome_t execute_certify_public_key(
         goto cleanup;
     }
     if (recertify) {
-        status = kmipkit_client_batch_item_recertify(
-            &cert_id, NULL, 0, 0, NULL, 0, 0, NULL, NULL, &recert_item);
+        if (strcmp(client->api_level, "fluent") == 0) {
+            kmipkit_fluent_recertify_params_t params = KMIPKIT_FLUENT_RECERTIFY_PARAMS_INIT;
+            params.has_unique_identifier = 1;
+            params.unique_identifier = cert_id;
+            status = kmipkit_fluent_item_recertify(&params, &recert_item);
+        } else {
+            status = kmipkit_client_batch_item_recertify(
+                &cert_id, NULL, 0, 0, NULL, 0, 0, NULL, NULL, &recert_item);
+        }
         if (status == 0) status = execute_single_typed_item(
             client, &recert_item, "recertify-renew-certificate", true, &recert_resp, &recert_res,
             &meta, &outcome, KMIPKIT_ENUMERATION_OPERATION_RE_CERTIFY, "Re-certify");
@@ -12591,7 +12598,8 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
         strcmp(test_case->case_id, "test-op-set-attribute") != 0 &&
         strcmp(test_case->case_id, "test-op-delete-attribute") != 0 &&
         strcmp(test_case->operation, "Cancel") != 0 &&
-        strcmp(test_case->operation, "Poll") != 0) {
+        strcmp(test_case->operation, "Poll") != 0 &&
+        strcmp(test_case->operation, "Re-certify") != 0) {
         return outcome_not_run("the C Fluent API has no equivalent recipe for this case");
     }
     if (strcmp(test_case->mode, "server_exchange") == 0 &&

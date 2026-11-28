@@ -901,8 +901,8 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_recertify_unsupported_after_valid_certificate_prerequisites(self):
         routes = {
-            "rust": ("typed-protocol", "generic-ttlv", "high-level"),
-            "c": ("typed-protocol", "generic-ttlv"),
+            "rust": ("typed-protocol", "fluent", "generic-ttlv", "high-level"),
+            "c": ("typed-protocol", "fluent", "generic-ttlv"),
             "java": ("typed-protocol", "fluent", "generic-ttlv"),
             "python": ("typed-protocol", "fluent", "generic-ttlv"),
         }
@@ -968,8 +968,12 @@ class DirectTagValidatorTests(unittest.TestCase):
                                             elif op == 6:
                                                 fields = [wire_item(0x420094, 7, b"fixture-certificate")]
                                             elif op == 7:
-                                                requested_id = only(only(batch, 0x420079, 1), 0x420094, 7)
+                                                payload = only(batch, 0x420079, 1)
+                                                requested_id = only(payload, 0x420094, 7)
                                                 self.assertEqual(requested_id, b"fixture-certificate")
+                                                if language == "rust" and route != "generic-ttlv":
+                                                    self.assertEqual(only(payload, 0x420019, 5), struct.pack(">I", 1))
+                                                    self.assertTrue(only(payload, 0x420140, 8))
                                                 status, reason = 1, 5
                                             elif op == 18:
                                                 requested_id = only(only(batch, 0x420079, 1), 0x420094, 7)

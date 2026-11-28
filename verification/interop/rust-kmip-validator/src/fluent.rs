@@ -37,6 +37,7 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "Create Split Key"
                     | "Re-key"
                     | "Re-key Key Pair"
+                    | "Re-certify"
                     | "Register"
                     | "Revoke"
                     | "Get"
@@ -112,6 +113,7 @@ pub(crate) fn build(
         ClientRequest::Check(_)
         | ClientRequest::ObtainLease(_)
         | ClientRequest::RngSeed(_)
+        | ClientRequest::Recertify(_)
         | ClientRequest::Rekey(_)
         | ClientRequest::RekeyKeyPair(_) => build_lifecycle(client, source),
         ClientRequest::Register(_) | ClientRequest::CreateSplitKey(_) => {
@@ -294,6 +296,27 @@ fn build_lifecycle(
                 );
             }
             ClientRequest::RekeyKeyPair(builder.build_request().map_err(invalid)?)
+        }
+        ClientRequest::Recertify(source) => {
+            let mut builder = request.recertify();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Re-certify fixture payload invalid")?;
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0094, _) => Ok(builder),
+                    (0x0042_0019, ValueView::Enumeration(value)) => {
+                        Ok(builder.certificate_request_type(*value))
+                    }
+                    (0x0042_0140, ValueView::ByteString(bytes)) => Ok(builder
+                        .certificate_request_value(SecretBytes::new(bytes.to_vec()))),
+                    _ => Err("unexpected Re-certify fixture field"),
+                })?;
+            }
+            ClientRequest::Recertify(builder.build_request().map_err(invalid)?)
         }
         _ => return Err("no Fluent lifecycle recipe"),
     })
