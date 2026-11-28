@@ -2269,6 +2269,13 @@ def main() -> int:
         for case in result["cases"]:
             if case["status"] in ("not_run", "policy_restricted") and not case.get("diagnostic"):
                 raise AssertionError("unexecuted cases must include a sanitized reason")
+        evidence_dir = os.environ.get("KMIPKIT_C_CONTROLLED_REPORT_DIR")
+        if evidence_dir:
+            evidence_path = Path(evidence_dir)
+            evidence_path.mkdir(parents=True, exist_ok=True)
+            (evidence_path / f"c-controlled-{protocol_version}.json").write_bytes(
+                result_path.read_bytes()
+            )
         if run.stderr:
             print(run.stderr, file=sys.stderr)
     verify_extended_operations(binary, openssl, repository, "generic-ttlv")

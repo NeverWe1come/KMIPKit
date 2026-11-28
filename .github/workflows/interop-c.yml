@@ -50,6 +50,8 @@ jobs:
         run: cmake --build verification/interop/c-kmip-validator/build
 
       - name: Run C unit tests
+        env:
+          KMIPKIT_C_CONTROLLED_REPORT_DIR: ${{ runner.temp }}/kmip2x-table-evidence
         run: ctest --test-dir verification/interop/c-kmip-validator/build --output-on-failure
 
       - name: Verify KMIP 2.x tag construction and controlled exchanges
