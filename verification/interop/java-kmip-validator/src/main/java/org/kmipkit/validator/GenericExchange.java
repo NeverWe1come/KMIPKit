@@ -38,6 +38,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -120,7 +121,8 @@ final class GenericExchange {
         return switch (testCase.caseId()) {
             case "test-op-create", "test-obj-symmetric-key" -> CREATE;
             case "test-op-create-key-pair", "test-obj-private-key", "test-obj-public-key" -> CREATE_KEY_PAIR;
-            case "test-op-register" -> REGISTER;
+            case "test-op-register", "test-obj-pgp-key", "test-obj-opaque-object",
+                    "test-obj-secret-data" -> REGISTER;
             case "test-op-re-key" -> RE_KEY;
             case "test-op-derive-key" -> DERIVE_KEY;
             case "test-op-certify" -> CERTIFY;
@@ -1496,6 +1498,10 @@ final class GenericExchange {
             if (JavaKmipDriver.transparentRegisterCase(testCase)) {
                 return runTransparentRegister(testCase, connection, minor, start);
             }
+            if (Set.of("test-obj-pgp-key", "test-obj-opaque-object", "test-obj-secret-data")
+                    .contains(testCase.caseId())) {
+                return runManagedObjectRegister(testCase, connection, minor, cleanup, start);
+            }
             if (operation == REGISTER || operation == IMPORT) {
                 return runExtendedRegisterImport(connection, operation, minor, cleanup, start);
             }
@@ -1600,6 +1606,50 @@ final class GenericExchange {
             }
             return "passed".equals(cleanup.status()) ? result
                     : JavaKmipDriver.CaseOutcome.failed("Could not destroy the Register fixture.", elapsed(start));
+        }
+    }
+
+    private static JavaKmipDriver.CaseOutcome runManagedObjectRegister(CatalogLoader.CatalogCase testCase,
+            ConnectionConfig connection, int minor, List<byte[]> cleanup, long start) {
+        String objectName = testCase.requires().path("object_type").asText();
+        int type = switch (objectName) {
+            case "PGP Key" -> 9;
+            case "Opaque Object" -> 8;
+            case "Secret Data" -> 7;
+            default -> 0;
+        };
+        if (type == 0) return JavaKmipDriver.CaseOutcome.notRun(
+                "The generic Register recipe does not support this managed object.", elapsed(start));
+        try (var objectType = item(0x420057, TtlvValue.Enumeration(type));
+                var usageMask = item(0x42002c, TtlvValue.Integer(type == 7 ? 12 : 4));
+                var attributes = type == 8 ? structureItem(0x420125) : structureItem(0x420125, usageMask);
+                var opaqueType = item(0x420059, TtlvValue.Enumeration(0x80000001L));
+                var opaqueBytes = item(0x42005a, TtlvValue.ByteString(
+                        "KMIPKit generic opaque fixture".getBytes(StandardCharsets.US_ASCII), LIMITS));
+                var opaqueObject = structureItem(0x42005b, opaqueType, opaqueBytes);
+                var format = item(0x420042, TtlvValue.Enumeration(1));
+                var material = item(0x420043, TtlvValue.ByteString(new byte[32], LIMITS));
+                var keyValue = structureItem(0x420045, material);
+                var algorithm = item(0x420028, TtlvValue.Enumeration(3));
+                var length = item(0x42002a, TtlvValue.Integer(256));
+                var keyBlock = type == 9
+                        ? structureItem(0x420040, format, keyValue, algorithm, length)
+                        : structureItem(0x420040, format, keyValue);
+                var pgpVersion = item(0x4200be, TtlvValue.Integer(4));
+                var pgp = structureItem(0x4200bd, pgpVersion, keyBlock.copy());
+                var secretType = item(0x420086, TtlvValue.Enumeration(1));
+                var secret = structureItem(0x420085, secretType, keyBlock.copy());
+                var object = switch (type) {
+                    case 8 -> opaqueObject.copy();
+                    case 9 -> pgp.copy();
+                    default -> secret.copy();
+                };
+                var payload = structureItem(0x420079, objectType, attributes, object)) {
+            return executePayload(connection, REGISTER, minor, payload, fields -> {
+                byte[] identifier = textIdentifier(fields);
+                if (identifier != null) cleanup.add(identifier);
+                return identifier != null;
+            }, start);
         }
     }
 
