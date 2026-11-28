@@ -241,10 +241,12 @@ pub(crate) fn run_case(case: &Case, connection: &Connection, client: &mut Client
 
 pub(crate) fn observed_result(case: &Case, status: u32, reason: Option<u32>) -> CaseResult {
     let expected_failure = case.requires["expected_status"] == "OperationFailed"
+        || case.requires["workflow_type"] == "async_unknown_poll"
         || (case.requires["workflow_type"] == "async_poll"
             && case.requires["protocol_scenario"]["expected"]["final_status"] == "OperationFailed");
     let accepted_negative_reason = match case.case_id.as_str() {
         "test-async-poll-final-operation-failure" => reason == Some(256),
+        "test-async-unknown-correlation-rejected" => reason == Some(43),
         "test-neg-encrypt-preactive-key" => matches!(reason, Some(7 | 10)),
         "test-neg-destroy-active-without-revoke" => reason == Some(0x43),
         "test-crypto-decrypt-aes-256-gcm-invalid-tag" => reason == Some(0x0a),

@@ -11,6 +11,7 @@ pub(crate) fn supports(case: &Case) -> bool {
         Some("server_to_client" | "batch_id_placeholder")
     ) && (case.requires["workflow_type"] != "multipart_streaming" || case.operation == "Hash")
         && (case.requires["workflow_type"] != "async_poll" || case.operation == "Create")
+        && (case.requires["workflow_type"] != "async_unknown_poll" || case.operation == "Poll")
         && (crate::recipes::CRYPTO_OPERATIONS.contains(&case.operation.as_str())
             || matches!(
                 case.operation.as_str(),
@@ -507,7 +508,7 @@ fn build_mutation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kmipkit::client_config::{client_extension_registry, ClientConfiguration};
+    use kmipkit::client_config::{ClientConfiguration, client_extension_registry};
     use kmipkit::protocol::{
         KeyCompressionType, KeyFormatType, KeyWrapType, LocateRequest, ObjectGroupMember,
         RevocationReason, RevokeRequest, StorageStatusMask, UniqueIdentifier,

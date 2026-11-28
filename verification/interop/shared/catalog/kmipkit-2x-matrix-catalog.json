@@ -204808,7 +204808,8 @@
               "section": "6.1.38"
             }
           ]
-        }
+        },
+        "workflow_type": "async_unknown_poll"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-unknown-correlation-rejected",

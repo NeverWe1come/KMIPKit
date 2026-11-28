@@ -283,7 +283,8 @@ class PythonKmipDriver:
         if case["execution"]["mode"] != "server_exchange":
             return False
         workflow = case.get("requires", {}).get("workflow_type")
-        operation = "Cancel" if workflow == "async_cancel" else "Poll" if workflow == "async_poll" else case["operation"]
+        operation = ("Cancel" if workflow == "async_cancel" else "Poll"
+                     if workflow in {"async_poll", "async_unknown_poll"} else case["operation"])
         if workflow == "multipart_streaming":
             return case["case_id"] == "test-multipart-hash-sha256" and api_level in {"typed-protocol", "fluent"}
         if workflow == "server_to_client":
@@ -322,7 +323,8 @@ class PythonKmipDriver:
     @classmethod
     def route_limitation(cls, case: dict[str, Any], api_level: str) -> str:
         workflow = case.get("requires", {}).get("workflow_type")
-        operation = "Cancel" if workflow == "async_cancel" else "Poll" if workflow == "async_poll" else case["operation"]
+        operation = ("Cancel" if workflow == "async_cancel" else "Poll"
+                     if workflow in {"async_poll", "async_unknown_poll"} else case["operation"])
         if api_level == "fluent":
             return "the installed Python Fluent API has no equivalent recipe for this catalog case"
         if api_level == "high-level":
@@ -2221,6 +2223,17 @@ class PythonKmipDriver:
             exchange = fluent_exchange
         if test_case.get("requires", {}).get("expected_status") == "NotSent":
             return self._run_version_boundary(test_case)
+        if test_case.get("requires", {}).get("workflow_type") == "async_unknown_poll":
+            result = exchange("Poll", b"unknown-unissued-value")
+            if result.get("result_status_code") == 1 and result.get("result_reason_code") == 43:
+                result.update(status="passed", library_correctness="passed",
+                              server_compatibility="supported", parity="not_compared")
+            else:
+                result.update(status="failed", library_correctness="failed",
+                              diagnostic="Poll did not preserve Invalid Asynchronous Correlation Value")
+            result.pop("_pending", None)
+            result.pop("_correlation", None)
+            return result
         if operation == "Query Asynchronous Requests":
             result = exchange(operation)
             result.pop("_pending", None)
@@ -2678,7 +2691,7 @@ class PythonKmipDriver:
             with build(test_case, None, name=unique_name) as item:
                 outcome = self._exchange(item, verify_locate=True)
             return {key: value for key, value in outcome.items() if not key.startswith("_")}
-        if operation in {"Poll", "Process", "Cancel", "Query Asynchronous Requests"} or test_case.get("requires", {}).get("workflow_type") in {"async_poll", "async_cancel"}:
+        if operation in {"Poll", "Process", "Cancel", "Query Asynchronous Requests"} or test_case.get("requires", {}).get("workflow_type") in {"async_poll", "async_cancel", "async_unknown_poll"}:
             return self._run_async_case(test_case, unique_name)
         identifiers: list[Any] = []
         target_identifier = None

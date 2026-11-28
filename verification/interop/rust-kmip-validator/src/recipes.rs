@@ -140,6 +140,15 @@ impl Attempt<'_> {
         match case.requires["workflow_type"].as_str() {
             Some("async_cancel") => return self.asynchronous("Cancel"),
             Some("async_poll") => return self.asynchronous("Poll"),
+            Some("async_unknown_poll") => {
+                let token = b"unknown-unissued-value";
+                if self.connection.api_level == "fluent" {
+                    let correlation = SecretBytes::new(token.to_vec());
+                    let _target = self.client.request().poll(correlation).to_batch_item();
+                }
+                return driver::asynchronous(self.client, self.connection, "Poll", token)
+                    .map_err(Failure::Library);
+            }
             Some("batch_id_placeholder") => return self.batch(case),
             Some("multipart_streaming") => return self.multipart(case),
             _ => {}

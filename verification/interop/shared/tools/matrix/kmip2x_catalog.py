@@ -1086,7 +1086,8 @@ def _protocol_scenario_cases(
         expected={"status": "OperationFailed or a more specific normative failure"},
         steps=["poll_with_unknown_correlation_value", "inspect_typed_failure"],
         assertions=["unknown_correlation_is_not_mapped_to_another_request", "response_status_and_reason_are_preserved"],
-        sections=async_base + ["6.1.38"], mutation="read_only")
+        sections=async_base + ["6.1.38"], mutation="read_only",
+        workflow_type="async_unknown_poll")
     cancellation_values = [
         ("canceled", "Canceled"), ("unable-to-cancel", "Unable to Cancel"),
         ("completed", "Completed"), ("failed", "Failed"), ("unavailable", "Unavailable"),

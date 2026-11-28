@@ -602,6 +602,22 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 self.skipTest(f"Installed {language} validator required")
                             self.async_exchange(language, minor, route, 0x1A, case_id)
 
+    def test_async_poll_unknown_correlation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("typed-protocol", "fluent", "high-level"),
+            "c": ("typed-protocol", "fluent"),
+            "java": ("typed-protocol", "fluent"),
+            "python": ("typed-protocol", "fluent", "high-level"),
+        }
+        case_id = "test-async-unknown-correlation-rejected"
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.async_exchange(language, minor, route, 0x1A, case_id)
+
     def async_exchange(self, language, minor, route, operation, case_id):
         catalog = normative_catalog(f"2.{minor}")
         cases = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
@@ -676,7 +692,12 @@ class DirectTagValidatorTests(unittest.TestCase):
                                                   number(0x420012, 5, cancel_results.get(case_id, 1))]
                             elif operation_code == 0x1A:
                                 correlation = only(only(batch, 0x420079, 1), 0x420006, 8)
-                                if case_id == "test-async-poll-repeated-pending-to-success":
+                                if case_id == "test-async-unknown-correlation-rejected":
+                                    self.assertEqual(correlation, b"unknown-unissued-value")
+                                    response_status = 1
+                                    payload_fields = []
+                                    response_reason = 43
+                                elif case_id == "test-async-poll-repeated-pending-to-success":
                                     self.assertEqual(correlation, initial)
                                     poll_count += 1
                                     if poll_count < 3:
@@ -749,7 +770,8 @@ class DirectTagValidatorTests(unittest.TestCase):
                     if process.poll() is None:
                         process.terminate()
                         process.communicate(timeout=5)
-            expected = ([1, operation] if operation == 0x19 else [1, operation, operation, 20])
+            expected = ([operation] if case_id == "test-async-unknown-correlation-rejected" else
+                        [1, operation] if operation == 0x19 else [1, operation, operation, 20])
             if case_id.startswith("test-async-cancel-result-"):
                 expected = [1, operation]
             if case_id == "test-async-poll-repeated-pending-to-success":

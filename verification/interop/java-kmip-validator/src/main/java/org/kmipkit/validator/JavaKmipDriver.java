@@ -92,6 +92,9 @@ public final class JavaKmipDriver implements AutoCloseable {
         if ("async_poll".equals(testCase.requires().path("workflow_type").asText())) {
             return executeAsynchronous(testCase, false, start);
         }
+        if ("async_unknown_poll".equals(testCase.requires().path("workflow_type").asText())) {
+            return executeUnknownCorrelationPoll(testCase, start);
+        }
         if (asymmetricFormat(testCase) != 0) {
             return executeAsymmetricKey(testCase, asymmetricFormat(testCase), start);
         }
@@ -260,7 +263,8 @@ public final class JavaKmipDriver implements AutoCloseable {
         String wf = testCase.requires().path("workflow_type").asText();
         if ("server_to_client".equals(wf) || "batch_id_placeholder".equals(wf)
                 || "async_poll".equals(wf)
-                        && !"Create".equals(testCase.operation())) {
+                        && !"Create".equals(testCase.operation())
+                || "async_unknown_poll".equals(wf) && !"Poll".equals(testCase.operation())) {
             return false;
         }
         return (registerOpaqueCase(testCase) || createSplitKeyCase(testCase)
@@ -1542,6 +1546,28 @@ public final class JavaKmipDriver implements AutoCloseable {
         return target;
     }
 
+    private CaseOutcome executeUnknownCorrelationPoll(CatalogLoader.CatalogCase testCase, long start) {
+        byte[] correlation = "unknown-unissued-value".getBytes(StandardCharsets.US_ASCII);
+        try {
+            if ("fluent".equals(connection.apiLevel())) {
+                try (var fluentRequest = client.request().poll(correlation);
+                        var built = fluentRequest.build()) {
+                    // The native async method below supplies the correlated response metadata.
+                }
+            }
+            try (var nativeClient = configuredClient(connection, Client::create);
+                var response = nativeClient.executePoll(correlation, CODEC_LIMITS)) {
+                var metadata = response.metadataV1();
+                return nonSuccessOutcome(testCase, metadata.resultStatus(),
+                        metadata.resultReason().orElse(-1), start);
+            }
+        } catch (RuntimeException error) {
+            return exchangeFailure(error, start);
+        } finally {
+            Arrays.fill(correlation, (byte) 0);
+        }
+    }
+
     private CaseOutcome executeExtended(CatalogLoader.CatalogCase testCase, long start) {
         String op = testCase.operation();
         boolean fluent = "fluent".equals(connection.apiLevel());
@@ -2068,6 +2094,9 @@ public final class JavaKmipDriver implements AutoCloseable {
     }
 
     private static boolean expectedReason(CatalogLoader.CatalogCase testCase, long reason) {
+        if ("test-async-unknown-correlation-rejected".equals(testCase.caseId())) {
+            return reason == 43;
+        }
         if ("async_poll".equals(testCase.requires().path("workflow_type").asText())
                 && "OperationFailed".equals(testCase.requires().path("protocol_scenario")
                         .path("expected").path("final_status").asText())) {
