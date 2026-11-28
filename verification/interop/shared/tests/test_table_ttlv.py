@@ -63,6 +63,12 @@ class TableTtlvTests(unittest.TestCase):
         catalog_20, inventory_20 = build_selection(root, "2.0")
         catalog_21, inventory_21 = build_selection(root, "2.1")
         fixture = next(table_ttlv.fixture_vectors(root, ("2.1",)))
+        legacy_fixture = next(item for item in table_ttlv.fixture_vectors(root, ("2.1",))
+                              if item["expected"] == "rejected"
+                              and ["base_object", "Template-Attribute Structures"] in item["rows"])
+        legacy_fixture_20 = next(item for item in table_ttlv.fixture_vectors(root, ("2.0",))
+                                 if item["expected"] == "rejected"
+                                 and ["base_object", "Template-Attribute Structures"] in item["rows"])
         artifact = {
             "library_commit": "a" * 40,
             "artifact_sha256": "b" * 64,
@@ -72,13 +78,19 @@ class TableTtlvTests(unittest.TestCase):
         }
         observed = {key: fixture[key] for key in ("protocol_version", "fixture", "fixture_sha256", "rows", "expected")}
         observed["checks"] = {"rust": {"construct": "passed", "decode": "passed"}}
+        observed_legacy = {key: legacy_fixture[key] for key in
+                           ("protocol_version", "fixture", "fixture_sha256", "rows", "expected")}
+        observed_legacy["checks"] = {"rust": {"construct": "passed", "decode": "passed"}}
+        observed_legacy_20 = {key: legacy_fixture_20[key] for key in
+                              ("protocol_version", "fixture", "fixture_sha256", "rows", "expected")}
+        observed_legacy_20["checks"] = {"rust": {"construct": "passed", "decode": "passed"}}
         payload = {
             "scope": "local", "api_level": "generic-ttlv", "artifacts": {"rust": artifact},
             "rotate_tag_boundaries": {name: {"rust": {"2.0": False, "2.1": True}}
                                       for name in table_ttlv.rotate_tag_boundaries(root)},
             "legacy_named_values": {name: {"rust": {"2.0": False, "2.1": False}}
                                     for name in table_ttlv.LEGACY_VALUES},
-            "fixtures": [observed],
+            "fixtures": [observed, observed_legacy, observed_legacy_20],
         }
         _, tampered_inventory = build_selection(root, "2.1")
         with tempfile.TemporaryDirectory() as directory:
@@ -100,8 +112,20 @@ class TableTtlvTests(unittest.TestCase):
                 self.assertEqual(6, len(generic["version_gate_results"]))
                 summarize(inventory, catalog)
                 self.assertEqual("complete", generic["completion_status"])
-                self.assertEqual("missing_version_boundary", next(
+                self.assertEqual("complete", next(
+                    item["completion_status"] for item in rows["managed_object", "Template"]["obligations"]
+                    if (item["language"], item["api_level"]) == ("rust", "fluent")
+                ))
+                self.assertEqual("complete", next(
                     item["completion_status"] for item in structures["obligations"]
+                    if (item["language"], item["api_level"]) == ("rust", "fluent")
+                ))
+                for api in ("typed-protocol", "fluent"):
+                    cell, = [item for item in rows["base_object", "Template-Attribute Structures"]["obligations"]
+                             if (item["language"], item["api_level"]) == ("rust", api)]
+                    self.assertEqual("complete", cell["completion_status"])
+                self.assertEqual("complete", next(
+                    item["completion_status"] for item in rows["transparent_key", "ECDH Private Key"]["obligations"]
                     if (item["language"], item["api_level"]) == ("rust", "fluent")
                 ))
                 target = tuple(fixture["rows"][0])
@@ -114,6 +138,7 @@ class TableTtlvTests(unittest.TestCase):
                 else:
                     self.assertFalse(matches)
             observed["fixture_sha256"] = "0" * 64
+            payload["fixtures"][0] = observed
             report.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "invalid or duplicate"):
                 table_ttlv.attach_fixture_evidence(root, tampered_inventory, [report], ("rust",), "a" * 40)

@@ -29,6 +29,7 @@ const GET_ATTRIBUTE_LIST: u32 = 12;
 const ADD_ATTRIBUTE: u32 = 13;
 const MODIFY_ATTRIBUTE: u32 = 14;
 const DELETE_ATTRIBUTE: u32 = 15;
+const SUCCESS_PAYLOAD_MISMATCH: &str = "generic response returned Success with an invalid payload";
 const OBTAIN_LEASE: u32 = 16;
 const GET_USAGE_ALLOCATION: u32 = 0x11;
 const ACTIVATE: u32 = 18;
@@ -331,8 +332,17 @@ fn outcome(case: &Case, result: ExchangeResult) -> CaseResult {
             "generic TTLV request and response validated".clone_into(&mut result.diagnostic);
             result
         }
-        Err(problem) => CaseResult::non_run(case, "failed", problem.to_owned()),
+        Err(problem) => failure(case, problem),
     }
+}
+
+fn failure(case: &Case, diagnostic: &'static str) -> CaseResult {
+    let mut result = CaseResult::non_run(case, "failed", diagnostic.to_owned());
+    if diagnostic == SUCCESS_PAYLOAD_MISMATCH {
+        result.result_status_code = Some(0);
+        result.result_status = Some("Success".to_owned());
+    }
+    result
 }
 
 fn run_owned_key(
@@ -1304,12 +1314,36 @@ fn check_response(
     if (status == 0 || (status == 2 && matches!(operation, POLL | CANCEL)))
         && !check(batch, response.header())?
     {
-        return Err("generic response payload did not satisfy the case");
+        return Err(if status == 0 {
+            SUCCESS_PAYLOAD_MISMATCH
+        } else {
+            "generic asynchronous response payload did not satisfy the case"
+        });
     }
-    Ok((
-        status,
-        batch.result_reason().map(kmipkit::ResultReason::raw),
-    ))
+    Ok((status, batch.result_reason().map(kmipkit::ResultReason::raw)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{failure, SUCCESS_PAYLOAD_MISMATCH};
+    use crate::models::Case;
+
+    #[test]
+    fn preserves_success_status_when_the_server_payload_differs_from_the_recipe() {
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "case_id": "test-query-extension-information",
+            "operation": "Query",
+            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "read_only"},
+            "normative_refs": [],
+            "requires": {}
+        })).expect("fixture case is valid");
+
+        let result = failure(&case, SUCCESS_PAYLOAD_MISMATCH);
+
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.result_status_code, Some(0));
+        assert_eq!(result.result_status.as_deref(), Some("Success"));
+    }
 }
 
 pub(crate) fn asynchronous(

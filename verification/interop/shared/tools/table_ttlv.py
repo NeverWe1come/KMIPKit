@@ -572,6 +572,7 @@ def attach_fixture_evidence(root, inventory, reports, languages, expected_commit
                     applicability_row = obligations[kind, name]
                     applicability_row.setdefault("local_applicability_results", []).append({
                         "language": language, "status": "passed", "basis": "legacy enumeration is not assigned in KMIP 2.x",
+                        "api_levels": ["typed-protocol", "fluent"],
                         "name": name, "code": code, "library_commit": artifact["library_commit"],
                         "artifact_sha256": artifact["artifact_sha256"],
                     })
@@ -581,6 +582,7 @@ def attach_fixture_evidence(root, inventory, reports, languages, expected_commit
                             structures_row.setdefault("local_applicability_results", []).append({
                                 "language": language, "status": "passed",
                                 "basis": "all legacy algorithm-specific transparent key formats are unassigned in KMIP 2.x",
+                                "api_levels": ["typed-protocol", "fluent"],
                                 "name": name, "code": code, "library_commit": artifact["library_commit"],
                                 "artifact_sha256": artifact["artifact_sha256"],
                             })
@@ -615,6 +617,7 @@ def attach_fixture_evidence(root, inventory, reports, languages, expected_commit
                         row.setdefault("local_applicability_results", []).append({
                             "language": language, "status": "passed",
                             "basis": "complete legacy TTLV fixture is rejected by the KMIP 2.x model",
+                            "api_levels": ["typed-protocol", "fluent"],
                             "fixture": fixture, "library_commit": artifact["library_commit"],
                             "artifact_sha256": artifact["artifact_sha256"],
                         })

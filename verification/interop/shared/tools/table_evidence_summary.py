@@ -19,6 +19,10 @@ def local_checks(row, obligation):
             yield "passed" if fixture_matches(result) else "failed"
     for result in obligation.get("version_gate_results", ()):
         yield result["status"]
+    for result in row.get("local_applicability_results", ()):
+        if (result.get("language") == obligation["language"]
+                and obligation["api_level"] in result.get("api_levels", ())):
+            yield result["status"]
     if obligation["api_level"] == "generic-ttlv":
         for result in row.get("named_value_results", ()):
             if result["language"] == obligation["language"]:
@@ -107,6 +111,14 @@ def summarize_cases(row, cell, recipes):
 
 
 def local_boundary_verified(row, cell):
+    for result in row.get("local_applicability_results", ()):
+        if (result.get("status") == "passed"
+                and result.get("language") == cell["language"]
+                and cell["api_level"] in result.get("api_levels", ())
+                and result.get("library_commit")
+                and result.get("artifact_sha256")
+                and result.get("basis")):
+            return True
     for result in cell.get("local_boundary_results", ()):
         if (result.get("status") == "passed"
                 and result.get("language") == cell["language"]

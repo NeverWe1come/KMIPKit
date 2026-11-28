@@ -147,3 +147,21 @@ class TableEvidenceSummaryTests(unittest.TestCase):
         ]}
         summarize({"protocol_version": "2.0", "rows": [row]}, catalog)
         self.assertEqual("missing_version_boundary", cell["completion_status"])
+
+    def test_not_applicable_evidence_is_limited_to_the_named_language_and_routes(self):
+        applicability = {
+            "language": "rust", "api_levels": ["typed-protocol", "fluent"],
+            "status": "passed", "basis": "legacy value is not assigned in KMIP 2.x",
+            "library_commit": "a" * 40, "artifact_sha256": "b" * 64,
+        }
+        typed = {"language": "rust", "api_level": "typed-protocol", "expectation": "verify_version_boundary"}
+        fluent = {"language": "rust", "api_level": "fluent", "expectation": "verify_version_boundary"}
+        generic = {"language": "rust", "api_level": "generic-ttlv", "expectation": "verify_version_boundary"}
+        other_language = {"language": "c", "api_level": "typed-protocol", "expectation": "verify_version_boundary"}
+        row = {"local_applicability_results": [applicability],
+               "obligations": [typed, fluent, generic, other_language]}
+        summary = summarize({"protocol_version": "2.0", "rows": [row]}, {"test_cases": []})
+        self.assertEqual(["complete", "complete", "missing_version_boundary", "missing_version_boundary"],
+                         [cell["completion_status"] for cell in row["obligations"]])
+        self.assertEqual({"complete": 2, "missing_version_boundary": 2},
+                         summary["completion"]["cells_by_status"])
