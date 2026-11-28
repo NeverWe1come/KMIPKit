@@ -144,7 +144,8 @@ def _operation(case, version):
         return 0x08
     if case.get("requires", {}).get("block_cipher_mode") == "GCM":
         return {"Encrypt": ENCRYPT, "Decrypt": DECRYPT}.get(case["operation"])
-    return {"test-op-create": CREATE, "test-op-create-key-pair": CREATE_KEY_PAIR,
+    return {"test-op-create": CREATE, "test-obj-symmetric-key": CREATE,
+            "test-op-create-key-pair": CREATE_KEY_PAIR,
             "test-obj-private-key": CREATE_KEY_PAIR, "test-obj-public-key": CREATE_KEY_PAIR,
             "test-op-register": REGISTER, "test-op-re-key": RE_KEY,
             "test-op-derive-key": DERIVE_KEY, "test-op-certify": CERTIFY,

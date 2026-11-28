@@ -204,6 +204,22 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.create_exchange(language, minor, route)
 
+    def test_symmetric_key_object_row_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route,
+                                      managed_object="Symmetric Key"):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.create_exchange(language, minor, route, "test-obj-symmetric-key")
+
     def test_create_key_pair_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
@@ -2766,8 +2782,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                 self.assertEqual("high-level", results[0].get("actual_api_level"), report.read_text())
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-{case_id}")
 
-    def create_exchange(self, language, minor, route):
-        case_id = "test-op-create"
+    def create_exchange(self, language, minor, route, case_id="test-op-create"):
         identifier_value = b"kmipkit-created-object-fixture"
         identifier = wire_item(0x420094, 7, identifier_value)
         with tempfile.TemporaryDirectory(prefix="kmipkit-create-operation-") as dirname:

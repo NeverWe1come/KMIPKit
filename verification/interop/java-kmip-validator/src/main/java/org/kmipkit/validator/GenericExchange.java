@@ -118,7 +118,7 @@ final class GenericExchange {
         if (JavaKmipDriver.asymmetricFormat(testCase) != 0) return GET;
         if (JavaKmipDriver.transparentRegisterCase(testCase)) return REGISTER;
         return switch (testCase.caseId()) {
-            case "test-op-create" -> CREATE;
+            case "test-op-create", "test-obj-symmetric-key" -> CREATE;
             case "test-op-create-key-pair", "test-obj-private-key", "test-obj-public-key" -> CREATE_KEY_PAIR;
             case "test-op-register" -> REGISTER;
             case "test-op-re-key" -> RE_KEY;

@@ -12193,7 +12193,8 @@ static kmip_execution_outcome_t receive_generic_case(kmip_live_client_t *client,
 
 static uint32_t generic_owned_operation(const kmip_test_case_t *test_case) {
     const char *id = test_case->case_id;
-    if (strcmp(id, "test-op-create") == 0) return KMIPKIT_ENUMERATION_OPERATION_CREATE;
+    if (strcmp(id, "test-op-create") == 0 || strcmp(id, "test-obj-symmetric-key") == 0)
+        return KMIPKIT_ENUMERATION_OPERATION_CREATE;
     if (strcmp(id, "test-op-check") == 0) return KMIPKIT_ENUMERATION_OPERATION_CHECK;
     if (strcmp(id, "test-op-get") == 0) return KMIPKIT_ENUMERATION_OPERATION_GET;
     if (generic_key_attribute_reference(id) ||

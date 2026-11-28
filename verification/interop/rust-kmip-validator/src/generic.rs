@@ -133,7 +133,7 @@ fn operation(case: &Case, connection: &Connection) -> Option<u32> {
     match case.case_id.as_str() {
         "test-query-attestation-nonce" | "test-query-username-password-credential" => Some(0x18),
         _ if case.operation == "Query" && case.requires["query_function"].is_string() => Some(0x18),
-        "test-op-create" => Some(CREATE),
+        "test-op-create" | "test-obj-symmetric-key" => Some(CREATE),
         "test-op-create-key-pair" | "test-obj-private-key" | "test-obj-public-key" => {
             Some(CREATE_KEY_PAIR)
         }
