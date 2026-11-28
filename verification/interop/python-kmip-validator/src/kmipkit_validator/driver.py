@@ -1881,6 +1881,12 @@ class PythonKmipDriver:
                         observed.private_key_unique_identifier,
                         observed.public_key_unique_identifier,
                         *(observed.split_key_unique_identifiers or ()),
+                        *(identifier for identifier in (
+                            getattr(getattr(observed, "rekey_key_pair_response", None),
+                                    "private_key_unique_identifier", None),
+                            getattr(getattr(observed, "rekey_key_pair_response", None),
+                                    "public_key_unique_identifier", None),
+                        ) if identifier is not None),
                         *(payload.unique_identifier for payload in (
                             getattr(observed, "activate_response", None),
                             getattr(observed, "archive_response", None),
@@ -1891,7 +1897,6 @@ class PythonKmipDriver:
                             getattr(observed, "import_response", None),
                             getattr(observed, "join_split_key_response", None),
                             getattr(observed, "rekey_response", None),
-                            getattr(observed, "rekey_key_pair_response", None),
                             getattr(observed, "reprovision_response", None),
                             getattr(observed, "create_group_response", None),
                             getattr(observed, "create_user_response", None),
@@ -2726,8 +2731,12 @@ class PythonKmipDriver:
         target_identifier = None
         setup_required = operation not in self._NO_OBJECT
         algorithm_name = test_case.get("requires", {}).get("algorithm", "AES")
+        if operation == "Re-key Key Pair":
+            algorithm_name = "RSA"
         algorithm = {"AES": 3, "RSA": 4, "ECDSA": 6, "HMAC_SHA256": 9}.get(algorithm_name, 3)
         bits = int(test_case.get("requires", {}).get("key_length", 256))
+        if operation == "Re-key Key Pair":
+            bits = 2048
         gcm = test_case.get("requires", {}).get("block_cipher_mode") == "GCM"
         outcome: dict[str, Any] | None = None
         activated_ids: list[Any] = []

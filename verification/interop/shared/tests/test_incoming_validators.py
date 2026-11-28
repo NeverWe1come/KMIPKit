@@ -504,6 +504,148 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, operations.count(4), operations)
             save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-re-key")
 
+    def test_rekey_key_pair_operation_across_supported_api_levels(self):
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        if not available:
+                            self.skipTest(f"Installed {language} validator required")
+                        self.rekey_key_pair_operation_exchange(language, minor, route)
+
+    def rekey_key_pair_operation_exchange(self, language, minor, route):
+        case_id = "test-op-re-key-key-pair"
+        original_private = b"kmipkit-rekey-pair-original-private"
+        original_public = b"kmipkit-rekey-pair-original-public"
+        replacement_private = b"kmipkit-rekey-pair-replacement-private"
+        replacement_public = b"kmipkit-rekey-pair-replacement-public"
+        identifiers = (original_private, original_public, replacement_private, replacement_public)
+        with tempfile.TemporaryDirectory(prefix="kmipkit-rekey-key-pair-operation-") as dirname:
+            work = Path(dirname)
+            catalog = normative_catalog(f"2.{minor}")
+            selected = [case for case in catalog["test_cases"] if case["case_id"] == case_id]
+            self.assertEqual(1, len(selected))
+            catalog = with_cases(catalog, selected)
+            catalog_path = work / "catalog.json"
+            catalog_path.write_text(json.dumps(catalog))
+            profile = work / "profile.json"
+            profile.write_text(json.dumps({"server": {"id": "controlled-fixture",
+                                                        "product": "controlled", "version": "1"},
+                                           "operations": {}}))
+            report = work / "results.json"
+            command, env = self.command(language, profile, report)
+            with socket.create_server(("127.0.0.1", 0)) as listener:
+                listener.settimeout(0.5)
+                connection = work / "connection.json"
+                config = connection_config(minor, listener.getsockname()[1], incoming=False)
+                config["api_level"] = route
+                connection.write_text(json.dumps(config))
+                command += ["--catalog", str(catalog_path), "--connection", str(connection),
+                            "--case", case_id]
+                tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version = ssl.TLSVersion.TLSv1_3
+                tls.verify_mode = ssl.CERT_REQUIRED
+                tls.load_verify_locations(cafile=PKI / "client-cert.pem")
+                tls.load_cert_chain(certfile=PKI / "server-cert.pem", keyfile=PKI / "server-key.pem")
+                destroyed = set()
+                operations = []
+                created = False
+                rekeyed = False
+                created_ids = set()
+                with subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        deadline = time.monotonic() + 60
+                        while time.monotonic() < deadline:
+                            if process.poll() is not None:
+                                break
+                            try:
+                                raw, _ = listener.accept()
+                            except TimeoutError:
+                                continue
+                            raw.settimeout(5)
+                            with raw, tls.wrap_socket(raw, server_side=True) as channel:
+                                request = only(read_message(channel), 0x420078, 1)
+                                batch = only(request, 0x42000F, 1)
+                                operation = int.from_bytes(only(batch, 0x42005C, 5), "big")
+                                operations.append(operation)
+                                payload = only(batch, 0x420079, 1)
+                                batch_ids = [wire_item(tag, kind, value) for tag, kind, value in batch
+                                             if tag == 0x420093]
+                                if operation == 2:
+                                    self.assertFalse(created, "Create Key Pair ran more than once")
+                                    self.assertTrue(any(tag == 0x420126 for tag, _, _ in payload), payload)
+                                    fields = [wire_item(0x420066, 7, original_private),
+                                              wire_item(0x42006F, 7, original_public)]
+                                    created = True
+                                    created_ids.update((original_private, original_public))
+                                elif operation == 1:
+                                    object_type = int.from_bytes(only(payload, 0x420057, 5), "big")
+                                    identifier_value = (original_private if object_type == 4
+                                                        else original_public if object_type == 3
+                                                        else None)
+                                    self.assertIsNotNone(identifier_value, payload)
+                                    self.assertNotIn(identifier_value, created_ids, "Create repeated one key")
+                                    fields = [number(0x420057, 5, object_type),
+                                              wire_item(0x420094, 7, identifier_value)]
+                                    created_ids.add(identifier_value)
+                                    created = len(created_ids) == 2
+                                elif operation == 18:
+                                    self.assertTrue(created, "Activate preceded key-pair setup")
+                                    fields = [wire_item(0x420094, 7,
+                                                        only(payload, 0x420094, 7))]
+                                elif operation == 0x1D:
+                                    self.assertTrue(created, "Re-key Key Pair preceded Create Key Pair")
+                                    self.assertFalse(rekeyed, "Re-key Key Pair ran more than once")
+                                    self.assertEqual(only(payload, 0x420066, 7), original_private)
+                                    fields = [wire_item(0x420066, 7, replacement_private),
+                                              wire_item(0x42006F, 7, replacement_public)]
+                                    rekeyed = True
+                                    created_ids.update((replacement_private, replacement_public))
+                                elif operation in (19, 20):
+                                    self.assertTrue(rekeyed, "cleanup preceded Re-key Key Pair")
+                                    identifier_value = only(payload, 0x420094, 7)
+                                    self.assertIn(identifier_value, identifiers)
+                                    if operation == 20:
+                                        self.assertNotIn(identifier_value, destroyed,
+                                                         "key-pair object was destroyed twice")
+                                        destroyed.add(identifier_value)
+                                    fields = [wire_item(0x420094, 7, identifier_value)]
+                                else:
+                                    self.fail(f"unexpected Re-key Key Pair workflow operation {operation}")
+                                channel.sendall(structure(
+                                    0x42007B,
+                                    structure(0x42007A, version(minor),
+                                              wire_item(0x420092, 9, struct.pack(">Q", len(operations))),
+                                              number(0x42000D, 2, 1)),
+                                    structure(0x42000F, number(0x42005C, 5, operation), *batch_ids,
+                                              number(0x42007F, 5, 0), structure(0x42007C, *fields)),
+                                ))
+                        if process.poll() is None:
+                            self.fail("Re-key Key Pair validator exceeded the controlled exchange deadline")
+                        stdout, stderr = process.communicate(timeout=10)
+                        self.assertEqual(0, process.returncode,
+                                         (stdout + stderr).decode(errors="replace") +
+                                         (report.read_text() if report.is_file() else "no report"))
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                            process.communicate(timeout=5)
+            results = json.loads(report.read_text())["cases"]
+            self.assertEqual(1, len(results), report.read_text())
+            self.assertEqual(case_id, results[0]["case_id"])
+            self.assertEqual("passed", results[0]["status"], report.read_text())
+            self.assertTrue(created and rekeyed, operations)
+            self.assertEqual(set(identifiers), destroyed, operations)
+            self.assertEqual(1, operations.count(0x1D), operations)
+            save_evidence(report, catalog_path, f"{language}-2.{minor}-{route}-re-key-key-pair")
+
     def test_import_operation_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "high-level"),
