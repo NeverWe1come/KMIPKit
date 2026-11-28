@@ -189,7 +189,7 @@ fn verify_local_batch(case: &Case, version: &str) -> bool {
             batch.build_request_message(proto, &limits).is_err()
         }
         "test-batch-placeholder-forward-reference-rejected" => {
-            let Ok(created) = create("forward-ref", version) else {
+            let Ok(created) = create("forward-ref", version, false) else {
                 return false;
             };
             let create_item = kmipkit::ClientBatchItem::new(created);
@@ -417,11 +417,23 @@ pub(crate) fn rotate_attribute(case: &Case) -> Result<Option<kmipkit::ttlv::Item
     }
 }
 
-pub(crate) fn create(name: &str, version: &str) -> Result<ClientRequest> {
-    Ok(ClientRequest::Create(CreateRequest::new(
-        ObjectType::from_raw(2),
-        attributes(name, 3, 256, version)?,
-    )))
+pub(crate) fn create(
+    name: &str,
+    version: &str,
+    include_storage_masks: bool,
+) -> Result<ClientRequest> {
+    let mut request =
+        CreateRequest::new(ObjectType::from_raw(2), attributes(name, 3, 256, version)?);
+    if include_storage_masks {
+        request = request.with_protection_storage_masks(structure(
+            0x0042_015f,
+            vec![
+                item(0x0042_015e, Value::integer(258))?,
+                item(0x0042_015e, Value::integer(257))?,
+            ],
+        )?);
+    }
+    Ok(ClientRequest::Create(request))
 }
 
 fn data() -> OperationData {
@@ -520,7 +532,11 @@ pub(crate) fn request(
                 SplitKeyMethod::XOR,
                 attributes(name, 3, 256, version)?,
             )),
-            _ => create(name, version)?,
+            _ => create(
+                name,
+                version,
+                case.requires["protection_storage_masks"] == true,
+            )?,
         },
         "Register" if case.requires["register_object_ttlv"].is_string() => {
             crate::fixtures::register_with_fixture(case)?

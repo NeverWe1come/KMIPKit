@@ -477,7 +477,7 @@ impl Attempt<'_> {
                 "library_api_unavailable: public asynchronous follow-up methods cannot attach Request Header Authentication",
             ));
         }
-        let request = adapters::create(&self.name, &self.connection.protocol_version)?;
+        let request = adapters::create(&self.name, &self.connection.protocol_version, false)?;
         let mut response = driver::batch(self.client, self.connection, vec![request], true)?
             .into_iter()
             .next()
@@ -576,7 +576,7 @@ impl Attempt<'_> {
             .starts_with("test-batch-create-activate-destroy")
         {
             vec![
-                adapters::create(&self.name, &self.connection.protocol_version)?,
+                adapters::create(&self.name, &self.connection.protocol_version, false)?,
                 ClientRequest::Activate(ActivateRequest::new(Some(placeholder.clone()))),
                 ClientRequest::Revoke(
                     RevokeRequest::new(RevocationReason::CESSATION_OF_OPERATION)

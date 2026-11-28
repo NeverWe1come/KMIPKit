@@ -204,6 +204,21 @@ class DirectTagValidatorTests(unittest.TestCase):
                             self.skipTest(f"Installed {language} validator required")
                         self.create_exchange(language, minor, route)
 
+    def test_create_protection_storage_masks_across_typed_api_levels(self):
+        routes = {
+            "rust": ("typed-protocol", "fluent", "high-level"),
+            "c": ("typed-protocol", "fluent"),
+            "java": ("typed-protocol", "fluent"),
+            "python": ("typed-protocol", "fluent"),
+        }
+        for language, available in installed_validators():
+            if not available:
+                continue
+            for minor in (0, 1):
+                for route in routes[language]:
+                    with self.subTest(language=language, version=f"2.{minor}", route=route):
+                        self.create_exchange(language, minor, route, "test-op-create-protection-storage-masks")
+
     def test_symmetric_key_object_row_across_supported_api_levels(self):
         routes = {
             "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
@@ -2835,10 +2850,18 @@ class DirectTagValidatorTests(unittest.TestCase):
         identifier = wire_item(0x420094, 7, identifier_value)
         with tempfile.TemporaryDirectory(prefix="kmipkit-create-operation-") as dirname:
             work = Path(dirname)
-            catalog = with_cases(normative_catalog(f"2.{minor}"), [
-                case for case in normative_catalog(f"2.{minor}")["test_cases"]
-                if case["case_id"] == case_id
-            ])
+            source_cases = normative_catalog(f"2.{minor}")["test_cases"]
+            selected = next(case for case in source_cases if case["case_id"] == "test-op-create")
+            if case_id == "test-op-create-protection-storage-masks":
+                selected = json.loads(json.dumps(selected))
+                selected["case_id"] = case_id
+                selected["requires"]["protection_storage_masks"] = True
+                selected["requires"]["normative_target_id"] = (
+                    f"KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-{20 if minor == 0 else 21}-003"
+                )
+            else:
+                selected = next(case for case in source_cases if case["case_id"] == case_id)
+            catalog = with_cases(normative_catalog(f"2.{minor}"), [selected])
             self.assertEqual([case_id], [case["case_id"] for case in catalog["test_cases"]])
             catalog_path = work / "catalog.json"
             catalog_path.write_text(json.dumps(catalog))
@@ -2885,6 +2908,12 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     expected_length = 128 if language == "c" and route != "generic-ttlv" else 256
                                     self.assertEqual(only(template, 0x42002A, 2),
                                                      struct.pack(">I", expected_length))
+                                    if case_id == "test-op-create-protection-storage-masks":
+                                        masks = only(payload, 0x42015F, 1)
+                                        self.assertEqual(
+                                            [value for tag, kind, value in masks if tag == 0x42015E and kind == 2],
+                                            [struct.pack(">I", 258), struct.pack(">I", 257)],
+                                        )
                                     response_payload = [number(0x420057, 5, 2), identifier]
                                 else:
                                     self.assertEqual(only(payload, 0x420094, 7), identifier_value)

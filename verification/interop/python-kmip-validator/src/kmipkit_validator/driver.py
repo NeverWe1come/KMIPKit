@@ -568,6 +568,11 @@ class PythonKmipDriver:
             with fixture as source, attribute_operations.AttributeSet.try_new(source) as attrs:
                 if operation == "Create":
                     with request.create() as builder:
+                        if case.get("requires", {}).get("protection_storage_masks"):
+                            with self._protection_storage_masks() as masks:
+                                return builder.object_type(2).attributes(attrs).protection_storage_masks(
+                                    masks
+                                ).build()
                         return builder.object_type(2).attributes(attrs).build()
                 with request.locate(attrs) as builder:
                     if rotate:
@@ -1319,6 +1324,13 @@ class PythonKmipDriver:
         return cls._item(tag_value, "structure", cls._structure(children))
 
     @classmethod
+    def _protection_storage_masks(cls) -> Any:
+        """Build the KMIP table fixture's Hardware/Software On Premises masks."""
+        with cls._item(0x0042_015E, "integer", 258) as software_on_premises, \
+             cls._item(0x0042_015E, "integer", 257) as hardware_on_premises:
+            return cls._structure([software_on_premises, hardware_on_premises])
+
+    @classmethod
     def _legacy_attribute_item(
         cls, value: Any, *, tag: int = 0x0042_00FD, kind: str = "text"
     ) -> Any:
@@ -1580,7 +1592,16 @@ class PythonKmipDriver:
             if operation == "Create" and object_type == "Split Key":
                 return extension.client_batch_item_create_split_key(2, 2, 2, 1, attrs)
             if operation == "Create":
-                return extension.client_batch_item_create(2, attrs)
+                masks = (
+                    self._protection_storage_masks()
+                    if case.get("requires", {}).get("protection_storage_masks")
+                    else None
+                )
+                try:
+                    return extension.client_batch_item_create(2, attrs, masks)
+                finally:
+                    if masks is not None:
+                        masks.close()
             if operation == "Create Key Pair":
                 return self._build_key_pair(case, fluent=False)
             if operation == "Create Split Key":

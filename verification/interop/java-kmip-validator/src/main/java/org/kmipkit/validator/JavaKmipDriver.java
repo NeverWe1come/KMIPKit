@@ -973,7 +973,7 @@ public final class JavaKmipDriver implements AutoCloseable {
         long createReason = -1;
         long createObjectType = -1;
         try (TtlvStructure attributes = createOwnedKeyAttributes(testCase, objectName);
-                ClientBatchItem request = withBatchId(buildCreate(attributes, !ownedObjectCase(testCase)));
+                ClientBatchItem request = withBatchId(buildCreate(attributes, !ownedObjectCase(testCase), testCase));
                 ClientBatch batch = ClientBatch.create()) {
             long requestOperation = request.operation();
             batch.add(request);
@@ -1194,13 +1194,29 @@ public final class JavaKmipDriver implements AutoCloseable {
         }
     }
 
-    private ClientBatchItem buildCreate(TtlvStructure source, boolean target) {
+    private ClientBatchItem buildCreate(TtlvStructure source, boolean target,
+            CatalogLoader.CatalogCase testCase) {
+        boolean includeMasks = testCase.requires().path("protection_storage_masks").asBoolean(false);
         if (!target || !"fluent".equals(connection.apiLevel())) {
-            return ClientBatchItem.create(2, source, null);
+            if (!includeMasks) return ClientBatchItem.create(2, source, null);
+            try (var masks = protectionStorageMasks()) {
+                return ClientBatchItem.create(2, source, masks);
+            }
         }
         try (var attributes = AttributeSet.tryNew(source); var builder = client.request().create()) {
-            return builder.objectType(2).attributes(attributes).build();
+            builder.objectType(2).attributes(attributes);
+            if (includeMasks) {
+                try (var masks = protectionStorageMasks()) {
+                    builder.protectionStorageMasks(masks);
+                }
+            }
+            return builder.build();
         }
+    }
+
+    private static TtlvStructure protectionStorageMasks() {
+        TtlvStructure masks = appendValue(TtlvStructure.create(), 0x0042_015e, TtlvValue.Integer(258));
+        return appendValue(masks, 0x0042_015e, TtlvValue.Integer(257));
     }
 
     static boolean attributeRead(CatalogLoader.CatalogCase testCase) {
