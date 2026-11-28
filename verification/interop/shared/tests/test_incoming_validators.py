@@ -3890,20 +3890,29 @@ class DirectTagValidatorTests(unittest.TestCase):
                         )
 
     def test_python_id_placeholder_batch_request_is_executed_and_correlated(self):
+        try:
+            distribution("kmipkit")
+        except PackageNotFoundError:
+            self.skipTest("Run this Python API test with the independently installed Python validator")
+        if importlib.util.find_spec("kmipkit_validator") is None:
+            self.skipTest("The Python validator package is not importable in this interpreter")
         case_operations = {
-            "test-batch-create-activate-destroy-normative": (1, 18, 12, 19, 20),
+            "test-batch-create-activate-destroy": (1, 18, 12, 19, 20),
             "test-batch-order-required-placeholder-resolution": (1, 18),
             "test-batch-order-omitted-defaults-true": (1, 18),
         }
         for minor in (0, 1):
             for case_id, expected_operations in case_operations.items():
-                matrix_catalog, _ = build_selection(ROOT, f"2.{minor}")
+                matrix_catalog = json.loads(
+                    (ROOT / "verification/interop/shared/catalog/kmipkit-2x-matrix-catalog.json").read_text()
+                )
                 catalog = normative_catalog(f"2.{minor}")
                 matrix_case = next(case for case in matrix_catalog["test_cases"]
                                    if case["case_id"] == case_id)
                 selected = json.loads(json.dumps(matrix_case))
                 selected["execution"]["status"] = "implemented"
                 catalog = with_cases(catalog, [selected])
+                catalog["target_versions"] = ["2.0", "2.1"]
                 for route in ("typed-protocol", "fluent"):
                     with self.subTest(version=f"2.{minor}", route=route, case_id=case_id), tempfile.TemporaryDirectory() as dirname:
                         work = Path(dirname)
@@ -3952,7 +3961,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                                         wire_item(0x420094, 7, b"batch-owned-object")]
                                                        if i == 0 else
                                                        [wire_item(0x420094, 7, b"batch-owned-object")])
-                                            if (case_id == "test-batch-create-activate-destroy-normative"
+                                            if (case_id == "test-batch-create-activate-destroy"
                                                     and i == 2):
                                                 self.assertFalse(any(field[0] == 0x420094 for field in
                                                                      only(items[2], 0x420079, 1)))
