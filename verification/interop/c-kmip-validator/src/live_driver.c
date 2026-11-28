@@ -13187,7 +13187,7 @@ kmip_execution_outcome_t kmip_live_execute_case(const kmip_test_case_t *test_cas
     bool public_key_workflow = strcmp(test_case->case_id, "test-obj-public-key") == 0;
     bool rsa_key_workflow = private_key_workflow || public_key_workflow;
     bool create_storage_masks_workflow =
-        strcmp(test_case->case_id, "test-op-create-protection-storage-masks") == 0;
+        strcmp(test_case->case_id, "test-op-create-protection-storage-masks-present") == 0;
     bool create_payload_workflow =
         strcmp(test_case->case_id, "test-norm-payload-client-create-request-20-001") == 0 ||
         strcmp(test_case->case_id, "test-norm-payload-client-create-request-20-002") == 0 ||

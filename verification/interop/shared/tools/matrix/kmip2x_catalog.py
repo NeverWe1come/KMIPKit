@@ -1214,6 +1214,55 @@ def _protocol_scenario_cases(
     return cases
 
 
+def _protection_storage_masks_route_cases(normative_targets: list[dict]) -> list[dict]:
+    """Add present/omitted Create exchanges for the table's repeated PSM field."""
+    attribute = next(
+        target for target in normative_targets
+        if target["kind"] == "attribute" and target["name"] == "Protection Storage Mask"
+    )
+    fields = [
+        target for target in normative_targets
+        if target["kind"] == "operation_payload_field"
+        and target["name"] == "Protection Storage Masks"
+        and target.get("operation") == "Create"
+        and target.get("role") == "request"
+    ]
+    field_versions = {version for target in fields for version in target["protocol_versions"]}
+    if field_versions != {"2.0", "2.1"}:
+        raise ValueError(f"Create Protection Storage Masks fields do not cover KMIP 2.0/2.1: {field_versions}")
+    field_ids = sorted(target["target_id"] for target in fields)
+    operation_id = fields[0]["operation_id"]
+    versions = ["2.0", "2.1"]
+    cases = []
+    for present, suffix, step in (
+        (True, "present", "Construct Protection Storage Masks with both declared values"),
+        (False, "omitted", "Construct Create without the optional Protection Storage Masks field"),
+    ):
+        cases.append({
+            "case_id": f"test-op-create-protection-storage-masks-{suffix}",
+            "category": "object_lifecycle",
+            "operation": "Create",
+            "oasis_section": "6.1.8",
+            "description": f"Exercise the {suffix} Protection Storage Masks branch through typed Create routes.",
+            "requires": {
+                "normative_target_id": attribute["target_id"],
+                "normative_target_ids": field_ids,
+                "operation_id": operation_id,
+                "target_protocol_versions": versions,
+                "protection_storage_masks": present,
+                "branch_classes": [suffix],
+            },
+            "isolation_recipe": {
+                "unique_name_prefix": f"kmipkit-create-protection-storage-masks-{suffix}",
+                "setup_steps": [],
+                "target_step": step,
+                "teardown_steps": [],
+                "normalized_fields": ["UniqueIdentifier", "TimeStamp"],
+            },
+        })
+    return cases
+
+
 def _add_legacy_lifecycle_scenarios(
     test_cases: list[dict], normative_targets: list[dict], indexes: dict[str, dict[str, str]],
 ) -> None:
@@ -1822,8 +1871,33 @@ def generate_catalog(normative_catalog_path: Path) -> dict:
         candidates[0]["requires"]["target_protocol_versions"] = target["protocol_versions"]
 
     test_cases.extend(_protocol_scenario_cases(normative_targets, section_indexes))
+    test_cases.extend(_protection_storage_masks_route_cases(normative_targets))
     _add_legacy_lifecycle_scenarios(test_cases, normative_targets, section_indexes)
     test_cases = [add_execution_contract(case, elements, section_indexes) for case in test_cases]
+
+    protection_mask_targets = {
+        target["target_id"]: target for target in normative_targets
+        if target["target_id"].startswith("KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-")
+        and target["name"] == "Protection Storage Masks"
+    }
+    for case in test_cases:
+        if not case["case_id"].startswith("test-op-create-protection-storage-masks-"):
+            continue
+        case["normative_refs"].extend(
+            {"document": f"OASIS KMIP {version} Specification", **reference}
+            for target_id in case["requires"]["normative_target_ids"]
+            for target in [protection_mask_targets[target_id]]
+            for reference in target["source_refs"]
+            for version in ["2.0" if "-20-" in target_id else "2.1"]
+        )
+        case["execution"]["steps"] = [
+            "prepare_isolated_key_fixture", "construct_create_with_optional_masks",
+            "verify_protection_storage_masks_ttlv_shape", "verify_create_response", "destroy_created_object",
+        ]
+        case["execution"]["assertions"] = [
+            "create_operation_succeeds", "optional_mask_branch_matches_request",
+            "protection_storage_mask_values_match_wire_fixture", "created_object_is_destroyed",
+        ]
 
     recover_case = next(case for case in test_cases if case["case_id"] == "test-op-recover")
     archive_operation = next(operation for operation in c2s_ops if operation["name"] == "Archive")

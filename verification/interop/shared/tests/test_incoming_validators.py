@@ -218,7 +218,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                 for route in routes[language]:
                     with self.subTest(language=language, version=f"2.{minor}", route=route):
                         for case_id in (
-                            "test-op-create-protection-storage-masks",
+                            "test-op-create-protection-storage-masks-present",
                             "test-op-create-protection-storage-masks-omitted",
                         ):
                             with self.subTest(protection_storage_masks=case_id.endswith("omitted")):
@@ -2856,20 +2856,23 @@ class DirectTagValidatorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="kmipkit-create-operation-") as dirname:
             work = Path(dirname)
             source_cases = normative_catalog(f"2.{minor}")["test_cases"]
-            selected = next(case for case in source_cases if case["case_id"] == "test-op-create")
             if case_id in {
-                "test-op-create-protection-storage-masks",
+                "test-op-create-protection-storage-masks-present",
                 "test-op-create-protection-storage-masks-omitted",
             }:
-                selected = json.loads(json.dumps(selected))
-                selected["case_id"] = case_id
-                selected["requires"]["protection_storage_masks"] = not case_id.endswith("omitted")
-                selected["requires"]["normative_target_id"] = (
-                    f"KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-{20 if minor == 0 else 21}-003"
+                matrix_catalog = json.loads(
+                    (ROOT / "verification/interop/shared/catalog/kmipkit-2x-matrix-catalog.json").read_text()
                 )
+                selected = next(case for case in matrix_catalog["test_cases"] if case["case_id"] == case_id)
             else:
                 selected = next(case for case in source_cases if case["case_id"] == case_id)
             catalog = with_cases(normative_catalog(f"2.{minor}"), [selected])
+            if case_id in {
+                "test-op-create-protection-storage-masks-present",
+                "test-op-create-protection-storage-masks-omitted",
+            }:
+                # The shared matrix case carries both 2.0 and 2.1 protocol versions.
+                catalog["target_versions"] = ["2.0", "2.1"]
             self.assertEqual([case_id], [case["case_id"] for case in catalog["test_cases"]])
             catalog_path = work / "catalog.json"
             catalog_path.write_text(json.dumps(catalog))
@@ -2916,7 +2919,7 @@ class DirectTagValidatorTests(unittest.TestCase):
                                     expected_length = 128 if language == "c" and route != "generic-ttlv" else 256
                                     self.assertEqual(only(template, 0x42002A, 2),
                                                      struct.pack(">I", expected_length))
-                                    if case_id == "test-op-create-protection-storage-masks":
+                                    if case_id == "test-op-create-protection-storage-masks-present":
                                         masks = only(payload, 0x42015F, 1)
                                         self.assertEqual(
                                             [value for tag, kind, value in masks if tag == 0x42015E and kind == 2],
