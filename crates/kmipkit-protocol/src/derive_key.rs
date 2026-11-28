@@ -223,6 +223,27 @@ impl DeriveKeyRequest {
         }
     }
 
+    /// Consumes the request into the caller-supplied fields so another public
+    /// request builder can reconstruct it without dropping secret parameters.
+    #[must_use]
+    pub fn into_parts(
+        self,
+    ) -> (
+        ObjectType,
+        Vec<UniqueIdentifier>,
+        DerivationMethod,
+        DerivationParameters,
+        AttributeSet,
+    ) {
+        (
+            self.object_type,
+            self.unique_identifiers,
+            self.derivation_method,
+            self.derivation_parameters,
+            self.attributes,
+        )
+    }
+
     /// Encodes the ordered Table 205 request payload.
     ///
     /// The source object's remote Cryptographic Usage Mask and method-specific

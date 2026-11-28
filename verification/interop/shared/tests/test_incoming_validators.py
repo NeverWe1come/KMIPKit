@@ -771,7 +771,7 @@ class DirectTagValidatorTests(unittest.TestCase):
 
     def test_derive_key_operation_across_supported_api_levels(self):
         routes = {
-            "rust": ("generic-ttlv", "typed-protocol", "high-level"),
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
             "c": ("generic-ttlv", "typed-protocol"),
             "java": ("generic-ttlv", "typed-protocol", "fluent"),
             "python": ("generic-ttlv", "typed-protocol", "fluent"),

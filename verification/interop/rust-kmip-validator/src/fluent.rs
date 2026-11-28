@@ -33,6 +33,7 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "Modify Attribute"
                     | "Delete Attribute"
                     | "Get Usage Allocation"
+                    | "Derive Key"
                     | "RNG Retrieve"
                     | "RNG Seed"
                     | "Check"
@@ -121,9 +122,7 @@ pub(crate) fn build(
         | ClientRequest::RekeyKeyPair(_) => build_lifecycle(client, source),
         ClientRequest::Register(_)
         | ClientRequest::CreateSplitKey(_)
-        | ClientRequest::CreateKeyPair(_) => {
-            build_managed(client, source)
-        }
+        | ClientRequest::CreateKeyPair(_) => build_managed(client, source),
         other => build_object(client, other),
     }
 }
@@ -139,10 +138,15 @@ fn build_managed(
             let payload = source
                 .into_ttlv_payload()
                 .map_err(|_| "Create Key Pair fixture payload invalid")?;
-            if payload.view().children().iter().any(|field| {
-                !matches!(field.tag().raw(), 0x0042_0126 | 0x0042_0127 | 0x0042_0128)
-            }) {
-                return Err("Create Key Pair fixture has fields without an equivalent Fluent recipe");
+            if payload
+                .view()
+                .children()
+                .iter()
+                .any(|field| !matches!(field.tag().raw(), 0x0042_0126 | 0x0042_0127 | 0x0042_0128))
+            {
+                return Err(
+                    "Create Key Pair fixture has fields without an equivalent Fluent recipe",
+                );
             }
             let common = attribute_group(&payload, 0x0042_0126)?
                 .ok_or("Create Key Pair Fluent recipe requires Common Attributes")?;
@@ -152,7 +156,10 @@ fn build_managed(
                     .as_items()
                     .iter()
                     .filter(|item| !matches!(item.tag().raw(), 0x0042_0028 | 0x0042_002a))
-                    .map(|item| item.try_clone().map_err(|_| "Create Key Pair attribute copy failed"))
+                    .map(|item| {
+                        item.try_clone()
+                            .map_err(|_| "Create Key Pair attribute copy failed")
+                    })
                     .collect::<Result<Vec<_>, _>>()?,
             )
             .map_err(|_| "Create Key Pair common attributes are invalid")?;
@@ -260,7 +267,10 @@ fn attribute_group(
         .view()
         .children()
         .iter()
-        .map(|item| item.try_clone().map_err(|_| "Create Key Pair attribute copy failed"))
+        .map(|item| {
+            item.try_clone()
+                .map_err(|_| "Create Key Pair attribute copy failed")
+        })
         .collect::<Result<Vec<_>, _>>()?;
     AttributeSet::try_new(items)
         .map(Some)
@@ -271,11 +281,14 @@ fn key_pair_algorithm_and_length(attributes: &AttributeSet) -> Result<(u32, i32)
     let mut algorithm = None;
     let mut length = None;
     for item in attributes.as_items() {
-        match (item.tag().raw(), item.with_value(|value| match value {
-            ValueView::Enumeration(value) => Ok(Some((*value, true))),
-            ValueView::Integer(value) => Ok(Some((*value as u32, false))),
-            _ => Ok(None),
-        })?) {
+        match (
+            item.tag().raw(),
+            item.with_value(|value| match value {
+                ValueView::Enumeration(value) => Ok(Some((*value, true))),
+                ValueView::Integer(value) => Ok(Some((*value as u32, false))),
+                _ => Ok(None),
+            })?,
+        ) {
             (0x0042_0028, Some((value, true))) => algorithm = Some(value),
             (0x0042_002a, Some((value, false))) => length = i32::try_from(value).ok(),
             _ => {}
@@ -392,8 +405,9 @@ fn build_lifecycle(
                     (0x0042_0019, ValueView::Enumeration(value)) => {
                         Ok(builder.certificate_request_type(*value))
                     }
-                    (0x0042_0140, ValueView::ByteString(bytes)) => Ok(builder
-                        .certificate_request_value(SecretBytes::new(bytes.to_vec()))),
+                    (0x0042_0140, ValueView::ByteString(bytes)) => {
+                        Ok(builder.certificate_request_value(SecretBytes::new(bytes.to_vec())))
+                    }
                     _ => Err("unexpected Re-certify fixture field"),
                 })?;
             }
@@ -421,6 +435,22 @@ fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequ
                 );
             }
             ClientRequest::Create(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::DeriveKey(source) => {
+            let (object_type, identifiers, method, parameters, source_attributes) =
+                source.into_parts();
+            let mut builder = request.derive_key().object_type(object_type);
+            for identifier in identifiers {
+                builder = builder.unique_identifier(identifier);
+            }
+            ClientRequest::DeriveKey(
+                builder
+                    .derivation_method(method)
+                    .derivation_parameters(parameters)
+                    .attributes(attributes(&source_attributes)?)
+                    .build()
+                    .map_err(invalid)?,
+            )
         }
         ClientRequest::GetAttributes(source) => {
             let mut builder = request.get_attributes();
