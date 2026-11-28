@@ -2,8 +2,8 @@
 
 use crate::models::Case;
 use kmipkit::protocol::{
-    AttributeSet, CryptographicAlgorithm, GetRequest, ObjectType, OpaqueObjectContext,
-    SecretBytes, SplitKeyReference,
+    AttributeSet, CryptographicAlgorithm, GetRequest, ObjectType, OpaqueObjectContext, SecretBytes,
+    SplitKeyReference, UniqueIdentifier,
 };
 use kmipkit::ttlv::ValueView;
 use kmipkit::{Client, ClientRequest};
@@ -38,6 +38,7 @@ pub(crate) fn supports(case: &Case) -> bool {
                     | "RNG Retrieve"
                     | "RNG Seed"
                     | "Check"
+                    | "Validate"
                     | "Obtain Lease"
                     | "Create Split Key"
                     | "Join Split Key"
@@ -121,7 +122,8 @@ pub(crate) fn build(
         | ClientRequest::RngSeed(_)
         | ClientRequest::Recertify(_)
         | ClientRequest::Rekey(_)
-        | ClientRequest::RekeyKeyPair(_) => build_lifecycle(client, source),
+        | ClientRequest::RekeyKeyPair(_)
+        | ClientRequest::Validate(_) => build_lifecycle(client, source),
         ClientRequest::Register(_)
         | ClientRequest::CreateSplitKey(_)
         | ClientRequest::JoinSplitKey(_)
@@ -447,6 +449,39 @@ fn build_lifecycle(
                 })?;
             }
             ClientRequest::Recertify(builder.build_request().map_err(invalid)?)
+        }
+        ClientRequest::Validate(source) => {
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Validate fixture payload invalid")?;
+            let mut builder = request.validate();
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0013, ValueView::Structure(certificate)) => Ok(builder.certificate(
+                        certificate
+                            .try_clone()
+                            .map_err(|_| "Certificate copy failed")?,
+                    )),
+                    (0x0042_0094, ValueView::TextString(identifier)) => Ok(builder
+                        .unique_identifier(UniqueIdentifier::TextString((*identifier).to_owned()))),
+                    (0x0042_0094, ValueView::Enumeration(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Enumeration(*identifier)))
+                    }
+                    (0x0042_0094, ValueView::Integer(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Integer(*identifier)))
+                    }
+                    (0x0042_009a, ValueView::DateTime(date)) => Ok(builder.validity_date(*date)),
+                    (0x0042_0013 | 0x0042_0094 | 0x0042_009a, _) => {
+                        Err("Validate fixture field has wrong type")
+                    }
+                    _ => Ok(builder.extension(
+                        field
+                            .try_clone()
+                            .map_err(|_| "Validate extension copy failed")?,
+                    )),
+                })?;
+            }
+            ClientRequest::Validate(builder.build().map_err(invalid)?)
         }
         _ => return Err("no Fluent lifecycle recipe"),
     })
