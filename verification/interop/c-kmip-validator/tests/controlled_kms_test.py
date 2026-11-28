@@ -649,7 +649,8 @@ def certificate_files(openssl: str, directory: Path) -> tuple[Path, Path, Path, 
 
 
 def versioned_operation(binary: Path, openssl: str, repository: Path, case_id: str,
-                        operation: int, protocol_version: str = "3.0", *, invalid_payload: bool = False, generic_locate: bool = False) -> int:
+                        operation: int, protocol_version: str = "3.0", *, invalid_payload: bool = False,
+                        generic_locate: bool = False, omitted_operation_failure: bool = False) -> int:
     with tempfile.TemporaryDirectory(prefix="kmipkit-c-draft-") as raw_directory:
         directory = Path(raw_directory)
         ca, server_cert, server_key, client_cert, client_key = certificate_files(openssl, directory)
@@ -687,6 +688,8 @@ def versioned_operation(binary: Path, openssl: str, repository: Path, case_id: s
             payload = integer(0x4200d5, 2) + tlv(0x420094, 7, b"known-id")
             if invalid_payload:
                 payload += tlv(0x420094, 7, b"second-id")
+        if omitted_operation_failure and not generic_locate:
+            raise AssertionError("an Operation-omitted failure response requires the generic Locate route")
         if generic_locate or (major < 3 and operation in (0x18, 0x1e, 0x25, 0x26, 0x27, 0x3b)):
             apis = ("generic-ttlv",)
         else:
@@ -796,8 +799,14 @@ def versioned_operation(binary: Path, openssl: str, repository: Path, case_id: s
                             timestamp = tlv(0x420092, 9, (1).to_bytes(8, "big"))
                             batch_count = integer(0x42000d, 1) if major < 3 else b""
                             header = tlv(0x42007a, 1, version + timestamp + batch_count)
-                            response_item = tlv(0x42000f, 1, enumeration(0x42005c, operation)
-                                                + enumeration(0x42007f, 0) + tlv(0x42007c, 1, payload))
+                            if omitted_operation_failure:
+                                response_fields = (enumeration(0x42007f, 1) + enumeration(0x42007e, 4)
+                                                   + tlv(0x42007d, 7, b"controlled invalid request"))
+                            else:
+                                response_fields = (enumeration(0x42005c, operation)
+                                                   + enumeration(0x42007f, 0)
+                                                   + tlv(0x42007c, 1, payload))
+                            response_item = tlv(0x42000f, 1, response_fields)
                             client.sendall(tlv(0x42007b, 1, header + response_item))
                     finally:
                         if active_client is not None:
@@ -805,11 +814,16 @@ def versioned_operation(binary: Path, openssl: str, repository: Path, case_id: s
                         elif active_raw is not None:
                             active_raw.close()
                     _, errors = process.communicate(timeout=10)
-                    assert process.returncode == (3 if invalid_payload else 0), errors
+                    expected_failure = invalid_payload or omitted_operation_failure
+                    assert process.returncode == (3 if expected_failure else 0), errors
                 report = json.loads(result.read_text())
                 assert report["catalog_sha256"] == hashlib.sha256(catalog_path.read_bytes()).hexdigest()
                 row, = report["cases"]
-                assert row["status"] == ("failed" if invalid_payload else "passed"), row
+                assert row["status"] == ("failed" if (invalid_payload or omitted_operation_failure) else "passed"), row
+                if omitted_operation_failure:
+                    assert row.get("library_correctness") == "passed", row
+                    assert row.get("result_status_code") == 1, row
+                    assert row.get("result_reason_code") == 4, row
         if len(request_wires) > 1:
             assert request_wires[0] == request_wires[1]
     return 0
@@ -961,6 +975,8 @@ def main() -> int:
                                 protocol_version, invalid_payload=invalid)
             versioned_operation(binary, openssl, repository, "test-op-locate", 0x08, protocol_version,
                                 generic_locate=True, invalid_payload=invalid)
+        versioned_operation(binary, openssl, repository, "test-op-locate", 0x08, protocol_version,
+                            generic_locate=True, omitted_operation_failure=True)
         versioned_operation(binary, openssl, repository, "test-op-query", 0x18, protocol_version)
         versioned_operation(binary, openssl, repository, "test-op-discover-versions", 0x1e, protocol_version)
         versioned_operation(binary, openssl, repository, "test-crypto-hash-sha_256-0", 0x27, protocol_version)
