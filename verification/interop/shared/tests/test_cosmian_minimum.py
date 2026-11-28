@@ -9,6 +9,7 @@ from verification.interop.shared.tools.catalog_reports import recipe_digest
 from verification.interop.shared.tools.cosmian_minimum import (
     ROOT, attach_oasis_operation_evidence, build_selection, with_execution_evidence, write_json,
 )
+from verification.interop.shared.tools.table_evidence_summary import local_boundary_verified
 from verification.interop.shared.tools.operation_catalog import build_normative_catalog, direction
 from verification.interop.shared.tools.table_asymmetric_key_exchanges import FORMATS
 from verification.interop.shared.tools.table_authenticated_encryption import AAD_CASES
@@ -19,6 +20,18 @@ from verification.interop.shared.tools.run_all import (
 
 
 class CosmianMinimumTests(unittest.TestCase):
+    def test_non_applicable_rows_need_source_backed_evidence_for_each_language(self):
+        row = {
+            "declared_support": "not_applicable",
+            "boundary_cases": [],
+            "local_applicability_results": [
+                {"language": "rust", "status": "passed", "basis": "legacy value absent"},
+            ],
+        }
+        for api_level in ("typed-protocol", "fluent", "generic-ttlv"):
+            self.assertTrue(local_boundary_verified(row, {"language": "rust", "api_level": api_level}))
+        self.assertFalse(local_boundary_verified(row, {"language": "python", "api_level": "typed-protocol"}))
+
     def test_attribute_structure_requires_readback_in_both_versions(self):
         case_id = "test-register-attribute-structure"
         for version in ("2.0", "2.1"):

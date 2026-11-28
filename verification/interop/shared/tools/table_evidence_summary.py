@@ -107,6 +107,11 @@ def summarize_cases(row, cell, recipes):
 
 
 def local_boundary_verified(row, cell):
+    if any(
+        result.get("status") == "passed" and result.get("language") == cell["language"]
+        for result in row.get("local_applicability_results", ())
+    ):
+        return True
     for fixture in cell.get("local_fixture_results", ()):
         if fixture.get("expected") == "rejected" and fixture_matches(fixture):
             return True

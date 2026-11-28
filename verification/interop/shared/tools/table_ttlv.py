@@ -566,6 +566,22 @@ def attach_fixture_evidence(root, inventory, reports, languages, expected_commit
                     "assigned": assigned, "expected": False, "status": "failed" if assigned else "passed",
                     "library_commit": artifact["library_commit"], "artifact_sha256": artifact["artifact_sha256"],
                 })
+                if not assigned:
+                    applicability_row = obligations[kind, name]
+                    applicability_row.setdefault("local_applicability_results", []).append({
+                        "language": language, "status": "passed", "basis": "legacy enumeration is not assigned in KMIP 2.x",
+                        "name": name, "code": code, "library_commit": artifact["library_commit"],
+                        "artifact_sha256": artifact["artifact_sha256"],
+                    })
+                    if family == "key-format":
+                        structures_row = obligations.get(("base_object", "Transparent Key Structures"))
+                        if structures_row is not None:
+                            structures_row.setdefault("local_applicability_results", []).append({
+                                "language": language, "status": "passed",
+                                "basis": "all legacy algorithm-specific transparent key formats are unassigned in KMIP 2.x",
+                                "name": name, "code": code, "library_commit": artifact["library_commit"],
+                                "artifact_sha256": artifact["artifact_sha256"],
+                            })
             for result in report["fixtures"]:
                 if result["protocol_version"] != version:
                     continue
@@ -580,7 +596,15 @@ def attach_fixture_evidence(root, inventory, reports, languages, expected_commit
                     raise ValueError(f"{path.name}: invalid or duplicate {language} fixture evidence for {fixture}")
                 seen.add(key)
                 for kind, name in reference["rows"]:
-                    obligation = next(item for item in obligations[kind, name]["obligations"]
+                    row = obligations[kind, name]
+                    if result["expected"] == "rejected" and row["declared_support"] == "not_applicable":
+                        row.setdefault("local_applicability_results", []).append({
+                            "language": language, "status": "passed",
+                            "basis": "complete legacy TTLV fixture is rejected by the KMIP 2.x model",
+                            "fixture": fixture, "library_commit": artifact["library_commit"],
+                            "artifact_sha256": artifact["artifact_sha256"],
+                        })
+                    obligation = next(item for item in row["obligations"]
                                       if (item["language"], item["api_level"]) == (language, "generic-ttlv"))
                     expects_rejection = reference["expected"] == "rejected"
                     assertion = ("strict construction and decoding reject reserved tag" if expects_rejection
