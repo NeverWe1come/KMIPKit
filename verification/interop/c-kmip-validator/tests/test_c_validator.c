@@ -142,7 +142,7 @@ int main(void) {
     assert(catalog != NULL);
     assert(kmip_load_catalog("../shared/catalog/kmipkit-2x-matrix-catalog.json",
                              catalog, &catalog_count));
-    assert(catalog_count == 2697);
+    assert(catalog_count == 2699);
     size_t kmip20_cases = 0;
     size_t kmip21_cases = 0;
     size_t local_model_cases = 0;

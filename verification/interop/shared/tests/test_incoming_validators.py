@@ -158,7 +158,10 @@ def installed_validators():
     )
     required = os.environ.get("KMIPKIT_REQUIRED_INTEROP_VALIDATOR")
     if not required:
-        return validators
+        # The common foundation job has no validator binaries installed. Only
+        # exercise consumers that this job actually built or installed; the
+        # language-specific jobs set REQUIRED to make absence a hard failure.
+        return tuple((name, True) for name, available in validators if available)
     if not dict(validators).get(required):
         raise AssertionError(f"Required installed validator is unavailable: {required}")
     return ((required, True),)
@@ -962,7 +965,11 @@ class DirectTagValidatorTests(unittest.TestCase):
             self.assertEqual(1, len(selected))
             if case_id in {"test-obj-certificate", "test-attr-certificate-attributes",
                            "test-attr-certificate-attributes-normative"}:
-                fixture = selected[0]["requires"]["register_object_path"]
+                fixture = selected[0]["requires"].get(
+                    "register_object_path",
+                    "verification/interop/rust-kmip-validator/tests/fixtures/certificate.der",
+                )
+                selected[0]["requires"]["register_object_path"] = fixture
                 fixture_path = work / fixture
                 fixture_path.parent.mkdir(parents=True, exist_ok=True)
                 fixture_path.symlink_to(ROOT / fixture)

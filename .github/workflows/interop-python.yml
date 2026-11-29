@@ -58,6 +58,7 @@ jobs:
         working-directory: .
         env:
           KMIPKIT_REQUIRED_INTEROP_VALIDATOR: python
+          PYTHONPATH: verification/interop/python-kmip-validator/src
           KMIPKIT_TABLE_EVIDENCE_DIR: ${{ runner.temp }}/kmip2x-table-evidence
         run: |
           python3 -B -m unittest discover -s verification/interop/shared/tests -p test_incoming_validators.py -v
