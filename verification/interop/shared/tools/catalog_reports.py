@@ -33,7 +33,9 @@ def load_catalog_reports(
         if payload["run_id"] in run_ids:
             raise ValueError(f"{path.name}: duplicate catalog run ID")
         run_ids.add(payload["run_id"])
-        cases = materialize_cases(payload["cases"], catalog, scope, path)
+        cases = materialize_cases(
+            payload["cases"], catalog, scope, path, payload["execution"].get("api_level"),
+        )
         normalized.append({
             "run_id": payload["run_id"], "scope": scope, "language": language,
             "protocol_version": version, "catalog": catalog_name, "catalog_sha256": digest, "server": payload["server"],
@@ -54,7 +56,24 @@ def recipe_digest(case):
     return hashlib.sha256(json.dumps(relevant, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def materialize_cases(cases, catalog, scope, path):
+def provider_prerequisite_issue(diagnostic):
+    """Classify a provider-side setup obstacle without exporting raw diagnostics."""
+    value = diagnostic.casefold()
+    if any(marker in value for marker in (
+        "did not return the required pending correlation", "completed the asynchronous create inline",
+        "returned no pending correlation",
+    )):
+        return "asynchronous_setup_unavailable"
+    if any(marker in value for marker in (
+        "rejected a required setup operation", "rejected archive setup", "rejected archive during recover setup",
+        "rejected the prerequisite certify request", "isolated recover archive setup failed",
+        "did not create the owned object fixture",
+    )):
+        return "provider_setup_rejected"
+    return None
+
+
+def materialize_cases(cases, catalog, scope, path, api_level=None):
     seen = set()
     rows = []
     for case in cases:
@@ -68,6 +87,11 @@ def materialize_cases(cases, catalog, scope, path):
             for key in ("case_id", "status", "library_correctness", "result_status_code", "result_reason_code", "actual_api_level")
             if key in case
         }
+        if "actual_api_level" not in row and api_level is not None:
+            row["actual_api_level"] = api_level
+        issue = provider_prerequisite_issue(case.get("diagnostic", ""))
+        if issue is not None:
+            row["provider_prerequisite_issue"] = issue
         row["operation"] = metadata["operation"]
         row["mode"] = metadata["execution"]["mode"]
         row["assertions"] = metadata["execution"]["assertions"]

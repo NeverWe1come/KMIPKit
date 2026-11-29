@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from verification.interop.shared.tools import campaign
-from verification.interop.shared.tools.catalog_reports import load_catalog_reports
+from verification.interop.shared.tools.catalog_reports import load_catalog_reports, materialize_cases
 
 
 class CampaignTests(unittest.TestCase):
@@ -75,6 +75,21 @@ class CampaignTests(unittest.TestCase):
             self.assertNotIn("diagnostic", check)
             with self.assertRaisesRegex(ValueError, "outside the campaign"):
                 load_catalog_reports([("live", path)], (catalog,), ("rust",), ("2.0",), campaign.read_validated)
+
+    def test_not_run_case_keeps_its_configured_api_level(self):
+        case = {"case_id": "test-op-sign", "status": "not_run", "library_correctness": "not_checked",
+                "diagnostic": "the server rejected a required setup operation"}
+        metadata = {"test-op-sign": {
+            "operation": "Sign", "requires": {}, "isolation_recipe": {},
+            "execution": {"mode": "server_exchange", "steps": [], "assertions": [], "mutation": "read_only"},
+        }}
+
+        case["server_compatibility"] = "unknown"
+        [result] = materialize_cases([case], metadata, "live", Path("results.json"), "high-level")
+
+        self.assertEqual("high-level", result["actual_api_level"])
+        self.assertEqual("provider_setup_rejected", result["provider_prerequisite_issue"])
+        self.assertNotIn("diagnostic", result)
 
     def test_controlled_and_live_evidence_remain_independent(self):
         profile = {"server": {"id": "kms"}, "operations": {"query": {"supported": True}}}

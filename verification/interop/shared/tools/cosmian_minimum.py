@@ -89,6 +89,12 @@ LEGACY_BOUNDARIES = {
        for algorithm in ("ECDSA", "ECDH", "ECMQV") for visibility in ("Private", "Public")},
 }
 SERVER_SCOPE = {"operations", "object_lifecycle", "cryptography_and_rng", "server_initiated_operations"}
+# The published interoperability matrix is the five tables in the request:
+# operations, managed objects, base objects, key structures, and attributes.
+# Request/Response Message are useful supplemental checks, but are not rows in
+# those five tables and must not inflate the 157-cell-row scope.
+TABLE_KINDS = {"operation", "managed_object", "base_object", "transparent_key", "attribute"}
+TABLE_ROW_COUNT = 157
 
 
 def normal(name: str) -> str:
@@ -152,8 +158,12 @@ def build_selection(root: Path, version: str) -> tuple[dict, dict]:
         for target_id in case_target_ids(case):
             normative_by_target[target_id].add(case["case_id"])
 
+    table_entries = [entry for entry in snapshot["rows"] if entry["kind"] in TABLE_KINDS]
+    if len(table_entries) != TABLE_ROW_COUNT:
+        raise ValueError(f"Expected {TABLE_ROW_COUNT} rows across the five interoperability tables, "
+                         f"found {len(table_entries)}")
     rows = []
-    for entry in snapshot["rows"]:
+    for entry in table_entries:
         kind, name, status = entry["kind"], entry["name"], entry[version]
         names = {normal(alias) for alias in ALIASES.get((kind, name), (name,))}
         matched = {target["target_id"] for target in targets if matches(target, kind, names)}
@@ -207,6 +217,12 @@ def build_selection(root: Path, version: str) -> tuple[dict, dict]:
             # This isolated fixture verifies the registration, exact named readback, and cleanup
             # path. The legacy/normative Get Attributes probes do not create the vendor value.
             ids = {"test-register-attribute-structure"}
+        if (kind == "attribute" and name == "Object Group Member"
+                and status == "vendor_extension"
+                and "test-norm-tag-tag-4200ac" in candidates):
+            # Object Group Member is also an assigned KMIP tag. Preserve its local raw/checked
+            # TTLV construction evidence alongside Cosmian's provider-specific attribute fixture.
+            ids.add("test-norm-tag-tag-4200ac")
         if kind == "operation":
             # This report describes table support cells. Keep a direct operation
             # probe here; batch and lifecycle workflows remain in the normative

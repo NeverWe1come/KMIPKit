@@ -45,7 +45,7 @@ def attach_evidence(inventory, paths, languages, expected_commit=None):
         fingerprint = server.get("configuration_fingerprint", "")
         cosmian_profile = (
             server.get("product"), server.get("version")
-        ) == ("Cosmian KMS", "5.28.0") and bool(server.get("id")) \
+        ) in {("Cosmian KMS", "5.28.0"), ("Cosmian KMS", "5.29.0")} and bool(server.get("id")) \
             and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
         controlled_profile = (
             server.get("id"), server.get("product"), server.get("version"), fingerprint

@@ -13,12 +13,12 @@ from verification.interop.shared.tools.table_vendor_extensions import GROUP_MEMB
 
 
 def item(tag, value, kind=None):
-    # Cosmian 5.28 selects the decoder when it encounters the value field.
+    # Cosmian's JSON adapter selects the decoder when it encounters the value field.
     return {"tag": tag, **({"type": kind} if kind else {}), "value": value}
 
 
 @unittest.skipUnless(os.environ.get("KMIPKIT_COSMIAN_EXTENSION_TEST_CONFIG"),
-                     "requires a disposable Cosmian KMS 5.28 instance")
+                     "requires a disposable Cosmian KMS 5.28 or 5.29 instance")
 class CosmianAttributeExtensionsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -31,6 +31,7 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
             raise ValueError("expected Cosmian's KMIP 2.0 or 2.1 JSON endpoint")
         cls.url = url
         cls.protocol_version = versions[url.path]
+        cls.server_version = config["server_version"]
         cls.report_path = os.environ.get("KMIPKIT_COSMIAN_EXTENSION_TEST_REPORT")
         cls.observations = {}
         cls.server = None
@@ -64,11 +65,14 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
         return observation
 
     def exchange(self, operation, *fields):
+        return self.exchange_body(self.url.path, item(operation, list(fields)))
+
+    def exchange_body(self, path, payload):
         connection = http.client.HTTPSConnection(
             self.url.hostname, self.url.port, context=self.context, timeout=5,
         )
         try:
-            connection.request("POST", self.url.path, json.dumps(item(operation, list(fields))),
+            connection.request("POST", path, json.dumps(payload),
                                {"Content-Type": "application/json"})
             response = connection.getresponse()
             return response.status, response.read()
@@ -101,6 +105,8 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
         return identifiers[0]
 
     def test_type_rejection(self):
+        if self.protocol_version == "2.0":
+            self.skipTest("Cosmian KMS 5.29 does not expose the /kmip/2_0 HTTPS JSON route")
         cases = (
             (item("AttributeIndex", "fixture", "TextString"), b"Expected Integer value"),
             (item("Critical", 1, "Integer"), b"Expected Boolean value"),
@@ -114,24 +120,38 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
                 self.record(field["tag"], reject_wrong_type=status)
 
     def test_legacy_named_extensions_acknowledged_but_unreadable(self):
+        if self.protocol_version == "2.0":
+            self.skipTest("Cosmian KMS 5.29 does not expose the /kmip/2_0 HTTPS JSON route")
         for field in (item("AttributeIndex", 7, "Integer"), item("Critical", True, "Boolean")):
             with self.subTest(attribute=field["tag"]):
                 identifier = self.create()
                 self.assertIn(identifier, self.success("GetAttributes", identifier))
                 self.assertIn(identifier, self.success("SetAttribute", identifier, item("NewAttribute", [field])))
                 status, payload = self.exchange("GetAttributes", identifier)
-                self.assertEqual(422, status)
-                diagnostic = f"Unknown tag: {field['tag']}".encode()
-                self.assertIn(diagnostic, payload)
+                if self.server_version == "5.29.0":
+                    self.assertEqual(200, status)
+                    response = json.loads(payload)
+                    self.assertEqual("GetAttributesResponse", response["tag"])
+                    encoded = json.dumps(response, sort_keys=True)
+                    self.assertNotIn(field["tag"], encoded)
+                else:
+                    self.assertEqual("5.28.0", self.server_version)
+                    self.assertEqual(422, status)
+                    diagnostic = f"Unknown tag: {field['tag']}".encode()
+                    self.assertIn(diagnostic, payload)
                 self.record(field["tag"], set=200, read_back=status)
-                # The pinned image cannot load the record for Destroy either.
-                # The disposable provider's filesystem is discarded at teardown.
                 status, payload = self.exchange("Destroy", identifier)
-                self.assertEqual(422, status)
-                self.assertIn(diagnostic, payload)
+                if self.server_version == "5.29.0":
+                    self.assertEqual(200, status)
+                    self.assertEqual("DestroyResponse", json.loads(payload)["tag"])
+                else:
+                    self.assertEqual(422, status)
+                    self.assertIn(diagnostic, payload)
                 self.record(field["tag"], destroy=status)
 
     def test_group_member_acknowledged_but_omitted_from_get_attributes(self):
+        if self.protocol_version == "2.0":
+            self.skipTest("Cosmian KMS 5.29 does not expose the /kmip/2_0 HTTPS JSON route")
         identifier = self.create()
         try:
             for value in GROUP_MEMBER_VALUES:
@@ -149,3 +169,41 @@ class CosmianAttributeExtensionsTest(unittest.TestCase):
         finally:
             self.assertIn(identifier, self.success("Destroy", identifier))
             self.record("ObjectGroupMember", destroy=200)
+
+    def test_kmip_2_0_json_route_unavailability_is_recorded(self):
+        if self.protocol_version != "2.0":
+            self.skipTest("This endpoint check applies to the KMIP 2.0 JSON route")
+        status, _ = self.exchange("GetAttributes", item("UniqueIdentifier", "route-probe"))
+        self.assertEqual(404, status)
+        request_message = item("RequestMessage", [
+            item("RequestHeader", [
+                item("ProtocolVersion", [
+                    item("ProtocolVersionMajor", 2, "Integer"),
+                    item("ProtocolVersionMinor", 0, "Integer"),
+                ]),
+                item("BatchCount", 1, "Integer"),
+            ]),
+            item("BatchItem", [
+                item("Operation", "Query", "Enumeration"),
+                item("RequestPayload", [item("QueryFunction", "Operations", "Enumeration")]),
+            ]),
+        ])
+        fallback_status, payload = self.exchange_body("/kmip", request_message)
+        self.assertEqual(200, fallback_status)
+        response = json.loads(payload)
+        self.assertEqual("ResponseMessage", response["tag"])
+        batch_items = [field for field in response["value"] if field["tag"] == "BatchItem"]
+        self.assertEqual(1, len(batch_items))
+        fields = {field["tag"]: field["value"] for field in batch_items[0]["value"]}
+        self.assertEqual("OperationFailed", fields["ResultStatus"])
+        self.assertEqual("Invalid_Message", fields["ResultReason"])
+        self.assertIn("only accepts KMIP 2.1 or 1.4 requests", fields["ResultMessage"])
+        for tag, (_, representation) in ROWS.items():
+            self.observations[tag] = {
+                "representation": representation,
+                "endpoint_status": status,
+                "fallback_path": "/kmip",
+                "fallback_http_status": fallback_status,
+                "fallback_result_status": fields["ResultStatus"],
+                "fallback_result_reason": fields["ResultReason"],
+            }

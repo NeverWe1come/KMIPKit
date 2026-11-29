@@ -23,6 +23,10 @@ def local_checks(row, obligation):
         if (result.get("language") == obligation["language"]
                 and obligation["api_level"] in result.get("api_levels", ())):
             yield result["status"]
+    for result in row.get("local_catalog_results", ()):
+        if (result.get("language") == obligation["language"]
+                and result.get("actual_api_level") == obligation["api_level"]):
+            yield result["status"]
     if obligation["api_level"] == "generic-ttlv":
         for result in row.get("named_value_results", ()):
             if result["language"] == obligation["language"]:
@@ -59,15 +63,15 @@ def required_observation(expectation, recipe, scope):
         return None
     if scope == "controlled" and requirements.get("controlled_expected_status") == "Success":
         return "success"
+    if scope == "controlled" and requirements.get("workflow_type") == "server_to_client":
+        # A controlled peer sends the incoming request to exercise this route.
+        # Provider capability is evaluated separately from this client-side response.
+        return "success"
     required_status = requirements.get("expected_status")
     if required_status == "NotSent":
         return "boundary"
     if required_status == "OperationFailed":
         return "negative"
-    if scope == "controlled" and requirements.get("workflow_type") == "server_to_client":
-        # The controlled peer sends an incoming request to exercise the binding.
-        # The provider's support for initiating that request is a live obligation.
-        return "success"
     return {
         "verify_result": "success",
         "verify_provider_fixture": "success",
@@ -77,6 +81,8 @@ def required_observation(expectation, recipe, scope):
 
 def summarize_cases(row, cell, recipes):
     selected = cell.get("case_ids", row.get("server_cases", []) + row.get("boundary_cases", []))
+    missing_recipes = sorted(set(selected) - recipes.keys())
+    selected = [case_id for case_id in selected if case_id in recipes]
     observations = {"controlled": Counter(), "live": Counter()}
     requirements = {
         scope: {case_id: required_observation(cell["expectation"], recipes[case_id], scope)
@@ -86,7 +92,7 @@ def summarize_cases(row, cell, recipes):
     matching = {"controlled": set(), "live": set()}
     for record in cell.get("case_results", ()):
         scope, case_id = record["scope"], record["case_id"]
-        if scope not in observations:
+        if scope not in observations or case_id not in recipes:
             continue
         aliases = [case_id]
         baseline = recipes[case_id].get("requires", {}).get("baseline_case_id")
@@ -107,7 +113,7 @@ def summarize_cases(row, cell, recipes):
             "matched": sorted(required & matched),
             "missing": sorted(required - matched),
         }
-    return observations, case_results
+    return observations, case_results, missing_recipes
 
 
 def local_boundary_verified(row, cell):
@@ -142,10 +148,12 @@ def local_boundary_verified(row, cell):
     )
 
 
-def completion_status(row, cell, required_cases, local):
+def completion_status(row, cell, required_cases, local, missing_recipes=()):
     controlled, live = required_cases["controlled"], required_cases["live"]
     if local["failed"]:
         return "failed_local_assertion"
+    if missing_recipes:
+        return "missing_exchange_recipe"
     if cell["expectation"] == "verify_version_boundary":
         if local_boundary_verified(row, cell):
             return "complete"
@@ -155,12 +163,26 @@ def completion_status(row, cell, required_cases, local):
     if cell["expectation"] == "verify_provider_fixture":
         if not row.get("provider_fixture_results"):
             return "missing_provider_fixture"
-        if not row.get("server_cases") and not any(controlled[key] for key in ("missing", "matched")):
-            return "missing_binding_route_evidence"
+        if not row.get("server_cases"):
+            if not local["passed"]:
+                return "missing_binding_route_evidence"
+            if any(result.get("provider_route_available") is False
+                   for result in row["provider_fixture_results"]):
+                return "provider_route_unavailable"
+            return "complete"
     if not row.get("server_cases"):
         return "missing_exchange_recipe"
     if controlled["missing"] or not controlled["matched"]:
         return "missing_controlled_evidence"
+    provider_inventory = [result for result in row.get("provider_operation_results", ())
+                          if result.get("operation") == row.get("name")
+                          and result.get("listed_as_supported") is False]
+    if (cell["expectation"] == "verify_unsupported_response" and provider_inventory
+            and row.get("name") in {"Notify", "Put"}):
+        # These operations are server-initiated. A controlled TLS peer proves
+        # each binding route; a successful live Query Operations exchange
+        # proves the provider does not advertise an initiation route.
+        return "provider_capability_confirmed_unsupported"
     if live["missing"] or not live["matched"]:
         observed_at_provider = {
             result["case_id"] for result in cell.get("case_results", ())
@@ -169,6 +191,17 @@ def completion_status(row, cell, required_cases, local):
         }
         if live["missing"] and set(live["missing"]) <= observed_at_provider:
             return "provider_behavior_differs"
+        live_not_run = {
+            result["case_id"]: result.get("provider_prerequisite_issue")
+            for result in cell.get("case_results", ())
+            if result["scope"] == "live" and result["status"] == "not_run"
+        }
+        if live["missing"] and all(
+            case_id in live_not_run
+            and live_not_run[case_id] in {"asynchronous_setup_unavailable", "provider_setup_rejected"}
+            for case_id in live["missing"]
+        ):
+            return "provider_prerequisite_rejected"
         return "missing_provider_evidence"
     return "complete"
 
@@ -181,10 +214,11 @@ def summarize(inventory, catalog, languages=None):
     for row in inventory["rows"]:
         for cell in row["obligations"]:
             local = Counter(local_checks(row, cell))
-            observations, required_cases = summarize_cases(row, cell, recipes)
+            observations, required_cases, missing_recipes = summarize_cases(row, cell, recipes)
             controlled, live = observations["controlled"], observations["live"]
             cell["expected_case_outcomes"] = required_cases
-            completion = completion_status(row, cell, required_cases, local)
+            cell["missing_catalog_case_ids"] = missing_recipes
+            completion = completion_status(row, cell, required_cases, local, missing_recipes)
             cell["completion_status"] = completion
             cell["evidence_summary"] = {
                 "local": dict(local), "controlled": dict(controlled), "live": dict(live),
@@ -209,7 +243,10 @@ def summarize(inventory, catalog, languages=None):
         "rows": len(inventory["rows"]),
         "completion": {
             "complete": bool(completeness) and set(completeness) == {"complete"},
-            "evidence_complete": bool(completeness) and set(completeness) <= {"complete", "provider_behavior_differs"},
+        "evidence_complete": bool(completeness) and set(completeness) <= {
+            "complete", "provider_behavior_differs", "provider_prerequisite_rejected",
+            "provider_route_unavailable", "provider_capability_confirmed_unsupported",
+        },
             "cells_by_status": dict(completeness),
         },
         "routes": [{"language": language, "api_level": api, **values}

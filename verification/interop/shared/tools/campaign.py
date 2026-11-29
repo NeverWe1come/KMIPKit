@@ -379,6 +379,10 @@ def main():
                         help="Import route-specific pre-transport version-boundary evidence with --cosmian-minimum")
     parser.add_argument("--table-vendor-extensions-report", type=Path, action="append", default=[],
                         help="Import the provider HTTPS JSON extension fixture observations")
+    parser.add_argument("--table-vendor-tag-routes-report", type=Path, action="append", default=[],
+                        help="Import 5.29 raw-tag construction evidence for vendor extension rows")
+    parser.add_argument("--table-provider-operations-report", type=Path, action="append", default=[],
+                        help="Import live Query Operations evidence for provider server-initiated support")
     parser.add_argument("evidence", nargs="*", type=Path)
     args = parser.parse_args()
     runners = {language: Path(executable).resolve() for language, executable in args.runner}
@@ -388,7 +392,8 @@ def main():
             raise ValueError("give one runner per selected, supported language")
         table_reports = (args.table_ttlv_report, args.table_key_material_report,
                          args.table_typed_attributes_report, args.table_managed_objects_report,
-                         args.table_vendor_extensions_report, args.table_boundary_report)
+                         args.table_vendor_extensions_report, args.table_vendor_tag_routes_report,
+                         args.table_provider_operations_report, args.table_boundary_report)
         if any(table_reports) and not args.cosmian_minimum:
             raise ValueError("table evidence reports require --cosmian-minimum")
         if args.connection and not runners:
@@ -443,7 +448,13 @@ def main():
                 attach_evidence as attach_typed_attribute_evidence,
             )
 
-            from verification.interop.shared.tools.table_vendor_extensions import attach_evidence as attach_vendor_evidence
+            from verification.interop.shared.tools.table_vendor_extensions import (
+                attach_evidence as attach_vendor_evidence,
+                attach_tag_route_evidence as attach_vendor_tag_route_evidence,
+            )
+            from verification.interop.shared.tools.table_server_capabilities import (
+                attach_provider_operation_evidence,
+            )
 
             for version in ALLOWED_VERSIONS:
                 if version in (args.version or VERSIONS):
@@ -466,6 +477,10 @@ def main():
                                                        languages, args.library_commit)
                     if args.table_vendor_extensions_report:
                         attach_vendor_evidence(ROOT, inventory, args.table_vendor_extensions_report)
+                    if args.table_vendor_tag_routes_report:
+                        attach_vendor_tag_route_evidence(ROOT, inventory, args.table_vendor_tag_routes_report)
+                    if args.table_provider_operations_report:
+                        attach_provider_operation_evidence(ROOT, inventory, args.table_provider_operations_report)
                     table_summaries.append(summarize_table_evidence(inventory, selection, languages))
                     (args.output_dir / f"cosmian-{version}.json").write_text(
                         json.dumps(inventory, indent=2) + "\n", encoding="utf-8",

@@ -474,11 +474,13 @@ class ControlledTlsPeerTest {
                     Path selectedFile = temporaryDirectory.resolve("catalog-" + id + ".json");
                     Path output = temporaryDirectory.resolve("report-" + id);
                     mapper.writeValue(selectedFile.toFile(), selection);
-                    try (var diagnostics = new java.io.PrintStream(new java.io.ByteArrayOutputStream())) {
-                        assertEquals(invalid ? 1 : 0, Main.execute(new String[] {"run",
+                    var diagnosticBytes = new java.io.ByteArrayOutputStream();
+                    try (var diagnostics = new java.io.PrintStream(diagnosticBytes)) {
+                        int exitCode = Main.execute(new String[] {"run",
                                 "--connection", connection.toString(), "--catalog", selectedFile.toString(),
                                 "--artifact-manifest", System.getProperty("kmipkit.artifactManifest"),
-                                "--output-dir", output.toString(), "--enable-mutations"}, diagnostics, diagnostics));
+                                "--output-dir", output.toString(), "--enable-mutations"}, diagnostics, diagnostics);
+                        assertEquals(invalid ? 1 : 0, exitCode, diagnosticBytes.toString(StandardCharsets.UTF_8));
                     }
                     var evidence = mapper.readTree(output.resolve("results.json").toFile()).path("cases").get(0);
                     assertEquals(invalid ? "failed" : "passed", evidence.path("status").asText());

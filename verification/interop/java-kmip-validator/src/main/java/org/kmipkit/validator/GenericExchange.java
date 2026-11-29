@@ -685,7 +685,11 @@ final class GenericExchange {
             var after = execute(connection, GET_ATTRIBUTES, minor, id, attrTag,
                     payload -> sameId.test(payload) && descriptionMatches(payload, expected, attrTag), start);
             if (!"passed".equals(after.status())) {
-                return JavaKmipDriver.CaseOutcome.failed("Could not verify the Description after mutation.", elapsed(start));
+                return new JavaKmipDriver.CaseOutcome("failed", "passed", "supported", "not_compared",
+                        elapsed(start), target.resultStatusCode(), target.resultReasonCode(),
+                        operation == DELETE_ATTRIBUTE
+                                ? "Delete Attribute returned Success, but Description remained present."
+                                : "Add Attribute returned Success, but Description did not match the requested value.");
             }
         }
         return target;

@@ -4,6 +4,48 @@ from verification.interop.shared.tools.table_evidence_summary import summarize
 
 
 class TableEvidenceSummaryTests(unittest.TestCase):
+    def test_local_vendor_tag_evidence_is_counted_only_on_its_language_and_route(self):
+        result = {"case_id": "test-norm-tag-tag-4200ac", "language": "c",
+                  "actual_api_level": "generic-ttlv", "status": "passed"}
+        cells = [
+            {"language": "c", "api_level": "generic-ttlv", "expectation": "verify_provider_fixture",
+             "case_ids": [], "case_results": []},
+            {"language": "c", "api_level": "fluent", "expectation": "verify_provider_fixture",
+             "case_ids": [], "case_results": []},
+            {"language": "java", "api_level": "generic-ttlv", "expectation": "verify_provider_fixture",
+             "case_ids": [], "case_results": []},
+        ]
+        row = {"name": "Object Group Member", "declared_support": "vendor_extension",
+               "provider_fixture_results": [{"transport": "https", "encoding": "JSON"}],
+               "server_cases": [], "local_catalog_results": [result], "obligations": cells}
+        summary = summarize({"protocol_version": "2.1", "rows": [row]},
+                            {"test_cases": [{"case_id": result["case_id"], "requires": {}}]})
+        self.assertEqual({"passed": 1}, cells[0]["evidence_summary"]["local"])
+        self.assertEqual("complete", cells[0]["completion_status"])
+        self.assertEqual({}, cells[1]["evidence_summary"]["local"])
+        self.assertEqual({}, cells[2]["evidence_summary"]["local"])
+        self.assertEqual({"complete": 1, "missing_binding_route_evidence": 2},
+                         summary["completion"]["cells_by_status"])
+
+    def test_vendor_extension_needs_a_binding_route_and_reports_unavailable_provider_routes(self):
+        for version, expected in (("2.0", "provider_route_unavailable"), ("2.1", "complete")):
+            with self.subTest(version=version):
+                cell = {"language": "rust", "api_level": "generic-ttlv",
+                        "expectation": "verify_provider_fixture", "case_ids": [], "case_results": []}
+                row = {
+                    "name": "Object Group Member", "declared_support": "vendor_extension",
+                    "server_cases": [], "obligations": [cell],
+                    "provider_fixture_results": [{"provider_route_available": version != "2.0"}],
+                    "local_catalog_results": [{"case_id": "test-norm-tag-tag-4200ac",
+                                                "language": "rust", "actual_api_level": "generic-ttlv",
+                                                "status": "passed"}],
+                }
+                summary = summarize({"protocol_version": version, "rows": [row]},
+                                   {"test_cases": [{"case_id": "test-norm-tag-tag-4200ac", "requires": {}}]})
+                self.assertEqual(expected, cell["completion_status"])
+                self.assertEqual({expected: 1}, summary["completion"]["cells_by_status"])
+                self.assertTrue(summary["completion"]["evidence_complete"])
+
     def test_normative_case_evidence_satisfies_its_declared_baseline_case(self):
         baseline = {"case_id": "test-attr-comment", "requires": {}}
         normative = {"case_id": "test-attr-comment-normative",
@@ -63,6 +105,23 @@ class TableEvidenceSummaryTests(unittest.TestCase):
         self.assertEqual((0, 0), (first["live_expected_cases_met_cells"],
                                  second["live_expected_cases_met_cells"]))
 
+    def test_unlisted_table_recipe_is_reported_as_missing_instead_of_crashing(self):
+        missing_id = "test-attr-certificate-attributes-normative"
+        cell = {"language": "rust", "api_level": "typed-protocol", "expectation": "verify_result",
+                "case_ids": [missing_id], "case_results": [{
+                    "case_id": missing_id, "scope": "controlled", "status": "passed",
+                    "library_correctness": "passed", "result_status_code": 0,
+                }]}
+        inventory = {"protocol_version": "2.0", "rows": [{
+            "server_cases": [missing_id], "obligations": [cell],
+        }]}
+
+        summary = summarize(inventory, {"test_cases": []})
+
+        self.assertEqual([missing_id], cell["missing_catalog_case_ids"])
+        self.assertEqual("missing_exchange_recipe", cell["completion_status"])
+        self.assertEqual({"missing_exchange_recipe": 1}, summary["completion"]["cells_by_status"])
+
     def test_controlled_success_does_not_confirm_provider_support_expectation(self):
         case_id = "returned-key-value"
         success = {"case_id": case_id, "status": "passed", "library_correctness": "passed",
@@ -79,6 +138,45 @@ class TableEvidenceSummaryTests(unittest.TestCase):
         self.assertEqual({"matched": [], "missing": [case_id]}, cell["expected_case_outcomes"]["live"])
 
         self.assertEqual("provider_behavior_differs", cell["completion_status"])
+
+    def test_provider_prerequisite_rejection_is_preserved_as_distinct_evidence(self):
+        case_id = "test-op-re-certify"
+        cell = {
+            "language": "rust", "api_level": "generic-ttlv", "expectation": "verify_result",
+            "case_results": [
+                {"case_id": case_id, "scope": "controlled", "status": "passed",
+                 "library_correctness": "passed", "result_status_code": 0},
+                {"case_id": case_id, "scope": "live", "status": "not_run",
+                 "library_correctness": "not_checked",
+                 "provider_prerequisite_issue": "provider_setup_rejected"},
+            ],
+        }
+        inventory = {"protocol_version": "2.1", "rows": [{"server_cases": [case_id], "obligations": [cell]}]}
+        catalog = {"test_cases": [{"case_id": case_id, "requires": {}}]}
+
+        summary = summarize(inventory, catalog)
+
+        self.assertEqual("provider_prerequisite_rejected", cell["completion_status"])
+        self.assertTrue(summary["completion"]["evidence_complete"])
+        self.assertFalse(summary["completion"]["complete"])
+
+    def test_provider_recipe_absence_is_not_misreported_as_prerequisite_rejection(self):
+        case_id = "test-query-username-password-credential"
+        cell = {
+            "language": "java", "api_level": "fluent", "expectation": "verify_result",
+            "case_results": [
+                {"case_id": case_id, "scope": "controlled", "status": "passed",
+                 "library_correctness": "passed", "result_status_code": 0},
+                {"case_id": case_id, "scope": "live", "status": "not_run",
+                 "library_correctness": "not_checked"},
+            ],
+        }
+        inventory = {"protocol_version": "2.1", "rows": [{"server_cases": [case_id], "obligations": [cell]}]}
+        catalog = {"test_cases": [{"case_id": case_id, "requires": {}}]}
+
+        summarize(inventory, catalog)
+
+        self.assertEqual("missing_provider_evidence", cell["completion_status"])
 
     def test_completion_requires_evidence_for_the_selected_route(self):
         archive = {"case_id": "archive", "status": "server_unsupported", "library_correctness": "passed",

@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "scope": "live",
+  "transport": "https",
+  "encoding": "JSON",
+  "protocol_version": "2.1",
+  "source_sha256": "0e22b4dcf588226ff9e3b4bf4b652f4e994b58177da0bf89442432d07ae228a9",
+  "server": {
+    "id": "cosmian-kms-5-29",
+    "product": "Cosmian KMS",
+    "version": "5.29.0",
+    "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af"
+  },
+  "observations": {
+    "ObjectGroupMember": {
+      "representation": "Enumeration",
+      "http_checks": {
+        "set": 200,
+        "read_back": 200,
+        "destroy": 200,
+        "reject_wrong_type": 422
+      },
+      "omitted_values": [
+        "Group_Member_Fresh",
+        "Group_Member_Default"
+      ]
+    },
+    "AttributeIndex": {
+      "representation": "Integer",
+      "http_checks": {
+        "set": 200,
+        "read_back": 200,
+        "destroy": 200,
+        "reject_wrong_type": 422
+      }
+    },
+    "Critical": {
+      "representation": "Boolean",
+      "http_checks": {
+        "set": 200,
+        "read_back": 200,
+        "destroy": 200,
+        "reject_wrong_type": 422
+      }
+    }
+  }
+}

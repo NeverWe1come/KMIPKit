@@ -743,7 +743,11 @@ def _mutate_description(driver, operation, identifier):
     target = _checked_exchange(driver, operation, identifier, same_id)
     expected = None if operation == DELETE_ATTRIBUTE else CHANGED_DESCRIPTION
     if target["status"] == "passed" and read(expected)["status"] != "passed":
-        return _failure("Could not verify the Description after mutation.")
+        return {**target, "status": "failed", "library_correctness": "passed",
+                "server_compatibility": "supported",
+                "diagnostic": ("Delete Attribute returned Success, but Description remained present."
+                               if operation == DELETE_ATTRIBUTE else
+                               "Add Attribute returned Success, but Description did not match the requested value.")}
     return target
 
 

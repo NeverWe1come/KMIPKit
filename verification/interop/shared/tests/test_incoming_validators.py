@@ -45,6 +45,18 @@ JAVA = JAR_CONSUMER / "build/install/java-kmip-validator/bin/java-kmip-validator
 OPERATIONS = {
     "Discover Versions": 0x1E, "Notify": 0x1B, "Put": 0x1C, "Query": 0x18, "Set Endpoint Role": 0x32,
 }
+BASELINE_ATTRIBUTE_CASES_WITHOUT_EXISTING_CONTROLLED_ROUTE = {
+    "test-attr-protection-period",
+    "test-attr-quantum-safe",
+    "test-attr-random-number-generator",
+    "test-attr-revocation-reason",
+    "test-attr-short-unique-identifier",
+    "test-attr-unique-identifier",
+    "test-attr-usage-limits",
+    "test-attr-x.509-certificate-identifier",
+    "test-attr-x.509-certificate-issuer",
+    "test-attr-x.509-certificate-subject",
+}
 
 
 def wire_item(tag, kind, payload):
@@ -3254,6 +3266,54 @@ class DirectTagValidatorTests(unittest.TestCase):
                                 route=route, normative=True,
                             )
 
+    def test_baseline_table_attribute_recipes_are_exercised_through_each_api(self):
+        """Fill baseline attribute route gaps not covered by normative variants."""
+        routes = {
+            "rust": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+            "c": ("generic-ttlv", "typed-protocol", "fluent"),
+            "java": ("generic-ttlv", "typed-protocol", "fluent"),
+            "python": ("generic-ttlv", "typed-protocol", "fluent", "high-level"),
+        }
+        entries = fromstring((ROOT / "verification/interop/shared/vectors/kmip2x-table-attributes.xml").read_bytes())
+        for minor in (0, 1):
+            protocol = f"2.{minor}"
+            catalog = normative_catalog(protocol)
+            _, inventory = build_selection(ROOT, protocol)
+            selected_baselines = {
+                row["name"]: [case_id for case_id in row["server_cases"]
+                              if case_id in BASELINE_ATTRIBUTE_CASES_WITHOUT_EXISTING_CONTROLLED_ROUTE]
+                for row in inventory["rows"] if row["kind"] == "attribute"
+            }
+            wire_values = WireValues(ROOT, protocol, [])
+            for entry in entries:
+                row_name = entry.get("row")
+                if row_name in {"Certificate Attributes", "Vendor Attribute"}:
+                    continue
+                baselines = next((ids for name, ids in selected_baselines.items()
+                                  if name.casefold() == (row_name or "").casefold()), [])
+                if not baselines:
+                    continue
+                wire, _ = encode(entry[0], wire_values)
+                tag = int.from_bytes(wire[:3], "big")
+                kind = wire[3]
+                length = int.from_bytes(wire[4:8], "big")
+                payload = wire[8:8 + length]
+                value = (int.from_bytes(payload, "big", signed=(kind in (2, 9)))
+                         if kind in (2, 5, 6, 9, 10) else payload)
+                for case_id in baselines:
+                    self.assertTrue(any(case["case_id"] == case_id for case in catalog["test_cases"]),
+                                    f"baseline recipe is absent from KMIP {protocol}: {case_id}")
+                    for language, available in installed_validators():
+                        for route in routes[language]:
+                            with self.subTest(protocol=protocol, row=row_name, case=case_id,
+                                              language=language, route=route):
+                                if not available:
+                                    self.skipTest(f"Installed {language} validator required")
+                                self.owned_key_exchange(
+                                    language, minor, case_id, 11, attribute=(tag, kind, value),
+                                    route=route, normative=True,
+                                )
+
     def test_certificate_workflows_do_not_report_prerequisite_failure_as_target_evidence(self):
         for language, available in installed_validators():
             routes = ("generic-ttlv", "typed-protocol") if language == "java" else ("generic-ttlv",)
@@ -5479,7 +5539,10 @@ class DirectTagValidatorTests(unittest.TestCase):
             env["JAVA_TOOL_OPTIONS"] = " ".join(java_options)
             return [str(JAVA), "run", "--enable-mutations", "--output-dir", str(report.parent),
                     "--artifact-manifest", str(JAR_CONSUMER / "build/artifact-manifest.json")], env
-        env["PYTHONPATH"] = str((PYTHON_CONSUMER / "src").resolve())
+        python_paths = [str((PYTHON_CONSUMER / "src").resolve())]
+        python_paths.extend(path for path in env.get("PYTHONPATH", "").split(os.pathsep) if path)
+        env["PYTHONPATH"] = os.pathsep.join(python_paths)
         env.setdefault("KMIPKIT_INTEROP_LIBRARY_COMMIT", json.loads(PYTHON_MANIFEST.read_text())["library_commit"])
-        return [sys.executable, "-m", "kmipkit_validator", "run", "--enable-mutations",
+        python = env.get("KMIPKIT_INTEROP_PYTHON", sys.executable)
+        return [python, "-m", "kmipkit_validator", "run", "--enable-mutations",
                 "--output-dir", str(report.parent), "--artifact-manifest", str(PYTHON_MANIFEST)], env

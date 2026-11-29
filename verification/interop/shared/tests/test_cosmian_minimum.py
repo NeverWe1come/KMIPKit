@@ -40,7 +40,9 @@ class CosmianMinimumTests(unittest.TestCase):
             "declared_support": "not_applicable",
             "boundary_cases": [],
             "local_applicability_results": [
-                {"language": "rust", "status": "passed", "basis": "legacy value absent"},
+                {"language": "rust", "api_levels": ["typed-protocol", "fluent", "generic-ttlv"],
+                 "status": "passed", "basis": "legacy value absent from the versioned KMIP 2.x model",
+                 "library_commit": "a" * 40, "artifact_sha256": "b" * 64},
             ],
         }
         for api_level in ("typed-protocol", "fluent", "generic-ttlv"):
@@ -60,6 +62,18 @@ class CosmianMinimumTests(unittest.TestCase):
                 self.assertEqual(case["execution"]["mutation"], "mutating")
                 self.assertEqual(case["requires"]["controlled_expected_status"], "Success")
 
+    def test_vendor_object_group_member_selects_its_raw_tag_construction_case(self):
+        for version in ("2.0", "2.1"):
+            with self.subTest(version=version):
+                catalog, inventory = build_selection(ROOT, version)
+                row = next(row for row in inventory["rows"]
+                           if row["kind"] == "attribute" and row["name"] == "Object Group Member")
+                self.assertEqual(["test-norm-tag-tag-4200ac"], row["local_cases"])
+                case = next(case for case in catalog["test_cases"]
+                            if case["case_id"] == "test-norm-tag-tag-4200ac")
+                self.assertEqual("tag", case["requires"]["target_kind"])
+                self.assertEqual("4200AC", case["requires"]["wire_value"])
+
     def test_transparent_dsa_and_dh_registration_is_required_on_the_correct_rows(self):
         for version in ("2.0", "2.1"):
             with self.subTest(version=version):
@@ -77,7 +91,10 @@ class CosmianMinimumTests(unittest.TestCase):
 
     def test_every_published_scope_row_is_retained_with_versioned_cases(self):
         snapshot = json.loads((ROOT / "verification/interop/shared/catalog/cosmian-kmip2x-support.json").read_text())
-        self.assertEqual(len(snapshot["rows"]), 159)
+        table_rows = [row for row in snapshot["rows"] if row["kind"] != "message"]
+        supplemental_messages = [row for row in snapshot["rows"] if row["kind"] == "message"]
+        self.assertEqual(len(table_rows), 157)
+        self.assertEqual([row["name"] for row in supplemental_messages], ["Request Message", "Response Message"])
         schema_dir = ROOT / "verification/interop/shared/schemas"
         validator = Draft202012Validator(json.loads((schema_dir / "test-catalog.schema.json").read_text()))
         reports = {}
@@ -92,9 +109,10 @@ class CosmianMinimumTests(unittest.TestCase):
             self.assertEqual(len(cases), len(catalog["test_cases"]))
             self.assertTrue(all(case["execution"]["protocol_versions"] == [version] for case in cases.values()))
             self.assertEqual(
-                [(row["kind"], row["name"], row[version]) for row in snapshot["rows"]],
+                [(row["kind"], row["name"], row[version]) for row in table_rows],
                 [(row["kind"], row["name"], row["declared_support"]) for row in report["rows"]],
             )
+            self.assertEqual(len(report["rows"]), 157)
             for row in report["rows"]:
                 routes = {(item["language"], item["api_level"]) for item in row["obligations"]
                           if item["api_level"] != "high-level"}

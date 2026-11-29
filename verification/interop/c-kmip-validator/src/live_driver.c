@@ -4663,7 +4663,83 @@ static kmip_execution_outcome_t local_model_success(void) {
     };
 }
 
+static bool parse_catalog_tag_endpoint(const char *text, bool upper_bound, uint32_t *value) {
+    char normalized[16];
+    size_t length = strlen(text);
+    if (length == 0 || length >= sizeof(normalized)) return false;
+    for (size_t index = 0; index < length; ++index) {
+        char character = text[index];
+        if (character == 'x' || character == 'X') {
+            normalized[index] = upper_bound ? 'F' : '0';
+        } else if ((character >= '0' && character <= '9') ||
+                   (character >= 'a' && character <= 'f') ||
+                   (character >= 'A' && character <= 'F')) {
+            normalized[index] = character;
+        } else {
+            return false;
+        }
+    }
+    normalized[length] = '\0';
+    char *end = NULL;
+    unsigned long parsed = strtoul(normalized, &end, 16);
+    if (!end || *end != '\0' || parsed > UINT32_MAX) return false;
+    *value = (uint32_t)parsed;
+    return true;
+}
+
 static kmip_execution_outcome_t execute_local_model_case(const kmip_test_case_t *test_case) {
+    if ((strcmp(test_case->target_kind, "tag") == 0 ||
+         strcmp(test_case->target_kind, "tag_range") == 0) && test_case->wire_value[0]) {
+        uint32_t raw_values[2] = {0, 0};
+        size_t value_count = 1;
+        if (strcmp(test_case->target_kind, "tag_range") == 0) {
+            char range[sizeof(test_case->wire_value)];
+            snprintf(range, sizeof(range), "%s", test_case->wire_value);
+            char *unicode_dash = strstr(range, "\xE2\x80\x93");
+            if (unicode_dash) {
+                size_t suffix_length = strlen(unicode_dash + 3);
+                unicode_dash[0] = '-';
+                memmove(unicode_dash + 1, unicode_dash + 3, suffix_length + 1);
+            }
+            char first[16] = {0}, last[16] = {0};
+            if (sscanf(range, " %15s - %15s", first, last) != 2 ||
+                !parse_catalog_tag_endpoint(first, false, &raw_values[0]) ||
+                !parse_catalog_tag_endpoint(last, true, &raw_values[1])) {
+                return local_model_failure("catalog tag range could not be parsed", test_case->case_id);
+            }
+            value_count = 2;
+        } else if (!parse_catalog_tag_endpoint(test_case->wire_value, false, &raw_values[0])) {
+            return local_model_failure("catalog tag value is not a 32-bit hexadecimal tag",
+                                       test_case->case_id);
+        }
+        bool should_be_checked = strcmp(test_case->allocation, "assigned") == 0 ||
+                                 strcmp(test_case->allocation, "extension") == 0;
+        for (size_t index = 0; index < value_count; ++index) {
+            uint32_t raw = raw_values[index];
+            kmipkit_raw_tag_t *raw_tag = NULL;
+            kmipkit_tag_t *checked_tag = NULL;
+            uint32_t observed_raw = 0;
+            int32_t raw_status = kmipkit_ttlv_raw_tag_create(raw, &raw_tag);
+            if (raw_status == 0) raw_status = kmipkit_ttlv_raw_tag_value(raw_tag, &observed_raw);
+            bool raw_roundtrip = raw_status == 0 && observed_raw == raw;
+            int32_t checked_status = raw_roundtrip
+                ? kmipkit_ttlv_raw_tag_try_checked(raw_tag, &checked_tag)
+                : KMIPKIT_ERROR_INVALID_INPUT;
+            bool checked_roundtrip = false;
+            if (checked_status == 0) {
+                observed_raw = 0;
+                checked_roundtrip = kmipkit_ttlv_tag_value(checked_tag, &observed_raw) == 0 &&
+                                    observed_raw == raw;
+            }
+            if (checked_tag) kmipkit_tag_release(checked_tag);
+            if (raw_tag) kmipkit_raw_tag_release(raw_tag);
+            if (!raw_roundtrip || (should_be_checked ? !checked_roundtrip : checked_status == 0)) {
+                return local_model_failure("generic TTLV raw/checked tag construction did not match allocation",
+                                           test_case->case_id);
+            }
+        }
+        return local_model_success();
+    }
     if (test_case->enum_type[0]) {
         if (strcmp(test_case->enum_type, "Item Type") == 0) {
             return roundtrip_all_ttlv_item_types()
@@ -8280,6 +8356,7 @@ static kmip_execution_outcome_t execute_validate_certificate_chain(kmip_live_cli
     uint8_t response_ttlv_present = 0;
     uint8_t validity_present = 0;
     uint32_t validity_indicator = 0;
+    bool unsupported_response = false;
     kmipkit_client_batch_item_metadata_v2_t metadata = {
         .struct_size = (uint32_t)sizeof(kmipkit_client_batch_item_metadata_v2_t),
         .abi_version = 2
@@ -8339,24 +8416,34 @@ static kmip_execution_outcome_t execute_validate_certificate_chain(kmip_live_cli
     if (status == 0 && response_count != 1) status = KMIPKIT_ERROR_INVALID_INPUT;
     if (status == 0) status = kmipkit_client_batch_response_item_at(response, 0, &response_item);
     if (status == 0) status = kmipkit_client_batch_item_response_metadata_v2(response_item, &metadata);
-    if (status == 0 && (metadata.operation != KMIPKIT_ENUMERATION_OPERATION_VALIDATE ||
-                        metadata.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS)) {
+    if (status == 0 && metadata.operation != KMIPKIT_ENUMERATION_OPERATION_VALIDATE) {
         record_kmip_result(&outcome, &metadata);
         status = KMIPKIT_ERROR_INVALID_INPUT;
     }
-    if (status == 0) status = kmipkit_client_batch_item_response_validate(
+    if (status == 0 && metadata.result_status != KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS) {
+        record_kmip_result(&outcome, &metadata);
+        unsupported_response = metadata.result_status == KMIPKIT_ENUMERATION_RESULT_STATUS_OPERATION_FAILED &&
+            metadata.has_result_reason &&
+            (metadata.result_reason == KMIPKIT_ENUMERATION_RESULT_REASON_OPERATION_NOT_SUPPORTED ||
+             metadata.result_reason == KMIPKIT_ENUMERATION_RESULT_REASON_FEATURE_NOT_SUPPORTED);
+        if (!unsupported_response) status = KMIPKIT_ERROR_INVALID_INPUT;
+    }
+    if (status == 0 && !unsupported_response) status = kmipkit_client_batch_item_response_validate(
         response_item, &validity_present, &validity_indicator);
-    if (status == 0) status = kmipkit_client_batch_item_response_validate_ttlv(
+    if (status == 0 && !unsupported_response) status = kmipkit_client_batch_item_response_validate_ttlv(
         response_item, &response_ttlv_present, &response_ttlv);
-    if (status == 0 && (!validity_present ||
+    if (status == 0 && !unsupported_response && (!validity_present ||
                         validity_indicator != KMIPKIT_ENUMERATION_VALIDITY_INDICATOR_VALID ||
                         !response_ttlv_present || !response_ttlv))
         status = KMIPKIT_ERROR_INVALID_INPUT;
-    outcome.success = status == 0;
+    outcome.success = status == 0 && !unsupported_response;
+    outcome.server_unsupported = unsupported_response;
     outcome.library_failed = status != 0;
     outcome.library_validated = status == 0;
-    outcome.has_result_status_code = status == 0;
-    outcome.result_status_code = KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS;
+    if (!unsupported_response && status == 0) {
+        outcome.has_result_status_code = 1;
+        outcome.result_status_code = KMIPKIT_ENUMERATION_RESULT_STATUS_SUCCESS;
+    }
     if (status != 0 && outcome.result_reason[0] == '\0')
         snprintf(outcome.result_reason, sizeof(outcome.result_reason),
                  "KMIPKit Validate response did not report a valid certificate chain (status %d)",
@@ -12349,7 +12436,14 @@ static kmip_execution_outcome_t execute_generic_description_change(kmip_live_cli
             ? &description_absent : &description_changed;
         kmip_execution_outcome_t after = execute_generic_frame(client, KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES,
             id, NULL, attr_tag, NULL, expected, NULL, NULL);
-        if (!after.success) return generic_cleanup_failure("Could not verify the Description after mutation.");
+        if (!after.success) {
+            target.success = false;
+            snprintf(target.result_reason, sizeof(target.result_reason),
+                     "%s", operation == KMIPKIT_ENUMERATION_OPERATION_DELETE_ATTRIBUTE
+                         ? "Delete Attribute returned Success, but Description remained present."
+                         : "Add Attribute returned Success, but Description did not match the requested value.");
+            return target;
+        }
     }
     return target;
 }

@@ -69,13 +69,54 @@ public final class TtlvModelChecks {
 
     static boolean supports(CatalogLoader.CatalogCase testCase) {
         var requires = testCase.requires();
-        return (requires.hasNonNull("enum_type") || requires.hasNonNull("bitmask_type"))
-                && !requires.has("target_kind") && !requires.has("exhaustive_bitmask_combinations");
+        return (requires.hasNonNull("enum_type") || requires.hasNonNull("bitmask_type")
+                || (("tag".equals(requires.path("target_kind").asText())
+                    || "tag_range".equals(requires.path("target_kind").asText()))
+                    && requires.hasNonNull("wire_value") && requires.hasNonNull("allocation")))
+                && !requires.has("exhaustive_bitmask_combinations");
     }
 
     /** Executes the generic value-preservation check associated with one local catalog case. */
     public static ModelCheck verifyLocalCase(CatalogLoader.CatalogCase testCase) {
         var requirements = testCase.requires();
+        String targetKind = requirements.path("target_kind").asText();
+        if ("tag".equals(targetKind) || "tag_range".equals(targetKind)) {
+            String wireValue = requirements.path("wire_value").asText();
+            int[] rawValues;
+            if ("tag".equals(targetKind)) {
+                if (!wireValue.matches("(?i)(?:0x)?[0-9a-f]{6}")) {
+                    return new ModelCheck(false, "catalog tag is not a six-digit hexadecimal value");
+                }
+                rawValues = new int[] {Integer.parseInt(wireValue.replaceFirst("(?i)^0x", ""), 16)};
+            } else {
+                var matcher = java.util.regex.Pattern.compile(
+                        "(?i)^\\s*([0-9a-fx]+)\\s*[-–—]\\s*([0-9a-fx]+)\\s*$")
+                        .matcher(wireValue);
+                if (!matcher.matches()) {
+                    return new ModelCheck(false, "catalog tag range is not a recognized hexadecimal range");
+                }
+                rawValues = new int[] {
+                    rangeEndpoint(matcher.group(1), false), rangeEndpoint(matcher.group(2), true)
+                };
+            }
+            boolean shouldBeChecked = requirements.path("allocation").asText().equals("assigned")
+                    || requirements.path("allocation").asText().equals("extension");
+            for (int raw : rawValues) {
+                try (RawTag rawTag = RawTag.fromRaw(raw)) {
+                    if (rawTag.raw() != raw) {
+                        return new ModelCheck(false, "raw TTLV tag did not preserve its value");
+                    }
+                    try (Tag tag = rawTag.checked()) {
+                        if (!shouldBeChecked || tag.raw() != raw) {
+                            return new ModelCheck(false, "checked TTLV tag did not match allocation");
+                        }
+                    } catch (RuntimeException rejected) {
+                        if (shouldBeChecked) return new ModelCheck(false, "assigned checked TTLV tag was rejected");
+                    }
+                }
+            }
+            return new ModelCheck(true, "raw and checked TTLV tag construction");
+        }
         if (requirements.hasNonNull("enum_type")) {
             long constructed = constructAndReadEnumeration(0xf0000001L);
             long decoded = decodeEnumeration(0xf0000001L);
@@ -87,6 +128,12 @@ public final class TtlvModelChecks {
             return new ModelCheck(constructed == decoded, "generic integer mask construction and decoding");
         }
         return new ModelCheck(false, "local model case has no supported generic value type");
+    }
+
+    private static int rangeEndpoint(String value, boolean upperBound) {
+        String endpoint = value.replaceAll("(?i)x", upperBound ? "F" : "0");
+        if (endpoint.length() > 8) throw new IllegalArgumentException("tag range endpoint is too long");
+        return (int) Long.parseLong(endpoint, 16);
     }
 
     private static TtlvStructure appendEnumeration(TtlvStructure structure, int tagValue, long value) {

@@ -308,6 +308,12 @@ bool kmip_load_catalog_with_digest(const char *json_path, kmip_test_case_t *out_
                                    sizeof(test_case->enum_type)) &&
             load_optional_requires(&document, requires, "bitmask_type", test_case->bitmask_type,
                                    sizeof(test_case->bitmask_type)) &&
+            load_optional_requires(&document, requires, "target_kind", test_case->target_kind,
+                                   sizeof(test_case->target_kind)) &&
+            load_optional_requires(&document, requires, "wire_value", test_case->wire_value,
+                                   sizeof(test_case->wire_value)) &&
+            load_optional_requires(&document, requires, "allocation", test_case->allocation,
+                                   sizeof(test_case->allocation)) &&
             copy_member(&document, scenario_parameters, "cancel_result",
                         test_case->cancellation_result, sizeof(test_case->cancellation_result), false);
         if (!valid) {
@@ -622,6 +628,7 @@ static const char *server_compatibility_name(const kmip_case_result_t *result) {
     if (result->status == CASE_STATUS_SERVER_UNSUPPORTED) return "unsupported";
     if (result->status == CASE_STATUS_POLICY_RESTRICTED) return "policy_restricted";
     if (!result->has_result_status_code) return "unknown";
+    if (result->result_status_code == 0) return "supported";
     switch (result->status) {
         case CASE_STATUS_PASSED: return "supported";
         case CASE_STATUS_SERVER_UNSUPPORTED: return "unsupported";

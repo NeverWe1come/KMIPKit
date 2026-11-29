@@ -30,6 +30,10 @@ const ADD_ATTRIBUTE: u32 = 13;
 const MODIFY_ATTRIBUTE: u32 = 14;
 const DELETE_ATTRIBUTE: u32 = 15;
 const SUCCESS_PAYLOAD_MISMATCH: &str = "generic response returned Success with an invalid payload";
+const DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH: &str =
+    "Delete Attribute Success response omitted or changed its required Unique Identifier";
+const DELETE_ATTRIBUTE_POSTCONDITION_MISMATCH: &str =
+    "Delete Attribute returned Success, but Description remained present";
 const OBTAIN_LEASE: u32 = 16;
 const GET_USAGE_ALLOCATION: u32 = 0x11;
 const ACTIVATE: u32 = 18;
@@ -341,6 +345,12 @@ fn failure(case: &Case, diagnostic: &'static str) -> CaseResult {
     if diagnostic == SUCCESS_PAYLOAD_MISMATCH {
         result.result_status_code = Some(0);
         result.result_status = Some("Success".to_owned());
+    }
+    if matches!(diagnostic, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH | DELETE_ATTRIBUTE_POSTCONDITION_MISMATCH) {
+        result.result_status_code = Some(0);
+        result.result_status = Some("Success".to_owned());
+        result.library_correctness = "passed";
+        result.server_compatibility = "supported";
     }
     result
 }
@@ -795,11 +805,20 @@ fn mutate_description(
         fields.push(description_wrapper(0x0042_013d, CHANGED_DESCRIPTION)?);
     }
     let observed = exchange_payload(connection, version, operation, fields, |batch| {
-        Ok(text_identifier(batch).as_deref() == Some(id))
+        let identifier_matches = text_identifier(batch).as_deref() == Some(id);
+        if operation == DELETE_ATTRIBUTE && !identifier_matches {
+            return Err(DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH);
+        }
+        Ok(identifier_matches)
     })?;
     if observed == (0, None) {
         let expected = (operation != DELETE_ATTRIBUTE).then_some(CHANGED_DESCRIPTION);
-        if read(expected)? != (0, None) {
+        let after = read(expected);
+        if after != Ok((0, None)) {
+            if operation == DELETE_ATTRIBUTE && after == Err(SUCCESS_PAYLOAD_MISMATCH) {
+                return Err(DELETE_ATTRIBUTE_POSTCONDITION_MISMATCH);
+            }
+            after?;
             return Err("could not verify the Description after mutation");
         }
     }
@@ -1325,7 +1344,7 @@ fn check_response(
 
 #[cfg(test)]
 mod tests {
-    use super::{failure, SUCCESS_PAYLOAD_MISMATCH};
+    use super::{failure, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH, SUCCESS_PAYLOAD_MISMATCH};
     use crate::models::Case;
 
     #[test]
@@ -1343,6 +1362,25 @@ mod tests {
         assert_eq!(result.status, "failed");
         assert_eq!(result.result_status_code, Some(0));
         assert_eq!(result.result_status.as_deref(), Some("Success"));
+    }
+
+    #[test]
+    fn classifies_missing_delete_attribute_response_identifier_as_provider_mismatch() {
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "case_id": "test-op-delete-attribute",
+            "operation": "Delete Attribute",
+            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "mutating"},
+            "normative_refs": [],
+            "requires": {}
+        })).expect("fixture case is valid");
+
+        let result = failure(&case, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH);
+
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.library_correctness, "passed");
+        assert_eq!(result.server_compatibility, "supported");
+        assert_eq!(result.result_status_code, Some(0));
+        assert!(result.diagnostic.contains("required Unique Identifier"));
     }
 }
 

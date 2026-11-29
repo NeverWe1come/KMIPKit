@@ -1,0 +1,203 @@
+{
+  "case": {
+    "assertions": [
+      "response_matches_operation_contract",
+      "state_effect_matches_expectation"
+    ],
+    "case_id": "test-op-delete-attribute"
+  },
+  "interpretation": "Cosmian KMS 5.29.0 generic TTLV Delete Attribute requests receive KMIP Success (Result Status 0), but the Description remains present. The library validates the request and response shapes; the failed postcondition is recorded as provider behavior.",
+  "provider": {
+    "id": "cosmian-kms-5-29",
+    "product": "Cosmian KMS",
+    "version": "5.29.0"
+  },
+  "results": [
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "24b0f11c91c67572db87c2a89bc38594da27f1312baecf3beff8cb59816f4f3a",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present.",
+      "language": "c",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.0",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "c-1795911175-060786339",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "a656c01f36f565e7f27ae1fa3953ed32b271c483a6702d78e6ad62ce56667689",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present.",
+      "language": "java",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.0",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "java-d19c4c20-4879-418c-a9c5-0f5e9d04fadd",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "2124d9df1b58cd5d2ea0ebe92fdd1662ac4dbddd5d3568a3a01f08c2e226db3b",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present.",
+      "language": "python",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.0",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "python-9b78294c-24b8-4897-89d3-5082c3437b5e",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "f7d92260c2d97f2a930be5091a95a5631a3ed8dc472204fb7c11ec3f5c762ecb",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present",
+      "language": "rust",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.0",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "rust-cca885df-4f70-4dcd-b7a2-4970f73113ea",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "24b0f11c91c67572db87c2a89bc38594da27f1312baecf3beff8cb59816f4f3a",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present.",
+      "language": "c",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.1",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "c-1795911178-146099531",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "a656c01f36f565e7f27ae1fa3953ed32b271c483a6702d78e6ad62ce56667689",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present.",
+      "language": "java",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.1",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "java-870e81c8-a655-418a-a99b-310d8e408eeb",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "2124d9df1b58cd5d2ea0ebe92fdd1662ac4dbddd5d3568a3a01f08c2e226db3b",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present.",
+      "language": "python",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.1",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "python-ddc05773-ace9-49c9-b170-f52341fa2025",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    },
+    {
+      "api_level": "generic-ttlv",
+      "artifact_sha256": "f7d92260c2d97f2a930be5091a95a5631a3ed8dc472204fb7c11ec3f5c762ecb",
+      "case_id": "test-op-delete-attribute",
+      "catalog_sha256": "a9e3642b3fd8077257971e2665c13e627377cbc759edeb156476ca3a2a803d05",
+      "diagnostic": "Delete Attribute returned Success, but Description remained present",
+      "language": "rust",
+      "library_commit": "b5dd9c9563a5eae6aa0b3759dd997605b5448b66",
+      "library_correctness": "passed",
+      "protocol_version": "2.1",
+      "recipe_sha256": "eaa75386e7bb3cede6ac76d4a1ee864308cca6ce098ed5ce4d9c965b3d642a7a",
+      "result_status_code": 0,
+      "row_name": "Delete Attribute",
+      "run_id": "rust-134f8ee3-0b6a-4402-a64c-98e60b6c6e80",
+      "server": {
+        "configuration_fingerprint": "60326ab3ab8950e813d44049c79c912a2a120ae66b7af776e5d61c1054b144af",
+        "id": "cosmian-kms-5-29",
+        "product": "Cosmian KMS",
+        "version": "5.29.0"
+      },
+      "server_compatibility": "supported",
+      "status": "failed"
+    }
+  ],
+  "schema_version": "1.0",
+  "scope": "live"
+}
