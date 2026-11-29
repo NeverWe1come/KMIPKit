@@ -153,7 +153,10 @@ int main(void) {
         kmip21_cases += (catalog[index].protocol_version_mask & KMIP_VERSION_MASK_2_1) != 0;
         local_model_cases += strcmp(catalog[index].mode, "local_model") == 0;
         local_value_cases += strcmp(catalog[index].mode, "local_model") == 0 &&
-            (catalog[index].enum_type[0] || catalog[index].bitmask_type[0]);
+            (catalog[index].enum_type[0] || catalog[index].bitmask_type[0] ||
+             ((strcmp(catalog[index].target_kind, "tag") == 0 ||
+               strcmp(catalog[index].target_kind, "tag_range") == 0) &&
+              catalog[index].wire_value[0]));
         cases_with_normative_sections += catalog[index].normative_sections[0][0] != '\0' ||
                                           catalog[index].normative_sections[1][0] != '\0';
     }
