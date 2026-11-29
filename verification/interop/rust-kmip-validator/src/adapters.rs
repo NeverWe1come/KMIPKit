@@ -394,7 +394,7 @@ pub(crate) fn attributes_with_usage(
         item(0x0042_002a, Value::integer(bits))?,
         item(
             0x0042_002c,
-            Value::integer(usage_mask.unwrap_or_else(|| match algorithm {
+            Value::integer(usage_mask.unwrap_or(match algorithm {
                 4 | 6 => 3,
                 9 => 0x180,
                 _ => 0x0c,

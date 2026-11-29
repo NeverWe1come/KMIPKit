@@ -136,6 +136,7 @@ pub(crate) fn build(
     }
 }
 
+#[allow(clippy::too_many_lines)] // Keep each managed-object translation auditable beside its source request.
 fn build_managed(
     client: &mut Client,
     source: ClientRequest,
@@ -151,7 +152,7 @@ fn build_managed(
                 .view()
                 .children()
                 .iter()
-                .any(|field| !matches!(field.tag().raw(), 0x0042_0126 | 0x0042_0127 | 0x0042_0128))
+                .any(|field| !matches!(field.tag().raw(), 0x0042_0126..=0x0042_0128))
             {
                 return Err(
                     "Create Key Pair fixture has fields without an equivalent Fluent recipe",
@@ -326,7 +327,7 @@ fn key_pair_algorithm_and_length(attributes: &AttributeSet) -> Result<(u32, i32)
             item.tag().raw(),
             item.with_value(|value| match value {
                 ValueView::Enumeration(value) => Ok(Some((*value, true))),
-                ValueView::Integer(value) => Ok(Some((*value as u32, false))),
+                ValueView::Integer(value) => Ok(Some((value.cast_unsigned(), false))),
                 _ => Ok(None),
             })?,
         ) {
@@ -341,6 +342,7 @@ fn key_pair_algorithm_and_length(attributes: &AttributeSet) -> Result<(u32, i32)
     ))
 }
 
+#[allow(clippy::too_many_lines)] // Keep lifecycle request translations and required-field checks together.
 fn build_lifecycle(
     client: &mut Client,
     source: ClientRequest,
@@ -530,6 +532,7 @@ fn build_lifecycle(
     })
 }
 
+#[allow(clippy::too_many_lines)] // Keep object request translations and required-field checks together.
 fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequest, &'static str> {
     let request = client.request();
     let invalid = |_| "Fluent builder rejected the typed recipe inputs";
@@ -646,7 +649,12 @@ fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequ
                 .unique_identifier(source.unique_identifier().clone())
                 .object_type(source.object_type())
                 .attributes(attributes(source.attributes())?)
-                .object(source.object().try_clone().map_err(|_| "Import object copy failed")?);
+                .object(
+                    source
+                        .object()
+                        .try_clone()
+                        .map_err(|_| "Import object copy failed")?,
+                );
             if let Some(value) = source.replace_existing() {
                 builder = builder.replace_existing(value);
             }

@@ -455,6 +455,10 @@ class PythonKmipDriver:
             from kmipkit import protocol_values
             with request.query() as builder:
                 return builder.functions([protocol_values.QueryFunction.QUERY_OPERATIONS, protocol_values.QueryFunction.QUERY_OBJECTS]).build()
+        if operation == "Poll":
+            return request.poll(b"KMIPKit-async-correlation").build()
+        if operation == "Cancel":
+            return request.cancel(b"KMIPKit-async-correlation").build()
         if operation == "RNG Retrieve":
             with request.rng_retrieve(32) as builder:
                 return builder.build()
@@ -1561,7 +1565,7 @@ class PythonKmipDriver:
             if operation in {"Encrypt", "Decrypt", "MAC", "MAC Verify", "Sign", "Signature Verify", "Hash"}
             else self._structure([])
         )
-        attrs = self._fixture_attributes(name)
+        attrs = self._fixture_attributes(name, usage_mask=4 if operation == "Derive Key" else None)
         try:
             if operation == "Discover Versions":
                 ver = tuple(int(p) for p in self._connection["protocol_version"].split("."))
@@ -1572,6 +1576,12 @@ class PythonKmipDriver:
                 return extension.client_batch_item_query(
                     [protocol_values.QueryFunction.QUERY_OPERATIONS, protocol_values.QueryFunction.QUERY_OBJECTS]
                 )
+            if operation == "Poll":
+                with extension.PollRequest.create(b"KMIPKit-async-correlation") as request:
+                    return extension.client_batch_item_poll_from_request(request)
+            if operation == "Cancel":
+                with extension.CancelRequest.create(b"KMIPKit-async-correlation") as request:
+                    return extension.client_batch_item_cancel_from_request(request)
             if operation == "Get Constraints":
                 return extension.client_batch_item_get_constraints()
             if operation == "Login":

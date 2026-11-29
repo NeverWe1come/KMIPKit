@@ -44,13 +44,13 @@ impl Attempt<'_> {
             .filter(|value| value.with_bytes(|bytes| !bytes.is_empty()))
         else {
             return Err(Failure::ObservedAssertion(
-                observed,
+                Box::new(observed),
                 "multipart Hash did not return a correlation value",
             ));
         };
         if observed.bytes.is_some() {
             return Err(Failure::ObservedAssertion(
-                observed,
+                Box::new(observed),
                 "multipart Hash returned a digest before Final",
             ));
         }
@@ -65,7 +65,7 @@ impl Attempt<'_> {
         });
         if observed.bytes.is_some() || !update_correlation_matches {
             return Err(Failure::ObservedAssertion(
-                observed,
+                Box::new(observed),
                 "multipart Hash returned unexpected Update fields",
             ));
         }
@@ -301,7 +301,7 @@ fn verify_digest(response: Observed, input: &[u8]) -> Result<Observed, Failure> 
             .is_some_and(|bytes| bytes.with_bytes(|value| value == &digest[..]))
     {
         return Err(Failure::ObservedAssertion(
-            response,
+            Box::new(response),
             "Hash did not return the SHA-256 known answer",
         ));
     }

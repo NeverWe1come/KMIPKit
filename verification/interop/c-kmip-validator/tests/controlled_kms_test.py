@@ -1227,7 +1227,11 @@ def main() -> int:
     expected_operations += (1, 11, 20) * len(extra_attr_cases)
     local_value_cases = sum(
         case["execution"]["mode"] == "local_model"
-        and ("enum_type" in case["requires"] or "bitmask_type" in case["requires"])
+        and (
+            "enum_type" in case["requires"]
+            or "bitmask_type" in case["requires"]
+            or case["requires"].get("target_kind") in {"tag", "tag_range"}
+        )
         for case in version_cases
     )
     with tempfile.TemporaryDirectory(prefix="kmipkit-c-live-") as raw_directory:

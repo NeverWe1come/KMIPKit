@@ -1,14 +1,14 @@
 //! KMIP 2.x exchanges constructed using public raw-tag models.
-use crate::driver::{item, structure, transport_config, Observed};
+use crate::driver::{Observed, item, structure, transport_config};
 use crate::generic_wire::encode;
 use crate::models::{Case, CaseResult, Connection, Result};
+use kmipkit::RequestOptions;
 use kmipkit::protocol::{
     CancelResponse, DiscoverVersionsResponse, HashResponse, LocateResponse, PingResponse,
     PollResponse, ProtocolVersion, ResponseBatchItemView, ResponseHeaderView, ResponseMessage,
     RngRetrieveResponse, SecretBytes,
 };
-use kmipkit::ttlv::{codec, Item, Value, ValueView};
-use kmipkit::RequestOptions;
+use kmipkit::ttlv::{Item, Value, ValueView, codec};
 use kmipkit_transport::RawTlsTransport;
 use sha2::{Digest, Sha256};
 
@@ -346,7 +346,10 @@ fn failure(case: &Case, diagnostic: &'static str) -> CaseResult {
         result.result_status_code = Some(0);
         result.result_status = Some("Success".to_owned());
     }
-    if matches!(diagnostic, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH | DELETE_ATTRIBUTE_POSTCONDITION_MISMATCH) {
+    if matches!(
+        diagnostic,
+        DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH | DELETE_ATTRIBUTE_POSTCONDITION_MISMATCH
+    ) {
         result.result_status_code = Some(0);
         result.result_status = Some("Success".to_owned());
         result.library_correctness = "passed";
@@ -355,6 +358,7 @@ fn failure(case: &Case, diagnostic: &'static str) -> CaseResult {
     result
 }
 
+#[allow(clippy::too_many_lines)] // Keep owned-key setup, assertion and cleanup ordering explicit.
 fn run_owned_key(
     case: &Case,
     connection: &Connection,
@@ -1339,49 +1343,10 @@ fn check_response(
             "generic asynchronous response payload did not satisfy the case"
         });
     }
-    Ok((status, batch.result_reason().map(kmipkit::ResultReason::raw)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{failure, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH, SUCCESS_PAYLOAD_MISMATCH};
-    use crate::models::Case;
-
-    #[test]
-    fn preserves_success_status_when_the_server_payload_differs_from_the_recipe() {
-        let case: Case = serde_json::from_value(serde_json::json!({
-            "case_id": "test-query-extension-information",
-            "operation": "Query",
-            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "read_only"},
-            "normative_refs": [],
-            "requires": {}
-        })).expect("fixture case is valid");
-
-        let result = failure(&case, SUCCESS_PAYLOAD_MISMATCH);
-
-        assert_eq!(result.status, "failed");
-        assert_eq!(result.result_status_code, Some(0));
-        assert_eq!(result.result_status.as_deref(), Some("Success"));
-    }
-
-    #[test]
-    fn classifies_missing_delete_attribute_response_identifier_as_provider_mismatch() {
-        let case: Case = serde_json::from_value(serde_json::json!({
-            "case_id": "test-op-delete-attribute",
-            "operation": "Delete Attribute",
-            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "mutating"},
-            "normative_refs": [],
-            "requires": {}
-        })).expect("fixture case is valid");
-
-        let result = failure(&case, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH);
-
-        assert_eq!(result.status, "failed");
-        assert_eq!(result.library_correctness, "passed");
-        assert_eq!(result.server_compatibility, "supported");
-        assert_eq!(result.result_status_code, Some(0));
-        assert!(result.diagnostic.contains("required Unique Identifier"));
-    }
+    Ok((
+        status,
+        batch.result_reason().map(kmipkit::ResultReason::raw),
+    ))
 }
 
 pub(crate) fn asynchronous(
@@ -2246,4 +2211,46 @@ fn extended_sign_ops(
 
 pub(crate) fn node(tag: u32, children: Vec<Item>) -> Result<Item> {
     item(tag, Value::structure(structure(tag, children)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH, SUCCESS_PAYLOAD_MISMATCH, failure};
+    use crate::models::Case;
+
+    #[test]
+    fn preserves_success_status_when_the_server_payload_differs_from_the_recipe() {
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "case_id": "test-query-extension-information",
+            "operation": "Query",
+            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "read_only"},
+            "normative_refs": [],
+            "requires": {}
+        })).expect("fixture case is valid");
+
+        let result = failure(&case, SUCCESS_PAYLOAD_MISMATCH);
+
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.result_status_code, Some(0));
+        assert_eq!(result.result_status.as_deref(), Some("Success"));
+    }
+
+    #[test]
+    fn classifies_missing_delete_attribute_response_identifier_as_provider_mismatch() {
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "case_id": "test-op-delete-attribute",
+            "operation": "Delete Attribute",
+            "execution": {"mode": "server_exchange", "protocol_versions": ["2.0"], "mutation": "mutating"},
+            "normative_refs": [],
+            "requires": {}
+        })).expect("fixture case is valid");
+
+        let result = failure(&case, DELETE_ATTRIBUTE_RESPONSE_UID_MISMATCH);
+
+        assert_eq!(result.status, "failed");
+        assert_eq!(result.library_correctness, "passed");
+        assert_eq!(result.server_compatibility, "supported");
+        assert_eq!(result.result_status_code, Some(0));
+        assert!(result.diagnostic.contains("required Unique Identifier"));
+    }
 }

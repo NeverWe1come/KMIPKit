@@ -178,4 +178,6 @@ jobs:
 
       - name: Run shared catalog, profile, and report contract tests
         working-directory: .
+        env:
+          KMIPKIT_REQUIRED_INTEROP_VALIDATOR: java
         run: python3 -B -m unittest discover -s verification/interop/shared/tests -p 'test_*.py' -v

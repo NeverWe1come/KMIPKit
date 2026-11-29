@@ -433,12 +433,14 @@ class ValidatorContractTests(unittest.TestCase):
         by_id = {case["case_id"]: case for case in plan["cases"]}
         for case_id, phrase in (
             ("test-s2c-query", "server-initiated"),
-            ("test-batch-create-activate-destroy", "ID Placeholder"),
             ("test-multipart-encrypt-aes-cbc", "multipart Init"),
         ):
             with self.subTest(case_id=case_id):
                 self.assertFalse(by_id[case_id]["route_available"])
                 self.assertIn(phrase, by_id[case_id]["limitation"])
+        batch_case = by_id["test-batch-create-activate-destroy"]
+        self.assertTrue(batch_case["route_available"])
+        self.assertEqual(batch_case["status"], "planned")
 
     def test_equivalence_verifier_and_cleanup_guard(self):
         same = NormalizedResponse(status="Success", object_type="SymmetricKey")
