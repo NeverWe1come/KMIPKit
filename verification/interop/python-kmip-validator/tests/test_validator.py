@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import importlib
 import json
@@ -54,7 +54,8 @@ class ValidatorContractTests(unittest.TestCase):
         self.assertTrue(PythonKmipDriver.supports(by_id["test-op-ping"], "typed-protocol"))
         self.assertFalse(PythonKmipDriver.supports(by_id["test-s2c-query"], "typed-protocol"))
         self.assertFalse(PythonKmipDriver.supports(by_id["test-enum-cryptographic-algorithm"], "typed-protocol"))
-        self.assertFalse(PythonKmipDriver.supports(by_id["test-op-query"], "high-level"))
+        self.assertTrue(PythonKmipDriver.supports(by_id["test-op-query"], "high-level"))
+        self.assertFalse(PythonKmipDriver.supports(by_id["test-s2c-query"], "high-level"))
         self.assertTrue(PythonKmipDriver.supports(by_id["test-op-create"], "typed-protocol"))
 
     def test_python_driver_exercises_the_public_high_level_attribute_requests(self):
@@ -388,6 +389,13 @@ class ValidatorContractTests(unittest.TestCase):
         self.assertFalse(planned["network_attempted"])
         self.assertGreater(len(planned["cases"]), 0)
 
+    def test_unknown_case_is_rejected_before_artifact_or_tls_validation(self):
+        error = io.StringIO()
+        with redirect_stderr(error):
+            self.assertEqual(main(["run", "--connection", str(CONNECTION),
+                                   "--case", "unknown-test-case"]), 2)
+        self.assertIn("no unique case for the selected protocol version", error.getvalue())
+
     def test_preflight_includes_the_same_offline_plan_and_local_api_gaps(self):
         output = io.StringIO()
         with redirect_stdout(output):
@@ -425,12 +433,14 @@ class ValidatorContractTests(unittest.TestCase):
         by_id = {case["case_id"]: case for case in plan["cases"]}
         for case_id, phrase in (
             ("test-s2c-query", "server-initiated"),
-            ("test-batch-create-activate-destroy", "ID Placeholder"),
             ("test-multipart-encrypt-aes-cbc", "multipart Init"),
         ):
             with self.subTest(case_id=case_id):
                 self.assertFalse(by_id[case_id]["route_available"])
                 self.assertIn(phrase, by_id[case_id]["limitation"])
+        batch_case = by_id["test-batch-create-activate-destroy"]
+        self.assertTrue(batch_case["route_available"])
+        self.assertEqual(batch_case["status"], "planned")
 
     def test_equivalence_verifier_and_cleanup_guard(self):
         same = NormalizedResponse(status="Success", object_type="SymmetricKey")

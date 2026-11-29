@@ -27,7 +27,23 @@ static kmip_execution_outcome_t test_execute_case(
         .policy_restricted = strcmp(test_case->case_id, "test-policy-restricted") == 0,
         .result_reason = {0}
     };
+    if (strcmp(test_case->case_id, "test-create") == 0)
+        snprintf(outcome.result_reason, sizeof(outcome.result_reason), "test success diagnostic");
     return outcome;
+}
+
+static void test_authenticated_query_function_count_limits(void) {
+    const uint32_t functions[1025] = {KMIPKIT_ENUMERATION_QUERY_FUNCTION_QUERY_OPERATIONS};
+    kmipkit_authentication_t *authentication = NULL;
+    kmipkit_client_batch_response_t *response = NULL;
+
+    assert(kmipkit_client_query_with_authentication_v1(
+        NULL, functions, 0, &authentication, NULL, &response) == KMIPKIT_ERROR_INVALID_INPUT);
+    assert(kmipkit_client_query_with_authentication_v1(
+        NULL, functions, 1025, &authentication, NULL, &response) == KMIPKIT_ERROR_RESOURCE_LIMIT);
+    assert(kmipkit_client_query_with_authentication_v1(
+        NULL, functions, 1, NULL, NULL, &response) == KMIPKIT_ERROR_INVALID_INPUT);
+    assert(authentication == NULL && response == NULL);
 }
 
 static void test_get_attribute_list_request_identifier_forms(void) {
@@ -126,7 +142,7 @@ int main(void) {
     assert(catalog != NULL);
     assert(kmip_load_catalog("../shared/catalog/kmipkit-2x-matrix-catalog.json",
                              catalog, &catalog_count));
-    assert(catalog_count == 2697);
+    assert(catalog_count == 2699);
     size_t kmip20_cases = 0;
     size_t kmip21_cases = 0;
     size_t local_model_cases = 0;
@@ -137,7 +153,10 @@ int main(void) {
         kmip21_cases += (catalog[index].protocol_version_mask & KMIP_VERSION_MASK_2_1) != 0;
         local_model_cases += strcmp(catalog[index].mode, "local_model") == 0;
         local_value_cases += strcmp(catalog[index].mode, "local_model") == 0 &&
-            (catalog[index].enum_type[0] || catalog[index].bitmask_type[0]);
+            (catalog[index].enum_type[0] || catalog[index].bitmask_type[0] ||
+             ((strcmp(catalog[index].target_kind, "tag") == 0 ||
+               strcmp(catalog[index].target_kind, "tag_range") == 0) &&
+              catalog[index].wire_value[0]));
         cases_with_normative_sections += catalog[index].normative_sections[0][0] != '\0' ||
                                           catalog[index].normative_sections[1][0] != '\0';
     }
@@ -189,6 +208,7 @@ int main(void) {
     kmipkit_client_batch_item_release(public_item);
 
     // 0aa. The installed typed request API supports both optional identifier branches.
+    test_authenticated_query_function_count_limits();
     test_get_attribute_list_request_identifier_forms();
 
     // 0b. Generic TTLV construction and navigation use the installed library.
@@ -290,6 +310,7 @@ int main(void) {
     assert(summary.unsupported == 1);
     assert(summary.policy_restricted == 1);
     assert(summary.results[0].status == CASE_STATUS_PASSED);
+    assert(strcmp(summary.results[0].detail, "test success diagnostic") == 0);
     assert(summary.results[1].status == CASE_STATUS_NOT_RUN);
     assert(summary.results[2].status == CASE_STATUS_SERVER_UNSUPPORTED);
     assert(summary.results[3].status == CASE_STATUS_POLICY_RESTRICTED);

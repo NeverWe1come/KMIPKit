@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from verification.interop.shared.tools import campaign
-from verification.interop.shared.tools.catalog_reports import load_catalog_reports
+from verification.interop.shared.tools.catalog_reports import load_catalog_reports, materialize_cases
 
 
 class CampaignTests(unittest.TestCase):
@@ -76,6 +76,21 @@ class CampaignTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside the campaign"):
                 load_catalog_reports([("live", path)], (catalog,), ("rust",), ("2.0",), campaign.read_validated)
 
+    def test_not_run_case_keeps_its_configured_api_level(self):
+        case = {"case_id": "test-op-sign", "status": "not_run", "library_correctness": "not_checked",
+                "diagnostic": "the server rejected a required setup operation"}
+        metadata = {"test-op-sign": {
+            "operation": "Sign", "requires": {}, "isolation_recipe": {},
+            "execution": {"mode": "server_exchange", "steps": [], "assertions": [], "mutation": "read_only"},
+        }}
+
+        case["server_compatibility"] = "unknown"
+        [result] = materialize_cases([case], metadata, "live", Path("results.json"), "high-level")
+
+        self.assertEqual("high-level", result["actual_api_level"])
+        self.assertEqual("provider_setup_rejected", result["provider_prerequisite_issue"])
+        self.assertNotIn("diagnostic", result)
+
     def test_controlled_and_live_evidence_remain_independent(self):
         profile = {"server": {"id": "kms"}, "operations": {"query": {"supported": True}}}
         server = {"id": "kms", "product": "Test", "version": "1", "configuration_fingerprint": "c" * 64}
@@ -105,10 +120,16 @@ class CampaignTests(unittest.TestCase):
         result = campaign.report(matrix, digest, [], ("rust",))
         with tempfile.TemporaryDirectory() as tmpdir:
             output = Path(tmpdir)
-            campaign.write_report(output, result)
+            tables = [{"protocol_version": "2.1", "rows": 159,
+                       "completion": {"cells_by_status": {"provider_behavior_differs": 1}}}]
+            campaign.write_report(output, result, table_summaries=tables)
             page = (output / "index.html").read_text(encoding="utf-8")
             self.assertIn("\\u003c/script>", page)
-            self.assertIn("1", (output / "summary.md").read_text(encoding="utf-8"))
+            self.assertIn('"cosmian_table":', page)
+            self.assertIn("| [2.1](cosmian-2.1.json) | 159 | provider behavior differs | 1 |",
+                          (output / "summary.md").read_text(encoding="utf-8"))
+            overview = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(overview["cosmian_table"], tables)
             self.assertEqual(json.loads((output / "checks.jsonl").read_text(encoding="utf-8"))["case_id"], "</script>")
 
     def test_live_schema_requires_server_identity(self):

@@ -17,7 +17,11 @@ def main() -> int:
     cases = json.loads(catalog.read_text(encoding="utf-8"))["test_cases"]
     expected_local_cases = sum(
         case["execution"]["mode"] == "local_model"
-        and ("enum_type" in case["requires"] or "bitmask_type" in case["requires"])
+        and (
+            "enum_type" in case["requires"]
+            or "bitmask_type" in case["requires"]
+            or case["requires"].get("target_kind") in {"tag", "tag_range"}
+        )
         for case in cases
     )
     with tempfile.TemporaryDirectory(prefix="kmipkit-c-offline-") as raw_directory:

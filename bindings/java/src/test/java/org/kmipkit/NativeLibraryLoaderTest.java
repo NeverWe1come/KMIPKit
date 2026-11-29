@@ -252,7 +252,8 @@ final class NativeLibraryLoaderTest {
             Set<PosixFilePermission> filePermissions = Files.getPosixFilePermissions(first);
             assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE,
                     PosixFilePermission.OWNER_EXECUTE), directoryPermissions);
-            assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.OWNER_EXECUTE),
                     filePermissions);
         } else if (Files.getFileStore(first).supportsFileAttributeView("acl")) {
             assertPrivateAcl(first.getParent());

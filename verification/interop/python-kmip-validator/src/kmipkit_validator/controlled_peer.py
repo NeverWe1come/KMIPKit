@@ -128,6 +128,12 @@ def ping_response(request: bytes, status: int, reason: int | None, protocol_mino
                 response_payload.append(item(0x420006, 8, asynchronous_correlation_value))
             if cancellation_result is not None:
                 response_payload.append(enumeration(0x420012, cancellation_result))
+            if item_status == 0 and int.from_bytes(operation_bytes, "big") == 0x18:
+                response_payload.extend((
+                    enumeration(0x42005C, 0x01),
+                    enumeration(0x42005C, 0x18),
+                    enumeration(0x420057, 0x02),
+                ))
             if item_status == 0 and int.from_bytes(operation_bytes, "big") == 0x0C:
                 response_payload.extend((
                     item(0x420094, 7, b"KMIPKit-python-route"),

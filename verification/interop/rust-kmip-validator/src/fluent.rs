@@ -1,47 +1,73 @@
 //! Construct the target of an existing recipe with the installed Fluent API.
 
 use crate::models::Case;
-use kmipkit::protocol::{AttributeSet, GetRequest};
+use kmipkit::protocol::{
+    AttributeSet, CryptographicAlgorithm, GetRequest, ObjectType, OpaqueObjectContext, SecretBytes,
+    SplitKeyReference, UniqueIdentifier,
+};
+use kmipkit::ttlv::ValueView;
 use kmipkit::{Client, ClientRequest};
 
 pub(crate) fn supports(case: &Case) -> bool {
     !matches!(
         case.requires["workflow_type"].as_str(),
-        Some("server_to_client" | "async_poll" | "batch_id_placeholder" | "multipart_streaming")
-    ) && matches!(
-        case.operation.as_str(),
-        "Create"
-            | "Create Group"
-            | "Create User"
-            | "Create Credential"
-            | "Deactivate"
-            | "Obliterate"
-            | "Encapsulate"
-            | "Decapsulate"
-            | "Query"
-            | "Discover Versions"
-            | "Add Attribute"
-            | "Set Attribute"
-            | "Modify Attribute"
-            | "Delete Attribute"
-            | "Get Usage Allocation"
-            | "RNG Retrieve"
-            | "Revoke"
-            | "Get"
-            | "Get Attributes"
-            | "Get Attribute List"
-            | "Locate"
-            | "Ping"
-            | "Get Constraints"
-            | "Activate"
-            | "Archive"
-            | "Recover"
-            | "Destroy"
-    ) && (case.operation != "Create"
-        || matches!(
-            case.requires["object_type"].as_str(),
-            None | Some("Symmetric Key")
-        ))
+        Some("server_to_client" | "batch_id_placeholder")
+    ) && (case.requires["workflow_type"] != "multipart_streaming" || case.operation == "Hash")
+        && (case.requires["workflow_type"] != "async_poll" || case.operation == "Create")
+        && (case.requires["workflow_type"] != "async_unknown_poll" || case.operation == "Poll")
+        && (crate::recipes::CRYPTO_OPERATIONS.contains(&case.operation.as_str())
+            || matches!(
+                case.operation.as_str(),
+                "Create"
+                    | "Create Key Pair"
+                    | "Create Group"
+                    | "Create User"
+                    | "Create Credential"
+                    | "Deactivate"
+                    | "Obliterate"
+                    | "Encapsulate"
+                    | "Decapsulate"
+                    | "Query"
+                    | "Discover Versions"
+                    | "Add Attribute"
+                    | "Set Attribute"
+                    | "Modify Attribute"
+                    | "Delete Attribute"
+                    | "Get Usage Allocation"
+                    | "Derive Key"
+                    | "RNG Retrieve"
+                    | "RNG Seed"
+                    | "Check"
+                    | "Certify"
+                    | "Validate"
+                    | "Obtain Lease"
+                    | "Create Split Key"
+                    | "Join Split Key"
+                    | "Re-key"
+                    | "Re-key Key Pair"
+                    | "Export"
+                    | "Import"
+                    | "Re-certify"
+                    | "Register"
+                    | "Revoke"
+                    | "Get"
+                    | "Get Attributes"
+                    | "Get Attribute List"
+                    | "Locate"
+                    | "Ping"
+                    | "Get Constraints"
+                    | "Activate"
+                    | "Archive"
+                    | "Recover"
+                    | "Destroy"
+                    | "Cancel"
+                    | "Poll"
+            ))
+        && (case.operation != "Create"
+            || matches!(
+                case.requires["object_type"].as_str(),
+                None | Some("Symmetric Key" | "Private Key" | "Public Key" | "Split Key")
+            ))
 }
 
 fn attributes(source: &AttributeSet) -> Result<AttributeSet, &'static str> {
@@ -94,10 +120,419 @@ pub(crate) fn build(
         | ClientRequest::GetUsageAllocation(_)
         | ClientRequest::RngRetrieve(_)
         | ClientRequest::Revoke(_) => build_simple(client, &source),
+        ClientRequest::Check(_)
+        | ClientRequest::ObtainLease(_)
+        | ClientRequest::RngSeed(_)
+        | ClientRequest::Recertify(_)
+        | ClientRequest::Rekey(_)
+        | ClientRequest::RekeyKeyPair(_)
+        | ClientRequest::Certify(_)
+        | ClientRequest::Validate(_) => build_lifecycle(client, source),
+        ClientRequest::Register(_)
+        | ClientRequest::CreateSplitKey(_)
+        | ClientRequest::JoinSplitKey(_)
+        | ClientRequest::CreateKeyPair(_) => build_managed(client, source),
         other => build_object(client, other),
     }
 }
 
+#[allow(clippy::too_many_lines)] // Keep each managed-object translation auditable beside its source request.
+fn build_managed(
+    client: &mut Client,
+    source: ClientRequest,
+) -> Result<ClientRequest, &'static str> {
+    let request = client.request();
+    let invalid = |_| "Fluent builder rejected the managed object fixture";
+    Ok(match source {
+        ClientRequest::CreateKeyPair(source) => {
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Create Key Pair fixture payload invalid")?;
+            if payload
+                .view()
+                .children()
+                .iter()
+                .any(|field| !matches!(field.tag().raw(), 0x0042_0126..=0x0042_0128))
+            {
+                return Err(
+                    "Create Key Pair fixture has fields without an equivalent Fluent recipe",
+                );
+            }
+            let common = attribute_group(&payload, 0x0042_0126)?
+                .ok_or("Create Key Pair Fluent recipe requires Common Attributes")?;
+            let (algorithm, length) = key_pair_algorithm_and_length(&common)?;
+            let common = AttributeSet::try_new(
+                common
+                    .as_items()
+                    .iter()
+                    .filter(|item| !matches!(item.tag().raw(), 0x0042_0028 | 0x0042_002a))
+                    .map(|item| {
+                        item.try_clone()
+                            .map_err(|_| "Create Key Pair attribute copy failed")
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+            .map_err(|_| "Create Key Pair common attributes are invalid")?;
+            let mut builder = request
+                .create_key_pair()
+                .algorithm(CryptographicAlgorithm::from_raw(algorithm))
+                .length(length)
+                .common_attributes(common);
+            if let Some(attributes) = attribute_group(&payload, 0x0042_0127)? {
+                builder = builder.private_key_attributes(attributes);
+            }
+            if let Some(attributes) = attribute_group(&payload, 0x0042_0128)? {
+                builder = builder.public_key_attributes(attributes);
+            }
+            ClientRequest::CreateKeyPair(
+                builder
+                    .build_request()
+                    .map_err(|_| "Fluent Create Key Pair fixture rejected")?,
+            )
+        }
+        ClientRequest::CreateSplitKey(source) => {
+            let mut builder = request
+                .create_split_key()
+                .object_type(source.object_type())
+                .method(source.split_key_method())
+                .parts(source.split_key_parts())
+                .threshold(source.split_key_threshold())
+                .attributes(attributes(source.attributes())?);
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            if let Some(prime) = source.prime_field_size() {
+                builder = builder.prime_field_size(prime.to_vec());
+            }
+            if let Some(masks) = source.protection_storage_masks() {
+                builder = builder.protection_storage_masks(
+                    masks
+                        .view()
+                        .try_clone()
+                        .map_err(|_| "protection masks copy failed")?,
+                );
+            }
+            ClientRequest::CreateSplitKey(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::JoinSplitKey(source) => {
+            let references = source
+                .references()
+                .iter()
+                .map(|reference| {
+                    let value = SplitKeyReference::new(reference.unique_identifier().clone());
+                    match reference.split_key_threshold() {
+                        Some(threshold) => value.with_split_key_threshold(threshold),
+                        None => value,
+                    }
+                })
+                .collect();
+            let mut builder = request
+                .join_split_key()
+                .object_type(ObjectType::from_raw(source.object_type().raw()))
+                .references(references);
+            if let Some(value) = source.secret_data_type() {
+                builder = builder.secret_data_type(value);
+            }
+            if let Some(value) = source.attributes() {
+                builder = builder.attributes(attributes(value)?);
+            }
+            if let Some(value) = source.protection_storage_masks() {
+                builder = builder.protection_storage_masks(
+                    value
+                        .view()
+                        .try_clone()
+                        .map_err(|_| "protection masks copy failed")?,
+                );
+            }
+            ClientRequest::JoinSplitKey(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::Register(source) => {
+            let object_type = source.object_type();
+            let mut builder = request
+                .register()
+                .object_item(
+                    object_type,
+                    source
+                        .object()
+                        .try_clone()
+                        .map_err(|_| "object copy failed")?,
+                )
+                .attributes(attributes(source.attributes())?);
+            if object_type.raw() == 8 {
+                // The catalog's Opaque Object fixture uses Generic context.
+                builder = builder.opaque_object_context(OpaqueObjectContext::Generic);
+            }
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Register fixture payload invalid")?;
+            if let Some(masks) = payload_structure(&payload, 0x0042_015f)? {
+                builder = builder.protection_storage_masks(masks);
+            }
+            ClientRequest::Register(
+                builder
+                    .build()
+                    .map_err(|_| "Fluent Register fixture rejected")?,
+            )
+        }
+        _ => return Err("no Fluent managed-object recipe"),
+    })
+}
+
+fn payload_structure(
+    payload: &kmipkit::ttlv::Structure,
+    tag: u32,
+) -> Result<Option<kmipkit::ttlv::Structure>, &'static str> {
+    payload
+        .view()
+        .children()
+        .iter()
+        .find(|field| field.tag().raw() == tag)
+        .map(|field| {
+            field.with_value(|value| match value {
+                ValueView::Structure(fields) => {
+                    fields.try_clone().map_err(|_| "fixture field copy failed")
+                }
+                _ => Err("fixture field has wrong structure type"),
+            })
+        })
+        .transpose()
+}
+
+fn attribute_group(
+    payload: &kmipkit::ttlv::Structure,
+    tag: u32,
+) -> Result<Option<AttributeSet>, &'static str> {
+    let Some(group) = payload_structure(payload, tag)? else {
+        return Ok(None);
+    };
+    let items = group
+        .view()
+        .children()
+        .iter()
+        .map(|item| {
+            item.try_clone()
+                .map_err(|_| "Create Key Pair attribute copy failed")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    AttributeSet::try_new(items)
+        .map(Some)
+        .map_err(|_| "Create Key Pair attribute group is invalid")
+}
+
+fn key_pair_algorithm_and_length(attributes: &AttributeSet) -> Result<(u32, i32), &'static str> {
+    let mut algorithm = None;
+    let mut length = None;
+    for item in attributes.as_items() {
+        match (
+            item.tag().raw(),
+            item.with_value(|value| match value {
+                ValueView::Enumeration(value) => Ok(Some((*value, true))),
+                ValueView::Integer(value) => Ok(Some((value.cast_unsigned(), false))),
+                _ => Ok(None),
+            })?,
+        ) {
+            (0x0042_0028, Some((value, true))) => algorithm = Some(value),
+            (0x0042_002a, Some((value, false))) => length = i32::try_from(value).ok(),
+            _ => {}
+        }
+    }
+    Ok((
+        algorithm.ok_or("Create Key Pair common attributes omit Cryptographic Algorithm")?,
+        length.ok_or("Create Key Pair common attributes omit Cryptographic Length")?,
+    ))
+}
+
+#[allow(clippy::too_many_lines)] // Keep lifecycle request translations and required-field checks together.
+fn build_lifecycle(
+    client: &mut Client,
+    source: ClientRequest,
+) -> Result<ClientRequest, &'static str> {
+    let request = client.request();
+    let invalid = |_| "Fluent builder rejected the lifecycle fixture";
+    Ok(match source {
+        ClientRequest::Check(source) => {
+            let mut builder = request.check();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Check fixture payload invalid")?;
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0094, _) => Ok(builder),
+                    (0x0042_0096, ValueView::LongInteger(count)) => {
+                        Ok(builder.usage_limits_count(*count))
+                    }
+                    (0x0042_002c, ValueView::Integer(mask)) => {
+                        Ok(builder.cryptographic_usage_mask(*mask))
+                    }
+                    (0x0042_0049, ValueView::Interval(lease)) => Ok(builder.lease_time(*lease)),
+                    _ => Err("unexpected Check fixture field"),
+                })?;
+            }
+            ClientRequest::Check(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::ObtainLease(source) => {
+            let mut builder = request.obtain_lease();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            ClientRequest::ObtainLease(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::RngSeed(source) => {
+            let payload = source
+                .to_ttlv_payload()
+                .map_err(|_| "RNG Seed fixture payload invalid")?;
+            let view = payload.view();
+            let [data] = view.children() else {
+                return Err("RNG Seed fixture requires Data");
+            };
+            let data = data.with_value(|value| match value {
+                ValueView::ByteString(bytes) => Ok(SecretBytes::new(bytes.to_vec())),
+                _ => Err("RNG Seed fixture Data has wrong type"),
+            })?;
+            ClientRequest::RngSeed(request.rng_seed().data(data).build().map_err(invalid)?)
+        }
+        ClientRequest::Rekey(source) => {
+            let mut builder = request.rekey();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Re-key fixture payload invalid")?;
+            if payload
+                .view()
+                .children()
+                .iter()
+                .any(|field| field.tag().raw() != 0x0042_0094)
+            {
+                return Err(
+                    "Re-key fixture has additional fields without an equivalent Fluent recipe",
+                );
+            }
+            ClientRequest::Rekey(builder.build_request().map_err(invalid)?)
+        }
+        ClientRequest::RekeyKeyPair(source) => {
+            let mut builder = request.rekey_key_pair();
+            if let Some(id) = source.private_key_unique_identifier() {
+                builder = builder.private_key_unique_identifier(id.clone());
+            }
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Re-key Key Pair fixture payload invalid")?;
+            if payload
+                .view()
+                .children()
+                .iter()
+                .any(|field| field.tag().raw() != 0x0042_0066)
+            {
+                return Err(
+                    "Re-key Key Pair fixture has additional fields without an equivalent Fluent recipe",
+                );
+            }
+            ClientRequest::RekeyKeyPair(builder.build_request().map_err(invalid)?)
+        }
+        ClientRequest::Recertify(source) => {
+            let mut builder = request.recertify();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Re-certify fixture payload invalid")?;
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0094, _) => Ok(builder),
+                    (0x0042_0019, ValueView::Enumeration(value)) => {
+                        Ok(builder.certificate_request_type(*value))
+                    }
+                    (0x0042_0140, ValueView::ByteString(bytes)) => {
+                        Ok(builder.certificate_request_value(SecretBytes::new(bytes.to_vec())))
+                    }
+                    _ => Err("unexpected Re-certify fixture field"),
+                })?;
+            }
+            ClientRequest::Recertify(builder.build_request().map_err(invalid)?)
+        }
+        ClientRequest::Certify(source) => {
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Certify fixture payload invalid")?;
+            let mut builder = request.certify();
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0094, ValueView::TextString(identifier)) => Ok(builder
+                        .unique_identifier(UniqueIdentifier::TextString((*identifier).to_owned()))),
+                    (0x0042_0094, ValueView::Enumeration(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Enumeration(*identifier)))
+                    }
+                    (0x0042_0094, ValueView::Integer(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Integer(*identifier)))
+                    }
+                    (0x0042_0019, ValueView::Enumeration(value)) => {
+                        Ok(builder.certificate_request_type(*value))
+                    }
+                    (0x0042_0140, ValueView::ByteString(value)) => {
+                        Ok(builder.certificate_request_value(SecretBytes::new(value.to_vec())))
+                    }
+                    (0x0042_0125 | 0x0042_015f, ValueView::Structure(value)) => {
+                        let value = value
+                            .try_clone()
+                            .map_err(|_| "Certify structure copy failed")?;
+                        if field.tag().raw() == 0x0042_0125 {
+                            Ok(builder.attributes(value))
+                        } else {
+                            Ok(builder.protection_storage_masks(value))
+                        }
+                    }
+                    (0x0042_0094 | 0x0042_0019 | 0x0042_0140 | 0x0042_0125 | 0x0042_015f, _) => {
+                        Err("Certify fixture field has wrong type")
+                    }
+                    _ => Err("Certify fixture has fields without a Fluent recipe"),
+                })?;
+            }
+            ClientRequest::Certify(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::Validate(source) => {
+            let payload = source
+                .into_ttlv_payload()
+                .map_err(|_| "Validate fixture payload invalid")?;
+            let mut builder = request.validate();
+            for field in payload.view().children() {
+                builder = field.with_value(|value| match (field.tag().raw(), value) {
+                    (0x0042_0013, ValueView::Structure(certificate)) => Ok(builder.certificate(
+                        certificate
+                            .try_clone()
+                            .map_err(|_| "Certificate copy failed")?,
+                    )),
+                    (0x0042_0094, ValueView::TextString(identifier)) => Ok(builder
+                        .unique_identifier(UniqueIdentifier::TextString((*identifier).to_owned()))),
+                    (0x0042_0094, ValueView::Enumeration(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Enumeration(*identifier)))
+                    }
+                    (0x0042_0094, ValueView::Integer(identifier)) => {
+                        Ok(builder.unique_identifier(UniqueIdentifier::Integer(*identifier)))
+                    }
+                    (0x0042_009a, ValueView::DateTime(date)) => Ok(builder.validity_date(*date)),
+                    (0x0042_0013 | 0x0042_0094 | 0x0042_009a, _) => {
+                        Err("Validate fixture field has wrong type")
+                    }
+                    _ => Ok(builder.extension(
+                        field
+                            .try_clone()
+                            .map_err(|_| "Validate extension copy failed")?,
+                    )),
+                })?;
+            }
+            ClientRequest::Validate(builder.build().map_err(invalid)?)
+        }
+        _ => return Err("no Fluent lifecycle recipe"),
+    })
+}
+
+#[allow(clippy::too_many_lines)] // Keep object request translations and required-field checks together.
 fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequest, &'static str> {
     let request = client.request();
     let invalid = |_| "Fluent builder rejected the typed recipe inputs";
@@ -116,6 +551,22 @@ fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequ
                 );
             }
             ClientRequest::Create(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::DeriveKey(source) => {
+            let (object_type, identifiers, method, parameters, source_attributes) =
+                source.into_parts();
+            let mut builder = request.derive_key().object_type(object_type);
+            for identifier in identifiers {
+                builder = builder.unique_identifier(identifier);
+            }
+            ClientRequest::DeriveKey(
+                builder
+                    .derivation_method(method)
+                    .derivation_parameters(parameters)
+                    .attributes(attributes(&source_attributes)?)
+                    .build()
+                    .map_err(invalid)?,
+            )
         }
         ClientRequest::GetAttributes(source) => {
             let mut builder = request.get_attributes();
@@ -185,6 +636,33 @@ fn build_object(client: &mut Client, source: ClientRequest) -> Result<ClientRequ
                 )
                 .build(),
         ),
+        ClientRequest::Export(source) => {
+            let mut builder = request.export();
+            if let Some(id) = source.unique_identifier() {
+                builder = builder.unique_identifier(id.clone());
+            }
+            ClientRequest::Export(builder.build().map_err(invalid)?)
+        }
+        ClientRequest::Import(source) => {
+            let mut builder = request
+                .import_object()
+                .unique_identifier(source.unique_identifier().clone())
+                .object_type(source.object_type())
+                .attributes(attributes(source.attributes())?)
+                .object(
+                    source
+                        .object()
+                        .try_clone()
+                        .map_err(|_| "Import object copy failed")?,
+                );
+            if let Some(value) = source.replace_existing() {
+                builder = builder.replace_existing(value);
+            }
+            if let Some(value) = source.key_wrap_type() {
+                builder = builder.key_wrap_type(value);
+            }
+            ClientRequest::Import(builder.build().map_err(invalid)?)
+        }
         _ => return Err("no equivalent Rust Fluent request recipe"),
     })
 }

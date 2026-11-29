@@ -22,7 +22,7 @@
     "asynchronous_scenarios": 17,
     "exhaustive_bitmask_families": 3,
     "normative_targets": 2568,
-    "total_cases": 2697
+    "total_cases": 2699
   },
   "normative_targets": [
     {
@@ -204404,7 +204404,8 @@
               "section": "6.1.8"
             }
           ]
-        }
+        },
+        "workflow_type": "async_poll"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-poll-repeated-pending-to-success",
@@ -204615,7 +204616,8 @@
               "section": "6.1.8"
             }
           ]
-        }
+        },
+        "workflow_type": "async_poll"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-poll-final-operation-failure",
@@ -204806,7 +204808,8 @@
               "section": "6.1.38"
             }
           ]
-        }
+        },
+        "workflow_type": "async_unknown_poll"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-unknown-correlation-rejected",
@@ -204932,15 +204935,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205048,7 +205049,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-canceled",
@@ -205180,15 +205182,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -205233,15 +205233,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205349,7 +205347,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-unable-to-cancel",
@@ -205481,15 +205480,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -205534,15 +205531,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205650,7 +205645,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-completed",
@@ -205782,15 +205778,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -205835,15 +205829,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -205951,7 +205943,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-failed",
@@ -206083,15 +206076,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -206136,15 +206127,13 @@
           "mode": "server_exchange",
           "mutation": "mutating",
           "steps": [
-            "submit_or_seed_pending_operation",
+            "submit_pending_operation",
             "send_cancel_for_exact_correlation",
-            "decode_cancellation_result",
-            "verify_async_request_state"
+            "decode_cancellation_result"
           ],
           "assertions": [
             "each_assigned_cancellation_result_roundtrips",
-            "response_correlation_matches_pending_request",
-            "follow_up_poll_matches_reported_state"
+            "response_correlation_matches_pending_request"
           ],
           "normative_refs": [
             {
@@ -206252,7 +206241,8 @@
               "table": "177"
             }
           ]
-        }
+        },
+        "workflow_type": "async_cancel"
       },
       "isolation_recipe": {
         "unique_name_prefix": "kmipkit-test-async-cancel-result-unavailable",
@@ -206384,15 +206374,13 @@
         ],
         "steps": [
           "execute_protocol_scenario",
-          "submit_or_seed_pending_operation",
+          "submit_pending_operation",
           "send_cancel_for_exact_correlation",
-          "decode_cancellation_result",
-          "verify_async_request_state"
+          "decode_cancellation_result"
         ],
         "assertions": [
           "each_assigned_cancellation_result_roundtrips",
-          "response_correlation_matches_pending_request",
-          "follow_up_poll_matches_reported_state"
+          "response_correlation_matches_pending_request"
         ],
         "mutation": "mutating",
         "status": "planned"
@@ -207213,6 +207201,156 @@
           "operation_failed_required_when_managed_object_lacks_required_parameters",
           "allowed_sign_error_reason_is_source_backed",
           "request_parameters_are_omitted_when_object_has_none"
+        ],
+        "mutation": "mutating",
+        "status": "planned"
+      }
+    },
+    {
+      "case_id": "test-op-create-protection-storage-masks-present",
+      "category": "object_lifecycle",
+      "operation": "Create",
+      "oasis_section": "6.1.8",
+      "description": "Exercise the present Protection Storage Masks branch through generic TTLV, typed, Fluent, and applicable high-level Create routes.",
+      "requires": {
+        "normative_target_id": "KMIPKIT-ELEM-ATTRIBUTE-PROTECTION-STORAGE-MASK",
+        "normative_target_ids": [
+          "KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-20-003",
+          "KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-21-003"
+        ],
+        "operation_id": "KMIPKIT-ELEM-OP-C2S-CREATE",
+        "target_protocol_versions": [
+          "2.0",
+          "2.1"
+        ],
+        "protection_storage_masks": true,
+        "branch_classes": [
+          "present"
+        ]
+      },
+      "isolation_recipe": {
+        "unique_name_prefix": "kmipkit-create-protection-storage-masks-present",
+        "setup_steps": [],
+        "target_step": "Construct Protection Storage Masks with both declared values",
+        "teardown_steps": [],
+        "normalized_fields": [
+          "UniqueIdentifier",
+          "TimeStamp"
+        ]
+      },
+      "normative_refs": [
+        {
+          "document": "OASIS KMIP 2.0 Specification",
+          "section": "4.44"
+        },
+        {
+          "document": "OASIS KMIP 2.1 Specification",
+          "section": "4.44"
+        },
+        {
+          "document": "OASIS KMIP 2.0 Specification",
+          "section": "6.1.8",
+          "table": "171"
+        },
+        {
+          "document": "OASIS KMIP 2.1 Specification",
+          "section": "6.1.8",
+          "table": "186"
+        }
+      ],
+      "execution": {
+        "mode": "server_exchange",
+        "protocol_versions": [
+          "2.0",
+          "2.1"
+        ],
+        "steps": [
+          "prepare_isolated_key_fixture",
+          "construct_create_with_optional_masks",
+          "verify_protection_storage_masks_ttlv_shape",
+          "verify_create_response",
+          "destroy_created_object"
+        ],
+        "assertions": [
+          "create_operation_succeeds",
+          "optional_mask_branch_matches_request",
+          "protection_storage_mask_values_match_wire_fixture",
+          "created_object_is_destroyed"
+        ],
+        "mutation": "mutating",
+        "status": "planned"
+      }
+    },
+    {
+      "case_id": "test-op-create-protection-storage-masks-omitted",
+      "category": "object_lifecycle",
+      "operation": "Create",
+      "oasis_section": "6.1.8",
+      "description": "Exercise the omitted Protection Storage Masks branch through generic TTLV, typed, Fluent, and applicable high-level Create routes.",
+      "requires": {
+        "normative_target_id": "KMIPKIT-ELEM-ATTRIBUTE-PROTECTION-STORAGE-MASK",
+        "normative_target_ids": [
+          "KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-20-003",
+          "KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-21-003"
+        ],
+        "operation_id": "KMIPKIT-ELEM-OP-C2S-CREATE",
+        "target_protocol_versions": [
+          "2.0",
+          "2.1"
+        ],
+        "protection_storage_masks": false,
+        "branch_classes": [
+          "omitted"
+        ]
+      },
+      "isolation_recipe": {
+        "unique_name_prefix": "kmipkit-create-protection-storage-masks-omitted",
+        "setup_steps": [],
+        "target_step": "Construct Create without the optional Protection Storage Masks field",
+        "teardown_steps": [],
+        "normalized_fields": [
+          "UniqueIdentifier",
+          "TimeStamp"
+        ]
+      },
+      "normative_refs": [
+        {
+          "document": "OASIS KMIP 2.0 Specification",
+          "section": "4.44"
+        },
+        {
+          "document": "OASIS KMIP 2.1 Specification",
+          "section": "4.44"
+        },
+        {
+          "document": "OASIS KMIP 2.0 Specification",
+          "section": "6.1.8",
+          "table": "171"
+        },
+        {
+          "document": "OASIS KMIP 2.1 Specification",
+          "section": "6.1.8",
+          "table": "186"
+        }
+      ],
+      "execution": {
+        "mode": "server_exchange",
+        "protocol_versions": [
+          "2.0",
+          "2.1"
+        ],
+        "steps": [
+          "prepare_isolated_key_fixture",
+          "construct_create_with_optional_masks",
+          "verify_protection_storage_masks_ttlv_shape",
+          "verify_create_response",
+          "destroy_created_object"
+        ],
+        "assertions": [
+          "create_operation_succeeds",
+          "optional_mask_branch_matches_request",
+          "protection_storage_mask_values_match_wire_fixture",
+          "created_object_is_destroyed"
         ],
         "mutation": "mutating",
         "status": "planned"

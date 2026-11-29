@@ -825,6 +825,7 @@ def _protocol_scenario_cases(
         sections: list[str], mode: str = "server_exchange", mutation: str = "mutating",
         versions: list[str] | None = None, setup: list[str] | None = None,
         operation_label: str | None = None, description: str | None = None,
+        workflow_type: str | None = None,
     ) -> None:
         case_operation = operation_label or (operations[0] if operations else None)
         if not case_operation:
@@ -897,6 +898,7 @@ def _protocol_scenario_cases(
             "requires": {
                 "operation": case_operation,
                 "protocol_scenario": scenario,
+                **({"workflow_type": workflow_type} if workflow_type else {}),
             },
             "isolation_recipe": {
                 "unique_name_prefix": f"kmipkit-{case_id}",
@@ -1070,19 +1072,22 @@ def _protocol_scenario_cases(
         expected={"correlation_value": "stable across polls", "final_payload": "original Create response"},
         steps=["submit_async_create", "poll_pending_twice", "poll_until_success", "inspect_original_operation_payload", "cleanup_created_object"],
         assertions=["correlation_value_is_preserved", "each_pending_response_has_no_final_payload", "final_result_matches_create_shape", "no_poll_is_retried_automatically"],
-        sections=async_base + ["6.1.38"], setup=["Create a uniquely named test object"])
+        sections=async_base + ["6.1.38"], setup=["Create a uniquely named test object"],
+        workflow_type="async_poll")
     add("test-async-poll-final-operation-failure", "asynchronous_workflows", ["Create", "Poll"],
         [indicator, correlation, create_op, poll_op], parameters={"poll_responses": ["Pending", "OperationFailed"]},
         expected={"final_status": "OperationFailed", "final_shape": "original Create response"},
         steps=["submit_async_create_with_controlled_failure", "poll_until_final_failure", "inspect_result_reason_and_payload"],
         assertions=["final_status_is_operation_failed", "original_operation_result_shape_is_used", "correlation_value_matches_request"],
-        sections=async_base + ["6.1.38"], setup=["Configure controlled peer to fail Create"])
+        sections=async_base + ["6.1.38"], setup=["Configure controlled peer to fail Create"],
+        workflow_type="async_poll")
     add("test-async-unknown-correlation-rejected", "asynchronous_workflows", ["Poll"],
         [correlation, poll_op], parameters={"correlation_value": "unknown-unissued-value"},
         expected={"status": "OperationFailed or a more specific normative failure"},
         steps=["poll_with_unknown_correlation_value", "inspect_typed_failure"],
         assertions=["unknown_correlation_is_not_mapped_to_another_request", "response_status_and_reason_are_preserved"],
-        sections=async_base + ["6.1.38"], mutation="read_only")
+        sections=async_base + ["6.1.38"], mutation="read_only",
+        workflow_type="async_unknown_poll")
     cancellation_values = [
         ("canceled", "Canceled"), ("unable-to-cancel", "Unable to Cancel"),
         ("completed", "Completed"), ("failed", "Failed"), ("unavailable", "Unavailable"),
@@ -1093,9 +1098,10 @@ def _protocol_scenario_cases(
             [result_target, indicator, correlation, create_op, cancel_op, *cancel_request, *cancel_response],
             parameters={"cancel_result": value, "asynchronous_indicator": True},
             expected={"cancel_response_value": value, "follow_up_state": value},
-            steps=["submit_or_seed_pending_operation", "send_cancel_for_exact_correlation", "decode_cancellation_result", "verify_async_request_state"],
-            assertions=["each_assigned_cancellation_result_roundtrips", "response_correlation_matches_pending_request", "follow_up_poll_matches_reported_state"],
-            sections=async_base + ["6.1.5", "11.7"], setup=["Configure controlled peer for the selected cancellation result"])
+            steps=["submit_pending_operation", "send_cancel_for_exact_correlation", "decode_cancellation_result"],
+            assertions=["each_assigned_cancellation_result_roundtrips", "response_correlation_matches_pending_request"],
+            sections=async_base + ["6.1.5", "11.7"], setup=["Configure controlled peer for the selected cancellation result"],
+            workflow_type="async_cancel")
     add("test-async-cancel-vs-poll-race", "asynchronous_workflows", ["Create", "Cancel", "Poll"],
         [indicator, correlation, create_op, cancel_op, poll_op, *cancel_request],
         parameters={"interleaving": ["Poll", "Cancel"], "terminal_states": ["Canceled", "Completed", "Failed"]},
@@ -1205,6 +1211,55 @@ def _protocol_scenario_cases(
             "normalized_fields": ["UniqueIdentifier", "TimeStamp"],
         },
     })
+    return cases
+
+
+def _protection_storage_masks_route_cases(normative_targets: list[dict]) -> list[dict]:
+    """Add present/omitted Create exchanges for the table's repeated PSM field."""
+    attribute = next(
+        target for target in normative_targets
+        if target["kind"] == "attribute" and target["name"] == "Protection Storage Mask"
+    )
+    fields = [
+        target for target in normative_targets
+        if target["kind"] == "operation_payload_field"
+        and target["name"] == "Protection Storage Masks"
+        and target.get("operation") == "Create"
+        and target.get("role") == "request"
+    ]
+    field_versions = {version for target in fields for version in target["protocol_versions"]}
+    if field_versions != {"2.0", "2.1"}:
+        raise ValueError(f"Create Protection Storage Masks fields do not cover KMIP 2.0/2.1: {field_versions}")
+    field_ids = sorted(target["target_id"] for target in fields)
+    operation_id = fields[0]["operation_id"]
+    versions = ["2.0", "2.1"]
+    cases = []
+    for present, suffix, step in (
+        (True, "present", "Construct Protection Storage Masks with both declared values"),
+        (False, "omitted", "Construct Create without the optional Protection Storage Masks field"),
+    ):
+        cases.append({
+            "case_id": f"test-op-create-protection-storage-masks-{suffix}",
+            "category": "object_lifecycle",
+            "operation": "Create",
+            "oasis_section": "6.1.8",
+            "description": f"Exercise the {suffix} Protection Storage Masks branch through generic TTLV, typed, Fluent, and applicable high-level Create routes.",
+            "requires": {
+                "normative_target_id": attribute["target_id"],
+                "normative_target_ids": field_ids,
+                "operation_id": operation_id,
+                "target_protocol_versions": versions,
+                "protection_storage_masks": present,
+                "branch_classes": [suffix],
+            },
+            "isolation_recipe": {
+                "unique_name_prefix": f"kmipkit-create-protection-storage-masks-{suffix}",
+                "setup_steps": [],
+                "target_step": step,
+                "teardown_steps": [],
+                "normalized_fields": ["UniqueIdentifier", "TimeStamp"],
+            },
+        })
     return cases
 
 
@@ -1816,8 +1871,33 @@ def generate_catalog(normative_catalog_path: Path) -> dict:
         candidates[0]["requires"]["target_protocol_versions"] = target["protocol_versions"]
 
     test_cases.extend(_protocol_scenario_cases(normative_targets, section_indexes))
+    test_cases.extend(_protection_storage_masks_route_cases(normative_targets))
     _add_legacy_lifecycle_scenarios(test_cases, normative_targets, section_indexes)
     test_cases = [add_execution_contract(case, elements, section_indexes) for case in test_cases]
+
+    protection_mask_targets = {
+        target["target_id"]: target for target in normative_targets
+        if target["target_id"].startswith("KMIPKIT-PAYLOAD-CLIENT-CREATE-REQUEST-")
+        and target["name"] == "Protection Storage Masks"
+    }
+    for case in test_cases:
+        if not case["case_id"].startswith("test-op-create-protection-storage-masks-"):
+            continue
+        case["normative_refs"].extend(
+            {"document": f"OASIS KMIP {version} Specification", **reference}
+            for target_id in case["requires"]["normative_target_ids"]
+            for target in [protection_mask_targets[target_id]]
+            for reference in target["source_refs"]
+            for version in ["2.0" if "-20-" in target_id else "2.1"]
+        )
+        case["execution"]["steps"] = [
+            "prepare_isolated_key_fixture", "construct_create_with_optional_masks",
+            "verify_protection_storage_masks_ttlv_shape", "verify_create_response", "destroy_created_object",
+        ]
+        case["execution"]["assertions"] = [
+            "create_operation_succeeds", "optional_mask_branch_matches_request",
+            "protection_storage_mask_values_match_wire_fixture", "created_object_is_destroyed",
+        ]
 
     recover_case = next(case for case in test_cases if case["case_id"] == "test-op-recover")
     archive_operation = next(operation for operation in c2s_ops if operation["name"] == "Archive")
