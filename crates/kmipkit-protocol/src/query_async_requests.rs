@@ -33,7 +33,10 @@ pub struct AsynchronousRequestEntry {
     pub asynchronous_correlation_value: Vec<u8>,
     /// Operation enumeration code.
     pub operation: u32,
-    /// Submission Date timestamp.
+    /// Submission Date in microseconds since the Unix epoch.
+    ///
+    /// KMIP §7.2 encodes this field as Date Time Extended. A Date Time value
+    /// (seconds) from a non-conformant peer is accepted and converted.
     pub submission_date: i64,
     /// Processing Stage enumeration code.
     pub processing_stage: u32,
@@ -230,13 +233,14 @@ fn parse_asynchronous_request_entry(
                     malformed = true;
                 }
             }
-            SUBMISSION_DATE if submission_date.is_none() => {
-                if let ValueView::DateTime(dt) = value {
-                    submission_date = Some(*dt);
-                } else {
-                    malformed = true;
-                }
-            }
+            SUBMISSION_DATE if submission_date.is_none() => match value {
+                ValueView::DateTimeExtended(micros) => submission_date = Some(*micros),
+                ValueView::DateTime(seconds) => match seconds.checked_mul(1_000_000) {
+                    Some(micros) => submission_date = Some(micros),
+                    None => malformed = true,
+                },
+                _ => malformed = true,
+            },
             PROCESSING_STAGE if processing_stage.is_none() => {
                 if let ValueView::Enumeration(raw) = value {
                     processing_stage = Some(*raw);

@@ -105,7 +105,10 @@ fn query_async_requests_parses_typed_asynchronous_request_entries() {
     let async_request = make_structure(vec![
         make_item(0x0042_0006, Value::byte_string(vec![0xAA, 0xBB])),
         make_item(0x0042_005C, Value::enumeration(0x0000_0001)),
-        make_item(0x0042_0174, Value::date_time(1_700_000_000)),
+        make_item(
+            0x0042_0174,
+            Value::date_time_extended(1_700_000_000_123_456),
+        ),
         make_item(0x0042_0175, Value::enumeration(0x0000_0001)),
     ]);
     let payload = make_structure(vec![make_item(
@@ -131,7 +134,7 @@ fn query_async_requests_parses_typed_asynchronous_request_entries() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].asynchronous_correlation_value, vec![0xAA, 0xBB]);
     assert_eq!(entries[0].operation, 0x0000_0001);
-    assert_eq!(entries[0].submission_date, 1_700_000_000);
+    assert_eq!(entries[0].submission_date, 1_700_000_000_123_456);
     assert_eq!(entries[0].processing_stage, 0x0000_0001);
 }
 
@@ -171,7 +174,7 @@ fn query_async_requests_optional_fields_and_debug() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].asynchronous_correlation_value, vec![0x11, 0x22]);
     assert_eq!(entries[0].operation, 2);
-    assert_eq!(entries[0].submission_date, 1_710_000_000);
+    assert_eq!(entries[0].submission_date, 1_710_000_000_000_000);
     assert_eq!(entries[0].processing_stage, 2);
     assert_eq!(entries[0].result_status, Some(ResultStatus::from_raw(0)));
     assert!(entries[0].result_reason.is_some());
