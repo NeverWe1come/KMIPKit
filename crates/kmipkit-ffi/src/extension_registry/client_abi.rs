@@ -1356,6 +1356,104 @@ pub extern "C" fn kmipkit_client_batch_set_order_option(
     })
 }
 
+/// Sets the Request Header Maximum Response Size.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_maximum_response_size(
+    batch: *mut kmipkit_client_batch_t,
+    value: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.maximum_response_size = Some(value);
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Server Correlation Value (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_server_correlation_value(
+    batch: *mut kmipkit_client_batch_t,
+    value: *const u8,
+    value_length: u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = try_ffi!(input_span(
+            value,
+            value_length,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let value = try_ffi!(std::str::from_utf8(value).map_err(|_| ERROR_INVALID_INPUT));
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.server_correlation_value = Some(value.to_owned());
+        SUCCESS
+    })
+}
+
+/// Sets the Attestation Capable Indicator; the default is to send true.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_attestation_capable_indicator(
+    batch: *mut kmipkit_client_batch_t,
+    value: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if value > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.attestation_capable_indicator = Some(value == 1);
+        SUCCESS
+    })
+}
+
+/// Appends one Attestation Type Enumeration value to the Request Header.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_add_attestation_type(
+    batch: *mut kmipkit_client_batch_t,
+    value: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.attestation_types.push(value);
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_add_error_continuation_value(
     batch: *mut kmipkit_client_batch_t,

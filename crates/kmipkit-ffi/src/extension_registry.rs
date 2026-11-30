@@ -930,6 +930,10 @@ struct ClientBatchBuilder {
     batch_error_continuation_values: Vec<u32>,
     asynchronous_indicator: Option<u32>,
     client_correlation_value: Option<String>,
+    maximum_response_size: Option<i32>,
+    server_correlation_value: Option<String>,
+    attestation_capable_indicator: Option<bool>,
+    attestation_types: Vec<u32>,
 }
 
 struct ClientBatchItemReadback {
@@ -965,6 +969,10 @@ impl ClientBatchBuilder {
             batch_error_continuation_values: Vec::new(),
             asynchronous_indicator: None,
             client_correlation_value: None,
+            maximum_response_size: None,
+            server_correlation_value: None,
+            attestation_capable_indicator: None,
+            attestation_types: Vec::new(),
         }
     }
 
@@ -987,6 +995,16 @@ impl ClientBatchBuilder {
         }
         if let Some(client_correlation_value) = self.client_correlation_value {
             batch = batch.with_client_correlation_value(client_correlation_value);
+        }
+        if let Some(value) = self.maximum_response_size {
+            batch = batch.with_maximum_response_size(value);
+        }
+        if let Some(value) = self.server_correlation_value {
+            batch = batch.with_server_correlation_value(value);
+        }
+        batch = batch.with_attestation_capable_indicator(self.attestation_capable_indicator);
+        for value in self.attestation_types {
+            batch = batch.with_attestation_type(value);
         }
         batch
     }
@@ -4661,6 +4679,39 @@ pub extern "C" fn kmipkit_client_batch_item_with_unique_batch_item_id(
         *out = try_ffi!(try_make_handle(
             Kind::BatchItem,
             HandleValue::BatchItem(Box::new(item.with_unique_batch_item_id(id.to_vec()))),
+        ));
+        SUCCESS
+    })
+}
+
+/// Returns a replacement batch item carrying the Ephemeral field (KMIP 2.x
+/// §8.3 Boolean, KMIP 3.0 §8.1.3 Enumeration). `mode` is a KMIP 3.0
+/// Ephemeral Enumeration value; under KMIP 2.x only Data (1) is encodable.
+/// The item handle is consumed only on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_with_ephemeral(
+    item: *mut kmipkit_client_batch_item_t,
+    mode: u32,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        let Some(mode) = kmipkit_protocol::EphemeralMode::from_u32(mode) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let item_handle = read_handle!(item, BatchItem);
+        if !matches!(&item_handle.value, HandleValue::BatchItem(_)) {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        drop(item_handle);
+        let item = try_ffi!(consume_owner(item, Kind::BatchItem));
+        let item = try_ffi!(unwrap_payload(item));
+        let HandleValue::BatchItem(item) = item else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::BatchItem,
+            HandleValue::BatchItem(Box::new(item.with_ephemeral(mode))),
         ));
         SUCCESS
     })

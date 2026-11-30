@@ -3341,6 +3341,10 @@ int32_t kmipkit_client_batch_item_with_extension(kmipkit_client_batch_item_t * i
  */
 /* KMIPKIT-0006-FR-005, KMIPKIT-0006-FR-008, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-021 */
 int32_t kmipkit_client_batch_item_with_unique_batch_item_id(kmipkit_client_batch_item_t * item, const uint8_t * id_data, uint64_t id_length, kmipkit_client_batch_item_t ** out_item);
+/* Returns a replacement item carrying Ephemeral: a KMIP 3.0 Ephemeral Enumeration value (KMIPKIT_V3_0_EPHEMERAL_*); under KMIP 2.x only Data is encodable (as the Boolean true).
+ * The item handle is consumed only on success.
+ */
+int32_t kmipkit_client_batch_item_with_ephemeral(kmipkit_client_batch_item_t * item, uint32_t mode, kmipkit_client_batch_item_t ** out_item);
 /* KMIPKIT-0006-FR-002, KMIPKIT-0043-FR-021 */
 int32_t kmipkit_client_batch_request_time_stamp(kmipkit_client_batch_t * batch, uint8_t * out_present, int64_t * out_time_stamp);
 /* KMIPKIT-0007-FR-001, KMIPKIT-0007-FR-006, KMIPKIT-0007-FR-008, KMIPKIT-0043-FR-003, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-021, KMIPKIT-0057-FR-005 */
@@ -3359,6 +3363,14 @@ int32_t kmipkit_client_batch_set_client_correlation_value(kmipkit_client_batch_t
 int32_t kmipkit_client_batch_set_order_option(kmipkit_client_batch_t * batch, uint8_t enabled);
 /* KMIPKIT-0006-FR-002, KMIPKIT-0006-FR-005, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-021 */
 int32_t kmipkit_client_batch_set_request_time_stamp(kmipkit_client_batch_t * batch, int64_t time_stamp);
+/* Sets the Request Header Maximum Response Size. */
+int32_t kmipkit_client_batch_set_maximum_response_size(kmipkit_client_batch_t * batch, int32_t value);
+/* Sets the Request Header Server Correlation Value (UTF-8). */
+int32_t kmipkit_client_batch_set_server_correlation_value(kmipkit_client_batch_t * batch, const uint8_t * value, uint64_t value_length);
+/* Sets the Attestation Capable Indicator (0 or 1); the default is to send 1. */
+int32_t kmipkit_client_batch_set_attestation_capable_indicator(kmipkit_client_batch_t * batch, uint8_t value);
+/* Appends one Attestation Type Enumeration value to the Request Header. */
+int32_t kmipkit_client_batch_add_attestation_type(kmipkit_client_batch_t * batch, uint32_t value);
 /* KMIPKIT-0012-FR-001, KMIPKIT-0012-FR-003, KMIPKIT-0012-FR-010 */
 int32_t kmipkit_client_configuration_extension_registry(kmipkit_client_configuration_t * configuration, kmipkit_client_extension_registry_t ** out_registry);
 /* KMIPKIT-0012-FR-001, KMIPKIT-0012-FR-003, KMIPKIT-0012-FR-010, KMIPKIT-0012-FR-012 */

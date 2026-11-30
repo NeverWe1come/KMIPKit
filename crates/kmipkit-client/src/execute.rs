@@ -184,6 +184,9 @@ const ASYNCHRONOUS_INDICATOR: u32 = 0x0042_0007;
 const ASYNCHRONOUS_CORRELATION_VALUE: u32 = 0x0042_0006;
 const AUTHENTICATION: u32 = 0x0042_000C;
 const ATTESTATION_CAPABLE_INDICATOR: u32 = 0x0042_00D3;
+const ATTESTATION_TYPE: u32 = 0x0042_00C7;
+const SERVER_CORRELATION_VALUE: u32 = 0x0042_0106;
+const EPHEMERAL: u32 = 0x0042_0154;
 const OPERATION: u32 = 0x0042_005C;
 const REQUEST_PAYLOAD: u32 = 0x0042_0079;
 const CLIENT_CORRELATION_VALUE: u32 = 0x0042_0105;
@@ -1325,6 +1328,7 @@ pub struct ClientBatchItem {
     request: ClientRequest,
     unique_batch_item_id: Option<Vec<u8>>,
     message_extensions: Vec<ClientRequestMessageExtension>,
+    ephemeral: Option<kmipkit_protocol::EphemeralMode>,
 }
 
 impl ClientBatchItem {
@@ -1562,7 +1566,26 @@ impl ClientBatchItem {
             request,
             unique_batch_item_id: None,
             message_extensions: Vec::new(),
+            ephemeral: None,
         }
+    }
+
+    /// Sets the Request Batch Item Ephemeral field.
+    ///
+    /// KMIP 3.0 (§8.1.3) encodes it as the Ephemeral Enumeration. KMIP 2.x
+    /// (§8.3) only has a Boolean meaning "do not return Data", so only
+    /// [`kmipkit_protocol::EphemeralMode::Data`] is accepted there; other
+    /// modes are rejected when the batch is encoded.
+    #[must_use]
+    pub const fn with_ephemeral(mut self, mode: kmipkit_protocol::EphemeralMode) -> Self {
+        self.ephemeral = Some(mode);
+        self
+    }
+
+    /// Returns the Ephemeral mode selected for this item, if any.
+    #[must_use]
+    pub const fn ephemeral(&self) -> Option<kmipkit_protocol::EphemeralMode> {
+        self.ephemeral
     }
 
     /// Sets this item's Unique Batch Item ID.
@@ -1629,6 +1652,7 @@ impl fmt::Debug for ClientBatchItem {
             .field("request", &self.request)
             .field("unique_batch_item_id", &self.unique_batch_item_id.is_some())
             .field("message_extension_count", &self.message_extensions.len())
+            .field("ephemeral", &self.ephemeral)
             .finish()
     }
 }
@@ -1643,6 +1667,10 @@ pub struct ClientBatch {
     asynchronous_indicator: Option<u32>,
     client_correlation_value: Option<String>,
     protocol_version: Option<ProtocolVersion>,
+    maximum_response_size: Option<i32>,
+    server_correlation_value: Option<String>,
+    attestation_capable_indicator: Option<bool>,
+    attestation_types: Vec<u32>,
 }
 
 impl ClientBatch {
@@ -1664,6 +1692,10 @@ impl ClientBatch {
             asynchronous_indicator: None,
             client_correlation_value: None,
             protocol_version: None,
+            maximum_response_size: None,
+            server_correlation_value: None,
+            attestation_capable_indicator: None,
+            attestation_types: Vec::new(),
         }
     }
 
@@ -1679,6 +1711,10 @@ impl ClientBatch {
             asynchronous_indicator: None,
             client_correlation_value: None,
             protocol_version: None,
+            maximum_response_size: None,
+            server_correlation_value: None,
+            attestation_capable_indicator: None,
+            attestation_types: Vec::new(),
         }
     }
 
@@ -1761,6 +1797,38 @@ impl ClientBatch {
         self
     }
 
+    /// Sets the Request Header Maximum Response Size (§8.2 / §8.1.2).
+    ///
+    /// When absent, the client still declares its decode limit for batches
+    /// that contain Create Split Key.
+    #[must_use]
+    pub const fn with_maximum_response_size(mut self, value: i32) -> Self {
+        self.maximum_response_size = Some(value);
+        self
+    }
+
+    /// Sets the optional Server Correlation Value.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.server_correlation_value = Some(value);
+        self
+    }
+
+    /// Sets the Attestation Capable Indicator. `None` keeps the default of
+    /// sending `true`; use `Some(false)` to declare no attestation support.
+    #[must_use]
+    pub const fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.attestation_capable_indicator = value;
+        self
+    }
+
+    /// Appends one raw Attestation Type Enumeration value (may be repeated).
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.attestation_types.push(value);
+        self
+    }
+
     /// Returns the typed batch items in caller order.
     #[must_use]
     pub fn items(&self) -> &[ClientBatchItem] {
@@ -1792,6 +1860,16 @@ impl fmt::Debug for ClientBatch {
                 &self.client_correlation_value.is_some(),
             )
             .field("protocol_version", &self.protocol_version)
+            .field("maximum_response_size", &self.maximum_response_size)
+            .field(
+                "server_correlation_value",
+                &self.server_correlation_value.is_some(),
+            )
+            .field(
+                "attestation_capable_indicator",
+                &self.attestation_capable_indicator,
+            )
+            .field("attestation_types", &self.attestation_types)
             .finish()
     }
 }
@@ -8897,6 +8975,13 @@ fn build_request_header(
             Value::text_string(value.clone()),
         )?;
     }
+    if let Some(value) = &batch.server_correlation_value {
+        push(
+            &mut header,
+            SERVER_CORRELATION_VALUE,
+            Value::text_string(value.clone()),
+        )?;
+    }
     if let Some(indicator) = batch.asynchronous_indicator {
         push(
             &mut header,
@@ -8907,8 +8992,15 @@ fn build_request_header(
     push(
         &mut header,
         ATTESTATION_CAPABLE_INDICATOR,
-        Value::boolean(true),
+        Value::boolean(batch.attestation_capable_indicator.unwrap_or(true)),
     )?;
+    for &attestation_type in &batch.attestation_types {
+        push(
+            &mut header,
+            ATTESTATION_TYPE,
+            Value::enumeration(attestation_type),
+        )?;
+    }
     if let Some(authentication) = batch.authentication.take() {
         let tree = authentication.into_ttlv();
         push(&mut header, AUTHENTICATION, Value::structure(tree))?;
@@ -8940,6 +9032,9 @@ fn build_request_header(
 }
 
 fn maximum_response_size_for_batch(batch: &ClientBatch, limits: &CodecLimits) -> Option<i32> {
+    if batch.maximum_response_size.is_some() {
+        return batch.maximum_response_size;
+    }
     // KMIP Specification v2.1 §9.12/Table 417 encodes this field as a signed
     // Integer. Clamp only the peer-visible declaration; transport still gets
     // the full configured local response cap.
@@ -8958,6 +9053,7 @@ fn build_request_batch_item(
         request,
         unique_batch_item_id,
         message_extensions,
+        ephemeral,
     } = item;
     let operation = request.operation();
     let payload = crate::request_version_adapter::adapt_request_payload(
@@ -8967,6 +9063,20 @@ fn build_request_batch_item(
     )?;
     let mut batch_item = Structure::new();
     push_batch_item_operation(&mut batch_item, operation)?;
+    if let Some(mode) = ephemeral {
+        let value = if version.major() >= 3 {
+            Value::enumeration(mode.as_u32())
+        } else if mode == kmipkit_protocol::EphemeralMode::Data {
+            Value::boolean(true)
+        } else {
+            return Err(ProtocolError::new(
+                ProtocolErrorKind::UnsupportedValue,
+                ProtocolCauseCategory::InvalidValue,
+                std::io::Error::other("KMIP 2.x Ephemeral only expresses the Data mode"),
+            ));
+        };
+        push(&mut batch_item, EPHEMERAL, value)?;
+    }
     if let Some(id) = unique_batch_item_id {
         push(
             &mut batch_item,

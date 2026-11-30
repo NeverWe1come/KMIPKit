@@ -550,6 +550,7 @@ public final class NativeExtensionRegistry {
             boolean hasCompromiseOccurrenceDate, long compromiseOccurrenceDate);
     public static native long clientBatchItemRevoke(long request);
     public static native long clientBatchItemWithUniqueBatchItemId(long item, byte[] id);
+    public static native long clientBatchItemWithEphemeral(long item, long mode);
     public static native @Nullable byte[] clientBatchItemUniqueBatchItemId(long item);
     public static native long clientBatchItemExtensionCount(long item);
     public static native long clientBatchItemExtensionIdentityAt(long item, long index);
@@ -572,6 +573,10 @@ public final class NativeExtensionRegistry {
     public static native void clientBatchSetOrderOption(long batch, boolean enabled);
     public static native void clientBatchAddErrorContinuationValue(long batch, long value);
     public static native void clientBatchSetClientCorrelationValue(long batch, byte[] value);
+    public static native void clientBatchSetMaximumResponseSize(long batch, int value);
+    public static native void clientBatchSetServerCorrelationValue(long batch, byte[] value);
+    public static native void clientBatchSetAttestationCapableIndicator(long batch, boolean value);
+    public static native void clientBatchAddAttestationType(long batch, long value);
     public static native long clientExecute(long client, long batch, long[] codecLimits);
     public static native long clientExecuteWithOptions(
             long client, long batch, long[] codecLimits, long[] requestTimeouts);

@@ -1839,6 +1839,20 @@ public final class ClientBatchItem implements AutoCloseable {
         return new ClientBatchItem(nextHandle, extensions);
     }
 
+    /**
+     * Returns a new item carrying the Ephemeral field. {@code mode} is a KMIP 3.0 Ephemeral
+     * value ({@link org.kmipkit.protocol.EphemeralMode}); under KMIP 2.x only {@code DATA} is
+     * encodable, as the Boolean {@code true}.
+     */
+    public ClientBatchItem withEphemeral(long mode) {
+        requireMutable();
+        requireU32(mode, "Ephemeral");
+        NativeExtensionRegistry.ensureLoaded();
+        long consumedItem = handle.transfer();
+        long nextHandle = NativeExtensionRegistry.clientBatchItemWithEphemeral(consumedItem, mode);
+        return new ClientBatchItem(nextHandle, extensions);
+    }
+
     /** Returns a copy of this request item's Unique Batch Item ID, preserving absence. */
     public Optional<byte[]> uniqueBatchItemId() {
         NativeExtensionRegistry.ensureLoaded();

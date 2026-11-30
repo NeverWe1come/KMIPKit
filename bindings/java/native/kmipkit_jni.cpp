@@ -8681,6 +8681,84 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchAddEr
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetMaximumResponseSize(
+        JNIEnv* env, jclass, jlong raw_batch, jint value) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_maximum_response_size(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch), static_cast<int32_t>(value));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetServerCorrelationValue(
+        JNIEnv* env, jclass, jlong raw_batch, jbyteArray raw_value) {
+    guarded<int>(env, 0, [&] {
+        std::vector<uint8_t> value;
+        bool present = false;
+        if (raw_batch == 0 || !read_optional_java_bytes(env, raw_value, value, &present) || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_server_correlation_value(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch),
+                value.empty() ? nullptr : value.data(), static_cast<uint64_t>(value.size()));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetAttestationCapableIndicator(
+        JNIEnv* env, jclass, jlong raw_batch, jboolean value) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_attestation_capable_indicator(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch), value == JNI_TRUE ? 1 : 0);
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchAddAttestationType(
+        JNIEnv* env, jclass, jlong raw_batch, jlong value) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0 || value < 0 || value > 0xffff'ffffLL) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_add_attestation_type(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch), static_cast<uint32_t>(value));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemWithEphemeral(
+        JNIEnv* env, jclass, jlong raw_item, jlong mode) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_item == 0 || mode < 0 || mode > 0xffff'ffffLL) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        kmipkit_client_batch_item_t* output = nullptr;
+        const int32_t status = kmipkit_client_batch_item_with_ephemeral(
+                from_java_handle<kmipkit_client_batch_item_t>(raw_item),
+                static_cast<uint32_t>(mode), &output);
+        if (status != 0) {
+            throw_status(env, status);
+            return static_cast<jlong>(0);
+        }
+        return to_java_handle(output);
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetClientCorrelationValue(
         JNIEnv* env, jclass, jlong raw_batch, jbyteArray raw_value) {
     guarded<int>(env, 0, [&] {

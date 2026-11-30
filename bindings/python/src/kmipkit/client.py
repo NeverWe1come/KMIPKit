@@ -1800,6 +1800,54 @@ class Batch(_ClientHandle):
             )
         return self
 
+    def set_maximum_response_size(self, value: int) -> Self:
+        """Set the Request Header Maximum Response Size."""
+        if isinstance(value, bool) or not isinstance(value, int) or not (
+            -(1 << 31) <= value < (1 << 31)
+        ):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_set_maximum_response_size(self._pointer(), value)
+            )
+        return self
+
+    def set_server_correlation_value(self, value: str | bytes) -> Self:
+        """Set exact UTF-8 Server Correlation Value bytes."""
+        raw, data = _owned_bytes(value, maximum=_MAX_INPUT_BYTES)
+        try:
+            pointer = ffi.cast("const uint8_t *", int(_base_ffi.cast("uintptr_t", data))) if raw else ffi.NULL
+            with _NATIVE_CALL_LOCK:
+                _raise_abi_status(
+                    lib.kmipkit_client_batch_set_server_correlation_value(
+                        self._pointer(), pointer, len(raw)
+                    )
+                )
+        finally:
+            _wipe_staging_buffer(data)
+        return self
+
+    def set_attestation_capable_indicator(self, value: bool) -> Self:
+        """Set the Attestation Capable Indicator (the default sends ``True``)."""
+        if not isinstance(value, bool):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_set_attestation_capable_indicator(
+                    self._pointer(), int(value)
+                )
+            )
+        return self
+
+    def add_attestation_type(self, value: int) -> Self:
+        """Append one raw Attestation Type Enumeration value."""
+        raw = _unsigned(value, 32)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_add_attestation_type(self._pointer(), raw)
+            )
+        return self
+
     def set_client_correlation_value(self, value: str | bytes) -> Self:
         """Set exact UTF-8 correlation bytes for the outgoing request."""
         raw, data = _owned_bytes(value, maximum=_MAX_INPUT_BYTES)

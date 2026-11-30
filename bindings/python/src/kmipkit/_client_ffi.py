@@ -657,6 +657,14 @@ else:
         kmipkit_client_batch_t *batch, uint32_t indicator);
     int32_t kmipkit_client_batch_set_client_correlation_value(
         kmipkit_client_batch_t *batch, const uint8_t *value, uint64_t value_length);
+    int32_t kmipkit_client_batch_set_maximum_response_size(
+        kmipkit_client_batch_t *batch, int32_t value);
+    int32_t kmipkit_client_batch_set_server_correlation_value(
+        kmipkit_client_batch_t *batch, const uint8_t *value, uint64_t value_length);
+    int32_t kmipkit_client_batch_set_attestation_capable_indicator(
+        kmipkit_client_batch_t *batch, uint8_t value);
+    int32_t kmipkit_client_batch_add_attestation_type(
+        kmipkit_client_batch_t *batch, uint32_t value);
     int32_t kmipkit_client_execute(
         kmipkit_client_t *client,
         kmipkit_client_batch_t **batch,

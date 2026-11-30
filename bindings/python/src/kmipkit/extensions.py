@@ -1806,6 +1806,25 @@ def with_extension(
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
+def with_ephemeral(item: ClientBatchItem, mode: int) -> ClientBatchItem:
+    """Return a new request item carrying the Ephemeral field.
+
+    ``mode`` is a KMIP 3.0 Ephemeral value (``kmipkit.protocol.EphemeralMode``);
+    under KMIP 2.x only ``DATA`` is encodable, as the Boolean ``True``.
+    """
+    if not isinstance(item, ClientBatchItem):
+        errors.raise_for_status(4)
+    raw_mode = _integer_range(mode, 0, 0xFFFF_FFFF)
+    item._require_mutable()
+    handle = _make_handle(
+        "kmipkit_client_batch_item_t",
+        "kmipkit_client_batch_item_with_ephemeral",
+        (item, raw_mode),
+        consumed_indices=(0,),
+    )
+    return _wrap_owned_handle(ClientBatchItem, handle)
+
+
 def with_unique_batch_item_id(
     item: ClientBatchItem, identifier: bytes | bytearray | memoryview
 ) -> ClientBatchItem:

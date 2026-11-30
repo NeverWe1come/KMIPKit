@@ -455,3 +455,20 @@ def test_kmip30_request_fields_are_exposed() -> None:
         assert item is not None
     with extensions.client_batch_item_discover_versions_with_versions([]) as item:
         assert item is not None
+
+
+# KMIP 2.1 §8.2-8.3 / KMIP 3.0 §8.1: Request Header options and Ephemeral.
+def test_request_header_options_and_ephemeral_are_exposed() -> None:
+    from kmipkit.protocol import EphemeralMode
+
+    batch = client.Batch.create()
+    try:
+        assert batch.set_maximum_response_size(4096) is batch
+        assert batch.set_server_correlation_value("server-42") is batch
+        assert batch.set_attestation_capable_indicator(False) is batch
+        assert batch.add_attestation_type(1) is batch
+    finally:
+        batch.close()
+    with extensions.client_batch_item_discover_versions() as item:
+        with extensions.with_ephemeral(item, EphemeralMode.DATA) as ephemeral:
+            assert ephemeral is not None

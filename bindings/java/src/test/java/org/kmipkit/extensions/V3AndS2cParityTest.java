@@ -1554,4 +1554,18 @@ class V3AndS2cParityTest {
             assertEquals(0x1E, discover.operation());
         }
     }
+
+    // KMIP 2.1 §8.2-8.3 / KMIP 3.0 §8.1: Request Header options and Ephemeral.
+    @Test
+    void requestHeaderOptionsAndEphemeralAreExposed() {
+        try (ClientBatch batch = ClientBatch.create()) {
+            assertSame(batch, batch.maximumResponseSize(4096));
+            assertSame(batch, batch.serverCorrelationValue("server-42".getBytes(StandardCharsets.UTF_8)));
+            assertSame(batch, batch.attestationCapableIndicator(false));
+            assertSame(batch, batch.addAttestationType(1));
+        }
+        try (ClientBatchItem item = ClientBatchItem.discoverVersions().withEphemeral(EphemeralMode.DATA)) {
+            assertEquals(0x1E, item.operation());
+        }
+    }
 }

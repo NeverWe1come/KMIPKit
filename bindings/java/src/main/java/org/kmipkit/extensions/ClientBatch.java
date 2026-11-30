@@ -137,6 +137,54 @@ public final class ClientBatch implements AutoCloseable {
         return this;
     }
 
+    /** Sets the Request Header Maximum Response Size. */
+    public ClientBatch maximumResponseSize(int value) {
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetMaximumResponseSize(batch, value);
+            return null;
+        });
+        return this;
+    }
+
+    /** Sets the exact UTF-8 Server Correlation Value bytes. */
+    public ClientBatch serverCorrelationValue(byte[] value) {
+        if (value == null) {
+            throw new InvalidInputException("server correlation value is invalid");
+        }
+        if (value.length > MAX_CORRELATION_BYTES) {
+            throw new ResourceLimitException("server correlation value exceeds the configured limit");
+        }
+        byte[] copy = value.clone();
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetServerCorrelationValue(batch, copy);
+            return null;
+        });
+        return this;
+    }
+
+    /** Sets the Attestation Capable Indicator; the default is to send {@code true}. */
+    public ClientBatch attestationCapableIndicator(boolean value) {
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetAttestationCapableIndicator(batch, value);
+            return null;
+        });
+        return this;
+    }
+
+    /** Appends one raw Attestation Type Enumeration value to the Request Header. */
+    public ClientBatch addAttestationType(long value) {
+        validateUint32(value, "attestation type");
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchAddAttestationType(batch, value);
+            return null;
+        });
+        return this;
+    }
+
     /** Returns the number of items added in caller order. */
     public long itemCount() {
         handle.get();

@@ -216,3 +216,61 @@ fn kmip20_rotate_only_attribute_mutation_is_not_sent() {
     assert_eq!(transport.borrow().exchange_count(), 0);
     assert!(request_bytes.borrow().is_none());
 }
+
+// KMIP 2.1 §8.3 encodes Ephemeral as a Boolean; KMIP 3.0 §8.1.3 as the
+// Ephemeral Enumeration (§11.21).
+#[test]
+fn test_ephemeral_is_encoded_per_protocol_version() {
+    use kmipkit_protocol::EphemeralMode;
+    let limits = CodecLimits::defaults();
+    let item = || ClientBatchItem::new(ClientRequest::discover_versions());
+
+    let v3 = ClientBatch::new(item().with_ephemeral(EphemeralMode::UniqueIdentifier))
+        .with_protocol_version(ProtocolVersion::V3_0);
+    let message = decode_request_message_for_test(v3, &limits).expect("valid 3.0 message");
+    let batch_item = message.batch_items().next().unwrap();
+    assert_eq!(batch_item.ephemeral_mode(), Some(3));
+
+    let v21 = ClientBatch::new(item().with_ephemeral(EphemeralMode::Data));
+    let message = decode_request_message_for_test(v21, &limits).expect("valid 2.1 message");
+    assert_eq!(
+        message.batch_items().next().unwrap().ephemeral(),
+        Some(true)
+    );
+
+    let unsupported = ClientBatch::new(item().with_ephemeral(EphemeralMode::Empty));
+    assert!(decode_request_message_for_test(unsupported, &limits).is_err());
+}
+
+// KMIP 2.1 §8.2 Request Header optional fields.
+#[test]
+fn test_request_header_optional_fields_are_configurable() {
+    let limits = CodecLimits::defaults();
+    let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::discover_versions()))
+        .with_maximum_response_size(4096)
+        .with_server_correlation_value("server-42".to_owned())
+        .with_attestation_capable_indicator(Some(false))
+        .with_attestation_type(1)
+        .with_attestation_type(2);
+    let message = decode_request_message_for_test(batch, &limits).expect("valid request message");
+    let tags = message.with_ttlv(|tree| {
+        let header = tree.children()[0].as_structure().expect("Request Header");
+        header
+            .children()
+            .iter()
+            .map(|field| field.tag().raw())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        tags,
+        [
+            0x0042_0069, // Protocol Version
+            0x0042_0050, // Maximum Response Size
+            0x0042_0106, // Server Correlation Value
+            0x0042_00D3, // Attestation Capable Indicator
+            0x0042_00C7, // Attestation Type
+            0x0042_00C7, // Attestation Type
+            0x0042_000D, // Batch Count
+        ]
+    );
+}
