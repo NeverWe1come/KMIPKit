@@ -23102,65 +23102,42 @@ fn profile_accepts_omitted_certify_request_value_with_explicit_unique_identifier
 }
 
 #[test]
-fn profile_rejects_omitted_certify_request_value_without_unique_identifier() {
-    // A raw Request Message cannot substitute a preceding batch item's
-    // ID Placeholder for the public key identifier required by OASIS KMIP specifications.
+fn profile_accepts_omitted_certify_request_value_without_unique_identifier() {
+    // §6.1.6 Table 179: the server certifies the ID Placeholder object.
     let request = request_message_with_operation_payload(CERTIFY_OPERATION, Structure::new());
-    let error = certify_omitted_value_identifier_profile_result()
+    certify_omitted_value_identifier_profile_result()
         .validate_request(&request)
-        .expect_err("omitting Certificate Request Value requires explicit Unique Identifier");
-
-    assert_eq!(
-        error.code(),
-        ProfileValidationErrorCode::RequestRuleRejected
-    );
-    assert_eq!(
-        error.requirement_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_REQUIREMENT_ID)
-    );
-    assert_eq!(
-        error.source_clause_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_SOURCE_CLAUSE_ID)
-    );
+        .expect(
+            "omitting both Unique Identifier and Certificate Request selects the ID Placeholder",
+        );
 }
 
 #[test]
-fn profile_rejects_id_placeholder_for_omitted_certify_request_value() {
-    // OASIS KMIP requires an explicit public-key identifier when request material
-    // is omitted; Enumeration(1) names the batch ID Placeholder, not the key.
-    let request = request_message_with_operation_payload(
-        CERTIFY_OPERATION,
-        structure([tagged(UNIQUE_IDENTIFIER_TAG, Value::enumeration(1))]),
-    );
-
-    let error = certify_omitted_value_identifier_profile_result()
-        .validate_request(&request)
-        .expect_err("the ID Placeholder is not an explicit public-key identifier");
-
-    assert_eq!(
-        error.code(),
-        ProfileValidationErrorCode::RequestRuleRejected
-    );
-    assert_eq!(
-        error.requirement_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_REQUIREMENT_ID)
-    );
-    assert_eq!(
-        error.source_clause_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_SOURCE_CLAUSE_ID)
-    );
+fn profile_accepts_id_placeholder_and_integer_for_omitted_certify_request_value() {
+    for identifier in [Value::enumeration(1), Value::integer(9)] {
+        let request = request_message_with_operation_payload(
+            CERTIFY_OPERATION,
+            structure([tagged(UNIQUE_IDENTIFIER_TAG, identifier)]),
+        );
+        certify_omitted_value_identifier_profile_result()
+            .validate_request(&request)
+            .expect("Text String, Enumeration and Integer are Unique Identifier encodings");
+    }
 }
 
 #[test]
-fn profile_rejects_malformed_certify_identifier_for_omitted_request_value() {
+fn profile_rejects_repeated_certify_identifier_for_omitted_request_value() {
     let request = request_message_with_operation_payload(
         CERTIFY_OPERATION,
-        structure([tagged(UNIQUE_IDENTIFIER_TAG, Value::integer(9))]),
+        structure([
+            tagged(UNIQUE_IDENTIFIER_TAG, Value::text_string("a".to_owned())),
+            tagged(UNIQUE_IDENTIFIER_TAG, Value::text_string("b".to_owned())),
+        ]),
     );
 
     let error = certify_omitted_value_identifier_profile_result()
         .validate_request(&request)
-        .expect_err("an Integer is not a direct Unique Identifier");
+        .expect_err("Certify carries at most one Unique Identifier");
 
     assert_eq!(
         error.code(),

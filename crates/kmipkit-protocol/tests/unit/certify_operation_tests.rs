@@ -203,7 +203,7 @@ fn request_requires_certificate_request_type_when_request_value_is_present() {
 }
 
 #[test]
-fn request_without_request_value_requires_public_key_identifier_and_certificate_type_attribute() {
+fn request_without_request_value_uses_id_placeholder_and_requires_certificate_type_attribute() {
     let valid = CertifyRequest::new()
         .with_unique_identifier(UniqueIdentifier::TextString("public-key".to_owned()))
         .with_attributes(certificate_type_attributes())
@@ -213,13 +213,11 @@ fn request_without_request_value_requires_public_key_identifier_and_certificate_
         );
     assert_eq!(field_tags(&valid), [UNIQUE_IDENTIFIER, ATTRIBUTES]);
 
-    let missing_identifier = CertifyRequest::new()
+    let placeholder = CertifyRequest::new()
         .with_attributes(certificate_type_attributes())
-        .into_ttlv_payload();
-    assert!(
-        missing_identifier.is_err(),
-        "§6.1.6 requires the public key Unique Identifier when request material is omitted"
-    );
+        .into_ttlv_payload()
+        .expect("§6.1.6 Table 179: the server then certifies the ID Placeholder object");
+    assert_eq!(field_tags(&placeholder), [ATTRIBUTES]);
 
     let missing_certificate_type = CertifyRequest::new()
         .with_unique_identifier(UniqueIdentifier::TextString("public-key".to_owned()))
@@ -231,15 +229,12 @@ fn request_without_request_value_requires_public_key_identifier_and_certificate_
 }
 
 #[test]
-fn request_without_request_value_rejects_id_placeholder_as_public_key_identifier() {
-    let request = CertifyRequest::new()
+fn request_without_request_value_accepts_explicit_id_placeholder() {
+    CertifyRequest::new()
         .with_unique_identifier(UniqueIdentifier::Enumeration(1))
-        .with_attributes(certificate_type_attributes());
-
-    assert!(
-        request.into_ttlv_payload().is_err(),
-        "OASIS KMIP requires a direct public-key identifier, not the ID Placeholder"
-    );
+        .with_attributes(certificate_type_attributes())
+        .into_ttlv_payload()
+        .expect("§6.1.6 Table 179 allows certifying the ID Placeholder object");
 }
 
 #[test]

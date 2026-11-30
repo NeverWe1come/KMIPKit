@@ -146,20 +146,8 @@ impl CertifyRequest {
         ) {
             return report;
         }
-        let has_explicit_public_key_identifier = self
-            .unique_identifier
-            .as_ref()
-            .is_some_and(|identifier| !matches!(identifier, UniqueIdentifier::Enumeration(1)));
-        if !has_request_value && !has_explicit_public_key_identifier {
-            return crate::validation::request_issue_report(
-                "PAYLOAD-POLICY-P005",
-                "Unique Identifier",
-                ValidationSourceRef::Oasis {
-                    document: "KMIP v2.1",
-                    reference: "§6.1.6, Table 179",
-                },
-            );
-        }
+        // §6.1.6 Table 179: with neither Unique Identifier nor Certificate
+        // Request the server certifies the ID Placeholder object.
         if !has_request_value
             && self.certificate_request_type.is_none()
             && !self

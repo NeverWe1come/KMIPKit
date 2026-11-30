@@ -2284,23 +2284,13 @@ fn client_certify_omitted_request_requires_unique_identifier(
                 let has_certificate_request = fields
                     .iter()
                     .any(|field| field.tag().raw() == CERTIFICATE_REQUEST_VALUE);
-                let mut identifier_count = 0;
-                let mut has_direct_identifier = false;
-                for field in fields
+                // Omitting the Unique Identifier selects the ID Placeholder
+                // (§6.1.6 Table 179); at most one identifier is allowed.
+                let identifier_count = fields
                     .iter()
                     .filter(|field| field.tag().raw() == CERTIFY_UNIQUE_IDENTIFIER)
-                {
-                    identifier_count += 1;
-                    has_direct_identifier = field.with_value(|value| {
-                        matches!(value, ValueView::TextString(_))
-                            || matches!(
-                                value,
-                                ValueView::Enumeration(value)
-                                    if *value != ID_PLACEHOLDER_ENUMERATION_VALUE
-                            )
-                    });
-                }
-                has_certificate_request || (identifier_count == 1 && has_direct_identifier)
+                    .count();
+                has_certificate_request || identifier_count <= 1
             })
             .unwrap_or(false)
     })
