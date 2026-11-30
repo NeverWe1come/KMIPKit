@@ -87,7 +87,7 @@ fn test_batch_order_option_is_rejected_under_kmip_3_0() {
     let batch = |version| {
         let query = |id: &[u8]| {
             ClientBatchItem::new(ClientRequest::query(kmipkit_protocol::QueryRequest::new([
-                kmipkit_protocol::QueryFunction::QUERY_OPERATIONS,
+                kmipkit_protocol::QueryFunction::OPERATIONS,
             ])))
             .with_unique_batch_item_id(id.to_vec())
         };

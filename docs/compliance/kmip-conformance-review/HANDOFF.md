@@ -72,9 +72,9 @@ Rules followed so far, keep following them:
 | M-14 | S2C Notify drops Attribute References in Enumeration form (B-12) | all | ❌ | — |
 | M-15 | JSON/XML decoders reject Attribute Reference written as tag name (e.g. `"ActivationDate"`) | all | ❌ | — |
 | M-16 | Generic validator types Attribute Reference as Enumeration only (A-20) | all | ❌ | — |
-| M-17 | Query Object Groups (2.1-only) accepted under 3.0 (B-15) | 3.0 | 🟡 implemented, test `test_batch_order_option_is_rejected_under_kmip_3_0` / adapter test not yet run | see git log |
+| M-17 | Query Object Groups (2.1-only) accepted under 3.0 (B-15) | 3.0 | ✅ | df0f02b |
 | M-18 | Revoke requires Revocation Reason; optional in 3.0 | 3.0 | ❌ | — |
-| M-19 | Batch Order Option encoded under 3.0 then rejected only by message validation | 3.0 | 🟡 implemented, test `test_batch_order_option_is_rejected_under_kmip_3_0` / adapter test not yet run | see git log |
+| M-19 | Batch Order Option encoded under 3.0 then rejected only by message validation | 3.0 | ✅ | df0f02b |
 | M-20 | Derive Key bans ID Placeholder in 3.0; output-attribute rule too strict (A-13/A-14) | 3.0 | ❌ (needs confirmation) | — |
 | M-21 | Some response parsers reject extra/extension fields (A-12) | all | ❌ | — |
 | M-22 | 3.0 system-object models weak cross-field checks; draft builders `validate()` always OK (A-18) | 3.0 | ❌ | — |
