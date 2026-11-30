@@ -50,10 +50,7 @@ fn table_273_request_preserves_order_and_opaque_members() {
         INTERFACE,
         Value::text_string("vendor-interface".into()),
     )]);
-    let input = structure([
-        item(INPUT, Value::byte_string(SENTINEL.to_vec())),
-        item(UNKNOWN, Value::integer(-71)),
-    ]);
+    let input = structure([item(INPUT, Value::byte_string(SENTINEL.to_vec()))]);
     let request = Pkcs11Request::new(function(Value::enumeration(1)))
         .with_interface(interface)
         .with_correlation_value(SecretBytes::new(SENTINEL.to_vec()))
@@ -72,12 +69,12 @@ fn table_273_request_preserves_order_and_opaque_members() {
     );
     payload.view().children()[2]
         .with_value(|v| assert!(matches!(v,ValueView::ByteString(b) if b==SENTINEL)));
-    payload.view().children()[3].with_value(|v| {
-        let ValueView::Structure(s) = v else {
-            panic!("Structure")
-        };
-        assert_eq!(s.children()[1].tag().raw(), UNKNOWN);
-    });
+    // PKCS11-M-1-21 encodes the §§7.26–7.30 fields flat.
+    payload.view().children()[0]
+        .with_value(|v| assert!(matches!(v, ValueView::TextString("vendor-interface"))));
+    payload.view().children()[1].with_value(|v| assert!(matches!(v, ValueView::Enumeration(1))));
+    payload.view().children()[3]
+        .with_value(|v| assert!(matches!(v, ValueView::ByteString(b) if b == SENTINEL)));
 }
 #[test]
 fn table_273_function_preserves_enumeration_or_integer() {
@@ -87,15 +84,10 @@ fn table_273_function_preserves_enumeration_or_integer() {
             .unwrap();
         assert_eq!(payload.view().children().len(), 1);
         payload.view().children()[0].with_value(|v| {
-            let ValueView::Structure(s) = v else {
-                panic!("Structure")
-            };
-            s.children()[0].with_value(|v| {
-                assert!(matches!(
-                    v,
-                    ValueView::Enumeration(0xFFFF_1234) | ValueView::Integer(-123)
-                ));
-            });
+            assert!(matches!(
+                v,
+                ValueView::Enumeration(0xFFFF_1234) | ValueView::Integer(-123)
+            ));
         });
     }
 }
@@ -360,12 +352,9 @@ fn diagnostics_redact_all_pkcs11_sentinels() {
 #[test]
 fn table_274_rejects_malformed_optional_fields_and_return_value() {
     for (tag, value) in [
-        (
-            INTERFACE,
-            Value::text_string("pkcs11-secret-sentinel".into()),
-        ),
+        (INTERFACE, Value::byte_string(SENTINEL.to_vec())),
         (CORRELATION, Value::integer(7)),
-        (OUTPUT, Value::byte_string(SENTINEL.to_vec())),
+        (OUTPUT, Value::integer(7)),
         (
             RETURN,
             Value::structure(structure([item(RETURN, Value::integer(-1))])),
@@ -380,10 +369,7 @@ fn table_274_rejects_malformed_optional_fields_and_return_value() {
     ] {
         let mut fields = Vec::new();
         if tag == INTERFACE {
-            fields.push(item(
-                tag,
-                Value::text_string("pkcs11-secret-sentinel".into()),
-            ));
+            fields.push(item(tag, kmipkit_ttlv::try_clone_value(&value).unwrap()));
         }
         fields.push(item(
             FUNCTION,
@@ -410,10 +396,17 @@ fn table_274_rejects_malformed_optional_fields_and_return_value() {
 #[test]
 fn request_preserves_empty_input_and_rejects_known_extension_duplicates_and_depth() {
     let payload = Pkcs11Request::new(function(Value::enumeration(1)))
-        .with_input_parameters(Structure::new())
+        .with_input_parameter_bytes(SecretBytes::new(Vec::new()))
         .into_ttlv_payload()
         .unwrap();
     assert_eq!(payload.view().children().len(), 2);
+    assert!(
+        Pkcs11Request::new(function(Value::enumeration(1)))
+            .with_input_parameters(Structure::new())
+            .into_ttlv_payload()
+            .is_err(),
+        "an Input Parameters wrapper without its Byte String cannot be sent flat"
+    );
     let duplicate = Pkcs11Request::new(function(Value::enumeration(1))).with_extension(item(
         FUNCTION,
         Value::structure(function(Value::enumeration(2))),
@@ -537,12 +530,14 @@ fn tables_379_380_381_preserve_absent_known_member_and_repeated_unknown_members(
             item(UNKNOWN, Value::integer(8)),
         ])
     };
-    let payload = Pkcs11Request::new(function(Value::enumeration(1)))
-        .with_interface(opaque())
-        .with_input_parameters(opaque())
-        .into_ttlv_payload()
-        .unwrap();
-    assert_eq!(payload.view().children().len(), 3);
+    assert!(
+        Pkcs11Request::new(function(Value::enumeration(1)))
+            .with_interface(opaque())
+            .with_input_parameters(opaque())
+            .into_ttlv_payload()
+            .is_err(),
+        "only the single known member can be sent in the flat encoding"
+    );
     let result = response(
         0,
         None,
@@ -562,4 +557,43 @@ fn tables_379_380_381_preserve_absent_known_member_and_repeated_unknown_members(
         result.with_output_parameters(|p| p.children().len()),
         Some(2)
     );
+}
+
+// PKCS11-M-1-21 (KMIP 2.1 test cases): flat Function, Input Parameters,
+// Correlation Value and Return Code.
+#[test]
+fn official_flat_encoding_round_trips_through_typed_accessors() {
+    let payload = Pkcs11Request::with_function_code(1)
+        .with_input_parameter_bytes(SecretBytes::new(vec![1]))
+        .into_ttlv_payload()
+        .unwrap();
+    let tags: Vec<u32> = payload
+        .view()
+        .children()
+        .iter()
+        .map(|x| x.tag().raw())
+        .collect();
+    assert_eq!(tags, [FUNCTION, INPUT]);
+
+    let result = response(
+        0,
+        None,
+        Some(structure([
+            item(INTERFACE, Value::text_string("v3.0".into())),
+            item(FUNCTION, Value::enumeration(1)),
+            item(CORRELATION, Value::byte_string(vec![9])),
+            item(OUTPUT, Value::byte_string(vec![7, 8])),
+            item(RETURN, Value::enumeration(0)),
+        ])),
+    )
+    .unwrap();
+    assert_eq!(result.function_code(), Some(1));
+    assert_eq!(result.vendor_function(), None);
+    assert_eq!(result.return_code(), Some(0));
+    assert_eq!(result.interface_name().as_deref(), Some("v3.0"));
+    assert_eq!(
+        result.with_output_parameter_bytes(<[u8]>::to_vec),
+        Some(vec![7, 8])
+    );
+    assert_eq!(result.with_function(|f| f.children().len()), Some(1));
 }

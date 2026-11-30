@@ -590,17 +590,15 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
             0x4200D6,
             0x42015B,
         ]
+        # The official PKCS11-M test cases encode the §§7.26-7.30 fields flat.
         interface_node = _find_ttlv_node(payload[3], 0x420159)
-        assert interface_node[1] == 1
-        assert interface_node[3] == [(0x420159, 7, b"test-interface", [])]
+        assert interface_node[1:3] == (7, b"test-interface")
         function_node = _find_ttlv_node(payload[3], 0x42015A)
-        assert function_node[1] == 1
-        assert function_node[3] == [(0x42015A, 2, struct.pack(">i", -12345), [])]
+        assert function_node[1:3] == (2, struct.pack(">i", -12345))
         correlation_node = _find_ttlv_node(payload[3], 0x4200D6)
         assert correlation_node[1:3] == (8, correlation)
         input_node = _find_ttlv_node(payload[3], 0x42015B)
-        assert input_node[1] == 1
-        assert input_node[3] == [(0x42015B, 8, b"opaque-input", [])]
+        assert input_node[1:3] == (8, b"opaque-input")
         assert (
             b"\x42\x00\x5c\x05\x00\x00\x00\x04\x00\x00\x00\x33"
             in received_requests[0]
