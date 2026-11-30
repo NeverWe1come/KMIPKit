@@ -337,7 +337,8 @@ fn key_wrapping_specification_requires_key_information_but_allows_both_forms() {
 }
 
 #[test]
-fn key_information_requires_text_string_unique_identifier() {
+fn key_information_requires_a_valid_unique_identifier_encoding() {
+    // KMIP 2.1 §3.3: Text String; KMIP 3.0 §3.3 adds Enumeration and Integer.
     for (schema, table) in [
         (NestedStructureSchema::EncryptionKeyInformation, "Table 16"),
         (
@@ -347,8 +348,8 @@ fn key_information_requires_text_string_unique_identifier() {
     ] {
         for information in [
             structure([]),
-            structure([item(UNIQUE_IDENTIFIER, Value::enumeration(7))]),
-            structure([item(UNIQUE_IDENTIFIER, Value::integer(7))]),
+            structure([item(UNIQUE_IDENTIFIER, Value::byte_string(vec![7]))]),
+            structure([item(UNIQUE_IDENTIFIER, Value::boolean(true))]),
         ] {
             let report =
                 validate_structure(&information.view(), Some(ValidationSchema::Nested(schema)));

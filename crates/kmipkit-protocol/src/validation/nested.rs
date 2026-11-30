@@ -318,6 +318,16 @@ const KEY_WRAPPING_SPECIFICATION_FIELDS: &[FieldDescriptor] = &[
         max_count: None,
         nested_schema: None,
     },
+    // KMIP 3.0 §7.19 replaces Attribute Name with a Text String Attribute Reference.
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R232",
+        name: "Attribute Reference",
+        tag: FieldTag::Exact(0x0042_013B),
+        types: TYPE_TEXT_STRING,
+        min_count: 0,
+        max_count: None,
+        nested_schema: None,
+    },
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R233",
         name: "Encoding Option",
@@ -334,7 +344,9 @@ const KEY_INFORMATION_FIELDS: &[FieldDescriptor] = &[
         rule_id: "PAYLOAD-RULE-R234",
         name: "Unique Identifier",
         tag: FieldTag::Exact(0x0042_0094),
-        types: TYPE_TEXT_STRING,
+        // KMIP 2.x §3.3: Text String; KMIP 3.0 §3.3: Reference, Name
+        // Reference, Enumeration or Integer.
+        types: TYPE_TEXT_STRING | TYPE_ENUMERATION | TYPE_INTEGER,
         min_count: 1,
         max_count: Some(1),
         nested_schema: None,

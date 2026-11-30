@@ -204,3 +204,33 @@ fn required_presence_check_does_not_infer_a_mode_from_the_wrong_item_type() {
         "the typed boundary separately rejects an invalid Table 59 member type"
     );
 }
+
+// KMIP 3.0 §4.18: Internal, External Mu and Random follow Input Key Material.
+#[test]
+fn kmip_3_0_internal_external_mu_and_random_round_trip() {
+    let parameters = crate::CryptographicParametersBuilder::new()
+        .with_input_key_material(vec![1])
+        .with_internal(true)
+        .with_external_mu(false)
+        .with_random(vec![7, 8])
+        .build()
+        .expect("KMIP 3.0 members are valid");
+    assert_eq!(parameters.internal(), Some(true));
+    assert_eq!(parameters.external_mu(), Some(false));
+    assert_eq!(parameters.with_random(<[u8]>::to_vec), Some(vec![7, 8]));
+
+    let structure_of = |items: Vec<kmipkit_ttlv::Item>| {
+        let mut structure = Structure::new();
+        for value in items {
+            structure.try_push(value).unwrap();
+        }
+        structure
+    };
+    let out_of_order = structure_of(vec![
+        item(0x0042_01CA, Value::byte_string(vec![1])),
+        item(0x0042_01C8, Value::boolean(true)),
+    ]);
+    assert!(validate_known_cryptographic_parameters_view(&out_of_order.view()).is_err());
+    let wrong_type = structure_of(vec![item(0x0042_01C9, Value::integer(1))]);
+    assert!(validate_known_cryptographic_parameters_view(&wrong_type.view()).is_err());
+}

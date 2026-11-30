@@ -23,6 +23,9 @@ pub(super) const TYPE_BYTE_STRING: u16 = 1 << 7;
 pub(super) const TYPE_DATE_TIME: u16 = 1 << 8;
 pub(super) const TYPE_INTERVAL: u16 = 1 << 9;
 pub(super) const TYPE_DATE_TIME_EXTENDED: u16 = 1 << 10;
+pub(super) const TYPE_IDENTIFIER: u16 = 1 << 11;
+pub(super) const TYPE_REFERENCE: u16 = 1 << 12;
+pub(super) const TYPE_NAME_REFERENCE: u16 = 1 << 13;
 
 /// Explicitly identifies the schema to use for generic TTLV validation.
 #[non_exhaustive]
@@ -313,7 +316,7 @@ fn validate_known_child(
         );
     }
 
-    if field.types & item_type_bit(item_type) == 0 {
+    if allowed_types(&field) & item_type_bit(item_type) == 0 {
         push_field_issue(
             report,
             field,
@@ -347,6 +350,26 @@ fn managed_object_tag(tag: u32) -> bool {
     )
 }
 
+/// KMIP 3.0 (§4.68) encodes identifiers that KMIP 2.x encodes as Text String
+/// as Identifier, Reference or Name Reference.
+fn allowed_types(field: &FieldDescriptor) -> u16 {
+    let unique_identifier_family = matches!(
+        field.tag,
+        FieldTag::Exact(
+            0x0042_0094 // Unique Identifier
+                | 0x0042_0066 // Private Key Unique Identifier
+                | 0x0042_006F // Public Key Unique Identifier
+                | 0x0042_0076 // Replaced Unique Identifier
+                | 0x0042_0139 // Certificate Request Unique Identifier
+        )
+    );
+    if unique_identifier_family && field.types & TYPE_TEXT_STRING != 0 {
+        field.types | TYPE_IDENTIFIER | TYPE_REFERENCE | TYPE_NAME_REFERENCE
+    } else {
+        field.types
+    }
+}
+
 fn item_type_bit(item_type: ItemType) -> u16 {
     match item_type {
         ItemType::Structure => TYPE_STRUCTURE,
@@ -360,6 +383,9 @@ fn item_type_bit(item_type: ItemType) -> u16 {
         ItemType::DateTime => TYPE_DATE_TIME,
         ItemType::Interval => TYPE_INTERVAL,
         ItemType::DateTimeExtended => TYPE_DATE_TIME_EXTENDED,
+        ItemType::Identifier => TYPE_IDENTIFIER,
+        ItemType::Reference => TYPE_REFERENCE,
+        ItemType::NameReference => TYPE_NAME_REFERENCE,
         _ => 0,
     }
 }

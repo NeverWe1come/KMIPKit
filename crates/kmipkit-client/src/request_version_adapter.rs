@@ -12,6 +12,11 @@ use kmipkit_ttlv::{Item, RawTag, Structure};
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const PRIVATE_KEY_UNIQUE_IDENTIFIER: u32 = 0x0042_0066;
 const RE_KEY_KEY_PAIR: u32 = 0x0000_001D;
+const KEY_WRAPPING_SPECIFICATION: u32 = 0x0042_0047;
+const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
+const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
+const ATTRIBUTE_NAME: u32 = 0x0042_000A;
+const ATTRIBUTE_REFERENCE: u32 = 0x0042_013B;
 
 /// KMIP 3.0 operations whose request payload makes Unique Identifier REQUIRED
 /// while KMIP 2.x leaves it optional, meaning "use the ID Placeholder".
@@ -76,9 +81,12 @@ pub(crate) fn adapt_request_payload(
             .then(|| UniqueIdentifier::from_item(child))
             .flatten();
         let Some(identifier) = identifier else {
-            adapted
-                .try_push(child.try_clone().map_err(model_error)?)
-                .map_err(model_error)?;
+            let copy = if major >= 3 && raw_tag == KEY_WRAPPING_SPECIFICATION {
+                adapt_key_wrapping_specification(child)?
+            } else {
+                child.try_clone().map_err(model_error)?
+            };
+            adapted.try_push(copy).map_err(model_error)?;
             continue;
         };
         if major < 3
@@ -116,6 +124,71 @@ pub(crate) fn adapt_request_payload(
             .map_err(model_error)?;
     }
     Ok(with_placeholder)
+}
+
+/// KMIP 3.0 §7.19 names the repeated Text String member Attribute Reference
+/// (Attribute Name in KMIP 2.x §7.18), and §3.3 refers to wrapping keys with
+/// Reference instead of Text String identifiers.
+fn adapt_key_wrapping_specification(specification: &Item) -> Result<Item, ProtocolError> {
+    let Some(view) = specification.as_structure() else {
+        return specification.try_clone().map_err(model_error);
+    };
+    let mut adapted = Structure::new();
+    for member in view.children() {
+        let tag = member.tag().raw();
+        let copy = if tag == ATTRIBUTE_NAME {
+            let value = member.with_value(|value| match value {
+                kmipkit_ttlv::ValueView::TextString(text) => Some(text.to_owned()),
+                _ => None,
+            });
+            match value {
+                Some(text) => Item::new(
+                    checked_tag(ATTRIBUTE_REFERENCE)?,
+                    kmipkit_ttlv::Value::text_string(text),
+                )
+                .map_err(model_error)?,
+                None => member.try_clone().map_err(model_error)?,
+            }
+        } else if matches!(
+            tag,
+            ENCRYPTION_KEY_INFORMATION | MAC_SIGNATURE_KEY_INFORMATION
+        ) {
+            adapt_key_information(member)?
+        } else {
+            member.try_clone().map_err(model_error)?
+        };
+        adapted.try_push(copy).map_err(model_error)?;
+    }
+    Item::new(specification.tag(), kmipkit_ttlv::Value::structure(adapted)).map_err(model_error)
+}
+
+fn adapt_key_information(information: &Item) -> Result<Item, ProtocolError> {
+    let Some(view) = information.as_structure() else {
+        return information.try_clone().map_err(model_error);
+    };
+    let mut adapted = Structure::new();
+    for member in view.children() {
+        let text = (member.tag().raw() == UNIQUE_IDENTIFIER)
+            .then(|| {
+                member.with_value(|value| match value {
+                    kmipkit_ttlv::ValueView::TextString(text) => Some(text.to_owned()),
+                    _ => None,
+                })
+            })
+            .flatten();
+        let copy = match text {
+            Some(text) => identifier_item(UNIQUE_IDENTIFIER, UniqueIdentifier::Reference(text))?,
+            None => member.try_clone().map_err(model_error)?,
+        };
+        adapted.try_push(copy).map_err(model_error)?;
+    }
+    Item::new(information.tag(), kmipkit_ttlv::Value::structure(adapted)).map_err(model_error)
+}
+
+fn checked_tag(raw_tag: u32) -> Result<kmipkit_ttlv::Tag, ProtocolError> {
+    RawTag::new(raw_tag)
+        .and_then(|raw| raw.try_checked())
+        .map_err(model_error)
 }
 
 fn identifier_item(raw_tag: u32, identifier: UniqueIdentifier) -> Result<Item, ProtocolError> {
@@ -201,6 +274,36 @@ mod tests {
             first(&adapted).1,
             Some(UniqueIdentifier::TextString("k".into()))
         );
+    }
+
+    #[test]
+    fn kmip_3_0_key_wrapping_specification_uses_attribute_reference_and_reference() {
+        const GET: u32 = 0x0000_000A;
+        let information = payload(vec![item(
+            UNIQUE_IDENTIFIER,
+            Value::text_string("wrap".into()),
+        )]);
+        let specification = payload(vec![
+            item(0x0042_009E, Value::enumeration(1)),
+            item(ENCRYPTION_KEY_INFORMATION, Value::structure(information)),
+            item(ATTRIBUTE_NAME, Value::text_string("Name".into())),
+        ]);
+        let request = payload(vec![
+            item(UNIQUE_IDENTIFIER, Value::text_string("k".into())),
+            item(KEY_WRAPPING_SPECIFICATION, Value::structure(specification)),
+        ]);
+        let adapted = adapt_request_payload(GET, &request, ProtocolVersion::V3_0).unwrap();
+        let wrapped = adapted.view().children()[1].as_structure().unwrap();
+        assert_eq!(wrapped.children()[2].tag().raw(), ATTRIBUTE_REFERENCE);
+        let key_information = wrapped.children()[1].as_structure().unwrap();
+        assert_eq!(
+            UniqueIdentifier::from_item(&key_information.children()[0]),
+            Some(UniqueIdentifier::Reference("wrap".into()))
+        );
+
+        let unchanged = adapt_request_payload(GET, &request, ProtocolVersion::V2_1).unwrap();
+        let wrapped = unchanged.view().children()[1].as_structure().unwrap();
+        assert_eq!(wrapped.children()[2].tag().raw(), ATTRIBUTE_NAME);
     }
 
     #[test]

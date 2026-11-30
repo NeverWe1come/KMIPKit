@@ -29,6 +29,9 @@ const DETERMINISTIC: u32 = 0x0042_01C4;
 const CONTEXT_STRING: u32 = 0x0042_01C5;
 const SEED: u32 = 0x0042_01C6;
 const INPUT_KEY_MATERIAL: u32 = 0x0042_01C7;
+const INTERNAL: u32 = 0x0042_01C8;
+const EXTERNAL_MU: u32 = 0x0042_01C9;
+const RANDOM: u32 = 0x0042_01CA;
 
 // OASIS KMIP v2.1 §11.6, Table 436. NIST SP 800-38C Appendix A.1 supports
 // classifying CCM as variable-IV through its permitted example nonce lengths.
@@ -224,6 +227,23 @@ impl CryptographicParameters {
     ) -> Option<R> {
         byte_string(&self.structure, INPUT_KEY_MATERIAL, callback)
     }
+
+    /// Returns the Internal Boolean (KMIP 3.0), if present.
+    #[must_use]
+    pub fn internal(&self) -> Option<bool> {
+        boolean(&self.structure, INTERNAL)
+    }
+
+    /// Returns the External Mu Boolean (KMIP 3.0), if present.
+    #[must_use]
+    pub fn external_mu(&self) -> Option<bool> {
+        boolean(&self.structure, EXTERNAL_MU)
+    }
+
+    /// Lends the Random bytes (KMIP 3.0), if present.
+    pub fn with_random<R>(&self, callback: impl for<'a> FnOnce(&'a [u8]) -> R) -> Option<R> {
+        byte_string(&self.structure, RANDOM, callback)
+    }
 }
 
 impl fmt::Debug for CryptographicParameters {
@@ -263,6 +283,9 @@ pub struct CryptographicParametersBuilder {
     context_string: Option<Vec<u8>>,
     seed: Option<SecretBytes>,
     input_key_material: Option<SecretBytes>,
+    internal: Option<bool>,
+    external_mu: Option<bool>,
+    random: Option<SecretBytes>,
     extensions: Vec<Item>,
 }
 
@@ -294,6 +317,9 @@ impl CryptographicParametersBuilder {
             context_string: None,
             seed: None,
             input_key_material: None,
+            internal: None,
+            external_mu: None,
+            random: None,
             extensions: Vec::new(),
         }
     }
@@ -424,7 +450,13 @@ impl CryptographicParametersBuilder {
         self.context_string = Some(value);
         self
     }
-    /// Takes ownership of Seed bytes (KMIP 3.0).
+    /// Takes ownership of Seed bytes.
+    ///
+    /// KMIP 3.0 §4.18 does not list Seed as a Cryptographic Parameters member;
+    /// Seed is a Create Key Pair request field (§6.1.11).
+    #[deprecated(
+        note = "Seed is not a KMIP 3.0 Cryptographic Parameters member; use CreateKeyPairRequest::with_seed"
+    )]
     #[must_use]
     pub fn with_seed(mut self, value: Vec<u8>) -> Self {
         self.seed = Some(SecretBytes::new(value));
@@ -434,6 +466,24 @@ impl CryptographicParametersBuilder {
     #[must_use]
     pub fn with_input_key_material(mut self, value: Vec<u8>) -> Self {
         self.input_key_material = Some(SecretBytes::new(value));
+        self
+    }
+    /// Sets the Internal Boolean (KMIP 3.0).
+    #[must_use]
+    pub const fn with_internal(mut self, value: bool) -> Self {
+        self.internal = Some(value);
+        self
+    }
+    /// Sets the External Mu Boolean (KMIP 3.0).
+    #[must_use]
+    pub const fn with_external_mu(mut self, value: bool) -> Self {
+        self.external_mu = Some(value);
+        self
+    }
+    /// Takes ownership of Random bytes (KMIP 3.0).
+    #[must_use]
+    pub fn with_random(mut self, value: Vec<u8>) -> Self {
+        self.random = Some(SecretBytes::new(value));
         self
     }
 
@@ -502,6 +552,11 @@ impl CryptographicParametersBuilder {
         }
         if let Some(ikm) = self.input_key_material {
             push(&mut structure, INPUT_KEY_MATERIAL, ikm.into_ttlv_value())?;
+        }
+        push_boolean(&mut structure, INTERNAL, self.internal)?;
+        push_boolean(&mut structure, EXTERNAL_MU, self.external_mu)?;
+        if let Some(random) = self.random {
+            push(&mut structure, RANDOM, random.into_ttlv_value())?;
         }
         for extension in self.extensions {
             structure.try_push(extension).map_err(model_error)?;
@@ -739,7 +794,7 @@ pub(crate) fn validate_cryptographic_parameters_view(
 pub(super) fn validate_known_cryptographic_parameters_view(
     parameters: &StructureView<'_>,
 ) -> Result<(), ProtocolError> {
-    let mut seen = [false; 23];
+    let mut seen = [false; 26];
     let mut last_position = None;
     for field in parameters.children() {
         let (index, valid_type) = match field.tag().raw() {
@@ -833,6 +888,18 @@ pub(super) fn validate_known_cryptographic_parameters_view(
             ),
             INPUT_KEY_MATERIAL => (
                 Some(22),
+                field.with_value(|value| matches!(value, ValueView::ByteString(_))),
+            ),
+            INTERNAL => (
+                Some(23),
+                field.with_value(|value| matches!(value, ValueView::Boolean(_))),
+            ),
+            EXTERNAL_MU => (
+                Some(24),
+                field.with_value(|value| matches!(value, ValueView::Boolean(_))),
+            ),
+            RANDOM => (
+                Some(25),
                 field.with_value(|value| matches!(value, ValueView::ByteString(_))),
             ),
             _ => (None, true),

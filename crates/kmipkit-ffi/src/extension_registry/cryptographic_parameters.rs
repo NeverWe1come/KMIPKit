@@ -226,7 +226,11 @@ fn build_parameters_v2(
             fields.seed_length,
             MAX_TRANSPORT_MATERIAL_BYTES,
         )?;
-        builder = builder.with_seed(source.to_vec());
+        // Kept for v2 ABI compatibility; Seed is not a KMIP 3.0 member.
+        #[allow(deprecated)]
+        {
+            builder = builder.with_seed(source.to_vec());
+        }
     }
     if fields.input_key_material_present != 0 {
         let source = input_span(
