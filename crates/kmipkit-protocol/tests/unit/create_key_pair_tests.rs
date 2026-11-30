@@ -483,6 +483,36 @@ fn table_191_rejects_one_sided_effective_values_and_conflicts_for_each_attribute
 }
 
 #[test]
+fn table_191_allows_distinct_lengths_only_for_post_quantum_key_pairs() {
+    const ML_KEM_768: u32 = 58;
+    const SLH_DSA_SHAKE_256F: u32 = 74;
+    const X25519_ML_KEM_768: u32 = 92;
+    const RSA: u32 = 4;
+    let pair = |algorithm: u32| {
+        request_with_groups(
+            Some(attributes([item(
+                CRYPTOGRAPHIC_ALGORITHM,
+                Value::enumeration(algorithm),
+            )])),
+            Some(attributes([item(
+                CRYPTOGRAPHIC_LENGTH,
+                Value::integer(19_200),
+            )])),
+            Some(attributes([item(
+                CRYPTOGRAPHIC_LENGTH,
+                Value::integer(9_472),
+            )])),
+        )
+        .into_ttlv_payload()
+    };
+
+    for algorithm in [ML_KEM_768, SLH_DSA_SHAKE_256F, X25519_ML_KEM_768] {
+        pair(algorithm).expect("KMIP 3.0 Table 285 allows distinct PQC key lengths");
+    }
+    assert!(pair(RSA).is_err(), "other key pairs keep equal lengths");
+}
+
+#[test]
 fn table_191_compares_nested_generic_values_by_type_content_and_order() {
     let request = request_with_groups(
         None,

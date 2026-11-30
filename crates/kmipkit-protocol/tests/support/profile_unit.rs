@@ -14325,6 +14325,30 @@ fn profile_accepts_equal_create_key_pair_table_191_effective_values() {
 }
 
 #[test]
+fn profile_accepts_distinct_post_quantum_key_pair_lengths() {
+    // KMIP 3.0 §6.1.11 Table 285: ML-KEM (58 = ML-KEM-768) key pairs have
+    // distinct private and public Cryptographic Length values.
+    let validation = table_191_validation(TABLE_191_REQUIREMENT_IDS[0]);
+    let request = table_191_request(
+        Some(vec![tagged(
+            TABLE_191_CRYPTOGRAPHIC_ALGORITHM,
+            Value::enumeration(58),
+        )]),
+        Some(vec![tagged(
+            TABLE_191_CRYPTOGRAPHIC_LENGTH,
+            Value::integer(19_200),
+        )]),
+        Some(vec![tagged(
+            TABLE_191_CRYPTOGRAPHIC_LENGTH,
+            Value::integer(9_472),
+        )]),
+    );
+    validation
+        .validate_request(&request)
+        .expect("post-quantum key pairs may use distinct lengths");
+}
+
+#[test]
 fn profile_rejects_unequal_create_key_pair_table_191_values() {
     for requirement_id in TABLE_191_REQUIREMENT_IDS {
         let validation = table_191_validation(requirement_id);

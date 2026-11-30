@@ -434,6 +434,9 @@ fn validate_table_191(
         let common_value = unique_attribute(common, raw_tag)?;
         let private_value = unique_attribute(private, raw_tag)?.or(common_value);
         let public_value = unique_attribute(public, raw_tag)?.or(common_value);
+        if raw_tag == CRYPTOGRAPHIC_LENGTH && has_distinct_key_lengths(common, private)? {
+            continue;
+        }
         match (private_value, public_value) {
             (None, None) => {}
             (Some(private), Some(public)) if values_equal(private, public) => {}
@@ -441,6 +444,28 @@ fn validate_table_191(
         }
     }
     Ok(())
+}
+
+/// KMIP 3.0 §6.1.11 Table 285: ML-KEM, ML-DSA and SLH-DSA key pairs (and the
+/// ML-KEM hybrids) have distinct public and private Cryptographic Length values.
+pub(crate) const fn has_distinct_key_pair_lengths(cryptographic_algorithm: u32) -> bool {
+    matches!(cryptographic_algorithm, 0x39..=0x59 | 0x5C | 0x5D)
+}
+
+fn has_distinct_key_lengths(
+    common: Option<&AttributeSet>,
+    private: Option<&AttributeSet>,
+) -> Result<bool, Table191Mismatch> {
+    let algorithm = unique_attribute(private, CRYPTOGRAPHIC_ALGORITHM)?
+        .or(unique_attribute(common, CRYPTOGRAPHIC_ALGORITHM)?);
+    Ok(algorithm.is_some_and(|item| {
+        item.with_value(|value| {
+            matches!(
+                value,
+                ValueView::Enumeration(raw) if has_distinct_key_pair_lengths(*raw)
+            )
+        })
+    }))
 }
 
 fn unique_attribute(

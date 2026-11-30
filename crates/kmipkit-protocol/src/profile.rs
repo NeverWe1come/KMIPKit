@@ -5406,6 +5406,11 @@ fn create_key_pair_table_191_payload_is_consistent(payload: &StructureView<'_>) 
         with_create_key_pair_attribute_group(common, |common| {
             with_create_key_pair_attribute_group(private, |private| {
                 with_create_key_pair_attribute_group(public, |public| {
+                    if tag == CRYPTOGRAPHIC_LENGTH
+                        && create_key_pair_has_distinct_lengths(common.as_ref(), private.as_ref())
+                    {
+                        return true;
+                    }
                     match (
                         effective_table_191_attribute(common.as_ref(), private.as_ref(), tag),
                         effective_table_191_attribute(common.as_ref(), public.as_ref(), tag),
@@ -5420,6 +5425,20 @@ fn create_key_pair_table_191_payload_is_consistent(payload: &StructureView<'_>) 
             })
         })
     })
+}
+
+fn create_key_pair_has_distinct_lengths(
+    common: Option<&StructureView<'_>>,
+    private: Option<&StructureView<'_>>,
+) -> bool {
+    matches!(
+        effective_table_191_attribute(common, private, CRYPTOGRAPHIC_ALGORITHM),
+        FieldPresence::Unique(algorithm) if algorithm.with_value(|value| matches!(
+            value,
+            ValueView::Enumeration(raw)
+                if crate::create_key_pair::has_distinct_key_pair_lengths(*raw)
+        ))
+    )
 }
 
 fn with_create_key_pair_attribute_group(
