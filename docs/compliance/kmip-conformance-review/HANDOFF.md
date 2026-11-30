@@ -73,7 +73,7 @@ Rules followed so far, keep following them:
 | M-15 | JSON/XML decoders reject Attribute Reference written as tag name (e.g. `"ActivationDate"`) | all | ❌ | — |
 | M-16 | Generic validator types Attribute Reference as Enumeration only (A-20) | all | ❌ | — |
 | M-17 | Query Object Groups (2.1-only) accepted under 3.0 (B-15) | 3.0 | ✅ | df0f02b |
-| M-18 | Revoke requires Revocation Reason; optional in 3.0 | 3.0 | ❌ | — |
+| M-18 | Revoke requires Revocation Reason; optional in 3.0 | 3.0 | 🟡 Rust core done (`RevokeRequest::without_reason`, 2.x send rejects it); C/Java/Python not exposed | see git log |
 | M-19 | Batch Order Option encoded under 3.0 then rejected only by message validation | 3.0 | ✅ | df0f02b |
 | M-20 | Derive Key bans ID Placeholder in 3.0; output-attribute rule too strict (A-13/A-14) | 3.0 | ❌ (needs confirmation) | — |
 | M-21 | Some response parsers reject extra/extension fields (A-12) | all | ❌ | — |

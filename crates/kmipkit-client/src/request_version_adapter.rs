@@ -13,6 +13,8 @@ const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const PRIVATE_KEY_UNIQUE_IDENTIFIER: u32 = 0x0042_0066;
 const RE_KEY_KEY_PAIR: u32 = 0x0000_001D;
 const QUERY: u32 = 0x0000_0018;
+const REVOKE: u32 = 0x0000_0013;
+const REVOCATION_REASON: u32 = 0x0042_0081;
 const OBJECT_GROUPS: u32 = 0x0042_0166;
 const KEY_WRAPPING_SPECIFICATION: u32 = 0x0042_0047;
 const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
@@ -113,6 +115,17 @@ pub(crate) fn adapt_request_payload(
                 identifier.for_major_version(major),
             )?)
             .map_err(model_error)?;
+    }
+    // Revocation Reason is REQUIRED in KMIP 2.x (§6.1.44) and optional in 3.0.
+    if major < 3
+        && operation == REVOKE
+        && !adapted
+            .view()
+            .children()
+            .iter()
+            .any(|child| child.tag().raw() == REVOCATION_REASON)
+    {
+        return Err(invalid_value());
     }
     if major < 3
         || has_unique_identifier
@@ -325,6 +338,16 @@ mod tests {
         for version in [ProtocolVersion::V2_0, ProtocolVersion::V3_0] {
             assert!(adapt_request_payload(QUERY, &request, version).is_err());
         }
+    }
+
+    #[test]
+    fn revoke_without_reason_is_only_sent_under_kmip_3_0() {
+        let request = payload(vec![item(
+            UNIQUE_IDENTIFIER,
+            Value::text_string("k".into()),
+        )]);
+        assert!(adapt_request_payload(REVOKE, &request, ProtocolVersion::V3_0).is_ok());
+        assert!(adapt_request_payload(REVOKE, &request, ProtocolVersion::V2_1).is_err());
     }
 
     #[test]

@@ -769,7 +769,7 @@ static REKEYKEYPAIR_FIELDS: &[FieldDescriptor] = &[
 
 static REVOKE_FIELDS: &[FieldDescriptor] = &[
     field!(R142 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
-    field!(R143 "Revocation Reason" 0x0042_0081 0x011 1 1 RevocationReason),
+    field!(R143 "Revocation Reason" 0x0042_0081 0x011 0 1 RevocationReason),
     field!(R144 "Compromise Occurrence Date" 0x0042_0021 0x100 0 1 none),
 ];
 
