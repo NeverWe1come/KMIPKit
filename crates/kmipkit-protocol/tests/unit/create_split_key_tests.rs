@@ -13,6 +13,7 @@ const CREATE_SPLIT_KEY_OPERATION: u32 = 0x0000_0028;
 const SUCCESS: u32 = 0;
 const OPERATION_FAILED: u32 = 1;
 const OPERATION_PENDING: u32 = 2;
+const OPERATION_UNDONE: u32 = 3;
 
 const OBJECT_TYPE: u32 = 0x0042_0057;
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
@@ -459,23 +460,15 @@ fn successful_response_requires_identifiers_and_rejects_wrong_identifier_types()
 }
 
 #[test]
-fn pending_response_requires_and_preserves_its_non_failure_payload() {
-    let response = response_message(
-        OPERATION_PENDING,
-        None,
-        None,
-        Some(structure([item(
-            UNIQUE_IDENTIFIER,
-            Value::text_string("pending-part".to_owned()),
-        )])),
-    );
-    let typed = decode_response(&response).expect("Pending retains its required Table 194 payload");
+fn pending_and_undone_responses_do_not_require_created_identifiers() {
+    for status in [OPERATION_PENDING, OPERATION_UNDONE] {
+        let response = response_message(status, None, None, Some(structure([])));
+        let typed = decode_response(&response)
+            .expect("only a Success payload must carry the created identifiers");
 
-    assert_eq!(typed.result().status().raw(), OPERATION_PENDING);
-    assert_eq!(
-        typed.unique_identifiers(),
-        &[UniqueIdentifier::TextString("pending-part".to_owned())]
-    );
+        assert_eq!(typed.result().status().raw(), status);
+        assert_eq!(typed.unique_identifiers(), []);
+    }
 }
 
 #[test]

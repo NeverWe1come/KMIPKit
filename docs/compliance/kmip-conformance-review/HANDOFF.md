@@ -54,7 +54,7 @@ Rules followed so far, keep following them:
 | K-06 | Query Async Requests Submission Date parsed as Date Time instead of Date Time Extended (High) | 2.1, 3.0 | ✅ | 4484a09 |
 | K-07 | PKCS#11 fields wrapped in Structures; official vectors are flat (High) | all | ✅ | 47011ce |
 | K-08 | Wrong public Rust enums (OperationCode KemEncrypt/KemDecrypt, no PKCS#11, KemAlgorithmCode extras, ObjectTypeCode, EphemeralMode names, QueryFunction alias) (High) | all | ✅ | 9acbc07 |
-| K-09 | README quick examples broken in C/Java/Python; `fluent.pyi` stale; README "59 operations" claim (High) | docs | ❌ | — |
+| K-09 | README quick examples broken in C/Java/Python; `fluent.pyi` stale; README "59 operations" claim (High) | docs | ✅ | 744d8a4, d94afe6 |
 | G-01 | 3.0 Ephemeral enumeration and UID `Re-Provision (0x12)` missing from generated named values | 3.0 | ✅ | 263a716 |
 | M-01 | Seed (Create Key Pair), Object Class Mask (Locate) not exposed in C/Java/Python | 3.0 | ✅ | 96401fd |
 | M-02 | Discover Versions: client version list not settable in bindings; empty request impossible (A-09) | all | ✅ | 96401fd |

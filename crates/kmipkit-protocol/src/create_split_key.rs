@@ -13,7 +13,7 @@ use crate::{
 };
 
 const CREATE_SPLIT_KEY_OPERATION: u32 = 0x0000_0028; // KMIP v2.1 §11.36, Table 470.
-const FAILURE: u32 = 1;
+const SUCCESS: u32 = 0;
 
 const OBJECT_TYPE: u32 = 0x0042_0057;
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
@@ -326,9 +326,10 @@ pub struct CreateSplitKeyResponse {
 impl CreateSplitKeyResponse {
     /// Converts one validated Create Split Key response batch item.
     ///
-    /// A non-Failure result requires one or more Unique Identifier fields and
-    /// retains repeated values in their original wire order. Failure results
-    /// preserve the shared KMIP result without a response payload.
+    /// A Success result requires one or more Unique Identifier fields and
+    /// retains repeated values in their original wire order. Failure, Pending
+    /// and Undone results preserve the shared KMIP result; their identifiers
+    /// are kept when present but are not required.
     ///
     /// # Errors
     ///
@@ -347,15 +348,21 @@ impl CreateSplitKeyResponse {
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(CreateSplitKeyError::InvalidOperationResult)?;
 
-        if status.raw() == FAILURE {
+        if status.raw() != SUCCESS {
+            // Only Success is required to report the created objects; keep any
+            // identifiers a Pending or Undone payload happens to carry.
+            let unique_identifiers = item
+                .with_response_payload(|payload| parse_success_payload(&payload).ok())
+                .flatten()
+                .unwrap_or_default();
             return Ok(Self {
                 result,
-                unique_identifiers: Vec::new(),
+                unique_identifiers,
             });
         }
 
         let unique_identifiers = item
-            .with_response_payload(|payload| parse_non_failure_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(CreateSplitKeyError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -396,9 +403,9 @@ pub enum CreateSplitKeyError {
     MissingResultStatus,
     /// The represented KMIP result violates the shared status/reason contract.
     InvalidOperationResult(ResultValidationError),
-    /// A non-Failure result has no Response Payload Structure.
+    /// A Success result has no Response Payload Structure.
     MissingSuccessPayload,
-    /// A non-Failure payload has no valid Unique Identifier field.
+    /// A Success payload has no valid Unique Identifier field.
     MalformedSuccessPayload,
     /// `KMIPKit` client validation requires a caller value for the polynomial prime-field method.
     PolynomialMethodRequiresPrimeFieldSize,
@@ -415,9 +422,9 @@ impl fmt::Display for CreateSplitKeyError {
                     "Create Split Key operation result is invalid: {cause}"
                 );
             }
-            Self::MissingSuccessPayload => "non-Failure Create Split Key result has no payload",
+            Self::MissingSuccessPayload => "successful Create Split Key result has no payload",
             Self::MalformedSuccessPayload => {
-                "non-Failure Create Split Key response payload is malformed"
+                "successful Create Split Key response payload is malformed"
             }
             Self::PolynomialMethodRequiresPrimeFieldSize => {
                 "Create Split Key requires explicit Prime Field Size"
@@ -440,7 +447,7 @@ fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
     identifier.into_value()
 }
 
-fn parse_non_failure_payload(
+fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<Vec<UniqueIdentifier>, CreateSplitKeyError> {
     let mut unique_identifiers = Vec::new();
