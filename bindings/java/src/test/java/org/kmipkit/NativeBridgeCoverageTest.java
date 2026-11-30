@@ -910,9 +910,6 @@ final class NativeBridgeCoverageTest {
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemGetAttributes(
                         0, null, 0, null, new long[0], new byte[0][], new byte[0][]));
-        assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.clientBatchItemGetAttributes(
-                        2, null, 1, new int[0], new long[0], new byte[0][], new byte[0][]));
         int[] tooManyKinds = new int[100_001];
         long[] tooManyTags = new long[tooManyKinds.length];
         byte[][] tooManyVendors = new byte[tooManyKinds.length][];
@@ -953,9 +950,6 @@ final class NativeBridgeCoverageTest {
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.attributeRequestCreate(
                         4, 0, null, 0, 1, 1, 0, 0, null, null, 0, 0));
-        assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.attributeRequestCreate(
-                        2, 2, null, 1, 0, 0, 0, 0, null, null, 0, 0));
     }
 
     @Test
@@ -991,9 +985,6 @@ final class NativeBridgeCoverageTest {
                         99, null, 0, 2, 0, vendor, name, 1, 0));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemAdjustAttribute(
-                        2, null, 1, 2, 0, vendor, name, 1, 0));
-        assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.clientBatchItemAdjustAttribute(
                         0, null, 0, 2, 0, new byte[] {(byte) 0xff}, name, 1, 0));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemDeleteAttribute(
@@ -1003,7 +994,7 @@ final class NativeBridgeCoverageTest {
                         0, null, 0, 0, 1, 0, vendor, null));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemDeleteAttribute(
-                        2, null, 1, 0, 0, 0, null, null));
+                        77, null, 1, 0, 0, 0, null, null));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemDeleteAttribute(
                         99, null, 0, 0, 2, 0, vendor, name));

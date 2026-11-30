@@ -16,7 +16,12 @@ from ._handles import (
     synchronized_native_call,
 )
 from .client import ProtocolVersion
-from .extensions import UniqueIdentifier, UniqueIdentifierKind, _native_unique_identifier as _c_unique_identifier
+from .extensions import (
+    UNIQUE_IDENTIFIER_TEXT_KINDS,
+    UniqueIdentifier,
+    UniqueIdentifierKind,
+    _native_unique_identifier as _c_unique_identifier,
+)
 from .protocol_values import (
     V3_0_EPHEMERAL_DATA,
     V3_0_EPHEMERAL_EMPTY,
@@ -250,7 +255,7 @@ class LeaseContext(_ProtocolHandle):
             lib.kmipkit_lease_context_unique_identifier(self._pointer(), out)
         )
         kind = int(out.kind)
-        if kind in (int(UniqueIdentifierKind.TEXT_STRING), int(UniqueIdentifierKind.IDENTIFIER)):
+        if kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
             text = (
                 bytes(ffi.buffer(out.text_data, int(out.text_length))).decode(
                     "utf-8", errors="strict"
@@ -258,9 +263,7 @@ class LeaseContext(_ProtocolHandle):
                 if out.text_length
                 else ""
             )
-            if kind == int(UniqueIdentifierKind.IDENTIFIER):
-                return UniqueIdentifier.identifier(text)
-            return UniqueIdentifier.text_string(text)
+            return UniqueIdentifier.from_text(kind, text)
         if kind == int(UniqueIdentifierKind.ENUMERATION):
             return UniqueIdentifier.enumeration(int(out.enumeration_value))
         if kind == int(UniqueIdentifierKind.INTEGER):

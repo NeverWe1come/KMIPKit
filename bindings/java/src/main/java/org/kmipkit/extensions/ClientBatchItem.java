@@ -977,11 +977,6 @@ public final class ClientBatchItem implements AutoCloseable {
 
     /** Creates Get Attribute List with its optional Text String Unique Identifier. */
     public static ClientBatchItem getAttributeList(@Nullable UniqueIdentifier uniqueIdentifier) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attribute List Unique Identifier must be a Text String");
-        }
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         try {
             NativeExtensionRegistry.ensureLoaded();
@@ -997,11 +992,6 @@ public final class ClientBatchItem implements AutoCloseable {
     /** Creates a KMIP 2.1 §6.1.20 Get Attributes request with ordered references. */
     public static ClientBatchItem getAttributes(
             @Nullable UniqueIdentifier uniqueIdentifier, List<AttributeReference> attributeReferences) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attributes Unique Identifier must be a Text String");
-        }
         if (attributeReferences == null) {
             throw new InvalidInputException("Get Attributes Attribute References are required");
         }
@@ -1050,11 +1040,6 @@ public final class ClientBatchItem implements AutoCloseable {
     /** Creates a KMIP 2.1 §6.1.2 Add Attribute item from a borrowed New Attribute Item. */
     public static ClientBatchItem addAttribute(
             @Nullable UniqueIdentifier uniqueIdentifier, TtlvItem newAttribute) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Add Attribute Unique Identifier must be a Text String");
-        }
         if (newAttribute == null) {
             throw new InvalidInputException("Add Attribute New Attribute is required");
         }
@@ -1081,11 +1066,6 @@ public final class ClientBatchItem implements AutoCloseable {
             AttributeReference attributeReference,
             long adjustmentType,
             @Nullable TtlvValue adjustmentValue) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Adjust Attribute Unique Identifier must be a Text String");
-        }
         if (attributeReference == null) {
             throw new InvalidInputException("Adjust Attribute Reference is required");
         }
@@ -1134,11 +1114,6 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable UniqueIdentifier uniqueIdentifier,
             @Nullable TtlvItem currentAttribute,
             @Nullable AttributeReference attributeReference) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Delete Attribute Unique Identifier must be a Text String");
-        }
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         byte[] vendorIdentification = attributeReference == null
                 ? null : attributeReference.nativeVendorIdentification();
@@ -1171,11 +1146,6 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable UniqueIdentifier uniqueIdentifier,
             @Nullable TtlvItem currentAttribute,
             TtlvItem newAttribute) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Modify Attribute Unique Identifier must be a Text String");
-        }
         if (newAttribute == null) {
             throw new InvalidInputException("Modify Attribute New Attribute is required");
         }
@@ -1207,11 +1177,6 @@ public final class ClientBatchItem implements AutoCloseable {
     /** Creates a KMIP 2.1 §6.1.51 Set Attribute request with an optional Text String identifier. */
     public static ClientBatchItem setAttribute(
             @Nullable UniqueIdentifier uniqueIdentifier, TtlvItem newAttribute) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Set Attribute Unique Identifier must be a Text String");
-        }
         if (newAttribute == null) {
             throw new InvalidInputException("Set Attribute New Attribute is required");
         }
@@ -1380,7 +1345,7 @@ public final class ClientBatchItem implements AutoCloseable {
             if (identifier == null) {
                 throw new InvalidInputException("Validate Unique Identifier is invalid");
             }
-            if (identifier.kind() == UniqueIdentifier.Kind.TEXT_STRING) {
+            if (identifier.isText()) {
                 totalTextBytes += utf8Length(identifier.text());
                 if (totalTextBytes > MAX_OPERATION_INPUT_BYTES) {
                     throw new ResourceLimitException("Validate identifier bytes exceed the configured limit");
@@ -1507,7 +1472,7 @@ public final class ClientBatchItem implements AutoCloseable {
             if (identifier == null) {
                 throw new InvalidInputException("Derive Key source identifiers contain a null value"); // COVERAGE-EXCLUDE: List.copyOf above rejects null entries before this immutable loop.
             }
-            if (identifier.kind() == UniqueIdentifier.Kind.TEXT_STRING) {
+            if (identifier.isText()) {
                 totalTextBytes += utf8Length(identifier.text());
                 if (totalTextBytes > MAX_OPERATION_INPUT_BYTES) {
                     throw new ResourceLimitException("Derive Key source identifiers exceed the configured limit");

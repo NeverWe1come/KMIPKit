@@ -27,8 +27,16 @@ import org.kmipkit.ttlv.TtlvValueView;
 final class GetAttributesJavaFacadeTest {
     @Test
     void rejectsInvalidIdentifierAndNullReferences() {
-        assertThrows(InvalidInputException.class,
-                () -> ClientBatchItem.getAttributes(UniqueIdentifier.integer(7), List.of()));
+        // KMIP 2.1 §4.58 / KMIP 3.0 §4.68: every Unique Identifier encoding is accepted.
+        for (UniqueIdentifier identifier : List.of(UniqueIdentifier.integer(7),
+                UniqueIdentifier.idPlaceholder(), UniqueIdentifier.identifier("id"),
+                UniqueIdentifier.reference("id"), UniqueIdentifier.nameReference("id"))) {
+            try (ClientBatchItem item = ClientBatchItem.getAttributes(identifier, List.of());
+                    ClientBatchItem list = ClientBatchItem.getAttributeList(identifier)) {
+                assertEquals(11, item.operation());
+                assertEquals(12, list.operation());
+            }
+        }
         ArrayList<AttributeReference> references = new ArrayList<>();
         references.add(null);
         assertThrows(InvalidInputException.class,

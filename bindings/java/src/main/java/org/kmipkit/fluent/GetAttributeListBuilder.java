@@ -17,11 +17,6 @@ public final class GetAttributeListBuilder {
     private Long asynchronousIndicator;
 
     GetAttributeListBuilder(KmipClient client, UniqueIdentifier uniqueIdentifier) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attribute List Unique Identifier must be a Text String");
-        }
         this.client = client;
         this.uniqueIdentifier = uniqueIdentifier;
     }

@@ -1347,8 +1347,7 @@ bool read_optional_identifier(JNIEnv* env, jint raw_kind, jbyteArray raw_text,
     output->struct_size = static_cast<uint32_t>(sizeof(kmipkit_unique_identifier_v1_t));
     output->abi_version = 1;
     output->kind = static_cast<kmipkit_unique_identifier_kind_t>(raw_kind);
-    if (raw_kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
-            raw_kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER) {
+    if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(raw_kind))) {
         bool text_present = false;
         if (raw_number != 0
                 || !read_optional_java_bytes(env, raw_text, text, &text_present)
@@ -1703,7 +1702,7 @@ jobjectArray identifier_to_java(JNIEnv* env, const kmipkit_unique_identifier_v1_
             static_cast<jlong>(value.integer_value)};
     jlongArray scalar_fields = make_long_array(env, fields);
     if (scalar_fields == nullptr) return nullptr;
-    jbyteArray text = value.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+    jbyteArray text = kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(value.kind))
             ? span_to_java_bytes(env, 1,
                     {value.text_data, value.text_length}) : nullptr;
     if (env->ExceptionCheck()) {
@@ -1735,7 +1734,7 @@ bool response_identifier_to_java(JNIEnv* env, uint8_t response_present,
     if (normalized.present == 0) {
         return true;
     }
-    if (normalized.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+    if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(normalized.kind))) {
         *text = span_to_java_bytes(env, 1, {normalized.text_data, normalized.text_length});
         if (*text == nullptr) return false;
     }
@@ -5180,11 +5179,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
                 identifier_present ? &identifier : nullptr;
         return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
@@ -5296,11 +5290,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
             return kmipkit_client_batch_item_get_attributes(
                     identifier_present ? &identifier : nullptr,
@@ -5320,11 +5309,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
@@ -5359,11 +5343,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         kmipkit_attribute_reference_v1_t reference{};
@@ -5432,11 +5411,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         kmipkit_attribute_reference_v1_t reference{};
         const kmipkit_attribute_reference_v1_t* reference_pointer = nullptr;
         if (raw_reference_kind == static_cast<jint>(KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG)) {
@@ -5502,11 +5476,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
                 identifier_present ? &identifier : nullptr;
         kmipkit_ttlv_item_t* current_attribute = raw_current_attribute == 0
@@ -5534,11 +5503,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
@@ -5679,7 +5643,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             if (env->ExceptionCheck()) return static_cast<jlong>(0);
             const jint kind = kinds[static_cast<size_t>(index)];
             const jlong number = numbers[static_cast<size_t>(index)];
-            if (kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kind))) {
                 if (text == nullptr || number != 0) {
                     if (text != nullptr) env->DeleteLocalRef(text);
                     throw_invalid_input(env);
@@ -5728,7 +5692,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             identifier.struct_size = static_cast<uint32_t>(sizeof(identifier));
             identifier.abi_version = 1;
             identifier.kind = static_cast<kmipkit_unique_identifier_kind_t>(kinds[position]);
-            if (kinds[position] == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kinds[position]))) {
                 const auto& text = identifier_texts[position];
                 identifier.text_data = text.empty() ? nullptr : text.data();
                 identifier.text_length = static_cast<uint64_t>(text.size());
@@ -5837,7 +5801,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             if (env->ExceptionCheck()) return static_cast<jlong>(0);
             const jint kind = kinds[static_cast<size_t>(index)];
             const jlong number = numbers[static_cast<size_t>(index)];
-            if (kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kind))) {
                 if (text == nullptr || number != 0) {
                     if (text != nullptr) env->DeleteLocalRef(text);
                     throw_invalid_input(env);
@@ -5883,7 +5847,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             identifier.struct_size = static_cast<uint32_t>(sizeof(identifier));
             identifier.abi_version = 1;
             identifier.kind = static_cast<kmipkit_unique_identifier_kind_t>(kinds[position]);
-            if (kinds[position] == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kinds[position]))) {
                 auto text = static_cast<jbyteArray>(env->GetObjectArrayElement(raw_identifier_texts, index));
                 if (env->ExceptionCheck()) return static_cast<jlong>(0);
                 identifier_texts.emplace_back();
@@ -5936,16 +5900,16 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     return guarded<jlong>(env, 0, [&] {
         if (object_type < 0 || static_cast<uint64_t>(object_type) > UINT32_MAX
                 || method < 0 || static_cast<uint64_t>(method) > UINT32_MAX
-                || identifier_kind < 0 || identifier_kind > 3) {
+                || identifier_kind < 0 || identifier_kind > 6) {
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         std::vector<uint8_t> identifier_bytes;
-        if (identifier_kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+        if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier_kind))
                 && !read_java_bytes(env, identifier_text, identifier_bytes, false)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING && identifier_text != nullptr) {
+        if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier_kind)) && identifier_text != nullptr) {
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
@@ -5975,7 +5939,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     return static_cast<jlong>(0);
                 }
                 identifier.integer_value = static_cast<int32_t>(identifier_number);
-            } else if (identifier_kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            } else if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier_kind))) {
                 throw_invalid_input(env); // COVERAGE-EXCLUDE: The guard admits only zero or handled nonzero kinds.
                 return static_cast<jlong>(0); // COVERAGE-EXCLUDE: Kind 0 skips this block; kinds 1-3 match the handled cases.
             }
@@ -9167,7 +9131,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 static_cast<jlong>(identifier.integer_value)};
         jlongArray scalar_fields = make_long_array(env, fields);
         if (scalar_fields == nullptr) return static_cast<jobjectArray>(nullptr);
-        jbyteArray text = present == 1 && identifier.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+        jbyteArray text = present == 1 && kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                 ? span_to_java_bytes(env, 1,
                         {identifier.text_data, identifier.text_length}) : nullptr;
         if (env->ExceptionCheck()) {
@@ -10576,7 +10540,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         std::vector<jstring> vendors;
         std::vector<jstring> names;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10730,7 +10694,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 && identifier.enumeration_value == 0 && identifier.integer_value == 0;
         if (present > 1 || (present == 0
                     && (!empty_identifier || raw_attributes != nullptr))
-                || (present == 1 && (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+                || (present == 1 && (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.reserved != 0 || identifier.enumeration_value != 0
                     || identifier.integer_value != 0
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
@@ -10781,7 +10745,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         }
         jstring unique_identifier = nullptr;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10826,7 +10790,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         }
         jstring unique_identifier = nullptr;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10871,7 +10835,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         }
         jstring unique_identifier = nullptr;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10913,7 +10877,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 && identifier.enumeration_value == 0 && identifier.integer_value == 0;
         if (present > 1 || (present == 0 && !empty_identifier)
                 || (present == 1
-                    && (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+                    && (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                         || identifier.reserved != 0 || identifier.enumeration_value != 0
                         || identifier.integer_value != 0
                         || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
@@ -10958,7 +10922,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 && identifier.enumeration_value == 0 && identifier.integer_value == 0;
         if (present > 1 || (present == 0 && !empty_identifier)
                 || (present == 1
-                    && (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+                    && (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                         || identifier.reserved != 0 || identifier.enumeration_value != 0
                         || identifier.integer_value != 0
                         || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
@@ -13071,11 +13035,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_attributeReques
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
                 identifier_present ? &identifier : nullptr;
 
@@ -13390,11 +13349,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_extensions_NativeAttributeRequests_crea
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const auto* identifier_pointer = identifier_present ? &identifier : nullptr;
@@ -15452,7 +15406,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_leaseContextCre
         uid.struct_size = static_cast<uint32_t>(sizeof(uid));
         uid.abi_version = 1;
         uid.kind = static_cast<uint32_t>(uid_kind);
-        if (uid.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING || uid.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER) {
+        if (kmipkit::jni::unique_identifier_kind_has_text(uid.kind)) {
             if (uid_text == nullptr || !read_bytes(env, uid_text, kMaximumTransportInputBytes, text_buf)) {
                 throw_invalid_input(env);
                 return static_cast<jlong>(0);

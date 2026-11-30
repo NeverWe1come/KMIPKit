@@ -68,7 +68,7 @@ def test_get_attributes_builder_preserves_identifier_and_reference_order(monkeyp
 
     assert omitted == selected == 73
     assert calls == [
-        ("kmipkit_client_batch_item_get_attributes", (None, None, 0)),
+        ("kmipkit_client_batch_item_get_attributes", (None, extensions.ffi.NULL, 0)),
         (
             "kmipkit_client_batch_item_get_attributes",
             (identifier, references, 2),

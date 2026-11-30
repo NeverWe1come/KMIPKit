@@ -164,8 +164,6 @@ final class FluentFacadeShapeTest {
             assertEquals(12, listItem.operation());
         }
         assertThrows(InvalidInputException.class,
-                () -> new GetAttributeListBuilder(null, UniqueIdentifier.integer(7)));
-        assertThrows(InvalidInputException.class,
                 () -> list.asynchronousIndicator(-1));
         assertThrows(InvalidInputException.class,
                 () -> list.asynchronousIndicator(0x1_0000_0000L));

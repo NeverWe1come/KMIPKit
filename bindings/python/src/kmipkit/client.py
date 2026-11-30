@@ -3370,10 +3370,7 @@ class UsageAllocationContext(_ClientHandle):
                 )
             )
             kind = int(identifier.kind)
-            if kind in (
-                int(extensions.UniqueIdentifierKind.TEXT_STRING),
-                int(extensions.UniqueIdentifierKind.IDENTIFIER),
-            ):
+            if kind in extensions.UNIQUE_IDENTIFIER_TEXT_KINDS:
                 if identifier.text_length > _MAX_INPUT_BYTES or (
                     identifier.text_length and identifier.text_data == ffi.NULL
                 ):
@@ -3387,9 +3384,7 @@ class UsageAllocationContext(_ClientHandle):
                     text = encoded.decode("utf-8", errors="strict")
                 except UnicodeDecodeError:
                     errors.raise_for_status(4)
-                if kind == int(extensions.UniqueIdentifierKind.IDENTIFIER):
-                    return extensions.UniqueIdentifier.identifier(text)
-                return extensions.UniqueIdentifier.text_string(text)
+                return extensions.UniqueIdentifier.from_text(kind, text)
             if kind == int(extensions.UniqueIdentifierKind.ENUMERATION):
                 return extensions.UniqueIdentifier.enumeration(int(identifier.enumeration_value))
             if kind == int(extensions.UniqueIdentifierKind.INTEGER):
@@ -5058,10 +5053,7 @@ def _read_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
     ):
         errors.raise_for_status(4)
     kind = int(output.kind)
-    if kind in (
-        int(extensions.UniqueIdentifierKind.TEXT_STRING),
-        int(extensions.UniqueIdentifierKind.IDENTIFIER),
-    ):
+    if kind in extensions.UNIQUE_IDENTIFIER_TEXT_KINDS:
         if output.text_length > sys.maxsize:
             errors.raise_for_status(6)
         if output.text_length != 0 and output.text_data == ffi.NULL:
@@ -5073,9 +5065,7 @@ def _read_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
         )
         try:
             text = raw.decode("utf-8", errors="strict")
-            if kind == int(extensions.UniqueIdentifierKind.IDENTIFIER):
-                return extensions.UniqueIdentifier.identifier(text)
-            return extensions.UniqueIdentifier.text_string(text)
+            return extensions.UniqueIdentifier.from_text(kind, text)
         except UnicodeDecodeError:
             errors.raise_for_status(4)
     if kind == int(extensions.UniqueIdentifierKind.ENUMERATION):

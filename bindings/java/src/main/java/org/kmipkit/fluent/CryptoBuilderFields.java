@@ -27,25 +27,9 @@ final class CryptoBuilderCalls {
 interface CryptoKeyIdentifier<B extends CryptoOperationBuilder<B>> {
     default B uniqueIdentifier(UniqueIdentifier value) {
         if (value == null) throw new InvalidInputException("Unique Identifier is invalid");
-        int kind;
-        byte[] text = null;
-        long number = 0;
-        switch (value.kind()) {
-            case TEXT_STRING -> {
-                kind = 1;
-                text = value.text().getBytes(StandardCharsets.UTF_8);
-            }
-            case ENUMERATION -> {
-                kind = 2;
-                number = value.number();
-            }
-            case INTEGER -> {
-                kind = 3;
-                number = value.number();
-            }
-            default -> throw new InvalidInputException("Unique Identifier kind is invalid");
-        }
-        CryptoBuilderCalls.<B>builder(this).setUniqueIdentifier(kind, text, number);
+        byte[] text = value.isText() ? value.text().getBytes(StandardCharsets.UTF_8) : null;
+        long number = value.isText() ? 0 : value.number();
+        CryptoBuilderCalls.<B>builder(this).setUniqueIdentifier(value.nativeKind(), text, number);
         return CryptoBuilderCalls.self(this);
     }
 }

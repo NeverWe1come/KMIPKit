@@ -533,6 +533,22 @@ class UniqueIdentifierKind(IntEnum):
     ENUMERATION = 2
     INTEGER = 3
     IDENTIFIER = 4
+    REFERENCE = 5
+    NAME_REFERENCE = 6
+
+
+UNIQUE_IDENTIFIER_TEXT_KINDS = frozenset(
+    {
+        UniqueIdentifierKind.TEXT_STRING,
+        UniqueIdentifierKind.IDENTIFIER,
+        UniqueIdentifierKind.REFERENCE,
+        UniqueIdentifierKind.NAME_REFERENCE,
+    }
+)
+"""Unique Identifier wire types that carry UTF-8 text."""
+
+ID_PLACEHOLDER = 0x00000001
+"""The Unique Identifier Enumeration value ``ID Placeholder``."""
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -546,7 +562,7 @@ class UniqueIdentifier:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, UniqueIdentifierKind):
             errors.raise_for_status(4)
-        if self.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+        if self.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
             if self.text is None or self.number is not None:
                 errors.raise_for_status(4)
             _owned_bytes(self.text, _MAX_UNIQUE_BATCH_ITEM_ID_BYTES)
@@ -566,6 +582,31 @@ class UniqueIdentifier:
     @classmethod
     def identifier(cls, value: str) -> UniqueIdentifier:
         return cls(UniqueIdentifierKind.IDENTIFIER, text=value)
+
+    @classmethod
+    def reference(cls, value: str) -> UniqueIdentifier:
+        """Create a KMIP 3.0 Reference identifier."""
+        return cls(UniqueIdentifierKind.REFERENCE, text=value)
+
+    @classmethod
+    def name_reference(cls, value: str) -> UniqueIdentifier:
+        """Create a KMIP 3.0 Name Reference identifier."""
+        return cls(UniqueIdentifierKind.NAME_REFERENCE, text=value)
+
+    @classmethod
+    def id_placeholder(cls) -> UniqueIdentifier:
+        """Create the ``ID Placeholder`` Unique Identifier Enumeration value."""
+        return cls(UniqueIdentifierKind.ENUMERATION, number=ID_PLACEHOLDER)
+
+    @classmethod
+    def from_text(cls, kind: int, value: str) -> UniqueIdentifier:
+        """Create a text-encoded identifier of the given raw wire kind."""
+        return cls(UniqueIdentifierKind(kind), text=value)
+
+    @property
+    def is_text(self) -> bool:
+        """Whether this identifier is encoded as text rather than a number."""
+        return self.kind in UNIQUE_IDENTIFIER_TEXT_KINDS
 
     @classmethod
     def enumeration(cls, value: int) -> UniqueIdentifier:
@@ -2529,7 +2570,7 @@ def _native_unique_identifier(
     record.enumeration_value = 0
     record.integer_value = 0
     owner = None
-    if value.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+    if value.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
         raw, owner = _owned_bytes(value.text, _MAX_UNIQUE_BATCH_ITEM_ID_BYTES)
         if staging_buffers is not None:
             staging_buffers.append(owner)
@@ -2954,10 +2995,7 @@ def client_batch_item_get_attributes(
     attribute_references: Sequence[AttributeReference],
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.20 Get Attributes item with ordered references."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     with _staging_buffer_scope() as staging_buffers:
         identifier = _client_native_unique_identifier(
@@ -2967,7 +3005,7 @@ def client_batch_item_get_attributes(
             attribute_references, staging_buffers
         )
         if reference_count == 0:
-            references = None
+            references = ffi.NULL
         handle = _make_handle(
             "kmipkit_client_batch_item_t",
             "kmipkit_client_batch_item_get_attributes",
@@ -2981,10 +3019,7 @@ def client_batch_item_add_attribute(
     new_attribute: ttlv.TtlvItem,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.2 Add Attribute item from a borrowed TTLV Item."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_item = _client_native_item(new_attribute)
     with _staging_buffer_scope() as staging_buffers:
@@ -3005,10 +3040,7 @@ def client_batch_item_modify_attribute(
     new_attribute: ttlv.TtlvItem,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.34 Modify Attribute item with exact selectors."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_current = (
         _client_native_item(current_attribute)
@@ -3036,10 +3068,7 @@ def client_batch_item_set_attribute(
 
     Follows OASIS KMIP 2.1 §6.1.51, Tables 322–324.
     """
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_item = _client_native_item(new_attribute)
     with _staging_buffer_scope() as staging_buffers:
@@ -3061,10 +3090,7 @@ def client_batch_item_adjust_attribute(
     adjustment_value: ttlv.Value | None = None,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.3 Adjust Attribute item from borrowed generic values."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     raw_adjustment_type = _integer_range(adjustment_type, 0, 0xFFFF_FFFF)
     native_value = _client_native_value(adjustment_value)
@@ -3085,10 +3111,7 @@ def client_batch_item_delete_attribute(
     attribute_reference: AttributeReference | None,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.13 Delete Attribute item from optional selectors."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_item = _client_native_item(current_attribute) if current_attribute is not None else None
     with _staging_buffer_scope() as staging_buffers:
@@ -3309,7 +3332,7 @@ def client_batch_item_validate(
     total_text_bytes = 0
     identifier_texts: list[str | None] = []
     for identifier in identifier_values:
-        if identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+        if identifier.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
             text = identifier.text
             if text is None:
                 errors.raise_for_status(4)
@@ -3341,7 +3364,7 @@ def client_batch_item_validate(
             record.text_length = 0
             record.enumeration_value = 0
             record.integer_value = 0
-            if identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+            if identifier.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
                 text = identifier_texts[index]
                 if text is None:
                     errors.raise_for_status(4)

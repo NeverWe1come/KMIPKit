@@ -12,11 +12,16 @@ import org.kmipkit.InvalidInputException;
 public final class UniqueIdentifier {
     static final int MAX_NATIVE_TEXT_BYTES = 16 * 1024 * 1024;
 
+    /** The Unique Identifier Enumeration value {@code ID Placeholder}. */
+    public static final long ID_PLACEHOLDER = 0x00000001L;
+
     public enum Kind {
         TEXT_STRING(1),
         ENUMERATION(2),
         INTEGER(3),
-        IDENTIFIER(4);
+        IDENTIFIER(4),
+        REFERENCE(5),
+        NAME_REFERENCE(6);
 
         private final int raw;
 
@@ -68,11 +73,36 @@ public final class UniqueIdentifier {
     }
 
     public static UniqueIdentifier identifier(String value) {
+        return text(Kind.IDENTIFIER, value);
+    }
+
+    /** Creates a KMIP 3.0 Reference identifier. */
+    public static UniqueIdentifier reference(String value) {
+        return text(Kind.REFERENCE, value);
+    }
+
+    /** Creates a KMIP 3.0 Name Reference identifier. */
+    public static UniqueIdentifier nameReference(String value) {
+        return text(Kind.NAME_REFERENCE, value);
+    }
+
+    /** Creates the Unique Identifier Enumeration value {@code ID Placeholder}. */
+    public static UniqueIdentifier idPlaceholder() {
+        return enumeration(ID_PLACEHOLDER);
+    }
+
+    private static UniqueIdentifier text(Kind kind, String value) {
         Objects.requireNonNull(value, "value");
         if (!StandardCharsets.UTF_8.newEncoder().canEncode(value)) {
             throw new InvalidInputException("Unique Identifier is not valid UTF-8 text");
         }
-        return new UniqueIdentifier(Kind.IDENTIFIER, value, 0);
+        return new UniqueIdentifier(kind, value, 0);
+    }
+
+    /** Returns whether this identifier is encoded as text rather than a number. */
+    public boolean isText() {
+        return kind == Kind.TEXT_STRING || kind == Kind.IDENTIFIER
+                || kind == Kind.REFERENCE || kind == Kind.NAME_REFERENCE;
     }
 
     /** Returns this identifier's exact KMIP TTLV wire type. */
@@ -80,18 +110,18 @@ public final class UniqueIdentifier {
         return kind;
     }
 
-    /** Returns the Text String or Identifier value when this identifier uses that wire type. */
+    /** Returns the textual value when this identifier uses a text wire type. */
     public String text() {
-        if (kind != Kind.TEXT_STRING && kind != Kind.IDENTIFIER) {
-            throw new InvalidInputException("Unique Identifier is not a Text String or Identifier");
+        if (!isText()) {
+            throw new InvalidInputException("Unique Identifier is not encoded as text");
         }
         return text;
     }
 
     /** Returns the unsigned Enumeration value or signed Integer value. */
     public long number() {
-        if (kind == Kind.TEXT_STRING || kind == Kind.IDENTIFIER) {
-            throw new InvalidInputException("Unique Identifier is a Text String or Identifier");
+        if (isText()) {
+            throw new InvalidInputException("Unique Identifier is encoded as text");
         }
         return number;
     }
@@ -101,7 +131,7 @@ public final class UniqueIdentifier {
     }
 
     public byte[] nativeText() {
-        if (kind != Kind.TEXT_STRING && kind != Kind.IDENTIFIER) {
+        if (!isText()) {
             return null;
         }
         return ExtensionText.encodeUtf8(text, MAX_NATIVE_TEXT_BYTES, "Unique Identifier");
@@ -118,6 +148,8 @@ public final class UniqueIdentifier {
             case ENUMERATION -> enumeration(enumeration);
             case INTEGER -> integer(Math.toIntExact(integer));
             case IDENTIFIER -> identifier(decodeUtf8(text));
+            case REFERENCE -> reference(decodeUtf8(text));
+            case NAME_REFERENCE -> nameReference(decodeUtf8(text));
         };
     }
 

@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
-    KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER, KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
-    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_operation_result_v1_t,
-    kmipkit_server_request_handler_v1_t, kmipkit_server_request_handler_v2_t,
-    kmipkit_server_request_handler_v3_t,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION, KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING, kmipkit_s2c_capabilities_v1_t,
+    kmipkit_s2c_operation_result_v1_t, kmipkit_server_request_handler_v1_t,
+    kmipkit_server_request_handler_v2_t, kmipkit_server_request_handler_v3_t,
 };
 use std::ptr;
 
@@ -50,6 +51,64 @@ fn test_unique_identifier_v1_identifier_roundtrip() {
         std::slice::from_raw_parts(output.text_data, test_c_abi_usize(output.text_length))
     };
     assert_eq!(output_slice, text);
+}
+
+#[test]
+fn test_unique_identifier_v1_reference_kinds_roundtrip() {
+    let text = b"key-reference";
+    for (kind, expected) in [
+        (
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+            kmipkit_protocol::UniqueIdentifier::Reference("key-reference".to_owned()),
+        ),
+        (
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+            kmipkit_protocol::UniqueIdentifier::NameReference("key-reference".to_owned()),
+        ),
+    ] {
+        let input = kmipkit_unique_identifier_v1_t {
+            struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+            abi_version: 1,
+            kind,
+            reserved: 0,
+            text_data: text.as_ptr(),
+            text_length: text.len() as u64,
+            enumeration_value: 0,
+            integer_value: 0,
+        };
+        let parsed = copy_unique_identifier(&raw const input)
+            .expect("valid identifier")
+            .expect("some identifier");
+        assert_eq!(parsed, expected);
+
+        let mut output: kmipkit_unique_identifier_v1_t = unsafe { std::mem::zeroed() };
+        output.struct_size = test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>();
+        output.abi_version = 1;
+        client_abi::write_unique_identifier_v1(&raw mut output, Some(&parsed))
+            .expect("write succeeds");
+        assert_eq!(output.kind, kind);
+    }
+}
+
+#[test]
+fn test_attribute_operations_accept_an_id_placeholder_identifier() {
+    let placeholder = kmipkit_unique_identifier_v1_t {
+        struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+        abi_version: 1,
+        kind: KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION,
+        reserved: 0,
+        text_data: ptr::null(),
+        text_length: 0,
+        enumeration_value: 1,
+        integer_value: 0,
+    };
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_batch_item_get_attribute_list(&raw const placeholder, &raw mut item),
+        SUCCESS
+    );
+    assert!(!item.is_null());
+    kmipkit_client_batch_item_release(item);
 }
 
 #[test]

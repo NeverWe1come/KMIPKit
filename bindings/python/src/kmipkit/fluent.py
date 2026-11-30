@@ -64,10 +64,7 @@ def _identifier(value: extensions.UniqueIdentifier) -> Any:
     record.abi_version = 1
     record.kind = int(value.kind)
     record.reserved = 0
-    if value.kind in (
-        extensions.UniqueIdentifierKind.TEXT_STRING,
-        extensions.UniqueIdentifierKind.IDENTIFIER,
-    ):
+    if value.kind in extensions.UNIQUE_IDENTIFIER_TEXT_KINDS:
         encoded = value.text.encode("utf-8")
         owner = ffi.new("uint8_t[]", encoded)
         record.text_data, record.text_length = owner, len(encoded)
@@ -116,14 +113,7 @@ def _execute_direct_attributes(
         errors.raise_for_status(4)
     if options is not None and not isinstance(options, RequestOptions):
         errors.raise_for_status(4)
-    if (
-        not isinstance(unique_identifier, extensions.UniqueIdentifier)
-        or unique_identifier.kind
-        not in (
-            extensions.UniqueIdentifierKind.TEXT_STRING,
-            extensions.UniqueIdentifierKind.IDENTIFIER,
-        )
-    ):
+    if not isinstance(unique_identifier, extensions.UniqueIdentifier):
         errors.raise_for_status(4)
     if not isinstance(attribute_references, Sequence) or isinstance(
         attribute_references, (str, bytes, bytearray)
@@ -1745,13 +1735,8 @@ class _AttributeReadBuilder:
         client: Client,
         unique_identifier: extensions.UniqueIdentifier | None,
     ) -> None:
-        if unique_identifier is not None and not (
-            isinstance(unique_identifier, extensions.UniqueIdentifier)
-            and unique_identifier.kind
-            in (
-                extensions.UniqueIdentifierKind.TEXT_STRING,
-                extensions.UniqueIdentifierKind.IDENTIFIER,
-            )
+        if unique_identifier is not None and not isinstance(
+            unique_identifier, extensions.UniqueIdentifier
         ):
             errors.raise_for_status(4)
         self._client = client

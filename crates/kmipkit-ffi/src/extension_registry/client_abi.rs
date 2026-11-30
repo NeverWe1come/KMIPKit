@@ -1544,9 +1544,14 @@ pub extern "C" fn kmipkit_add_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = AddAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = AddAttributeRequest::new(None, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            AddAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(try_make_handle(
             Kind::AddAttributeRequest,
             HandleValue::AddAttributeRequest(Box::new(request)),
@@ -1569,7 +1574,7 @@ pub extern "C" fn kmipkit_add_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -1657,7 +1662,7 @@ pub extern "C" fn kmipkit_client_batch_item_add_attribute_from_request(
 
 /// Creates a standalone KMIP 2.1 §6.1.3 Adjust Attribute request.
 ///
-/// The optional Text String Unique Identifier, versioned Attribute Reference,
+/// The optional Unique Identifier (any KMIP wire encoding), versioned Attribute Reference,
 /// raw Adjustment Type, and optional Value are copied and owned by the model.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_adjust_attribute_request_create(
@@ -1669,14 +1674,19 @@ pub extern "C" fn kmipkit_adjust_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let attribute_reference = try_ffi!(copy_attribute_reference(attribute_reference));
         let adjustment_value = try_ffi!(copy_optional_value_handle(adjustment_value));
         let request = AdjustAttributeRequest::new(
-            unique_identifier,
+            None,
             attribute_reference,
             AdjustmentType::from_raw(adjustment_type),
             adjustment_value,
+        );
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            AdjustAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::AdjustAttributeRequest,
@@ -1700,7 +1710,7 @@ pub extern "C" fn kmipkit_adjust_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -1847,7 +1857,7 @@ pub extern "C" fn kmipkit_delete_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
@@ -1859,9 +1869,14 @@ pub extern "C" fn kmipkit_delete_attribute_request_create(
             Some(try_ffi!(copy_attribute_reference(attribute_reference)))
         };
         let request = DeleteAttributeRequest::new(
-            unique_identifier,
+            None,
             current_attribute.map(CurrentAttribute::new),
             attribute_reference,
+        );
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            DeleteAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::DeleteAttributeRequest,
@@ -1885,7 +1900,7 @@ pub extern "C" fn kmipkit_delete_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2028,7 +2043,7 @@ pub extern "C" fn kmipkit_modify_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
@@ -2036,9 +2051,14 @@ pub extern "C" fn kmipkit_modify_attribute_request_create(
         };
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
         let request = ModifyAttributeRequest::new(
-            unique_identifier,
+            None,
             current_attribute.map(CurrentAttribute::new),
             NewAttribute::new(new_attribute),
+        );
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            ModifyAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::ModifyAttributeRequest,
@@ -2062,7 +2082,7 @@ pub extern "C" fn kmipkit_modify_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2188,7 +2208,7 @@ pub extern "C" fn kmipkit_client_batch_item_modify_attribute_from_request(
 
 /// Creates a standalone KMIP 2.1 §6.1.51 Set Attribute request.
 ///
-/// The optional Text String Unique Identifier and required New Attribute Item
+/// The optional Unique Identifier (any KMIP wire encoding) and required New Attribute Item
 /// are borrowed and copied into the owned model.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_set_attribute_request_create(
@@ -2198,9 +2218,14 @@ pub extern "C" fn kmipkit_set_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = SetAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = SetAttributeRequest::new(None, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            SetAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(try_make_handle(
             Kind::SetAttributeRequest,
             HandleValue::SetAttributeRequest(Box::new(request)),
@@ -2223,7 +2248,7 @@ pub extern "C" fn kmipkit_set_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2317,8 +2342,13 @@ pub extern "C" fn kmipkit_get_attribute_list_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
-        let request = GetAttributeListRequest::new(identifier);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = GetAttributeListRequest::new(None);
+        let request = with_optional_identifier(
+            request,
+            identifier,
+            GetAttributeListRequest::with_unique_identifier,
+        );
         *out = try_ffi!(try_make_handle(
             Kind::GetAttributeListRequest,
             HandleValue::GetAttributeListRequest(Box::new(request)),
@@ -2341,7 +2371,7 @@ pub extern "C" fn kmipkit_get_attribute_list_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2404,7 +2434,7 @@ pub extern "C" fn kmipkit_get_attributes_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let source_references = try_ffi!(input_array(
             attribute_references,
             attribute_reference_count,
@@ -2420,7 +2450,12 @@ pub extern "C" fn kmipkit_get_attributes_request_create(
             references.push(try_ffi!(copy_attribute_reference(ptr::from_ref(reference))));
         }
         let request = try_ffi!(
-            GetAttributesRequest::try_new(identifier, references).map_err(|_| ERROR_INVALID_INPUT)
+            GetAttributesRequest::try_new(None, references).map_err(|_| ERROR_INVALID_INPUT)
+        );
+        let request = with_optional_identifier(
+            request,
+            identifier,
+            GetAttributesRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::GetAttributesRequest,
@@ -2444,7 +2479,7 @@ pub extern "C" fn kmipkit_get_attributes_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -5285,23 +5320,18 @@ pub(super) fn write_unique_identifier_v1(
                 output.text_data = text.as_ptr();
                 output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
             }
+            kmipkit_protocol::UniqueIdentifier::Reference(text) => {
+                output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE;
+                output.text_data = text.as_ptr();
+                output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            }
+            kmipkit_protocol::UniqueIdentifier::NameReference(text) => {
+                output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE;
+                output.text_data = text.as_ptr();
+                output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            }
             _ => return Err(ERROR_INVALID_INPUT),
         }
-    }
-    // SAFETY: the caller supplied a writable record with the checked v1 size.
-    unsafe { out_identifier.write(output) };
-    Ok(())
-}
-
-fn write_unique_identifier_text_v1(
-    out_identifier: *mut kmipkit_unique_identifier_v1_t,
-    text: Option<&str>,
-) -> FfiResult<()> {
-    let mut output = empty_unique_identifier_v1(out_identifier)?;
-    if let Some(text) = text {
-        output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING;
-        output.text_data = text.as_ptr();
-        output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
     }
     // SAFETY: the caller supplied a writable record with the checked v1 size.
     unsafe { out_identifier.write(output) };
@@ -6926,7 +6956,7 @@ pub extern "C" fn kmipkit_client_batch_item_response_get_attributes(
         let kmipkit_client::ClientBatchOutcome::GetAttributes(result) = item.outcome() else {
             return SUCCESS;
         };
-        let Some(value) = result.unique_identifier() else {
+        let Some(value) = result.unique_identifier_value() else {
             return SUCCESS;
         };
 
@@ -6949,7 +6979,7 @@ pub extern "C" fn kmipkit_client_batch_item_response_get_attributes(
             } else {
                 ptr::null_mut()
             };
-        if let Err(status) = write_unique_identifier_text_v1(unique_identifier, Some(value)) {
+        if let Err(status) = write_unique_identifier_v1(unique_identifier, Some(value)) {
             if !attributes_handle.is_null() {
                 release(attributes_handle, Kind::Structure);
             }
@@ -6973,28 +7003,28 @@ enum AttributeMutationResponseKind {
 fn attribute_mutation_response_identifier(
     outcome: &kmipkit_client::ClientBatchOutcome,
     expected: AttributeMutationResponseKind,
-) -> Option<&str> {
+) -> Option<&kmipkit_protocol::UniqueIdentifier> {
     match (expected, outcome) {
         (
             AttributeMutationResponseKind::Add,
             kmipkit_client::ClientBatchOutcome::AddAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Adjust,
             kmipkit_client::ClientBatchOutcome::AdjustAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Delete,
             kmipkit_client::ClientBatchOutcome::DeleteAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Modify,
             kmipkit_client::ClientBatchOutcome::ModifyAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Set,
             kmipkit_client::ClientBatchOutcome::SetAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         _ => None,
     }
 }
@@ -7025,7 +7055,7 @@ fn attribute_mutation_response_identifier_impl(
     let Some(value) = attribute_mutation_response_identifier(item.outcome(), kind) else {
         return SUCCESS;
     };
-    if let Err(status) = write_unique_identifier_text_v1(unique_identifier, Some(value)) {
+    if let Err(status) = write_unique_identifier_v1(unique_identifier, Some(value)) {
         return record_ffi_error(status);
     }
     *present = 1;
@@ -7208,7 +7238,7 @@ pub unsafe extern "C" fn kmipkit_client_batch_item_response_get_attribute_list(
         let kmipkit_client::ClientBatchOutcome::GetAttributeList(result) = item.outcome() else {
             return SUCCESS;
         };
-        let Some(unique_identifier) = result.unique_identifier() else {
+        let Some(unique_identifier) = result.unique_identifier_value() else {
             return SUCCESS;
         };
         let Some(references) = result.attribute_references() else {
@@ -7220,7 +7250,7 @@ pub unsafe extern "C" fn kmipkit_client_batch_item_response_get_attribute_list(
         *present = 1;
         *count = reference_count;
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, Some(unique_identifier))
+            write_unique_identifier_v1(out_unique_identifier, Some(unique_identifier))
         {
             return record_ffi_error(status);
         }

@@ -79,6 +79,8 @@ typedef uint32_t kmipkit_unique_identifier_kind_t;
 #define KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION ((kmipkit_unique_identifier_kind_t)2)
 #define KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ((kmipkit_unique_identifier_kind_t)3)
 #define KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER ((kmipkit_unique_identifier_kind_t)4)
+#define KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE ((kmipkit_unique_identifier_kind_t)5)
+#define KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE ((kmipkit_unique_identifier_kind_t)6)
 
 typedef uint32_t kmipkit_wire_encoding_t;
 #define KMIPKIT_WIRE_ENCODING_TTLV ((kmipkit_wire_encoding_t)0)
@@ -2559,7 +2561,7 @@ int32_t kmipkit_client_batch_item_decrypt(const kmipkit_unique_identifier_v1_t *
  */
 /* KMIPKIT-0038-FR-001, KMIPKIT-0038-FR-002, KMIPKIT-0038-FR-003, KMIPKIT-0038-FR-004, KMIPKIT-0038-FR-005, KMIPKIT-0038-FR-006, KMIPKIT-0038-FR-008, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */
 int32_t kmipkit_client_batch_item_delegated_login(kmipkit_ttlv_structure_t * rights, uint32_t lease_time_kind, int64_t lease_time_value, uint8_t has_request_count, int32_t request_count, kmipkit_ttlv_structure_t * usage_limits, kmipkit_client_batch_item_t ** out_item);
-/* Creates a KMIP 2.1 §6.1.13 Delete Attribute request. The optional Text String Unique Identifier, Current Attribute Item, and Attribute Reference are independently omittable.
+/* Creates a KMIP 2.1 §6.1.13 Delete Attribute request. The optional Unique Identifier (any KMIP wire encoding), Current Attribute Item, and Attribute Reference are independently omittable.
  * Supplied Item handles and versioned references are borrowed and copied; the caller retains ownership.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-005, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021 */
@@ -2601,11 +2603,11 @@ int32_t kmipkit_client_batch_item_extension_identity_at(kmipkit_client_batch_ite
  */
 /* KMIPKIT-0017-FR-001, KMIPKIT-0017-FR-002, KMIPKIT-0017-FR-003, KMIPKIT-0017-FR-004, KMIPKIT-0017-FR-005, KMIPKIT-0017-FR-006, KMIPKIT-0017-FR-007, KMIPKIT-0017-FR-008, KMIPKIT-0017-FR-009, KMIPKIT-0017-FR-010, KMIPKIT-0017-FR-011, KMIPKIT-0017-FR-012, KMIPKIT-0017-FR-013, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-006, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-015, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.19-001, KMIPKIT-REQ-SPEC-6.1.19-002 */
 int32_t kmipkit_client_batch_item_get(const kmipkit_unique_identifier_v1_t * unique_identifier, uint8_t has_key_format_type, uint32_t key_format_type, uint8_t has_key_wrap_type, uint32_t key_wrap_type, uint8_t has_key_compression_type, uint32_t key_compression_type, kmipkit_ttlv_structure_t * key_wrapping_specification, kmipkit_client_batch_item_t ** out_item);
-/* Creates a KMIP 2.1 §6.1.21 Get Attribute List request; null omits the optional Text String Unique Identifier.
+/* Creates a KMIP 2.1 §6.1.21 Get Attribute List request; null omits the optional Unique Identifier (any KMIP wire encoding).
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-007, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-006, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-015, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */
 int32_t kmipkit_client_batch_item_get_attribute_list(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_client_batch_item_t ** out_item);
-/* Creates a KMIP 2.1 §6.1.20 Get Attributes request from an optional Text String Unique Identifier and ordered Attribute References.
+/* Creates a KMIP 2.1 §6.1.20 Get Attributes request from an optional Unique Identifier (any KMIP wire encoding) and ordered Attribute References.
  * Duplicate identical Attribute References are invalid. The input array is borrowed and copied; a null Unique Identifier omits that optional field.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-006, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-006, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-015, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */
@@ -2662,7 +2664,7 @@ int32_t kmipkit_client_batch_item_mac(const kmipkit_unique_identifier_v1_t * uni
  */
 /* KMIPKIT-0021-FR-001, KMIPKIT-0021-FR-005, KMIPKIT-0021-FR-006, KMIPKIT-0021-FR-009, KMIPKIT-0021-FR-010, KMIPKIT-0021-FR-011, KMIPKIT-0021-FR-012, KMIPKIT-0021-FR-013, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.33-001-001, KMIPKIT-REQ-SPEC-6.1.33-001-002 */
 int32_t kmipkit_client_batch_item_mac_verify(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_ttlv_structure_t * parameters, kmipkit_ttlv_value_t * data, const kmipkit_byte_span_v1_t * mac_data, const kmipkit_byte_span_v1_t * correlation_value, uint8_t init_indicator, uint8_t final_indicator, kmipkit_client_batch_item_t ** out_item);
-/* Creates a KMIP 2.1 §6.1.34 Modify Attribute request. The optional Text String Unique Identifier and Current Attribute are independent; New Attribute is required.
+/* Creates a KMIP 2.1 §6.1.34 Modify Attribute request. The optional Unique Identifier (any KMIP wire encoding) and Current Attribute are independent; New Attribute is required.
  * Supplied Attribute Item handles are borrowed and copied by the call; the caller retains ownership.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-008, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021 */
@@ -2754,13 +2756,13 @@ int32_t kmipkit_client_batch_item_reprovision(kmipkit_ttlv_structure_t * certifi
  */
 /* KMIPKIT-0018-FR-001, KMIPKIT-0018-FR-002, KMIPKIT-0018-FR-003, KMIPKIT-0018-FR-004, KMIPKIT-0018-FR-005, KMIPKIT-0018-FR-006, KMIPKIT-0018-FR-007, KMIPKIT-0018-FR-008, KMIPKIT-0018-FR-009, KMIPKIT-0018-FR-010, KMIPKIT-0043-FR-003, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_activate(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
-/* Copies the required Text String Unique Identifier from a successful Add Attribute response.
- * The output Text String span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
+/* Copies the required Unique Identifier, with its wire encoding, from a successful Add Attribute response.
+ * The output text span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-003, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_add_attribute(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
-/* Copies the required Text String Unique Identifier from a successful Adjust Attribute response.
- * The output Text String span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
+/* Copies the required Unique Identifier, with its wire encoding, from a successful Adjust Attribute response.
+ * The output text span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-004, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_adjust_attribute(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
@@ -2808,8 +2810,8 @@ int32_t kmipkit_client_batch_item_response_delegated_login(kmipkit_client_batch_
  */
 /* KMIPKIT-0038-FR-001, KMIPKIT-0038-FR-002, KMIPKIT-0038-FR-003, KMIPKIT-0038-FR-004, KMIPKIT-0038-FR-005, KMIPKIT-0038-FR-006, KMIPKIT-0038-FR-008, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_delegated_login_ttlv(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_ttlv_structure_t ** out_ticket_ttlv);
-/* Copies the required Text String Unique Identifier from a successful Delete Attribute response.
- * The output Text String span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
+/* Copies the required Unique Identifier, with its wire encoding, from a successful Delete Attribute response.
+ * The output text span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-005, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_delete_attribute(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
@@ -2861,7 +2863,7 @@ int32_t kmipkit_client_batch_item_response_extension_ttlv_at(kmipkit_client_batc
 int32_t kmipkit_client_batch_item_response_get(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, uint8_t * out_payload_present, uint32_t * out_object_type, kmipkit_unique_identifier_v1_t * out_unique_identifier, kmipkit_ttlv_structure_t ** out_any_object);
 /* Copies the exact Unique Identifier and every Attribute Reference in response order, retaining duplicate entries and raw unknown tag values.
  * Initialize each output record with its exact struct_size and ABI version 1. Use a null reference array and zero capacity to query the required count.
- * Name spans and Text String Unique Identifier data are borrowed while the item response handle remains open. Non-success and other-operation results set out_present and out_count to zero.
+ * Name spans and Unique Identifier text data are borrowed while the item response handle remains open. Non-success and other-operation results set out_present and out_count to zero.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-007, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-006, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-015, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_get_attribute_list(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier, kmipkit_attribute_reference_v1_t * out_references, uint64_t capacity, uint64_t * out_count);
@@ -2984,8 +2986,8 @@ int32_t kmipkit_client_batch_item_response_metadata_v1(kmipkit_client_batch_item
  */
 /* KMIPKIT-0014-FR-008, KMIPKIT-0014-FR-009, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-021, KMIPKIT-0093-FR-005, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_metadata_v2(kmipkit_client_batch_item_response_t * item, kmipkit_client_batch_item_metadata_v2_t * out_metadata);
-/* Copies the required Text String Unique Identifier from a successful Modify Attribute response.
- * The output Text String span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
+/* Copies the required Unique Identifier, with its wire encoding, from a successful Modify Attribute response.
+ * The output text span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-008, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_modify_attribute(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
@@ -3111,8 +3113,8 @@ int32_t kmipkit_client_batch_item_response_reprovision_ttlv(kmipkit_client_batch
 int32_t kmipkit_client_batch_item_response_revoke(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
 /* KMIPKIT-0036-FR-001, KMIPKIT-0036-FR-002, KMIPKIT-0036-FR-003, KMIPKIT-0036-FR-004, KMIPKIT-0036-FR-005, KMIPKIT-0036-FR-006, KMIPKIT-0036-FR-008, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-0093-FR-008, KMIPKIT-REQ-SPEC-6.1.44-001, KMIPKIT-REQ-SPEC-6.1.44-003-001, KMIPKIT-REQ-SPEC-6.1.44-003-002 */
 int32_t kmipkit_client_batch_item_response_revoke_ttlv(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_ttlv_structure_t ** out_response_ttlv);
-/* Copies the required Text String Unique Identifier from a successful Set Attribute response.
- * The output Text String span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
+/* Copies the required Unique Identifier, with its wire encoding, from a successful Set Attribute response.
+ * The output text span is borrowed while the response item handle remains open; non-success and other-operation results set present to zero.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-009, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_set_attribute(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_unique_identifier_v1_t * out_unique_identifier);
@@ -3174,7 +3176,7 @@ int32_t kmipkit_client_batch_item_response_validate_ttlv(kmipkit_client_batch_it
 int32_t kmipkit_client_batch_item_response_xml(kmipkit_client_batch_item_response_t * item, kmipkit_codec_limits_t * limits, kmipkit_secret_bytes_t ** out_rendered);
 /* KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.44-001, KMIPKIT-REQ-SPEC-6.1.44-003-001, KMIPKIT-REQ-SPEC-6.1.44-003-002 */
 int32_t kmipkit_client_batch_item_revoke(kmipkit_revoke_request_t * request, kmipkit_client_batch_item_t ** out_item);
-/* Creates a KMIP 2.1 §6.1.51 Set Attribute request from an optional Text String Unique Identifier and one required direct New Attribute Item.
+/* Creates a KMIP 2.1 §6.1.51 Set Attribute request from an optional Unique Identifier (any KMIP wire encoding) and one required direct New Attribute Item.
  * The supplied Item handle is borrowed and copied by the call; the caller retains ownership.
  */
 /* KMIPKIT-0016-FR-001, KMIPKIT-0016-FR-002, KMIPKIT-0016-FR-009, KMIPKIT-0016-FR-010, KMIPKIT-0016-FR-011, KMIPKIT-0016-FR-012, KMIPKIT-0016-FR-013, KMIPKIT-0016-FR-015, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-019, KMIPKIT-0043-FR-021 */
@@ -3372,14 +3374,14 @@ int32_t kmipkit_client_get_attribute_list_v1(kmipkit_client_t * client, const km
  */
 /* KMIPKIT-0109-FR-001, KMIPKIT-0109-FR-002, KMIPKIT-0109-FR-003, KMIPKIT-0109-FR-004, KMIPKIT-0109-FR-005, KMIPKIT-0109-FR-006 */
 int32_t kmipkit_client_get_attribute_list_with_options_v1(kmipkit_client_t * client, const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_codec_limits_t * limits, const kmipkit_request_options_v1_t * options, kmipkit_client_batch_response_t ** out_response);
-/* Executes one typed KMIP v2.1 Get Attributes request. The required Text String Unique Identifier and ordered Attribute References are copied for the call; duplicate references are rejected before exchange.
+/* Executes one typed KMIP v2.1 Get Attributes request. The required Unique Identifier (any KMIP wire encoding) and ordered Attribute References are copied for the call; duplicate references are rejected before exchange.
  */
 /* For nullable arrays, NULL is valid only when the linked count is zero.
  * Implementations must check the count before reading elements and return
  * invalid_input when a NULL array has a nonzero count. */
 /* KMIPKIT-0109-FR-001, KMIPKIT-0109-FR-002, KMIPKIT-0109-FR-003, KMIPKIT-0109-FR-004, KMIPKIT-0109-FR-005, KMIPKIT-0109-FR-006 */
 int32_t kmipkit_client_get_attributes_v1(kmipkit_client_t * client, const kmipkit_unique_identifier_v1_t * unique_identifier, const kmipkit_attribute_reference_v1_t * attribute_references, uint64_t attribute_reference_count, kmipkit_codec_limits_t * limits, kmipkit_client_batch_response_t ** out_response);
-/* Executes one typed KMIP v2.1 Get Attributes request. The required Text String Unique Identifier and ordered Attribute References are copied for the call; duplicate references are rejected before exchange.
+/* Executes one typed KMIP v2.1 Get Attributes request. The required Unique Identifier (any KMIP wire encoding) and ordered Attribute References are copied for the call; duplicate references are rejected before exchange.
  */
 /* For nullable arrays, NULL is valid only when the linked count is zero.
  * Implementations must check the count before reading elements and return

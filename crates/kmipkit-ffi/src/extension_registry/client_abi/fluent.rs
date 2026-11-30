@@ -785,10 +785,10 @@ fn execute_simple_request(
 fn get_attribute_list_client_request(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
 ) -> FfiResult<ClientRequest> {
-    let unique_identifier = super::super::copy_optional_text_identifier(unique_identifier)?
-        .ok_or(ERROR_INVALID_INPUT)?;
+    let unique_identifier =
+        super::super::copy_optional_identifier(unique_identifier)?.ok_or(ERROR_INVALID_INPUT)?;
     Ok(ClientRequest::GetAttributeList(
-        GetAttributeListRequest::new(Some(unique_identifier)),
+        GetAttributeListRequest::new(None).with_unique_identifier(unique_identifier),
     ))
 }
 
@@ -797,8 +797,8 @@ fn get_attributes_client_request(
     attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
     attribute_reference_count: u64,
 ) -> FfiResult<ClientRequest> {
-    let unique_identifier = super::super::copy_optional_text_identifier(unique_identifier)?
-        .ok_or(ERROR_INVALID_INPUT)?;
+    let unique_identifier =
+        super::super::copy_optional_identifier(unique_identifier)?.ok_or(ERROR_INVALID_INPUT)?;
     let source_references = input_array(
         attribute_references,
         attribute_reference_count,
@@ -813,8 +813,9 @@ fn get_attributes_client_request(
             reference,
         ))?);
     }
-    let request = GetAttributesRequest::try_new(Some(unique_identifier), references)
-        .map_err(|_| ERROR_INVALID_INPUT)?;
+    let request = GetAttributesRequest::try_new(None, references)
+        .map_err(|_| ERROR_INVALID_INPUT)?
+        .with_unique_identifier(unique_identifier);
     Ok(ClientRequest::GetAttributes(request))
 }
 

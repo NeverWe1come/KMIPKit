@@ -5041,7 +5041,7 @@ fn validate_validate_input_aliases(
     }
     let identifier_records = input_array(identifiers, identifier_count, MAX_VALIDATE_INPUT_ITEMS)?;
     if identifier_records.iter().any(|identifier| {
-        identifier.kind == crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+        unique_identifier_kind_has_text(identifier.kind)
             && validate_input_bytes_overlap_output(
                 output,
                 identifier.text_data,
@@ -5120,7 +5120,10 @@ fn copy_validate_identifiers(
         .map_err(|_| ERROR_RESOURCE_LIMIT)?;
     for record in records {
         let encoded_size = match record.kind {
-            crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING => 8_u64
+            crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE => 8_u64
                 .checked_add(padded_length(record.text_length)?)
                 .ok_or(ERROR_RESOURCE_LIMIT)?,
             crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION
@@ -5132,7 +5135,11 @@ fn copy_validate_identifiers(
         let Some(identifier) = copy_unique_identifier(ptr::from_ref(record))? else {
             return Err(ERROR_INVALID_INPUT);
         };
-        if let UniqueIdentifier::TextString(text) = &identifier {
+        if let UniqueIdentifier::TextString(text)
+        | UniqueIdentifier::Identifier(text)
+        | UniqueIdentifier::Reference(text)
+        | UniqueIdentifier::NameReference(text) = &identifier
+        {
             let length = u64::try_from(text.len()).map_err(|_| ERROR_RESOURCE_LIMIT)?;
             *total_identifier_bytes = total_identifier_bytes
                 .checked_add(length)
@@ -5296,14 +5303,13 @@ fn copy_unique_identifier(
             UniqueIdentifier::Integer(value.integer_value)
         }
         crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER => {
-            let text = input_span(value.text_data, value.text_length, MAX_FFI_INPUT_BYTES)?;
-            let text = std::str::from_utf8(text).map_err(|_| ERROR_INVALID_INPUT)?;
-            let mut owned = String::new();
-            owned
-                .try_reserve_exact(text.len())
-                .map_err(|_| ERROR_RESOURCE_LIMIT)?;
-            owned.push_str(text);
-            UniqueIdentifier::Identifier(owned)
+            UniqueIdentifier::Identifier(copy_identifier_text(&value)?)
+        }
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE => {
+            UniqueIdentifier::Reference(copy_identifier_text(&value)?)
+        }
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE => {
+            UniqueIdentifier::NameReference(copy_identifier_text(&value)?)
         }
         _ => return Err(ERROR_INVALID_INPUT),
     };
@@ -5434,6 +5440,27 @@ impl_cryptographic_request_framing!(
     SignatureVerifyRequest,
 );
 
+const fn unique_identifier_kind_has_text(kind: u32) -> bool {
+    matches!(
+        kind,
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE
+    )
+}
+
+fn copy_identifier_text(value: &kmipkit_unique_identifier_v1_t) -> FfiResult<String> {
+    let text = input_span(value.text_data, value.text_length, MAX_FFI_INPUT_BYTES)?;
+    let text = std::str::from_utf8(text).map_err(|_| ERROR_INVALID_INPUT)?;
+    let mut owned = String::new();
+    owned
+        .try_reserve_exact(text.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    owned.push_str(text);
+    Ok(owned)
+}
+
 fn copy_optional_identifier(
     identifier: *const kmipkit_unique_identifier_v1_t,
 ) -> FfiResult<Option<UniqueIdentifier>> {
@@ -5443,13 +5470,14 @@ fn copy_optional_identifier(
     copy_unique_identifier(identifier)
 }
 
-fn copy_optional_text_identifier(
-    identifier: *const kmipkit_unique_identifier_v1_t,
-) -> FfiResult<Option<String>> {
-    match copy_optional_identifier(identifier)? {
-        None => Ok(None),
-        Some(UniqueIdentifier::TextString(value)) => Ok(Some(value)),
-        Some(_) => Err(ERROR_INVALID_INPUT),
+fn with_optional_identifier<T>(
+    request: T,
+    identifier: Option<UniqueIdentifier>,
+    set: fn(T, UniqueIdentifier) -> T,
+) -> T {
+    match identifier {
+        Some(identifier) => set(request, identifier),
+        None => request,
     }
 }
 
@@ -6322,16 +6350,20 @@ pub extern "C" fn kmipkit_client_batch_item_get_attribute_list(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         *out = try_ffi!(batch_item_handle(ClientRequest::get_attribute_list(
-            GetAttributeListRequest::new(identifier),
+            with_optional_identifier(
+                GetAttributeListRequest::new(None),
+                identifier,
+                GetAttributeListRequest::with_unique_identifier,
+            ),
         )));
         SUCCESS
     })
 }
 
-/// Creates a KMIP 2.1 §6.1.20 Get Attributes request from an optional Text
-/// String Unique Identifier and zero or more ordered Attribute References.
+/// Creates a KMIP 2.1 §6.1.20 Get Attributes request from an optional Unique
+/// Identifier in any KMIP wire encoding and zero or more ordered Attribute References.
 /// The reference array is borrowed and copied; duplicate references are rejected.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_get_attributes(
@@ -6342,7 +6374,7 @@ pub extern "C" fn kmipkit_client_batch_item_get_attributes(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let source_references = try_ffi!(input_array(
             attribute_references,
             attribute_reference_count,
@@ -6357,9 +6389,12 @@ pub extern "C" fn kmipkit_client_batch_item_get_attributes(
         for reference in source_references {
             references.push(try_ffi!(copy_attribute_reference(ptr::from_ref(reference))));
         }
-        let request = try_ffi!(
-            GetAttributesRequest::try_new(unique_identifier, references)
-                .map_err(|_| ERROR_INVALID_INPUT)
+        let request = with_optional_identifier(
+            try_ffi!(
+                GetAttributesRequest::try_new(None, references).map_err(|_| ERROR_INVALID_INPUT)
+            ),
+            unique_identifier,
+            GetAttributesRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::get_attributes(request)));
         SUCCESS
@@ -6377,16 +6412,20 @@ pub extern "C" fn kmipkit_client_batch_item_add_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = AddAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            AddAttributeRequest::new(None, NewAttribute::new(new_attribute)),
+            unique_identifier,
+            AddAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(batch_item_handle(ClientRequest::AddAttribute(request)));
         SUCCESS
     })
 }
 
 /// Creates a KMIP 2.1 §6.1.3 Adjust Attribute request from its optional
-/// Text String Unique Identifier, versioned Attribute Reference, raw Adjustment
+/// Unique Identifier in any KMIP wire encoding, versioned Attribute Reference, raw Adjustment
 /// Type, and optional borrowed generic Adjustment Value. All inputs are copied.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_adjust_attribute(
@@ -6398,14 +6437,18 @@ pub extern "C" fn kmipkit_client_batch_item_adjust_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let attribute_reference = try_ffi!(copy_attribute_reference(attribute_reference));
         let adjustment_value = try_ffi!(copy_optional_value_handle(adjustment_value));
-        let request = AdjustAttributeRequest::new(
+        let request = with_optional_identifier(
+            AdjustAttributeRequest::new(
+                None,
+                attribute_reference,
+                AdjustmentType::from_raw(adjustment_type),
+                adjustment_value,
+            ),
             unique_identifier,
-            attribute_reference,
-            AdjustmentType::from_raw(adjustment_type),
-            adjustment_value,
+            AdjustAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::AdjustAttribute(request)));
         SUCCESS
@@ -6424,7 +6467,7 @@ pub extern "C" fn kmipkit_client_batch_item_delete_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
@@ -6435,10 +6478,14 @@ pub extern "C" fn kmipkit_client_batch_item_delete_attribute(
         } else {
             Some(try_ffi!(copy_attribute_reference(attribute_reference)))
         };
-        let request = DeleteAttributeRequest::new(
+        let request = with_optional_identifier(
+            DeleteAttributeRequest::new(
+                None,
+                current_attribute.map(CurrentAttribute::new),
+                attribute_reference,
+            ),
             unique_identifier,
-            current_attribute.map(CurrentAttribute::new),
-            attribute_reference,
+            DeleteAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::DeleteAttribute(request)));
         SUCCESS
@@ -6457,17 +6504,21 @@ pub extern "C" fn kmipkit_client_batch_item_modify_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
             Some(try_ffi!(copy_required_item_handle(current_attribute)))
         };
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = ModifyAttributeRequest::new(
+        let request = with_optional_identifier(
+            ModifyAttributeRequest::new(
+                None,
+                current_attribute.map(CurrentAttribute::new),
+                NewAttribute::new(new_attribute),
+            ),
             unique_identifier,
-            current_attribute.map(CurrentAttribute::new),
-            NewAttribute::new(new_attribute),
+            ModifyAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::ModifyAttribute(request)));
         SUCCESS
@@ -6485,9 +6536,13 @@ pub extern "C" fn kmipkit_client_batch_item_set_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = SetAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            SetAttributeRequest::new(None, NewAttribute::new(new_attribute)),
+            unique_identifier,
+            SetAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(batch_item_handle(ClientRequest::SetAttribute(request)));
         SUCCESS
     })

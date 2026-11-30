@@ -40,9 +40,6 @@ final class NativeJniArrayConversionCoverageTest {
                 () -> NativeExtensionRegistry.clientBatchItemGetAttributeList(99, null, 0),
                 "unknown identifier kinds must be rejected");
         assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.clientBatchItemGetAttributeList(3, null, 7),
-                "Get Attribute List requires a Text String identifier");
-        assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemGetAttributeList(
                         1, new byte[] {(byte) 0xff}, 0),
                 "malformed identifier bytes must be rejected by the request bridge");
