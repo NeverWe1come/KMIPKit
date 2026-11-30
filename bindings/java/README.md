@@ -8,26 +8,55 @@ Idiomatic Java 17+ API backed by `libkmipkit_ffi` via a thin C++ JNI bridge (`km
 
 ## Quick Example
 
+Create an AES-256 key with the fluent builder (`KmipClient.request()`) and activate it:
+
 ```java
-import org.kmipkit.extensions.*;
-import org.kmipkit.protocol.*;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import org.kmipkit.client.KmipClient;
+import org.kmipkit.extensions.ClientBatchItemResult;
+import org.kmipkit.extensions.ClientConfiguration;
+import org.kmipkit.extensions.ClientExtensionRegistry;
+import org.kmipkit.extensions.ExtensionRegistryLimits;
+import org.kmipkit.extensions.TransportConfiguration;
+import org.kmipkit.extensions.TransportConfiguration.Encoding;
+import org.kmipkit.extensions.TransportConfiguration.Timeout;
+import org.kmipkit.extensions.TransportConfiguration.TransportInput;
+import org.kmipkit.extensions.UniqueIdentifier;
+import org.kmipkit.protocol.KeyUsage;
+import org.kmipkit.protocol.KmipValues;
+import org.kmipkit.ttlv.CodecLimits;
 
-try (TransportConfiguration transport = TransportConfiguration.rawTls("kms.internal.example.com", 5696)
-        .clientIdentityPemFiles(Path.of("/etc/kmip/client.crt"), Path.of("/etc/kmip/client.key"))
-        .trustCaPemFile(Path.of("/etc/kmip/ca.crt"))
-        .totalTimeout(Duration.ofSeconds(15))
-        .build();
-     ClientConfiguration config = ClientConfiguration.defaults().withWireEncoding(WireEncoding.TTLV);
-     Client client = Client.create(config, transport)) {
-
-    var created = client.createSymmetricKey()
-        .algorithm(KmipValues.CryptographicAlgorithm.AES)
-        .length(256)
-        .usageMask(KeyUsage.ENCRYPT | KeyUsage.DECRYPT)
-        .name("java-app-dek")
-        .execute();
-    client.activate(created.uniqueIdentifier().orElseThrow()).execute();
+public final class JavaExample {
+    public static void main(String[] args) throws Exception {
+        Timeout fiveSeconds = Timeout.bounded(Duration.ofSeconds(5));
+        try (ClientExtensionRegistry registry =
+                        ClientExtensionRegistry.create(List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration configuration = ClientConfiguration.create(registry);
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls("kms.internal.example.com", 5696)
+                        .clientIdentity(
+                                List.of(TransportInput.file(Path.of("/etc/kmip/client.crt"), Encoding.PEM)),
+                                TransportInput.file(Path.of("/etc/kmip/client.key"), Encoding.PEM))
+                        .trustCertificates(
+                                List.of(TransportInput.file(Path.of("/etc/kmip/ca.crt"), Encoding.PEM)))
+                        .timeouts(fiveSeconds, fiveSeconds, fiveSeconds,
+                                Timeout.bounded(Duration.ofSeconds(15)))
+                        .build();
+                KmipClient client = KmipClient.create(configuration, transport)) {
+            CodecLimits limits = CodecLimits.defaults();
+            UniqueIdentifier keyId;
+            try (ClientBatchItemResult created = client.request().createSymmetricKey()
+                    .algorithm(KmipValues.CryptographicAlgorithm.AES)
+                    .length(256)
+                    .usageMask(KeyUsage.ENCRYPT, KeyUsage.DECRYPT)
+                    .name("java-app-dek")
+                    .executeOne(limits)) {
+                keyId = created.createResponse().orElseThrow().uniqueIdentifier();
+            }
+            client.activateById(keyId, limits).close();
+        }
+    }
 }
 ```
