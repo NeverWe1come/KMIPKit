@@ -64,8 +64,8 @@ Rules followed so far, keep following them:
 | M-06 | Key Wrapping Specification 3.0: Attribute Reference instead of Attribute Name; Key Information UID encodings | 3.0 | ✅ | 161a923 |
 | M-07 | Request validation schemas only accept 2.1 UID types (B-27) | 3.0 | ✅ (UID family) / 🟡 rest of 3.0 schemas | 161a923 |
 | M-08 | Create Key Pair 3.0 rejects different key lengths for ML-KEM / ML-DSA / SLH-DSA (A-07) | 3.0 | ❌ | — |
-| M-09 | Create Split Key treats Pending/Undone as success then reports malformed (A-08) | all | ❌ | — |
-| M-10 | Certify rejects request with no UID and no CSR (means "use ID Placeholder") (A-06) | 2.x | ❌ | — |
+| M-09 | Create Split Key treats Pending/Undone as success then reports malformed (A-08) | all | ✅ | d8892d7 |
+| M-10 | Certify rejects request with no UID and no CSR (means "use ID Placeholder") (A-06) | 2.x | ✅ | 4bede16 |
 | M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ❌ | — |
 | M-12 | S2C Query reply puts Vendor Identification inside Server Information; most fields not settable (B-11) | all | ❌ | — |
 | M-13 | S2C dispatcher ignores Batch Error Continuation Option (runs every item) | all | ❌ | — |
