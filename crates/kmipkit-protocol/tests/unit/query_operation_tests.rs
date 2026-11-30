@@ -870,7 +870,7 @@ fn query_response_accepts_empty_protection_storage_masks_list() {
 }
 
 #[test]
-fn query_response_rejects_missing_required_protection_storage_masks_in_structured_form() {
+fn query_response_accepts_missing_protection_storage_masks_like_official_test_cases() {
     let message = response_message(
         QUERY_OPERATION,
         0,
@@ -881,7 +881,10 @@ fn query_response_rejects_missing_required_protection_storage_masks_in_structure
             Value::enumeration(1),
         )])),
     );
-    assert!(QueryResponse::try_from_response_item(response_item(&message)).is_err());
+    // QS-M-1-21 lists only Operation values without Protection Storage Masks.
+    let response = QueryResponse::try_from_response_item(response_item(&message))
+        .expect("Protection Storage Masks may be omitted");
+    assert!(response.protection_storage_masks().is_none());
 }
 
 #[test]
