@@ -17,7 +17,29 @@ from ._handles import (
 )
 from .client import ProtocolVersion
 from .extensions import UniqueIdentifier, UniqueIdentifierKind, _native_unique_identifier as _c_unique_identifier
-from .protocol_values import EphemeralMode
+from .protocol_values import (
+    V3_0_EPHEMERAL_DATA,
+    V3_0_EPHEMERAL_EMPTY,
+    V3_0_EPHEMERAL_UNIQUE_IDENTIFIER,
+    v3_0_ephemeral_name,
+)
+
+
+class EphemeralMode:
+    """KMIP 3.0 Ephemeral enumeration values (KMIP 3.0 §11.21, Table 565)."""
+
+    DATA = V3_0_EPHEMERAL_DATA
+    EMPTY = V3_0_EPHEMERAL_EMPTY
+    UNIQUE_IDENTIFIER = V3_0_EPHEMERAL_UNIQUE_IDENTIFIER
+
+    # Deprecated aliases kept for compatibility; KMIP 3.0 does not define these names.
+    NO = DATA
+    IMMEDIATE = EMPTY
+    RETAIN_ON_FAILURE = UNIQUE_IDENTIFIER
+
+    @staticmethod
+    def name(raw: int) -> str | None:
+        return v3_0_ephemeral_name(raw)
 
 
 @dataclass(frozen=True, slots=True)

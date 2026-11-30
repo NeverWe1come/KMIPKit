@@ -29,3 +29,16 @@ def test_versioned_named_values_match_exact_edition_tables() -> None:
     assert protocol_values.v3_0_object_type_name(0x0D) == "Password Credential"
     assert protocol_values.v3_0_object_type_name(6) is None
     assert protocol_values.v3_0_operation_name(0x43) is None
+
+
+# KMIP 3.0 §11.21 Table 565 and §11.60 Table 607.
+def test_kmip30_ephemeral_and_unique_identifier_values() -> None:
+    from kmipkit.protocol import EphemeralMode
+
+    assert EphemeralMode.DATA == protocol_values.V3_0_EPHEMERAL_DATA == 1
+    assert EphemeralMode.EMPTY == 2
+    assert EphemeralMode.UNIQUE_IDENTIFIER == 3
+    assert EphemeralMode.name(EphemeralMode.EMPTY) == "Empty"
+    assert EphemeralMode.IMMEDIATE == EphemeralMode.EMPTY
+    assert protocol_values.V3_0_UNIQUE_IDENTIFIER_RE_PROVISION == 0x12
+    assert protocol_values.v3_0_unique_identifier_name(0x12) == "Re-Provision"

@@ -4231,6 +4231,25 @@ pub mod values {
                         }
                     }
                 }
+                /// KMIP Ephemeral values from §11.21, Table 565.
+                pub mod ephemeral {
+                    /// `Data`; kmip-3.0 §11.21, Table 565.
+                    pub const DATA: u32 = 0x0000_0001;
+                    /// `Empty`; kmip-3.0 §11.21, Table 565.
+                    pub const EMPTY: u32 = 0x0000_0002;
+                    /// `Unique Identifier`; kmip-3.0 §11.21, Table 565.
+                    pub const UNIQUE_IDENTIFIER: u32 = 0x0000_0003;
+                    /// Returns the assigned name for a known value.
+                    #[must_use]
+                    pub const fn name(raw: u32) -> Option<&'static str> {
+                        match raw {
+                            0x0000_0001 => Some("Data"),
+                            0x0000_0002 => Some("Empty"),
+                            0x0000_0003 => Some("Unique Identifier"),
+                            _ => None,
+                        }
+                    }
+                }
                 /// KMIP Deactivation Reason Code values from §11.14, Table 554.
                 pub mod deactivation_reason_code {
                     /// `Unspecified`; kmip-3.0 §11.14, Table 554.
@@ -4436,6 +4455,8 @@ pub mod values {
                 }
                 /// KMIP Unique Identifier values from §11.60, Table 607.
                 pub mod unique_identifier {
+                    /// `Re-Provision`; kmip-3.0 §11.60, Table 607.
+                    pub const RE_PROVISION: u32 = 0x0000_0012;
                     /// `Create User`; kmip-3.0 §11.60, Table 607.
                     pub const CREATE_USER: u32 = 0x0000_0013;
                     /// `Create Group`; kmip-3.0 §11.60, Table 607.
@@ -4446,6 +4467,7 @@ pub mod values {
                     #[must_use]
                     pub const fn name(raw: u32) -> Option<&'static str> {
                         match raw {
+                            0x0000_0012 => Some("Re-Provision"),
                             0x0000_0013 => Some("Create User"),
                             0x0000_0014 => Some("Create Group"),
                             0x0000_0015 => Some("Create Credential"),

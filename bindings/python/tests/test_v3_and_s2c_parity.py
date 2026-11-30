@@ -31,7 +31,7 @@ from kmipkit import (
     ttlv,
 )
 from kmipkit.protocol import LeaseContext, LinkNormalizer, NistKeyLifecycle, VersionGate, VersionSpan
-from kmipkit.protocol_values import EphemeralMode
+from kmipkit.protocol import EphemeralMode
 from kmipkit.server_to_client import (
     ClientListener,
     ClientListenerConnection,
