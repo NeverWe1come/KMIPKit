@@ -138,13 +138,6 @@ fn source_says_no(value: &str) -> bool {
     value == "No" || value.starts_with("No,") || value.starts_with("No ")
 }
 
-pub(crate) fn copy_text_string(value: &ValueView<'_>) -> Option<String> {
-    match value {
-        ValueView::TextString(text) => Some((*text).to_owned()),
-        _ => None,
-    }
-}
-
 /// An ordered collection of direct §4 Object Attribute TTLV items.
 ///
 /// Items retain their original tag, typed value, repetitions, and insertion

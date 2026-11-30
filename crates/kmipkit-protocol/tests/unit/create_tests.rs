@@ -458,6 +458,7 @@ fn response_preserves_unknown_object_type_and_all_unique_identifier_wire_forms()
             }
             (_, UniqueIdentifier::Enumeration(value)) => assert_eq!(*value, 0xf001_0001),
             (_, UniqueIdentifier::Integer(value)) => assert_eq!(*value, -17),
+            (_, other) => panic!("unexpected identifier encoding: {other:?}"),
         }
     }
 }

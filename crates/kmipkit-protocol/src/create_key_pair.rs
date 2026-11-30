@@ -532,13 +532,7 @@ fn parse_success_payload(
 }
 
 fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        ValueView::Identifier(value) => Some(UniqueIdentifier::Identifier(value.to_owned())),
-        _ => None,
-    })
+    UniqueIdentifier::from_item(field)
 }
 
 fn push_attribute_group(

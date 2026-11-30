@@ -3,10 +3,10 @@
 use std::error::Error;
 use std::fmt;
 
-use kmipkit_ttlv::{Structure, StructureView, Value};
+use kmipkit_ttlv::{Structure, StructureView};
 
+use crate::UniqueIdentifier;
 use crate::asynchronous::{is_success, item, model_error};
-use crate::attribute::copy_text_string;
 use crate::{
     AttributeReference, KmipOperationResult, ProtocolError, ResponseBatchItemView, ResultMessage,
     ResultValidationError,
@@ -23,20 +23,38 @@ const ATTRIBUTE_REFERENCE: u32 = 0x0042_013B;
 /// server returns the object's complete attribute-name list.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GetAttributeListRequest {
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
 }
 
 impl GetAttributeListRequest {
     /// Creates a request preserving the optional Unique Identifier exactly.
     #[must_use]
     pub fn new(unique_identifier: Option<String>) -> Self {
-        Self { unique_identifier }
+        Self {
+            unique_identifier: unique_identifier.map(UniqueIdentifier::TextString),
+        }
     }
 
     /// Returns the optional object identifier selected by this request.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Replaces the Unique Identifier with an exact wire encoding, such as
+    /// [`UniqueIdentifier::id_placeholder`] or a KMIP 3.0 Identifier.
+    #[must_use]
+    pub fn with_unique_identifier(mut self, unique_identifier: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(unique_identifier);
+        self
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Builds the ordered Get Attribute List Request Payload from §6.1.21,
@@ -56,7 +74,7 @@ impl GetAttributeListRequest {
             payload
                 .try_push(item(
                     UNIQUE_IDENTIFIER,
-                    Value::text_string(unique_identifier.clone()),
+                    unique_identifier.clone().into_value(),
                 )?)
                 .map_err(model_error)?;
         }
@@ -73,7 +91,7 @@ impl GetAttributeListRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GetAttributeListResponse {
     result: KmipOperationResult,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_references: Option<Vec<AttributeReference>>,
 }
 
@@ -136,7 +154,15 @@ impl GetAttributeListResponse {
     /// Non-success results return `None`.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns all successful Attribute References in wire order, if present.
@@ -175,7 +201,7 @@ impl GetAttributeListResponse {
         payload
             .try_push(item(
                 UNIQUE_IDENTIFIER,
-                Value::text_string(unique_identifier.clone()),
+                unique_identifier.clone().into_value(),
             )?)
             .map_err(model_error)?;
         let Some(references) = &self.attribute_references else {
@@ -251,14 +277,14 @@ impl Error for GetAttributeListError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
-) -> Result<(String, Vec<AttributeReference>), GetAttributeListError> {
+) -> Result<(UniqueIdentifier, Vec<AttributeReference>), GetAttributeListError> {
     let mut unique_identifier = None;
     let mut attribute_references = Vec::new();
 
     for child in payload.children() {
         match child.tag().raw() {
             UNIQUE_IDENTIFIER if unique_identifier.is_none() && attribute_references.is_empty() => {
-                unique_identifier = child.with_value(|value| copy_text_string(&value));
+                unique_identifier = UniqueIdentifier::from_item(child);
                 if unique_identifier.is_none() {
                     return Err(GetAttributeListError::MalformedSuccessPayload);
                 }

@@ -464,12 +464,7 @@ fn parse_success_payload(
 }
 
 fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        _ => None,
-    })
+    UniqueIdentifier::from_item(field)
 }
 
 fn assign_byte_string(field: &mut Option<SecretBytes>, item: &Item) -> Result<(), DecryptError> {
@@ -507,10 +502,7 @@ pub(crate) fn validate_request_payload(payload: &Structure) -> Result<(), Protoc
         }
 
         let valid = field.with_value(|value| match raw_tag {
-            UNIQUE_IDENTIFIER => matches!(
-                value,
-                ValueView::TextString(_) | ValueView::Enumeration(_) | ValueView::Integer(_)
-            ),
+            UNIQUE_IDENTIFIER => UniqueIdentifier::is_wire_encoding(&value),
             CRYPTOGRAPHIC_PARAMETERS => match value {
                 ValueView::Structure(parameters) => {
                     validate_cryptographic_parameters_view(&parameters).is_ok()
@@ -584,12 +576,7 @@ fn request_singleton_index(raw_tag: u32) -> Option<usize> {
 }
 
 fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

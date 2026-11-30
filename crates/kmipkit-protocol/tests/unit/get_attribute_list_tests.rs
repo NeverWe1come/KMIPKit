@@ -342,7 +342,7 @@ fn successful_response_requires_one_identifier_then_one_or_more_references() {
             Value::text_string(OBJECT_IDENTIFIER.to_owned()),
         )]),
         structure([
-            item(UNIQUE_IDENTIFIER, Value::integer(17)),
+            item(UNIQUE_IDENTIFIER, Value::byte_string(vec![17])),
             name_reference("Opaque.Alpha"),
         ]),
         structure([

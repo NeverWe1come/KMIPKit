@@ -271,23 +271,43 @@ fn key_information_readers_reject_wrong_tags_types_and_missing_identifiers() {
 }
 
 #[test]
-fn key_information_requires_the_text_string_identifier_from_tables_16_and_17() {
+fn key_information_identifier_encodings_follow_kmip_2_1_and_3_0() {
+    // KMIP 2.1 §3.3 Tables 16-17: Text String. KMIP 3.0 §3.3: Reference, Name
+    // Reference, Unique Identifier Enumeration or Integer.
+    for identifier in [
+        kmipkit_protocol::UniqueIdentifier::TextString("key".to_owned()),
+        kmipkit_protocol::UniqueIdentifier::Enumeration(1),
+        kmipkit_protocol::UniqueIdentifier::Integer(0),
+        kmipkit_protocol::UniqueIdentifier::Reference("key".to_owned()),
+        kmipkit_protocol::UniqueIdentifier::NameReference("key".to_owned()),
+    ] {
+        assert!(
+            kmipkit_protocol::EncryptionKeyInformation::try_from_unique_identifier(
+                identifier.clone()
+            )
+            .is_ok()
+        );
+        assert!(
+            kmipkit_protocol::MacSignatureKeyInformation::try_from_unique_identifier(identifier)
+                .is_ok()
+        );
+    }
     assert!(
         kmipkit_protocol::EncryptionKeyInformation::try_from_unique_identifier(
-            kmipkit_protocol::UniqueIdentifier::Enumeration(1)
-        )
-        .is_err()
-    );
-    assert!(
-        kmipkit_protocol::MacSignatureKeyInformation::try_from_unique_identifier(
-            kmipkit_protocol::UniqueIdentifier::Integer(0)
+            kmipkit_protocol::UniqueIdentifier::Identifier("key".to_owned())
         )
         .is_err()
     );
     for value in [Value::enumeration(1), Value::integer(0)] {
         let source = key_information(0x0042_0036, 0x0042_0094, value);
-        assert!(kmipkit_protocol::EncryptionKeyInformation::try_from_item(source).is_err());
+        assert!(kmipkit_protocol::EncryptionKeyInformation::try_from_item(source).is_ok());
     }
+    let identifier = key_information(
+        0x0042_0036,
+        0x0042_0094,
+        Value::identifier("key".to_owned()),
+    );
+    assert!(kmipkit_protocol::EncryptionKeyInformation::try_from_item(identifier).is_err());
 }
 
 #[test]

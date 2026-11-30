@@ -17279,7 +17279,7 @@ fn profile_rejects_wrapped_secret_data_without_one_wrapping_method() {
 }
 
 #[test]
-fn profile_rejects_wrapping_key_information_without_one_text_identifier() {
+fn profile_rejects_wrapping_key_information_without_one_valid_identifier() {
     // KMIP Specification v2.1 §3.3 Tables 15–17 define the required key-info identifier.
     const REQUIREMENT_ID: &str = "KMIPKIT-REQ-SPEC-2.7-001";
     const BASELINE_PROFILE_ID: &str = "KMIPKIT-PROFILE-BASELINE-CLIENT";
@@ -17317,7 +17317,7 @@ fn profile_rejects_wrapping_key_information_without_one_text_identifier() {
             Structure::new(),
         ))]),
         wrapping_data(vec![encryption_information(Value::structure(structure([
-            tagged(UNIQUE_IDENTIFIER, Value::integer(7)),
+            tagged(UNIQUE_IDENTIFIER, Value::byte_string(vec![7])),
         ])))]),
         wrapping_data(vec![encryption_information(Value::structure(structure([
             tagged(UNIQUE_IDENTIFIER, Value::text_string("one".to_owned())),
@@ -17343,7 +17343,7 @@ fn profile_rejects_wrapping_key_information_without_one_text_identifier() {
         );
         let error = result
             .validate_request(&request)
-            .expect_err("key information needs one Text String Unique Identifier");
+            .expect_err("key information needs one Unique Identifier with a valid encoding");
         assert_eq!(
             error.code(),
             ProfileValidationErrorCode::RequestRuleRejected

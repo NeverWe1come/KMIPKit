@@ -6,10 +6,11 @@ use std::fmt;
 
 use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Tag, Value, ValueView};
 
+use crate::UniqueIdentifier;
 use crate::{
     AttributeReference, AttributeSet, AttributeSetError, KmipOperationResult,
     ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ResponseBatchItemView, ResultMessage,
-    ResultValidationError, attribute::copy_text_string,
+    ResultValidationError,
 };
 
 const GET_ATTRIBUTES_OPERATION: u32 = 0x0000_000B;
@@ -20,7 +21,7 @@ const SUCCESS: u32 = 0;
 /// A client-to-server Get Attributes request from OASIS KMIP v2.1 §6.1.20.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GetAttributesRequest {
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_references: Vec<AttributeReference>,
 }
 
@@ -47,7 +48,7 @@ impl GetAttributesRequest {
         }
 
         Ok(Self {
-            unique_identifier,
+            unique_identifier: unique_identifier.map(UniqueIdentifier::TextString),
             attribute_references: references,
         })
     }
@@ -55,7 +56,23 @@ impl GetAttributesRequest {
     /// Returns the optional object identifier selected by this request.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Replaces the Unique Identifier with an exact wire encoding, such as
+    /// [`UniqueIdentifier::id_placeholder`] or a KMIP 3.0 Identifier.
+    #[must_use]
+    pub fn with_unique_identifier(mut self, unique_identifier: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(unique_identifier);
+        self
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns the ordered, unique Attribute References selected by this request.
@@ -78,7 +95,7 @@ impl GetAttributesRequest {
             payload
                 .try_push(item(
                     UNIQUE_IDENTIFIER_TAG,
-                    Value::text_string(unique_identifier.clone()),
+                    unique_identifier.clone().into_value(),
                 )?)
                 .map_err(model_error)?;
         }
@@ -105,7 +122,7 @@ impl GetAttributesRequest {
 /// payload.
 pub struct GetAttributesResponse {
     result: KmipOperationResult,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attributes: Option<AttributeSet>,
 }
 
@@ -166,7 +183,15 @@ impl GetAttributesResponse {
     /// Returns the required successful-response Unique Identifier, if present.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns the ordered direct attributes when the response contains the
@@ -262,14 +287,13 @@ impl Error for GetAttributesError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
-) -> Result<(String, Option<AttributeSet>), GetAttributesError> {
+) -> Result<(UniqueIdentifier, Option<AttributeSet>), GetAttributesError> {
     let fields = payload.children();
     if !(fields.len() == 1 || fields.len() == 2) || fields[0].tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return Err(GetAttributesError::MalformedSuccessPayload);
     }
 
-    let unique_identifier = fields[0]
-        .with_value(|value| copy_text_string(&value))
+    let unique_identifier = UniqueIdentifier::from_item(&fields[0])
         .ok_or(GetAttributesError::MalformedSuccessPayload)?;
 
     if fields.len() == 1 {

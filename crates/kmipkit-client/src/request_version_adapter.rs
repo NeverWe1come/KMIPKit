@@ -1,0 +1,254 @@
+//! Version-specific adjustments of typed request payloads.
+//!
+//! The protocol request models are version-neutral. KMIP 3.0 changes the
+//! Unique Identifier rules of many operations, so the client adapts each
+//! encoded payload to the effective protocol version before validation.
+
+use kmipkit_protocol::{
+    ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ProtocolVersion, UniqueIdentifier,
+};
+use kmipkit_ttlv::{Item, RawTag, Structure};
+
+const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
+const PRIVATE_KEY_UNIQUE_IDENTIFIER: u32 = 0x0042_0066;
+const RE_KEY_KEY_PAIR: u32 = 0x0000_001D;
+
+/// KMIP 3.0 operations whose request payload makes Unique Identifier REQUIRED
+/// while KMIP 2.x leaves it optional, meaning "use the ID Placeholder".
+const KMIP_3_0_REQUIRED_UNIQUE_IDENTIFIER: &[u32] = &[
+    0x0000_0004, // Re-key
+    0x0000_0007, // Re-certify
+    0x0000_0009, // Check
+    0x0000_000A, // Get
+    0x0000_000B, // Get Attributes
+    0x0000_000C, // Get Attribute List
+    0x0000_000D, // Add Attribute
+    0x0000_000E, // Modify Attribute
+    0x0000_000F, // Delete Attribute
+    0x0000_0010, // Obtain Lease
+    0x0000_0011, // Get Usage Allocation
+    0x0000_0012, // Activate
+    0x0000_0013, // Revoke
+    0x0000_0014, // Destroy
+    0x0000_0015, // Archive
+    0x0000_0016, // Recover
+    RE_KEY_KEY_PAIR,
+    0x0000_001F, // Encrypt
+    0x0000_0020, // Decrypt
+    0x0000_0021, // Sign
+    0x0000_0022, // Signature Verify
+    0x0000_0023, // MAC
+    0x0000_0024, // MAC Verify
+    0x0000_002B, // Export
+    0x0000_0030, // Adjust Attribute
+    0x0000_0031, // Set Attribute
+];
+
+/// Adapts an encoded request payload to `version`.
+///
+/// For KMIP 3.0 and later (§4.68 and the §6.1 request tables):
+/// - a top-level Text String Unique Identifier is re-encoded as Identifier;
+/// - an omitted Unique Identifier that KMIP 3.0 makes REQUIRED becomes the
+///   explicit `ID Placeholder` Enumeration, which is what omission means in
+///   KMIP 2.x;
+/// - Re-key Key Pair carries Unique Identifier instead of the KMIP 2.x
+///   Private Key Unique Identifier.
+///
+/// For KMIP 2.x a top-level Identifier is re-encoded as Text String, and the
+/// KMIP 3.0-only Reference and Name Reference encodings are rejected.
+pub(crate) fn adapt_request_payload(
+    operation: u32,
+    payload: &Structure,
+    version: ProtocolVersion,
+) -> Result<Structure, ProtocolError> {
+    let major = version.major();
+    let renames_private_key = major >= 3 && operation == RE_KEY_KEY_PAIR;
+    let mut adapted = Structure::new();
+    let mut has_unique_identifier = false;
+    for child in payload.view().children() {
+        let raw_tag = child.tag().raw();
+        let target_tag = if renames_private_key && raw_tag == PRIVATE_KEY_UNIQUE_IDENTIFIER {
+            UNIQUE_IDENTIFIER
+        } else {
+            raw_tag
+        };
+        let identifier = (target_tag == UNIQUE_IDENTIFIER)
+            .then(|| UniqueIdentifier::from_item(child))
+            .flatten();
+        let Some(identifier) = identifier else {
+            adapted
+                .try_push(child.try_clone().map_err(model_error)?)
+                .map_err(model_error)?;
+            continue;
+        };
+        if major < 3
+            && matches!(
+                identifier,
+                UniqueIdentifier::Reference(_) | UniqueIdentifier::NameReference(_)
+            )
+        {
+            return Err(invalid_value());
+        }
+        has_unique_identifier = true;
+        adapted
+            .try_push(identifier_item(
+                target_tag,
+                identifier.for_major_version(major),
+            )?)
+            .map_err(model_error)?;
+    }
+    if major < 3
+        || has_unique_identifier
+        || !KMIP_3_0_REQUIRED_UNIQUE_IDENTIFIER.contains(&operation)
+    {
+        return Ok(adapted);
+    }
+    let mut with_placeholder = Structure::new();
+    with_placeholder
+        .try_push(identifier_item(
+            UNIQUE_IDENTIFIER,
+            UniqueIdentifier::id_placeholder(),
+        )?)
+        .map_err(model_error)?;
+    for child in adapted.view().children() {
+        with_placeholder
+            .try_push(child.try_clone().map_err(model_error)?)
+            .map_err(model_error)?;
+    }
+    Ok(with_placeholder)
+}
+
+fn identifier_item(raw_tag: u32, identifier: UniqueIdentifier) -> Result<Item, ProtocolError> {
+    let tag = RawTag::new(raw_tag)
+        .and_then(|raw| raw.try_checked())
+        .map_err(model_error)?;
+    Item::new(tag, identifier.into_value()).map_err(model_error)
+}
+
+fn invalid_value() -> ProtocolError {
+    ProtocolError::new(
+        ProtocolErrorKind::InvalidValue,
+        ProtocolCauseCategory::InvalidValue,
+        std::io::Error::other("Reference and Name Reference identifiers require KMIP 3.0"),
+    )
+}
+
+fn model_error(error: kmipkit_ttlv::ModelError) -> ProtocolError {
+    ProtocolError::new(
+        ProtocolErrorKind::InvalidValue,
+        ProtocolCauseCategory::InvalidValue,
+        error,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use kmipkit_ttlv::{Item, RawTag, Structure, Value};
+
+    use super::*;
+
+    const ACTIVATE: u32 = 0x0000_0012;
+    const LOCATE: u32 = 0x0000_0008;
+    const OFFSET: u32 = 0x0042_0050;
+
+    fn item(raw_tag: u32, value: Value) -> Item {
+        Item::new(RawTag::new(raw_tag).unwrap().try_checked().unwrap(), value).unwrap()
+    }
+
+    fn payload(items: Vec<Item>) -> Structure {
+        let mut structure = Structure::new();
+        for item in items {
+            structure.try_push(item).unwrap();
+        }
+        structure
+    }
+
+    fn first(structure: &Structure) -> (u32, Option<UniqueIdentifier>) {
+        let child = &structure.view().children()[0];
+        (child.tag().raw(), UniqueIdentifier::from_item(child))
+    }
+
+    #[test]
+    fn kmip_3_0_makes_omitted_required_identifier_an_explicit_id_placeholder() {
+        let adapted =
+            adapt_request_payload(ACTIVATE, &Structure::new(), ProtocolVersion::V3_0).unwrap();
+        assert_eq!(
+            first(&adapted),
+            (UNIQUE_IDENTIFIER, Some(UniqueIdentifier::id_placeholder()))
+        );
+        let unchanged =
+            adapt_request_payload(ACTIVATE, &Structure::new(), ProtocolVersion::V2_1).unwrap();
+        assert!(unchanged.view().children().is_empty());
+        let not_required =
+            adapt_request_payload(LOCATE, &Structure::new(), ProtocolVersion::V3_0).unwrap();
+        assert!(not_required.view().children().is_empty());
+    }
+
+    #[test]
+    fn text_identifiers_use_the_encoding_of_the_target_version() {
+        let text = payload(vec![item(
+            UNIQUE_IDENTIFIER,
+            Value::text_string("k".into()),
+        )]);
+        let adapted = adapt_request_payload(ACTIVATE, &text, ProtocolVersion::V3_0).unwrap();
+        assert_eq!(
+            first(&adapted).1,
+            Some(UniqueIdentifier::Identifier("k".into()))
+        );
+        let identifier = payload(vec![item(UNIQUE_IDENTIFIER, Value::identifier("k".into()))]);
+        let adapted = adapt_request_payload(ACTIVATE, &identifier, ProtocolVersion::V2_1).unwrap();
+        assert_eq!(
+            first(&adapted).1,
+            Some(UniqueIdentifier::TextString("k".into()))
+        );
+    }
+
+    #[test]
+    fn kmip_2_rejects_reference_identifiers() {
+        let reference = payload(vec![item(UNIQUE_IDENTIFIER, Value::reference("k".into()))]);
+        assert!(adapt_request_payload(ACTIVATE, &reference, ProtocolVersion::V2_1).is_err());
+    }
+
+    #[test]
+    fn kmip_3_0_re_key_key_pair_uses_unique_identifier() {
+        let request = payload(vec![
+            item(
+                PRIVATE_KEY_UNIQUE_IDENTIFIER,
+                Value::text_string("pk".into()),
+            ),
+            item(OFFSET, Value::interval(10)),
+        ]);
+        let adapted =
+            adapt_request_payload(RE_KEY_KEY_PAIR, &request, ProtocolVersion::V3_0).unwrap();
+        assert_eq!(
+            first(&adapted),
+            (
+                UNIQUE_IDENTIFIER,
+                Some(UniqueIdentifier::Identifier("pk".into()))
+            )
+        );
+        assert_eq!(adapted.view().children().len(), 2);
+
+        let omitted = payload(vec![item(OFFSET, Value::interval(10))]);
+        let adapted =
+            adapt_request_payload(RE_KEY_KEY_PAIR, &omitted, ProtocolVersion::V3_0).unwrap();
+        assert_eq!(
+            first(&adapted),
+            (UNIQUE_IDENTIFIER, Some(UniqueIdentifier::id_placeholder()))
+        );
+
+        let kmip_2 = payload(vec![item(
+            PRIVATE_KEY_UNIQUE_IDENTIFIER,
+            Value::text_string("pk".into()),
+        )]);
+        let adapted =
+            adapt_request_payload(RE_KEY_KEY_PAIR, &kmip_2, ProtocolVersion::V2_1).unwrap();
+        assert_eq!(
+            first(&adapted),
+            (
+                PRIVATE_KEY_UNIQUE_IDENTIFIER,
+                Some(UniqueIdentifier::TextString("pk".into()))
+            )
+        );
+    }
+}

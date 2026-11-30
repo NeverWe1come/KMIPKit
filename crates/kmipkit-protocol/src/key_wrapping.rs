@@ -412,7 +412,7 @@ fn validate_key_information(item: &Item, expected_tag: u32) -> Result<(), Manage
                 return Err(ManagedObjectError::IncorrectFieldOrder);
             }
             if position == 0 {
-                if child.item_type() != ItemType::TextString {
+                if !key_information_identifier_type(child.item_type()) {
                     return Err(ManagedObjectError::IncorrectFieldType);
                 }
                 identifier = true;
@@ -454,11 +454,24 @@ fn append_cryptographic_parameters(
     structure_item(information_tag, fields)
 }
 
+/// Key Information identifiers are Text String in KMIP 2.x (§2.1.5) and
+/// Reference, Name Reference, Enumeration or Integer in KMIP 3.0 (§3.3).
+const fn key_information_identifier_type(item_type: ItemType) -> bool {
+    matches!(
+        item_type,
+        ItemType::TextString
+            | ItemType::Enumeration
+            | ItemType::Integer
+            | ItemType::Reference
+            | ItemType::NameReference
+    )
+}
+
 fn unique_identifier_item(value: UniqueIdentifier) -> Result<Item, ManagedObjectError> {
-    let UniqueIdentifier::TextString(value) = value else {
+    if matches!(value, UniqueIdentifier::Identifier(_)) {
         return Err(ManagedObjectError::IncorrectFieldType);
-    };
-    make_item(UNIQUE_IDENTIFIER, Value::text_string(value))
+    }
+    make_item(UNIQUE_IDENTIFIER, value.into_value())
 }
 
 fn with_structure<R>(

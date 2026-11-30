@@ -58,6 +58,7 @@ pub(crate) mod wire_names_generated;
 
 #[allow(dead_code)] // Connected by multi-encoding client integration.
 mod json_encoding;
+mod request_version_adapter;
 #[allow(dead_code)] // The common error contract is consumed by both codecs.
 mod wire_codec_common;
 #[allow(dead_code)] // Connected by multi-encoding client integration.

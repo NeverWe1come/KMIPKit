@@ -8813,7 +8813,7 @@ fn build_request_message(
         push(
             &mut tree,
             BATCH_ITEM,
-            Value::structure(build_request_batch_item(item)?),
+            Value::structure(build_request_batch_item(item, options.protocol_version)?),
         )?;
     }
 
@@ -8950,14 +8950,23 @@ fn maximum_response_size_for_batch(batch: &ClientBatch, limits: &CodecLimits) ->
         .then(|| i32::try_from(limits.max_message_bytes()).unwrap_or(i32::MAX))
 }
 
-fn build_request_batch_item(item: ClientBatchItem) -> Result<Structure, ProtocolError> {
+fn build_request_batch_item(
+    item: ClientBatchItem,
+    version: ProtocolVersion,
+) -> Result<Structure, ProtocolError> {
     let ClientBatchItem {
         request,
         unique_batch_item_id,
         message_extensions,
     } = item;
+    let operation = request.operation();
+    let payload = crate::request_version_adapter::adapt_request_payload(
+        operation,
+        &request.payload()?,
+        version,
+    )?;
     let mut batch_item = Structure::new();
-    push_batch_item_operation(&mut batch_item, request.operation())?;
+    push_batch_item_operation(&mut batch_item, operation)?;
     if let Some(id) = unique_batch_item_id {
         push(
             &mut batch_item,
@@ -8965,11 +8974,7 @@ fn build_request_batch_item(item: ClientBatchItem) -> Result<Structure, Protocol
             Value::byte_string(id),
         )?;
     }
-    push(
-        &mut batch_item,
-        REQUEST_PAYLOAD,
-        Value::structure(request.payload()?),
-    )?;
+    push(&mut batch_item, REQUEST_PAYLOAD, Value::structure(payload))?;
     for extension in &message_extensions {
         push(
             &mut batch_item,

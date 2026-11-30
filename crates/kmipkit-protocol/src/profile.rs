@@ -20,7 +20,9 @@ use crate::profiles_generated::{
     CLIENT_PROFILES, CLIENT_REQUIREMENTS, GeneratedClientProfile, GeneratedClientRequirement,
     GeneratedVerificationCategory,
 };
-use crate::{AttributeReference, CredentialType, RequestMessage, ResponseMessage};
+use crate::{
+    AttributeReference, CredentialType, RequestMessage, ResponseMessage, UniqueIdentifier,
+};
 
 #[cfg(test)]
 std::thread_local! {
@@ -3282,12 +3284,7 @@ fn join_split_key_identifier_entries_are_well_formed(payload: &StructureView<'_>
             return true;
         }
 
-        let valid_identifier = field.with_value(|value| {
-            matches!(
-                value,
-                ValueView::TextString(_) | ValueView::Integer(_) | ValueView::Enumeration(_)
-            )
-        });
+        let valid_identifier = field.with_value(|value| UniqueIdentifier::is_wire_encoding(&value));
         if valid_identifier {
             identifier_count += 1;
         }
@@ -5599,10 +5596,7 @@ fn derive_key_repeated_unique_identifiers_are_usable(
 }
 
 fn unique_identifier_has_supported_encoding(value: &ValueView<'_>) -> bool {
-    matches!(
-        value,
-        ValueView::TextString(_) | ValueView::Enumeration(_) | ValueView::Integer(_)
-    )
+    UniqueIdentifier::is_wire_encoding(value)
 }
 
 fn derive_key_output_object_type(payload: &StructureView<'_>) -> Option<u32> {
@@ -6320,14 +6314,9 @@ fn client_archive_request_is_well_formed(
             .with_request_payload(
                 |payload| match field_presence(&payload, UNIQUE_IDENTIFIER) {
                     FieldPresence::Missing => true,
-                    FieldPresence::Unique(identifier) => identifier.with_value(|value| {
-                        matches!(
-                            value,
-                            ValueView::Enumeration(_)
-                                | ValueView::Integer(_)
-                                | ValueView::TextString(_)
-                        )
-                    }),
+                    FieldPresence::Unique(identifier) => {
+                        identifier.with_value(|value| UniqueIdentifier::is_wire_encoding(&value))
+                    }
                     FieldPresence::Duplicate => false,
                 },
             )
@@ -8659,12 +8648,7 @@ fn client_validate_chain_list_members_are_usable(
                                 true
                             }),
                             UNIQUE_IDENTIFIER => field.with_value(|value| {
-                                if !matches!(
-                                    value,
-                                    ValueView::TextString(_)
-                                        | ValueView::Enumeration(_)
-                                        | ValueView::Integer(_)
-                                ) {
+                                if !UniqueIdentifier::is_wire_encoding(&value) {
                                     return false;
                                 }
                                 has_chain_member = true;
@@ -9147,7 +9131,16 @@ fn key_information_has_unique_identifier(information: &StructureView<'_>) -> boo
     else {
         return false;
     };
-    unique_identifier.with_value(|value| matches!(value, ValueView::TextString(_)))
+    unique_identifier.with_value(|value| {
+        matches!(
+            value,
+            ValueView::TextString(_)
+                | ValueView::Enumeration(_)
+                | ValueView::Integer(_)
+                | ValueView::Reference(_)
+                | ValueView::NameReference(_)
+        )
+    })
 }
 
 fn protocol_version_is_kmip_2_1(version: &StructureView<'_>) -> bool {
