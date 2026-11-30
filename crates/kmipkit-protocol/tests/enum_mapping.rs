@@ -187,6 +187,7 @@ mod enum_mapping_tests {
             OperationCode::AdjustAttribute,
             OperationCode::SetAttribute,
             OperationCode::SetEndpointRole,
+            OperationCode::Pkcs11,
             OperationCode::Interop,
             OperationCode::ReProvision,
             OperationCode::SetDefaults,
@@ -195,8 +196,11 @@ mod enum_mapping_tests {
             OperationCode::QueryAsynchronousRequests,
             OperationCode::Process,
             OperationCode::Ping,
-            OperationCode::KemEncrypt,
-            OperationCode::KemDecrypt,
+            OperationCode::CreateGroup,
+            OperationCode::Obliterate,
+            OperationCode::CreateUser,
+            OperationCode::CreateCredential,
+            OperationCode::Deactivate,
             OperationCode::Encapsulate,
             OperationCode::Decapsulate,
         ] {
@@ -209,13 +213,16 @@ mod enum_mapping_tests {
             ObjectTypeCode::PublicKey,
             ObjectTypeCode::PrivateKey,
             ObjectTypeCode::SplitKey,
-            ObjectTypeCode::Template,
             ObjectTypeCode::SecretData,
             ObjectTypeCode::OpaqueObject,
             ObjectTypeCode::PgpKey,
             ObjectTypeCode::CertificateRequest,
             ObjectTypeCode::UserObject,
             ObjectTypeCode::GroupObject,
+            ObjectTypeCode::PasswordCredential,
+            ObjectTypeCode::DeviceCredential,
+            ObjectTypeCode::OneTimePasswordCredential,
+            ObjectTypeCode::HashedPasswordCredential,
         ] {
             assert_eq!(ObjectTypeCode::from_u32(value.as_u32()), Some(value));
         }
@@ -235,17 +242,15 @@ mod enum_mapping_tests {
             KemAlgorithmCode::Rsasve,
             KemAlgorithmCode::Dhkem,
             KemAlgorithmCode::Mlkem,
-            KemAlgorithmCode::MlKem512,
-            KemAlgorithmCode::MlKem768,
-            KemAlgorithmCode::MlKem1024,
         ] {
             assert_eq!(KemAlgorithmCode::from_u32(value.as_u32()), Some(value));
         }
+        assert_eq!(KemAlgorithmCode::from_u32(4), None);
 
         for value in [
-            EphemeralMode::No,
-            EphemeralMode::Immediate,
-            EphemeralMode::RetainOnFailure,
+            EphemeralMode::Data,
+            EphemeralMode::Empty,
+            EphemeralMode::UniqueIdentifier,
         ] {
             assert_eq!(EphemeralMode::from_u32(value.as_u32()), Some(value));
         }

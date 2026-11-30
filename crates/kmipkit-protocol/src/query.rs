@@ -77,6 +77,7 @@ impl QueryFunction {
     /// Query Credential Information (15, KMIP 3.0 §11.46).
     pub const CREDENTIAL_INFORMATION: Self = Self(15);
     /// Historical name for code 15. Use `CREDENTIAL_INFORMATION` in new code.
+    #[deprecated(note = "KMIP 3.0 §11.46 names value 15 Query Credential Information")]
     pub const PERFORMS_CRL_CHECKS: Self = Self::CREDENTIAL_INFORMATION;
 
     /// Constructs a Query Function from its exact raw Enumeration value.
