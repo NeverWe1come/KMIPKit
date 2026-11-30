@@ -385,3 +385,33 @@ fn request_message_model_accepts_the_typed_payload_tree() {
 
     assert!(RequestMessage::try_from_ttlv(message).is_ok());
 }
+
+// KMIP §6.1.16: a request without Protocol Versions asks for every version the
+// server supports.
+#[test]
+fn empty_request_sends_no_versions_and_accepts_every_returned_version() {
+    let request = DiscoverVersionsRequest::empty();
+    assert!(request.protocol_versions().is_empty());
+    assert!(
+        request
+            .to_ttlv_payload()
+            .unwrap()
+            .view()
+            .children()
+            .is_empty()
+    );
+
+    let message = response(
+        0,
+        None,
+        None,
+        Some(structure([protocol_version(3, 0), protocol_version(2, 1)])),
+    );
+    let item = message.batch_items().next().unwrap();
+    let response = DiscoverVersionsResponse::try_from_response_item_for_offer(
+        item,
+        request.protocol_versions(),
+    )
+    .expect("an empty offer accepts every version");
+    assert_eq!(response.supported_versions().map(<[_]>::len), Some(2));
+}

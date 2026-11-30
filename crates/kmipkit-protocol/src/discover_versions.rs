@@ -31,6 +31,7 @@ static DEFAULT_OFFER: [ProtocolVersion; 1] = [ProtocolVersion::from_raw(2, 1)];
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DiscoverVersionsRequest {
     versions: Vec<ProtocolVersion>,
+    empty: bool,
 }
 
 impl DiscoverVersionsRequest {
@@ -39,6 +40,19 @@ impl DiscoverVersionsRequest {
     pub const fn new() -> Self {
         Self {
             versions: Vec::new(),
+            empty: false,
+        }
+    }
+
+    /// Creates a request without Protocol Version fields.
+    ///
+    /// KMIP §6.1.16 lets the server answer such a request with every version
+    /// it supports, in decreasing order of preference.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            versions: Vec::new(),
+            empty: true,
         }
     }
 
@@ -57,13 +71,21 @@ impl DiscoverVersionsRequest {
                 return Err(DiscoverVersionsError::InvalidOfferedVersions);
             }
         }
-        Ok(Self { versions })
+        Ok(Self {
+            versions,
+            empty: false,
+        })
     }
 
     /// Returns the client version preference list.
     #[must_use]
+    ///
+    /// The request created by [`DiscoverVersionsRequest::empty`] returns an
+    /// empty slice.
     pub fn protocol_versions(&self) -> &[ProtocolVersion] {
-        if self.versions.is_empty() {
+        if self.empty {
+            &[]
+        } else if self.versions.is_empty() {
             &DEFAULT_OFFER
         } else {
             &self.versions
@@ -128,6 +150,8 @@ impl DiscoverVersionsResponse {
     }
 
     /// Converts one response batch item validating returned versions against the caller-provided offered list.
+    ///
+    /// An empty `offered` list (an empty request) accepts every version.
     ///
     /// # Errors
     ///
@@ -260,7 +284,7 @@ fn parse_response_versions(
                 _ => None,
             })
             .ok_or(DiscoverVersionsError::MalformedProtocolVersion)??;
-        if !offered.contains(&version) {
+        if !offered.is_empty() && !offered.contains(&version) {
             return Err(DiscoverVersionsError::UnofferedProtocolVersion);
         }
         versions.push(version);

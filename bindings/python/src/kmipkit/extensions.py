@@ -1859,6 +1859,33 @@ def client_batch_item_discover_versions() -> ClientBatchItem:
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
+def client_batch_item_discover_versions_with_versions(
+    versions: Sequence[tuple[int, int]],
+) -> ClientBatchItem:
+    """Create a Discover Versions item listing ``(major, minor)`` client versions.
+
+    Versions are sent in decreasing order of preference (KMIP §6.1.16); an
+    empty sequence sends the empty request.
+    """
+    if isinstance(versions, (str, bytes, bytearray)) or not isinstance(versions, Sequence):
+        errors.raise_for_status(4)
+    majors: list[int] = []
+    minors: list[int] = []
+    for version in versions:
+        if not isinstance(version, tuple) or len(version) != 2:
+            errors.raise_for_status(4)
+        majors.append(_integer_range(version[0], -(1 << 31), (1 << 31) - 1))
+        minors.append(_integer_range(version[1], -(1 << 31), (1 << 31) - 1))
+    native_majors = ffi.new("int32_t[]", majors) if majors else ffi.NULL
+    native_minors = ffi.new("int32_t[]", minors) if minors else ffi.NULL
+    handle = _make_handle(
+        "kmipkit_client_batch_item_t",
+        "kmipkit_client_batch_item_discover_versions_with_versions",
+        (native_majors, native_minors, len(majors)),
+    )
+    return _wrap_owned_handle(ClientBatchItem, handle)
+
+
 def client_batch_item_ping() -> ClientBatchItem:
     """Create an empty client-initiated KMIP Ping request batch item."""
     handle = _make_handle(
@@ -2613,20 +2640,34 @@ def client_batch_item_create_key_pair(
     common_protection_storage_masks: ttlv.Structure | None = None,
     private_protection_storage_masks: ttlv.Structure | None = None,
     public_protection_storage_masks: ttlv.Structure | None = None,
+    *,
+    seed: bytes | bytearray | memoryview | None = None,
 ) -> ClientBatchItem:
-    """Create a Create Key Pair batch item preserving each optional group separately."""
-    handle = _make_handle(
-        "kmipkit_client_batch_item_t",
-        "kmipkit_client_batch_item_create_key_pair",
-        (
-            _native_structure(common_attributes),
-            _native_structure(private_key_attributes),
-            _native_structure(public_key_attributes),
-            _native_structure(common_protection_storage_masks),
-            _native_structure(private_protection_storage_masks),
-            _native_structure(public_protection_storage_masks),
-        ),
-    )
+    """Create a Create Key Pair batch item preserving each optional group separately.
+
+    ``seed`` sets the optional KMIP 3.0 Seed (§6.1.11).
+    """
+    with _staging_buffer_scope() as staging_buffers:
+        native_seed = ffi.NULL
+        if seed is not None:
+            raw, owner = _owned_bytes(seed, _MAX_OPERATION_INPUT_BYTES)
+            staging_buffers.append(owner)
+            native_seed = ffi.new("kmipkit_byte_span_v1_t *")
+            native_seed.data = owner if raw else ffi.NULL
+            native_seed.length = len(raw)
+        handle = _make_handle(
+            "kmipkit_client_batch_item_t",
+            "kmipkit_client_batch_item_create_key_pair_v2",
+            (
+                _native_structure(common_attributes),
+                _native_structure(private_key_attributes),
+                _native_structure(public_key_attributes),
+                _native_structure(common_protection_storage_masks),
+                _native_structure(private_protection_storage_masks),
+                _native_structure(public_protection_storage_masks),
+                native_seed,
+            ),
+        )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
@@ -3751,8 +3792,13 @@ def client_batch_item_locate(
     offset_items: int | None = None,
     storage_status_mask: int | None = None,
     object_group_member: int | None = None,
+    object_class_mask: int | None = None,
 ) -> ClientBatchItem:
-    """Create a KMIP 2.1 §6.1.28 Locate item with required Attributes."""
+    """Create a §6.1.28 Locate item with required Attributes.
+
+    ``object_group_member`` is the KMIP 2.x filter and ``object_class_mask``
+    its KMIP 3.0 replacement (§6.1.34); they are mutually exclusive.
+    """
     has_maximum = int(maximum_items is not None)
     raw_maximum = 0 if maximum_items is None else _integer_range(
         maximum_items, -(1 << 31), (1 << 31) - 1
@@ -3769,9 +3815,13 @@ def client_batch_item_locate(
     raw_group_member = 0 if object_group_member is None else _integer_range(
         object_group_member, 0, 0xFFFF_FFFF
     )
+    has_class_mask = int(object_class_mask is not None)
+    raw_class_mask = 0 if object_class_mask is None else _integer_range(
+        object_class_mask, 0, 0xFFFF_FFFF
+    )
     handle = _make_handle(
         "kmipkit_client_batch_item_t",
-        "kmipkit_client_batch_item_locate",
+        "kmipkit_client_batch_item_locate_v2",
         (
             has_maximum,
             raw_maximum,
@@ -3781,6 +3831,8 @@ def client_batch_item_locate(
             raw_storage_mask,
             has_group_member,
             raw_group_member,
+            has_class_mask,
+            raw_class_mask,
             _native_structure(attributes, required=True),
         ),
     )

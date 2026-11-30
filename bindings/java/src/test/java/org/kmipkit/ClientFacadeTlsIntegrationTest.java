@@ -1484,13 +1484,12 @@ final class ClientFacadeTlsIntegrationTest {
             listener.close();
         }
 
-        byte[] interfaceField = structure(0x420159,
-                item(0x420159, 7, "test-interface".getBytes(StandardCharsets.US_ASCII)));
-        byte[] functionField = structure(0x42015a,
-                item(0x42015a, 2, integer(-12345)));
+        // The official PKCS11-M test cases encode the KMIP §§7.26-7.30 fields flat.
+        byte[] interfaceField = item(0x420159, 7,
+                "test-interface".getBytes(StandardCharsets.US_ASCII));
+        byte[] functionField = item(0x42015a, 2, integer(-12345));
         byte[] correlationField = item(0x4200d6, 8, correlation);
-        byte[] inputField = structure(0x42015b,
-                item(0x42015b, 8, "opaque-input".getBytes(StandardCharsets.US_ASCII)));
+        byte[] inputField = item(0x42015b, 8, "opaque-input".getBytes(StandardCharsets.US_ASCII));
         assertEncodedInOrder(request, interfaceField, functionField, correlationField, inputField);
 
         ClientBatchItemResult.Pkcs11Response pkcs11Response = result.pkcs11Response().orElseThrow();

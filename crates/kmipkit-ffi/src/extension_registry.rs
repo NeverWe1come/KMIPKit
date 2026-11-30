@@ -4680,6 +4680,40 @@ pub extern "C" fn kmipkit_client_batch_item_discover_versions(
     })
 }
 
+/// Creates a Discover Versions request carrying the client's Protocol Versions
+/// in decreasing order of preference (§6.1.16). The two arrays are borrowed
+/// and copied; a zero count sends the empty request.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_discover_versions_with_versions(
+    majors: *const i32,
+    minors: *const i32,
+    count: u64,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        let majors = try_ffi!(input_array(majors, count, MAX_DISCOVER_VERSIONS));
+        let minors = try_ffi!(input_array(minors, count, MAX_DISCOVER_VERSIONS));
+        let versions = majors
+            .iter()
+            .zip(minors)
+            .map(|(major, minor)| kmipkit_protocol::ProtocolVersion::from_raw(*major, *minor))
+            .collect();
+        let request = if count == 0 {
+            kmipkit_protocol::DiscoverVersionsRequest::empty()
+        } else {
+            try_ffi!(
+                kmipkit_protocol::DiscoverVersionsRequest::with_versions(versions)
+                    .map_err(|_| ERROR_INVALID_INPUT)
+            )
+        };
+        *out = try_ffi!(batch_item_handle(ClientRequest::DiscoverVersions(request)));
+        SUCCESS
+    })
+}
+
+const MAX_DISCOVER_VERSIONS: u64 = 256;
+
 /// Creates an Interop request from KMIP 2.1 §6.1.26, Table 241.
 ///
 /// The Function Enumeration is open and the Identifier is a UTF-8 Text String.
@@ -6708,6 +6742,48 @@ pub extern "C" fn kmipkit_client_batch_item_locate(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        kmipkit_client_batch_item_locate_v2(
+            has_maximum_items,
+            maximum_items,
+            has_offset_items,
+            offset_items,
+            has_storage_status_mask,
+            storage_status_mask,
+            has_object_group_member,
+            object_group_member,
+            0,
+            0,
+            attributes,
+            out_item,
+        )
+    })
+}
+
+/// Creates a Locate request that can also carry the KMIP 3.0 Object Class
+/// Mask (§6.1.34), which replaces the KMIP 2.x Object Group Member.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_locate_v2(
+    has_maximum_items: u8,
+    maximum_items: i32,
+    has_offset_items: u8,
+    offset_items: i32,
+    has_storage_status_mask: u8,
+    storage_status_mask: u32,
+    has_object_group_member: u8,
+    object_group_member: u32,
+    has_object_class_mask: u8,
+    object_class_mask: u32,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let object_class_mask = match has_object_class_mask {
+            0 => None,
+            1 => Some(kmipkit_protocol::ObjectClassMask::from_raw(
+                object_class_mask,
+            )),
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
         let out = out_slot!(out_item);
         let maximum_items = match has_maximum_items {
             0 => None,
@@ -6743,8 +6819,14 @@ pub extern "C" fn kmipkit_client_batch_item_locate(
         if let Some(value) = storage_status_mask {
             request = request.with_storage_status_mask(value);
         }
+        if object_group_member.is_some() && object_class_mask.is_some() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
         if let Some(value) = object_group_member {
             request = request.with_object_group_member(value);
+        }
+        if let Some(value) = object_class_mask {
+            request = request.with_object_class_mask(value);
         }
         *out = try_ffi!(batch_item_handle(ClientRequest::Locate(request)));
         SUCCESS
@@ -7364,7 +7446,35 @@ pub extern "C" fn kmipkit_client_batch_item_create_key_pair(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        kmipkit_client_batch_item_create_key_pair_v2(
+            common_attributes,
+            private_key_attributes,
+            public_key_attributes,
+            common_protection_storage_masks,
+            private_protection_storage_masks,
+            public_protection_storage_masks,
+            ptr::null(),
+            out_item,
+        )
+    })
+}
+
+/// Creates a Create Key Pair request including the optional KMIP 3.0 Seed
+/// (§6.1.11). A null seed span omits the field; the bytes are copied.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_create_key_pair_v2(
+    common_attributes: *mut kmipkit_ttlv_structure_t,
+    private_key_attributes: *mut kmipkit_ttlv_structure_t,
+    public_key_attributes: *mut kmipkit_ttlv_structure_t,
+    common_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    private_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    public_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    seed: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
         let out = out_slot!(out_item);
+        let seed = try_ffi!(copy_optional_secret_span(seed));
         let common_attributes = try_ffi!(copy_attribute_set_handle(common_attributes, false));
         let private_key_attributes =
             try_ffi!(copy_attribute_set_handle(private_key_attributes, false));
@@ -7400,6 +7510,9 @@ pub extern "C" fn kmipkit_client_batch_item_create_key_pair(
         }
         if let Some(masks) = public_protection_storage_masks {
             request = request.with_public_protection_storage_masks(masks);
+        }
+        if let Some(seed) = seed {
+            request = request.with_seed(seed);
         }
         *out = try_ffi!(try_make_handle(
             Kind::BatchItem,

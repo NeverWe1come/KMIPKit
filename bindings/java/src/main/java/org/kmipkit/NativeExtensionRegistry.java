@@ -264,6 +264,7 @@ public final class NativeExtensionRegistry {
             boolean criticalityIndicator);
     public static native long clientBatchItemWithExtension(long item, long requestExtension);
     public static native long clientBatchItemDiscoverVersions();
+    public static native long clientBatchItemDiscoverVersionsWithVersions(int[] majors, int[] minors);
     public static native long clientBatchItemOperation(long item);
     public static native long clientBatchItemPing();
     public static native long symmetricKeyBuilderCreate();
@@ -314,6 +315,10 @@ public final class NativeExtensionRegistry {
     public static native long clientBatchItemCreateKeyPair(long commonAttributes, long privateKeyAttributes,
             long publicKeyAttributes, long commonProtectionStorageMasks,
             long privateProtectionStorageMasks, long publicProtectionStorageMasks);
+    public static native long clientBatchItemCreateKeyPairV2(long commonAttributes, long privateKeyAttributes,
+            long publicKeyAttributes, long commonProtectionStorageMasks,
+            long privateProtectionStorageMasks, long publicProtectionStorageMasks,
+            @Nullable byte[] seed);
     public static native long clientBatchItemCreateSplitKey(long objectType, int parts, int threshold,
             long method, int identifierKind, byte[] identifierText, long identifierNumber,
             byte[] primeFieldSize, long attributes, long protectionStorageMasks);
@@ -378,6 +383,13 @@ public final class NativeExtensionRegistry {
             boolean hasOffsetItems, int offsetItems,
             boolean hasStorageStatusMask, long storageStatusMask,
             boolean hasObjectGroupMember, long objectGroupMember,
+            long attributes);
+    public static native long clientBatchItemLocateV2(
+            boolean hasMaximumItems, int maximumItems,
+            boolean hasOffsetItems, int offsetItems,
+            boolean hasStorageStatusMask, long storageStatusMask,
+            boolean hasObjectGroupMember, long objectGroupMember,
+            boolean hasObjectClassMask, long objectClassMask,
             long attributes);
     public static native long clientBatchItemGetConstraints();
     public static native long clientBatchItemGetAttributeList(

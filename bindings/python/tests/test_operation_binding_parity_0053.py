@@ -322,6 +322,8 @@ def test_batch_operation_builder_invokes_its_native_request_entrypoint(
     )
     if builder_name == "client_batch_item_pkcs11":
         expected_symbol += "_with_extensions_v1"
+    if builder_name in ("client_batch_item_create_key_pair", "client_batch_item_locate"):
+        expected_symbol += "_v2"
     uses_client_ffi = expected_symbol in extensions._CLIENT_ABI_HANDLE_FUNCTIONS
     native_ffi = extensions._client_ffi if uses_client_ffi else extensions.ffi
 

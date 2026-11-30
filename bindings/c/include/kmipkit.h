@@ -2525,6 +2525,9 @@ int32_t kmipkit_client_batch_item_create_group_from_attributes(kmipkit_attribute
  */
 /* KMIPKIT-0014-FR-003, KMIPKIT-0014-FR-004, KMIPKIT-0014-FR-006, KMIPKIT-0014-FR-007, KMIPKIT-0014-FR-014, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */
 int32_t kmipkit_client_batch_item_create_key_pair(kmipkit_ttlv_structure_t * common_attributes, kmipkit_ttlv_structure_t * private_key_attributes, kmipkit_ttlv_structure_t * public_key_attributes, kmipkit_ttlv_structure_t * common_protection_storage_masks, kmipkit_ttlv_structure_t * private_protection_storage_masks, kmipkit_ttlv_structure_t * public_protection_storage_masks, kmipkit_client_batch_item_t ** out_item);
+/* Creates a Create Key Pair request that can also carry the KMIP 3.0 Seed (§6.1.11). A null seed omits the field; the bytes are copied.
+ */
+int32_t kmipkit_client_batch_item_create_key_pair_v2(kmipkit_ttlv_structure_t * common_attributes, kmipkit_ttlv_structure_t * private_key_attributes, kmipkit_ttlv_structure_t * public_key_attributes, kmipkit_ttlv_structure_t * common_protection_storage_masks, kmipkit_ttlv_structure_t * private_protection_storage_masks, kmipkit_ttlv_structure_t * public_protection_storage_masks, const kmipkit_byte_span_v1_t * seed, kmipkit_client_batch_item_t ** out_item);
 /* Creates Create Split Key with optional exact-wire Unique Identifier, signed part/threshold Integers, and open Split Key Method Enumeration. Attributes is required and may be empty. has_prime_field_size distinguishes absence from a present empty byte string; its bounded pointer/length input is checked before dereference.
  */
 /* KMIPKIT-0014-FR-005, KMIPKIT-0014-FR-006, KMIPKIT-0014-FR-007, KMIPKIT-0014-FR-012, KMIPKIT-0014-FR-014, KMIPKIT-0014-FR-015, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */
@@ -2576,6 +2579,10 @@ int32_t kmipkit_client_batch_item_derive_key(uint32_t object_type, const kmipkit
 int32_t kmipkit_client_batch_item_destroy(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_client_batch_item_t ** out_item);
 /* KMIPKIT-0007-FR-001, KMIPKIT-0007-FR-002, KMIPKIT-0012-FR-005, KMIPKIT-0012-FR-010, KMIPKIT-0012-FR-011, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-021 */
 int32_t kmipkit_client_batch_item_discover_versions(kmipkit_client_batch_item_t ** out_item);
+/* Creates a Discover Versions request carrying count client Protocol Versions (majors[i].minors[i]) in decreasing order of preference.
+ * Both arrays are borrowed and copied; a zero count sends the empty request.
+ */
+int32_t kmipkit_client_batch_item_discover_versions_with_versions(const int32_t * majors, const int32_t * minors, uint64_t count, kmipkit_client_batch_item_t ** out_item);
 /* Creates an opt-in KMIP 3.0 Working Draft Encapsulate route from ordered generic TTLV, citing §6.1.22, Table 317. This route preserves fields but does not validate operation-specific schema.
  */
 /* KMIPKIT-0053-FR-018 */
@@ -2644,6 +2651,9 @@ int32_t kmipkit_client_batch_item_join_split_key(uint32_t object_type, kmipkit_s
  */
 /* KMIPKIT-0017-FR-001, KMIPKIT-0017-FR-002, KMIPKIT-0017-FR-003, KMIPKIT-0017-FR-004, KMIPKIT-0017-FR-005, KMIPKIT-0017-FR-006, KMIPKIT-0017-FR-007, KMIPKIT-0017-FR-008, KMIPKIT-0017-FR-009, KMIPKIT-0017-FR-010, KMIPKIT-0017-FR-011, KMIPKIT-0017-FR-012, KMIPKIT-0017-FR-013, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-006, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-015, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.28-001, KMIPKIT-REQ-SPEC-6.1.28-002, KMIPKIT-REQ-SPEC-6.1.28-007, KMIPKIT-REQ-SPEC-6.1.28-013-001, KMIPKIT-REQ-SPEC-6.1.28-013-002 */
 int32_t kmipkit_client_batch_item_locate(uint8_t has_maximum_items, int32_t maximum_items, uint8_t has_offset_items, int32_t offset_items, uint8_t has_storage_status_mask, uint32_t storage_status_mask, uint8_t has_object_group_member, uint32_t object_group_member, kmipkit_ttlv_structure_t * attributes, kmipkit_client_batch_item_t ** out_item);
+/* Creates a Locate request that can also carry the KMIP 3.0 Object Class Mask (§6.1.34). Object Group Member (KMIP 2.x) and Object Class Mask are mutually exclusive.
+ */
+int32_t kmipkit_client_batch_item_locate_v2(uint8_t has_maximum_items, int32_t maximum_items, uint8_t has_offset_items, int32_t offset_items, uint8_t has_storage_status_mask, uint32_t storage_status_mask, uint8_t has_object_group_member, uint32_t object_group_member, uint8_t has_object_class_mask, uint32_t object_class_mask, kmipkit_ttlv_structure_t * attributes, kmipkit_client_batch_item_t ** out_item);
 /* Creates a Log request from KMIP v2.1 §6.1.29, Table 250. The required UTF-8 Text String is copied into redacted, zeroizing request storage; callers must not submit secrets to a server log.
  */
 /* KMIPKIT-0042-FR-001, KMIPKIT-0042-FR-002, KMIPKIT-0042-FR-003, KMIPKIT-0042-FR-004, KMIPKIT-0042-FR-005, KMIPKIT-0042-FR-006, KMIPKIT-0042-FR-008, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */

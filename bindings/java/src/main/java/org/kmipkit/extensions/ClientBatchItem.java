@@ -72,6 +72,22 @@ public final class ClientBatchItem implements AutoCloseable {
         return new ClientBatchItem(NativeExtensionRegistry.clientBatchItemDiscoverVersions(), List.of());
     }
 
+    /**
+     * Creates a Discover Versions request listing the client's Protocol Versions in decreasing
+     * order of preference (KMIP §6.1.16). An empty list sends the empty request.
+     */
+    public static ClientBatchItem discoverVersions(List<ProtocolVersion> versions) {
+        if (versions == null || versions.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new InvalidInputException("Discover Versions Protocol Versions are invalid");
+        }
+        int[] majors = versions.stream().mapToInt(ProtocolVersion::major).toArray();
+        int[] minors = versions.stream().mapToInt(ProtocolVersion::minor).toArray();
+        NativeExtensionRegistry.ensureLoaded();
+        return new ClientBatchItem(
+                NativeExtensionRegistry.clientBatchItemDiscoverVersionsWithVersions(majors, minors),
+                List.of());
+    }
+
     /** Creates an empty client-initiated KMIP Ping request batch item. */
     public static ClientBatchItem ping() {
         NativeExtensionRegistry.ensureLoaded();
@@ -486,6 +502,29 @@ public final class ClientBatchItem implements AutoCloseable {
                 handleOrNull(publicKeyAttributes), handleOrNull(commonProtectionStorageMasks),
                 handleOrNull(privateProtectionStorageMasks), handleOrNull(publicProtectionStorageMasks)));
         return new ClientBatchItem(value, List.of());
+    }
+
+    /** Creates a Create Key Pair request with the optional KMIP 3.0 Seed (§6.1.11). */
+    public static ClientBatchItem createKeyPair(
+            TtlvStructure commonAttributes,
+            TtlvStructure privateKeyAttributes,
+            TtlvStructure publicKeyAttributes,
+            TtlvStructure commonProtectionStorageMasks,
+            TtlvStructure privateProtectionStorageMasks,
+            TtlvStructure publicProtectionStorageMasks,
+            @Nullable byte[] seed) {
+        NativeExtensionRegistry.ensureLoaded();
+        byte[] seedCopy = seed == null ? null : seed.clone();
+        try {
+            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemCreateKeyPairV2(
+                    handleOrNull(commonAttributes), handleOrNull(privateKeyAttributes),
+                    handleOrNull(publicKeyAttributes), handleOrNull(commonProtectionStorageMasks),
+                    handleOrNull(privateProtectionStorageMasks), handleOrNull(publicProtectionStorageMasks),
+                    seedCopy));
+            return new ClientBatchItem(value, List.of());
+        } finally {
+            clearNativeCopies(seedCopy);
+        }
     }
 
     /** Creates a Create Split Key request, preserving signed fields and optional byte strings. */
@@ -959,6 +998,31 @@ public final class ClientBatchItem implements AutoCloseable {
                         offsetItems != null, offsetItems == null ? 0 : offsetItems,
                         storageStatusMask != null, storageStatusMask == null ? 0 : storageStatusMask,
                         objectGroupMember != null, objectGroupMember == null ? 0 : objectGroupMember,
+                        handleOrNull(attributes)));
+        return new ClientBatchItem(value, List.of());
+    }
+
+    /**
+     * Creates a KMIP 3.0 Locate request with the optional Object Class Mask (§6.1.34), which
+     * replaces the KMIP 2.x Object Group Member.
+     */
+    public static ClientBatchItem locateWithObjectClassMask(
+            @Nullable Integer maximumItems,
+            @Nullable Integer offsetItems,
+            @Nullable Long storageStatusMask,
+            @Nullable Long objectClassMask,
+            TtlvStructure attributes) {
+        requireStructure(attributes, "Locate Attributes");
+        if (storageStatusMask != null) requireU32(storageStatusMask, "Storage Status Mask");
+        if (objectClassMask != null) requireU32(objectClassMask, "Object Class Mask");
+        NativeExtensionRegistry.ensureLoaded();
+        long value = NativeHandle.withNativeHandles(() ->
+                NativeExtensionRegistry.clientBatchItemLocateV2(
+                        maximumItems != null, maximumItems == null ? 0 : maximumItems,
+                        offsetItems != null, offsetItems == null ? 0 : offsetItems,
+                        storageStatusMask != null, storageStatusMask == null ? 0 : storageStatusMask,
+                        false, 0,
+                        objectClassMask != null, objectClassMask == null ? 0 : objectClassMask,
                         handleOrNull(attributes)));
         return new ClientBatchItem(value, List.of());
     }

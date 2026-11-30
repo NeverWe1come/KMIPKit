@@ -1536,4 +1536,22 @@ class V3AndS2cParityTest {
         ctx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), new SecureRandom());
         return ctx;
     }
+
+    // KMIP 3.0 §6.1.11, §6.1.16 and §6.1.34: Seed, client Protocol Versions and
+    // Object Class Mask are settable from Java.
+    @Test
+    void kmip30RequestFieldsAreExposed() {
+        try (TtlvStructure attributes = TtlvStructure.create();
+                ClientBatchItem locate = ClientBatchItem.locateWithObjectClassMask(
+                        null, null, null, 1L, attributes);
+                ClientBatchItem keyPair = ClientBatchItem.createKeyPair(
+                        null, null, null, null, null, null, new byte[32]);
+                ClientBatchItem discover = ClientBatchItem.discoverVersions(List.of(
+                        new org.kmipkit.extensions.ProtocolVersion(3, 0),
+                        new org.kmipkit.extensions.ProtocolVersion(2, 1)))) {
+            assertEquals(8, locate.operation());
+            assertEquals(2, keyPair.operation());
+            assertEquals(0x1E, discover.operation());
+        }
+    }
 }
