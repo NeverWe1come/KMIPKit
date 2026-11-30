@@ -135,7 +135,11 @@ impl SetEndpointRoleRequest {
         }
     }
 
-    /// Sets the optional Vendor Identification text string.
+    /// Sets a Vendor Identification text string.
+    ///
+    /// This is a non-standard extension: the KMIP 2.0/2.1/3.0 Set Endpoint
+    /// Role payloads contain only Endpoint Role. Leave it unset for
+    /// conforming traffic; it is never sent unless set here.
     #[must_use]
     pub fn with_vendor_identification(mut self, vendor_id: impl Into<String>) -> Self {
         self.vendor_identification = Some(vendor_id.into());

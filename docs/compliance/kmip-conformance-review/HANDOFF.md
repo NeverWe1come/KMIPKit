@@ -66,7 +66,7 @@ Rules followed so far, keep following them:
 | M-08 | Create Key Pair 3.0 rejects different key lengths for ML-KEM / ML-DSA / SLH-DSA (A-07) | 3.0 | ✅ | ce3d7d6 |
 | M-09 | Create Split Key treats Pending/Undone as success then reports malformed (A-08) | all | ✅ | d8892d7 |
 | M-10 | Certify rejects request with no UID and no CSR (means "use ID Placeholder") (A-06) | 2.x | ✅ | 4bede16 |
-| M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ❌ | — |
+| M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ⚪ opt-in only (never sent unless the caller sets it); documented as non-standard | see git log |
 | M-12 | S2C Query reply puts Vendor Identification inside Server Information; most fields not settable (B-11) | all | ❌ | — |
 | M-13 | S2C dispatcher ignores Batch Error Continuation Option (runs every item) | all | ❌ | — |
 | M-14 | S2C Notify drops Attribute References in Enumeration form (B-12) | all | ❌ | — |
