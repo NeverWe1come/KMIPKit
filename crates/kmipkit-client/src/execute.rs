@@ -8524,6 +8524,17 @@ fn validate_request_extension_ownership(
 }
 
 #[derive(Debug)]
+struct BatchOrderOptionUnsupported;
+
+impl fmt::Display for BatchOrderOptionUnsupported {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Batch Order Option is not defined by KMIP 3.0")
+    }
+}
+
+impl Error for BatchOrderOptionUnsupported {}
+
+#[derive(Debug)]
 struct SourceBackedMutationProhibited;
 
 impl fmt::Display for SourceBackedMutationProhibited {
@@ -9013,6 +9024,14 @@ fn build_request_header(
         )?;
     }
     if let Some(value) = batch.batch_order_option {
+        // KMIP 3.0 removed Batch Order Option from the Request Header.
+        if options.protocol_version.major() >= 3 {
+            return Err(ProtocolError::new(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+                BatchOrderOptionUnsupported,
+            ));
+        }
         push(&mut header, BATCH_ORDER_OPTION, Value::boolean(value))?;
     }
     if let Some(value) = batch.request_time_stamp {

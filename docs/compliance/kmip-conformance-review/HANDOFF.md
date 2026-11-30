@@ -63,7 +63,7 @@ Rules followed so far, keep following them:
 | M-05 | Cryptographic Parameters 3.0: Internal, External Mu, Random missing; Seed is not a member | 3.0 | 🟡 core done, C typed record pending | 161a923 |
 | M-06 | Key Wrapping Specification 3.0: Attribute Reference instead of Attribute Name; Key Information UID encodings | 3.0 | ✅ | 161a923 |
 | M-07 | Request validation schemas only accept 2.1 UID types (B-27) | 3.0 | ✅ (UID family) / 🟡 rest of 3.0 schemas | 161a923 |
-| M-08 | Create Key Pair 3.0 rejects different key lengths for ML-KEM / ML-DSA / SLH-DSA (A-07) | 3.0 | ❌ | — |
+| M-08 | Create Key Pair 3.0 rejects different key lengths for ML-KEM / ML-DSA / SLH-DSA (A-07) | 3.0 | ✅ | ce3d7d6 |
 | M-09 | Create Split Key treats Pending/Undone as success then reports malformed (A-08) | all | ✅ | d8892d7 |
 | M-10 | Certify rejects request with no UID and no CSR (means "use ID Placeholder") (A-06) | 2.x | ✅ | 4bede16 |
 | M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ❌ | — |
@@ -72,9 +72,9 @@ Rules followed so far, keep following them:
 | M-14 | S2C Notify drops Attribute References in Enumeration form (B-12) | all | ❌ | — |
 | M-15 | JSON/XML decoders reject Attribute Reference written as tag name (e.g. `"ActivationDate"`) | all | ❌ | — |
 | M-16 | Generic validator types Attribute Reference as Enumeration only (A-20) | all | ❌ | — |
-| M-17 | Query Object Groups (2.1-only) accepted under 3.0 (B-15) | 3.0 | ❌ | — |
+| M-17 | Query Object Groups (2.1-only) accepted under 3.0 (B-15) | 3.0 | 🟡 implemented, test `test_batch_order_option_is_rejected_under_kmip_3_0` / adapter test not yet run | see git log |
 | M-18 | Revoke requires Revocation Reason; optional in 3.0 | 3.0 | ❌ | — |
-| M-19 | Batch Order Option encoded under 3.0 then rejected only by message validation | 3.0 | ❌ | — |
+| M-19 | Batch Order Option encoded under 3.0 then rejected only by message validation | 3.0 | 🟡 implemented, test `test_batch_order_option_is_rejected_under_kmip_3_0` / adapter test not yet run | see git log |
 | M-20 | Derive Key bans ID Placeholder in 3.0; output-attribute rule too strict (A-13/A-14) | 3.0 | ❌ (needs confirmation) | — |
 | M-21 | Some response parsers reject extra/extension fields (A-12) | all | ❌ | — |
 | M-22 | 3.0 system-object models weak cross-field checks; draft builders `validate()` always OK (A-18) | 3.0 | ❌ | — |

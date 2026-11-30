@@ -82,6 +82,25 @@ fn test_request_header_dynamic_protocol_version() {
 }
 
 #[test]
+fn test_batch_order_option_is_rejected_under_kmip_3_0() {
+    let limits = CodecLimits::defaults();
+    let batch = |version| {
+        let query = |id: &[u8]| {
+            ClientBatchItem::new(ClientRequest::query(kmipkit_protocol::QueryRequest::new([
+                kmipkit_protocol::QueryFunction::QUERY_OPERATIONS,
+            ])))
+            .with_unique_batch_item_id(id.to_vec())
+        };
+        ClientBatch::from_items([query(b"q1"), query(b"q2")])
+            .with_batch_order_option(true)
+            .with_protocol_version(version)
+    };
+    decode_request_message_for_test(batch(ProtocolVersion::V2_1), &limits)
+        .expect("KMIP 2.1 defines Batch Order Option");
+    assert!(decode_request_message_for_test(batch(ProtocolVersion::V3_0), &limits).is_err());
+}
+
+#[test]
 fn test_version_gate_rejects_unsupported_operation_before_send() {
     // Ping was introduced in KMIP 2.1 (0x0000_003b). Attempting it under KMIP 2.0 must fail NotSent.
     let (mut client, transport, _) = client_for(ExchangeScript::FailBeforeWrite);

@@ -12,6 +12,8 @@ use kmipkit_ttlv::{Item, RawTag, Structure};
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const PRIVATE_KEY_UNIQUE_IDENTIFIER: u32 = 0x0042_0066;
 const RE_KEY_KEY_PAIR: u32 = 0x0000_001D;
+const QUERY: u32 = 0x0000_0018;
+const OBJECT_GROUPS: u32 = 0x0042_0166;
 const KEY_WRAPPING_SPECIFICATION: u32 = 0x0042_0047;
 const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
 const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
@@ -72,6 +74,13 @@ pub(crate) fn adapt_request_payload(
     let mut has_unique_identifier = false;
     for child in payload.view().children() {
         let raw_tag = child.tag().raw();
+        // Query Object Groups is defined only by KMIP 2.1 (§6.1.40 Table 260).
+        if operation == QUERY
+            && raw_tag == OBJECT_GROUPS
+            && (version.major(), version.minor()) != (2, 1)
+        {
+            return Err(invalid_value());
+        }
         let target_tag = if renames_private_key && raw_tag == PRIVATE_KEY_UNIQUE_IDENTIFIER {
             UNIQUE_IDENTIFIER
         } else {
@@ -304,6 +313,18 @@ mod tests {
         let unchanged = adapt_request_payload(GET, &request, ProtocolVersion::V2_1).unwrap();
         let wrapped = unchanged.view().children()[1].as_structure().unwrap();
         assert_eq!(wrapped.children()[2].tag().raw(), ATTRIBUTE_NAME);
+    }
+
+    #[test]
+    fn query_object_groups_is_only_sent_under_kmip_2_1() {
+        let request = payload(vec![
+            item(0x0042_0074, Value::enumeration(1)),
+            item(OBJECT_GROUPS, Value::structure(Structure::new())),
+        ]);
+        assert!(adapt_request_payload(QUERY, &request, ProtocolVersion::V2_1).is_ok());
+        for version in [ProtocolVersion::V2_0, ProtocolVersion::V3_0] {
+            assert!(adapt_request_payload(QUERY, &request, version).is_err());
+        }
     }
 
     #[test]
