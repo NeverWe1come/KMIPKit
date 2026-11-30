@@ -239,3 +239,32 @@ fn test_server_notify_wildcards() {
     let res = ServerNotifyRequest::try_from_request_item(view);
     assert!(res.is_err());
 }
+
+#[test]
+fn notify_keeps_enumeration_attribute_references_and_identifier_encoding() {
+    let tag = |raw: u32| RawTag::new(raw).unwrap().try_checked().unwrap();
+    let mut payload = Structure::new();
+    payload
+        .try_push(Item::new(tag(0x0042_0094), Value::identifier("key-7".to_string())).unwrap())
+        .unwrap();
+    payload
+        .try_push(
+            Item::new(
+                kmipkit_ttlv::KmipTag::AttributeReference.into_tag(),
+                Value::enumeration(0x0042_0028),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+    let msg = wrap_request_item(0x0000_001B, payload);
+    let req = ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
+        .expect("KMIP 3.0 Identifier and tag-form Attribute Reference are valid");
+    assert_eq!(req.unique_identifier(), "key-7");
+    assert_eq!(
+        req.unique_identifier_value(),
+        Some(&crate::UniqueIdentifier::Identifier("key-7".to_string()))
+    );
+    assert_eq!(req.attribute_reference_items().len(), 1);
+    assert!(req.deleted_attribute_references().is_empty());
+}

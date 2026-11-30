@@ -69,7 +69,7 @@ Rules followed so far, keep following them:
 | M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ⚪ opt-in only (never sent unless the caller sets it); documented as non-standard | see git log |
 | M-12 | S2C Query reply puts Vendor Identification inside Server Information; most fields not settable (B-11) | all | ❌ | — |
 | M-13 | S2C dispatcher ignores Batch Error Continuation Option (runs every item) | all | ❌ | — |
-| M-14 | S2C Notify drops Attribute References in Enumeration form (B-12) | all | ❌ | — |
+| M-14 | S2C Notify drops Attribute References in Enumeration form (B-12) | all | 🟡 Rust core done (`attribute_reference_items`, `unique_identifier_value`); FFI/Java/Python S2C Notify views not extended | see git log |
 | M-15 | JSON/XML decoders reject Attribute Reference written as tag name (e.g. `"ActivationDate"`) | all | ❌ | — |
 | M-16 | Generic validator types Attribute Reference as Enumeration only (A-20) | all | ❌ | — |
 | M-17 | Query Object Groups (2.1-only) accepted under 3.0 (B-15) | 3.0 | ✅ | df0f02b |

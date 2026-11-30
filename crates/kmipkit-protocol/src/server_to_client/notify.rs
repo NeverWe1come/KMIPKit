@@ -2,10 +2,10 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{KmipTag, Structure, ValueView};
+use kmipkit_ttlv::{Item, KmipTag, Structure, ValueView};
 
 use crate::enums::OperationCode;
-use crate::{ProtocolError, RequestBatchItemView};
+use crate::{ProtocolError, RequestBatchItemView, UniqueIdentifier};
 
 /// The KMIP operation code for Notify (`0x0000_001B`).
 pub const NOTIFY_OPERATION: u32 = OperationCode::Notify.as_u32();
@@ -19,6 +19,8 @@ pub struct ServerNotifyRequest {
     unique_identifier: String,
     attributes: Option<Structure>,
     deleted_attribute_references: Vec<Structure>,
+    unique_identifier_value: Option<UniqueIdentifier>,
+    attribute_reference_items: Vec<Item>,
 }
 
 impl ServerNotifyRequest {
@@ -33,7 +35,27 @@ impl ServerNotifyRequest {
             unique_identifier,
             attributes,
             deleted_attribute_references,
+            unique_identifier_value: None,
+            attribute_reference_items: Vec::new(),
         }
+    }
+
+    /// Returns the received Unique Identifier in its original encoding.
+    ///
+    /// [`Self::unique_identifier`] holds its text form (Text String,
+    /// Identifier, Reference or Name Reference).
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier_value.as_ref()
+    }
+
+    /// Returns every received Attribute Reference item in wire order, in both
+    /// the Enumeration (tag) and Structure (vendor name) forms.
+    ///
+    /// [`Self::deleted_attribute_references`] only contains the Structure form.
+    #[must_use]
+    pub fn attribute_reference_items(&self) -> &[Item] {
+        &self.attribute_reference_items
     }
 
     /// Returns the Unique Identifier of the object to which the notification applies.
@@ -71,16 +93,23 @@ impl ServerNotifyRequest {
                 let mut uid = None;
                 let mut attrs = None;
                 let mut deleted_refs = Vec::new();
+                let mut reference_items = Vec::new();
+                let mut uid_value = None;
 
                 for field in payload.children() {
                     match field.tag().raw() {
                         UNIQUE_IDENTIFIER => {
-                            if let Some(text) = field.with_value(|v| match v {
-                                ValueView::TextString(s) => Some(s.to_string()),
+                            let value = UniqueIdentifier::from_item(field);
+                            uid = match &value {
+                                Some(
+                                    UniqueIdentifier::TextString(text)
+                                    | UniqueIdentifier::Identifier(text)
+                                    | UniqueIdentifier::Reference(text)
+                                    | UniqueIdentifier::NameReference(text),
+                                ) => Some(text.clone()),
                                 _ => None,
-                            }) {
-                                uid = Some(text);
-                            }
+                            };
+                            uid_value = value;
                         }
                         ATTRIBUTES => {
                             attrs = field.with_value(|v| match v {
@@ -89,6 +118,7 @@ impl ServerNotifyRequest {
                             });
                         }
                         DELETED_ATTRIBUTE_REFERENCE => {
+                            reference_items.push(field.try_clone().ok()?);
                             if let Some(r) = field.with_value(|v| match v {
                                 ValueView::Structure(st) => st.try_clone().ok(),
                                 _ => None,
@@ -99,7 +129,7 @@ impl ServerNotifyRequest {
                         _ => {}
                     }
                 }
-                Some((uid, attrs, deleted_refs))
+                Some((uid, attrs, deleted_refs, uid_value, reference_items))
             })
             .ok_or(ServerNotifyError::MissingPayload)?
             .ok_or(ServerNotifyError::MalformedPayload)?;
@@ -110,6 +140,8 @@ impl ServerNotifyRequest {
             unique_identifier,
             attributes: parsed.1,
             deleted_attribute_references: parsed.2,
+            unique_identifier_value: parsed.3,
+            attribute_reference_items: parsed.4,
         })
     }
 }
