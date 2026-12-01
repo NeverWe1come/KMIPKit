@@ -10166,10 +10166,10 @@ fn create_result_wire_fixture() -> Vec<u8> {
     )
 }
 
-fn lifecycle_attribute_response_wire(operation: u64, reference_tag: u32) -> Vec<u8> {
+fn lifecycle_attribute_response_wire(operation: u32, reference_tag: u32) -> Vec<u8> {
     let mut payload = vec![ttlv_item(0x0042_0094, 0x07, b"fluent-object")];
     if operation == 0x0c {
-        payload.push(ttlv_enumeration(0x0042_013b, u64::from(reference_tag)));
+        payload.push(ttlv_enumeration(0x0042_013b, reference_tag));
     }
     ttlv_structure(
         0x0042_007b,
@@ -10199,7 +10199,7 @@ fn lifecycle_attribute_response_wire(operation: u64, reference_tag: u32) -> Vec<
 
 fn execute_lifecycle_builder_over_tls(
     builder: *mut crate::kmipkit_fluent_builder_t,
-    operation: u64,
+    operation: u32,
     limits: *mut crate::kmipkit_codec_limits_t,
     options: *const crate::kmipkit_request_options_v1_t,
     wire: Vec<u8>,
