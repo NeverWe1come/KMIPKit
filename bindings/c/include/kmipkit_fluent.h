@@ -172,6 +172,28 @@ int32_t kmipkit_key_wrapping_specification_builder_set_key_information_v1(kmipki
 int32_t kmipkit_fluent_builder_set_key_wrapping_specification_v1(kmipkit_fluent_builder_t *builder, kmipkit_key_wrapping_specification_builder_t *specification);
 int32_t kmipkit_create_builder_set_attribute_set_v1(kmipkit_create_builder_t *builder, kmipkit_attribute_set_t *attributes);
 int32_t kmipkit_create_builder_set_protection_storage_masks_builder_v1(kmipkit_create_builder_t *builder, kmipkit_protection_storage_masks_builder_t *masks);
+/* The builders copy the optional identifier. NULL omits the field. */
+int32_t kmipkit_activate_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_archive_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_destroy_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_recover_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+/* Pass zero references to request all attributes. References are copied. */
+int32_t kmipkit_get_attributes_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    const kmipkit_attribute_reference_v1_t *attribute_references,
+    uint64_t attribute_reference_count,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_get_attribute_list_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
 int32_t kmipkit_get_builder_create_v1(const kmipkit_unique_identifier_v1_t *unique_identifier, uint8_t has_key_format_type, uint32_t key_format_type, uint8_t has_key_wrap_type, uint32_t key_wrap_type, uint8_t has_key_compression_type, uint32_t key_compression_type, kmipkit_fluent_builder_t **out_builder);
 int32_t kmipkit_join_split_key_builder_set_reference_threshold_v1(kmipkit_fluent_builder_t *builder, uint64_t index, uint32_t threshold);
 int32_t kmipkit_create_key_pair_builder_set_seed_v1(kmipkit_create_key_pair_builder_t *builder, const uint8_t *seed, uint64_t seed_len);

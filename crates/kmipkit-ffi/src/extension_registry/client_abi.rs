@@ -2576,6 +2576,32 @@ pub extern "C" fn kmipkit_client_batch_item_get_attribute_list_from_request(
     })
 }
 
+fn copy_get_attributes_request(
+    identifier: Option<UniqueIdentifier>,
+    attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
+    attribute_reference_count: u64,
+) -> FfiResult<GetAttributesRequest> {
+    let source_references = input_array(
+        attribute_references,
+        attribute_reference_count,
+        MAX_GET_ATTRIBUTES_REFERENCES,
+    )?;
+    let mut references = Vec::new();
+    references
+        .try_reserve_exact(source_references.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    for reference in source_references {
+        references.push(copy_attribute_reference(ptr::from_ref(reference))?);
+    }
+    let request =
+        GetAttributesRequest::try_new(None, references).map_err(|_| ERROR_INVALID_INPUT)?;
+    Ok(with_optional_identifier(
+        request,
+        identifier,
+        GetAttributesRequest::with_unique_identifier,
+    ))
+}
+
 /// Creates a standalone KMIP 2.1 §6.1.20 Get Attributes request.
 /// Inputs are borrowed and copied; duplicate Attribute References are rejected.
 #[unsafe(no_mangle)]
@@ -2588,28 +2614,11 @@ pub extern "C" fn kmipkit_get_attributes_request_create(
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
         let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
-        let source_references = try_ffi!(input_array(
+        let request = try_ffi!(copy_get_attributes_request(
+            identifier,
             attribute_references,
             attribute_reference_count,
-            MAX_GET_ATTRIBUTES_REFERENCES,
         ));
-        let mut references = Vec::new();
-        try_ffi!(
-            references
-                .try_reserve_exact(source_references.len())
-                .map_err(|_| ERROR_RESOURCE_LIMIT)
-        );
-        for reference in source_references {
-            references.push(try_ffi!(copy_attribute_reference(ptr::from_ref(reference))));
-        }
-        let request = try_ffi!(
-            GetAttributesRequest::try_new(None, references).map_err(|_| ERROR_INVALID_INPUT)
-        );
-        let request = with_optional_identifier(
-            request,
-            identifier,
-            GetAttributesRequest::with_unique_identifier,
-        );
         *out = try_ffi!(try_make_handle(
             Kind::GetAttributesRequest,
             HandleValue::GetAttributesRequest(Box::new(request)),

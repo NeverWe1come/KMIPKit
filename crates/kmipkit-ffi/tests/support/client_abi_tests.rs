@@ -10167,6 +10167,116 @@ fn create_result_wire_fixture() -> Vec<u8> {
 }
 
 #[test]
+fn ffi_lifecycle_and_attribute_builders_execute_over_tls() {
+    use super::fluent_parity::*;
+
+    let identifier = import_test_identifier(b"fluent-object");
+    let reference = crate::kmipkit_attribute_reference_v1_t {
+        struct_size: c_abi_struct_size::<crate::kmipkit_attribute_reference_v1_t>(),
+        abi_version: 1,
+        kind: crate::KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+        reserved: 0,
+        tag_value: 0x0042_0057,
+        reserved2: 0,
+        vendor_identification_data: ptr::null(),
+        vendor_identification_length: 0,
+        attribute_name_data: ptr::null(),
+        attribute_name_length: 0,
+    };
+    let mut attributes_builder = ptr::null_mut();
+    assert_eq!(
+        kmipkit_get_attributes_builder_create_v1(
+            &raw const identifier,
+            &raw const reference,
+            1,
+            &raw mut attributes_builder,
+        ),
+        SUCCESS
+    );
+
+    let inherit = || timeout(0, 0, 0);
+    let options = request_options(inherit(), inherit(), inherit(), inherit());
+    let limits = default_codec_limits_handle();
+    for (operation, constructor) in [
+        (
+            0x12,
+            Some(kmipkit_activate_builder_create_v1 as extern "C" fn(_, _) -> _),
+        ),
+        (0x15, Some(kmipkit_archive_builder_create_v1)),
+        (0x14, Some(kmipkit_destroy_builder_create_v1)),
+        (0x16, Some(kmipkit_recover_builder_create_v1)),
+        (0x0b, None),
+        (0x0c, Some(kmipkit_get_attribute_list_builder_create_v1)),
+    ] {
+        let builder = if let Some(create) = constructor {
+            let mut builder = ptr::null_mut();
+            assert_eq!(create(&raw const identifier, &raw mut builder), SUCCESS);
+            builder
+        } else {
+            attributes_builder
+        };
+
+        let mut payload = vec![ttlv_item(0x0042_0094, 0x07, b"fluent-object")];
+        if operation == 0x0c {
+            payload.push(ttlv_enumeration(0x0042_013b, reference.tag_value));
+        }
+        let wire = ttlv_structure(
+            0x0042_007b,
+            [
+                ttlv_structure(
+                    0x0042_007a,
+                    [
+                        ttlv_structure(
+                            0x0042_0069,
+                            [ttlv_integer(0x0042_006a, 2), ttlv_integer(0x0042_006b, 1)],
+                        ),
+                        ttlv_datetime(0x0042_0092, 1),
+                        ttlv_integer(0x0042_000d, 1),
+                    ],
+                ),
+                ttlv_structure(
+                    0x0042_000f,
+                    [
+                        ttlv_enumeration(0x0042_005c, operation),
+                        ttlv_enumeration(0x0042_007f, 0),
+                        ttlv_structure_vec(0x0042_007c, payload),
+                    ],
+                ),
+            ],
+        );
+        let (client, peer) = client_with_one_response(wire);
+        let client = make_handle(
+            Kind::Client,
+            HandleValue::Client(Box::new(Mutex::new(client))),
+        );
+        let mut response = ptr::null_mut();
+        let status = if operation == 0x0b {
+            kmipkit_fluent_builder_execute_with_options_v1(
+                builder,
+                client,
+                limits,
+                &raw const options,
+                &raw mut response,
+            )
+        } else {
+            kmipkit_fluent_builder_execute_v1(builder, client, limits, &raw mut response)
+        };
+        kmipkit_client_release(client);
+        kmipkit_fluent_builder_release(builder);
+        assert_eq!(status, SUCCESS, "operation {operation:#x}");
+        peer.join().expect("peer served one response");
+        let mut item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_client_batch_response_item_at(response, 0, &raw mut item),
+            SUCCESS
+        );
+        kmipkit_client_batch_item_response_release(item);
+        kmipkit_client_batch_response_release(response);
+    }
+    kmipkit_codec_limits_release(limits);
+}
+
+#[test]
 fn ffi_create_builders_return_owned_result_with_original_wire_bytes() {
     use super::fluent::*;
 

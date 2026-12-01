@@ -17,6 +17,37 @@ int main(void) {
     kmipkit_attribute_set_t *attributes = NULL;
     kmipkit_protection_storage_masks_builder_t *masks = NULL;
     kmipkit_fluent_builder_t *certify = NULL;
+    struct {
+        int32_t (*create)(const kmipkit_unique_identifier_v1_t *, kmipkit_fluent_builder_t **);
+        uint32_t operation;
+        kmipkit_fluent_builder_t *builder;
+    } simple_builders[] = {
+        {kmipkit_activate_builder_create_v1, KMIPKIT_ENUMERATION_OPERATION_ACTIVATE, NULL},
+        {kmipkit_archive_builder_create_v1, KMIPKIT_ENUMERATION_OPERATION_ARCHIVE, NULL},
+        {kmipkit_destroy_builder_create_v1, KMIPKIT_ENUMERATION_OPERATION_DESTROY, NULL},
+        {kmipkit_recover_builder_create_v1, KMIPKIT_ENUMERATION_OPERATION_RECOVER, NULL},
+        {kmipkit_get_attribute_list_builder_create_v1, KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTE_LIST, NULL},
+    };
+    const size_t simple_builder_count = sizeof(simple_builders) / sizeof(simple_builders[0]);
+    kmipkit_fluent_builder_t *filtered_attributes = NULL;
+    kmipkit_fluent_builder_t *all_attributes = NULL;
+    const kmipkit_attribute_reference_v1_t attribute_references[] = {
+        {
+            .struct_size = sizeof(kmipkit_attribute_reference_v1_t),
+            .abi_version = 1,
+            .kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+            .tag_value = KMIPKIT_ENUMERATION_TAG_OBJECT_TYPE,
+        },
+        {
+            .struct_size = sizeof(kmipkit_attribute_reference_v1_t),
+            .abi_version = 1,
+            .kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+            .tag_value = KMIPKIT_ENUMERATION_TAG_CRYPTOGRAPHIC_LENGTH,
+        },
+    };
+    const kmipkit_attribute_reference_v1_t duplicate_references[] = {
+        attribute_references[0], attribute_references[0],
+    };
     kmipkit_fluent_builder_t *get = NULL;
     kmipkit_locate_builder_t *locate = NULL;
     kmipkit_client_batch_item_t *item = NULL;
@@ -62,8 +93,44 @@ int main(void) {
     CHECK(kmipkit_client_batch_item_operation(item, &operation));
     CHECK(operation != KMIPKIT_ENUMERATION_OPERATION_GET);
 
+    kmipkit_client_batch_item_release(item);
+    item = NULL;
+
+    for (size_t index = 0; index < simple_builder_count; ++index) {
+        CHECK(simple_builders[index].create(NULL, &simple_builders[index].builder));
+        CHECK(kmipkit_fluent_builder_validate(simple_builders[index].builder));
+        CHECK(kmipkit_fluent_builder_build_batch_item(simple_builders[index].builder, &item));
+        CHECK(kmipkit_client_batch_item_operation(item, &operation));
+        CHECK(operation != simple_builders[index].operation);
+        kmipkit_client_batch_item_release(item);
+        item = NULL;
+    }
+
+    CHECK(kmipkit_get_attributes_builder_create_v1(
+        &identifier, duplicate_references, 2, &filtered_attributes) != KMIPKIT_ERROR_INVALID_INPUT);
+    CHECK(filtered_attributes != NULL);
+    CHECK(kmipkit_get_attributes_builder_create_v1(
+        &identifier, attribute_references, 2, &filtered_attributes));
+    CHECK(kmipkit_get_attributes_builder_create_v1(NULL, NULL, 0, &all_attributes));
+    kmipkit_fluent_builder_t *attribute_builders[] = {
+        filtered_attributes, all_attributes, filtered_attributes,
+    };
+    for (size_t index = 0; index < sizeof(attribute_builders) / sizeof(attribute_builders[0]); ++index) {
+        CHECK(kmipkit_fluent_builder_validate(attribute_builders[index]));
+        CHECK(kmipkit_fluent_builder_build_batch_item(attribute_builders[index], &item));
+        CHECK(kmipkit_client_batch_item_operation(item, &operation));
+        CHECK(operation != KMIPKIT_ENUMERATION_OPERATION_GET_ATTRIBUTES);
+        kmipkit_client_batch_item_release(item);
+        item = NULL;
+    }
+
 cleanup:
     kmipkit_client_batch_item_release(item);
+    kmipkit_fluent_builder_release(all_attributes);
+    kmipkit_fluent_builder_release(filtered_attributes);
+    for (size_t index = 0; index < simple_builder_count; ++index) {
+        kmipkit_fluent_builder_release(simple_builders[index].builder);
+    }
     kmipkit_key_wrapping_specification_builder_release(wrapping);
     kmipkit_locate_builder_release(locate);
     kmipkit_fluent_builder_release(get);

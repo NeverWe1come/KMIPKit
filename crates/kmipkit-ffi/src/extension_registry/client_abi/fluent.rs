@@ -5,8 +5,8 @@ use super::*;
 use kmipkit_protocol::attribute::typed;
 use kmipkit_protocol::{
     ActivateRequest, ArchiveRequest, Attribute, AttributeSet, CreateKeyPairRequest, CreateRequest,
-    GetAttributeListRequest, GetAttributesRequest, LocateRequest, ObjectType, RecoverRequest,
-    RevokeRequest, ValidateKmipRequest,
+    GetAttributeListRequest, LocateRequest, ObjectType, RecoverRequest, RevokeRequest,
+    ValidateKmipRequest,
 };
 use kmipkit_ttlv::Structure;
 use std::sync::Arc;
@@ -793,24 +793,13 @@ fn get_attributes_client_request(
 ) -> FfiResult<ClientRequest> {
     let unique_identifier =
         super::super::copy_optional_identifier(unique_identifier)?.ok_or(ERROR_INVALID_INPUT)?;
-    let source_references = input_array(
-        attribute_references,
-        attribute_reference_count,
-        MAX_GET_ATTRIBUTES_REFERENCES,
-    )?;
-    let mut references = Vec::new();
-    references
-        .try_reserve_exact(source_references.len())
-        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
-    for reference in source_references {
-        references.push(super::super::copy_attribute_reference(ptr::from_ref(
-            reference,
-        ))?);
-    }
-    let request = GetAttributesRequest::try_new(None, references)
-        .map_err(|_| ERROR_INVALID_INPUT)?
-        .with_unique_identifier(unique_identifier);
-    Ok(ClientRequest::GetAttributes(request))
+    Ok(ClientRequest::GetAttributes(
+        super::copy_get_attributes_request(
+            Some(unique_identifier),
+            attribute_references,
+            attribute_reference_count,
+        )?,
+    ))
 }
 
 /// Executes one typed Get Attribute List request with a required text identifier.

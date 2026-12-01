@@ -9,17 +9,18 @@ use crate::{
 };
 use kmipkit_client::ClientBatchOutcome;
 use kmipkit_protocol::{
-    AdjustAttributeRequest, AttributeReference, CancelRequest, CertifyRequest, CheckRequest,
-    CreateSplitKeyRequest, CurrentAttribute, DelegatedLoginRequest, DerivationParameters,
-    DeriveKeyRequest, DiscoverVersionsRequest, EndpointRole, ExportRequest,
-    GetUsageAllocationRequest, ImportRequest, InteropRequest, JoinSplitKeyRequest,
-    KeyCompressionType, KeyFormatType, KeyWrapType, LogRequest, LoginRequest, LogoutRequest,
-    ModifyAttributeRequest, NewAttribute, ObjectType, ObtainLeaseRequest, Pkcs11Request,
-    PollRequest, ProcessRequest, ProtectionStorageMasks, ProtocolVersion,
-    QueryAsyncRequestsRequest, QueryFunction, QueryRequest, ReProvisionRequest, RecertifyRequest,
-    RegisterRequest, RekeyKeyPairRequest, RekeyRequest, RngRetrieveRequest, RngSeedRequest,
-    SecretBytes, SecretText, SetConstraintsRequest, SetDefaultsRequest, SetEndpointRoleRequest,
-    SplitKeyMethod, SplitKeyReference, Ticket, ValidateRequest,
+    ActivateRequest, AdjustAttributeRequest, ArchiveRequest, AttributeReference, CancelRequest,
+    CertifyRequest, CheckRequest, CreateSplitKeyRequest, CurrentAttribute, DelegatedLoginRequest,
+    DerivationParameters, DeriveKeyRequest, DestroyRequest, DiscoverVersionsRequest, EndpointRole,
+    ExportRequest, GetAttributeListRequest, GetAttributesRequest, GetUsageAllocationRequest,
+    ImportRequest, InteropRequest, JoinSplitKeyRequest, KeyCompressionType, KeyFormatType,
+    KeyWrapType, LogRequest, LoginRequest, LogoutRequest, ModifyAttributeRequest, NewAttribute,
+    ObjectType, ObtainLeaseRequest, Pkcs11Request, PollRequest, ProcessRequest,
+    ProtectionStorageMasks, ProtocolVersion, QueryAsyncRequestsRequest, QueryFunction,
+    QueryRequest, ReProvisionRequest, RecertifyRequest, RecoverRequest, RegisterRequest,
+    RekeyKeyPairRequest, RekeyRequest, RngRetrieveRequest, RngSeedRequest, SecretBytes, SecretText,
+    SetConstraintsRequest, SetDefaultsRequest, SetEndpointRoleRequest, SplitKeyMethod,
+    SplitKeyReference, Ticket, ValidateRequest,
 };
 use kmipkit_ttlv::{KmipTag, try_clone_value};
 
@@ -560,6 +561,12 @@ pub(in crate::extension_registry) struct FluentBuilderState {
 }
 
 enum FluentSpec {
+    Activate(ActivateRequest),
+    Archive(ArchiveRequest),
+    Destroy(DestroyRequest),
+    Recover(RecoverRequest),
+    GetAttributes(GetAttributesRequest),
+    GetAttributeList(GetAttributeListRequest),
     AdjustAttribute {
         uid: Option<UniqueIdentifier>,
         attr_ref: AttributeReference,
@@ -734,6 +741,14 @@ impl FluentBuilderState {
     #[allow(clippy::too_many_lines)]
     fn build_client_request(&self) -> FfiResult<ClientRequest> {
         let req = match &self.request {
+            FluentSpec::Activate(request) => ClientRequest::Activate(request.clone()),
+            FluentSpec::Archive(request) => ClientRequest::Archive(request.clone()),
+            FluentSpec::Destroy(request) => ClientRequest::Destroy(request.clone()),
+            FluentSpec::Recover(request) => ClientRequest::Recover(request.clone()),
+            FluentSpec::GetAttributes(request) => ClientRequest::GetAttributes(request.clone()),
+            FluentSpec::GetAttributeList(request) => {
+                ClientRequest::GetAttributeList(request.clone())
+            }
             FluentSpec::AdjustAttribute {
                 uid,
                 attr_ref,
@@ -2154,6 +2169,107 @@ pub extern "C" fn kmipkit_export_builder_create(
             key_compression_type: (has_key_compression_type != 0).then_some(key_compression_type),
             kws,
         }));
+        SUCCESS
+    })
+}
+
+/// Creates a reusable Activate builder. A null identifier omits the field.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_activate_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = ActivateRequest::new(identifier);
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Activate(request)));
+        SUCCESS
+    })
+}
+
+/// Creates a reusable Archive builder. A null identifier omits the field.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_archive_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = ArchiveRequest::new(identifier);
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Archive(request)));
+        SUCCESS
+    })
+}
+
+/// Creates a reusable Destroy builder. A null identifier omits the field.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_destroy_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = DestroyRequest::new(identifier);
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Destroy(request)));
+        SUCCESS
+    })
+}
+
+/// Creates a reusable Recover builder. A null identifier omits the field.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_recover_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = RecoverRequest::new(identifier);
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Recover(request)));
+        SUCCESS
+    })
+}
+
+/// Creates a reusable Get Attributes builder. A null identifier omits the field.
+/// Pass zero references to request all attributes. The references are copied.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_get_attributes_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
+    attribute_reference_count: u64,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = try_ffi!(copy_get_attributes_request(
+            identifier,
+            attribute_references,
+            attribute_reference_count,
+        ));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::GetAttributes(request)));
+        SUCCESS
+    })
+}
+
+/// Creates a reusable Get Attribute List builder. A null identifier omits the field.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_get_attribute_list_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = with_optional_identifier(
+            GetAttributeListRequest::new(None),
+            identifier,
+            GetAttributeListRequest::with_unique_identifier,
+        );
+        *out = try_ffi!(make_fluent_builder(FluentSpec::GetAttributeList(request)));
         SUCCESS
     })
 }
