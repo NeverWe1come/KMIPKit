@@ -4161,9 +4161,9 @@ fn fixture_pkcs11_correlation_value(expected: &serde_json::Value, case: &str) ->
 fn pkcs11_success_response_message(fixture: &serde_json::Value, correlation_case: &str) -> Vec<u8> {
     let expected = fixture;
     let typed = &expected["typedResponse"];
-    let function = fixture_pkcs11_field_structure(&typed["function"]);
-    let output_parameters = fixture_pkcs11_field_structure(&typed["outputParameters"]);
-    let return_code = fixture_pkcs11_field_structure(&typed["returnCode"]);
+    let function = fixture_pkcs11_field_item(&typed["function"]);
+    let output_parameters = fixture_pkcs11_field_item(&typed["outputParameters"]);
+    let return_code = fixture_pkcs11_field_item(&typed["returnCode"]);
     let function_tag = fixture_hex_u32(&typed["function"]["tag"]);
     let output_parameters_tag = fixture_hex_u32(&typed["outputParameters"]["tag"]);
     let return_code_tag = fixture_hex_u32(&typed["returnCode"]["tag"]);
@@ -4237,10 +4237,11 @@ fn fixture_hex_u32(value: &serde_json::Value) -> u32 {
     .expect("shared fixture hexadecimal value fits in u32")
 }
 
-fn fixture_pkcs11_field_structure(field: &serde_json::Value) -> Vec<u8> {
+fn fixture_pkcs11_field_item(field: &serde_json::Value) -> Vec<u8> {
     let tag = fixture_hex_u32(&field["tag"]);
     let child_tag = fixture_hex_u32(&field["childTag"]);
-    let child = match field["childType"].as_str() {
+    assert_eq!(tag, child_tag, "flat PKCS#11 fields use matching tags");
+    match field["childType"].as_str() {
         Some("Integer") => integer(
             child_tag,
             i32::try_from(field["childValue"].as_i64().expect("Integer fixture value"))
@@ -4257,8 +4258,7 @@ fn fixture_pkcs11_field_structure(field: &serde_json::Value) -> Vec<u8> {
             ),
         ),
         _ => panic!("shared fixture has an unsupported PKCS#11 child type"),
-    };
-    structure(tag, [child])
+    }
 }
 
 fn c_request_contains_exact_derivation_parameters(encoded: &[u8]) -> bool {
