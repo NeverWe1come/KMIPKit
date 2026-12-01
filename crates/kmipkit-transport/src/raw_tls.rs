@@ -244,7 +244,7 @@ impl RawTlsTransport {
         request_owner: SecretBuffer,
         wire_encoding: WireEncoding,
         policy: TimeoutPolicy,
-        total_deadline: Instant,
+        total_deadline: Option<Instant>,
         max_response_bytes: usize,
     ) -> Result<TransportResponse, TransportError> {
         if wire_encoding != WireEncoding::Ttlv {
@@ -291,7 +291,7 @@ impl RawTlsTransport {
         request_owner: SecretBuffer,
         wire_encoding: WireEncoding,
         policy: TimeoutPolicy,
-        total_deadline: Instant,
+        total_deadline: Option<Instant>,
         max_response_bytes: usize,
     ) -> Result<TransportResponse, TransportError> {
         self.tls
