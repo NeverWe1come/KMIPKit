@@ -452,13 +452,29 @@ pub trait ServerRequestHandler {
 
 /// Dispatches an incoming server batch to a [`ServerRequestHandler`] and builds a [`ResponseMessage`].
 #[derive(Default)]
-pub struct ServerRequestDispatcher;
+pub struct ServerRequestDispatcher {
+    strict_endpoint_role: bool,
+}
+
+/// The compatibility dispatcher value, also available through [`ServerRequestDispatcher::new`].
+#[allow(non_upper_case_globals)]
+pub const ServerRequestDispatcher: ServerRequestDispatcher = ServerRequestDispatcher::new();
 
 impl ServerRequestDispatcher {
     /// Creates a new dispatcher.
     #[must_use]
-    pub fn new() -> Self {
-        Self
+    pub const fn new() -> Self {
+        Self {
+            strict_endpoint_role: false,
+        }
+    }
+
+    /// Creates a dispatcher that requires standard Set Endpoint Role payloads.
+    #[must_use]
+    pub const fn new_strict_endpoint_role() -> Self {
+        Self {
+            strict_endpoint_role: true,
+        }
     }
 
     /// Dispatches all items in `batch` to `handler` and compiles the canonical response message.
@@ -479,6 +495,10 @@ impl ServerRequestDispatcher {
     ) -> Result<ResponseMessage, ClientError> {
         let registry = batch.extension_registry.as_deref();
         for item in batch.message.batch_items() {
+            if self.strict_endpoint_role && item.operation() == Some(SET_ENDPOINT_ROLE_OPERATION) {
+                SetEndpointRoleRequest::try_from_request_item_strict(item)
+                    .map_err(|error| map_protocol_err(make_protocol_error(error)))?;
+            }
             for index in 0..item.message_extension_count() {
                 let extension = item.message_extension(index).ok_or_else(|| {
                     map_protocol_err(make_protocol_error("missing validated message extension"))
@@ -507,13 +527,15 @@ impl ServerRequestDispatcher {
         if undo && !handler.begin_undo_batch() {
             return Self::failure_response(batch, 8);
         }
-        let outcome = Self::dispatch_items(batch, handler, undo).and_then(|(response, failed)| {
-            if Self::response_fits(batch, &response)? {
-                Ok((response, failed))
-            } else {
-                Self::failure_response(batch, 2).map(|response| (response, true))
-            }
-        });
+        let outcome = self
+            .dispatch_items(batch, handler, undo)
+            .and_then(|(response, failed)| {
+                if Self::response_fits(batch, &response)? {
+                    Ok((response, failed))
+                } else {
+                    Self::failure_response(batch, 2).map(|response| (response, true))
+                }
+            });
         if undo {
             match &outcome {
                 Ok((_, false)) => handler.commit_undo_batch(),
@@ -581,6 +603,7 @@ impl ServerRequestDispatcher {
 
     #[allow(clippy::too_many_lines)]
     fn dispatch_items(
+        &self,
         batch: &IncomingServerBatch,
         handler: &mut dyn ServerRequestHandler,
         undo: bool,
@@ -693,7 +716,12 @@ impl ServerRequestDispatcher {
                 ServerRequestItemPayload::SetEndpointRole(req) => {
                     match handler.handle_set_endpoint_role(req) {
                         Ok(resp) => {
-                            let payload = resp.to_ttlv_payload().map_err(map_protocol_err)?;
+                            let payload = if self.strict_endpoint_role {
+                                resp.to_ttlv_payload_strict()
+                            } else {
+                                resp.to_ttlv_payload()
+                            }
+                            .map_err(map_protocol_err)?;
                             builder
                                 .add_success_item(SET_ENDPOINT_ROLE_OPERATION, unique_id, payload)
                                 .map_err(map_protocol_err)?;

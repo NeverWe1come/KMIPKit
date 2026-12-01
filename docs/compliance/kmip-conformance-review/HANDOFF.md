@@ -79,7 +79,7 @@ Rules followed so far, keep following them:
 | M-08 | Create Key Pair 3.0 rejects different key lengths for ML-KEM / ML-DSA / SLH-DSA (A-07) | 3.0 | ✅ | ce3d7d6 |
 | M-09 | Create Split Key treats Pending/Undone as success then reports malformed (A-08) | all | ✅ | d8892d7 |
 | M-10 | Certify rejects request with no UID and no CSR (means "use ID Placeholder") (A-06) | 2.x | ✅ | 4bede16 |
-| M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ⚪ opt-in only (never sent unless the caller sets it); documented as non-standard | see git log |
+| M-11 | Set Endpoint Role adds non-spec Vendor Identification (C2S and S2C) (B-10) | all | ✅ Standard-only policy on the client configuration and S2C dispatcher. Compatibility remains available through the existing constructors. | See §4 |
 | M-12 | S2C Query reply puts Vendor Identification inside Server Information; most fields not settable (B-11) | all | ✅ | `server_to_client/query.rs` + `kmipkit_s2c_capabilities_v3_t` + Java/Python `S2cCapabilities` |
 | M-13 | S2C dispatcher ignores Batch Error Continuation Option (runs every item) | all | ✅ | `effective_batch_error_continuation_option` in `server_to_client.rs` |
 | M-14 | S2C Notify drops Attribute References in Enumeration form (B-12) | all | ✅ | Rust (`attribute_reference_items`), C `handle_notify_v2`, Java `AttributeReference.parseAttributeReferences`/`deletedAttributeReferenceList`, Python `parse_notify_attribute_references` |
@@ -133,5 +133,6 @@ All `M-*`, `F-*`, `D-02`, `CI-01`, and `CI-02` items listed as pending at `161a9
 - T-01 `DerivationBaseObjectLink`: kept as enum identifier for API stability; `json_encoding/names.rs` accepts both `"Derivation Object Link"` and `"Derivation Base Object Link"`.
 - `LocateResponse` unknown-field handling: `locate.rs` retains rejection of unexpected non-location fields required by `crates/kmipkit-protocol/tests/object_read_negative_vectors.rs`.
 - Attestation Capable Indicator default `true`: kept for compatibility, configurable since `6a21830`.
-- PKCS#11 flat encoding (`47011ce`) follows the official test vectors although §§7.26–7.30 tables show a wrapper Structure; confirm with the OASIS TC if possible.
+- PKCS#11 wire validation follows the flat fields in `PKCS11-M-1-20.xml`, `PKCS11-M-1-21.xml`, and `PKCS11-M-1-30.xml`. The normal request validator and successful response parser require scalar fields. Existing builder inputs and typed response views can still represent a scalar with a single-member Structure. The profiles' flat vectors differ from the structures shown in KMIP 2.1 §§7.26–7.30, Tables 378–382.
+- Set Endpoint Role uses compatibility by default in existing clients and dispatchers. Select `with_strict_endpoint_role` on a client configuration (Java `withStrictEndpointRole`) or create the strict S2C dispatcher to require exactly one assigned Endpoint Role at ingress. A strict dispatcher emits only Endpoint Role in a success payload. The strict client rejects an outbound request containing a vendor identifier before transmission.
 - KMIP 3.0 is a working draft (13 Jul 2026); re-check tables when it is published.

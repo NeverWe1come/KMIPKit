@@ -20,6 +20,7 @@ else:
 CATALOG_PATH = "verification/conformance/catalog/kmip-2.1.json"
 VERSIONED_TAGS_PATH = "verification/conformance/catalog/kmip-versioned-tags.json"
 VERSIONED_VALUES_PATH = "verification/conformance/catalog/kmip-versioned-values.json"
+PKCS11_CATALOG_PATH = "verification/interop/shared/catalog/kmipkit-2x-matrix-catalog.json"
 OUTPUT_PATH = "crates/kmipkit-client/src/wire_names_generated.rs"
 _TAG_VALUE = re.compile(r"(?:0[xX])?[0-9A-Fa-f]{6}\Z")
 _TSV_DELIMITER = re.compile(r"[\t\r\n]")
@@ -348,11 +349,32 @@ def _merge_versioned_wire_data(
     )
 
 
+def _pkcs11_wire_values(catalog: dict[str, Any]) -> list[tuple[str, int, str]]:
+    """Use the referenced OASIS PKCS#11 function and return code assignments."""
+    values: dict[tuple[str, int], str] = {}
+    for record in catalog["normative_targets"]:
+        if record.get("kind") != "referenced_enum_value" or record.get("allocation") != "assigned":
+            continue
+        family = record["parent_name"]
+        if family not in {"PKCS#11 Function", "PKCS#11 Return Code"}:
+            continue
+        name = record["name"]
+        if family == "PKCS#11 Return Code":
+            # The KMIP profile uses OK for the PKCS#11 header constant CKR_OK.
+            name = name.removeprefix("CKR_")
+        key = (family, int(record["wire_value"], 16))
+        if key in values or not name:
+            raise ValueError("duplicate or empty PKCS#11 wire name")
+        values[key] = name
+    return [(family, value, name) for (family, value), name in sorted(values.items())]
+
+
 def render_tsv(
     catalog: dict[str, Any],
     *,
     versioned_tags: dict[str, Any] | None = None,
     versioned_values: dict[str, Any] | None = None,
+    pkcs11_catalog: dict[str, Any] | None = None,
 ) -> str:
     """Render deterministic assigned tag, Enumeration, and Bit Mask records."""
     tag_names, enum_families, enum_values, mask_families, mask_values = _merge_versioned_wire_data(
@@ -364,6 +386,8 @@ def render_tsv(
         versioned_tags,
         versioned_values,
     )
+    if pkcs11_catalog is not None:
+        enum_values = sorted(set(enum_values) | set(_pkcs11_wire_values(pkcs11_catalog)))
     records: list[str] = []
     for value, name in tag_names:
         records.append(f"T\t{value:06X}\t{_tsv_field(name)}")
@@ -383,10 +407,12 @@ def render_rust(
     *,
     versioned_tags: dict[str, Any] | None = None,
     versioned_values: dict[str, Any] | None = None,
+    pkcs11_catalog: dict[str, Any] | None = None,
 ) -> str:
     """Embed deterministic TSV metadata in one generated Rust string literal."""
     metadata = render_tsv(
-        catalog, versioned_tags=versioned_tags, versioned_values=versioned_values
+        catalog, versioned_tags=versioned_tags, versioned_values=versioned_values,
+        pkcs11_catalog=pkcs11_catalog,
     )
     hashes = ""
     while f'"{hashes}' in metadata:
@@ -423,8 +449,14 @@ def main(argv: list[str] | None = None) -> int:
         versioned_values = json.loads(
             safe_read_bytes(root, VERSIONED_VALUES_PATH, max_bytes=MAX_BYTES)
         )
+        pkcs11_catalog = (
+            json.loads(safe_read_bytes(root, PKCS11_CATALOG_PATH, max_bytes=MAX_BYTES))
+            if (root / PKCS11_CATALOG_PATH).is_file()
+            else None
+        )
         generated_source = render_rust(
-            catalog, versioned_tags=versioned_tags, versioned_values=versioned_values
+            catalog, versioned_tags=versioned_tags, versioned_values=versioned_values,
+            pkcs11_catalog=pkcs11_catalog,
         ).encode("utf-8")
         if arguments.write:
             atomic_write_bytes(root, OUTPUT_PATH, generated_source)

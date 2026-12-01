@@ -842,6 +842,29 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
     assert failures3.empty()
 
 
+    for vendor in (None, "server-vendor"):
+        def peer_reply(stream: ssl.SSLSocket) -> None:
+            wire = read_ttlv_frame(stream)
+            assert bytes.fromhex("42009D07") not in wire
+            stream.sendall(_build_set_endpoint_role_response(1, vendor))
+
+        port, failures, peer = start_tls13_mtls_peer(_FIXTURES, peer_reply)
+        with _make_conf() as base, base.with_strict_endpoint_role() as strict:
+            with client.Client.create_mtls(
+                strict, "127.0.0.1", port, [client_cert_der], client_key_der,
+                [server_cert_der], tls_server_name="localhost",
+            ) as connection:
+                with pytest.raises(errors.KmipKitError):
+                    connection.set_endpoint_role(1, vendor_identification="unexpected")
+                if vendor is None:
+                    result = connection.set_endpoint_role(1)
+                    assert result.set_endpoint_role_response.endpoint_role == 1
+                else:
+                    with pytest.raises(errors.KmipKitError):
+                        connection.set_endpoint_role(1)
+        peer.join(timeout=3)
+        assert not peer.is_alive() and failures.empty()
+
     def reverse_peer(stream: ssl.SSLSocket) -> None:
         read_ttlv_frame(stream)
         stream.sendall(_build_set_endpoint_role_response(1, None))
@@ -865,6 +888,44 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
     peer.join(timeout=3)
     assert not peer.is_alive()
     assert failures.empty()
+
+
+def test_s2c_strict_endpoint_role_checks_request_and_emits_only_standard_field() -> None:
+    version = _test_ttlv_structure(
+        0x420069, _ttlv_test_item(0x42006A, 2, _int_val(2)), _ttlv_test_item(0x42006B, 2, _int_val(1)),
+    )
+    header = _test_ttlv_structure(0x420077, version, _ttlv_test_item(0x42000D, 2, _int_val(1)))
+    role = _test_ttlv_enumeration(0x420151, 2)
+    vendor = _ttlv_test_item(0x42009D, 7, b"compatibility")
+    for extra, accepted in (
+        (b"", True),
+        (vendor, False),
+        (role, False),
+        (_test_ttlv_enumeration(0x42005C, 1), False),
+    ):
+        batch_item = _test_ttlv_structure(
+            0x42000F, _test_ttlv_enumeration(0x42005C, 0x32),
+            _test_ttlv_structure(0x420079, role, extra),
+        )
+
+        class Handler(_CriticalExtensionHandler):
+            def handle_set_endpoint_role(self, item, target_role, vendor_identification=None):
+                self.calls += 1
+                return S2cEndpointRoleResponse(target_role, "legacy-ack"), S2cOperationResult.success()
+
+        handler = Handler()
+        with (IncomingServerBatch.decode_ttlv(
+                  _test_ttlv_structure(0x420078, header, batch_item)) as batch,
+              ServerRequestDispatcher.create_strict_endpoint_role() as dispatcher):
+            if accepted:
+                with dispatcher.dispatch_v6(batch, handler) as reply, reply.batch_item_at(0) as item:
+                    with item.response_payload as payload:
+                        assert ttlv.ttlv_structure_view_item_count(payload) == 1
+                assert handler.calls == 1
+            else:
+                with pytest.raises(errors.KmipKitError):
+                    dispatcher.dispatch_v6(batch, handler)
+                assert handler.calls == 0
 
 
 @pytest.mark.parametrize("should_fail", [False, True])

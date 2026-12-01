@@ -758637,6 +758637,54 @@
           "name": "kmipkit_locate_builder_set_object_class_mask_v1"
         }
       }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_client_configuration_with_strict_endpoint_role_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_client_configuration_with_strict_endpoint_role_v1",
+      "capabilityId": "c_parity_coverage",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ],
+      "declarationState": "declared",
+      "parityScope": "c-only",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_client_configuration_with_strict_endpoint_role_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1",
+      "capabilityId": "c_parity_coverage",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ],
+      "declarationState": "declared",
+      "parityScope": "c-only",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1"
+        }
+      }
     }
   ],
   "approvedExclusions": [
@@ -1037301,6 +1037349,7 @@
           "kmipkit_client_batch_item_set_endpoint_role",
           "kmipkit_client_batch_set_protocol_version",
           "kmipkit_client_configuration_with_server_hashed_password_secrets_v1",
+          "kmipkit_client_configuration_with_strict_endpoint_role_v1",
           "kmipkit_client_create_mtls_v1",
           "kmipkit_client_create_symmetric_key_v1",
           "kmipkit_client_create_symmetric_key_with_options_v1",
@@ -1037472,6 +1037521,7 @@
           "kmipkit_s2c_query_respond_with_capabilities_v1",
           "kmipkit_s2c_query_respond_with_capabilities_v3",
           "kmipkit_server_request_dispatcher_create",
+          "kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1",
           "kmipkit_server_request_dispatcher_dispatch_v1",
           "kmipkit_server_request_dispatcher_dispatch_v2",
           "kmipkit_server_request_dispatcher_dispatch_v3",

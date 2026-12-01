@@ -48,11 +48,10 @@ fn fixture_hex_bytes(value: &serde_json::Value) -> Vec<u8> {
         .collect()
 }
 
-fn fixture_structure(value: &serde_json::Value) -> Option<Structure> {
+fn fixture_value(value: &serde_json::Value) -> Option<Value> {
     if value.is_null() || !value["present"].as_bool().unwrap_or(false) {
         return None;
     }
-    let child_tag = fixture_hex_u32(&value["childTag"]);
     let child_value = match value["childType"].as_str() {
         Some("Integer") => Value::integer(
             i32::try_from(value["childValue"].as_i64().expect("Integer field value"))
@@ -62,7 +61,7 @@ fn fixture_structure(value: &serde_json::Value) -> Option<Structure> {
         Some("ByteString") => Value::byte_string(fixture_hex_bytes(&value["childHex"])),
         _ => panic!("shared fixture uses a supported KMIP TTLV type"),
     };
-    Some(structure([item(child_tag, child_value)]))
+    Some(child_value)
 }
 
 fn expected_response_tags() -> Vec<u32> {
@@ -86,10 +85,10 @@ fn success() -> Structure {
     let fixture = parity_fixture();
     let expected = &fixture["expectedOutput"];
     let typed = &expected["typedResponse"];
-    let mut interface = fixture_structure(&typed["interface"]);
-    let mut function = fixture_structure(&typed["function"]);
-    let mut output_parameters = fixture_structure(&typed["outputParameters"]);
-    let mut return_code = fixture_structure(&typed["returnCode"]);
+    let mut interface = fixture_value(&typed["interface"]);
+    let mut function = fixture_value(&typed["function"]);
+    let mut output_parameters = fixture_value(&typed["outputParameters"]);
+    let mut return_code = fixture_value(&typed["returnCode"]);
     let interface_tag =
         (!typed["interface"].is_null()).then(|| fixture_hex_u32(&typed["interface"]["tag"]));
     let function_tag = fixture_hex_u32(&typed["function"]["tag"]);
@@ -100,15 +99,9 @@ fn success() -> Structure {
     let mut payload = Vec::new();
     for tag in expected_response_tags() {
         if interface.is_some() && interface_tag == Some(tag) {
-            payload.push(item(
-                tag,
-                Value::structure(interface.take().expect("Interface is present")),
-            ));
+            payload.push(item(tag, interface.take().expect("Interface is present")));
         } else if tag == function_tag {
-            payload.push(item(
-                tag,
-                Value::structure(function.take().expect("Function is present")),
-            ));
+            payload.push(item(tag, function.take().expect("Function is present")));
         } else if correlation["present"].as_bool() == Some(true)
             && tag == fixture_hex_u32(&correlation["tag"])
         {
@@ -119,12 +112,12 @@ fn success() -> Structure {
         } else if output_parameters.is_some() && tag == output_parameters_tag {
             payload.push(item(
                 tag,
-                Value::structure(output_parameters.take().expect("Output Parameters present")),
+                output_parameters.take().expect("Output Parameters present"),
             ));
         } else if return_code.is_some() && tag == return_code_tag {
             payload.push(item(
                 tag,
-                Value::structure(return_code.take().expect("Return Code is present")),
+                return_code.take().expect("Return Code is present"),
             ));
         } else if tag == fixture_hex_u32(&vendor["tag"]) {
             payload.push(item(

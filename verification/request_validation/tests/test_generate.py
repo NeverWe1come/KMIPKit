@@ -15,7 +15,7 @@ class NestedSchemaNameTests(unittest.TestCase):
         self.assertIn("REKEY_KEY_PAIR_V30_FIELDS", symbols)
         self.assertEqual(main(["--version", "3.0", "--check"]), 0)
 
-    def test_interface_schema_name_keeps_digits_and_outer_type(self) -> None:
+    def test_interface_uses_profile_scalar(self) -> None:
         matrix = ROOT / "verification/request_validation/operation-schema-matrix.md"
         row = next(
             line
@@ -26,12 +26,12 @@ class NestedSchemaNameTests(unittest.TestCase):
         descriptor = field_descriptor(split_row(row))
 
         self.assertIn(
-            'field!(R127 "PKCS#11 Interface" 0x0042_0159 0x041 0 1 Pkcs11Interface)',
+            'field!(R127 "PKCS#11 Interface" 0x0042_0159 0x040 0 1 none)',
             descriptor,
         )
         self.assertNotIn("FieldDescriptor {", descriptor)
 
-    def test_input_parameters_schema_name_keeps_digits_and_outer_type(self) -> None:
+    def test_input_parameters_use_profile_scalar(self) -> None:
         matrix = ROOT / "verification/request_validation/operation-schema-matrix.md"
         row = next(
             line
@@ -42,7 +42,7 @@ class NestedSchemaNameTests(unittest.TestCase):
         descriptor = field_descriptor(split_row(row))
 
         self.assertIn(
-            'field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x081 0 1 Pkcs11InputParameters)',
+            'field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x080 0 1 none)',
             descriptor,
         )
         self.assertNotIn("FieldDescriptor {", descriptor)

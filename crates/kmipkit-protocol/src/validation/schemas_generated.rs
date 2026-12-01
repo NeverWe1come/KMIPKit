@@ -702,10 +702,10 @@ static OBTAINLEASE_FIELDS: &[FieldDescriptor] =
 static PING_FIELDS: &[FieldDescriptor] = &[];
 
 static PKCS11_FIELDS: &[FieldDescriptor] = &[
-    field!(R127 "PKCS#11 Interface" 0x0042_0159 0x041 0 1 Pkcs11Interface),
+    field!(R127 "PKCS#11 Interface" 0x0042_0159 0x040 0 1 none),
     field!(R128 "PKCS#11 Function" 0x0042_015a 0x012 1 1 none),
     field!(R129 "Correlation Value" 0x0042_00d6 0x080 0 1 none),
-    field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x081 0 1 Pkcs11InputParameters),
+    field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x080 0 1 none),
 ];
 
 static POLL_FIELDS: &[FieldDescriptor] =

@@ -244,6 +244,7 @@ pub struct ClientConfiguration {
     extension_registry: Arc<ClientExtensionRegistry>,
     wire_encoding: crate::WireEncoding,
     protocol_version: kmipkit_protocol::ProtocolVersion,
+    strict_endpoint_role: bool,
     server_hashed_password_secrets:
         Option<Arc<(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes)>>,
 }
@@ -315,6 +316,7 @@ impl ClientConfiguration {
             extension_registry: Arc::new(extension_registry),
             wire_encoding: crate::WireEncoding::Ttlv,
             protocol_version: kmipkit_protocol::ProtocolVersion::V2_1,
+            strict_endpoint_role: false,
             server_hashed_password_secrets: None,
         }
     }
@@ -327,6 +329,7 @@ impl ClientConfiguration {
             extension_registry,
             wire_encoding: crate::WireEncoding::Ttlv,
             protocol_version: kmipkit_protocol::ProtocolVersion::V2_1,
+            strict_endpoint_role: false,
             server_hashed_password_secrets: None,
         }
     }
@@ -383,6 +386,17 @@ impl ClientConfiguration {
     ) -> Self {
         self.server_hashed_password_secrets = Some(Arc::new((s1, s2)));
         self
+    }
+
+    /// Uses only standard Set Endpoint Role payloads on this client.
+    #[must_use]
+    pub const fn with_strict_endpoint_role(mut self) -> Self {
+        self.strict_endpoint_role = true;
+        self
+    }
+
+    pub(crate) const fn strict_endpoint_role(&self) -> bool {
+        self.strict_endpoint_role
     }
 
     pub(crate) fn server_hashed_password_secrets(

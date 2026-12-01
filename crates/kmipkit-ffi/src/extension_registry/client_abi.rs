@@ -11824,6 +11824,23 @@ pub extern "C" fn kmipkit_server_request_dispatcher_create(
     })
 }
 
+/// Creates an S2C dispatcher that uses the standard Set Endpoint Role payload.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(
+    out_dispatcher: *mut *mut kmipkit_server_request_dispatcher_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_dispatcher);
+        *out = try_ffi!(try_make_handle(
+            Kind::ServerRequestDispatcher,
+            HandleValue::ServerRequestDispatcher(Arc::new(Mutex::new(
+                kmipkit_client::ServerRequestDispatcher::new_strict_endpoint_role(),
+            ))),
+        ));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v1(
     dispatcher: *mut kmipkit_server_request_dispatcher_t,
@@ -12644,6 +12661,26 @@ pub extern "C" fn kmipkit_version_gate_validate_attribute_mutation(
             Ok(()) => SUCCESS,
             Err(_) => record_ffi_error(ERROR_INVALID_INPUT),
         }
+    })
+}
+
+/// Returns a client configuration that uses standard Set Endpoint Role payloads.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_configuration_with_strict_endpoint_role_v1(
+    configuration: *mut kmipkit_client_configuration_t,
+    out_configuration: *mut *mut kmipkit_client_configuration_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_configuration);
+        let handle = read_handle!(configuration, Configuration);
+        let HandleValue::Configuration(configuration) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::Configuration,
+            HandleValue::Configuration(configuration.clone().with_strict_endpoint_role()),
+        ));
+        SUCCESS
     })
 }
 

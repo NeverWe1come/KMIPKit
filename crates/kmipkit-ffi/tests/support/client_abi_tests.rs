@@ -9015,17 +9015,11 @@ fn successful_pkcs11_response_item() -> *mut kmipkit_client_batch_item_response_
         0x33,
         b"pkcs11-ffi-response",
         vec![
-            ttlv_structure(
-                0x0042_0159,
-                [ttlv_item(0x0054_1234, 0x08, b"opaque-interface")],
-            ),
-            ttlv_structure(0x0042_015A, [ttlv_enumeration(0x0042_015A, 0xFFFF_1234)]),
+            ttlv_item(0x0042_0159, 0x07, b"opaque-interface"),
+            ttlv_enumeration(0x0042_015A, 0xFFFF_1234),
             ttlv_item(0x0042_00D6, 0x08, correlation),
-            ttlv_structure(
-                0x0042_015C,
-                [ttlv_item(0x0054_1235, 0x08, b"opaque-output")],
-            ),
-            ttlv_structure(0x0042_015D, [ttlv_enumeration(0x0042_015D, 0x8FFF_1234)]),
+            ttlv_item(0x0042_015C, 0x08, b"opaque-output"),
+            ttlv_enumeration(0x0042_015D, 0x8FFF_1234),
         ],
     )
 }

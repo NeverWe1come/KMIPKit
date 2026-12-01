@@ -7586,6 +7586,16 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigura
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigurationWithStrictEndpointRole(
+        JNIEnv* env, jclass, jlong configuration) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_client_configuration_t>(env, [&](auto output) {
+            return kmipkit_client_configuration_with_strict_endpoint_role_v1(
+                    from_java_handle<kmipkit_client_configuration_t>(configuration), output);
+        });
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigurationWithServerHashedPasswordSecrets(
         JNIEnv* env, jclass, jlong raw_configuration, jbyteArray raw_s1, jbyteArray raw_s2) {
     return guarded<jlong>(env, 0, [&] {
@@ -16737,6 +16747,15 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
     return guarded<jlong>(env, 0, [&] {
         return return_handle<kmipkit_server_request_dispatcher_t>(env, [&](auto output) {
             return kmipkit_server_request_dispatcher_create(output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDispatcherCreateStrictEndpointRole(
+        JNIEnv* env, jclass) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_server_request_dispatcher_t>(env, [&](auto output) {
+            return kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(output);
         });
     });
 }

@@ -125,6 +125,23 @@ fn parse_role_fields(
     (endpoint_role, vendor_identification)
 }
 
+fn strict_role(
+    payload: &kmipkit_ttlv::StructureView<'_>,
+) -> Result<EndpointRole, SetEndpointRoleError> {
+    let [field] = payload.children() else {
+        return Err(SetEndpointRoleError::InvalidPayloadStructure);
+    };
+    if field.tag().raw() != ENDPOINT_ROLE_TAG {
+        return Err(SetEndpointRoleError::InvalidPayloadStructure);
+    }
+    field.with_value(|value| match value {
+        ValueView::Enumeration(raw) if EndpointRole::from_raw(*raw).is_known() => {
+            Ok(EndpointRole::from_raw(*raw))
+        }
+        _ => Err(SetEndpointRoleError::InvalidPayloadStructure),
+    })
+}
+
 impl SetEndpointRoleRequest {
     /// Creates a new Set Endpoint Role request for the specified role.
     #[must_use]
@@ -182,6 +199,21 @@ impl SetEndpointRoleRequest {
         Ok(structure)
     }
 
+    /// Parses the standard request payload, requiring exactly one assigned Endpoint Role.
+    ///
+    /// # Errors
+    /// Returns an error for a different operation or a non-standard payload.
+    pub fn try_from_request_item_strict(
+        item: RequestBatchItemView<'_>,
+    ) -> Result<Self, SetEndpointRoleError> {
+        if item.operation() != Some(SET_ENDPOINT_ROLE_OPERATION) {
+            return Err(SetEndpointRoleError::UnexpectedOperation);
+        }
+        item.with_request_payload(|payload| strict_role(&payload))
+            .ok_or(SetEndpointRoleError::MissingPayload)?
+            .map(Self::new)
+    }
+
     /// Parses a Set Endpoint Role request from a validated request batch item view (§6.2.5).
     ///
     /// # Errors
@@ -229,6 +261,23 @@ impl SetEndpointRoleResponse {
             endpoint_role: Some(endpoint_role),
             vendor_identification,
         }
+    }
+
+    /// Encodes only the assigned Endpoint Role for a successful standard response.
+    ///
+    /// # Errors
+    /// Returns an error if this is not a successful response with an assigned role.
+    pub fn to_ttlv_payload_strict(&self) -> Result<Structure, ProtocolError> {
+        let role = self
+            .endpoint_role
+            .filter(|role| role.is_known())
+            .ok_or_else(|| {
+                ProtocolError::categorized(
+                    ProtocolErrorKind::InvalidValue,
+                    ProtocolCauseCategory::InvalidValue,
+                )
+            })?;
+        SetEndpointRoleRequest::new(role).to_ttlv_payload()
     }
 
     /// Encodes the response payload into an ordered Structure.
@@ -290,6 +339,37 @@ impl SetEndpointRoleResponse {
             result,
             endpoint_role: Some(endpoint_role),
             vendor_identification,
+        })
+    }
+
+    /// Parses a standard response. Successful replies carry one assigned role.
+    /// Replies with another status omit the payload.
+    ///
+    /// # Errors
+    /// Returns an error for a non-standard or malformed response.
+    pub fn try_from_response_item_strict(
+        item: ResponseBatchItemView<'_>,
+    ) -> Result<Self, SetEndpointRoleError> {
+        if item.operation() != Some(SET_ENDPOINT_ROLE_OPERATION) {
+            return Err(SetEndpointRoleError::UnexpectedOperation);
+        }
+        let status = item
+            .result_status()
+            .ok_or(SetEndpointRoleError::MissingResultStatus)?;
+        let payload = item.with_response_payload(|payload| strict_role(&payload));
+        let endpoint_role = if status.raw() == SUCCESS {
+            Some(payload.ok_or(SetEndpointRoleError::MissingPayload)??)
+        } else if payload.is_some() {
+            return Err(SetEndpointRoleError::InvalidPayloadStructure);
+        } else {
+            None
+        };
+        let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
+        let result = operation_result(status, item.result_reason(), result_message)?;
+        Ok(Self {
+            result,
+            endpoint_role,
+            vendor_identification: None,
         })
     }
 

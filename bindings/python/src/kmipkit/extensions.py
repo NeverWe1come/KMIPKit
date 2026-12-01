@@ -349,6 +349,18 @@ class ClientConfiguration(NativeHandle):
         """Return this immutable configuration's default KMIP protocol version."""
         return self._protocol_version
 
+    def with_strict_endpoint_role(self) -> ClientConfiguration:
+        """Use only standard Set Endpoint Role request and response payloads."""
+        handle = _make_handle(
+            "kmipkit_client_configuration_t",
+            "kmipkit_client_configuration_with_strict_endpoint_role_v1",
+            (self._pointer(),),
+        )
+        return _wrap_owned_handle(
+            ClientConfiguration, handle, self._definitions, self.limits,
+            wire_encoding=self._wire_encoding, protocol_version=self._protocol_version,
+        )
+
     def with_server_hashed_password_secrets(
         self, s1: bytes | bytearray | memoryview, s2: bytes | bytearray | memoryview,
     ) -> ClientConfiguration:

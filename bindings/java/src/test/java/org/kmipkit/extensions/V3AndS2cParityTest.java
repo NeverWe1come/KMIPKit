@@ -594,6 +594,23 @@ class V3AndS2cParityTest {
     }
 
     @Test
+    void strictEndpointRoleRejectsLegacyBatchBeforeInvokingAnyHandler() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration base = ClientConfiguration.create(registry);
+             ClientConfiguration strict = base.withStrictEndpointRole();
+             IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), limits);
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.createStrictEndpointRole()) {
+            assertEquals(base.protocolVersion(), strict.protocolVersion());
+            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                    (proxy, method, args) -> { throw new AssertionError("unexpected callback"); });
+            assertThrows(org.kmipkit.ProtocolException.class, () -> dispatcher.dispatch(batch, handler));
+        }
+    }
+
+    @Test
     void s2cCriticalExtensionUsesTheRegistryRetainedByTheBatch() throws Exception {
         CodecLimits limits = CodecLimits.defaults();
         byte[] marker = "registered".getBytes(StandardCharsets.UTF_8);

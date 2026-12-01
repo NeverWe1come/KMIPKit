@@ -57,6 +57,12 @@ public final class ClientConfiguration implements AutoCloseable {
         return new ClientConfiguration(nativeHandle, definitions, limits, wireEncoding, version);
     }
 
+    /** Uses only standard Set Endpoint Role request and response payloads. */
+    public ClientConfiguration withStrictEndpointRole() {
+        long nativeHandle = handle.withValue(NativeExtensionRegistry::clientConfigurationWithStrictEndpointRole);
+        return new ClientConfiguration(nativeHandle, definitions, limits, wireEncoding, protocolVersion);
+    }
+
     /** Copies S1 and S2 into a configuration that verifies KMIP 3.0 Hashed Password proofs. */
     public ClientConfiguration withServerHashedPasswordSecrets(byte[] s1, byte[] s2) {
         if (s1 == null || s2 == null) {

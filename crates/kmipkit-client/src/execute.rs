@@ -8085,6 +8085,20 @@ impl Client {
         ),
         ClientError,
     > {
+        let strict_endpoint_role = self.configuration.strict_endpoint_role();
+        if strict_endpoint_role {
+            for item in request_message
+                .batch_items()
+                .filter(|item| item.operation() == Some(SET_ENDPOINT_ROLE_OPERATION))
+            {
+                SetEndpointRoleRequest::try_from_request_item_strict(item).map_err(|_| {
+                    protocol_failure_at(
+                        protocol_error(ProtocolErrorKind::InvalidValue),
+                        RequestDeliveryState::NotSent,
+                    )
+                })?;
+            }
+        }
         let request_header = request_message.header();
         let hashed_password = request_header
             .with_authentication(|authentication| hashed_password_algorithm(&authentication))
@@ -8187,6 +8201,17 @@ impl Client {
                     protocol_error(ProtocolErrorKind::InvalidValue),
                     decoded.2,
                 ));
+            }
+        }
+        if strict_endpoint_role {
+            for item in decoded
+                .0
+                .batch_items()
+                .filter(|item| item.operation() == Some(SET_ENDPOINT_ROLE_OPERATION))
+            {
+                SetEndpointRoleResponse::try_from_response_item_strict(item).map_err(|_| {
+                    protocol_failure_at(protocol_error(ProtocolErrorKind::InvalidValue), decoded.2)
+                })?;
             }
         }
         Ok(decoded)

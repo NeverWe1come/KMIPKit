@@ -4,8 +4,8 @@
 //! with the same tag. Like Data (§7.9), the official PKCS11-M test cases encode
 //! these fields flat: Function Enumeration (or vendor Integer), Interface Text
 //! String, Input/Output Parameters Byte String and Return Code Enumeration.
-//! Requests are sent in that flat form; responses accept both forms. No
-//! PKCS#11 profile codec is provided.
+//! Requests and responses use the flat profile wire form. The typed RAM accessors
+//! retain their existing structures around these scalar values.
 use crate::{
     KmipOperationResult, ProtocolError, ProtocolErrorKind, ResponseBatchItemView,
     ResultValidationError, SecretBytes, cryptographic_operation as common,
@@ -102,27 +102,29 @@ impl Pkcs11Request {
     }
 
     pub(crate) fn validate_request_shape(&self) -> Result<(), Pkcs11RequestValidationFailure> {
-        if !valid_required_value(&self.function.view(), FUNCTION, true) {
+        if !valid_builder_member(&self.function, FUNCTION, |value| {
+            matches!(value, ValueView::Enumeration(_) | ValueView::Integer(_))
+        }) {
             return Err(Pkcs11RequestValidationFailure::Function);
         }
-        if self
-            .interface
-            .as_ref()
-            .is_some_and(|interface| !valid_optional_value(&interface.view(), INTERFACE, true))
-        {
+        if self.interface.as_ref().is_some_and(|interface| {
+            !valid_builder_member(interface, INTERFACE, |value| {
+                matches!(value, ValueView::TextString(_))
+            })
+        }) {
             return Err(Pkcs11RequestValidationFailure::Interface);
         }
-        if self
-            .input
-            .as_ref()
-            .is_some_and(|input| !valid_optional_value(&input.view(), INPUT, false))
-        {
+        if self.input.as_ref().is_some_and(|input| {
+            !valid_builder_member(input, INPUT, |value| {
+                matches!(value, ValueView::ByteString(_))
+            })
+        }) {
             return Err(Pkcs11RequestValidationFailure::InputParameters);
         }
         if self.extensions.iter().any(|extension| {
             matches!(
                 extension.tag().raw(),
-                INTERFACE | FUNCTION | CORRELATION | INPUT
+                INTERFACE | FUNCTION | CORRELATION | INPUT | OUTPUT | RETURN
             )
         }) {
             return Err(Pkcs11RequestValidationFailure::ExtensionCollision);
@@ -215,7 +217,7 @@ impl Pkcs11Response {
             }
         })?;
         if result.status().raw() == 0 {
-            item.with_response_payload(|p| validate_payload(&p, true))
+            item.with_response_payload(|p| validate_response_payload(&p))
                 .ok_or(Pkcs11Error::MissingResponsePayload)??;
         }
         let ttlv = common::clone_response_item(item, "PKCS#11")
@@ -374,7 +376,7 @@ fn with_structure<R>(
             _ => None,
         })
 }
-fn validate_payload(payload: &StructureView<'_>, response: bool) -> Result<(), Pkcs11Error> {
+fn validate_response_payload(payload: &StructureView<'_>) -> Result<(), Pkcs11Error> {
     let mut seen = [false; 5];
     let mut last = 0;
     for field in payload.children() {
@@ -383,8 +385,9 @@ fn validate_payload(payload: &StructureView<'_>, response: bool) -> Result<(), P
             INTERFACE => 0,
             FUNCTION => 1,
             CORRELATION => 2,
-            INPUT | OUTPUT if (tag == OUTPUT) == response => 3,
-            RETURN if response => 4,
+            OUTPUT => 3,
+            RETURN => 4,
+            INPUT => return Err(Pkcs11Error::MalformedPayload),
             _ => continue,
         };
         if seen[position] || position < last {
@@ -393,11 +396,7 @@ fn validate_payload(payload: &StructureView<'_>, response: bool) -> Result<(), P
         seen[position] = true;
         last = position;
         let valid = field.with_value(|v| match (tag, v) {
-            (FUNCTION, ValueView::Structure(s)) => valid_required_value(&s, FUNCTION, true),
-            (RETURN, ValueView::Structure(s)) => valid_required_value(&s, RETURN, false),
-            (INTERFACE, ValueView::Structure(s)) => valid_optional_value(&s, tag, true),
-            (INPUT | OUTPUT, ValueView::Structure(s)) => valid_optional_value(&s, tag, false),
-            (CORRELATION | INPUT | OUTPUT, ValueView::ByteString(_))
+            (CORRELATION | OUTPUT, ValueView::ByteString(_))
             | (FUNCTION, ValueView::Enumeration(_) | ValueView::Integer(_))
             | (RETURN, ValueView::Enumeration(_))
             | (INTERFACE, ValueView::TextString(_)) => true,
@@ -407,13 +406,13 @@ fn validate_payload(payload: &StructureView<'_>, response: bool) -> Result<(), P
             return Err(Pkcs11Error::MalformedPayload);
         }
     }
-    if !seen[1] || (response && !seen[4]) {
+    if !seen[1] || !seen[4] {
         return Err(Pkcs11Error::MalformedPayload);
     }
     Ok(())
 }
 /// Copies the payload, wrapping flat PKCS#11 fields in their §§7.26–7.30
-/// Structure so the Structure accessors work for both encodings.
+/// Structure so the existing typed Structure accessors remain available.
 fn normalize_payload(payload: &StructureView<'_>) -> Result<Structure, Pkcs11Error> {
     let mut normalized = Structure::new();
     for field in payload.children() {
@@ -440,41 +439,15 @@ fn normalize_payload(payload: &StructureView<'_>) -> Result<Structure, Pkcs11Err
     Ok(normalized)
 }
 
-fn valid_required_value(tree: &StructureView<'_>, tag: u32, integer_allowed: bool) -> bool {
-    // Tables 273/274 explicitly allow vendor Integer functions in this operation.
-    // Table 378 supplies the outer Structure/standard Enumeration shape.
-    valid_single_member(tree, tag, true, |value| {
-        matches!(value, ValueView::Enumeration(_))
-            || (integer_allowed && matches!(value, ValueView::Integer(_)))
-    })
-}
-
-// §§7.27–7.29 Tables 379–381 give the known member 0..1 cardinality.
-// Unknown/profile members retain their generic representation and source order.
-fn valid_optional_value(tree: &StructureView<'_>, tag: u32, text_expected: bool) -> bool {
-    valid_single_member(tree, tag, false, |value| {
-        if text_expected {
-            matches!(value, ValueView::TextString(_))
-        } else {
-            matches!(value, ValueView::ByteString(_))
-        }
-    })
-}
-
-fn valid_single_member(
-    tree: &StructureView<'_>,
+fn valid_builder_member(
+    wrapper: &Structure,
     tag: u32,
-    required: bool,
     is_valid: impl for<'a> FnOnce(ValueView<'a>) -> bool,
 ) -> bool {
-    let mut members = tree
-        .children()
-        .iter()
-        .filter(|field| field.tag().raw() == tag);
-    let Some(member) = members.next() else {
-        return !required;
-    };
-    members.next().is_none() && member.with_value(is_valid)
+    match wrapper.view().children() {
+        [member] if member.tag().raw() == tag => member.with_value(is_valid),
+        _ => false,
+    }
 }
 
 /// A sanitized PKCS#11 conversion error that never retains payload values.

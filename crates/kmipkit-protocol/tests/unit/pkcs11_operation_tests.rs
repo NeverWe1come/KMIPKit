@@ -20,14 +20,8 @@ fn function(value: Value) -> Structure {
 }
 fn success() -> Structure {
     structure([
-        item(
-            FUNCTION,
-            Value::structure(function(Value::enumeration(0xFFFF_1234))),
-        ),
-        item(
-            RETURN,
-            Value::structure(structure([item(RETURN, Value::enumeration(0x8FFF_1234))])),
-        ),
+        item(FUNCTION, Value::enumeration(0xFFFF_1234)),
+        item(RETURN, Value::enumeration(0x8FFF_1234)),
     ])
 }
 fn response(
@@ -164,28 +158,16 @@ fn table_273_request_validation_reports_invalid_optional_structure_and_collision
 #[test]
 fn table_274_success_retains_required_optional_and_unknown_fields() {
     let payload = structure([
-        item(INTERFACE, Value::structure(Structure::new())),
-        item(FUNCTION, Value::structure(function(Value::integer(-123)))),
+        item(INTERFACE, Value::text_string("vendor-interface".into())),
+        item(FUNCTION, Value::integer(-123)),
         item(CORRELATION, Value::byte_string(SENTINEL.to_vec())),
-        item(
-            OUTPUT,
-            Value::structure(structure([
-                item(OUTPUT, Value::byte_string(SENTINEL.to_vec())),
-                item(UNKNOWN, Value::integer(5)),
-            ])),
-        ),
-        item(
-            RETURN,
-            Value::structure(structure([
-                item(RETURN, Value::enumeration(0x8FFF_1234)),
-                item(UNKNOWN, Value::integer(6)),
-            ])),
-        ),
+        item(OUTPUT, Value::byte_string(SENTINEL.to_vec())),
+        item(RETURN, Value::enumeration(0x8FFF_1234)),
         item(UNKNOWN, Value::integer(7)),
     ]);
     let result = response(0, None, Some(payload)).unwrap();
     assert_eq!(result.result().status().raw(), 0);
-    assert_eq!(result.with_interface(|x| x.children().len()), Some(0));
+    assert_eq!(result.with_interface(|x| x.children().len()), Some(1));
     assert_eq!(result.with_function(|x| x.children().len()), Some(1));
     assert_eq!(
         result.with_correlation_value(<[u8]>::to_vec),
@@ -193,9 +175,9 @@ fn table_274_success_retains_required_optional_and_unknown_fields() {
     );
     assert_eq!(
         result.with_output_parameters(|x| x.children().len()),
-        Some(2)
+        Some(1)
     );
-    assert_eq!(result.with_return_code(|x| x.children().len()), Some(2));
+    assert_eq!(result.with_return_code(|x| x.children().len()), Some(1));
     assert_eq!(result.with_ttlv_payload(|x| x.children().len()), Some(6));
     assert!(!format!("{result:?}").contains("pkcs11-secret-sentinel"));
 }
@@ -523,40 +505,34 @@ fn tables_380_381_response_rejects_wrong_or_duplicate_known_nested_values() {
     }
 }
 #[test]
-fn tables_379_380_381_preserve_absent_known_member_and_repeated_unknown_members() {
-    let opaque = || {
-        structure([
-            item(UNKNOWN, Value::integer(7)),
-            item(UNKNOWN, Value::integer(8)),
-        ])
-    };
-    assert!(
-        Pkcs11Request::new(function(Value::enumeration(1)))
-            .with_interface(opaque())
-            .with_input_parameters(opaque())
-            .into_ttlv_payload()
-            .is_err(),
-        "only the single known member can be sent in the flat encoding"
-    );
-    let result = response(
-        0,
-        None,
-        Some(structure([
-            item(INTERFACE, Value::structure(opaque())),
-            item(FUNCTION, Value::structure(function(Value::enumeration(1)))),
-            item(OUTPUT, Value::structure(opaque())),
-            item(
-                RETURN,
-                Value::structure(structure([item(RETURN, Value::enumeration(0))])),
-            ),
-        ])),
-    )
-    .unwrap();
-    assert_eq!(result.with_interface(|p| p.children().len()), Some(2));
-    assert_eq!(
-        result.with_output_parameters(|p| p.children().len()),
-        Some(2)
-    );
+fn profile_wire_rejects_wrapped_members() {
+    for (tag, value) in [
+        (INTERFACE, Value::text_string("profile-interface".into())),
+        (FUNCTION, Value::enumeration(1)),
+        (OUTPUT, Value::byte_string(vec![1])),
+        (RETURN, Value::enumeration(0)),
+    ] {
+        let wrapped = Value::structure(structure([item(tag, value)]));
+        let fields = match tag {
+            INTERFACE => vec![
+                item(tag, wrapped),
+                item(FUNCTION, Value::enumeration(1)),
+                item(RETURN, Value::enumeration(0)),
+            ],
+            FUNCTION => vec![item(tag, wrapped), item(RETURN, Value::enumeration(0))],
+            OUTPUT => vec![
+                item(FUNCTION, Value::enumeration(1)),
+                item(tag, wrapped),
+                item(RETURN, Value::enumeration(0)),
+            ],
+            RETURN => vec![item(FUNCTION, Value::enumeration(1)), item(tag, wrapped)],
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            response(0, None, Some(structure(fields))).unwrap_err(),
+            Pkcs11Error::MalformedPayload
+        );
+    }
 }
 
 // PKCS11-M-1-21 (KMIP 2.1 test cases): flat Function, Input Parameters,

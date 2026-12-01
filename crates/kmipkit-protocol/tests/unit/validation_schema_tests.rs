@@ -724,7 +724,7 @@ fn query_async_requests_recursively_checks_operation_value_type() {
 }
 
 #[test]
-fn pkcs11_request_schema_recursively_checks_interface_structure() {
+fn pkcs11_request_schema_rejects_wrapped_interface() {
     let payload = structure([
         item(
             PKCS11_INTERFACE,
@@ -744,14 +744,14 @@ fn pkcs11_request_schema_recursively_checks_interface_structure() {
     );
 
     assert!(report.issues().iter().any(|issue| {
-        issue.code().as_str() == "PAYLOAD-RULE-R260"
-            && issue.path().to_string() == "Request Payload.PKCS#11 Interface.PKCS#11 Interface"
-            && issue.source().to_string() == "KMIP v2.1 §7.28, Table 380"
+        issue.code().as_str() == "PAYLOAD-RULE-R127"
+            && issue.path().to_string() == "Request Payload.PKCS#11 Interface"
+            && issue.source().to_string() == "KMIP v2.1 §6.1.37, Table 273"
     }));
 }
 
 #[test]
-fn pkcs11_request_schema_recursively_checks_input_parameter_structure() {
+fn pkcs11_request_schema_rejects_wrapped_input_parameters() {
     let payload = structure([
         item(
             PKCS11_FUNCTION,
@@ -774,10 +774,9 @@ fn pkcs11_request_schema_recursively_checks_input_parameter_structure() {
     );
 
     assert!(report.issues().iter().any(|issue| {
-        issue.code().as_str() == "PAYLOAD-RULE-R261"
-            && issue.path().to_string()
-                == "Request Payload.PKCS#11 Input Parameters.PKCS#11 Input Parameters"
-            && issue.source().to_string() == "KMIP v2.1 §7.27, Table 379"
+        issue.code().as_str() == "PAYLOAD-RULE-R130"
+            && issue.path().to_string() == "Request Payload.PKCS#11 Input Parameters"
+            && issue.source().to_string() == "KMIP v2.1 §6.1.37, Table 273"
     }));
 }
 

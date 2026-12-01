@@ -19,6 +19,12 @@ public final class ServerRequestDispatcher implements AutoCloseable {
         return new ServerRequestDispatcher(NativeExtensionRegistry.serverRequestDispatcherCreate());
     }
 
+    /** Requires standard Set Endpoint Role payloads when dispatching incoming batches. */
+    public static ServerRequestDispatcher createStrictEndpointRole() {
+        NativeExtensionRegistry.ensureLoaded();
+        return new ServerRequestDispatcher(NativeExtensionRegistry.serverRequestDispatcherCreateStrictEndpointRole());
+    }
+
     public ResponseMessage dispatch(IncomingServerBatch batch, ServerRequestHandler handler) {
         Objects.requireNonNull(batch, "batch");
         Objects.requireNonNull(handler, "handler");

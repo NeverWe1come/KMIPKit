@@ -1536,24 +1536,22 @@ final class ClientFacadeTlsIntegrationTest {
             assertFalse(expectedTags.contains(0x420159L), "absent Interface remains absent");
             assertFalse(expectedTags.contains(0x42015bL), "absent Input Parameters remain absent");
             int fieldOffset = correlationCase.equals("absent") ? 0 : 1;
-            assertNestedInteger(payloadView, 0, fixtureHexField(expectedFunction, "tag"),
-                    Math.toIntExact(fixtureLongField(expectedFunction, "childValue")));
+            try (TtlvItemView functionItem = payloadView.itemAt(0);
+                    TtlvValueView functionValue = functionItem.value()) {
+                assertEquals(Math.toIntExact(fixtureLongField(expectedFunction, "childValue")),
+                        functionValue.integer());
+            }
             if (!correlationCase.equals("absent")) {
                 assertBytesAt(payloadView, 1, fixtureHexField(expectedCorrelation, "tag"),
                         correlationCase.equals("presentEmpty") ? new byte[0]
                                 : fixtureHexBytes(expectedCorrelation, "hex"));
             }
-            assertNestedBytes(payloadView, 1 + fieldOffset,
+            assertBytesAt(payloadView, 1 + fieldOffset,
                     fixtureHexField(expectedOutputParameters, "tag"),
                     fixtureHexBytes(expectedOutputParameters, "childHex"));
             try (TtlvItemView returnItem = payloadView.itemAt(2 + fieldOffset);
-                    TtlvValueView returnValue = returnItem.value();
-                    TtlvStructureView returnCode = returnValue.structure();
-                    TtlvItemView codeItem = returnCode.itemAt(0);
-                    TtlvValueView codeValue = codeItem.value()) {
-                assertEquals(fixtureHexField(expectedPkcs11ReturnCode, "childTag"),
-                        tagAt(returnCode, 0));
-                assertEquals(expectedReturnCode, codeValue.enumeration());
+                    TtlvValueView returnValue = returnItem.value()) {
+                assertEquals(expectedReturnCode, returnValue.enumeration());
             }
             try (TtlvItemView vendorItem = payloadView.itemAt(3 + fieldOffset);
                     Tag vendorTag = vendorItem.tag();
@@ -5818,9 +5816,8 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x42006b, 2, integer(1)));
         byte[] header = structure(0x42007a, version, item(0x420092, 9, longInteger(1)),
                 item(0x42000d, 2, integer(1)));
-        byte[] functionField = structure(Math.toIntExact(fixtureHexField(function, "tag")),
-                item(Math.toIntExact(fixtureHexField(function, "childTag")), 2,
-                        integer(Math.toIntExact(fixtureLongField(function, "childValue")))));
+        byte[] functionField = item(Math.toIntExact(fixtureHexField(function, "tag")), 2,
+                integer(Math.toIntExact(fixtureLongField(function, "childValue"))));
         long correlationTag = fixtureHexField(correlationValue, "tag");
         byte[] correlationBytes = switch (correlationCase) {
             case "nonempty" -> fixtureHexBytes(correlationValue, "hex");
@@ -5830,12 +5827,10 @@ final class ClientFacadeTlsIntegrationTest {
         };
         byte[] correlationField = correlationBytes == null ? null
                 : item(Math.toIntExact(correlationTag), 8, correlationBytes);
-        byte[] outputField = structure(Math.toIntExact(fixtureHexField(outputParameters, "tag")),
-                item(Math.toIntExact(fixtureHexField(outputParameters, "childTag")), 8,
-                        fixtureHexBytes(outputParameters, "childHex")));
-        byte[] returnCodeField = structure(Math.toIntExact(fixtureHexField(returnCode, "tag")),
-                enumeration(Math.toIntExact(fixtureHexField(returnCode, "childTag")),
-                        (int) fixtureHexField(returnCode, "childValue")));
+        byte[] outputField = item(Math.toIntExact(fixtureHexField(outputParameters, "tag")), 8,
+                fixtureHexBytes(outputParameters, "childHex"));
+        byte[] returnCodeField = enumeration(Math.toIntExact(fixtureHexField(returnCode, "tag")),
+                (int) fixtureHexField(returnCode, "childValue"));
         byte[] vendorField = item(Math.toIntExact(fixtureHexField(vendorExtension, "tag")), 2,
                 integer(Math.toIntExact(fixtureLongField(vendorExtension, "integer"))));
         List<byte[]> responseFields = new ArrayList<>();
@@ -5938,38 +5933,6 @@ final class ClientFacadeTlsIntegrationTest {
             }
         }
         return -1;
-    }
-
-    private static void assertNestedInteger(
-            TtlvStructureView structure, long index, long expectedTag, int expectedValue) {
-        try (TtlvItemView outer = structure.itemAt(index);
-                Tag outerTag = outer.tag();
-                TtlvValueView outerValue = outer.value();
-                TtlvStructureView nested = outerValue.structure();
-                TtlvItemView inner = nested.itemAt(0);
-                Tag innerTag = inner.tag();
-                TtlvValueView innerValue = inner.value()) {
-            assertEquals(expectedTag, outerTag.raw());
-            assertEquals(1, nested.itemCount());
-            assertEquals(expectedTag, innerTag.raw());
-            assertEquals(expectedValue, innerValue.integer());
-        }
-    }
-
-    private static void assertNestedBytes(
-            TtlvStructureView structure, long index, long expectedTag, byte[] expectedBytes) {
-        try (TtlvItemView outer = structure.itemAt(index);
-                Tag outerTag = outer.tag();
-                TtlvValueView outerValue = outer.value();
-                TtlvStructureView nested = outerValue.structure();
-                TtlvItemView inner = nested.itemAt(0);
-                Tag innerTag = inner.tag();
-                TtlvValueView innerValue = inner.value()) {
-            assertEquals(expectedTag, outerTag.raw());
-            assertEquals(1, nested.itemCount());
-            assertEquals(expectedTag, innerTag.raw());
-            assertArrayEquals(expectedBytes, bytesFrom(innerValue));
-        }
     }
 
     private static void assertBytesAt(

@@ -119,29 +119,14 @@ def _pkcs11_response_message(
     else:
         raise AssertionError(f"unsupported correlation presence case: {correlation_case}")
     fields = {
-        int(function["tag"], 16): _ttlv_structure(
-            int(function["tag"], 16),
-            _ttlv_item(
-                int(function["childTag"], 16),
-                2,
-                struct.pack(">i", function["childValue"]),
-            ),
+        int(function["tag"], 16): _ttlv_item(
+            int(function["tag"], 16), 2, struct.pack(">i", function["childValue"]),
         ),
-        int(output_parameters["tag"], 16): _ttlv_structure(
-            int(output_parameters["tag"], 16),
-            _ttlv_item(
-                int(output_parameters["childTag"], 16),
-                8,
-                bytes.fromhex(output_parameters["childHex"]),
-            ),
+        int(output_parameters["tag"], 16): _ttlv_item(
+            int(output_parameters["tag"], 16), 8, bytes.fromhex(output_parameters["childHex"]),
         ),
-        int(return_code["tag"], 16): _ttlv_structure(
-            int(return_code["tag"], 16),
-            _ttlv_item(
-                int(return_code["childTag"], 16),
-                5,
-                struct.pack(">I", int(return_code["childValue"], 16)),
-            ),
+        int(return_code["tag"], 16): _ttlv_item(
+            int(return_code["tag"], 16), 5, struct.pack(">I", int(return_code["childValue"], 16)),
         ),
         int(vendor["tag"], 16): _ttlv_item(
             int(vendor["tag"], 16), 2, struct.pack(">i", vendor["integer"])
@@ -686,19 +671,9 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
                     payload_view, return_code_index
                 ) as return_code_item:
                     with ttlv.ttlv_item_view_value(return_code_item) as return_code_value:
-                        with ttlv.ttlv_value_view_structure(
-                            return_code_value
-                        ) as return_code_view:
-                            assert _structure_view_tags(return_code_view) == [0x42015D]
-                            with ttlv.ttlv_structure_view_item_at(
-                                return_code_view, 0
-                            ) as raw_return_code_item:
-                                with ttlv.ttlv_item_view_value(
-                                    raw_return_code_item
-                                ) as raw_return_code_value:
-                                    assert ttlv.ttlv_value_view_enumeration(
-                                        raw_return_code_value
-                                    ) == int(expected["unknownReturnCode"], 16)
+                        assert ttlv.ttlv_value_view_enumeration(return_code_value) == int(
+                            expected["unknownReturnCode"], 16
+                        )
 
                 vendor_tag = int(expected["vendorExtension"]["tag"], 16)
                 vendor_index = response_tags.index(vendor_tag)

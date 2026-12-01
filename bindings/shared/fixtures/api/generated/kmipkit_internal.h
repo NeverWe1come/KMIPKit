@@ -3498,6 +3498,7 @@ int32_t kmipkit_client_configuration_wire_encoding(kmipkit_client_configuration_
 /* KMIPKIT-0050-FR-017, KMIPKIT-0053-FR-018 */
 int32_t kmipkit_client_configuration_with_protocol_version(kmipkit_client_configuration_t * configuration, int32_t major, int32_t minor, kmipkit_client_configuration_t ** out_configuration);
 /* Copies S1 and S2 into a new immutable configuration. The caller owns and clears its buffers. */
+int32_t kmipkit_client_configuration_with_strict_endpoint_role_v1(kmipkit_client_configuration_t * configuration, kmipkit_client_configuration_t ** out_configuration);
 int32_t kmipkit_client_configuration_with_server_hashed_password_secrets_v1(kmipkit_client_configuration_t * configuration, const uint8_t * s1, uint64_t s1_len, const uint8_t * s2, uint64_t s2_len, kmipkit_client_configuration_t ** out_configuration);
 /* KMIPKIT-0057-FR-001, KMIPKIT-0057-FR-005 */
 int32_t kmipkit_client_configuration_with_wire_encoding(kmipkit_client_configuration_t * configuration, kmipkit_wire_encoding_t encoding, kmipkit_client_configuration_t ** out_configuration);
@@ -4840,6 +4841,8 @@ void kmipkit_incoming_server_batch_release(kmipkit_incoming_server_batch_t * bat
 
 /* Server Request Dispatcher */
 int32_t kmipkit_server_request_dispatcher_create(kmipkit_server_request_dispatcher_t ** out_dispatcher);
+/* Requires standard Set Endpoint Role payloads before invoking handlers. */
+int32_t kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(kmipkit_server_request_dispatcher_t ** out_dispatcher);
 int32_t kmipkit_server_request_dispatcher_dispatch_v1(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v1_t * handler, kmipkit_response_message_t ** out_response);
 int32_t kmipkit_server_request_dispatcher_dispatch_v2(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v2_t * handler, kmipkit_response_message_t ** out_response);
 int32_t kmipkit_server_request_dispatcher_dispatch_v3(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v3_t * handler, kmipkit_response_message_t ** out_response);

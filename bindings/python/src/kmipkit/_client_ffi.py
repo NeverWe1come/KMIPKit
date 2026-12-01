@@ -2751,6 +2751,8 @@ else:
 
     /* ServerRequestDispatcher */
     typedef struct kmipkit_server_request_dispatcher_t kmipkit_server_request_dispatcher_t;
+    int32_t kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(
+        kmipkit_server_request_dispatcher_t ** out_dispatcher);
     int32_t kmipkit_server_request_dispatcher_create(
         kmipkit_server_request_dispatcher_t ** out_dispatcher);
     void kmipkit_server_request_dispatcher_release(

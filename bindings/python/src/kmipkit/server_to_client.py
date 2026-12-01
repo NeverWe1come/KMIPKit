@@ -1473,6 +1473,18 @@ class ServerRequestDispatcher(_S2cHandle):
             errors.raise_for_status(7)
         return _wrap_owned_handle(cls, output[0])
 
+    @classmethod
+    def create_strict_endpoint_role(cls) -> ServerRequestDispatcher:
+        """Require standard Set Endpoint Role payloads when dispatching incoming batches."""
+        output = _client_ffi.new("kmipkit_server_request_dispatcher_t **")
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                _client_lib.kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(output)
+            )
+        if output[0] == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        return _wrap_owned_handle(cls, output[0])
+
     def dispatch_v6(
         self,
         batch: IncomingServerBatch,
