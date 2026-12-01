@@ -7537,32 +7537,39 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
     metadata.abi_version = 2;
     int32_t execute_status = kmipkit_client_execute(client, &batch, limits, &response);
     if (execute_status != 0) {
+        result = 20;
         goto cleanup;
     }
     if (batch != 0 || response == 0 ||
         kmipkit_client_batch_response_item_count(response, &response_count) != 0 ||
         response_count != 1) {
+        result = 30;
         goto cleanup;
     }
     if (kmipkit_client_batch_response_item_at(response, 0, &response_item) != 0 ||
         response_item == 0) {
+        result = 31;
         goto cleanup;
     }
     int32_t metadata_status =
         kmipkit_client_batch_item_response_metadata_v2(response_item, &metadata);
     if (metadata_status != 0) {
+        result = 40;
         goto cleanup;
     }
     if (metadata.operation != UINT32_C(0x33)) {
+        result = 41;
         goto cleanup;
     }
     if (metadata.result_status != 0) {
+        result = 42;
         goto cleanup;
     }
     uint8_t response_present = 0;
     if (kmipkit_client_batch_item_response_pkcs11_ttlv(
             response_item, &response_present, &response_ttlv) != 0 ||
         response_present != 1 || response_ttlv == 0) {
+        result = 50;
         goto cleanup;
     }
     if (kmipkit_client_batch_item_response_pkcs11_interface_ttlv(
@@ -7575,22 +7582,27 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
             response_item, &output_parameters_present, &output_parameters_ttlv) != 0 ||
         kmipkit_client_batch_item_response_pkcs11_return_code_ttlv(
             response_item, &return_code_present, &return_code_ttlv) != 0) {
+        result = 51;
         goto cleanup;
     }
     if (interface_present != 0 || interface_ttlv != 0 || function_present != 1 ||
         function_ttlv == 0 || output_parameters_present != 1 ||
         output_parameters_ttlv == 0 || return_code_present != 1 || return_code_ttlv == 0) {
+        result = 60;
         goto cleanup;
     }
     if (correlation_present != expected_correlation_present) {
+        result = 61;
         goto cleanup;
     }
     if (response_correlation.length != expected_correlation_length) {
+        result = 62;
         goto cleanup;
     }
     if (response_correlation.length > (uint64_t)sizeof(correlation_copy) ||
         (response_correlation.length > 0 && response_correlation.data == 0) ||
         (!expected_correlation_present && response_correlation.data != 0)) {
+        result = 63;
         goto cleanup;
     }
     if (response_correlation.length > 0) {
@@ -7602,6 +7614,7 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
     response = 0;
     if (expected_correlation_length > 0 &&
         memcmp(correlation_copy, expected_correlation, (size_t)expected_correlation_length) != 0) {
+        result = 70;
         goto cleanup;
     }
     if (!pkcs11_owned_scalar_matches(
@@ -7611,6 +7624,7 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
             expected_output, expected_output_length) ||
         !pkcs11_owned_scalar_matches(return_code_ttlv, expected_return_code_tag,
             KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION, 0, expected_return_code)) {
+        result = 80;
         goto cleanup;
     }
     if (!pkcs11_response_matches_fixture(
@@ -7620,6 +7634,7 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
             expected_output_tag, expected_output, expected_output_length,
             expected_return_code_tag, expected_return_code, expected_vendor_tag,
             expected_vendor_value)) {
+        result = 90;
         goto cleanup;
     }
     result = 0;
