@@ -182,14 +182,16 @@ pub fn capability_is_available(capability_id: &str) -> Result<bool, RuntimeMetad
     ))
 }
 
+pub use kmipkit_client::fluent::*;
 pub use kmipkit_client::{
-    Client, ClientBatch, ClientBatchItem, ClientBatchItemResponse, ClientBatchOutcome,
-    ClientBatchResponse, ClientCauseCategory, ClientError, ClientErrorCategory, ClientListener,
-    ClientListenerConnection, ClientMessageExtension, ClientOperation, ClientOperationOutcome,
-    ClientRequest, ClientResponseView, IncomingServerBatch, PendingOutcome, RequestOptions,
+    AttributeAdjustmentValue, Client, ClientBatch, ClientBatchItem, ClientBatchItemResponse,
+    ClientBatchOutcome, ClientBatchResponse, ClientCauseCategory, ClientError, ClientErrorCategory,
+    ClientListener, ClientListenerConnection, ClientMessageExtension, ClientOperation,
+    ClientOperationOutcome, ClientRequest, ClientResponseView, CryptographicUsageMask,
+    FluentBuildError, IncomingServerBatch, PendingOutcome, RequestBuilder, RequestOptions,
     ResponseEncodingError, RoleReversedSession, ServerRequestDispatcher, ServerRequestHandler,
     ServerRequestItemPayload, ServerRequestItemView, UsageAllocationContext,
-    UsageAllocationContextError,
+    UsageAllocationContextError, WireEncoding, fluent,
 };
 pub use kmipkit_protocol::{
     CancelRequest, CodecContext, DelegatedLoginError, DelegatedLoginRequest,
@@ -198,13 +200,14 @@ pub use kmipkit_protocol::{
     GetUsageAllocationResponse, KmipOperationResult, LoginError, LoginRequest, LoginResponse,
     LogoutError, LogoutRequest, LogoutResponse, PollRequest, ProcessRequest, ProfileObjectState,
     ProfileTransport, ProfileValidationContext, ProfileValidationError, ProfileValidationErrorCode,
-    ProfileValidationResult, ProfileValidationSelection, ProtocolCauseCategory, ProtocolError,
-    ProtocolErrorKind, ProtocolVersion, QueryAsyncRequestsRequest, ResultMessage, ResultReason,
-    ResultStatus, ResultValidationError, RngRetrieveError, RngRetrieveRequest, RngRetrieveResponse,
-    RngSeedError, RngSeedRequest, RngSeedResponse, SecretBytes, SetConstraintsError,
-    SetConstraintsRequest, SetConstraintsResponse, SetDefaultsError, SetDefaultsRequest,
-    SetDefaultsResponse, SetEndpointRoleError, SetEndpointRoleRequest, SetEndpointRoleResponse,
-    Ticket, TicketType, TicketValidationError, TicketValidationErrorKind, VersionGate,
-    VersionGateError, VersionSpan, VersionedCodec,
+    ProfileValidationResult, ProfileValidationSelection, ProtectionStorageMasks,
+    ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ProtocolVersion,
+    QueryAsyncRequestsRequest, ResultMessage, ResultReason, ResultStatus, ResultValidationError,
+    RngRetrieveError, RngRetrieveRequest, RngRetrieveResponse, RngSeedError, RngSeedRequest,
+    RngSeedResponse, SecretBytes, SetConstraintsError, SetConstraintsRequest,
+    SetConstraintsResponse, SetDefaultsError, SetDefaultsRequest, SetDefaultsResponse,
+    SetEndpointRoleError, SetEndpointRoleRequest, SetEndpointRoleResponse, Ticket, TicketType,
+    TicketValidationError, TicketValidationErrorKind, VersionGate, VersionGateError, VersionSpan,
+    VersionedCodec,
 };
 pub use kmipkit_transport::{RequestDeliveryState, TransportCauseCategory, TransportError};

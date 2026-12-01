@@ -174,12 +174,25 @@ public final class S2cUtilities {
         byte[] vendorBytes = capabilities.vendorIdentification() == null
                 ? null
                 : capabilities.vendorIdentification().getBytes(StandardCharsets.UTF_8);
+        long serverInfo = capabilities.serverInformationHandle();
+        String[] appNamespaces = capabilities.applicationNamespaces().toArray(String[]::new);
+        long[] attTypes = toLongArray(capabilities.attestationTypes());
+        long[] rngParams = S2cCapabilities.structureHandles(capabilities.rngParameters());
+        long[] profInfo = S2cCapabilities.structureHandles(capabilities.profileInformation());
+        long[] valInfo = S2cCapabilities.structureHandles(capabilities.validationInformation());
+        long[] capInfo = S2cCapabilities.structureHandles(capabilities.capabilityInformation());
+        long[] regMethods = toLongArray(capabilities.clientRegistrationMethods());
+        long defaultsInfo = capabilities.defaultsInformationHandle();
+        long protectionMasks = capabilities.protectionStorageMasksHandle();
+        long[] credInfo = S2cCapabilities.structureHandles(capabilities.credentialInformation());
 
         NativeExtensionRegistry.ensureLoaded();
         return NativeHandle.withNativeHandles(() -> TtlvStructure.fromNative(
-                NativeExtensionRegistry.s2cQueryRespondWithCapabilitiesV2(
+                NativeExtensionRegistry.s2cQueryRespondWithCapabilitiesV3(
                         version.major(), version.minor(), queryFunctionFlags, ops, ots, vendorBytes, exts,
-                        capabilities.extensionInformationHandles()), null));
+                        capabilities.extensionInformationHandles(), serverInfo, appNamespaces, attTypes,
+                        rngParams, profInfo, valInfo, capInfo, regMethods, defaultsInfo,
+                        protectionMasks, credInfo), null));
     }
 
     /**

@@ -431,9 +431,24 @@ impl Error for GetError {
 fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<(ObjectType, UniqueIdentifier, Item), GetError> {
-    let [object_type_field, unique_identifier_field, object_field] = payload.children() else {
+    let [
+        object_type_field,
+        unique_identifier_field,
+        object_field,
+        trailing @ ..,
+    ] = payload.children()
+    else {
         return Err(GetError::MalformedSuccessPayload);
     };
+    if !trailing.is_empty()
+        && (crate::attribute::is_vendor_extension_tag(object_field.tag().raw())
+            || !trailing.iter().all(|field| {
+                crate::attribute::is_vendor_extension_tag(field.tag().raw())
+                    && field.tag().raw() != object_field.tag().raw()
+            }))
+    {
+        return Err(GetError::MalformedSuccessPayload);
+    }
     if object_type_field.tag().raw() != OBJECT_TYPE
         || unique_identifier_field.tag().raw() != UNIQUE_IDENTIFIER
         || object_field.item_type() != kmipkit_ttlv::ItemType::Structure

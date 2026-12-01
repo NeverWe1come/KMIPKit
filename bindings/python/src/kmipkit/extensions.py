@@ -497,9 +497,11 @@ class RevokeRequest(NativeHandle):
     def create(
         cls,
         unique_identifier: UniqueIdentifier | None,
-        reason: RevocationReason,
+        reason: RevocationReason | None,
         compromise_occurrence_date: int | None,
     ) -> RevokeRequest:
+        if reason is None:
+            return cls.without_reason(unique_identifier, compromise_occurrence_date)
         if not isinstance(reason, RevocationReason):
             errors.raise_for_status(4)
         if compromise_occurrence_date is None:
@@ -515,6 +517,28 @@ class RevokeRequest(NativeHandle):
                 "kmipkit_revoke_request_create",
                 (identifier, reason, has_date, date),
                 consumed_indices=(1,),
+            )
+        return _wrap_owned_handle(cls, handle)
+
+    @classmethod
+    def without_reason(
+        cls,
+        unique_identifier: UniqueIdentifier | None = None,
+        compromise_occurrence_date: int | None = None,
+    ) -> RevokeRequest:
+        """Build a KMIP 3.0 Revoke request without a Revocation Reason."""
+        if compromise_occurrence_date is None:
+            has_date = 0
+            date = 0
+        else:
+            has_date = 1
+            date = _integer_range(compromise_occurrence_date, -(1 << 63), (1 << 63) - 1)
+        with _staging_buffer_scope() as staging_buffers:
+            identifier, _ = _native_unique_identifier(unique_identifier, staging_buffers)
+            handle = _make_handle(
+                "kmipkit_revoke_request_t",
+                "kmipkit_revoke_request_create_v2",
+                (identifier, ffi.NULL, has_date, date),
             )
         return _wrap_owned_handle(cls, handle)
 
@@ -3105,7 +3129,7 @@ def client_batch_item_modify_attribute(
     native_current = (
         _client_native_item(current_attribute)
         if current_attribute is not None
-        else None
+        else ffi.NULL
     )
     native_new = _client_native_item(new_attribute)
     with _staging_buffer_scope() as staging_buffers:

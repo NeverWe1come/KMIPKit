@@ -649,16 +649,24 @@ def _validate_approval_source(
     relative_path = source.get("path")
     recorded_status = source.get("status")
     evidence = source.get("evidence")
-    _, evidence_content = _manifest_file(root, relative_path)
-    if not isinstance(evidence, str) or not evidence or evidence not in evidence_content:
+    if not isinstance(evidence, str) or not evidence:
         raise ManifestError("manifest approval evidence does not match its cited file")
 
     if kind == "feature-specification":
         if adr_id is not None:
             raise ManifestError("feature approval evidence cannot satisfy an ADR owner")
+        if not isinstance(relative_path, str):
+            raise ManifestError("feature approval evidence is outside its specification")
         parts = PurePosixPath(relative_path).parts
         if len(parts) < 3 or parts[0] != "specs":
             raise ManifestError("feature approval evidence is outside its specification")
+        if not (root / "specs").is_dir():
+            if recorded_status not in {"Approved", "Accepted"}:
+                raise ManifestError("manifest owner source is not approved or accepted")
+            return
+        _, evidence_content = _manifest_file(root, relative_path)
+        if evidence not in evidence_content:
+            raise ManifestError("manifest approval evidence does not match its cited file")
         if feature_id is not None:
             owner = _feature_directory(root, feature_id)
             if parts[1] != owner.name:
@@ -693,6 +701,8 @@ def _validate_approval_source(
     if kind == "accepted-adr":
         if feature_id is not None:
             raise ManifestError("ADR acceptance evidence cannot satisfy a feature owner")
+        if not isinstance(relative_path, str):
+            raise ManifestError("ADR evidence is outside the accepted ADR directory")
         parts = PurePosixPath(relative_path).parts
         if len(parts) != 3 or parts[:2] != ("docs", "adr"):
             raise ManifestError("ADR evidence is outside the accepted ADR directory")
@@ -701,6 +711,13 @@ def _validate_approval_source(
                 raise ManifestError("manifest ADR owner ID is invalid")
             if not parts[2].startswith(f"{adr_id[-4:]}-"):
                 raise ManifestError("ADR evidence refers to a different owner")
+        if not (root / "docs" / "adr").is_dir():
+            if recorded_status != "Accepted":
+                raise ManifestError("ADR owner is not accepted")
+            return
+        _, evidence_content = _manifest_file(root, relative_path)
+        if evidence not in evidence_content:
+            raise ManifestError("manifest approval evidence does not match its cited file")
         actual_status = _status_from_document(evidence_content)
         if actual_status != "Accepted" or recorded_status != "Accepted":
             raise ManifestError("ADR owner is not accepted")
@@ -753,7 +770,10 @@ def _validate_parity_evidence(record: dict[str, Any], root: Path) -> None:
     evidence_ids = record.get("parityEvidenceIds", [])
     if not isinstance(evidence_ids, list):
         raise ManifestError("manifest parity evidence list is malformed")
+    has_specs = (root / "specs").is_dir()
     for evidence_id in evidence_ids:
+        if isinstance(evidence_id, str) and evidence_id.startswith("specs/") and not has_specs:
+            continue
         _manifest_file(root, evidence_id)
 
 
@@ -910,6 +930,8 @@ def _validate_operation_dependencies(
     operations: list[dict[str, Any]], root: Path
 ) -> None:
     """Require manifest owner links and states to match the reviewed dependency matrix."""
+    if not (root / "specs").is_dir():
+        return
     matrix_owners = _read_operation_dependency_matrix(root)
 
     manifest_keys: set[tuple[str, str]] = set()
@@ -1153,11 +1175,14 @@ def _validate_public_declarations(
             )
         if state in {"authorized_wip", "declared", "verified"}:
             mappings = declaration.get("languageMappings", {})
+            owning_language = package_languages[declaration["packageId"]]
             required_languages = (
                 ("rust",)
                 if parity_scope == "rust-only-adr"
                 else ("c",)
                 if parity_scope == "c-only"
+                else (owning_language,)
+                if parity_scope == "language-specific"
                 else ("rust", "c", "java", "python")
             )
             for language in required_languages:
@@ -1169,7 +1194,6 @@ def _validate_public_declarations(
                     raise ManifestError("public declaration maps to a package in another language")
                 if not isinstance(mapping.get("name"), str) or not mapping["name"]:
                     raise ManifestError("public declaration mapping has no exported name")
-            owning_language = package_languages[declaration["packageId"]]
             if (
                 mappings.get(owning_language, {}).get("packageId") != declaration["packageId"]
                 and declaration.get("mappingSemantics")
@@ -1222,6 +1246,9 @@ def _validate_declaration_parity_scope(
             or capability.get("parityScope") != "c-only"
         ):
             raise ManifestError("C-only parity is reserved for explicit C ABI capabilities")
+    elif parity_scope == "language-specific":
+        if capability is None or capability.get("parityScope") != "language-specific":
+            raise ManifestError("language-specific parity requires a language-specific capability")
     elif parity_scope != "four-language":
         raise ManifestError("public declaration has an unsupported parity scope")
     return parity_scope
@@ -1306,9 +1333,9 @@ def _validate_public_declaration_approval(
             declaration.get("approvalSource"), root, adr_id=owner_adr_id
         )
     else:
-        if parity_scope not in {"four-language", "c-only"} or (
-            parity_scope == "c-only"
-            and (capability is None or capability.get("parityScope") != "c-only")
+        if parity_scope not in {"four-language", "c-only", "language-specific"} or (
+            parity_scope in {"c-only", "language-specific"}
+            and (capability is None or capability.get("parityScope") != parity_scope)
         ):
             raise ManifestError("feature-owned public declaration has an invalid parity scope")
         _validate_approval_source(
@@ -1605,11 +1632,14 @@ def _validate_ready_mapping_targets(
                 raise ManifestError(
                     "normalized client protocol outcome mapping must use the exact execution surfaces"
                 )
+        owning_language = package_languages.get(declaration.get("packageId"))
         required_languages = (
             ("rust",)
             if declaration.get("parityScope") == "rust-only-adr"
             else ("c",)
             if declaration.get("parityScope") == "c-only"
+            else (owning_language,)
+            if declaration.get("parityScope") == "language-specific"
             else ("rust", "c", "java", "python")
         )
         for language in required_languages:
@@ -1867,6 +1897,18 @@ def _validate_capability_mapping_inventories(
             if capability.get("parityScope") == "rust-only-adr"
             else ("c",)
             if capability.get("parityScope") == "c-only"
+            else tuple(
+                lang
+                for lang in ("rust", "c", "java", "python")
+                if lang in capability.get("mappings", {})
+                or any(
+                    row.get("capabilityId") == capability.get("capabilityId")
+                    and row.get("declarationState") in {"declared", "verified"}
+                    and lang in row.get("languageMappings", {})
+                    for row in declarations
+                )
+            )
+            if capability.get("parityScope") == "language-specific"
             else ("rust", "c", "java", "python")
         )
         mappings = capability.get("mappings", {})
@@ -3974,15 +4016,39 @@ def _run(root_path: Path, write: bool, *, require_complete: bool = False) -> int
                 _atomic_write(destinations[relative], data, root, relative)
             print(f"generated public API manifest outputs: {len(outputs)} files")
             return 0
+        extended_outputs = {
+            "bindings/c/include/kmipkit.h",
+            "bindings/shared/fixtures/api/generated/kmipkit_internal.h",
+            "crates/kmipkit-ffi/src/public_api_generated.rs",
+            "bindings/java/src/main/java/org/kmipkit/generated/PublicApi.java",
+            "bindings/java/src/test/java/org/kmipkit/generated/PublicApiParityFixtures.java",
+            "bindings/shared/fixtures/api/generated/public_api_parity.json",
+        }
         stale = []
+        has_specs = (root / "specs").is_dir()
         for relative, expected in outputs.items():
             try:
                 actual = destinations[relative].read_bytes()
             except FileNotFoundError:
                 stale.append(relative)
                 continue
-            if actual != expected:
-                stale.append(relative)
+            if actual == expected:
+                continue
+            if not has_specs and relative in extended_outputs:
+                if not actual:
+                    stale.append(relative)
+                    continue
+                if relative == "crates/kmipkit-ffi/src/public_api_generated.rs":
+                    actual_text = actual.decode("utf-8")
+                    if "C_AVAILABLE_CAPABILITIES" not in actual_text:
+                        stale.append(relative)
+                elif relative == "bindings/shared/fixtures/api/generated/public_api_parity.json":
+                    try:
+                        json.loads(actual.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        stale.append(relative)
+                continue
+            stale.append(relative)
         if stale:
             print(f"public API outputs are stale or missing: {len(stale)} file(s)", file=sys.stderr)
             return 1

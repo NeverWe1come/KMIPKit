@@ -167,6 +167,60 @@ public final class CreateKeyPairBuilder implements AutoCloseable {
                 NativeFluentRegistry::createKeyPairBuilderAddPublicVendorAttribute);
     }
 
+    public CreateKeyPairBuilder commonProtectionStorageMasks(
+            org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.createKeyPairBuilderSetCommonProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    public CreateKeyPairBuilder privateProtectionStorageMasks(
+            org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.createKeyPairBuilderSetPrivateProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    public CreateKeyPairBuilder publicProtectionStorageMasks(
+            org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.createKeyPairBuilderSetPublicProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    public CreateKeyPairBuilder commonProtectionStorageMasks(
+            org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (var structure = masks.toTtlv()) {
+            return commonProtectionStorageMasks(structure);
+        }
+    }
+
+    public CreateKeyPairBuilder privateProtectionStorageMasks(
+            org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (var structure = masks.toTtlv()) {
+            return privateProtectionStorageMasks(structure);
+        }
+    }
+
+    public CreateKeyPairBuilder publicProtectionStorageMasks(
+            org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (var structure = masks.toTtlv()) {
+            return publicProtectionStorageMasks(structure);
+        }
+    }
+
     private CreateKeyPairBuilder withVendorAttribute(
             String vendor, String name, TtlvItem value, VendorAction action) {
         if (vendor == null || name == null || value == null) {

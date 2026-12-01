@@ -288,12 +288,16 @@ impl Error for GetAttributesError {
 fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<(UniqueIdentifier, Option<AttributeSet>), GetAttributesError> {
-    let fields = payload.children();
+    let fields: Vec<&Item> = payload
+        .children()
+        .iter()
+        .filter(|item| !(0x0054_0000..=0x0054_ffff).contains(&item.tag().raw()))
+        .collect();
     if !(fields.len() == 1 || fields.len() == 2) || fields[0].tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return Err(GetAttributesError::MalformedSuccessPayload);
     }
 
-    let unique_identifier = UniqueIdentifier::from_item(&fields[0])
+    let unique_identifier = UniqueIdentifier::from_item(fields[0])
         .ok_or(GetAttributesError::MalformedSuccessPayload)?;
 
     if fields.len() == 1 {
@@ -353,6 +357,9 @@ fn clone_value(value: ValueView<'_>) -> Result<Value, GetAttributesError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier(value.to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference(value.to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference(value.to_owned())),
         _ => Err(GetAttributesError::MalformedSuccessPayload),
     }
 }

@@ -169,4 +169,13 @@ final class RevokeMappingTest {
                 InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemResponseRevoke(0));
     }
+
+    @Test
+    void reasonlessRevokeRequestBuildsForKmip30() {
+        try (var request = RevokeRequest.withoutReason(
+                        UniqueIdentifier.textString("kmip30-key"), null);
+                var item = ClientBatchItem.revoke(request)) {
+            assertEquals(0x13L, item.operation());
+        }
+    }
 }

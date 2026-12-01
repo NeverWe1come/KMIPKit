@@ -6,8 +6,9 @@ use crate::expected_key_material_item_type;
 
 use super::schema::{
     FieldDescriptor, FieldTag, NestedStructureSchema, RequestSchemaDescriptor, TYPE_BIG_INTEGER,
-    TYPE_BOOLEAN, TYPE_BYTE_STRING, TYPE_ENUMERATION, TYPE_INTEGER, TYPE_LONG_INTEGER,
-    TYPE_STRUCTURE, TYPE_TEXT_STRING, validate_structure_with_descriptor_and_prefix,
+    TYPE_BOOLEAN, TYPE_BYTE_STRING, TYPE_ENUMERATION, TYPE_IDENTIFIER, TYPE_INTEGER,
+    TYPE_LONG_INTEGER, TYPE_NAME_REFERENCE, TYPE_REFERENCE, TYPE_STRUCTURE, TYPE_TEXT_STRING,
+    validate_structure_with_descriptor_and_prefix,
 };
 use super::{
     ValidationCode, ValidationIssue, ValidationPath, ValidationReport, ValidationSeverity,
@@ -318,12 +319,12 @@ const KEY_WRAPPING_SPECIFICATION_FIELDS: &[FieldDescriptor] = &[
         max_count: None,
         nested_schema: None,
     },
-    // KMIP 3.0 §7.19 replaces Attribute Name with a Text String Attribute Reference.
+    // KMIP 3.0 §7.19 replaces Attribute Name with Attribute Reference.
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R232",
         name: "Attribute Reference",
         tag: FieldTag::Exact(0x0042_013B),
-        types: TYPE_TEXT_STRING,
+        types: TYPE_TEXT_STRING | TYPE_ENUMERATION | TYPE_STRUCTURE,
         min_count: 0,
         max_count: None,
         nested_schema: None,
@@ -346,7 +347,12 @@ const KEY_INFORMATION_FIELDS: &[FieldDescriptor] = &[
         tag: FieldTag::Exact(0x0042_0094),
         // KMIP 2.x §3.3: Text String; KMIP 3.0 §3.3: Reference, Name
         // Reference, Enumeration or Integer.
-        types: TYPE_TEXT_STRING | TYPE_ENUMERATION | TYPE_INTEGER,
+        types: TYPE_TEXT_STRING
+            | TYPE_ENUMERATION
+            | TYPE_INTEGER
+            | TYPE_IDENTIFIER
+            | TYPE_REFERENCE
+            | TYPE_NAME_REFERENCE,
         min_count: 1,
         max_count: Some(1),
         nested_schema: None,
@@ -835,6 +841,9 @@ pub(super) fn validate_nested_with_prefix(
     if schema == NestedStructureSchema::CryptographicParameters {
         validate_cryptographic_parameter_requirements(structure, prefix, &mut report);
     }
+    if schema == NestedStructureSchema::Attributes {
+        validate_attributes_single_instance(structure, prefix, &mut report);
+    }
     if schema == NestedStructureSchema::KeyBlock {
         report.append(validate_key_block_requirements(structure, prefix));
         report.append(validate_key_format_material_type(structure, prefix));
@@ -1261,6 +1270,36 @@ fn validate_attribute_wrapper(
             reference: source,
         },
     ));
+}
+
+fn validate_attributes_single_instance(
+    structure: &StructureView<'_>,
+    prefix: &ValidationPath,
+    report: &mut ValidationReport,
+) {
+    let mut seen = std::collections::HashSet::new();
+    for (index, item) in structure.children().iter().enumerate() {
+        let raw_tag = item.tag().raw();
+        if !seen.insert(raw_tag)
+            && let Some(policy) = crate::attribute_policy::ATTRIBUTE_POLICIES
+                .iter()
+                .find(|policy| policy.tag == raw_tag)
+            && matches!(
+                policy.multiplicity(),
+                crate::attribute_policy::AttributeMultiplicity::Single
+            )
+        {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R279"),
+                prefix.clone().tag(raw_tag).index(index),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§5.1, Table 157",
+                },
+            ));
+        }
+    }
 }
 
 fn validate_one_key_information_alternative(

@@ -548,6 +548,9 @@ public final class NativeExtensionRegistry {
     public static native long revokeRequestCreate(int identifierKind,
             @Nullable byte[] identifierText, long identifierNumber, long reason,
             boolean hasCompromiseOccurrenceDate, long compromiseOccurrenceDate);
+    public static native long revokeRequestCreateV2(int identifierKind,
+            @Nullable byte[] identifierText, long identifierNumber, long reason,
+            boolean hasCompromiseOccurrenceDate, long compromiseOccurrenceDate);
     public static native long clientBatchItemRevoke(long request);
     public static native long clientBatchItemWithUniqueBatchItemId(long item, byte[] id);
     public static native long clientBatchItemWithEphemeral(long item, long mode);
@@ -571,6 +574,7 @@ public final class NativeExtensionRegistry {
     public static native void clientBatchSetRequestTimestamp(long batch, long timestamp);
     public static native java.util.OptionalLong clientBatchRequestTimestamp(long batch);
     public static native void clientBatchSetOrderOption(long batch, boolean enabled);
+    public static native void clientBatchSetProtocolVersion(long batch, int major, int minor);
     public static native void clientBatchAddErrorContinuationValue(long batch, long value);
     public static native void clientBatchSetClientCorrelationValue(long batch, byte[] value);
     public static native void clientBatchSetMaximumResponseSize(long batch, int value);
@@ -838,6 +842,13 @@ public final class NativeExtensionRegistry {
     public static native byte[][] cryptographicParametersReadFieldsV2(
             long rawParameters, boolean[] outPresent, long[] outValues);
 
+    // CryptographicParameters v3
+    public static native long cryptographicParametersFromFieldsV3(
+            boolean[] present, long[] values, byte[] pSource,
+            byte[] contextString, byte[] seed, byte[] inputKeyMaterial, byte[] random);
+    public static native byte[][] cryptographicParametersReadFieldsV3(
+            long rawParameters, boolean[] outPresent, long[] outValues);
+
     // Link Normalizer
     public static native long linkNormalizerV2ToV3(long rawItem);
     public static native long linkNormalizerV3ToV2(long rawItem);
@@ -907,6 +918,7 @@ public final class NativeExtensionRegistry {
     public static native byte[] incomingServerBatchItemUniqueBatchItemId(long rawBatch, int index);
     public static native int[] incomingServerBatchItemDiscoverVersions(long rawBatch, int index);
     public static native byte[] incomingServerBatchItemNotify(long rawBatch, int index);
+    public static native Object[] incomingServerBatchItemNotifyV2(long rawBatch, int index);
     public static native Object[] incomingServerBatchItemPutV2(long rawBatch, int index);
     public static native long incomingServerBatchItemQuery(long rawBatch, int index);
     public static native long incomingServerBatchItemSetEndpointRole(long rawBatch, int index);
@@ -930,6 +942,13 @@ public final class NativeExtensionRegistry {
     public static native long s2cQueryRespondWithCapabilitiesV2(
             int major, int minor, long queryFunctionFlags, long[] operations, long[] objectTypes,
             byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation);
+    public static native long s2cQueryRespondWithCapabilitiesV3(
+            int major, int minor, long queryFunctionFlags, long[] operations, long[] objectTypes,
+            @Nullable byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation,
+            long serverInformation, String[] applicationNamespaces, long[] attestationTypes,
+            long[] rngParameters, long[] profileInformation, long[] validationInformation,
+            long[] capabilityInformation, long[] clientRegistrationMethods,
+            long defaultsInformation, long protectionStorageMasks, long[] credentialInformation);
     public static native boolean s2cNotifyRequestValidate(long rawItemView);
     public static native boolean s2cPutRequestValidate(long rawItemView);
     public static native boolean s2cQueryRequestValidate(long rawItemView);

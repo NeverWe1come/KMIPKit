@@ -2824,7 +2824,7 @@ fn kmip30_fluent_optional_setters_preserve_values_and_protocol_field_order() {
         .request()
         .deactivate(UniqueIdentifier::Integer(42))
         .deactivation_date(1_700_000_000)
-        .deactivation_reason(test_structure([item(0x0054_0001, Value::integer(9))]))
+        .deactivation_reason(test_structure([item(0x0042_01B9, Value::enumeration(1))]))
         .build()
     else {
         panic!("typed Deactivate")
@@ -2840,9 +2840,9 @@ fn kmip30_fluent_optional_setters_preserve_values_and_protocol_field_order() {
         [0x0042_0094, 0x0042_01B8, 0x0042_002F]
     );
     assert_eq!(read_integer(&fields.children()[0]), Some(42));
-    assert_eq!(
-        read_integer(&fields.children()[1].as_structure().unwrap().children()[0]),
-        Some(9)
+    assert!(
+        fields.children()[1].as_structure().unwrap().children()[0]
+            .with_value(|value| matches!(value, ValueView::Enumeration(1)))
     );
     assert!(fields.children()[2].with_value(|value| matches!(value,
         ValueView::DateTime(value) if *value == 1_700_000_000)));
@@ -3286,4 +3286,125 @@ fn get_builder_supports_batch_items_and_exchange_options() {
         Some(kmipkit_transport::RequestDeliveryState::NotSent)
     );
     assert_eq!(transport.borrow().exchange_count(), 1);
+}
+
+#[test]
+fn kmip30_fluent_validate_rejects_invalid_deactivation_reason_and_mismatched_credential_type() {
+    let mut client = failed_request_client();
+    let invalid_deactivate = client
+        .request()
+        .deactivate(UniqueIdentifier::Integer(7))
+        .deactivation_reason(test_structure([item(0x0054_0001, Value::integer(9))]));
+    assert!(matches!(
+        invalid_deactivate.validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+
+    let valid_deactivate = client
+        .request()
+        .deactivate(UniqueIdentifier::Integer(7))
+        .deactivation_reason(test_structure([item(0x0042_01B9, Value::enumeration(1))]));
+    assert!(valid_deactivate.validate().is_ok());
+
+    let cred_obj = kmip30_password_credential();
+    let mismatched = client
+        .request()
+        .create_credential(kmipkit_protocol::AttributeSet::new(), cred_obj)
+        .credential_type(kmipkit_protocol::CredentialType::Certificate);
+    assert!(matches!(
+        mismatched.validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+}
+
+#[test]
+fn kmip30_fluent_validate_checks_attributes_and_cryptographic_parameters() {
+    let mut client = failed_request_client();
+    let dup_attrs = || {
+        AttributeSet::try_new([
+            item(0x0042_0057, Value::enumeration(2)),
+            item(0x0042_0057, Value::enumeration(2)),
+        ])
+        .unwrap()
+    };
+
+    assert!(matches!(
+        client.request().create_group(dup_attrs()).validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+    assert!(matches!(
+        client.request().create_user(dup_attrs()).validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+    assert!(matches!(
+        client
+            .request()
+            .create_credential(dup_attrs(), kmip30_password_credential())
+            .validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+
+    let valid_params = || {
+        kmipkit_protocol::CryptographicParameters::try_from_ttlv(test_structure([item(
+            0x0042_0028,
+            Value::enumeration(3),
+        )]))
+        .unwrap()
+    };
+    assert!(
+        client
+            .request()
+            .encapsulate(UniqueIdentifier::Integer(1))
+            .cryptographic_parameters(valid_params())
+            .validate()
+            .is_ok()
+    );
+    assert!(matches!(
+        client
+            .request()
+            .encapsulate(UniqueIdentifier::Integer(1))
+            .cryptographic_parameters(valid_params())
+            .attributes(dup_attrs())
+            .validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+    assert!(matches!(
+        client
+            .request()
+            .decapsulate(UniqueIdentifier::Integer(1), vec![1, 2, 3])
+            .cryptographic_parameters(valid_params())
+            .attributes(dup_attrs())
+            .validate(),
+        Err(crate::FluentBuildError::InvalidRequest)
+    ));
+}
+
+#[test]
+fn validation_report_for_version_enforces_kmip2_and_kmip3_payload_rules() {
+    let revoke_no_reason = ClientRequest::revoke(kmipkit_protocol::RevokeRequest::without_reason());
+    assert!(
+        !revoke_no_reason
+            .validation_report_for_version(ProtocolVersion::V2_1)
+            .is_valid()
+    );
+    assert!(
+        revoke_no_reason
+            .validation_report_for_version(ProtocolVersion::V3_0)
+            .is_valid()
+    );
+
+    let query_groups = ClientRequest::query(
+        kmipkit_protocol::QueryRequest::new([kmipkit_protocol::QueryFunction::OPERATIONS])
+            .with_object_groups(["group-a"]),
+    );
+    assert!(
+        query_groups
+            .validation_report_for_version(ProtocolVersion::V2_1)
+            .is_valid()
+    );
+    assert!(
+        !query_groups
+            .validation_report_for_version(ProtocolVersion::V3_0)
+            .is_valid()
+    );
 }

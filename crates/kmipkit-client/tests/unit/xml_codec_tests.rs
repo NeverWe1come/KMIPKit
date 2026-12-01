@@ -39,7 +39,10 @@ fn equal(left: &Item, right: &Item) {
             | (ValueView::Interval(a), ValueView::Interval(b)) => assert_eq!(a, b),
             (ValueView::ByteString(a), ValueView::ByteString(b))
             | (ValueView::BigInteger(a), ValueView::BigInteger(b)) => assert_eq!(a, b),
-            (ValueView::TextString(a), ValueView::TextString(b)) => assert_eq!(a, b),
+            (ValueView::TextString(a), ValueView::TextString(b))
+            | (ValueView::Identifier(a), ValueView::Identifier(b))
+            | (ValueView::Reference(a), ValueView::Reference(b))
+            | (ValueView::NameReference(a), ValueView::NameReference(b)) => assert_eq!(a, b),
             (ValueView::Boolean(a), ValueView::Boolean(b)) => assert_eq!(a, b),
             _ => panic!("incompatible item types"),
         });
@@ -362,7 +365,8 @@ fn malformed_scalar_values_are_rejected_without_truncation() {
         ("DateTimeExtended", "9223372036854775808"),
         ("DateTime", "1970-01-01T00:00:00"),
         ("DateTime", "2001-02-29T00:00:00Z"),
-        ("DateTime", "1970-01-01T00:00:00.001Z"),
+        ("DateTime", "1970-01-01T00:00:00.Z"),
+        ("DateTime", "1970-01-01T24:00:00.001Z"),
         ("DateTime", "1970-01-01T00:00:00+14:01"),
         ("DateTime", "1970-01-01T24:01:00Z"),
         ("DateTime", "1970-01-01T00:00:60Z"),
@@ -721,4 +725,20 @@ fn malformed_lexical_markup_is_rejected_without_reader_allocation() {
             WireCodecErrorKind::InvalidDocument
         );
     }
+}
+
+#[test]
+fn xml_decodes_fractional_datetime_attribute_reference_tag_name_and_kmip30_link_alias() {
+    equal(
+        &parse("<ActivationDate type='DateTime' value='1970-01-01T00:00:05.987Z'/>"),
+        &item(0x0042_0001, Value::date_time(5)),
+    );
+    equal(
+        &parse("<AttributeReference type='Enumeration' value='ActivationDate'/>"),
+        &item(0x0042_013b, Value::enumeration(0x0042_0001)),
+    );
+    equal(
+        &parse("<DerivationObjectLink type='Reference' value='base-key'/>"),
+        &item(0x0042_0192, Value::reference("base-key".to_owned())),
+    );
 }

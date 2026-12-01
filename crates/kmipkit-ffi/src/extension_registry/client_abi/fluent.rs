@@ -1784,6 +1784,56 @@ pub extern "C" fn kmipkit_create_key_pair_builder_add_public_vendor_attribute(
     )
 }
 
+fn set_key_pair_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    scope: u8,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(structure) = try_ffi!(super::super::copy_structure_handle(masks, false)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let parsed = try_ffi!(
+            kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(match scope {
+            0 => update_key_pair_builder(builder, |b| b.common_protection_storage_masks(parsed)),
+            1 => update_key_pair_builder(builder, |b| b.private_protection_storage_masks(parsed)),
+            2 => update_key_pair_builder(builder, |b| b.public_protection_storage_masks(parsed)),
+            _ => Err(ERROR_INVALID_INPUT),
+        });
+        SUCCESS
+    })
+}
+
+/// Copies a Protection Storage Masks structure into Common Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_common_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 0, masks))
+}
+
+/// Copies a Protection Storage Masks structure into Private Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_private_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 1, masks))
+}
+
+/// Copies a Protection Storage Masks structure into Public Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_public_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 2, masks))
+}
+
 /// Sets the Request Header Asynchronous Indicator for the next exchange.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_create_key_pair_builder_set_asynchronous_indicator(

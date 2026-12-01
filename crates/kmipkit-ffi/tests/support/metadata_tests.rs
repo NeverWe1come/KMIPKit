@@ -486,6 +486,7 @@ fn source_c_exports() -> Vec<(String, bool)> {
         include_str!("../../src/extension_registry/client_abi/fluent.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_crypto.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_kmip30.rs"),
+        include_str!("../../src/extension_registry/client_abi/fluent_parity.rs"),
     ];
     assert_managed_object_helpers_are_guarded(sources[4]);
     let mut exports: Vec<(String, bool)> = sources
@@ -559,6 +560,7 @@ fn every_exported_c_function_starts_inside_the_shared_panic_boundary() {
         include_str!("../../src/extension_registry/client_abi/fluent.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_crypto.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_kmip30.rs"),
+        include_str!("../../src/extension_registry/client_abi/fluent_parity.rs"),
     ];
     let fluent_symbols: BTreeSet<String> = fluent_c_sources
         .into_iter()

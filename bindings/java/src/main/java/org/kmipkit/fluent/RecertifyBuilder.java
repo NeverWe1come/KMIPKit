@@ -1,7 +1,9 @@
 package org.kmipkit.fluent;
 
 import org.kmipkit.client.KmipClient;
+import org.kmipkit.extensions.AttributeSet;
 import org.kmipkit.extensions.ClientBatchItem;
+import org.kmipkit.extensions.ProtectionStorageMasks;
 import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.TtlvStructure;
 
@@ -37,9 +39,23 @@ public final class RecertifyBuilder extends TypedOperationBuilder<RecertifyBuild
         attributes = replace(attributes, value);
         return this;
     }
+    public RecertifyBuilder attributeSet(AttributeSet value) {
+        ensureOpen();
+        if (value == null) throw new org.kmipkit.InvalidInputException("attribute set is null");
+        try (TtlvStructure structure = value.asItems()) {
+            return attributes(structure);
+        }
+    }
     public RecertifyBuilder protectionStorageMasks(TtlvStructure value) {
         protectionStorageMasks = replace(protectionStorageMasks, value);
         return this;
+    }
+    public RecertifyBuilder protectionStorageMasks(ProtectionStorageMasks value) {
+        ensureOpen();
+        if (value == null) throw new org.kmipkit.InvalidInputException("protection storage masks is null");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return protectionStorageMasks(structure);
+        }
     }
     public RecertifyBuilder certificateRequestUniqueIdentifier(UniqueIdentifier value) {
         ensureOpen();

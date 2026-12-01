@@ -20,10 +20,11 @@ macro_rules! impl_kmip30_builder_methods {
             ///
             /// # Errors
             ///
-            /// This operation currently has no local failure case because the
-            /// builder accepts only required, already typed request fields.
+            /// Returns [`FluentBuildError::InvalidRequest`] when locally decidable
+            /// KMIP 3.0 payload invariants fail (such as mismatched credential type
+            /// or invalid deactivation reason structure).
             pub fn validate(&self) -> Result<(), FluentBuildError> {
-                Ok(())
+                self.validate_request()
             }
 
             /// Builds the existing typed request variant.

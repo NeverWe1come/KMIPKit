@@ -220,15 +220,6 @@ impl Error for SetAttributeError {
 fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<UniqueIdentifier, SetAttributeError> {
-    let fields = payload.children();
-    if fields.len() != 1 {
-        return Err(SetAttributeError::MalformedSuccessPayload);
-    }
-    let field = fields
-        .first()
-        .ok_or(SetAttributeError::MalformedSuccessPayload)?;
-    if field.tag().raw() != UNIQUE_IDENTIFIER {
-        return Err(SetAttributeError::MalformedSuccessPayload);
-    }
-    UniqueIdentifier::from_item(field).ok_or(SetAttributeError::MalformedSuccessPayload)
+    crate::attribute::parse_single_uid_response_payload(payload)
+        .ok_or(SetAttributeError::MalformedSuccessPayload)
 }

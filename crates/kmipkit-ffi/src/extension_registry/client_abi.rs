@@ -7,8 +7,9 @@ use crate::{
     kmipkit_listener_options_v1_t, kmipkit_protocol_version_v1_t, kmipkit_s2c_operation_result_v1_t,
 };
 use crate::{
-    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_capabilities_v2_t,
+    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_capabilities_v2_t, kmipkit_s2c_capabilities_v3_t,
     kmipkit_server_request_handler_v5_t, kmipkit_server_request_handler_v6_t,
+    kmipkit_server_request_handler_v7_t,
 };
 use crate::{kmipkit_server_request_handler_v3_t, kmipkit_server_request_handler_v4_t};
 use zeroize::{Zeroize, Zeroizing};
@@ -21,6 +22,9 @@ mod fluent_crypto;
 
 #[path = "client_abi/fluent_kmip30.rs"]
 pub(super) mod fluent_kmip30;
+
+#[path = "client_abi/fluent_parity.rs"]
+pub(super) mod fluent_parity;
 
 fn c_abi_struct_size<T>() -> u32 {
     u32::try_from(std::mem::size_of::<T>()).unwrap_or(u32::MAX)
@@ -1483,6 +1487,33 @@ pub extern "C" fn kmipkit_client_batch_add_error_continuation_value(
             return record_ffi_error(ERROR_RESOURCE_LIMIT);
         }
         batch.batch_error_continuation_values.push(value);
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_protocol_version(
+    batch: *mut kmipkit_client_batch_t,
+    major: u16,
+    minor: u16,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let version =
+            kmipkit_protocol::ProtocolVersion::from_raw(i32::from(major), i32::from(minor));
+        if !version.is_catalogued() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.protocol_version = Some(version);
         SUCCESS
     })
 }
@@ -10048,6 +10079,95 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_notify(
     })
 }
 
+/// Reads an incoming S2C Notify item with its exact Unique Identifier encoding,
+/// optional Attributes structure, and ordered Attribute Reference items (both
+/// Enumeration tag form and Structure vendor form).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_item_notify_v2(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    item_index: u32,
+    out_unique_identifier: *mut kmipkit_unique_identifier_v1_t,
+    out_attributes: *mut *mut kmipkit_ttlv_structure_t,
+    out_deleted_references: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_unique_identifier.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let batch_handle = read_handle!(batch, IncomingServerBatch);
+        let HandleValue::IncomingServerBatch(batch) = &batch_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let items = batch.items();
+        let idx = item_index as usize;
+        if idx >= items.len() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let Some(req) = items[idx].as_notify() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if !out_attributes.is_null() {
+            unsafe { *out_attributes = ptr::null_mut() };
+        }
+        if !out_deleted_references.is_null() {
+            unsafe { *out_deleted_references = ptr::null_mut() };
+        }
+        if let Some(uid_value) = req.unique_identifier_value() {
+            try_ffi!(write_unique_identifier_v1(
+                out_unique_identifier,
+                Some(uid_value)
+            ));
+        } else {
+            let mut output = try_ffi!(empty_unique_identifier_v1(out_unique_identifier));
+            output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING;
+            output.text_data = req.unique_identifier().as_ptr();
+            output.text_length = u64::try_from(req.unique_identifier().len()).unwrap_or(u64::MAX);
+            unsafe { out_unique_identifier.write(output) };
+        }
+        if !out_attributes.is_null()
+            && let Some(attrs) = req.attributes()
+        {
+            let cloned = try_ffi!(clone_structure(attrs));
+            unsafe {
+                *out_attributes = try_ffi!(try_make_handle(
+                    Kind::Structure,
+                    HandleValue::Structure(cloned),
+                ));
+            }
+        }
+        if !out_deleted_references.is_null() {
+            let mut deleted = kmipkit_ttlv::Structure::new();
+            if req.attribute_reference_items().is_empty() {
+                for reference in req.deleted_attribute_references() {
+                    let cloned = try_ffi!(clone_structure(reference));
+                    let tag = kmipkit_ttlv::Tag::from(kmipkit_ttlv::KmipTag::AttributeReference);
+                    let item = try_ffi!(
+                        kmipkit_ttlv::Item::new(tag, kmipkit_ttlv::Value::structure(cloned))
+                            .map_err(model_status)
+                    );
+                    if deleted.try_push(item).is_err() {
+                        return record_ffi_error(ERROR_RESOURCE_LIMIT);
+                    }
+                }
+            } else {
+                for item in req.attribute_reference_items() {
+                    let cloned = try_ffi!(clone_item(item));
+                    if deleted.try_push(cloned).is_err() {
+                        return record_ffi_error(ERROR_RESOURCE_LIMIT);
+                    }
+                }
+            }
+            unsafe {
+                *out_deleted_references = try_ffi!(try_make_handle(
+                    Kind::Structure,
+                    HandleValue::Structure(deleted),
+                ));
+            }
+        }
+        SUCCESS
+    })
+}
+
 fn write_ttlv_header(out: &mut Vec<u8>, tag_bytes: [u8; 3], item_type: u8, len: usize) {
     out.extend_from_slice(&tag_bytes);
     out.push(item_type);
@@ -10478,6 +10598,135 @@ fn parse_s2c_capabilities_v2(
         .collect::<FfiResult<Vec<_>>>()?;
     base.set_extension_information(information);
     Ok(base)
+}
+
+fn copy_s2c_structure_list(
+    ptr: *const *mut kmipkit_ttlv_structure_t,
+    count: u32,
+) -> FfiResult<Vec<kmipkit_ttlv::Structure>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    if count > MAX_S2C_CAPABILITY_ITEMS {
+        return Err(ERROR_RESOURCE_LIMIT);
+    }
+    if ptr.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let handles = unsafe { std::slice::from_raw_parts(ptr, count as usize) };
+    handles
+        .iter()
+        .map(|&pointer| copy_required_structure_handle(pointer))
+        .collect()
+}
+
+fn copy_s2c_u32_list(ptr: *const u32, count: u32) -> FfiResult<Vec<u32>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    if count > MAX_S2C_CAPABILITY_ITEMS {
+        return Err(ERROR_RESOURCE_LIMIT);
+    }
+    if ptr.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    Ok(unsafe { std::slice::from_raw_parts(ptr, count as usize) }.to_vec())
+}
+
+fn parse_s2c_capabilities_v3(
+    capabilities: *const kmipkit_s2c_capabilities_v3_t,
+) -> FfiResult<kmipkit_protocol::ServerCapabilities> {
+    if capabilities.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let capabilities = unsafe { &*capabilities };
+    if capabilities.struct_size != c_abi_struct_size::<kmipkit_s2c_capabilities_v3_t>()
+        || capabilities.abi_version != 3
+        || capabilities.reserved != 0
+        || capabilities.reserved2 != 0
+    {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let mut caps = parse_s2c_capabilities_v2(&raw const capabilities.base)?;
+    if !capabilities.server_information.is_null() {
+        caps.set_server_information(copy_required_structure_handle(
+            capabilities.server_information,
+        )?);
+    }
+    if capabilities.application_namespaces_count > 0 {
+        if capabilities.application_namespaces_count > MAX_S2C_CAPABILITY_ITEMS {
+            return Err(ERROR_RESOURCE_LIMIT);
+        }
+        if capabilities.application_namespaces.is_null() {
+            return Err(ERROR_INVALID_INPUT);
+        }
+        let spans = unsafe {
+            std::slice::from_raw_parts(
+                capabilities.application_namespaces,
+                capabilities.application_namespaces_count as usize,
+            )
+        };
+        let mut namespaces = Vec::with_capacity(spans.len());
+        for span in spans {
+            let bytes = input_span(span.data, span.length, MAX_FFI_INPUT_BYTES)?;
+            let text = std::str::from_utf8(bytes).map_err(|_| ERROR_INVALID_INPUT)?;
+            namespaces.push(text.to_owned());
+        }
+        caps.set_application_namespaces(namespaces);
+    }
+    if capabilities.attestation_types_count > 0 {
+        caps.set_attestation_types(copy_s2c_u32_list(
+            capabilities.attestation_types,
+            capabilities.attestation_types_count,
+        )?);
+    }
+    if capabilities.rng_parameters_count > 0 {
+        caps.set_rng_parameters(copy_s2c_structure_list(
+            capabilities.rng_parameters,
+            capabilities.rng_parameters_count,
+        )?);
+    }
+    if capabilities.profile_information_count > 0 {
+        caps.set_profile_information(copy_s2c_structure_list(
+            capabilities.profile_information,
+            capabilities.profile_information_count,
+        )?);
+    }
+    if capabilities.validation_information_count > 0 {
+        caps.set_validation_information(copy_s2c_structure_list(
+            capabilities.validation_information,
+            capabilities.validation_information_count,
+        )?);
+    }
+    if capabilities.capability_information_count > 0 {
+        caps.set_capability_information(copy_s2c_structure_list(
+            capabilities.capability_information,
+            capabilities.capability_information_count,
+        )?);
+    }
+    if capabilities.client_registration_methods_count > 0 {
+        caps.set_client_registration_methods(copy_s2c_u32_list(
+            capabilities.client_registration_methods,
+            capabilities.client_registration_methods_count,
+        )?);
+    }
+    if !capabilities.defaults_information.is_null() {
+        caps.set_defaults_information(copy_required_structure_handle(
+            capabilities.defaults_information,
+        )?);
+    }
+    if !capabilities.protection_storage_masks.is_null() {
+        caps.set_protection_storage_masks(copy_required_structure_handle(
+            capabilities.protection_storage_masks,
+        )?);
+    }
+    if capabilities.credential_information_count > 0 {
+        caps.set_credential_information(copy_s2c_structure_list(
+            capabilities.credential_information,
+            capabilities.credential_information_count,
+        )?);
+    }
+    Ok(caps)
 }
 
 fn parse_s2c_operation_result_v1(
@@ -10927,6 +11176,7 @@ struct CServerRequestHandlerAdapterV3 {
     handler_v4: Option<kmipkit_server_request_handler_v4_t>,
     handler_v5: Option<kmipkit_server_request_handler_v5_t>,
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
+    handler_v7: Option<kmipkit_server_request_handler_v7_t>,
     current_batch_item_id: Option<Vec<u8>>,
 }
 
@@ -11032,6 +11282,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
         ))
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle_notify(
         &mut self,
         request: &kmipkit_protocol::ServerNotifyRequest,
@@ -11065,16 +11316,22 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             result_message_length: 0,
         };
         let mut deleted_content = Vec::new();
-        for reference in request.deleted_attribute_references() {
-            let mut content = Vec::new();
-            encode_structure_view_bytes(&reference.view(), &mut content);
-            write_ttlv_header(
-                &mut deleted_content,
-                [0x42, 0x01, 0x3b],
-                0x01,
-                content.len(),
-            );
-            deleted_content.extend_from_slice(&content);
+        if request.attribute_reference_items().is_empty() {
+            for reference in request.deleted_attribute_references() {
+                let mut content = Vec::new();
+                encode_structure_view_bytes(&reference.view(), &mut content);
+                write_ttlv_header(
+                    &mut deleted_content,
+                    [0x42, 0x01, 0x3b],
+                    0x01,
+                    content.len(),
+                );
+                deleted_content.extend_from_slice(&content);
+            }
+        } else {
+            for item in request.attribute_reference_items() {
+                encode_ttlv_item_bytes(item, &mut deleted_content);
+            }
         }
         let mut deleted = Vec::new();
         write_ttlv_header(
@@ -11084,7 +11341,38 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             deleted_content.len(),
         );
         deleted.extend_from_slice(&deleted_content);
-        let code = if let Some(handler) = self.handler_v5 {
+        let code = if let Some(callback) = self.handler_v7.and_then(|h| h.handle_notify_v2) {
+            let mut uid_record = kmipkit_unique_identifier_v1_t {
+                struct_size: c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+                abi_version: 1,
+                kind: crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+                reserved: 0,
+                text_data: uid.as_ptr(),
+                text_length: uid.len() as u64,
+                enumeration_value: 0,
+                integer_value: 0,
+            };
+            if let Some(uid_value) = request.unique_identifier_value()
+                && write_unique_identifier_v1(&raw mut uid_record, Some(uid_value)).is_err()
+            {
+                return Err(s2c_failure_result());
+            }
+            let user_data = self
+                .handler_v7
+                .map_or(self.handler.user_data, |h| h.base.base.user_data);
+            unsafe {
+                callback(
+                    user_data,
+                    &raw const view,
+                    &raw const uid_record,
+                    attr_ptr,
+                    attr_len,
+                    deleted.as_ptr(),
+                    deleted.len() as u64,
+                    &raw mut out_result,
+                )
+            }
+        } else if let Some(handler) = self.handler_v5 {
             let Some(callback) = handler.handle_notify else {
                 return Err(s2c_failure_result());
             };
@@ -11198,6 +11486,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
         Ok(kmipkit_protocol::ServerPutResponse::new())
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle_query(
         &mut self,
         request: &kmipkit_protocol::ServerQueryRequest,
@@ -11233,22 +11522,61 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             result_message_data: ptr::null(),
             result_message_length: 0,
         };
-        let mut out_caps = kmipkit_s2c_capabilities_v2_t {
-            struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v2_t>(),
-            abi_version: 2,
-            base,
-            extension_information: ptr::null(),
-            extension_information_count: 0,
+        let mut out_caps = kmipkit_s2c_capabilities_v3_t {
+            struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v3_t>(),
+            abi_version: 3,
+            base: kmipkit_s2c_capabilities_v2_t {
+                struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v2_t>(),
+                abi_version: 2,
+                base,
+                extension_information: ptr::null(),
+                extension_information_count: 0,
+                reserved: 0,
+            },
+            server_information: ptr::null_mut(),
+            application_namespaces: ptr::null(),
+            application_namespaces_count: 0,
+            attestation_types_count: 0,
+            attestation_types: ptr::null(),
+            rng_parameters: ptr::null(),
+            rng_parameters_count: 0,
+            profile_information_count: 0,
+            profile_information: ptr::null(),
+            validation_information: ptr::null(),
+            validation_information_count: 0,
+            capability_information_count: 0,
+            capability_information: ptr::null(),
+            client_registration_methods: ptr::null(),
+            client_registration_methods_count: 0,
             reserved: 0,
+            defaults_information: ptr::null_mut(),
+            protection_storage_masks: ptr::null_mut(),
+            credential_information: ptr::null(),
+            credential_information_count: 0,
+            reserved2: 0,
         };
+        let v3_query = self.handler_v7.and_then(|handler| handler.handle_query_v3);
         let rich_query = self.handler_v6.and_then(|handler| handler.handle_query);
-        let code = if let Some(callback) = rich_query {
+        let code = if let Some(callback) = v3_query {
+            let user_data = self
+                .handler_v7
+                .map_or(self.handler.user_data, |h| h.base.base.user_data);
+            unsafe {
+                callback(
+                    user_data,
+                    &raw const view,
+                    flags,
+                    &raw mut out_caps,
+                    &raw mut out_result,
+                )
+            }
+        } else if let Some(callback) = rich_query {
             unsafe {
                 callback(
                     self.handler.user_data,
                     &raw const view,
                     flags,
-                    &raw mut out_caps,
+                    &raw mut out_caps.base,
                     &raw mut out_result,
                 )
             }
@@ -11258,7 +11586,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
                     self.handler.user_data,
                     &raw const view,
                     flags,
-                    &raw mut out_caps.base,
+                    &raw mut out_caps.base.base,
                     &raw mut out_result,
                 )
             }
@@ -11272,10 +11600,12 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             };
             return Err(err_result);
         }
-        let caps = if rich_query.is_some() {
-            parse_s2c_capabilities_v2(&raw const out_caps)
+        let caps = if v3_query.is_some() {
+            parse_s2c_capabilities_v3(&raw const out_caps)
+        } else if rich_query.is_some() {
+            parse_s2c_capabilities_v2(&raw const out_caps.base)
         } else {
-            parse_s2c_capabilities_v1(&raw const out_caps.base)
+            parse_s2c_capabilities_v1(&raw const out_caps.base.base)
         }
         .map_err(|_| s2c_failure_result())?;
         Ok(kmipkit_protocol::ServerQueryResponse::respond(
@@ -11505,6 +11835,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v3(
             handler_v4: None,
             handler_v5: None,
             handler_v6: None,
+            handler_v7: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -11562,6 +11893,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v4(
             handler_v4: Some(*handler_ref),
             handler_v5: None,
             handler_v6: None,
+            handler_v7: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -11594,7 +11926,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v5(
         if handler_ref.abi_version != 5 || handler_ref.struct_size != req_size {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, out)
+        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, None, out)
     })
 }
 
@@ -11619,7 +11951,44 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v6(
         {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, &handler.base, Some(*handler), out)
+        dispatch_server_request_v5(dispatcher, batch, &handler.base, Some(*handler), None, out)
+    })
+}
+
+/// Dispatches an incoming Server-to-Client batch with a v7 handler supporting
+/// full v3 Query capabilities and UID-typed Notify callbacks.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v7(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    batch: *mut kmipkit_incoming_server_batch_t,
+    handler: *const kmipkit_server_request_handler_v7_t,
+    out_response: *mut *mut kmipkit_response_message_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        if handler.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let handler = unsafe { &*handler };
+        if handler.abi_version != 7
+            || handler.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v7_t>()
+            || handler.base.abi_version != 6
+            || handler.base.struct_size
+                != c_abi_struct_size::<kmipkit_server_request_handler_v6_t>()
+            || handler.base.base.abi_version != 5
+            || handler.base.base.struct_size
+                != c_abi_struct_size::<kmipkit_server_request_handler_v5_t>()
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &handler.base.base,
+            Some(handler.base),
+            Some(*handler),
+            out,
+        )
     })
 }
 
@@ -11628,6 +11997,7 @@ fn dispatch_server_request_v5(
     batch: *mut kmipkit_incoming_server_batch_t,
     handler_ref: &kmipkit_server_request_handler_v5_t,
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
+    handler_v7: Option<kmipkit_server_request_handler_v7_t>,
     out: &mut *mut kmipkit_response_message_t,
 ) -> i32 {
     let disp_handle = read_handle!(dispatcher, ServerRequestDispatcher);
@@ -11664,6 +12034,7 @@ fn dispatch_server_request_v5(
         }),
         handler_v5: Some(*handler_ref),
         handler_v6,
+        handler_v7,
         current_batch_item_id: None,
     };
     match disp.dispatch(batch_val, &mut adapter) {
@@ -11835,6 +12206,25 @@ pub extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v2(
         let out = out_slot!(out_structure);
         let version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
         let caps = try_ffi!(parse_s2c_capabilities_v2(capabilities));
+        build_s2c_query_response(query_function_flags, version, &caps, out)
+    })
+}
+
+/// Builds a KMIP 2.1/3.0 S2C Query response payload with full capabilities
+/// (including Server Information, RNG Parameters, Profile/Validation/Capability/Credential
+/// Information, Application Namespaces, Attestation Types, Client Registration Methods,
+/// Defaults Information, and Protection Storage Masks).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v3(
+    query_function_flags: u32,
+    version: kmipkit_protocol_version_v1_t,
+    capabilities: *const kmipkit_s2c_capabilities_v3_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_structure);
+        let version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let caps = try_ffi!(parse_s2c_capabilities_v3(capabilities));
         build_s2c_query_response(query_function_flags, version, &caps, out)
     })
 }

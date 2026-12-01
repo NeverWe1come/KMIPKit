@@ -96,6 +96,15 @@ final class NativeFluentRegistry {
     static native void createKeyPairBuilderAddPublicVendorAttribute(
             long builder, String vendor, String name, long value);
 
+    static native void createKeyPairBuilderSetCommonProtectionStorageMasks(
+            long builder, long masks);
+
+    static native void createKeyPairBuilderSetPrivateProtectionStorageMasks(
+            long builder, long masks);
+
+    static native void createKeyPairBuilderSetPublicProtectionStorageMasks(
+            long builder, long masks);
+
     static native void createKeyPairBuilderValidate(long builder);
 
     static native long createKeyPairBuilderBuildBatchItem(long builder);

@@ -4126,37 +4126,16 @@ fn c_request_matches_pkcs11_fixture(encoded: &[u8]) -> bool {
                         return false;
                     }
                     let interface_matches = fields[0].with_value(|value| {
-                        let ValueView::Structure(interface) = value else {
-                            return false;
-                        };
-                        interface.children().len() == 1
-                            && interface.children()[0].tag().raw() == 0x0042_0159
-                            && interface.children()[0].with_value(|value| {
-                                matches!(value, ValueView::TextString(actual) if actual == "test-interface")
-                            })
+                        matches!(value, ValueView::TextString(actual) if actual == "test-interface")
                     });
                     let function_matches = fields[1].with_value(|value| {
-                        let ValueView::Structure(function) = value else {
-                            return false;
-                        };
-                        function.children().len() == 1
-                            && function.children()[0].tag().raw() == 0x0042_015a
-                            && function.children()[0].with_value(|value| {
-                                matches!(value, ValueView::Integer(actual) if *actual == -12345)
-                            })
+                        matches!(value, ValueView::Integer(actual) if *actual == -12345)
                     });
                     let correlation_matches = fields[2].with_value(|value| {
                         matches!(value, ValueView::ByteString(actual) if actual == b"pkcs11-correlation")
                     });
                     let input_matches = fields[3].with_value(|value| {
-                        let ValueView::Structure(input) = value else {
-                            return false;
-                        };
-                        input.children().len() == 1
-                            && input.children()[0].tag().raw() == 0x0042_015b
-                            && input.children()[0].with_value(|value| {
-                                matches!(value, ValueView::ByteString(actual) if actual == b"opaque-input")
-                            })
+                        matches!(value, ValueView::ByteString(actual) if actual == b"opaque-input")
                     });
                     interface_matches && function_matches && correlation_matches && input_matches
                 })

@@ -283,18 +283,26 @@ fn parse_success_payload(
 
     for child in payload.children() {
         match child.tag().raw() {
-            UNIQUE_IDENTIFIER if unique_identifier.is_none() && attribute_references.is_empty() => {
+            UNIQUE_IDENTIFIER => {
+                if unique_identifier.is_some() || !attribute_references.is_empty() {
+                    return Err(GetAttributeListError::MalformedSuccessPayload);
+                }
                 unique_identifier = UniqueIdentifier::from_item(child);
                 if unique_identifier.is_none() {
                     return Err(GetAttributeListError::MalformedSuccessPayload);
                 }
             }
-            ATTRIBUTE_REFERENCE if unique_identifier.is_some() => {
+            ATTRIBUTE_REFERENCE => {
+                if unique_identifier.is_none() {
+                    return Err(GetAttributeListError::MalformedSuccessPayload);
+                }
                 let reference = AttributeReference::try_from_ttlv_item(child)
                     .map_err(GetAttributeListError::MalformedAttributeReference)?;
                 attribute_references.push(reference);
             }
-            _ => return Err(GetAttributeListError::MalformedSuccessPayload),
+            // The validated source ResponseMessage remains available to callers
+            // for exact generic inspection of extension or future fields.
+            _ => {}
         }
     }
 

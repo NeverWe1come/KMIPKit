@@ -239,15 +239,6 @@ impl Error for DeleteAttributeError {
 fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<UniqueIdentifier, DeleteAttributeError> {
-    let fields = payload.children();
-    if fields.len() != 1 {
-        return Err(DeleteAttributeError::MalformedSuccessPayload);
-    }
-    let field = fields
-        .first()
-        .ok_or(DeleteAttributeError::MalformedSuccessPayload)?;
-    if field.tag().raw() != UNIQUE_IDENTIFIER {
-        return Err(DeleteAttributeError::MalformedSuccessPayload);
-    }
-    UniqueIdentifier::from_item(field).ok_or(DeleteAttributeError::MalformedSuccessPayload)
+    crate::attribute::parse_single_uid_response_payload(payload)
+        .ok_or(DeleteAttributeError::MalformedSuccessPayload)
 }

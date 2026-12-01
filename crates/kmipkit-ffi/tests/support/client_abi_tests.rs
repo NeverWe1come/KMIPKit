@@ -12537,6 +12537,7 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
         handler_v4: Some(v4),
         handler_v5: Some(v5),
         handler_v6: None,
+        handler_v7: None,
         current_batch_item_id: None,
     };
 

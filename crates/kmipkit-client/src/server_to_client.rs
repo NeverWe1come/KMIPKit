@@ -314,6 +314,20 @@ impl IncomingServerBatch {
         u32::try_from(self.items.len()).unwrap_or(u32::MAX)
     }
 
+    /// Returns the raw Batch Error Continuation Option from the request header, if present.
+    #[must_use]
+    pub fn batch_error_continuation_option(&self) -> Option<u32> {
+        self.message.header().batch_error_continuation_option()
+    }
+
+    /// Returns the effective Batch Error Continuation Option (`2 = Stop` when omitted).
+    #[must_use]
+    pub fn effective_batch_error_continuation_option(&self) -> u32 {
+        self.message
+            .header()
+            .effective_batch_error_continuation_option()
+    }
+
     /// Returns an iterator over the request item views.
     #[must_use]
     pub fn items(&self) -> Vec<ServerRequestItemView<'_>> {
@@ -426,10 +440,12 @@ impl ServerRequestDispatcher {
         handler: &mut dyn ServerRequestHandler,
     ) -> Result<ResponseMessage, ClientError> {
         let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
+        let continue_on_error = batch.effective_batch_error_continuation_option() == 1;
 
         for item_view in batch.items() {
             let unique_id = item_view.unique_batch_item_id().map(<[u8]>::to_vec);
             handler.set_current_batch_item(&item_view);
+            let mut item_failed = false;
 
             match item_view.payload {
                 ServerRequestItemPayload::DiscoverVersions(req) => {
@@ -441,6 +457,7 @@ impl ServerRequestDispatcher {
                                 .map_err(map_protocol_err)?;
                         }
                         Err(result) => {
+                            item_failed = true;
                             builder
                                 .add_failure_item(
                                     DISCOVER_VERSIONS_OPERATION,
@@ -461,6 +478,7 @@ impl ServerRequestDispatcher {
                             .map_err(map_protocol_err)?;
                     }
                     Err(result) => {
+                        item_failed = true;
                         builder
                             .add_failure_item(
                                 NOTIFY_OPERATION,
@@ -480,6 +498,7 @@ impl ServerRequestDispatcher {
                             .map_err(map_protocol_err)?;
                     }
                     Err(result) => {
+                        item_failed = true;
                         builder
                             .add_failure_item(
                                 PUT_OPERATION,
@@ -511,6 +530,7 @@ impl ServerRequestDispatcher {
                                 .map_err(map_protocol_err)?;
                         }
                         Err(result) => {
+                            item_failed = true;
                             builder
                                 .add_failure_item(
                                     QUERY_OPERATION,
@@ -532,6 +552,7 @@ impl ServerRequestDispatcher {
                                 .map_err(map_protocol_err)?;
                         }
                         Err(result) => {
+                            item_failed = true;
                             builder
                                 .add_failure_item(
                                     SET_ENDPOINT_ROLE_OPERATION,
@@ -545,6 +566,7 @@ impl ServerRequestDispatcher {
                     }
                 }
                 ServerRequestItemPayload::Unknown { operation } => {
+                    item_failed = true;
                     builder
                         .add_failure_item(
                             *operation,
@@ -555,6 +577,10 @@ impl ServerRequestDispatcher {
                         )
                         .map_err(map_protocol_err)?;
                 }
+            }
+
+            if item_failed && !continue_on_error {
+                break;
             }
         }
 

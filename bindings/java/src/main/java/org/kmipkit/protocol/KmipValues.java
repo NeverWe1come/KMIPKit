@@ -1445,6 +1445,20 @@ public final class KmipValues {
         public static final long PROCESS = 0x0000003AL;
         /** Ping; KMIPKIT-ELEM-ENUM-VALUE-OPERATION-PING-0000003B; KMIPKIT-SRC-spec §11.36. */
         public static final long PING = 0x0000003BL;
+        /** Create Group; KMIP 3.0 §11.37, Table 584. */
+        public static final long CREATE_GROUP = 0x0000003CL;
+        /** Obliterate; KMIP 3.0 §11.37, Table 584. */
+        public static final long OBLITERATE = 0x0000003DL;
+        /** Create User; KMIP 3.0 §11.37, Table 584. */
+        public static final long CREATE_USER = 0x0000003EL;
+        /** Create Credential; KMIP 3.0 §11.37, Table 584. */
+        public static final long CREATE_CREDENTIAL = 0x0000003FL;
+        /** Deactivate; KMIP 3.0 §11.37, Table 584. */
+        public static final long DEACTIVATE = 0x00000040L;
+        /** Encapsulate; KMIP 3.0 §11.37, Table 584. */
+        public static final long ENCAPSULATE = 0x00000041L;
+        /** Decapsulate; KMIP 3.0 §11.37, Table 584. */
+        public static final long DECAPSULATE = 0x00000042L;
         /** Returns the assigned catalog name, or null for an unknown raw value. */
         public static String name(long raw) {
             if (raw < 0 || raw > 0xFFFF_FFFFL) return null;
@@ -1508,6 +1522,13 @@ public final class KmipValues {
                 case 0x00000039 -> "Query Asynchronous Requests";
                 case 0x0000003A -> "Process";
                 case 0x0000003B -> "Ping";
+                case 0x0000003C -> "Create Group";
+                case 0x0000003D -> "Obliterate";
+                case 0x0000003E -> "Create User";
+                case 0x0000003F -> "Create Credential";
+                case 0x00000040 -> "Deactivate";
+                case 0x00000041 -> "Encapsulate";
+                case 0x00000042 -> "Decapsulate";
                 default -> null;
             };
         }

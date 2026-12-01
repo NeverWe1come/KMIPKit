@@ -979,3 +979,21 @@ fn successful_response_rejects_each_mistyped_table_221_required_field() {
         );
     }
 }
+
+#[test]
+fn successful_response_tolerates_trailing_vendor_extension_field() {
+    let payload = successful_payload([
+        object_type_item(Value::enumeration(SYMMETRIC_KEY_OBJECT_TYPE)),
+        unique_identifier_item(Value::text_string(OBJECT_IDENTIFIER.to_owned())),
+        opaque_symmetric_key(),
+        item(TEST_EXTENSION_TAG, Value::integer(7)),
+    ]);
+    let message = response_message(SUCCESS, None, None, Some(payload));
+    let item = message.batch_items().next().expect("batch item");
+    let response = GetResponse::try_from_response_item(item)
+        .expect("trailing vendor extension field is tolerated");
+    assert_eq!(
+        response.unique_identifier(),
+        Some(&UniqueIdentifier::TextString(OBJECT_IDENTIFIER.to_owned()))
+    );
+}

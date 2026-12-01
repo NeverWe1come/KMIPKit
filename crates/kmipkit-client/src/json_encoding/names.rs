@@ -103,6 +103,12 @@ fn metadata() -> &'static Names {
                 _ => (),
             }
         }
+        // KMIP 3.0 §11.58 Table 605 spells §4.35.5 "Derivation Base Object Link"
+        // (0x420192) as "Derivation Object Link". Accept both normalized names.
+        names
+            .tags_by_name
+            .entry("DerivationObjectLink".to_owned())
+            .or_insert(0x0042_0192);
         names
     })
 }

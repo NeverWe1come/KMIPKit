@@ -1,14 +1,28 @@
 package org.kmipkit.extensions;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.kmipkit.InvalidInputException;
+import org.kmipkit.ttlv.Tag;
+import org.kmipkit.ttlv.TtlvCodec;
+import org.kmipkit.ttlv.TtlvItem;
+import org.kmipkit.ttlv.TtlvItemType;
+import org.kmipkit.ttlv.TtlvItemView;
+import org.kmipkit.ttlv.TtlvStructure;
+import org.kmipkit.ttlv.TtlvStructureView;
+import org.kmipkit.ttlv.TtlvValueView;
 
 /** Lossless KMIP §5.5 Attribute Reference in raw tag or exact name form. */
 public final class AttributeReference {
     static final int KIND_TAG = 1;
     static final int KIND_NAME = 2;
+    private static final int TAG_ATTRIBUTE_REFERENCE = 0x0042_013B;
+    private static final int TAG_ATTRIBUTE_NAME = 0x0042_000A;
+    private static final int TAG_VENDOR_IDENTIFICATION = 0x0042_009D;
 
     private final int kind;
     private final long tagValue;
@@ -61,6 +75,83 @@ public final class AttributeReference {
     /** Returns the raw unsigned tag value when this reference uses tag form. */
     public OptionalLong tagValue() {
         return isTag() ? OptionalLong.of(tagValue) : OptionalLong.empty();
+    }
+
+    /**
+     * Parses a TTLV Structure (such as Notify Deleted Attribute References) into typed AttributeReference entries.
+     */
+    public static List<AttributeReference> parseFromStructure(TtlvStructure structure) {
+        if (structure == null) {
+            return List.of();
+        }
+        try (TtlvStructureView view = structure.view()) {
+            return parseFromStructureView(view);
+        }
+    }
+
+    /**
+     * Parses an encoded TTLV Structure payload (such as the Deleted Attribute References bytes in handleNotify)
+     * into typed AttributeReference entries.
+     */
+    public static List<AttributeReference> parseAttributeReferences(byte[] payloadTtlv) {
+        if (payloadTtlv == null || payloadTtlv.length == 0) {
+            return List.of();
+        }
+        try (TtlvItem item = TtlvCodec.decode(payloadTtlv);
+                TtlvItemView itemView = item.view();
+                TtlvValueView valueView = itemView.value()) {
+            if (valueView.itemType() != TtlvItemType.Structure) {
+                throw new InvalidInputException("Deleted Attribute References TTLV must be a Structure");
+            }
+            try (TtlvStructureView structView = valueView.structure()) {
+                return parseFromStructureView(structView);
+            }
+        }
+    }
+
+    private static List<AttributeReference> parseFromStructureView(TtlvStructureView view) {
+        long count = view.itemCount();
+        List<AttributeReference> references = new ArrayList<>();
+        for (long i = 0; i < count; i++) {
+            try (TtlvItemView itemView = view.itemAt(i);
+                    Tag tag = itemView.tag();
+                    TtlvValueView val = itemView.value()) {
+                if (tag.raw() != TAG_ATTRIBUTE_REFERENCE) {
+                    continue;
+                }
+                TtlvItemType type = val.itemType();
+                if (type == TtlvItemType.Enumeration) {
+                    references.add(AttributeReference.tag(val.enumeration()));
+                } else if (type == TtlvItemType.Structure) {
+                    String vendor = null;
+                    String attrName = null;
+                    try (TtlvStructureView nested = val.structure()) {
+                        long nestedCount = nested.itemCount();
+                        for (long j = 0; j < nestedCount; j++) {
+                            try (TtlvItemView child = nested.itemAt(j);
+                                    Tag childTag = child.tag();
+                                    TtlvValueView childVal = child.value()) {
+                                int raw = childTag.raw();
+                                if (raw == TAG_VENDOR_IDENTIFICATION
+                                        && childVal.itemType() == TtlvItemType.TextString) {
+                                    vendor = new String(childVal.bytes(), StandardCharsets.UTF_8);
+                                } else if (raw == TAG_ATTRIBUTE_NAME
+                                        && childVal.itemType() == TtlvItemType.TextString) {
+                                    attrName = new String(childVal.bytes(), StandardCharsets.UTF_8);
+                                }
+                            }
+                        }
+                    }
+                    if (vendor == null || attrName == null) {
+                        throw new InvalidInputException("Attribute Reference Structure is incomplete");
+                    }
+                    references.add(AttributeReference.name(vendor, attrName));
+                } else {
+                    throw new InvalidInputException("Attribute Reference must be Enumeration or Structure");
+                }
+            }
+        }
+        return List.copyOf(references);
     }
 
     /** Returns the exact Vendor Identification for name-form references. */

@@ -70,9 +70,9 @@ use crate::{
     kmipkit_credential_validation_error_v1_t, kmipkit_credential_value_t,
     kmipkit_credential_view_t, kmipkit_crypto_operation_builder_t,
     kmipkit_cryptographic_parameters_fields_v1_t, kmipkit_cryptographic_parameters_fields_v2_t,
-    kmipkit_cryptographic_parameters_t, kmipkit_delete_attribute_builder_t,
-    kmipkit_delete_attribute_request_t, kmipkit_device_credential_t,
-    kmipkit_extension_child_rule_t, kmipkit_extension_compatibility_t,
+    kmipkit_cryptographic_parameters_fields_v3_t, kmipkit_cryptographic_parameters_t,
+    kmipkit_delete_attribute_builder_t, kmipkit_delete_attribute_request_t,
+    kmipkit_device_credential_t, kmipkit_extension_child_rule_t, kmipkit_extension_compatibility_t,
     kmipkit_extension_definition_t, kmipkit_extension_discriminator_t,
     kmipkit_extension_identity_t, kmipkit_extension_information_t,
     kmipkit_extension_order_constraint_t, kmipkit_extension_recognition_t,
@@ -609,6 +609,10 @@ enum Kind {
     RoleReversedSession,
     IncomingServerBatch,
     ServerRequestDispatcher,
+    FluentBuilder,
+    ProtectionStorageMasksBuilder,
+    AttributeSetBuilder,
+    KeyWrappingSpecificationBuilder,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -855,6 +859,10 @@ enum HandleValue {
     RoleReversedSession(Arc<Mutex<kmipkit_client::RoleReversedSession>>),
     IncomingServerBatch(Arc<kmipkit_client::IncomingServerBatch>),
     ServerRequestDispatcher(Arc<Mutex<kmipkit_client::ServerRequestDispatcher>>),
+    FluentBuilder(Mutex<Option<client_abi::fluent_parity::FluentBuilderState>>),
+    ProtectionStorageMasksBuilder(Mutex<kmipkit_protocol::ProtectionStorageMasks>),
+    AttributeSetBuilder(Mutex<Vec<Item>>),
+    KeyWrappingSpecificationBuilder(Mutex<client_abi::fluent_parity::KeyWrappingSpecState>),
 }
 
 struct ValidationReportSnapshot {
@@ -924,6 +932,7 @@ struct Handle {
 
 struct ClientBatchBuilder {
     items: Vec<ClientBatchItem>,
+    protocol_version: Option<kmipkit_protocol::ProtocolVersion>,
     authentication: Option<Authentication>,
     request_time_stamp: Option<i64>,
     batch_order_option: Option<bool>,
@@ -963,6 +972,7 @@ impl ClientBatchBuilder {
     fn new() -> Self {
         Self {
             items: Vec::new(),
+            protocol_version: None,
             authentication: None,
             request_time_stamp: None,
             batch_order_option: None,
@@ -978,6 +988,9 @@ impl ClientBatchBuilder {
 
     fn into_batch(self) -> ClientBatch {
         let mut batch = ClientBatch::from_items(self.items);
+        if let Some(version) = self.protocol_version {
+            batch = batch.with_protocol_version(version);
+        }
         if let Some(authentication) = self.authentication {
             batch = batch.with_authentication(authentication);
         }
@@ -7756,6 +7769,60 @@ pub extern "C" fn kmipkit_revoke_request_create(
     })
 }
 
+/// Builds a KMIP Revoke request with an optional Revocation Reason handle.
+///
+/// When `reason` is non-null, it is consumed at function entry. When `reason` is
+/// null, a KMIP 3.0 Revoke request without Revocation Reason is created.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_revoke_request_create_v2(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    reason: *mut kmipkit_revocation_reason_t,
+    has_compromise_occurrence_date: u8,
+    compromise_occurrence_date: i64,
+    out_request: *mut *mut kmipkit_revoke_request_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_request);
+        let reason_payload = if reason.is_null() {
+            None
+        } else {
+            let _ = read_handle!(reason, RevocationReason);
+            let consumed = try_ffi!(owned_payload(reason, Kind::RevocationReason));
+            let HandleValue::RevocationReason { reason, message } = consumed else {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            };
+            Some((reason, message))
+        };
+        let identifier = try_ffi!(copy_unique_identifier(unique_identifier));
+        let has_date = match has_compromise_occurrence_date {
+            0 => false,
+            1 => true,
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let mut request = match reason_payload {
+            Some((reason, message)) => {
+                let mut req = RevokeRequest::new(reason);
+                if let Some(message) = message {
+                    req = req.with_revocation_message(message);
+                }
+                req
+            }
+            None => RevokeRequest::without_reason(),
+        };
+        if let Some(identifier) = identifier {
+            request = request.with_unique_identifier(identifier);
+        }
+        if has_date {
+            request = request.with_compromise_occurrence_date(compromise_occurrence_date);
+        }
+        *out = try_ffi!(try_make_handle(
+            Kind::RevokeRequest,
+            HandleValue::RevokeRequest(Box::new(request)),
+        ));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_register_request_with_opaque_object_context(
     request: *mut kmipkit_register_request_t,
@@ -7833,7 +7900,6 @@ pub extern "C" fn kmipkit_client_batch_item_register(
     })
 }
 
-/// Consumes a Revoke request and validates its SHALL NOT date constraint.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_revoke(
     request: *mut kmipkit_revoke_request_t,
@@ -7841,15 +7907,21 @@ pub extern "C" fn kmipkit_client_batch_item_revoke(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
+        {
+            let borrowed = read_handle!(request, RevokeRequest);
+            let HandleValue::RevokeRequest(req) = &borrowed.value else {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            };
+            if req.compromise_occurrence_date().is_some()
+                && !matches!(req.revocation_reason().raw(), 2 | 3)
+            {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+        }
         let request = try_ffi!(owned_payload(request, Kind::RevokeRequest));
         let HandleValue::RevokeRequest(request) = request else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        if request.compromise_occurrence_date().is_some()
-            && !matches!(request.revocation_reason().raw(), 2 | 3)
-        {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
         *out = try_ffi!(try_make_handle(
             Kind::BatchItem,
             HandleValue::BatchItem(Box::new(ClientBatchItem::new(ClientRequest::Revoke(

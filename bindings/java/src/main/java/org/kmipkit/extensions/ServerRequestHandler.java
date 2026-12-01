@@ -1,5 +1,6 @@
 package org.kmipkit.extensions;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.kmipkit.protocol.VersionGate.ProtocolVersion;
@@ -23,6 +24,24 @@ public interface ServerRequestHandler {
             ItemView item, byte[] uniqueIdentifier, byte[] attributesTtlv,
             byte[] deletedAttributeReferencesTtlv) {
         return handleNotify(item, uniqueIdentifier, attributesTtlv);
+    }
+
+    /** Receives a typed UniqueIdentifier (supporting KMIP 3.0 Identifier/Reference/NameReference) and ordered Attribute Reference TTLV. */
+    default S2cOperationResult handleNotify(
+            ItemView item,
+            UniqueIdentifier uniqueIdentifier,
+            byte[] attributesTtlv,
+            byte[] deletedAttributeReferencesTtlv) {
+        byte[] uidBytes = uniqueIdentifier != null && uniqueIdentifier.isText()
+                ? uniqueIdentifier.text().getBytes(StandardCharsets.UTF_8)
+                : new byte[0];
+        return handleNotify(item, uidBytes, attributesTtlv, deletedAttributeReferencesTtlv);
+    }
+
+    /** Parses raw Deleted Attribute References TTLV bytes passed to handleNotify into typed AttributeReference instances. */
+    default List<AttributeReference> parseDeletedAttributeReferences(
+            byte[] deletedAttributeReferencesTtlv) {
+        return AttributeReference.parseAttributeReferences(deletedAttributeReferencesTtlv);
     }
 
     S2cOperationResult handlePut(

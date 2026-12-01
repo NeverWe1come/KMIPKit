@@ -1018,9 +1018,12 @@ impl BoundaryAudit {
             is_exact_batch_response_iterator(execute_root_scope, impl_type, signature);
         let raw_response_accessor =
             is_exact_raw_response_accessor(execute_root_scope, impl_type, signature);
-        let fluent_root_scope = self.is_source_root(Path::new("fluent.rs"));
+        let fluent_root_scope = self.is_source_root(Path::new("fluent.rs"))
+            || self.is_source_root(Path::new("fluent_remaining.rs"));
         let fluent_kmip30_ciphertext =
             is_exact_fluent_kmip30_ciphertext(fluent_root_scope, impl_type, signature);
+        let fluent_remaining_entry =
+            is_exact_fluent_remaining_entry(fluent_root_scope, impl_type, signature);
         let registry_value_validation = is_exact_registry_value_validation(
             self.is_source_root(Path::new("extension_registry.rs")),
             impl_type,
@@ -1080,6 +1083,8 @@ impl BoundaryAudit {
                         && is_exact_fluent_explicit_attribute_argument(signature, index)
                     || fluent_explicit_value && index == 1
                     || fluent_kmip30_ciphertext && index == 2
+                    || fluent_remaining_entry
+                        && is_exact_fluent_remaining_entry_argument(signature, index)
                 {
                     continue;
                 }
@@ -2701,12 +2706,12 @@ fn is_exact_fluent_operation_ttlv_value(
     signature: &syn::Signature,
 ) -> bool {
     let expected_argument = match (impl_type, signature.ident.to_string().as_str()) {
-        (Some("LocateBuilder"), "attributes")
+        (Some("LocateBuilder" | "CertifyBuilder" | "JoinSplitKeyBuilder"), "attributes")
         | (
             Some("RekeyKeyPairBuilder"),
             "common_attributes" | "private_key_attributes" | "public_key_attributes",
         ) => "AttributeSet",
-        (Some("GetBuilder"), "key_wrapping_specification")
+        (Some("GetBuilder" | "ExportBuilder"), "key_wrapping_specification")
         | (Some("RekeyBuilder" | "RecertifyBuilder"), "attributes" | "protection_storage_masks")
         | (
             Some("RekeyKeyPairBuilder"),
@@ -2725,7 +2730,12 @@ fn is_exact_fluent_operation_ttlv_value(
                 | "HashBuilder",
             ),
             "cryptographic_parameters_structure",
-        ) => "Structure",
+        )
+        | (Some("DelegatedLoginBuilder" | "LoginBuilder"), "usage_limits")
+        | (Some("Pkcs11Builder"), "interface" | "input_parameters")
+        | (Some("ReProvisionBuilder"), "certificate_request" | "certificate")
+        | (Some("SetDefaultsBuilder"), "defaults_information")
+        | (Some("ValidateBuilder"), "certificate") => "Structure",
         _ => return false,
     };
     fluent_root_scope
@@ -2750,6 +2760,82 @@ fn is_exact_fluent_operation_ttlv_value(
             Some(syn::FnArg::Typed(argument))
                 if argument.attrs.is_empty() && is_plain_type_path(&argument.ty, expected_argument)
         )
+}
+
+fn is_builder_return_type(ty: &Type, expected: &str) -> bool {
+    matches!(ty, Type::Path(path)
+        if path.qself.is_none()
+            && path.path.leading_colon.is_none()
+            && path.path.segments.len() == 1
+            && path.path.segments[0].ident == expected)
+}
+
+fn is_exact_fluent_remaining_entry(
+    fluent_root_scope: bool,
+    impl_type: Option<&str>,
+    signature: &syn::Signature,
+) -> bool {
+    if !fluent_root_scope
+        || impl_type != Some("RequestBuilder")
+        || !signature.generics.params.is_empty()
+        || signature.generics.where_clause.is_some()
+        || signature.asyncness.is_some()
+        || signature.constness.is_some()
+        || signature.unsafety.is_some()
+        || signature.abi.is_some()
+        || signature.variadic.is_some()
+        || !matches!(
+            signature.inputs.first(),
+            Some(syn::FnArg::Receiver(receiver))
+                if receiver.reference.is_none()
+                    && receiver.colon_token.is_none()
+                    && receiver.attrs.is_empty()
+        )
+    {
+        return false;
+    }
+    match signature.ident.to_string().as_str() {
+        "delegated_login" => {
+            signature.inputs.len() == 2
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Structure"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "DelegatedLoginBuilder"))
+        }
+        "pkcs11" => {
+            signature.inputs.len() == 2
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Structure"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "Pkcs11Builder"))
+        }
+        "set_constraints" => {
+            signature.inputs.len() == 2
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Structure"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "SetConstraintsBuilder"))
+        }
+        "import" => {
+            signature.inputs.len() == 5
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "UniqueIdentifier"))
+                && matches!(signature.inputs.get(2), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "ObjectType"))
+                && matches!(signature.inputs.get(3), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "AttributeSet"))
+                && matches!(signature.inputs.get(4), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Item"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "ImportBuilder"))
+        }
+        "import_managed_object" => {
+            signature.inputs.len() == 4
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "UniqueIdentifier"))
+                && matches!(signature.inputs.get(2), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "ManagedObject"))
+                && matches!(signature.inputs.get(3), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "AttributeSet"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "ImportManagedObjectBuilder"))
+        }
+        _ => false,
+    }
+}
+
+fn is_exact_fluent_remaining_entry_argument(signature: &syn::Signature, index: usize) -> bool {
+    match signature.ident.to_string().as_str() {
+        "delegated_login" | "pkcs11" | "set_constraints" => index == 1,
+        "import" => matches!(index, 3 | 4),
+        "import_managed_object" => index == 3,
+        _ => false,
+    }
 }
 
 fn is_exact_fluent_crypto_secret_input(

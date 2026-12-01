@@ -695,6 +695,166 @@ impl<'a> RequestBuilder<'a> {
             execution: FluentBuilderExecution::new(self.client),
         }
     }
+
+    /// Begins a typed Cancel request (`0x19`).
+    #[must_use]
+    pub fn cancel(self, asynchronous_correlation_value: SecretBytes) -> CancelBuilder<'a> {
+        CancelBuilder::new(self.client, asynchronous_correlation_value)
+    }
+
+    /// Begins a typed Certify request (`0x06`).
+    #[must_use]
+    pub fn certify(self) -> CertifyBuilder<'a> {
+        CertifyBuilder::new(self.client)
+    }
+
+    /// Begins a typed Delegated Login request (`0x2F`).
+    #[must_use]
+    pub fn delegated_login(self, rights: Structure) -> DelegatedLoginBuilder<'a> {
+        DelegatedLoginBuilder::new(self.client, rights)
+    }
+
+    /// Begins a typed Export request (`0x2B`).
+    #[must_use]
+    pub fn export(self) -> ExportBuilder<'a> {
+        ExportBuilder::new(self.client)
+    }
+
+    /// Begins a typed Import request (`0x2A`).
+    #[must_use]
+    pub fn import(
+        self,
+        unique_identifier: UniqueIdentifier,
+        object_type: ObjectType,
+        attributes: AttributeSet,
+        object: Item,
+    ) -> ImportBuilder<'a> {
+        ImportBuilder::new(
+            self.client,
+            unique_identifier,
+            object_type,
+            attributes,
+            object,
+        )
+    }
+
+    /// Begins a typed Import request (`0x2A`) from a typed [`ManagedObject`].
+    #[must_use]
+    pub fn import_managed_object(
+        self,
+        unique_identifier: UniqueIdentifier,
+        object: ManagedObject,
+        attributes: AttributeSet,
+    ) -> ImportManagedObjectBuilder<'a> {
+        ImportManagedObjectBuilder::new(self.client, unique_identifier, object, attributes)
+    }
+
+    /// Begins a typed Interop request (`0x34`).
+    #[must_use]
+    pub fn interop(
+        self,
+        interop_function: u32,
+        interop_identifier: kmipkit_protocol::SecretText,
+    ) -> InteropBuilder<'a> {
+        InteropBuilder::new(self.client, interop_function, interop_identifier)
+    }
+
+    /// Begins a typed Join Split Key request (`0x29`).
+    #[must_use]
+    pub fn join_split_key(
+        self,
+        object_type: ObjectType,
+        references: Vec<kmipkit_protocol::SplitKeyReference>,
+    ) -> JoinSplitKeyBuilder<'a> {
+        JoinSplitKeyBuilder::new(self.client, object_type, references)
+    }
+
+    /// Begins a typed Log request (`0x2C`).
+    #[must_use]
+    pub fn log(self, log_message: kmipkit_protocol::SecretText) -> LogBuilder<'a> {
+        LogBuilder::new(self.client, log_message)
+    }
+
+    /// Begins a typed Login request (`0x2D`).
+    #[must_use]
+    pub fn login(self) -> LoginBuilder<'a> {
+        LoginBuilder::new(self.client)
+    }
+
+    /// Begins a typed Logout request (`0x2E`).
+    #[must_use]
+    pub fn logout(self, ticket: kmipkit_protocol::Ticket) -> LogoutBuilder<'a> {
+        LogoutBuilder::new(self.client, ticket)
+    }
+
+    /// Begins a typed PKCS#11 request (`0x33`) with an explicit Function Structure.
+    #[must_use]
+    pub fn pkcs11(self, function: Structure) -> Pkcs11Builder<'a> {
+        Pkcs11Builder::new(self.client, function)
+    }
+
+    /// Begins a typed PKCS#11 request (`0x33`) for a standard Function code.
+    #[must_use]
+    pub fn pkcs11_code(self, function: u32) -> Pkcs11Builder<'a> {
+        Pkcs11Builder::with_function_code(self.client, function)
+    }
+
+    /// Begins a typed PKCS#11 request (`0x33`) for a vendor Function Integer.
+    #[must_use]
+    pub fn pkcs11_vendor(self, function: i32) -> Pkcs11Builder<'a> {
+        Pkcs11Builder::with_vendor_function(self.client, function)
+    }
+
+    /// Begins a typed Poll request (`0x1A`).
+    #[must_use]
+    pub fn poll(self, asynchronous_correlation_value: SecretBytes) -> PollBuilder<'a> {
+        PollBuilder::new(self.client, asynchronous_correlation_value)
+    }
+
+    /// Begins a typed Process request (`0x3A`).
+    #[must_use]
+    pub fn process(self, asynchronous_correlation_value: SecretBytes) -> ProcessBuilder<'a> {
+        ProcessBuilder::new(self.client, asynchronous_correlation_value)
+    }
+
+    /// Begins a typed Query Asynchronous Requests request (`0x39`).
+    #[must_use]
+    pub fn query_async_requests(self) -> QueryAsyncRequestsBuilder<'a> {
+        QueryAsyncRequestsBuilder::new(self.client)
+    }
+
+    /// Begins a typed Re-Provision request (`0x35`).
+    #[must_use]
+    pub fn reprovision(self) -> ReProvisionBuilder<'a> {
+        ReProvisionBuilder::new(self.client)
+    }
+
+    /// Begins a typed Set Constraints request (`0x37`).
+    #[must_use]
+    pub fn set_constraints(self, constraints: Structure) -> SetConstraintsBuilder<'a> {
+        SetConstraintsBuilder::new(self.client, constraints)
+    }
+
+    /// Begins a typed Set Defaults request (`0x36`).
+    #[must_use]
+    pub fn set_defaults(self) -> SetDefaultsBuilder<'a> {
+        SetDefaultsBuilder::new(self.client)
+    }
+
+    /// Begins a typed Set Endpoint Role request (`0x32`).
+    #[must_use]
+    pub fn set_endpoint_role(
+        self,
+        endpoint_role: kmipkit_protocol::EndpointRole,
+    ) -> SetEndpointRoleBuilder<'a> {
+        SetEndpointRoleBuilder::new(self.client, endpoint_role)
+    }
+
+    /// Begins a typed Validate request (`0x17`).
+    #[must_use]
+    pub fn validate(self) -> ValidateBuilder<'a> {
+        ValidateBuilder::new(self.client)
+    }
 }
 
 /// A fluent generic Create builder for OASIS KMIP v2.1 §6.1.8, Tables 186–188.
@@ -3635,6 +3795,9 @@ pub struct CreateKeyPairBuilder<'a> {
     common_attributes: AttributeSet,
     private_attributes: AttributeSet,
     public_attributes: AttributeSet,
+    common_protection_storage_masks: Option<Structure>,
+    private_protection_storage_masks: Option<Structure>,
+    public_protection_storage_masks: Option<Structure>,
     attribute_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
@@ -3654,6 +3817,9 @@ impl<'a> CreateKeyPairBuilder<'a> {
             common_attributes: AttributeSet::new(),
             private_attributes: AttributeSet::new(),
             public_attributes: AttributeSet::new(),
+            common_protection_storage_masks: None,
+            private_protection_storage_masks: None,
+            public_protection_storage_masks: None,
             attribute_error: None,
             options: None,
             asynchronous_indicator: None,
@@ -3815,6 +3981,54 @@ impl<'a> CreateKeyPairBuilder<'a> {
         self
     }
 
+    /// Sets the optional Common Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn common_protection_storage_masks(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.common_protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
+    /// Sets the optional Private Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn private_protection_storage_masks(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.private_protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
+    /// Sets the optional Public Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn public_protection_storage_masks(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.public_protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
     /// Sets exchange-local options without changing client or batch policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -3895,6 +4109,27 @@ impl<'a> CreateKeyPairBuilder<'a> {
         }
         if !public.is_empty() {
             request = request.with_public_key_attributes(public);
+        }
+        if let Some(masks) = &self.common_protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_common_protection_storage_masks(cloned);
+        }
+        if let Some(masks) = &self.private_protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_private_protection_storage_masks(cloned);
+        }
+        if let Some(masks) = &self.public_protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_public_protection_storage_masks(cloned);
         }
         if let Some(seed) = &self.seed {
             request = request.with_seed(seed.with_bytes(|bytes| SecretBytes::new(bytes.to_vec())));
@@ -5059,7 +5294,7 @@ fn validate_fluent_request<R: ValidateKmipRequest>(request: &R) -> Result<(), Fl
     }
 }
 
-fn fluent_client_validation_error(error: FluentBuildError) -> ClientError {
+pub(super) fn fluent_client_validation_error(error: FluentBuildError) -> ClientError {
     ClientError::validation(
         ClientCauseCategory::InvalidInput,
         RequestDeliveryState::NotSent,
@@ -5830,11 +6065,37 @@ impl<'a> RekeyBuilder<'a> {
         self
     }
 
+    /// Sets the ordered Attributes from a typed [`AttributeSet`].
+    #[must_use]
+    pub fn attribute_set(mut self, value: AttributeSet) -> Self {
+        let mut structure = Structure::new();
+        for item in value.into_items() {
+            if structure.try_push(item).is_err() {
+                return self;
+            }
+        }
+        self.state.request = std::mem::take(&mut self.state.request).with_attributes(structure);
+        self
+    }
+
     /// Sets the optional Protection Storage Masks Structure.
     #[must_use]
     pub fn protection_storage_masks(mut self, value: Structure) -> Self {
         self.state.request =
             std::mem::take(&mut self.state.request).with_protection_storage_masks(value);
+        self
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(
+        mut self,
+        value: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        if let Ok(structure) = value.into_ttlv() {
+            self.state.request =
+                std::mem::take(&mut self.state.request).with_protection_storage_masks(structure);
+        }
         self
     }
 
@@ -6099,12 +6360,37 @@ impl<'a> RecertifyBuilder<'a> {
         }
     }
 
+    /// Sets the ordered Attributes from a typed [`AttributeSet`].
+    #[must_use]
+    pub fn attribute_set(mut self, value: AttributeSet) -> Self {
+        let mut structure = Structure::new();
+        for item in value.into_items() {
+            if structure.try_push(item).is_err() {
+                return self;
+            }
+        }
+        self.state = self.state.attributes(structure);
+        self
+    }
+
     /// Sets the optional Protection Storage Masks Structure.
     #[must_use]
     pub fn protection_storage_masks(self, value: Structure) -> Self {
         Self {
             state: self.state.protection_storage_masks(value),
         }
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(
+        mut self,
+        value: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        if let Ok(structure) = value.into_ttlv() {
+            self.state = self.state.protection_storage_masks(structure);
+        }
+        self
     }
 
     /// Sets exchange-local options without changing client policy.
@@ -7207,11 +7493,28 @@ impl<'a> Kmip30BuilderExecution<'a> {
             limits,
         )
     }
+
+    pub(super) fn run(
+        self,
+        request: ClientRequest,
+        limits: &kmipkit_ttlv::codec::CodecLimits,
+    ) -> Result<ClientBatchItemResponse, ClientError> {
+        execute_fluent_request(
+            self.client,
+            request,
+            self.asynchronous_indicator,
+            self.options,
+            limits,
+        )
+    }
 }
 
 trait Kmip30BuilderParts<'a> {
     fn into_parts(self) -> (Kmip30BuilderExecution<'a>, ClientRequest);
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a>;
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        Ok(())
+    }
 }
 
 macro_rules! impl_kmip30_builder_methods {
@@ -7236,10 +7539,11 @@ macro_rules! impl_kmip30_builder_methods {
             ///
             /// # Errors
             ///
-            /// This operation currently has no local failure case because the
-            /// builder accepts only required, already typed request fields.
+            /// Returns [`FluentBuildError::InvalidRequest`] when locally decidable
+            /// KMIP 3.0 payload invariants fail (such as mismatched credential type
+            /// or invalid deactivation reason structure).
             pub fn validate(&self) -> Result<(), FluentBuildError> {
-                Ok(())
+                self.validate_request()
             }
 
             /// Builds the existing typed request variant.
@@ -7270,9 +7574,51 @@ macro_rules! impl_kmip30_builder_methods {
     };
 }
 
+fn validate_attribute_set_for_fluent(attributes: &AttributeSet) -> Result<(), FluentBuildError> {
+    let mut structure = Structure::new();
+    for item in attributes.as_items() {
+        let cloned = item
+            .try_clone()
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+        structure
+            .try_push(cloned)
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+    }
+    let report = kmipkit_protocol::validate_structure(
+        &structure.view(),
+        Some(kmipkit_protocol::ValidationSchema::Nested(
+            kmipkit_protocol::NestedStructureSchema::Attributes,
+        )),
+    );
+    if report.is_valid() {
+        Ok(())
+    } else {
+        Err(FluentBuildError::InvalidRequest)
+    }
+}
+
+fn validate_cryptographic_parameters_for_fluent(
+    parameters: &CryptographicParameters,
+) -> Result<(), FluentBuildError> {
+    let report = parameters.with_ttlv(|view| {
+        kmipkit_protocol::validate_structure(
+            &view,
+            Some(kmipkit_protocol::ValidationSchema::Nested(
+                kmipkit_protocol::NestedStructureSchema::CryptographicParameters,
+            )),
+        )
+    });
+    if report.is_valid() {
+        Ok(())
+    } else {
+        Err(FluentBuildError::InvalidRequest)
+    }
+}
+
 /// A KMIP 3.0 Create Credential fluent builder.
 pub struct CreateCredentialBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
+    credential_type: Option<kmipkit_protocol::CredentialType>,
     attributes: AttributeSet,
     object: CreateCredentialObject,
 }
@@ -7285,23 +7631,42 @@ impl<'a> CreateCredentialBuilder<'a> {
     ) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
+            credential_type: None,
             attributes,
             object,
         }
     }
+
+    /// Sets an explicit Credential Type (must match the Credential Object variant).
+    #[must_use]
+    pub const fn credential_type(mut self, value: kmipkit_protocol::CredentialType) -> Self {
+        self.credential_type = Some(value);
+        self
+    }
 }
 impl<'a> Kmip30BuilderParts<'a> for CreateCredentialBuilder<'a> {
     fn into_parts(self) -> (Kmip30BuilderExecution<'a>, ClientRequest) {
-        (
-            self.execution,
-            ClientRequest::create_credential(CreateCredentialRequest::new(
+        let request = match self.credential_type {
+            Some(credential_type) => CreateCredentialRequest::with_credential_type(
+                credential_type,
                 self.attributes,
                 self.object,
-            )),
-        )
+            ),
+            None => CreateCredentialRequest::new(self.attributes, self.object),
+        };
+        (self.execution, ClientRequest::create_credential(request))
     }
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
+    }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(credential_type) = self.credential_type
+            && credential_type != self.object.credential_type()
+        {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        validate_attribute_set_for_fluent(&self.attributes)?;
+        Ok(())
     }
 }
 impl_kmip30_builder_methods!(CreateCredentialBuilder);
@@ -7329,6 +7694,9 @@ impl<'a> Kmip30BuilderParts<'a> for CreateGroupBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        validate_attribute_set_for_fluent(&self.attributes)
+    }
 }
 impl_kmip30_builder_methods!(CreateGroupBuilder);
 
@@ -7354,6 +7722,9 @@ impl<'a> Kmip30BuilderParts<'a> for CreateUserBuilder<'a> {
     }
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
+    }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        validate_attribute_set_for_fluent(&self.attributes)
     }
 }
 impl_kmip30_builder_methods!(CreateUserBuilder);
@@ -7400,6 +7771,13 @@ impl<'a> Kmip30BuilderParts<'a> for DeactivateBuilder<'a> {
     }
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
+    }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(reason) = &self.reason {
+            DeactivateRequest::validate_deactivation_reason(&reason.view())
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+        }
+        Ok(())
     }
 }
 impl_kmip30_builder_methods!(DeactivateBuilder);
@@ -7453,6 +7831,15 @@ impl<'a> Kmip30BuilderParts<'a> for DecapsulateBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(parameters) = &self.parameters {
+            validate_cryptographic_parameters_for_fluent(parameters)?;
+        }
+        if let Some(attributes) = &self.attributes {
+            validate_attribute_set_for_fluent(attributes)?;
+        }
+        Ok(())
+    }
 }
 impl_kmip30_builder_methods!(DecapsulateBuilder);
 
@@ -7499,6 +7886,15 @@ impl<'a> Kmip30BuilderParts<'a> for EncapsulateBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(parameters) = &self.parameters {
+            validate_cryptographic_parameters_for_fluent(parameters)?;
+        }
+        if let Some(attributes) = &self.attributes {
+            validate_attribute_set_for_fluent(attributes)?;
+        }
+        Ok(())
+    }
 }
 impl_kmip30_builder_methods!(EncapsulateBuilder);
 
@@ -7527,3 +7923,13 @@ impl<'a> Kmip30BuilderParts<'a> for ObliterateBuilder<'a> {
     }
 }
 impl_kmip30_builder_methods!(ObliterateBuilder);
+
+#[path = "fluent_remaining.rs"]
+mod fluent_remaining;
+pub use fluent_remaining::{
+    CancelBuilder, CertifyBuilder, DelegatedLoginBuilder, ExportBuilder, ImportBuilder,
+    ImportManagedObjectBuilder, InteropBuilder, JoinSplitKeyBuilder, LogBuilder, LoginBuilder,
+    LogoutBuilder, Pkcs11Builder, PollBuilder, ProcessBuilder, QueryAsyncRequestsBuilder,
+    ReProvisionBuilder, SetConstraintsBuilder, SetDefaultsBuilder, SetEndpointRoleBuilder,
+    ValidateBuilder,
+};

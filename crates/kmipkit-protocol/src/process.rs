@@ -82,10 +82,12 @@ impl<'a> ProcessResponse<'a> {
             return Err(AsynchronousOperationError::MissingAsynchronousCorrelationValue);
         }
         if !is_failure(result.status()) {
-            let members = item
-                .with_response_payload(|payload| payload.children().len())
+            let valid = item
+                .with_response_payload(|payload| {
+                    crate::attribute::is_empty_or_extension_only_payload(&payload)
+                })
                 .ok_or(AsynchronousOperationError::MissingResponsePayload)?;
-            if members != 0 {
+            if !valid {
                 return Err(AsynchronousOperationError::MalformedResponsePayload);
             }
         }

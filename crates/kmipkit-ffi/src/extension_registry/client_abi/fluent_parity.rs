@@ -1,0 +1,2446 @@
+//! C ABI parity layer: typed C builders (`ProtectionStorageMasks`, `AttributeSet`,
+//! `KeyWrappingSpecification`), reusable fluent builders for all remaining KMIP
+//! operations, and missing response inspection helpers.
+
+use super::*;
+use crate::{
+    kmipkit_attribute_set_builder_t, kmipkit_fluent_builder_t,
+    kmipkit_key_wrapping_specification_builder_t, kmipkit_protection_storage_masks_builder_t,
+};
+use kmipkit_client::ClientBatchOutcome;
+use kmipkit_protocol::{
+    AdjustAttributeRequest, AttributeReference, CancelRequest, CertifyRequest, CheckRequest,
+    CreateSplitKeyRequest, CurrentAttribute, DelegatedLoginRequest, DerivationParameters,
+    DeriveKeyRequest, DiscoverVersionsRequest, EndpointRole, ExportRequest,
+    GetUsageAllocationRequest, ImportRequest, InteropRequest, JoinSplitKeyRequest,
+    KeyCompressionType, KeyFormatType, KeyWrapType, LogRequest, LoginRequest, LogoutRequest,
+    ModifyAttributeRequest, NewAttribute, ObjectType, ObtainLeaseRequest, Pkcs11Request,
+    PollRequest, ProcessRequest, ProtectionStorageMasks, ProtocolVersion,
+    QueryAsyncRequestsRequest, QueryFunction, QueryRequest, ReProvisionRequest, RecertifyRequest,
+    RegisterRequest, RekeyKeyPairRequest, RekeyRequest, RngRetrieveRequest, RngSeedRequest,
+    SecretBytes, SecretText, SetConstraintsRequest, SetDefaultsRequest, SetEndpointRoleRequest,
+    SplitKeyMethod, SplitKeyReference, Ticket, ValidateRequest,
+};
+use kmipkit_ttlv::{KmipTag, try_clone_value};
+
+macro_rules! parity_out_slot {
+    ($out:expr) => {{
+        if !$out.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        out_slot!($out)
+    }};
+}
+
+fn structure_to_attribute_set(structure: &Structure) -> FfiResult<AttributeSet> {
+    let mut items = Vec::new();
+    for item in structure.view().children() {
+        items.push(item.try_clone().map_err(model_status)?);
+    }
+    AttributeSet::try_new(items).map_err(|_| ERROR_INVALID_INPUT)
+}
+
+fn derivation_params_from_structure(source: &Structure) -> FfiResult<DerivationParameters> {
+    const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
+    const INITIALIZATION_VECTOR: u32 = 0x0042_003A;
+    const DERIVATION_DATA: u32 = 0x0042_0030;
+    const SALT: u32 = 0x0042_0084;
+    const ITERATION_COUNT: u32 = 0x0042_003C;
+
+    let mut seen = [false; 4];
+    let mut parameters = DerivationParameters::new();
+    for item in source.view().children() {
+        match item.tag().raw() {
+            CRYPTOGRAPHIC_PARAMETERS => {
+                if seen[0] {
+                    return Err(ERROR_INVALID_INPUT);
+                }
+                seen[0] = true;
+                let value = item.with_value(|value| match value {
+                    ValueView::Structure(value) => Some(clone_structure_view(&value)),
+                    _ => None,
+                });
+                let structure = value.ok_or(ERROR_INVALID_INPUT)??;
+                parameters = parameters.with_cryptographic_parameters(structure);
+            }
+            INITIALIZATION_VECTOR => {
+                if seen[1] {
+                    return Err(ERROR_INVALID_INPUT);
+                }
+                seen[1] = true;
+                let bytes = item
+                    .with_value(|value| match value {
+                        ValueView::ByteString(value) => Some(value.to_vec()),
+                        _ => None,
+                    })
+                    .ok_or(ERROR_INVALID_INPUT)?;
+                parameters = parameters.with_initialization_vector(SecretBytes::new(bytes));
+            }
+            DERIVATION_DATA => {
+                let bytes = item
+                    .with_value(|value| match value {
+                        ValueView::ByteString(value) => Some(value.to_vec()),
+                        _ => None,
+                    })
+                    .ok_or(ERROR_INVALID_INPUT)?;
+                parameters = parameters.with_derivation_data(SecretBytes::new(bytes));
+            }
+            SALT => {
+                if seen[2] {
+                    return Err(ERROR_INVALID_INPUT);
+                }
+                seen[2] = true;
+                let bytes = item
+                    .with_value(|value| match value {
+                        ValueView::ByteString(value) => Some(value.to_vec()),
+                        _ => None,
+                    })
+                    .ok_or(ERROR_INVALID_INPUT)?;
+                parameters = parameters.with_salt(SecretBytes::new(bytes));
+            }
+            ITERATION_COUNT => {
+                if seen[3] {
+                    return Err(ERROR_INVALID_INPUT);
+                }
+                seen[3] = true;
+                let value = item
+                    .with_value(|value| match value {
+                        ValueView::Integer(value) => Some(*value),
+                        _ => None,
+                    })
+                    .ok_or(ERROR_INVALID_INPUT)?;
+                parameters = parameters.with_iteration_count(value);
+            }
+            _ => {
+                parameters = parameters
+                    .with_extension(item.try_clone().map_err(model_status)?)
+                    .map_err(|error| protocol_status(&error))?;
+            }
+        }
+    }
+    Ok(parameters)
+}
+
+fn clone_structure(structure: &Structure) -> FfiResult<Structure> {
+    structure.view().try_clone().map_err(model_status)
+}
+
+fn clone_attributes(source: &AttributeSet) -> FfiResult<AttributeSet> {
+    let mut items = Vec::new();
+    items
+        .try_reserve_exact(source.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    for item in source.as_items() {
+        items.push(item.try_clone().map_err(model_status)?);
+    }
+    AttributeSet::try_new(items).map_err(|_| ERROR_INVALID_INPUT)
+}
+
+fn clone_secret_bytes(bytes: &SecretBytes) -> SecretBytes {
+    bytes.with_bytes(|raw| SecretBytes::new(raw.to_vec()))
+}
+
+fn clone_secret_text(text: &SecretText) -> SecretText {
+    text.with_str(|raw| SecretText::new(raw.to_owned()))
+}
+
+fn read_span_bytes(
+    span: *const kmipkit_byte_span_v1_t,
+    maximum: u64,
+) -> FfiResult<Option<Vec<u8>>> {
+    if span.is_null() {
+        return Ok(None);
+    }
+    if !span.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    // SAFETY: `span` is non-null and aligned for `kmipkit_byte_span_v1_t`.
+    let span = unsafe { &*span };
+    let bytes = input_span(span.data, span.length, maximum)?;
+    let mut owned = Vec::new();
+    owned
+        .try_reserve_exact(bytes.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    owned.extend_from_slice(bytes);
+    Ok(Some(owned))
+}
+
+fn read_required_span_bytes(
+    span: *const kmipkit_byte_span_v1_t,
+    maximum: u64,
+) -> FfiResult<Vec<u8>> {
+    read_span_bytes(span, maximum)?.ok_or(ERROR_INVALID_INPUT)
+}
+
+fn read_required_span_text(span: *const kmipkit_byte_span_v1_t) -> FfiResult<String> {
+    let bytes = read_required_span_bytes(span, MAX_TRANSPORT_MATERIAL_BYTES)?;
+    String::from_utf8(bytes).map_err(|_| ERROR_INVALID_INPUT)
+}
+
+fn read_opt_span_text(span: *const kmipkit_byte_span_v1_t) -> FfiResult<Option<String>> {
+    match read_span_bytes(span, MAX_TRANSPORT_MATERIAL_BYTES)? {
+        Some(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| ERROR_INVALID_INPUT),
+        None => Ok(None),
+    }
+}
+
+fn read_required_uid(uid: *const kmipkit_unique_identifier_v1_t) -> FfiResult<UniqueIdentifier> {
+    copy_optional_identifier(uid)?.ok_or(ERROR_INVALID_INPUT)
+}
+
+fn copy_required_structure(structure: *mut kmipkit_ttlv_structure_t) -> FfiResult<Structure> {
+    super::super::copy_structure_handle(structure, false)?.ok_or(ERROR_INVALID_INPUT)
+}
+
+fn copy_opt_structure(structure: *mut kmipkit_ttlv_structure_t) -> FfiResult<Option<Structure>> {
+    if structure.is_null() {
+        return Ok(None);
+    }
+    copy_required_structure(structure).map(Some)
+}
+
+fn copy_required_item(item: *mut kmipkit_ttlv_item_t) -> FfiResult<Item> {
+    let handle = reference_handle(item, Kind::Item)?;
+    let HandleValue::Item(item) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    item.try_clone().map_err(model_status)
+}
+
+fn copy_opt_item(item: *mut kmipkit_ttlv_item_t) -> FfiResult<Option<Item>> {
+    if item.is_null() {
+        return Ok(None);
+    }
+    copy_required_item(item).map(Some)
+}
+
+fn copy_required_attributes(attributes: *mut kmipkit_attribute_set_t) -> FfiResult<AttributeSet> {
+    copy_attribute_set_model(attributes)
+}
+
+fn copy_opt_attributes(
+    attributes: *mut kmipkit_attribute_set_t,
+) -> FfiResult<Option<AttributeSet>> {
+    if attributes.is_null() {
+        return Ok(None);
+    }
+    copy_required_attributes(attributes).map(Some)
+}
+
+fn options_input(options: *const kmipkit_request_options_v1_t) -> FfiResult<RequestOptions> {
+    if options.is_null() || !options.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    // SAFETY: `options` is non-null and aligned for `kmipkit_request_options_v1_t`.
+    request_options_from_v1(unsafe { &*options })
+}
+
+// ---------------------------------------------------------------------------
+// Typed C Builders (F-03, F-06)
+// ---------------------------------------------------------------------------
+
+/// Creates an empty Protection Storage Masks builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_protection_storage_masks_builder_create(
+    out_builder: *mut *mut kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        *out = try_ffi!(try_make_handle(
+            Kind::ProtectionStorageMasksBuilder,
+            HandleValue::ProtectionStorageMasksBuilder(Mutex::new(ProtectionStorageMasks::new())),
+        ));
+        SUCCESS
+    })
+}
+
+/// Appends one Protection Storage Mask integer value to the builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_protection_storage_masks_builder_add_mask(
+    builder: *mut kmipkit_protection_storage_masks_builder_t,
+    mask: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(builder, ProtectionStorageMasksBuilder);
+        let HandleValue::ProtectionStorageMasksBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let updated = std::mem::take(&mut *guard).with_mask(mask);
+        *guard = updated;
+        SUCCESS
+    })
+}
+
+/// Encodes the Protection Storage Masks builder into a caller-owned TTLV Structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_protection_storage_masks_builder_build(
+    builder: *mut kmipkit_protection_storage_masks_builder_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_structure);
+        let handle = read_handle!(builder, ProtectionStorageMasksBuilder);
+        let HandleValue::ProtectionStorageMasksBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let structure = try_ffi!(guard.clone().into_ttlv().map_err(|_| ERROR_INVALID_INPUT));
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure),
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases a Protection Storage Masks builder; null is accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_protection_storage_masks_builder_release(
+    builder: *mut kmipkit_protection_storage_masks_builder_t,
+) {
+    ffi_entrypoint(|| release(builder, Kind::ProtectionStorageMasksBuilder));
+}
+
+/// Creates an empty Attribute Set builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_attribute_set_builder_create(
+    out_builder: *mut *mut kmipkit_attribute_set_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        *out = try_ffi!(try_make_handle(
+            Kind::AttributeSetBuilder,
+            HandleValue::AttributeSetBuilder(Mutex::new(Vec::new())),
+        ));
+        SUCCESS
+    })
+}
+
+/// Appends a copied TTLV attribute item to the Attribute Set builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_attribute_set_builder_add_item(
+    builder: *mut kmipkit_attribute_set_builder_t,
+    item: *mut kmipkit_ttlv_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let copied = try_ffi!(copy_required_item(item));
+        let handle = read_handle!(builder, AttributeSetBuilder);
+        let HandleValue::AttributeSetBuilder(items) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = items.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        guard.push(copied);
+        SUCCESS
+    })
+}
+
+/// Validates and builds a caller-owned `kmipkit_attribute_set_t` from the builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_attribute_set_builder_build(
+    builder: *mut kmipkit_attribute_set_builder_t,
+    out_attributes: *mut *mut kmipkit_attribute_set_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_attributes);
+        let handle = read_handle!(builder, AttributeSetBuilder);
+        let HandleValue::AttributeSetBuilder(items) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(guard) = items.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let mut cloned = Vec::with_capacity(guard.len());
+        for item in guard.iter() {
+            cloned.push(try_ffi!(item.try_clone().map_err(model_status)));
+        }
+        let set = try_ffi!(AttributeSet::try_new(cloned).map_err(|_| ERROR_INVALID_INPUT));
+        *out = try_ffi!(try_make_handle(
+            Kind::AttributeSet,
+            HandleValue::AttributeSet(Mutex::new(set)),
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases an Attribute Set builder; null is accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_attribute_set_builder_release(
+    builder: *mut kmipkit_attribute_set_builder_t,
+) {
+    ffi_entrypoint(|| release(builder, Kind::AttributeSetBuilder));
+}
+
+pub(in crate::extension_registry) struct KeyWrappingSpecState {
+    wrapping_method: u32,
+    encryption_key_information: Option<Structure>,
+    mac_signature_key_information: Option<Structure>,
+    attribute_names: Vec<String>,
+    encoding_option: Option<u32>,
+}
+
+/// Creates a Key Wrapping Specification builder with the required Wrapping Method enumeration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_create(
+    wrapping_method: u32,
+    out_builder: *mut *mut kmipkit_key_wrapping_specification_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let state = KeyWrappingSpecState {
+            wrapping_method,
+            encryption_key_information: None,
+            mac_signature_key_information: None,
+            attribute_names: Vec::new(),
+            encoding_option: None,
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::KeyWrappingSpecificationBuilder,
+            HandleValue::KeyWrappingSpecificationBuilder(Mutex::new(state)),
+        ));
+        SUCCESS
+    })
+}
+
+/// Sets Encryption Key Information on the Key Wrapping Specification builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_set_encryption_key_information(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+    info: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let info = try_ffi!(copy_required_structure(info));
+        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
+        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        guard.encryption_key_information = Some(info);
+        SUCCESS
+    })
+}
+
+/// Sets MAC/Signature Key Information on the Key Wrapping Specification builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_set_mac_signature_key_information(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+    info: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let info = try_ffi!(copy_required_structure(info));
+        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
+        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        guard.mac_signature_key_information = Some(info);
+        SUCCESS
+    })
+}
+
+/// Appends an Attribute Name UTF-8 string to the Key Wrapping Specification builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_add_attribute_name(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+    name: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let name = try_ffi!(read_required_span_text(name));
+        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
+        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        guard.attribute_names.push(name);
+        SUCCESS
+    })
+}
+
+/// Sets the optional Encoding Option enumeration on the Key Wrapping Specification builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_set_encoding_option(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+    encoding_option: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
+        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        guard.encoding_option = Some(encoding_option);
+        SUCCESS
+    })
+}
+
+/// Encodes the Key Wrapping Specification builder into a caller-owned TTLV Structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_build(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_structure);
+        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
+        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let mut structure = Structure::new();
+        let push_item = |target: &mut Structure, tag: KmipTag, val: Value| -> FfiResult<()> {
+            let item = Item::new(Tag::from(tag), val).map_err(model_status)?;
+            target.try_push(item).map_err(model_status)
+        };
+        try_ffi!(push_item(
+            &mut structure,
+            KmipTag::WrappingMethod,
+            Value::enumeration(guard.wrapping_method)
+        ));
+        if let Some(enc) = &guard.encryption_key_information {
+            try_ffi!(push_item(
+                &mut structure,
+                KmipTag::EncryptionKeyInformation,
+                Value::structure(try_ffi!(clone_structure(enc)))
+            ));
+        }
+        if let Some(mac) = &guard.mac_signature_key_information {
+            try_ffi!(push_item(
+                &mut structure,
+                KmipTag::MACSignatureKeyInformation,
+                Value::structure(try_ffi!(clone_structure(mac)))
+            ));
+        }
+        for name in &guard.attribute_names {
+            try_ffi!(push_item(
+                &mut structure,
+                KmipTag::AttributeName,
+                Value::text_string(name.clone())
+            ));
+        }
+        if let Some(opt) = guard.encoding_option {
+            try_ffi!(push_item(
+                &mut structure,
+                KmipTag::EncodingOption,
+                Value::enumeration(opt)
+            ));
+        }
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure),
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases a Key Wrapping Specification builder; null is accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_release(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+) {
+    ffi_entrypoint(|| release(builder, Kind::KeyWrappingSpecificationBuilder));
+}
+
+// ---------------------------------------------------------------------------
+// Fluent Builder Parity for all remaining operations (F-01, F-02)
+// ---------------------------------------------------------------------------
+
+pub(in crate::extension_registry) struct FluentBuilderState {
+    request: FluentSpec,
+    asynchronous_indicator: Option<u32>,
+}
+
+enum FluentSpec {
+    AdjustAttribute {
+        uid: Option<UniqueIdentifier>,
+        attr_ref: AttributeReference,
+        adjustment_type: u32,
+        adjustment_value: Option<Value>,
+    },
+    Cancel(Vec<u8>),
+    Certify {
+        uid: Option<UniqueIdentifier>,
+        cert_req_type: Option<u32>,
+        cert_req_value: Option<SecretBytes>,
+        attributes: Option<Structure>,
+        psm: Option<Structure>,
+    },
+    Check {
+        uid: Option<UniqueIdentifier>,
+        usage_count: Option<i64>,
+        crypto_mask: Option<i32>,
+        lease_time: Option<u32>,
+    },
+    CreateSplitKey {
+        object_type: u32,
+        uid: Option<UniqueIdentifier>,
+        parts: i32,
+        threshold: i32,
+        method: u32,
+        prime_field_size: Option<Vec<u8>>,
+        attributes: AttributeSet,
+        psm: Option<Structure>,
+    },
+    DelegatedLogin {
+        rights: Structure,
+        lease_interval: Option<u32>,
+        lease_date_time: Option<i64>,
+        request_count: Option<i32>,
+        usage_limits: Option<Structure>,
+    },
+    DeriveKey {
+        object_type: u32,
+        uids: Vec<UniqueIdentifier>,
+        method: u32,
+        params: Structure,
+        attributes: AttributeSet,
+    },
+    DiscoverVersions(Option<Vec<ProtocolVersion>>),
+    Export {
+        uid: Option<UniqueIdentifier>,
+        key_format_type: Option<u32>,
+        key_wrap_type: Option<u32>,
+        key_compression_type: Option<u32>,
+        kws: Option<Structure>,
+    },
+    GetConstraints,
+    GetUsageAllocation {
+        uid: Option<UniqueIdentifier>,
+        usage_count: i64,
+    },
+    Import {
+        uid: UniqueIdentifier,
+        object_type: u32,
+        replace_existing: Option<bool>,
+        key_wrap_type: Option<u32>,
+        attributes: AttributeSet,
+        any_object: Structure,
+    },
+    Interop {
+        interop_function: u32,
+        interop_identifier: SecretText,
+    },
+    JoinSplitKey {
+        object_type: u32,
+        references: Vec<(UniqueIdentifier, Option<u32>)>,
+        secret_data_type: Option<u32>,
+        attributes: Option<AttributeSet>,
+        psm: Option<Structure>,
+    },
+    Log(SecretText),
+    Login {
+        lease_interval: Option<u32>,
+        lease_date_time: Option<i64>,
+        request_count: Option<i32>,
+        usage_limits: Option<Structure>,
+    },
+    Logout(Structure),
+    ModifyAttribute {
+        uid: Option<UniqueIdentifier>,
+        current_attr: Option<Item>,
+        new_attr: Item,
+    },
+    ObtainLease(Option<UniqueIdentifier>),
+    Pkcs11 {
+        function: Structure,
+        interface: Option<Structure>,
+        correlation: Option<SecretBytes>,
+        input_params: Option<Structure>,
+    },
+    Poll(Vec<u8>),
+    Process(Vec<u8>),
+    Query {
+        functions: Vec<u32>,
+        object_groups: Vec<String>,
+    },
+    QueryAsyncRequests {
+        correlation_values: Option<Vec<Vec<u8>>>,
+        operations: Option<Vec<u32>>,
+    },
+    Recertify {
+        uid: Option<UniqueIdentifier>,
+        cert_req_uid: Option<UniqueIdentifier>,
+        cert_req_type: Option<u32>,
+        cert_req_value: Option<SecretBytes>,
+        offset: Option<u32>,
+        attributes: Option<Structure>,
+        psm: Option<Structure>,
+    },
+    Register {
+        object_type: u32,
+        attributes: AttributeSet,
+        any_object: Structure,
+        psm: Option<Structure>,
+    },
+    Rekey {
+        uid: Option<UniqueIdentifier>,
+        offset: Option<u32>,
+        attributes: Option<Structure>,
+        psm: Option<Structure>,
+    },
+    RekeyKeyPair {
+        private_uid: Option<UniqueIdentifier>,
+        offset: Option<u32>,
+        common_attrs: Option<Structure>,
+        private_attrs: Option<Structure>,
+        public_attrs: Option<Structure>,
+        common_psm: Option<Structure>,
+        private_psm: Option<Structure>,
+        public_psm: Option<Structure>,
+    },
+    ReProvision {
+        cert_req: Option<Structure>,
+        cert: Option<Structure>,
+    },
+    RngRetrieve(i32),
+    RngSeed(SecretBytes),
+    SetConstraints(Structure),
+    SetDefaults(Option<Structure>),
+    SetEndpointRole {
+        endpoint_role: u32,
+        vendor_id: Option<String>,
+    },
+    Validate {
+        certs: Vec<Structure>,
+        uids: Vec<UniqueIdentifier>,
+        validity_date: Option<i64>,
+    },
+}
+
+impl FluentBuilderState {
+    fn new(request: FluentSpec) -> Self {
+        Self {
+            request,
+            asynchronous_indicator: None,
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn build_client_request(&self) -> FfiResult<ClientRequest> {
+        let req = match &self.request {
+            FluentSpec::AdjustAttribute {
+                uid,
+                attr_ref,
+                adjustment_type,
+                adjustment_value,
+            } => {
+                let adj_type = kmipkit_protocol::AdjustmentType::from_raw(*adjustment_type);
+                let cloned_val = adjustment_value
+                    .as_ref()
+                    .map(try_clone_value)
+                    .transpose()
+                    .map_err(model_status)?;
+                let mut r =
+                    AdjustAttributeRequest::new(None, attr_ref.clone(), adj_type, cloned_val);
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                ClientRequest::AdjustAttribute(r)
+            }
+            FluentSpec::Cancel(corr) => ClientRequest::cancel(CancelRequest::new(corr)),
+            FluentSpec::Certify {
+                uid,
+                cert_req_type,
+                cert_req_value,
+                attributes,
+                psm,
+            } => {
+                let mut r = CertifyRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(t) = cert_req_type {
+                    r = r.with_certificate_request_type(*t);
+                }
+                if let Some(v) = cert_req_value {
+                    r = r.with_certificate_request_value(clone_secret_bytes(v));
+                }
+                if let Some(a) = attributes {
+                    r = r.with_attributes(clone_structure(a)?);
+                }
+                if let Some(p) = psm {
+                    r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::certify(r)
+            }
+            FluentSpec::Check {
+                uid,
+                usage_count,
+                crypto_mask,
+                lease_time,
+            } => {
+                let mut r = CheckRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(c) = usage_count {
+                    r = r.with_usage_limits_count(*c);
+                }
+                if let Some(m) = crypto_mask {
+                    r = r.with_cryptographic_usage_mask(*m);
+                }
+                if let Some(l) = lease_time {
+                    r = r.with_lease_time(*l);
+                }
+                ClientRequest::check(r)
+            }
+            FluentSpec::CreateSplitKey {
+                object_type,
+                uid,
+                parts,
+                threshold,
+                method,
+                prime_field_size,
+                attributes,
+                psm,
+            } => {
+                let mut r = CreateSplitKeyRequest::new(
+                    ObjectType::from_raw(*object_type),
+                    *parts,
+                    *threshold,
+                    SplitKeyMethod::from_raw(*method),
+                    clone_attributes(attributes)?,
+                );
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(p) = prime_field_size {
+                    r = r.with_prime_field_size(p.clone());
+                }
+                if let Some(p) = psm {
+                    r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::CreateSplitKey(r)
+            }
+            FluentSpec::DelegatedLogin {
+                rights,
+                lease_interval,
+                lease_date_time,
+                request_count,
+                usage_limits,
+            } => {
+                let mut r = DelegatedLoginRequest::new(clone_structure(rights)?);
+                if let Some(i) = lease_interval {
+                    r = r.with_lease_time_interval(*i);
+                }
+                if let Some(d) = lease_date_time {
+                    r = r.with_lease_time_date_time(*d);
+                }
+                if let Some(c) = request_count {
+                    r = r.with_request_count(*c);
+                }
+                if let Some(u) = usage_limits {
+                    r = r.with_usage_limits(clone_structure(u)?);
+                }
+                ClientRequest::delegated_login(r)
+            }
+            FluentSpec::DeriveKey {
+                object_type,
+                uids,
+                method,
+                params,
+                attributes,
+            } => {
+                let dm = kmipkit_protocol::DerivationMethod::from_raw(*method);
+                let parsed_params = derivation_params_from_structure(params)?;
+                let r = DeriveKeyRequest::new(
+                    ObjectType::from_raw(*object_type),
+                    uids.clone(),
+                    dm,
+                    parsed_params,
+                    clone_attributes(attributes)?,
+                );
+                ClientRequest::derive_key(r)
+            }
+            FluentSpec::DiscoverVersions(versions) => {
+                let r = match versions {
+                    None => DiscoverVersionsRequest::empty(),
+                    Some(v) => DiscoverVersionsRequest::with_versions(v.clone())
+                        .map_err(|_| ERROR_INVALID_INPUT)?,
+                };
+                ClientRequest::DiscoverVersions(r)
+            }
+            FluentSpec::Export {
+                uid,
+                key_format_type,
+                key_wrap_type,
+                key_compression_type,
+                kws,
+            } => {
+                let mut r = ExportRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(k) = key_format_type {
+                    r = r.with_key_format_type(KeyFormatType::from_raw(*k));
+                }
+                if let Some(k) = key_wrap_type {
+                    r = r.with_key_wrap_type(KeyWrapType::from_raw(*k));
+                }
+                if let Some(k) = key_compression_type {
+                    r = r.with_key_compression_type(KeyCompressionType::from_raw(*k));
+                }
+                if let Some(k) = kws {
+                    r = r.with_key_wrapping_specification(clone_structure(k)?);
+                }
+                ClientRequest::export(r)
+            }
+            FluentSpec::GetConstraints => ClientRequest::get_constraints(),
+            FluentSpec::GetUsageAllocation { uid, usage_count } => {
+                let mut r = GetUsageAllocationRequest::new(*usage_count);
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                ClientRequest::get_usage_allocation(r)
+            }
+            FluentSpec::Import {
+                uid,
+                object_type,
+                replace_existing,
+                key_wrap_type,
+                attributes,
+                any_object,
+            } => {
+                let view = any_object.view();
+                let obj_item = if view.children().len() == 1 {
+                    view.children()[0].try_clone().map_err(model_status)?
+                } else {
+                    Item::new(
+                        Tag::from(KmipTag::SymmetricKey),
+                        Value::structure(clone_structure(any_object)?),
+                    )
+                    .map_err(model_status)?
+                };
+                let mut r = ImportRequest::new(
+                    uid.clone(),
+                    ObjectType::from_raw(*object_type),
+                    clone_attributes(attributes)?,
+                    obj_item,
+                );
+                if let Some(v) = replace_existing {
+                    r = r.with_replace_existing(*v);
+                }
+                if let Some(v) = key_wrap_type {
+                    r = r.with_key_wrap_type(KeyWrapType::from_raw(*v));
+                }
+                ClientRequest::import(r)
+            }
+            FluentSpec::Interop {
+                interop_function,
+                interop_identifier,
+            } => ClientRequest::interop(InteropRequest::new(
+                *interop_function,
+                clone_secret_text(interop_identifier),
+            )),
+            FluentSpec::JoinSplitKey {
+                object_type,
+                references,
+                secret_data_type,
+                attributes,
+                psm,
+            } => {
+                let refs = references
+                    .iter()
+                    .map(|(uid, thr)| {
+                        let mut sr = SplitKeyReference::new(uid.clone());
+                        if let Some(t) = thr {
+                            sr = sr.with_split_key_threshold(*t);
+                        }
+                        sr
+                    })
+                    .collect();
+                let mut r = JoinSplitKeyRequest::new(ObjectType::from_raw(*object_type), refs);
+                if let Some(t) = secret_data_type {
+                    r = r.with_secret_data_type(*t);
+                }
+                if let Some(a) = attributes {
+                    r = r.with_attributes(clone_attributes(a)?);
+                }
+                if let Some(p) = psm {
+                    r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::join_split_key(r)
+            }
+            FluentSpec::Log(msg) => ClientRequest::log(LogRequest::new(clone_secret_text(msg))),
+            FluentSpec::Login {
+                lease_interval,
+                lease_date_time,
+                request_count,
+                usage_limits,
+            } => {
+                let mut r = LoginRequest::new();
+                if let Some(i) = lease_interval {
+                    r = r.with_lease_time_interval(*i);
+                }
+                if let Some(d) = lease_date_time {
+                    r = r.with_lease_time_date_time(*d);
+                }
+                if let Some(c) = request_count {
+                    r = r.with_request_count(*c);
+                }
+                if let Some(u) = usage_limits {
+                    r = r.with_usage_limits(clone_structure(u)?);
+                }
+                ClientRequest::login(r)
+            }
+            FluentSpec::Logout(ticket_struct) => {
+                let ticket = Ticket::try_from_ttlv(clone_structure(ticket_struct)?)
+                    .map_err(|_| ERROR_INVALID_INPUT)?;
+                ClientRequest::logout(LogoutRequest::new(ticket))
+            }
+            FluentSpec::ModifyAttribute {
+                uid,
+                current_attr,
+                new_attr,
+            } => {
+                let cloned_current = current_attr
+                    .as_ref()
+                    .map(|c| c.try_clone().map(CurrentAttribute::new))
+                    .transpose()
+                    .map_err(model_status)?;
+                let cloned_new = NewAttribute::new(new_attr.try_clone().map_err(model_status)?);
+                let mut r = ModifyAttributeRequest::new(None, cloned_current, cloned_new);
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                ClientRequest::ModifyAttribute(r)
+            }
+            FluentSpec::ObtainLease(uid) => {
+                let mut r = ObtainLeaseRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                ClientRequest::obtain_lease(r)
+            }
+            FluentSpec::Pkcs11 {
+                function,
+                interface,
+                correlation,
+                input_params,
+            } => {
+                let mut r = Pkcs11Request::new(clone_structure(function)?);
+                if let Some(i) = interface {
+                    r = r.with_interface(clone_structure(i)?);
+                }
+                if let Some(c) = correlation {
+                    r = r.with_correlation_value(clone_secret_bytes(c));
+                }
+                if let Some(p) = input_params {
+                    r = r.with_input_parameters(clone_structure(p)?);
+                }
+                ClientRequest::pkcs11(r)
+            }
+            FluentSpec::Poll(corr) => ClientRequest::poll(PollRequest::new(corr)),
+            FluentSpec::Process(corr) => ClientRequest::process(ProcessRequest::new(corr)),
+            FluentSpec::Query {
+                functions,
+                object_groups,
+            } => {
+                let fns: Vec<QueryFunction> = functions
+                    .iter()
+                    .map(|raw| QueryFunction::from_raw(*raw))
+                    .collect();
+                let mut r = QueryRequest::new(fns);
+                if !object_groups.is_empty() {
+                    r = r.with_object_groups(object_groups.iter().map(String::as_str));
+                }
+                ClientRequest::query(r)
+            }
+            FluentSpec::QueryAsyncRequests {
+                correlation_values,
+                operations,
+            } => {
+                let mut r = QueryAsyncRequestsRequest::new();
+                if let Some(vals) = correlation_values {
+                    r = r.with_correlation_values(vals.clone());
+                }
+                if let Some(ops) = operations {
+                    r = r.with_operations(ops.clone());
+                }
+                ClientRequest::query_async_requests(r)
+            }
+            FluentSpec::Recertify {
+                uid,
+                cert_req_uid,
+                cert_req_type,
+                cert_req_value,
+                offset,
+                attributes,
+                psm,
+            } => {
+                let mut r = RecertifyRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(u) = cert_req_uid {
+                    r = r.with_certificate_request_unique_identifier(u.clone());
+                }
+                if let Some(t) = cert_req_type {
+                    r = r.with_certificate_request_type(*t);
+                }
+                if let Some(v) = cert_req_value {
+                    r = r.with_certificate_request_value(clone_secret_bytes(v));
+                }
+                if let Some(o) = offset {
+                    r = r.with_offset(*o);
+                }
+                if let Some(a) = attributes {
+                    r = r.with_attributes(clone_structure(a)?);
+                }
+                if let Some(p) = psm {
+                    r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::recertify(r)
+            }
+            FluentSpec::Register {
+                object_type,
+                attributes,
+                any_object,
+                psm,
+            } => {
+                let view = any_object.view();
+                let obj_item = if view.children().len() == 1 {
+                    view.children()[0].try_clone().map_err(model_status)?
+                } else {
+                    Item::new(
+                        Tag::from(KmipTag::SymmetricKey),
+                        Value::structure(clone_structure(any_object)?),
+                    )
+                    .map_err(model_status)?
+                };
+                let mut r = RegisterRequest::new(
+                    ObjectType::from_raw(*object_type),
+                    clone_attributes(attributes)?,
+                    obj_item,
+                );
+                if let Some(p) = psm {
+                    r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::register(r)
+            }
+            FluentSpec::Rekey {
+                uid,
+                offset,
+                attributes,
+                psm,
+            } => {
+                let mut r = RekeyRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(o) = offset {
+                    r = r.with_offset(*o);
+                }
+                if let Some(a) = attributes {
+                    r = r.with_attributes(clone_structure(a)?);
+                }
+                if let Some(p) = psm {
+                    r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::rekey(r)
+            }
+            FluentSpec::RekeyKeyPair {
+                private_uid,
+                offset,
+                common_attrs,
+                private_attrs,
+                public_attrs,
+                common_psm,
+                private_psm,
+                public_psm,
+            } => {
+                let mut r = RekeyKeyPairRequest::new();
+                if let Some(u) = private_uid {
+                    r = r.with_private_key_unique_identifier(u.clone());
+                }
+                if let Some(o) = offset {
+                    r = r.with_offset(*o);
+                }
+                if let Some(a) = common_attrs {
+                    r = r.with_common_attributes(structure_to_attribute_set(a)?);
+                }
+                if let Some(a) = private_attrs {
+                    r = r.with_private_key_attributes(structure_to_attribute_set(a)?);
+                }
+                if let Some(a) = public_attrs {
+                    r = r.with_public_key_attributes(structure_to_attribute_set(a)?);
+                }
+                if let Some(p) = common_psm {
+                    r = r.with_common_protection_storage_masks(clone_structure(p)?);
+                }
+                if let Some(p) = private_psm {
+                    r = r.with_private_protection_storage_masks(clone_structure(p)?);
+                }
+                if let Some(p) = public_psm {
+                    r = r.with_public_protection_storage_masks(clone_structure(p)?);
+                }
+                ClientRequest::rekey_key_pair(r)
+            }
+            FluentSpec::ReProvision { cert_req, cert } => {
+                let mut r = ReProvisionRequest::new();
+                if let Some(c) = cert_req {
+                    r = r.with_certificate_request(clone_structure(c)?);
+                }
+                if let Some(c) = cert {
+                    r = r.with_certificate(clone_structure(c)?);
+                }
+                ClientRequest::ReProvision(r)
+            }
+            FluentSpec::RngRetrieve(len) => {
+                ClientRequest::rng_retrieve(RngRetrieveRequest::new(*len))
+            }
+            FluentSpec::RngSeed(data) => {
+                ClientRequest::rng_seed(RngSeedRequest::new(clone_secret_bytes(data)))
+            }
+            FluentSpec::SetConstraints(constraints) => ClientRequest::set_constraints(
+                SetConstraintsRequest::new(clone_structure(constraints)?),
+            ),
+            FluentSpec::SetDefaults(info) => {
+                let mut r = SetDefaultsRequest::new();
+                if let Some(i) = info {
+                    r = r.with_defaults_information(clone_structure(i)?);
+                }
+                ClientRequest::set_defaults(r)
+            }
+            FluentSpec::SetEndpointRole {
+                endpoint_role,
+                vendor_id,
+            } => {
+                let mut r = SetEndpointRoleRequest::new(EndpointRole::from_raw(*endpoint_role));
+                if let Some(v) = vendor_id {
+                    r = r.with_vendor_identification(v.clone());
+                }
+                ClientRequest::set_endpoint_role(r)
+            }
+            FluentSpec::Validate {
+                certs,
+                uids,
+                validity_date,
+            } => {
+                let mut r = ValidateRequest::new();
+                for c in certs {
+                    r = r.with_certificate(clone_structure(c)?);
+                }
+                for u in uids {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(d) = validity_date {
+                    r = r.with_validity_date(*d);
+                }
+                ClientRequest::validate(r)
+            }
+        };
+        if !req.validation_report().is_valid() {
+            return Err(ERROR_INVALID_INPUT);
+        }
+        Ok(req)
+    }
+}
+
+fn make_fluent_builder(spec: FluentSpec) -> FfiResult<*mut kmipkit_fluent_builder_t> {
+    try_make_handle(
+        Kind::FluentBuilder,
+        HandleValue::FluentBuilder(Mutex::new(Some(FluentBuilderState::new(spec)))),
+    )
+}
+
+fn update_fluent_builder<R>(
+    builder: *mut kmipkit_fluent_builder_t,
+    f: impl FnOnce(&mut FluentBuilderState) -> FfiResult<R>,
+) -> FfiResult<R> {
+    let handle = reference_handle(builder, Kind::FluentBuilder)?;
+    let HandleValue::FluentBuilder(state) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let Ok(mut guard) = state.lock() else {
+        return Err(ERROR_INTERNAL);
+    };
+    let Some(inner) = guard.as_mut() else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    f(inner)
+}
+
+/// Sets the Request Header Asynchronous Indicator on a fluent parity builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_asynchronous_indicator(
+    builder: *mut kmipkit_fluent_builder_t,
+    indicator: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.asynchronous_indicator = Some(indicator);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Validates a fluent parity builder locally without transport.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_validate(builder: *mut kmipkit_fluent_builder_t) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.build_client_request().map(|_| ())
+        }));
+        SUCCESS
+    })
+}
+
+/// Converts a fluent parity builder into a caller-owned `kmipkit_client_batch_item_t`.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_build_batch_item(
+    builder: *mut kmipkit_fluent_builder_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_item);
+        let request = try_ffi!(update_fluent_builder(builder, |state| {
+            state.build_client_request()
+        }));
+        *out = try_ffi!(try_make_handle(
+            Kind::BatchItem,
+            HandleValue::BatchItem(Box::new(ClientBatchItem::new(request))),
+        ));
+        SUCCESS
+    })
+}
+
+/// Executes one fluent parity builder through the client synchronously.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_execute_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    client: *mut kmipkit_client_t,
+    limits: *mut kmipkit_codec_limits_t,
+    out_response: *mut *mut kmipkit_client_batch_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let _out = parity_out_slot!(out_response);
+        let mut request = None;
+        let mut indicator = None;
+        try_ffi!(update_fluent_builder(builder, |state| {
+            request = Some(state.build_client_request()?);
+            indicator = state.asynchronous_indicator;
+            Ok(())
+        }));
+        let Some(request) = request else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        fluent::execute_fluent_item(
+            client,
+            request,
+            limits,
+            &RequestOptions::default(),
+            indicator,
+            out_response,
+        )
+    })
+}
+
+/// Executes one fluent parity builder with caller-selected request options.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_execute_with_options_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    client: *mut kmipkit_client_t,
+    limits: *mut kmipkit_codec_limits_t,
+    options: *const kmipkit_request_options_v1_t,
+    out_response: *mut *mut kmipkit_client_batch_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let _out = parity_out_slot!(out_response);
+        let options = try_ffi!(options_input(options));
+        let mut request = None;
+        let mut indicator = None;
+        try_ffi!(update_fluent_builder(builder, |state| {
+            request = Some(state.build_client_request()?);
+            indicator = state.asynchronous_indicator;
+            Ok(())
+        }));
+        let Some(request) = request else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        fluent::execute_fluent_item(client, request, limits, &options, indicator, out_response)
+    })
+}
+
+/// Releases a fluent parity builder; null is accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_release(builder: *mut kmipkit_fluent_builder_t) {
+    ffi_entrypoint(|| release(builder, Kind::FluentBuilder));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_adjust_attribute_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    attribute_reference: *const kmipkit_attribute_reference_v1_t,
+    adjustment_type: u32,
+    adjustment_value: *mut kmipkit_ttlv_value_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        if attribute_reference.is_null() || !attribute_reference.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: aligned non-null v1 attribute reference record.
+        let attr_ref_in = unsafe { &*attribute_reference };
+        let attr_ref = if attr_ref_in.kind == crate::KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG {
+            AttributeReference::tag(attr_ref_in.tag_value)
+        } else if attr_ref_in.kind == crate::KMIPKIT_ATTRIBUTE_REFERENCE_KIND_NAME {
+            let vendor = try_ffi!(input_span(
+                attr_ref_in.vendor_identification_data,
+                attr_ref_in.vendor_identification_length,
+                MAX_TRANSPORT_MATERIAL_BYTES
+            ));
+            let name = try_ffi!(input_span(
+                attr_ref_in.attribute_name_data,
+                attr_ref_in.attribute_name_length,
+                MAX_TRANSPORT_MATERIAL_BYTES
+            ));
+            let v_str = try_ffi!(std::str::from_utf8(vendor).map_err(|_| ERROR_INVALID_INPUT));
+            let n_str = try_ffi!(std::str::from_utf8(name).map_err(|_| ERROR_INVALID_INPUT));
+            AttributeReference::name(v_str, n_str)
+        } else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let adj_val = if adjustment_value.is_null() {
+            None
+        } else {
+            let h = read_handle!(adjustment_value, Value);
+            let HandleValue::Value(v) = &h.value else {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            };
+            Some(try_ffi!(try_clone_value(v).map_err(model_status)))
+        };
+        *out = try_ffi!(make_fluent_builder(FluentSpec::AdjustAttribute {
+            uid,
+            attr_ref,
+            adjustment_type,
+            adjustment_value: adj_val,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_cancel_builder_create(
+    correlation_value: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let bytes = try_ffi!(read_required_span_bytes(
+            correlation_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Cancel(bytes)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_certify_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_certificate_request_type: u8,
+    certificate_request_type: u32,
+    certificate_request_value: *const kmipkit_byte_span_v1_t,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        let cert_req_value = try_ffi!(read_span_bytes(
+            certificate_request_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ))
+        .map(SecretBytes::new);
+        let attributes = try_ffi!(copy_opt_structure(attributes));
+        let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Certify {
+            uid,
+            cert_req_type: (has_certificate_request_type != 0).then_some(certificate_request_type),
+            cert_req_value,
+            attributes,
+            psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_check_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_usage_limits_count: u8,
+    usage_limits_count: i64,
+    has_cryptographic_usage_mask: u8,
+    cryptographic_usage_mask: i32,
+    has_lease_time: u8,
+    lease_time: u32,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Check {
+            uid,
+            usage_count: (has_usage_limits_count != 0).then_some(usage_limits_count),
+            crypto_mask: (has_cryptographic_usage_mask != 0).then_some(cryptographic_usage_mask),
+            lease_time: (has_lease_time != 0).then_some(lease_time),
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_split_key_builder_create(
+    object_type: u32,
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    split_key_parts: i32,
+    split_key_threshold: i32,
+    split_key_method: u32,
+    prime_field_size: *const kmipkit_byte_span_v1_t,
+    attributes: *mut kmipkit_attribute_set_t,
+    protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        let prime = try_ffi!(read_span_bytes(
+            prime_field_size,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let attrs = try_ffi!(copy_required_attributes(attributes));
+        let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::CreateSplitKey {
+            object_type,
+            uid,
+            parts: split_key_parts,
+            threshold: split_key_threshold,
+            method: split_key_method,
+            prime_field_size: prime,
+            attributes: attrs,
+            psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_delegated_login_builder_create(
+    rights: *mut kmipkit_ttlv_structure_t,
+    has_lease_time_interval: u8,
+    lease_time_interval: u32,
+    has_lease_time_date_time: u8,
+    lease_time_date_time: i64,
+    has_request_count: u8,
+    request_count: i32,
+    usage_limits: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let rights = try_ffi!(copy_required_structure(rights));
+        let usage_limits = try_ffi!(copy_opt_structure(usage_limits));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::DelegatedLogin {
+            rights,
+            lease_interval: (has_lease_time_interval != 0).then_some(lease_time_interval),
+            lease_date_time: (has_lease_time_date_time != 0).then_some(lease_time_date_time),
+            request_count: (has_request_count != 0).then_some(request_count),
+            usage_limits,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derive_key_builder_create(
+    object_type: u32,
+    unique_identifiers: *const kmipkit_unique_identifier_v1_t,
+    unique_identifier_count: u64,
+    derivation_method: u32,
+    derivation_parameters: *mut kmipkit_ttlv_structure_t,
+    attributes: *mut kmipkit_attribute_set_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let mut uids = Vec::new();
+        if unique_identifier_count > 0 {
+            if unique_identifiers.is_null() || !unique_identifiers.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count = try_ffi!(
+                usize::try_from(unique_identifier_count).map_err(|_| ERROR_RESOURCE_LIMIT)
+            );
+            // SAFETY: caller provides `count` aligned `kmipkit_unique_identifier_v1_t` entries.
+            let slice = unsafe { std::slice::from_raw_parts(unique_identifiers, count) };
+            for entry in slice {
+                uids.push(try_ffi!(read_required_uid(entry)));
+            }
+        }
+        let params = try_ffi!(copy_required_structure(derivation_parameters));
+        let attributes = try_ffi!(copy_required_attributes(attributes));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::DeriveKey {
+            object_type,
+            uids,
+            method: derivation_method,
+            params,
+            attributes,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_discover_versions_builder_create(
+    versions: *const kmipkit_protocol_version_v1_t,
+    version_count: u64,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let parsed = if version_count == 0 {
+            None
+        } else {
+            if versions.is_null() || !versions.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count = try_ffi!(usize::try_from(version_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned `kmipkit_protocol_version_v1_t` entries.
+            let slice = unsafe { std::slice::from_raw_parts(versions, count) };
+            let mut list = Vec::with_capacity(count);
+            for v in slice {
+                list.push(ProtocolVersion::from_raw(v.major, v.minor));
+            }
+            Some(list)
+        };
+        *out = try_ffi!(make_fluent_builder(FluentSpec::DiscoverVersions(parsed)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_export_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_key_format_type: u8,
+    key_format_type: u32,
+    has_key_wrap_type: u8,
+    key_wrap_type: u32,
+    has_key_compression_type: u8,
+    key_compression_type: u32,
+    key_wrapping_specification: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        let kws = try_ffi!(copy_opt_structure(key_wrapping_specification));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Export {
+            uid,
+            key_format_type: (has_key_format_type != 0).then_some(key_format_type),
+            key_wrap_type: (has_key_wrap_type != 0).then_some(key_wrap_type),
+            key_compression_type: (has_key_compression_type != 0).then_some(key_compression_type),
+            kws,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_get_constraints_builder_create(
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        *out = try_ffi!(make_fluent_builder(FluentSpec::GetConstraints));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_get_usage_allocation_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    usage_limits_count: i64,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::GetUsageAllocation {
+            uid,
+            usage_count: usage_limits_count,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_import_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    object_type: u32,
+    has_replace_existing: u8,
+    replace_existing: u8,
+    has_key_wrap_type: u8,
+    key_wrap_type: u32,
+    attributes: *mut kmipkit_attribute_set_t,
+    any_object: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(read_required_uid(unique_identifier));
+        let attributes = try_ffi!(copy_required_attributes(attributes));
+        let any_object = try_ffi!(copy_required_structure(any_object));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Import {
+            uid,
+            object_type,
+            replace_existing: (has_replace_existing != 0).then_some(replace_existing != 0),
+            key_wrap_type: (has_key_wrap_type != 0).then_some(key_wrap_type),
+            attributes,
+            any_object,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_interop_builder_create(
+    interop_function: u32,
+    interop_identifier: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let id_str = try_ffi!(read_required_span_text(interop_identifier));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Interop {
+            interop_function,
+            interop_identifier: SecretText::new(id_str),
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_join_split_key_builder_create(
+    object_type: u32,
+    unique_identifiers: *const kmipkit_unique_identifier_v1_t,
+    identifier_count: u64,
+    has_secret_data_type: u8,
+    secret_data_type: u32,
+    attributes: *mut kmipkit_attribute_set_t,
+    protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let mut refs = Vec::new();
+        if identifier_count > 0 {
+            if unique_identifiers.is_null() || !unique_identifiers.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count =
+                try_ffi!(usize::try_from(identifier_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned `kmipkit_unique_identifier_v1_t` entries.
+            let slice = unsafe { std::slice::from_raw_parts(unique_identifiers, count) };
+            for entry in slice {
+                refs.push((try_ffi!(read_required_uid(entry)), None));
+            }
+        }
+        let attributes = try_ffi!(copy_opt_attributes(attributes));
+        let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::JoinSplitKey {
+            object_type,
+            references: refs,
+            secret_data_type: (has_secret_data_type != 0).then_some(secret_data_type),
+            attributes,
+            psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_log_builder_create(
+    log_message: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let msg = try_ffi!(read_required_span_text(log_message));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Log(SecretText::new(msg))));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_login_builder_create(
+    has_lease_time_interval: u8,
+    lease_time_interval: u32,
+    has_lease_time_date_time: u8,
+    lease_time_date_time: i64,
+    has_request_count: u8,
+    request_count: i32,
+    usage_limits: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let usage_limits = try_ffi!(copy_opt_structure(usage_limits));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Login {
+            lease_interval: (has_lease_time_interval != 0).then_some(lease_time_interval),
+            lease_date_time: (has_lease_time_date_time != 0).then_some(lease_time_date_time),
+            request_count: (has_request_count != 0).then_some(request_count),
+            usage_limits,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_logout_builder_create(
+    ticket: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let ticket = try_ffi!(copy_required_structure(ticket));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Logout(ticket)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_modify_attribute_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    current_attribute: *mut kmipkit_ttlv_item_t,
+    new_attribute: *mut kmipkit_ttlv_item_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        let current_attr = try_ffi!(copy_opt_item(current_attribute));
+        let new_attr = try_ffi!(copy_required_item(new_attribute));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::ModifyAttribute {
+            uid,
+            current_attr,
+            new_attr,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_obtain_lease_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::ObtainLease(uid)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_pkcs11_builder_create(
+    function: *mut kmipkit_ttlv_structure_t,
+    interface: *mut kmipkit_ttlv_structure_t,
+    correlation_value: *const kmipkit_byte_span_v1_t,
+    input_parameters: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let function = try_ffi!(copy_required_structure(function));
+        let interface = try_ffi!(copy_opt_structure(interface));
+        let correlation = try_ffi!(read_span_bytes(
+            correlation_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ))
+        .map(SecretBytes::new);
+        let input_params = try_ffi!(copy_opt_structure(input_parameters));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Pkcs11 {
+            function,
+            interface,
+            correlation,
+            input_params,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_poll_builder_create(
+    correlation_value: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let bytes = try_ffi!(read_required_span_bytes(
+            correlation_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Poll(bytes)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_process_builder_create(
+    correlation_value: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let bytes = try_ffi!(read_required_span_bytes(
+            correlation_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Process(bytes)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_query_builder_create(
+    functions: *const u32,
+    function_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let mut fns = Vec::new();
+        if function_count > 0 {
+            if functions.is_null() || !functions.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count = try_ffi!(usize::try_from(function_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned u32 function codes.
+            fns.extend_from_slice(unsafe { std::slice::from_raw_parts(functions, count) });
+        }
+        let mut groups = Vec::new();
+        if object_group_count > 0 {
+            if object_groups.is_null() || !object_groups.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count =
+                try_ffi!(usize::try_from(object_group_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned byte spans.
+            let slice = unsafe { std::slice::from_raw_parts(object_groups, count) };
+            for span in slice {
+                groups.push(try_ffi!(read_required_span_text(span)));
+            }
+        }
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Query {
+            functions: fns,
+            object_groups: groups,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_query_async_requests_builder_create(
+    correlation_values: *const kmipkit_byte_span_v1_t,
+    correlation_count: u64,
+    operations: *const u32,
+    operation_count: u64,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let corr = if correlation_count == 0 {
+            None
+        } else {
+            if correlation_values.is_null() || !correlation_values.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count =
+                try_ffi!(usize::try_from(correlation_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned byte spans.
+            let slice = unsafe { std::slice::from_raw_parts(correlation_values, count) };
+            let mut list = Vec::with_capacity(count);
+            for span in slice {
+                list.push(try_ffi!(read_required_span_bytes(
+                    span,
+                    MAX_TRANSPORT_MATERIAL_BYTES
+                )));
+            }
+            Some(list)
+        };
+        let ops = if operation_count == 0 {
+            None
+        } else {
+            if operations.is_null() || !operations.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count =
+                try_ffi!(usize::try_from(operation_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned u32 operation codes.
+            Some(unsafe { std::slice::from_raw_parts(operations, count) }.to_vec())
+        };
+        *out = try_ffi!(make_fluent_builder(FluentSpec::QueryAsyncRequests {
+            correlation_values: corr,
+            operations: ops,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_recertify_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    certificate_request_unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_certificate_request_type: u8,
+    certificate_request_type: u32,
+    certificate_request_value: *const kmipkit_byte_span_v1_t,
+    has_offset: u8,
+    offset: u32,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        let cert_req_uid = try_ffi!(copy_optional_identifier(
+            certificate_request_unique_identifier
+        ));
+        let cert_req_value = try_ffi!(read_span_bytes(
+            certificate_request_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ))
+        .map(SecretBytes::new);
+        let attributes = try_ffi!(copy_opt_structure(attributes));
+        let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Recertify {
+            uid,
+            cert_req_uid,
+            cert_req_type: (has_certificate_request_type != 0).then_some(certificate_request_type),
+            cert_req_value,
+            offset: (has_offset != 0).then_some(offset),
+            attributes,
+            psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_register_builder_create(
+    object_type: u32,
+    attributes: *mut kmipkit_attribute_set_t,
+    any_object: *mut kmipkit_ttlv_structure_t,
+    protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let attributes = try_ffi!(copy_required_attributes(attributes));
+        let any_object = try_ffi!(copy_required_structure(any_object));
+        let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Register {
+            object_type,
+            attributes,
+            any_object,
+            psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_rekey_builder_create(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_offset: u8,
+    offset: u32,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        let attributes = try_ffi!(copy_opt_structure(attributes));
+        let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Rekey {
+            uid,
+            offset: (has_offset != 0).then_some(offset),
+            attributes,
+            psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_rekey_key_pair_builder_create(
+    private_key_unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_offset: u8,
+    offset: u32,
+    common_attributes: *mut kmipkit_ttlv_structure_t,
+    private_key_attributes: *mut kmipkit_ttlv_structure_t,
+    public_key_attributes: *mut kmipkit_ttlv_structure_t,
+    common_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    private_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    public_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let private_uid = try_ffi!(copy_optional_identifier(private_key_unique_identifier));
+        let common_attrs = try_ffi!(copy_opt_structure(common_attributes));
+        let private_attrs = try_ffi!(copy_opt_structure(private_key_attributes));
+        let public_attrs = try_ffi!(copy_opt_structure(public_key_attributes));
+        let common_psm = try_ffi!(copy_opt_structure(common_protection_storage_masks));
+        let private_psm = try_ffi!(copy_opt_structure(private_protection_storage_masks));
+        let public_psm = try_ffi!(copy_opt_structure(public_protection_storage_masks));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::RekeyKeyPair {
+            private_uid,
+            offset: (has_offset != 0).then_some(offset),
+            common_attrs,
+            private_attrs,
+            public_attrs,
+            common_psm,
+            private_psm,
+            public_psm,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_reprovision_builder_create(
+    certificate_request: *mut kmipkit_ttlv_structure_t,
+    certificate: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let cert_req = try_ffi!(copy_opt_structure(certificate_request));
+        let cert = try_ffi!(copy_opt_structure(certificate));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::ReProvision {
+            cert_req,
+            cert
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_rng_retrieve_builder_create(
+    data_length: i32,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        *out = try_ffi!(make_fluent_builder(FluentSpec::RngRetrieve(data_length)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_rng_seed_builder_create(
+    data: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let bytes = try_ffi!(read_required_span_bytes(data, MAX_TRANSPORT_MATERIAL_BYTES));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::RngSeed(SecretBytes::new(
+            bytes
+        ))));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_constraints_builder_create(
+    constraints: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let constraints = try_ffi!(copy_required_structure(constraints));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::SetConstraints(constraints)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_defaults_builder_create(
+    defaults_information: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let info = try_ffi!(copy_opt_structure(defaults_information));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::SetDefaults(info)));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_endpoint_role_builder_create(
+    endpoint_role: u32,
+    vendor_identification: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let vendor_id = try_ffi!(read_opt_span_text(vendor_identification));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::SetEndpointRole {
+            endpoint_role,
+            vendor_id,
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_validate_builder_create(
+    certificates: *const *mut kmipkit_ttlv_structure_t,
+    certificate_count: u64,
+    unique_identifiers: *const kmipkit_unique_identifier_v1_t,
+    unique_identifier_count: u64,
+    has_validity_date: u8,
+    validity_date: i64,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let mut certs = Vec::new();
+        if certificate_count > 0 {
+            if certificates.is_null() || !certificates.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count =
+                try_ffi!(usize::try_from(certificate_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            // SAFETY: caller provides `count` aligned `kmipkit_ttlv_structure_t *` handles.
+            let slice = unsafe { std::slice::from_raw_parts(certificates, count) };
+            for ptr in slice {
+                certs.push(try_ffi!(copy_required_structure(*ptr)));
+            }
+        }
+        let mut uids = Vec::new();
+        if unique_identifier_count > 0 {
+            if unique_identifiers.is_null() || !unique_identifiers.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let count = try_ffi!(
+                usize::try_from(unique_identifier_count).map_err(|_| ERROR_RESOURCE_LIMIT)
+            );
+            // SAFETY: caller provides `count` aligned `kmipkit_unique_identifier_v1_t` entries.
+            let slice = unsafe { std::slice::from_raw_parts(unique_identifiers, count) };
+            for entry in slice {
+                uids.push(try_ffi!(read_required_uid(entry)));
+            }
+        }
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Validate {
+            certs,
+            uids,
+            validity_date: (has_validity_date != 0).then_some(validity_date),
+        }));
+        SUCCESS
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Response Parity Helpers (F-08)
+// ---------------------------------------------------------------------------
+
+/// Copies the inner `Constraints` Structure from a successful Get Constraints response.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_get_constraints_structure(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_constraints: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || out_constraints.is_null()
+            || ffi_output_ranges_overlap(out_present, out_constraints)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let slot = out_slot!(out_constraints);
+        *present = 0;
+        let response_handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&response_handle));
+        if item.outcome().result().status().raw() != 0 {
+            return SUCCESS;
+        }
+        if let ClientBatchOutcome::GetConstraints(gc) = item.outcome()
+            && let Some(constraints) = gc.constraints()
+        {
+            let cloned = try_ffi!(clone_structure(constraints));
+            *slot = try_ffi!(try_make_handle(
+                Kind::Structure,
+                HandleValue::Structure(cloned),
+            ));
+            *present = 1;
+        }
+        SUCCESS
+    })
+}
+
+fn check_empty_success_outcome(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    predicate: impl FnOnce(&ClientBatchOutcome) -> bool,
+) -> i32 {
+    let present = scalar_out!(out_present);
+    *present = 0;
+    let response_handle = read_handle!(item, ClientBatchItemResponse);
+    let item = try_ffi!(batch_response_item_from_handle(&response_handle));
+    if item.outcome().result().status().raw() == 0 && predicate(item.outcome()) {
+        *present = 1;
+    }
+    SUCCESS
+}
+
+/// Checks whether this response item is a successful Interop result.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_interop_present(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        check_empty_success_outcome(item, out_present, |o| {
+            matches!(o, ClientBatchOutcome::Interop(_))
+        })
+    })
+}
+
+/// Checks whether this response item is a successful Log result.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_log_present(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        check_empty_success_outcome(item, out_present, |o| {
+            matches!(o, ClientBatchOutcome::Log(_))
+        })
+    })
+}
+
+/// Checks whether this response item is a successful Set Constraints result.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_set_constraints_present(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        check_empty_success_outcome(item, out_present, |o| {
+            matches!(o, ClientBatchOutcome::SetConstraints(_))
+        })
+    })
+}
+
+/// Checks whether this response item is a successful Set Defaults result.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_set_defaults_present(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        check_empty_success_outcome(item, out_present, |o| {
+            matches!(o, ClientBatchOutcome::SetDefaults(_))
+        })
+    })
+}
+
+/// Copies the complete ordered generic TTLV response for a batched Poll item.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_poll_ttlv(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response_ttlv: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || out_response_ttlv.is_null()
+            || ffi_output_ranges_overlap(out_present, out_response_ttlv)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let response_ttlv = out_slot!(out_response_ttlv);
+        *present = 0;
+        let response_handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&response_handle));
+        if let Some(poll) = item.poll_response()
+            && let Some(cloned) =
+                poll.with_response_payload(|view| super::clone_structure_view(&view))
+        {
+            let structure = try_ffi!(cloned);
+            *response_ttlv = try_ffi!(try_make_handle(
+                Kind::Structure,
+                HandleValue::Structure(structure),
+            ));
+            *present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Copies the complete ordered generic TTLV response for a batched Query Asynchronous Requests item.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_ttlv(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response_ttlv: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || out_response_ttlv.is_null()
+            || ffi_output_ranges_overlap(out_present, out_response_ttlv)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let response_ttlv = out_slot!(out_response_ttlv);
+        *present = 0;
+        let response_handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&response_handle));
+        if let Some(qar) = item.query_async_requests_response()
+            && let Some(cloned) =
+                qar.with_response_payload(|view| super::clone_structure_view(&view))
+        {
+            let structure = try_ffi!(cloned);
+            *response_ttlv = try_ffi!(try_make_handle(
+                Kind::Structure,
+                HandleValue::Structure(structure),
+            ));
+            *present = 1;
+        }
+        SUCCESS
+    })
+}

@@ -103,6 +103,20 @@ public final class ClientBatch implements AutoCloseable {
         return this;
     }
 
+    /** Overrides the KMIP protocol version for this batch. */
+    public ClientBatch protocolVersion(org.kmipkit.protocol.VersionGate.ProtocolVersion version) {
+        if (version == null) {
+            throw new InvalidInputException("protocol version is invalid");
+        }
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetProtocolVersion(
+                    batch, version.major(), version.minor());
+            return null;
+        });
+        return this;
+    }
+
     /**
      * Appends a caller-selected KMIP Batch Error Continuation Option value.
      * Duplicate or unassigned values are rejected when the batch is executed.

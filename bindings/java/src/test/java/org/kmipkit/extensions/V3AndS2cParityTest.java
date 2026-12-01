@@ -116,6 +116,7 @@ class V3AndS2cParityTest {
         byte[] contextStr = "kem-context-1".getBytes(StandardCharsets.UTF_8);
         byte[] seed = new byte[] {0x10, 0x20, 0x30, 0x40};
         byte[] ikm = new byte[] {0x50, 0x60, 0x70, (byte) 0x80};
+        byte[] random = new byte[] {0x01, 0x02, 0x03, 0x04};
 
         CryptographicParameters params = CryptographicParameters.builder()
                 .cryptographicAlgorithm(0x03L) // AES
@@ -125,6 +126,9 @@ class V3AndS2cParityTest {
                 .contextString(contextStr)
                 .seed(seed)
                 .inputKeyMaterial(ikm)
+                .internal(true)
+                .externalMu(false)
+                .random(random)
                 .build();
 
         assertEquals(OptionalLong.of(0x03L), params.cryptographicAlgorithm());
@@ -134,6 +138,9 @@ class V3AndS2cParityTest {
         assertArrayEquals(contextStr, params.contextString().orElse(null));
         assertArrayEquals(seed, params.seed().orElse(null));
         assertArrayEquals(ikm, params.inputKeyMaterial().orElse(null));
+        assertEquals(Optional.of(true), params.internal());
+        assertEquals(Optional.of(false), params.externalMu());
+        assertArrayEquals(random, params.random().orElse(null));
     }
 
     @Test
@@ -437,6 +444,9 @@ class V3AndS2cParityTest {
         hdrPv.writeBytes(ttlvTestItem(0x0042006B, 0x02, intVal(1)));
         ByteArrayOutputStream header = new ByteArrayOutputStream();
         header.writeBytes(ttlvTestItem(0x00420069, 0x01, hdrPv.toByteArray()));
+        if (batchCount > 1) {
+            header.writeBytes(ttlvTestItem(0x0042000E, 0x05, intVal(1)));
+        }
         header.writeBytes(ttlvTestItem(0x0042000D, 0x02, intVal(batchCount)));
         return ttlvTestItem(0x00420077, 0x01, header.toByteArray());
     }
@@ -1566,6 +1576,109 @@ class V3AndS2cParityTest {
         }
         try (ClientBatchItem item = ClientBatchItem.discoverVersions().withEphemeral(EphemeralMode.DATA)) {
             assertEquals(0x1E, item.operation());
+        }
+    }
+
+    @Test
+    void s2cCapabilitiesV3AndNotifyV2AreExposed() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        try (TtlvStructure empty = TtlvStructure.create();
+                Tag vendorTag = RawTag.fromRaw(0x0054_0001).checked();
+                TtlvValue val = TtlvValue.TextString("info".getBytes(StandardCharsets.UTF_8), limits);
+                TtlvItem infoItem = TtlvItem.create(vendorTag, val, limits);
+                TtlvStructure serverInfo = TtlvStructure.withItem(empty, infoItem, limits)) {
+            S2cCapabilities caps = new S2cCapabilities()
+                    .vendorIdentification("v3-vendor")
+                    .serverInformation(serverInfo)
+                    .applicationNamespaces(List.of("urn:example:ns"))
+                    .attestationTypes(List.of(1L))
+                    .clientRegistrationMethods(List.of(1L));
+            try (TtlvStructure payload = S2cUtilities.buildQueryResponseTtlv(
+                    new VersionGate.ProtocolVersion(3, 0), 0x7FFL, caps);
+                    TtlvStructureView view = payload.view()) {
+                assertTrue(view.itemCount() >= 4);
+            }
+        }
+
+        byte[] notifyPayload = concat(
+                ttlvTestItem(0x0042_0094, 0x0C, "id-uid-1".getBytes(StandardCharsets.UTF_8)),
+                ttlvTestItem(0x0042_013B, 0x05, intVal(0x0042_000A))
+        );
+        byte[] item = concat(
+                ttlvTestItem(0x0042_005C, 0x05, intVal(0x1B)),
+                ttlvTestItem(0x0042_0079, 0x01, notifyPayload)
+        );
+        byte[] batchBytes = ttlvTestItem(0x0042_0078, 0x01, concat(
+                buildS2cRequestHeaderBytes(1),
+                ttlvTestItem(0x0042_000F, 0x01, item)
+        ));
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(batchBytes, limits)) {
+            IncomingServerBatch.NotifyItemDetails details = batch.itemNotifyV2(0);
+            assertEquals(UniqueIdentifier.Kind.IDENTIFIER, details.uniqueIdentifier().kind());
+            assertEquals("id-uid-1", details.uniqueIdentifier().text());
+            try (TtlvStructureView delView = details.deletedReferences().view()) {
+                assertEquals(1L, delView.itemCount());
+            }
+            List<AttributeReference> parsedRefs = details.deletedAttributeReferenceList();
+            assertEquals(1, parsedRefs.size());
+            assertEquals(0x0042_000AL, parsedRefs.get(0).tagValue().orElseThrow());
+            details.deletedReferences().close();
+            if (details.attributes() != null) details.attributes().close();
+
+            final UniqueIdentifier[] seenUid = new UniqueIdentifier[1];
+            final byte[][] seenDeleted = new byte[1][];
+            final List<AttributeReference>[] seenParsedRefs = new List[1];
+            try (ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+                    ResponseMessage response = dispatcher.dispatch(batch, new ServerRequestHandler() {
+                        @Override
+                        public S2cOperationResult handleDiscoverVersions(
+                                ItemView itemView,
+                                List<ProtocolVersion> clientVersions,
+                                List<ProtocolVersion> supportedVersionsOut) {
+                            return S2cOperationResult.success();
+                        }
+
+                        @Override
+                        public S2cOperationResult handleNotify(
+                                ItemView itemView,
+                                UniqueIdentifier uniqueIdentifier,
+                                byte[] attributesTtlv,
+                                byte[] deletedAttributeReferencesTtlv) {
+                            seenUid[0] = uniqueIdentifier;
+                            seenDeleted[0] = deletedAttributeReferencesTtlv;
+                            seenParsedRefs[0] = parseDeletedAttributeReferences(deletedAttributeReferencesTtlv);
+                            return S2cOperationResult.success();
+                        }
+
+                        @Override
+                        public S2cOperationResult handlePut(
+                                ItemView itemView,
+                                long putFunction,
+                                byte[] uniqueIdentifier,
+                                byte[] replacedUniqueIdentifier,
+                                byte[] objectTtlv,
+                                byte[] attributesTtlv) {
+                            return S2cOperationResult.success();
+                        }
+
+                        @Override
+                        public S2cOperationResult handleQuery(
+                                ItemView itemView,
+                                long queryFunctionFlags,
+                                S2cCapabilities capabilitiesOut) {
+                            return S2cOperationResult.success();
+                        }
+                    })) {
+                assertNotNull(response);
+                assertNotNull(seenUid[0]);
+                assertEquals(UniqueIdentifier.Kind.IDENTIFIER, seenUid[0].kind());
+                assertEquals("id-uid-1", seenUid[0].text());
+                assertNotNull(seenDeleted[0]);
+                assertTrue(seenDeleted[0].length > 0);
+                assertNotNull(seenParsedRefs[0]);
+                assertEquals(1, seenParsedRefs[0].size());
+                assertEquals(0x0042_000AL, seenParsedRefs[0].get(0).tagValue().orElseThrow());
+            }
         }
     }
 }

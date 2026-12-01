@@ -172,6 +172,18 @@ class CryptographicParameters(NativeHandle):
         """Return Input Key Material when present."""
         return self._read_fields().get("input_key_material")
 
+    def internal(self) -> bool | None:
+        """Return KMIP 3.0 Internal Boolean when present."""
+        return self._read_fields().get("internal")
+
+    def external_mu(self) -> bool | None:
+        """Return KMIP 3.0 External Mu Boolean when present."""
+        return self._read_fields().get("external_mu")
+
+    def random(self) -> bytes | None:
+        """Return KMIP 3.0 Random ByteString when present."""
+        return self._read_fields().get("random")
+
     def _enumeration(self, name: str) -> int | None:
         return self._read_fields().get(name)
 
@@ -180,13 +192,13 @@ class CryptographicParameters(NativeHandle):
 
     @synchronized_native_call
     def _read_fields(self) -> dict[str, Any]:
-        fields = ffi.new("kmipkit_cryptographic_parameters_fields_v2_t *")
-        fields.struct_size = ffi.sizeof("kmipkit_cryptographic_parameters_fields_v2_t")
-        fields.abi_version = 2
+        fields = ffi.new("kmipkit_cryptographic_parameters_fields_v3_t *")
+        fields.struct_size = ffi.sizeof("kmipkit_cryptographic_parameters_fields_v3_t")
+        fields.abi_version = 3
         address = int(ttlv.ffi.cast("uintptr_t", self._pointer()))
         client_handle = ffi.cast("kmipkit_cryptographic_parameters_t *", address)
         errors.raise_for_status(
-            lib.kmipkit_cryptographic_parameters_read_fields_v2(client_handle, fields)
+            lib.kmipkit_cryptographic_parameters_read_fields_v3(client_handle, fields)
         )
         data: dict[str, Any] = {}
         if fields.block_cipher_mode_present:
@@ -235,6 +247,12 @@ class CryptographicParameters(NativeHandle):
             data["seed"] = bytes(ffi.buffer(fields.seed, int(fields.seed_length)))
         if fields.input_key_material_present:
             data["input_key_material"] = bytes(ffi.buffer(fields.input_key_material, int(fields.input_key_material_length)))
+        if fields.internal_present:
+            data["internal"] = bool(fields.internal)
+        if fields.external_mu_present:
+            data["external_mu"] = bool(fields.external_mu)
+        if fields.random_present:
+            data["random"] = bytes(ffi.buffer(fields.random, int(fields.random_length)))
         return data
 
 
@@ -338,12 +356,29 @@ class CryptographicParametersBuilder:
     def input_key_material(self, value: bytes | bytearray | memoryview) -> Self:
         return self._byte_field("input_key_material", value)
 
+    def internal(self, value: bool) -> Self:
+        self._ensure_open()
+        if not isinstance(value, bool):
+            errors.raise_for_status(4)
+        self._values["internal"] = value
+        return self
+
+    def external_mu(self, value: bool) -> Self:
+        self._ensure_open()
+        if not isinstance(value, bool):
+            errors.raise_for_status(4)
+        self._values["external_mu"] = value
+        return self
+
+    def random(self, value: bytes | bytearray | memoryview) -> Self:
+        return self._byte_field("random", value)
+
     def build(self) -> CryptographicParameters:
         """Build, validate, and return the typed value through the Rust ABI."""
         self._ensure_open()
-        fields = ffi.new("kmipkit_cryptographic_parameters_fields_v2_t *")
-        fields.struct_size = ffi.sizeof("kmipkit_cryptographic_parameters_fields_v2_t")
-        fields.abi_version = 2
+        fields = ffi.new("kmipkit_cryptographic_parameters_fields_v3_t *")
+        fields.struct_size = ffi.sizeof("kmipkit_cryptographic_parameters_fields_v3_t")
+        fields.abi_version = 3
         for name in _ENUM_FIELDS:
             present_name = f"{name}_present"
             setattr(fields, present_name, int(name in self._values))
@@ -355,6 +390,10 @@ class CryptographicParametersBuilder:
         det_present = "deterministic" in self._values
         fields.deterministic_present = int(det_present)
         fields.deterministic = int(bool(self._values.get("deterministic", False)))
+        fields.internal_present = int("internal" in self._values)
+        fields.internal = int(bool(self._values.get("internal", False)))
+        fields.external_mu_present = int("external_mu" in self._values)
+        fields.external_mu = int(bool(self._values.get("external_mu", False)))
         for name in _INTEGER_FIELDS:
             present_name = f"{name}_present"
             setattr(fields, present_name, int(name in self._values))
@@ -362,7 +401,7 @@ class CryptographicParametersBuilder:
                 setattr(fields, name, int(self._values[name]))
 
         buffers: list[bytearray] = []
-        for name in ("p_source", "context_string", "seed", "input_key_material"):
+        for name in ("p_source", "context_string", "seed", "input_key_material", "random"):
             val = self._values.get(name)
             if isinstance(val, bytearray):
                 buffers.append(val)
@@ -376,7 +415,7 @@ class CryptographicParametersBuilder:
 
         output = ffi.new("kmipkit_cryptographic_parameters_t **")
         try:
-            status = int(lib.kmipkit_cryptographic_parameters_from_fields_v2(fields, output))
+            status = int(lib.kmipkit_cryptographic_parameters_from_fields_v3(fields, output))
         finally:
             for b in buffers:
                 b[:] = b"\x00" * len(b)

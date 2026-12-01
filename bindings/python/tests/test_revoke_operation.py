@@ -301,3 +301,21 @@ def test_revoke_native_mtls_preserves_nested_request_and_success_response() -> N
         if result is not None:
             result.close()
         peer.join(timeout=4)
+
+
+def test_reasonless_revoke_builds_for_kmip30() -> None:
+    from kmipkit import fluent
+
+    with (
+        extensions.RevokeRequest.without_reason(
+            extensions.UniqueIdentifier.text_string("kmip30-key"),
+            None,
+        ) as req,
+        extensions.client_batch_item_revoke(req) as item,
+    ):
+        assert item.operation == 0x13
+
+    with fluent.Request(None).revoke().unique_identifier(
+        extensions.UniqueIdentifier.text_string("kmip30-key")
+    ).build() as fluent_item:
+        assert fluent_item.operation == 0x13

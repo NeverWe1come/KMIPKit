@@ -172,6 +172,668 @@ pub fn validate_structure(
     report
 }
 
+const KMIP30_UID_TYPES: u16 =
+    TYPE_IDENTIFIER | TYPE_ENUMERATION | TYPE_INTEGER | TYPE_REFERENCE | TYPE_NAME_REFERENCE;
+
+static SET_ENDPOINT_ROLE_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R300",
+        name: "Endpoint Role",
+        tag: FieldTag::Exact(0x0042_0172),
+        types: TYPE_ENUMERATION,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R301",
+        name: "Vendor Identification",
+        tag: FieldTag::Exact(0x0042_009D),
+        types: TYPE_TEXT_STRING,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+];
+
+static CREATE_GROUP_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
+    rule_id: "PAYLOAD-RULE-R302",
+    name: "Attributes",
+    tag: FieldTag::Exact(0x0042_0125),
+    types: TYPE_STRUCTURE,
+    min_count: 1,
+    max_count: Some(1),
+    nested_schema: Some(NestedStructureSchema::Attributes),
+}];
+
+static OBLITERATE_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
+    rule_id: "PAYLOAD-RULE-R303",
+    name: "Unique Identifier",
+    tag: FieldTag::Exact(0x0042_0094),
+    types: KMIP30_UID_TYPES,
+    min_count: 1,
+    max_count: Some(1),
+    nested_schema: None,
+}];
+
+static CREATE_USER_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
+    rule_id: "PAYLOAD-RULE-R304",
+    name: "Attributes",
+    tag: FieldTag::Exact(0x0042_0125),
+    types: TYPE_STRUCTURE,
+    min_count: 1,
+    max_count: Some(1),
+    nested_schema: Some(NestedStructureSchema::Attributes),
+}];
+
+static DEACTIVATE_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R305",
+        name: "Unique Identifier",
+        tag: FieldTag::Exact(0x0042_0094),
+        types: KMIP30_UID_TYPES,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R306",
+        name: "Deactivation Reason",
+        tag: FieldTag::Exact(0x0042_01B8),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R307",
+        name: "Deactivation Date",
+        tag: FieldTag::Exact(0x0042_002F),
+        types: TYPE_DATE_TIME,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+];
+
+static ENCAPSULATE_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R308",
+        name: "Unique Identifier",
+        tag: FieldTag::Exact(0x0042_0094),
+        types: KMIP30_UID_TYPES,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R309",
+        name: "Cryptographic Parameters",
+        tag: FieldTag::Exact(0x0042_002B),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::CryptographicParameters),
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R310",
+        name: "Attributes",
+        tag: FieldTag::Exact(0x0042_0125),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::Attributes),
+    },
+];
+
+static DECAPSULATE_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R311",
+        name: "Unique Identifier",
+        tag: FieldTag::Exact(0x0042_0094),
+        types: KMIP30_UID_TYPES,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R312",
+        name: "Cryptographic Parameters",
+        tag: FieldTag::Exact(0x0042_002B),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::CryptographicParameters),
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R313",
+        name: "Data",
+        tag: FieldTag::Exact(0x0042_00C2),
+        types: TYPE_BYTE_STRING,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R314",
+        name: "Attributes",
+        tag: FieldTag::Exact(0x0042_0125),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::Attributes),
+    },
+];
+
+static REKEY_KEY_PAIR_V30_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R156",
+        name: "Unique Identifier",
+        tag: FieldTag::Exact(0x0042_0094),
+        types: KMIP30_UID_TYPES,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R157",
+        name: "Offset",
+        tag: FieldTag::Exact(0x0042_0058),
+        types: TYPE_INTERVAL,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R158",
+        name: "Common Attributes",
+        tag: FieldTag::Exact(0x0042_0126),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::Attributes),
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R159",
+        name: "Private Key Attributes",
+        tag: FieldTag::Exact(0x0042_0127),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::Attributes),
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R160",
+        name: "Public Key Attributes",
+        tag: FieldTag::Exact(0x0042_0128),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::Attributes),
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R161",
+        name: "Common Protection Storage Masks",
+        tag: FieldTag::Exact(0x0042_0162),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R162",
+        name: "Private Protection Storage Masks",
+        tag: FieldTag::Exact(0x0042_0160),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R163",
+        name: "Public Protection Storage Masks",
+        tag: FieldTag::Exact(0x0042_0161),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: None,
+    },
+];
+
+/// Validates a borrowed Structure against an explicitly selected schema and
+/// target KMIP protocol version (2.0, 2.1, or 3.0).
+#[must_use]
+pub fn validate_structure_for_version(
+    structure: &StructureView<'_>,
+    schema: Option<ValidationSchema>,
+    version: crate::ProtocolVersion,
+) -> ValidationReport {
+    let Some(schema) = schema else {
+        return ValidationReport::default();
+    };
+    if matches!(
+        schema,
+        ValidationSchema::RequestPayload(RequestPayloadSchema::RekeyKeyPair)
+    ) && version.major() >= 3
+    {
+        let descriptor = RequestSchemaDescriptor {
+            source: "§6.1.51",
+            fields: REKEY_KEY_PAIR_V30_FIELDS,
+        };
+        let mut report = validate_structure_with_descriptor(structure, &descriptor);
+        validate_identifier_types_for_version(structure, version, &mut report);
+        if structure
+            .children()
+            .iter()
+            .any(|item| item.tag().raw() == 0x0042_0066)
+        {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R156"),
+                ValidationPath::root()
+                    .field("Request Payload")
+                    .field("Private Key Unique Identifier"),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v3.0",
+                    reference: "§6.1.51",
+                },
+            ));
+        }
+        return report;
+    }
+
+    let mut report = validate_structure(structure, Some(schema));
+    if let ValidationSchema::RequestPayload(request_schema) = schema {
+        apply_version_request_rules(structure, request_schema, version, &mut report);
+    }
+    report
+}
+
+/// Validates a borrowed Request Payload Structure by numeric KMIP operation
+/// code and target KMIP protocol version, including KMIP 3.0 operations.
+#[must_use]
+pub fn validate_operation_payload_for_version(
+    operation: u32,
+    structure: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> ValidationReport {
+    if let Some(schema) = request_schema_for_operation_code(operation) {
+        return validate_structure_for_version(
+            structure,
+            Some(ValidationSchema::RequestPayload(schema)),
+            version,
+        );
+    }
+    let descriptor = match operation {
+        0x0000_0038 => RequestSchemaDescriptor {
+            source: "§6.1.57",
+            fields: SET_ENDPOINT_ROLE_FIELDS,
+        },
+        0x0000_003C => RequestSchemaDescriptor {
+            source: "§6.1.12",
+            fields: CREATE_GROUP_FIELDS,
+        },
+        0x0000_003D => RequestSchemaDescriptor {
+            source: "§6.1.41",
+            fields: OBLITERATE_FIELDS,
+        },
+        0x0000_003E => RequestSchemaDescriptor {
+            source: "§6.1.15",
+            fields: CREATE_USER_FIELDS,
+        },
+        0x0000_003F => return validate_create_credential_payload(structure, version),
+        0x0000_0040 => RequestSchemaDescriptor {
+            source: "§6.1.14",
+            fields: DEACTIVATE_FIELDS,
+        },
+        0x0000_0041 => RequestSchemaDescriptor {
+            source: "§6.1.22",
+            fields: ENCAPSULATE_FIELDS,
+        },
+        0x0000_0042 => RequestSchemaDescriptor {
+            source: "§6.1.16",
+            fields: DECAPSULATE_FIELDS,
+        },
+        _ => return ValidationReport::default(),
+    };
+    let mut report = validate_structure_with_descriptor(structure, &descriptor);
+    validate_identifier_types_for_version(structure, version, &mut report);
+    report
+}
+
+fn validate_create_credential_payload(
+    structure: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> ValidationReport {
+    let prefix = ValidationPath::root().field("Request Payload");
+    let mut report = ValidationReport::default();
+    let children = structure.children();
+    if children.len() < 3 {
+        report.push(ValidationIssue::new(
+            ValidationCode::new("PAYLOAD-RULE-R315"),
+            prefix,
+            ValidationSeverity::Error,
+            ValidationSourceRef::Oasis {
+                document: "KMIP v3.0",
+                reference: "§6.1.11",
+            },
+        ));
+        return report;
+    }
+    if children[0].tag().raw() != 0x0042_0024 || children[0].item_type() != ItemType::Enumeration {
+        report.push(ValidationIssue::new(
+            ValidationCode::new("PAYLOAD-RULE-R315"),
+            prefix.clone().field("Credential Type"),
+            ValidationSeverity::Error,
+            ValidationSourceRef::Oasis {
+                document: "KMIP v3.0",
+                reference: "§6.1.11",
+            },
+        ));
+    }
+    if children[1].tag().raw() != 0x0042_0125 || children[1].item_type() != ItemType::Structure {
+        report.push(ValidationIssue::new(
+            ValidationCode::new("PAYLOAD-RULE-R316"),
+            prefix.clone().field("Attributes"),
+            ValidationSeverity::Error,
+            ValidationSourceRef::Oasis {
+                document: "KMIP v3.0",
+                reference: "§6.1.11",
+            },
+        ));
+    } else {
+        children[1].with_value(|value| {
+            if let kmipkit_ttlv::ValueView::Structure(attrs) = value {
+                report.append(super::nested::validate_nested_with_prefix(
+                    &attrs,
+                    NestedStructureSchema::Attributes,
+                    &prefix.clone().field("Attributes"),
+                ));
+            }
+        });
+    }
+    let valid_credential_object = matches!(
+        children[2].tag().raw(),
+        0x0042_01A1 | 0x0042_01A6 | 0x0042_01A7 | 0x0042_01AF | 0x0042_0013
+    ) && children[2].item_type() == ItemType::Structure;
+    if !valid_credential_object {
+        report.push(ValidationIssue::new(
+            ValidationCode::new("PAYLOAD-RULE-R317"),
+            prefix.field("Credential Object"),
+            ValidationSeverity::Error,
+            ValidationSourceRef::Oasis {
+                document: "KMIP v3.0",
+                reference: "§6.1.11",
+            },
+        ));
+    }
+    validate_identifier_types_for_version(structure, version, &mut report);
+    report
+}
+
+fn apply_version_request_rules(
+    structure: &StructureView<'_>,
+    request_schema: RequestPayloadSchema,
+    version: crate::ProtocolVersion,
+    report: &mut ValidationReport,
+) {
+    let prefix = ValidationPath::root().field("Request Payload");
+    validate_identifier_types_for_version(structure, version, report);
+    if version.major() < 3 {
+        if request_schema == RequestPayloadSchema::Revoke
+            && !structure
+                .children()
+                .iter()
+                .any(|item| item.tag().raw() == 0x0042_0081)
+        {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R143"),
+                prefix.clone().field("Revocation Reason"),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§6.1.44",
+                },
+            ));
+        }
+        if request_schema == RequestPayloadSchema::Query
+            && (version.major(), version.minor()) == (2, 0)
+            && structure
+                .children()
+                .iter()
+                .any(|item| item.tag().raw() == 0x0042_0166)
+        {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R134"),
+                prefix.field("Object Groups"),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.0",
+                    reference: "§6.1.40",
+                },
+            ));
+        }
+        return;
+    }
+
+    if request_schema == RequestPayloadSchema::Query
+        && structure
+            .children()
+            .iter()
+            .any(|item| item.tag().raw() == 0x0042_0166)
+    {
+        report.push(ValidationIssue::new(
+            ValidationCode::new("PAYLOAD-RULE-R134"),
+            prefix.clone().field("Object Groups"),
+            ValidationSeverity::Error,
+            ValidationSourceRef::Oasis {
+                document: "KMIP v3.0",
+                reference: "§6.1.48",
+            },
+        ));
+    }
+    if kmip30_requires_unique_identifier(request_schema)
+        && !structure
+            .children()
+            .iter()
+            .any(|item| item.tag().raw() == 0x0042_0094)
+    {
+        report.push(ValidationIssue::new(
+            ValidationCode::new("PAYLOAD-POLICY-P005"),
+            prefix.clone().field("Unique Identifier"),
+            ValidationSeverity::Error,
+            ValidationSourceRef::Oasis {
+                document: "KMIP v3.0",
+                reference: "§4.68",
+            },
+        ));
+    }
+    if request_schema == RequestPayloadSchema::CreateKeyPair {
+        validate_kmip30_single_optional_field(
+            structure,
+            0x0042_01C6,
+            ItemType::ByteString,
+            "PAYLOAD-RULE-R318",
+            &prefix.clone().field("Seed"),
+            "§6.1.13",
+            report,
+        );
+    }
+    if request_schema == RequestPayloadSchema::Locate {
+        validate_kmip30_single_optional_field(
+            structure,
+            0x0042_019F,
+            ItemType::Integer,
+            "PAYLOAD-RULE-R319",
+            &prefix.field("Object Class Mask"),
+            "§6.1.34",
+            report,
+        );
+    }
+}
+
+fn validate_kmip30_single_optional_field(
+    structure: &StructureView<'_>,
+    tag: u32,
+    expected_type: ItemType,
+    rule_id: &'static str,
+    path: &ValidationPath,
+    reference: &'static str,
+    report: &mut ValidationReport,
+) {
+    let mut count = 0usize;
+    for item in structure.children() {
+        if item.tag().raw() == tag {
+            count += 1;
+            if item.item_type() != expected_type || count > 1 {
+                report.push(ValidationIssue::new(
+                    ValidationCode::new(rule_id),
+                    path.clone(),
+                    ValidationSeverity::Error,
+                    ValidationSourceRef::Oasis {
+                        document: "KMIP v3.0",
+                        reference,
+                    },
+                ));
+            }
+        }
+    }
+}
+
+fn validate_identifier_types_for_version(
+    structure: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+    report: &mut ValidationReport,
+) {
+    let prefix = ValidationPath::root().field("Request Payload");
+    for item in structure.children() {
+        let is_uid_tag = matches!(
+            item.tag().raw(),
+            0x0042_0094 | 0x0042_0066 | 0x0042_006F | 0x0042_0076 | 0x0042_0139
+        );
+        if !is_uid_tag {
+            continue;
+        }
+        let invalid = if version.major() >= 3 {
+            item.item_type() == ItemType::TextString
+        } else {
+            matches!(
+                item.item_type(),
+                ItemType::Identifier | ItemType::Reference | ItemType::NameReference
+            )
+        };
+        if invalid {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-POLICY-P005"),
+                prefix.clone().field("Unique Identifier"),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: if version.major() >= 3 {
+                        "KMIP v3.0"
+                    } else {
+                        "KMIP v2.1"
+                    },
+                    reference: "§4.68",
+                },
+            ));
+        }
+    }
+}
+
+const fn kmip30_requires_unique_identifier(schema: RequestPayloadSchema) -> bool {
+    matches!(
+        schema,
+        RequestPayloadSchema::Rekey
+            | RequestPayloadSchema::RekeyKeyPair
+            | RequestPayloadSchema::Recertify
+            | RequestPayloadSchema::ObtainLease
+            | RequestPayloadSchema::GetAttributeList
+            | RequestPayloadSchema::AddAttribute
+            | RequestPayloadSchema::ModifyAttribute
+            | RequestPayloadSchema::DeleteAttribute
+            | RequestPayloadSchema::AdjustAttribute
+            | RequestPayloadSchema::SetAttribute
+            | RequestPayloadSchema::Get
+            | RequestPayloadSchema::GetAttributes
+            | RequestPayloadSchema::Export
+            | RequestPayloadSchema::GetUsageAllocation
+            | RequestPayloadSchema::Activate
+            | RequestPayloadSchema::Revoke
+            | RequestPayloadSchema::Destroy
+            | RequestPayloadSchema::Archive
+            | RequestPayloadSchema::Recover
+            | RequestPayloadSchema::Check
+            | RequestPayloadSchema::Encrypt
+            | RequestPayloadSchema::Decrypt
+            | RequestPayloadSchema::Sign
+            | RequestPayloadSchema::SignatureVerify
+            | RequestPayloadSchema::Mac
+            | RequestPayloadSchema::MacVerify
+    )
+}
+
+const fn request_schema_for_operation_code(operation: u32) -> Option<RequestPayloadSchema> {
+    Some(match operation {
+        0x0000_0001 => RequestPayloadSchema::Create,
+        0x0000_0002 => RequestPayloadSchema::CreateKeyPair,
+        0x0000_0003 => RequestPayloadSchema::Register,
+        0x0000_0004 => RequestPayloadSchema::Rekey,
+        0x0000_0005 => RequestPayloadSchema::DeriveKey,
+        0x0000_0006 => RequestPayloadSchema::Certify,
+        0x0000_0007 => RequestPayloadSchema::Recertify,
+        0x0000_0008 => RequestPayloadSchema::Locate,
+        0x0000_0009 => RequestPayloadSchema::Check,
+        0x0000_000A => RequestPayloadSchema::Get,
+        0x0000_000B => RequestPayloadSchema::GetAttributes,
+        0x0000_000C => RequestPayloadSchema::GetAttributeList,
+        0x0000_000D => RequestPayloadSchema::AddAttribute,
+        0x0000_000E => RequestPayloadSchema::ModifyAttribute,
+        0x0000_000F => RequestPayloadSchema::DeleteAttribute,
+        0x0000_0010 => RequestPayloadSchema::ObtainLease,
+        0x0000_0011 => RequestPayloadSchema::GetUsageAllocation,
+        0x0000_0012 => RequestPayloadSchema::Activate,
+        0x0000_0013 => RequestPayloadSchema::Revoke,
+        0x0000_0014 => RequestPayloadSchema::Destroy,
+        0x0000_0015 => RequestPayloadSchema::Archive,
+        0x0000_0016 => RequestPayloadSchema::Recover,
+        0x0000_0017 => RequestPayloadSchema::Validate,
+        0x0000_0018 => RequestPayloadSchema::Query,
+        0x0000_0019 => RequestPayloadSchema::Cancel,
+        0x0000_001A => RequestPayloadSchema::Poll,
+        0x0000_001D => RequestPayloadSchema::RekeyKeyPair,
+        0x0000_001E => RequestPayloadSchema::DiscoverVersions,
+        0x0000_001F => RequestPayloadSchema::Encrypt,
+        0x0000_0020 => RequestPayloadSchema::Decrypt,
+        0x0000_0021 => RequestPayloadSchema::Sign,
+        0x0000_0022 => RequestPayloadSchema::SignatureVerify,
+        0x0000_0023 => RequestPayloadSchema::Mac,
+        0x0000_0024 => RequestPayloadSchema::MacVerify,
+        0x0000_0025 => RequestPayloadSchema::RngRetrieve,
+        0x0000_0026 => RequestPayloadSchema::RngSeed,
+        0x0000_0027 => RequestPayloadSchema::Hash,
+        0x0000_0028 => RequestPayloadSchema::CreateSplitKey,
+        0x0000_0029 => RequestPayloadSchema::JoinSplitKey,
+        0x0000_002A => RequestPayloadSchema::Import,
+        0x0000_002B => RequestPayloadSchema::Export,
+        0x0000_002C => RequestPayloadSchema::Log,
+        0x0000_002D => RequestPayloadSchema::Login,
+        0x0000_002E => RequestPayloadSchema::DelegatedLogin,
+        0x0000_002F => RequestPayloadSchema::Logout,
+        0x0000_0030 => RequestPayloadSchema::AdjustAttribute,
+        0x0000_0031 => RequestPayloadSchema::SetAttribute,
+        0x0000_0032 => RequestPayloadSchema::SetDefaults,
+        0x0000_0033 => RequestPayloadSchema::ReProvision,
+        0x0000_0034 => RequestPayloadSchema::Pkcs11,
+        0x0000_0035 => RequestPayloadSchema::Interop,
+        0x0000_0036 => RequestPayloadSchema::SetConstraints,
+        0x0000_0037 => RequestPayloadSchema::GetConstraints,
+        0x0000_0039 => RequestPayloadSchema::QueryAsyncRequests,
+        0x0000_003A => RequestPayloadSchema::Process,
+        0x0000_003B => RequestPayloadSchema::Ping,
+        _ => return None,
+    })
+}
+
 fn unsupported_schema_report() -> ValidationReport {
     let mut report = ValidationReport::default();
     report.push(ValidationIssue::new(

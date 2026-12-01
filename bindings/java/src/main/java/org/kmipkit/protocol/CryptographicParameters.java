@@ -11,7 +11,7 @@ import org.kmipkit.ttlv.TtlvStructure;
 
 /** Typed KMIP 2.1 / 3.0 Cryptographic Parameters with raw-preserving enumerations. */
 public final class CryptographicParameters implements AutoCloseable {
-    private static final int FIELD_COUNT = 23;
+    private static final int FIELD_COUNT = 26;
     private final NativeHandle handle;
 
     private CryptographicParameters(long nativeHandle) {
@@ -117,6 +117,24 @@ public final class CryptographicParameters implements AutoCloseable {
         return fields.present()[22] ? Optional.of(fields.inputKeyMaterial()) : Optional.empty();
     }
 
+    /** Returns Internal (KMIP 3.0) when present. */
+    public Optional<Boolean> internal() {
+        Fields fields = readFields();
+        return fields.present()[23] ? Optional.of(fields.values()[23] != 0) : Optional.empty();
+    }
+
+    /** Returns External Mu (KMIP 3.0) when present. */
+    public Optional<Boolean> externalMu() {
+        Fields fields = readFields();
+        return fields.present()[24] ? Optional.of(fields.values()[24] != 0) : Optional.empty();
+    }
+
+    /** Returns a caller-owned Random copy (KMIP 3.0) when present. */
+    public Optional<byte[]> random() {
+        Fields fields = readFields();
+        return fields.present()[25] ? Optional.of(fields.random()) : Optional.empty();
+    }
+
     private OptionalLong enumeration(int index) {
         Fields fields = readFields();
         return fields.present()[index]
@@ -135,13 +153,15 @@ public final class CryptographicParameters implements AutoCloseable {
         return handle.withValue(raw -> {
             boolean[] present = new boolean[FIELD_COUNT];
             long[] values = new long[FIELD_COUNT];
-            byte[][] byteArrays = NativeExtensionRegistry.cryptographicParametersReadFieldsV2(
+            byte[][] byteArrays = NativeExtensionRegistry.cryptographicParametersReadFieldsV3(
                     raw, present, values);
             byte[] pSource = byteArrays[0] == null ? new byte[0] : byteArrays[0];
             byte[] contextString = byteArrays[1] == null ? new byte[0] : byteArrays[1];
             byte[] seed = byteArrays[2] == null ? new byte[0] : byteArrays[2];
             byte[] inputKeyMaterial = byteArrays[3] == null ? new byte[0] : byteArrays[3];
-            return new Fields(present, values, pSource, contextString, seed, inputKeyMaterial);
+            byte[] random = byteArrays[4] == null ? new byte[0] : byteArrays[4];
+            return new Fields(
+                    present, values, pSource, contextString, seed, inputKeyMaterial, random);
         });
     }
 
@@ -156,7 +176,8 @@ public final class CryptographicParameters implements AutoCloseable {
             byte[] pSource,
             byte[] contextString,
             byte[] seed,
-            byte[] inputKeyMaterial) {}
+            byte[] inputKeyMaterial,
+            byte[] random) {}
 
     @Override
     public void close() {
@@ -176,6 +197,7 @@ public final class CryptographicParameters implements AutoCloseable {
         private byte[] contextString;
         private byte[] seed;
         private byte[] inputKeyMaterial;
+        private byte[] random;
         private boolean built;
 
         private Builder() {}
@@ -199,6 +221,8 @@ public final class CryptographicParameters implements AutoCloseable {
         public Builder trailerField(int value) { return set(17, value); }
         public Builder kemAlgorithm(long raw) { return enumeration(18, raw); }
         public Builder deterministic(boolean value) { return set(19, value ? 1 : 0); }
+        public Builder internal(boolean value) { return set(23, value ? 1 : 0); }
+        public Builder externalMu(boolean value) { return set(24, value ? 1 : 0); }
 
         /** Copies P Source bytes into builder-owned storage, cleared after build or close. */
         public Builder pSource(byte[] value) {
@@ -245,15 +269,26 @@ public final class CryptographicParameters implements AutoCloseable {
             return this;
         }
 
+        public Builder random(byte[] value) {
+            ensureOpen();
+            if (value == null || value.length > 16 * 1024 * 1024) {
+                throw new InvalidInputException("Random is invalid");
+            }
+            wipe(random);
+            random = value.clone();
+            present[25] = true;
+            return this;
+        }
+
         /** Builds a typed model; Rust validates values and emits Table 59 order. */
         public CryptographicParameters build() {
             ensureOpen();
             NativeExtensionRegistry.ensureLoaded();
             try {
                 return new CryptographicParameters(
-                        NativeExtensionRegistry.cryptographicParametersFromFieldsV2(
+                        NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
                                 present.clone(), values.clone(), pSource,
-                                contextString, seed, inputKeyMaterial));
+                                contextString, seed, inputKeyMaterial, random));
             } finally {
                 built = true;
                 wipe(pSource);
@@ -264,6 +299,8 @@ public final class CryptographicParameters implements AutoCloseable {
                 seed = null;
                 wipe(inputKeyMaterial);
                 inputKeyMaterial = null;
+                wipe(random);
+                random = null;
             }
         }
 
@@ -278,6 +315,8 @@ public final class CryptographicParameters implements AutoCloseable {
             seed = null;
             wipe(inputKeyMaterial);
             inputKeyMaterial = null;
+            wipe(random);
+            random = null;
         }
 
         private Builder enumeration(int index, long raw) {

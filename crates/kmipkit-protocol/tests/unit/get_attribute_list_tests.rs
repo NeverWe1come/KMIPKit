@@ -303,6 +303,44 @@ fn response_reencoding_preserves_unallocated_raw_tag_enumeration() {
 }
 
 #[test]
+fn response_ignores_unknown_standard_fields_in_success_payload() {
+    const UNKNOWN_STANDARD_TAG: u32 = 0x0042_0028;
+    let mut payload = Structure::new();
+    payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0094).unwrap().try_checked().unwrap(),
+                Value::text_string("key-1".to_owned()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    payload
+        .try_push(
+            Item::new(
+                RawTag::new(UNKNOWN_STANDARD_TAG)
+                    .unwrap()
+                    .try_checked()
+                    .unwrap(),
+                Value::integer(7),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    payload.try_push(tag_reference(0x0042_0001)).unwrap();
+    let message = response_message(0, None, None, Some(payload));
+    let response = GetAttributeListResponse::try_from_response_item(response_item(&message))
+        .expect("unknown future fields in GetAttributeList success payload are ignored");
+    assert_eq!(
+        response
+            .attribute_references()
+            .expect("successful response has attribute references")
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn response_preserves_every_table_228_failure_reason_status_and_message() {
     // Table 228: Object Not Found, Attestation Failed, Attestation Required,
     // Feature Not Supported, Invalid Field, Invalid Message, Operation Not

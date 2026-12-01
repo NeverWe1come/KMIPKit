@@ -698,6 +698,22 @@ public final class ClientBatchItemResult implements AutoCloseable {
         return parseExportResponse(values);
     }
 
+    /** Returns the generic response payload for a batched Poll batch item when present. */
+    public Optional<TtlvStructure> pollResponse() {
+        if (operation() != 0x1AL) {
+            return Optional.empty();
+        }
+        return raw();
+    }
+
+    /** Returns the generic response payload for a batched Query Asynchronous Requests item when present. */
+    public Optional<TtlvStructure> queryAsyncRequestsResponse() {
+        if (operation() != 0x39L) {
+            return Optional.empty();
+        }
+        return raw();
+    }
+
     /**
      * Returns the resolved identifier and complete generic TTLV from a successful Derive Key
      * response. The returned response owns an independent TTLV copy; callers must close it.

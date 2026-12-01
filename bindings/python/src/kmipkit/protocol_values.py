@@ -1337,6 +1337,14 @@ class Operation:
     PROCESS = 0x0000003A
     # KMIPKIT-ELEM-ENUM-VALUE-OPERATION-PING-0000003B; KMIPKIT-SRC-spec §11.36
     PING = 0x0000003B
+    # KMIP 3.0 §11.37, Table 584
+    CREATE_GROUP = 0x0000003C
+    OBLITERATE = 0x0000003D
+    CREATE_USER = 0x0000003E
+    CREATE_CREDENTIAL = 0x0000003F
+    DEACTIVATE = 0x00000040
+    ENCAPSULATE = 0x00000041
+    DECAPSULATE = 0x00000042
 
     @staticmethod
     def name(raw: int) -> str | None:
@@ -1401,6 +1409,13 @@ class Operation:
             0x00000039: 'Query Asynchronous Requests',
             0x0000003A: 'Process',
             0x0000003B: 'Ping',
+            0x0000003C: 'Create Group',
+            0x0000003D: 'Obliterate',
+            0x0000003E: 'Create User',
+            0x0000003F: 'Create Credential',
+            0x00000040: 'Deactivate',
+            0x00000041: 'Encapsulate',
+            0x00000042: 'Decapsulate',
         }.get(raw)
 
 class PaddingMethod:

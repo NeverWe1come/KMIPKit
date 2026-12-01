@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 /** Typed KMIP 2.1 Revoke request preserving raw reason values and optional fields. */
 public final class RevokeBuilder {
     private final KmipClient client;
-    private final long reasonCode;
+    private final @Nullable Long reasonCode;
     private @Nullable UniqueIdentifier uniqueIdentifier;
     private @Nullable String revocationMessage;
     private @Nullable Long compromiseOccurrenceDate;
@@ -29,6 +29,12 @@ public final class RevokeBuilder {
         this.client = client;
         this.reasonCode = reasonCode;
         this.revocationMessage = revocationMessage;
+    }
+
+    RevokeBuilder(KmipClient client) {
+        this.client = client;
+        this.reasonCode = null;
+        this.revocationMessage = null;
     }
 
     /** Sets the optional wire-preserving object identifier. */
@@ -74,6 +80,16 @@ public final class RevokeBuilder {
 
     /** Builds the existing typed batch item without sending it. */
     public ClientBatchItem build() {
+        if (reasonCode == null) {
+            if (revocationMessage != null) {
+                throw new InvalidInputException(
+                        "Revocation Message requires a Revocation Reason Code");
+            }
+            try (RevokeRequest request =
+                    RevokeRequest.withoutReason(uniqueIdentifier, compromiseOccurrenceDate)) {
+                return ClientBatchItem.revoke(request);
+            }
+        }
         try (RevocationReason reason = RevocationReason.create(reasonCode, revocationMessage);
                 RevokeRequest request = RevokeRequest.create(
                         uniqueIdentifier, reason, compromiseOccurrenceDate)) {

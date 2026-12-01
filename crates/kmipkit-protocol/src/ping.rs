@@ -64,10 +64,12 @@ impl PingResponse {
             .map_err(PingError::InvalidOperationResult)?;
 
         if status.raw() == SUCCESS {
-            let member_count = item
-                .with_response_payload(|payload| payload.children().len())
+            let valid = item
+                .with_response_payload(|payload| {
+                    crate::attribute::is_empty_or_extension_only_payload(&payload)
+                })
                 .ok_or(PingError::MissingResponsePayload)?;
-            if member_count != 0 {
+            if !valid {
                 return Err(PingError::MalformedResponsePayload);
             }
         }

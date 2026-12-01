@@ -695,6 +695,9 @@ E	Encoding Option	00000001	No Encoding
 E	Encoding Option	00000002	TTLV Encoding
 E	Endpoint Role	00000001	Client
 E	Endpoint Role	00000002	Server
+E	Ephemeral	00000001	Data
+E	Ephemeral	00000002	Empty
+E	Ephemeral	00000003	Unique Identifier
 E	FIPS186 Variation	00000001	Unspecified
 E	FIPS186 Variation	00000002	GP x-Original
 E	FIPS186 Variation	00000003	GP x-Change Notice
@@ -1192,6 +1195,7 @@ E	Unique Identifier	0000000E	Re-certify
 E	Unique Identifier	0000000F	Re-key Key Pair
 E	Unique Identifier	00000010	Re-key Key Pair Private Key
 E	Unique Identifier	00000011	Re-key Key Pair Public Key
+E	Unique Identifier	00000012	Re-Provision
 E	Unique Identifier	00000013	Create User
 E	Unique Identifier	00000014	Create Group
 E	Unique Identifier	00000015	Create Credential

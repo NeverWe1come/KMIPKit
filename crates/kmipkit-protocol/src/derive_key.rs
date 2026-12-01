@@ -194,10 +194,11 @@ impl fmt::Debug for DerivationParameters {
     }
 }
 
-/// A typed KMIP 2.1 Derive Key request from §6.1.14 Table 205.
+/// A typed KMIP 2.1 / 3.0 Derive Key request from §6.1.14 / §6.1.19.
 pub struct DeriveKeyRequest {
     object_type: ObjectType,
     unique_identifiers: Vec<UniqueIdentifier>,
+    allow_id_placeholder: bool,
     derivation_method: DerivationMethod,
     derivation_parameters: DerivationParameters,
     attributes: AttributeSet,
@@ -217,6 +218,25 @@ impl DeriveKeyRequest {
         Self {
             object_type,
             unique_identifiers,
+            allow_id_placeholder: false,
+            derivation_method,
+            derivation_parameters,
+            attributes,
+        }
+    }
+
+    /// Creates a KMIP 3.0 Derive Key request targeting the batch ID Placeholder (§6.1.19).
+    #[must_use]
+    pub fn with_id_placeholder(
+        object_type: ObjectType,
+        derivation_method: DerivationMethod,
+        derivation_parameters: DerivationParameters,
+        attributes: AttributeSet,
+    ) -> Self {
+        Self {
+            object_type,
+            unique_identifiers: vec![UniqueIdentifier::id_placeholder()],
+            allow_id_placeholder: true,
             derivation_method,
             derivation_parameters,
             attributes,
@@ -289,7 +309,7 @@ impl DeriveKeyRequest {
             );
         }
         if self.unique_identifiers.is_empty()
-            || self.unique_identifiers.iter().any(is_id_placeholder)
+            || (!self.allow_id_placeholder && self.unique_identifiers.iter().any(is_id_placeholder))
         {
             return crate::validation::request_issue_report(
                 "PAYLOAD-POLICY-P005",
@@ -358,6 +378,7 @@ impl fmt::Debug for DeriveKeyRequest {
             .field("derivation_method", &self.derivation_method.raw())
             .field("derivation_parameters", &self.derivation_parameters)
             .field("attribute_count", &self.attributes.len())
+            .field("allow_id_placeholder", &self.allow_id_placeholder)
             .finish()
     }
 }
@@ -577,10 +598,14 @@ fn has_required_output_attributes(object_type: ObjectType, attributes: &Attribut
             _ => {}
         }
     }
-    length_count == 1
-        && length_is_positive
-        && (matches!(object_type.raw(), 1..=3) == (algorithm_count == 1))
-        && algorithm_count <= 1
+    let algorithm_valid = if matches!(object_type.raw(), 1..=3) {
+        algorithm_count == 1
+    } else if matches!(object_type.raw(), 7 | 9) {
+        algorithm_count <= 1
+    } else {
+        algorithm_count == 0
+    };
+    length_count == 1 && length_is_positive && algorithm_valid
 }
 
 fn is_id_placeholder(identifier: &UniqueIdentifier) -> bool {
@@ -635,6 +660,9 @@ fn clone_item(item: &Item) -> Result<Item, ProtocolError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier((*value).to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference((*value).to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference((*value).to_owned())),
         _ => Err(invalid_request()),
     })
     .and_then(|value| Item::new(item.tag(), value).map_err(model_error))

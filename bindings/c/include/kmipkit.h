@@ -1356,6 +1356,7 @@ typedef struct kmipkit_listener_options_v1_t kmipkit_listener_options_v1_t;
 typedef struct kmipkit_server_request_item_view_v1_t kmipkit_server_request_item_view_v1_t;
 typedef struct kmipkit_s2c_capabilities_v1_t kmipkit_s2c_capabilities_v1_t;
 typedef struct kmipkit_s2c_capabilities_v2_t kmipkit_s2c_capabilities_v2_t;
+typedef struct kmipkit_s2c_capabilities_v3_t kmipkit_s2c_capabilities_v3_t;
 typedef struct kmipkit_s2c_operation_result_v1_t kmipkit_s2c_operation_result_v1_t;
 typedef struct kmipkit_server_request_handler_v1_t kmipkit_server_request_handler_v1_t;
 typedef struct kmipkit_server_request_handler_v2_t kmipkit_server_request_handler_v2_t;
@@ -1363,6 +1364,7 @@ typedef struct kmipkit_server_request_handler_v3_t kmipkit_server_request_handle
 typedef struct kmipkit_server_request_handler_v4_t kmipkit_server_request_handler_v4_t;
 typedef struct kmipkit_server_request_handler_v5_t kmipkit_server_request_handler_v5_t;
 typedef struct kmipkit_server_request_handler_v6_t kmipkit_server_request_handler_v6_t;
+typedef struct kmipkit_server_request_handler_v7_t kmipkit_server_request_handler_v7_t;
 typedef struct kmipkit_client_async_operation_outcome_t kmipkit_client_async_operation_outcome_t;
 typedef struct kmipkit_client_batch_t kmipkit_client_batch_t;
 typedef struct kmipkit_client_batch_item_t kmipkit_client_batch_item_t;
@@ -1383,6 +1385,7 @@ typedef struct kmipkit_crypto_operation_builder_t kmipkit_crypto_operation_build
 typedef struct kmipkit_cryptographic_parameters_t kmipkit_cryptographic_parameters_t;
 typedef struct kmipkit_cryptographic_parameters_fields_v1_t kmipkit_cryptographic_parameters_fields_v1_t;
 typedef struct kmipkit_cryptographic_parameters_fields_v2_t kmipkit_cryptographic_parameters_fields_v2_t;
+typedef struct kmipkit_cryptographic_parameters_fields_v3_t kmipkit_cryptographic_parameters_fields_v3_t;
 typedef struct kmipkit_lease_context_t kmipkit_lease_context_t;
 typedef struct kmipkit_delete_attribute_request_t kmipkit_delete_attribute_request_t;
 typedef struct kmipkit_device_credential_t kmipkit_device_credential_t;
@@ -1649,6 +1652,69 @@ struct kmipkit_cryptographic_parameters_fields_v2_t {
     uint8_t input_key_material_present;
     const uint8_t * input_key_material;
     uint64_t input_key_material_length;
+};
+
+struct kmipkit_cryptographic_parameters_fields_v3_t {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint8_t block_cipher_mode_present;
+    uint32_t block_cipher_mode;
+    uint8_t padding_method_present;
+    uint32_t padding_method;
+    uint8_t hashing_algorithm_present;
+    uint32_t hashing_algorithm;
+    uint8_t key_role_type_present;
+    uint32_t key_role_type;
+    uint8_t digital_signature_algorithm_present;
+    uint32_t digital_signature_algorithm;
+    uint8_t cryptographic_algorithm_present;
+    uint32_t cryptographic_algorithm;
+    uint8_t random_iv_present;
+    uint8_t random_iv;
+    uint8_t iv_length_present;
+    int32_t iv_length;
+    uint8_t tag_length_present;
+    int32_t tag_length;
+    uint8_t fixed_field_length_present;
+    int32_t fixed_field_length;
+    uint8_t invocation_field_length_present;
+    int32_t invocation_field_length;
+    uint8_t counter_length_present;
+    int32_t counter_length;
+    uint8_t initial_counter_value_present;
+    int32_t initial_counter_value;
+    uint8_t salt_length_present;
+    int32_t salt_length;
+    uint8_t mask_generator_present;
+    uint32_t mask_generator;
+    uint8_t mask_generator_hashing_algorithm_present;
+    uint32_t mask_generator_hashing_algorithm;
+    uint8_t p_source_present;
+    const uint8_t * p_source;
+    uint64_t p_source_length;
+    uint8_t trailer_field_present;
+    int32_t trailer_field;
+    /* KMIP 3.0 fields */
+    uint8_t kem_algorithm_present;
+    uint32_t kem_algorithm;
+    uint8_t deterministic_present;
+    uint8_t deterministic;
+    uint8_t context_string_present;
+    const uint8_t * context_string;
+    uint64_t context_string_length;
+    uint8_t seed_present;
+    const uint8_t * seed;
+    uint64_t seed_length;
+    uint8_t input_key_material_present;
+    const uint8_t * input_key_material;
+    uint64_t input_key_material_length;
+    uint8_t internal_present;
+    uint8_t internal;
+    uint8_t external_mu_present;
+    uint8_t external_mu;
+    uint8_t random_present;
+    const uint8_t * random;
+    uint64_t random_length;
 };
 
 struct kmipkit_mtls_client_config_v1_t {
@@ -1961,6 +2027,33 @@ struct kmipkit_s2c_capabilities_v2_t {
     uint32_t reserved;
 };
 
+struct kmipkit_s2c_capabilities_v3_t {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    kmipkit_s2c_capabilities_v2_t base;
+    kmipkit_ttlv_structure_t * server_information;
+    const kmipkit_byte_span_v1_t * application_namespaces;
+    uint32_t application_namespaces_count;
+    uint32_t attestation_types_count;
+    const uint32_t * attestation_types;
+    kmipkit_ttlv_structure_t * const * rng_parameters;
+    uint32_t rng_parameters_count;
+    uint32_t profile_information_count;
+    kmipkit_ttlv_structure_t * const * profile_information;
+    kmipkit_ttlv_structure_t * const * validation_information;
+    uint32_t validation_information_count;
+    uint32_t capability_information_count;
+    kmipkit_ttlv_structure_t * const * capability_information;
+    const uint32_t * client_registration_methods;
+    uint32_t client_registration_methods_count;
+    uint32_t reserved;
+    kmipkit_ttlv_structure_t * defaults_information;
+    kmipkit_ttlv_structure_t * protection_storage_masks;
+    kmipkit_ttlv_structure_t * const * credential_information;
+    uint32_t credential_information_count;
+    uint32_t reserved2;
+};
+
 struct kmipkit_s2c_operation_result_v1_t {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -2041,6 +2134,14 @@ struct kmipkit_server_request_handler_v6_t {
     uint32_t abi_version;
     kmipkit_server_request_handler_v5_t base;
     uint32_t (*handle_query)(void * user_data, const kmipkit_server_request_item_view_v1_t * item_view, uint32_t query_function_flags, kmipkit_s2c_capabilities_v2_t * out_capabilities, kmipkit_s2c_operation_result_v1_t * out_result);
+};
+
+struct kmipkit_server_request_handler_v7_t {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    kmipkit_server_request_handler_v6_t base;
+    uint32_t (*handle_query_v3)(void * user_data, const kmipkit_server_request_item_view_v1_t * item_view, uint32_t query_function_flags, kmipkit_s2c_capabilities_v3_t * out_capabilities, kmipkit_s2c_operation_result_v1_t * out_result);
+    uint32_t (*handle_notify_v2)(void * user_data, const kmipkit_server_request_item_view_v1_t * item_view, const kmipkit_unique_identifier_v1_t * unique_identifier, const uint8_t * attributes_ttlv_data, uint64_t attributes_ttlv_length, const uint8_t * deleted_references_ttlv_data, uint64_t deleted_references_ttlv_length, kmipkit_s2c_operation_result_v1_t * out_result);
 };
 
 
@@ -3184,7 +3285,8 @@ int32_t kmipkit_client_batch_item_response_validate_ttlv(kmipkit_client_batch_it
  */
 /* KMIPKIT-0093-FR-008, KMIPKIT-0093-FR-009, KMIPKIT-0095-FR-001, KMIPKIT-0095-FR-002, KMIPKIT-0095-FR-003, KMIPKIT-0095-FR-004, KMIPKIT-0095-FR-005 */
 int32_t kmipkit_client_batch_item_response_xml(kmipkit_client_batch_item_response_t * item, kmipkit_codec_limits_t * limits, kmipkit_secret_bytes_t ** out_rendered);
-/* KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.44-001, KMIPKIT-REQ-SPEC-6.1.44-003-001, KMIPKIT-REQ-SPEC-6.1.44-003-002 */
+/* Consumes request on success and validates its Compromise Occurrence Date constraint before releasing the request handle. Release out_item with kmipkit_client_batch_item_release.
+ * KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.44-001, KMIPKIT-REQ-SPEC-6.1.44-003-001, KMIPKIT-REQ-SPEC-6.1.44-003-002 */
 int32_t kmipkit_client_batch_item_revoke(kmipkit_revoke_request_t * request, kmipkit_client_batch_item_t ** out_item);
 /* Creates a KMIP 2.1 §6.1.51 Set Attribute request from an optional Unique Identifier (any KMIP wire encoding) and one required direct New Attribute Item.
  * The supplied Item handle is borrowed and copied by the call; the caller retains ownership.
@@ -3250,6 +3352,7 @@ int32_t kmipkit_client_batch_set_authentication(kmipkit_client_batch_t * batch, 
 int32_t kmipkit_client_batch_set_client_correlation_value(kmipkit_client_batch_t * batch, const uint8_t * value, uint64_t value_length);
 /* KMIPKIT-0006-FR-005, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-021 */
 int32_t kmipkit_client_batch_set_order_option(kmipkit_client_batch_t * batch, uint8_t enabled);
+int32_t kmipkit_client_batch_set_protocol_version(kmipkit_client_batch_t * batch, uint16_t major, uint16_t minor);
 /* KMIPKIT-0006-FR-002, KMIPKIT-0006-FR-005, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-021 */
 int32_t kmipkit_client_batch_set_request_time_stamp(kmipkit_client_batch_t * batch, int64_t time_stamp);
 /* Sets the Request Header Maximum Response Size. */
@@ -3456,14 +3559,17 @@ int32_t kmipkit_create_key_pair_builder_execute_with_options_v1(kmipkit_create_k
 int32_t kmipkit_create_key_pair_builder_set_algorithm(kmipkit_create_key_pair_builder_t * builder, uint32_t algorithm);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_create_key_pair_builder_set_asynchronous_indicator(kmipkit_create_key_pair_builder_t * builder, uint32_t value);
+int32_t kmipkit_create_key_pair_builder_set_common_protection_storage_masks(kmipkit_create_key_pair_builder_t * builder, kmipkit_ttlv_structure_t * masks);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_create_key_pair_builder_set_length(kmipkit_create_key_pair_builder_t * builder, int32_t length);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_create_key_pair_builder_set_private_name(kmipkit_create_key_pair_builder_t * builder, const uint8_t * name_data, uint64_t name_length);
+int32_t kmipkit_create_key_pair_builder_set_private_protection_storage_masks(kmipkit_create_key_pair_builder_t * builder, kmipkit_ttlv_structure_t * masks);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_create_key_pair_builder_set_private_usage_mask(kmipkit_create_key_pair_builder_t * builder, int32_t usage_mask);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_create_key_pair_builder_set_public_name(kmipkit_create_key_pair_builder_t * builder, const uint8_t * name_data, uint64_t name_length);
+int32_t kmipkit_create_key_pair_builder_set_public_protection_storage_masks(kmipkit_create_key_pair_builder_t * builder, kmipkit_ttlv_structure_t * masks);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_create_key_pair_builder_set_public_usage_mask(kmipkit_create_key_pair_builder_t * builder, int32_t usage_mask);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
@@ -3851,6 +3957,8 @@ int32_t kmipkit_register_request_with_protection_storage_masks(kmipkit_register_
 int32_t kmipkit_revocation_reason_create(uint32_t raw_code, uint8_t has_message, const uint8_t * message_data, uint64_t message_length, kmipkit_revocation_reason_t ** out_reason);
 /* KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-REQ-SPEC-6.1.44-001, KMIPKIT-REQ-SPEC-6.1.44-003-001, KMIPKIT-REQ-SPEC-6.1.44-003-002 */
 int32_t kmipkit_revoke_request_create(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_revocation_reason_t * reason, uint8_t has_compromise_occurrence_date, int64_t compromise_occurrence_date, kmipkit_revoke_request_t ** out_request);
+/* Builds a KMIP Revoke request with an optional (nullable) Revocation Reason handle (KMIP 3.0). */
+int32_t kmipkit_revoke_request_create_v2(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_revocation_reason_t * reason, uint8_t has_compromise_occurrence_date, int64_t compromise_occurrence_date, kmipkit_revoke_request_t ** out_request);
 /* Creates a zeroizing secret owner by copying the input span without modifying caller-owned memory.
  */
 /* KMIPKIT-0008-FR-010, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022 */
@@ -4004,6 +4112,9 @@ int32_t kmipkit_ttlv_value_view_boolean(kmipkit_ttlv_value_view_t * view, uint8_
 int32_t kmipkit_ttlv_value_view_byte_at(kmipkit_ttlv_value_view_t * view, uint64_t index, uint8_t * out_byte);
 /* KMIPKIT-0012-FR-005, KMIPKIT-0012-FR-007, KMIPKIT-0012-FR-010 */
 int32_t kmipkit_ttlv_value_view_byte_length(kmipkit_ttlv_value_view_t * view, uint64_t * out_length);
+/* Copies all bytes from a BigInteger, ByteString, TextString, Identifier, Reference, or NameReference value view.
+ */
+int32_t kmipkit_ttlv_value_view_copy_bytes(kmipkit_ttlv_value_view_t * view, uint8_t * buffer, uint64_t capacity);
 /* KMIPKIT-0012-FR-005, KMIPKIT-0012-FR-007, KMIPKIT-0012-FR-010 */
 int32_t kmipkit_ttlv_value_view_date_time(kmipkit_ttlv_value_view_t * view, int64_t * out_value);
 /* KMIPKIT-0012-FR-005, KMIPKIT-0012-FR-007, KMIPKIT-0012-FR-010 */
@@ -4553,6 +4664,10 @@ int32_t kmipkit_nist_key_lifecycle_can_process(uint32_t state_enum, uint8_t * ou
 int32_t kmipkit_cryptographic_parameters_from_fields_v2(const kmipkit_cryptographic_parameters_fields_v2_t * fields, kmipkit_cryptographic_parameters_t ** out_parameters);
 int32_t kmipkit_cryptographic_parameters_read_fields_v2(kmipkit_cryptographic_parameters_t * parameters, kmipkit_cryptographic_parameters_fields_v2_t * out_fields);
 
+/* Cryptographic parameters v3 */
+int32_t kmipkit_cryptographic_parameters_from_fields_v3(const kmipkit_cryptographic_parameters_fields_v3_t * fields, kmipkit_cryptographic_parameters_t ** out_parameters);
+int32_t kmipkit_cryptographic_parameters_read_fields_v3(kmipkit_cryptographic_parameters_t * parameters, kmipkit_cryptographic_parameters_fields_v3_t * out_fields);
+
 /* Client Listener (S2C & Role Reversal) */
 int32_t kmipkit_client_listener_bind_raw_tls(const kmipkit_listener_transport_config_v1_t * config, kmipkit_client_listener_t ** out_listener);
 int32_t kmipkit_client_listener_bind_raw_tls_with_options_v1(const kmipkit_listener_transport_config_v1_t * config, const kmipkit_listener_options_v1_t * options, kmipkit_client_listener_t ** out_listener);
@@ -4584,6 +4699,7 @@ int32_t kmipkit_incoming_server_batch_item_operation(kmipkit_incoming_server_bat
 int32_t kmipkit_incoming_server_batch_item_unique_batch_item_id(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, uint8_t * out_buffer, uint64_t buffer_capacity, uint64_t * out_written_len);
 int32_t kmipkit_incoming_server_batch_item_discover_versions(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, uint32_t * out_versions, uint32_t versions_capacity, uint32_t * out_versions_count);
 int32_t kmipkit_incoming_server_batch_item_notify(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, uint8_t * out_uid_buffer, uint64_t uid_capacity, uint64_t * out_uid_len);
+int32_t kmipkit_incoming_server_batch_item_notify_v2(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, kmipkit_unique_identifier_v1_t * out_unique_identifier, kmipkit_ttlv_structure_t ** out_attributes, kmipkit_ttlv_structure_t ** out_deleted_references);
 int32_t kmipkit_incoming_server_batch_item_put(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, uint8_t * out_uid_buffer, uint64_t uid_capacity, uint64_t * out_uid_len, uint32_t * out_put_function);
 int32_t kmipkit_incoming_server_batch_item_put_v2(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, uint32_t * out_put_function, uint8_t * out_uid_buffer, uint64_t uid_capacity, uint64_t * out_uid_len, uint8_t * out_replaced_uid_buffer, uint64_t replaced_uid_capacity, uint64_t * out_replaced_uid_len, kmipkit_ttlv_item_t ** out_object_item, kmipkit_ttlv_structure_t ** out_attributes);
 int32_t kmipkit_incoming_server_batch_item_query(kmipkit_incoming_server_batch_t * batch, uint32_t item_index, uint32_t * out_query_function_flags);
@@ -4598,6 +4714,7 @@ int32_t kmipkit_server_request_dispatcher_dispatch_v3(kmipkit_server_request_dis
 int32_t kmipkit_server_request_dispatcher_dispatch_v4(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v4_t * handler, kmipkit_response_message_t ** out_response);
 int32_t kmipkit_server_request_dispatcher_dispatch_v5(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v5_t * handler, kmipkit_response_message_t ** out_response);
 int32_t kmipkit_server_request_dispatcher_dispatch_v6(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v6_t * handler, kmipkit_response_message_t ** out_response);
+int32_t kmipkit_server_request_dispatcher_dispatch_v7(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v7_t * handler, kmipkit_response_message_t ** out_response);
 void kmipkit_server_request_dispatcher_release(kmipkit_server_request_dispatcher_t * dispatcher);
 
 /* Server-to-Client helpers */
@@ -4612,6 +4729,9 @@ int32_t kmipkit_s2c_query_respond_with_capabilities_v1(uint32_t query_function_f
 /* Builds the Query payload for the given KMIP version. A Map requires both
  * Extension Tag and Extension Type on each advertised descriptor. */
 int32_t kmipkit_s2c_query_respond_with_capabilities_v2(uint32_t query_function_flags, kmipkit_protocol_version_v1_t version, const kmipkit_s2c_capabilities_v2_t * capabilities, kmipkit_ttlv_structure_t ** out_structure);
+/* Builds the Query payload with full KMIP 2.1/3.0 capabilities (Server Information,
+ * RNG Parameters, Profile/Validation/Capability/Credential Information, Defaults, etc.). */
+int32_t kmipkit_s2c_query_respond_with_capabilities_v3(uint32_t query_function_flags, kmipkit_protocol_version_v1_t version, const kmipkit_s2c_capabilities_v3_t * capabilities, kmipkit_ttlv_structure_t ** out_structure);
 
 /* Client SetEndpointRole execution */
 int32_t kmipkit_client_set_endpoint_role(kmipkit_client_t * client, uint32_t endpoint_role, const uint8_t * vendor_identification, uint64_t vendor_identification_length, kmipkit_codec_limits_t * limits, kmipkit_client_batch_item_response_t ** out_response);

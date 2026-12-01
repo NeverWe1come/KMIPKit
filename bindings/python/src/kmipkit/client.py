@@ -1780,6 +1780,17 @@ class Batch(_ClientHandle):
             )
         return self
 
+    def set_protocol_version(self, version: Any) -> Self:
+        """Override the KMIP protocol version for this batch."""
+        pv = _to_protocol_version(version)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_set_protocol_version(
+                    self._pointer(), pv.major, pv.minor
+                )
+            )
+        return self
+
     def add_error_continuation_value(self, value: int) -> Self:
         """Append a caller-selected KMIP Batch Error Continuation Option value."""
         raw = _unsigned(value, 32)
@@ -2410,6 +2421,18 @@ class BatchItemResult(_BatchItemResultNativeState):
     def rng_seed_response(self) -> RngSeedResponse | None:
         """Return the typed RNG Seed result for Success or Pending, when available."""
         return self._rng_seed_response
+
+    def poll_response(self) -> ttlv.Structure | None:
+        """Return an owned copy of the generic TTLV response for a batched Poll item."""
+        if self.operation != 0x1A:
+            return None
+        return self.response_ttlv()
+
+    def query_async_requests_response(self) -> ttlv.Structure | None:
+        """Return an owned copy of the generic TTLV response for a batched Query Asynchronous Requests item."""
+        if self.operation != 0x39:
+            return None
+        return self.response_ttlv()
 
 
 @dataclass(slots=True, init=False, eq=False, repr=False)

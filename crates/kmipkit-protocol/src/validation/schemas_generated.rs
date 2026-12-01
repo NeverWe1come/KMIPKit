@@ -490,7 +490,7 @@ static ADDATTRIBUTE_FIELDS: &[FieldDescriptor] = &[
 
 static ADJUSTATTRIBUTE_FIELDS: &[FieldDescriptor] = &[
     field!(R004 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
-    field!(R005 "Attribute Reference" 0x0042_013b 0x010 1 1 none),
+    field!(R005 "Attribute Reference" 0x0042_013b 0x011 1 1 none),
     field!(R006 "Adjustment Type" 0x0042_0158 0x010 1 1 none),
     field!(R007 "Adjustment Value" 0x0042_0162 0x7ff 0 1 none),
 ];
@@ -564,7 +564,7 @@ static DELEGATEDLOGIN_FIELDS: &[FieldDescriptor] = &[
 static DELETEATTRIBUTE_FIELDS: &[FieldDescriptor] = &[
     field!(R049 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
     field!(R050 "Current Attribute" 0x0042_013c 0x001 0 1 CurrentAttribute),
-    field!(R051 "Attribute Reference" 0x0042_013b 0x010 0 1 none),
+    field!(R051 "Attribute Reference" 0x0042_013b 0x011 0 1 none),
 ];
 
 static DERIVEKEY_FIELDS: &[FieldDescriptor] = &[
@@ -613,7 +613,7 @@ static GETATTRIBUTELIST_FIELDS: &[FieldDescriptor] =
 
 static GETATTRIBUTES_FIELDS: &[FieldDescriptor] = &[
     field!(R077 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
-    field!(R078 "Attribute Reference" 0x0042_013b 0x010 0 many none),
+    field!(R078 "Attribute Reference" 0x0042_013b 0x011 0 many none),
 ];
 
 static GETCONSTRAINTS_FIELDS: &[FieldDescriptor] = &[];
@@ -702,10 +702,10 @@ static OBTAINLEASE_FIELDS: &[FieldDescriptor] =
 static PING_FIELDS: &[FieldDescriptor] = &[];
 
 static PKCS11_FIELDS: &[FieldDescriptor] = &[
-    field!(R127 "PKCS#11 Interface" 0x0042_0159 0x001 0 1 Pkcs11Interface),
+    field!(R127 "PKCS#11 Interface" 0x0042_0159 0x041 0 1 Pkcs11Interface),
     field!(R128 "PKCS#11 Function" 0x0042_015a 0x012 1 1 none),
     field!(R129 "Correlation Value" 0x0042_00d6 0x080 0 1 none),
-    field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x001 0 1 Pkcs11InputParameters),
+    field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x081 0 1 Pkcs11InputParameters),
 ];
 
 static POLL_FIELDS: &[FieldDescriptor] =

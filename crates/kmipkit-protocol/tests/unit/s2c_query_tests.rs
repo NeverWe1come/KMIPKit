@@ -178,7 +178,13 @@ fn test_server_query_constructors_and_capabilities_coverage() {
     let ttlv = resp.to_ttlv_payload().expect("to_ttlv_payload succeeds");
     let binding = ttlv.view();
     let children = binding.children();
-    assert_eq!(children.len(), 6); // 2 operations + 2 object types + 1 server information + 1 extension list
+    assert_eq!(children.len(), 6); // 2 operations + 2 object types + 1 top-level vendor identification + 1 extension list
+    assert_eq!(children[4].tag().raw(), 0x0042_009D);
+    assert!(
+        children[4].with_value(
+            |v| matches!(v, kmipkit_ttlv::ValueView::TextString(s) if s == "AcmeVendor")
+        )
+    );
 
     let err1 = ServerQueryError::UnexpectedOperation;
     assert!(format!("{err1}").contains("Query"));

@@ -293,3 +293,124 @@ fn test_request_header_optional_fields_are_configurable() {
         ]
     );
 }
+
+fn make_test_async_header() -> crate::AsyncRequestHeader {
+    use kmipkit_ttlv::Structure;
+    let item = |raw: u32, val: Value| {
+        Item::new(RawTag::new(raw).unwrap().try_checked().unwrap(), val).unwrap()
+    };
+    let mut cred_val = Structure::new();
+    cred_val
+        .try_push(item(0x0054_0001, Value::text_string("tok".to_owned())))
+        .unwrap();
+    let mut cred = Structure::new();
+    cred.try_push(item(
+        kmipkit_ttlv::KmipTag::CredentialType.as_u32(),
+        Value::enumeration(0x8FFF_0042),
+    ))
+    .unwrap();
+    cred.try_push(item(
+        kmipkit_ttlv::KmipTag::CredentialValue.as_u32(),
+        Value::structure(cred_val),
+    ))
+    .unwrap();
+    let mut auth_tree = Structure::new();
+    auth_tree
+        .try_push(item(
+            kmipkit_ttlv::KmipTag::Credential.as_u32(),
+            Value::structure(cred),
+        ))
+        .unwrap();
+    let auth = kmipkit_protocol::Authentication::try_from_ttlv(auth_tree).expect("valid auth");
+
+    crate::AsyncRequestHeader::new()
+        .with_authentication(auth)
+        .with_client_correlation_value("cli-corr".to_owned())
+        .with_server_correlation_value("srv-corr".to_owned())
+        .with_maximum_response_size(8192)
+        .with_attestation_capable_indicator(true)
+        .with_attestation_types(vec![1])
+        .with_request_time_stamp(1_700_000_000)
+}
+
+#[test]
+fn test_async_request_header_fields_emitted_on_poll_cancel_process_and_qar() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use kmipkit_protocol::{CancelRequest, PollRequest, ProcessRequest, QueryAsyncRequestsRequest};
+    use kmipkit_transport::{Transport, TransportError, TransportResponse};
+
+    struct CapturingTransport(Rc<RefCell<Vec<Vec<u8>>>>);
+    impl Transport for CapturingTransport {
+        fn exchange(
+            &mut self,
+            request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<TransportResponse, TransportError> {
+            self.0.borrow_mut().push(request.to_vec());
+            Err(TransportError::new(
+                RequestDeliveryState::NotSent,
+                kmipkit_transport::TransportCauseCategory::Other,
+                std::io::Error::other("captured"),
+            ))
+        }
+    }
+
+    let captured = Rc::new(RefCell::new(Vec::new()));
+    let registry = client_extension_registry(Vec::new(), kmipkit_protocol::extension::defaults())
+        .expect("empty registry");
+    let mut client = crate::Client::for_test_with_configuration(
+        CapturingTransport(Rc::clone(&captured)),
+        ClientConfiguration::new(registry),
+    );
+
+    let limits = CodecLimits::defaults();
+    let opts = RequestOptions::default();
+
+    let _ = client.execute_poll_with_header(
+        PollRequest::new(b"corr-1"),
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let _ = client.execute_cancel_with_header(
+        CancelRequest::new(b"corr-2"),
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let _ = client.execute_process_with_header(
+        ProcessRequest::new(b"corr-3"),
+        None,
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let _ = client.execute_query_async_requests_with_header(
+        QueryAsyncRequestsRequest::new(),
+        None,
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let requests = captured.borrow();
+    assert_eq!(requests.len(), 4);
+    for sent in requests.iter() {
+        let tree = kmipkit_ttlv::codec::decode(sent).expect("valid TTLV request");
+        let root = tree.as_structure().expect("RequestMessage");
+        let req_header = root.children()[0].as_structure().expect("RequestHeader");
+        let tags: Vec<u32> = req_header
+            .children()
+            .iter()
+            .map(|c| c.tag().raw())
+            .collect();
+        assert!(tags.contains(&0x0042_000C)); // Authentication
+        assert!(tags.contains(&0x0042_0105)); // Client Correlation Value
+        assert!(tags.contains(&0x0042_0106)); // Server Correlation Value
+        assert!(tags.contains(&0x0042_0050)); // Maximum Response Size
+        assert!(tags.contains(&0x0042_00D3)); // Attestation Capable Indicator
+        assert!(tags.contains(&0x0042_00C7)); // Attestation Type
+        assert!(tags.contains(&0x0042_0092)); // Time Stamp
+    }
+}

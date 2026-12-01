@@ -244,15 +244,6 @@ impl Error for ModifyAttributeError {
 fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<UniqueIdentifier, ModifyAttributeError> {
-    let fields = payload.children();
-    if fields.len() != 1 {
-        return Err(ModifyAttributeError::MalformedSuccessPayload);
-    }
-    let field = fields
-        .first()
-        .ok_or(ModifyAttributeError::MalformedSuccessPayload)?;
-    if field.tag().raw() != UNIQUE_IDENTIFIER {
-        return Err(ModifyAttributeError::MalformedSuccessPayload);
-    }
-    UniqueIdentifier::from_item(field).ok_or(ModifyAttributeError::MalformedSuccessPayload)
+    crate::attribute::parse_single_uid_response_payload(payload)
+        .ok_or(ModifyAttributeError::MalformedSuccessPayload)
 }

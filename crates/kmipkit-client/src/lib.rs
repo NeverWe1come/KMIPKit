@@ -471,24 +471,28 @@ mod profile_preflight_tests;
 
 pub use error::{ClientCauseCategory, ClientError, ClientErrorCategory, ClientErrorResponseTtlv};
 pub use execute::{
-    Client, ClientBatch, ClientBatchItem, ClientBatchItemResponse, ClientBatchOutcome,
-    ClientBatchResponse, ClientMessageExtension, ClientOperation, ClientOperationOutcome,
-    ClientRequest, ClientResponseView, Kmip30OperationResponse, PendingOutcome,
-    ResponseEncodingError,
+    AsyncRequestHeader, Client, ClientBatch, ClientBatchItem, ClientBatchItemResponse,
+    ClientBatchOutcome, ClientBatchResponse, ClientMessageExtension, ClientOperation,
+    ClientOperationOutcome, ClientRequest, ClientResponseView, Kmip30OperationResponse,
+    PendingOutcome, ResponseEncodingError,
 };
 pub use fluent::{
     ActivateBuilder, AddAttributeBuilder, AdjustAttributeBuilder, ArchiveBuilder,
-    AttributeAdjustmentValue, CheckBuilder, CreateBuilder, CreateCredentialBuilder,
-    CreateGroupBuilder, CreateKeyPairBuilder, CreateSplitKeyBuilder, CreateSymmetricKeyBuilder,
-    CreateUserBuilder, CryptographicUsageMask, DeactivateBuilder, DecapsulateBuilder,
-    DecryptBuilder, DeleteAttributeBuilder, DeriveKeyBuilder, DestroyBuilder,
-    DiscoverVersionsBuilder, EncapsulateBuilder, EncryptBuilder, FluentAttributePosition,
-    FluentBuildError, GetAttributeListBuilder, GetAttributesBuilder, GetBuilder,
-    GetConstraintsBuilder, GetUsageAllocationBuilder, HashBuilder, LocateBuilder, MacBuilder,
-    MacVerifyBuilder, ModifyAttributeBuilder, ObliterateBuilder, ObtainLeaseBuilder, PingBuilder,
-    QueryBuilder, RecertifyBuilder, RecoverBuilder, RegisterBuilder, RekeyBuilder,
-    RekeyKeyPairBuilder, RequestBuilder, RevokeBuilder, RngRetrieveBuilder, RngSeedBuilder,
-    SetAttributeBuilder, SignBuilder, SignatureVerifyBuilder,
+    AttributeAdjustmentValue, CancelBuilder, CertifyBuilder, CheckBuilder, CreateBuilder,
+    CreateCredentialBuilder, CreateGroupBuilder, CreateKeyPairBuilder, CreateSplitKeyBuilder,
+    CreateSymmetricKeyBuilder, CreateUserBuilder, CryptographicUsageMask, DeactivateBuilder,
+    DecapsulateBuilder, DecryptBuilder, DelegatedLoginBuilder, DeleteAttributeBuilder,
+    DeriveKeyBuilder, DestroyBuilder, DiscoverVersionsBuilder, EncapsulateBuilder, EncryptBuilder,
+    ExportBuilder, FluentAttributePosition, FluentBuildError, GetAttributeListBuilder,
+    GetAttributesBuilder, GetBuilder, GetConstraintsBuilder, GetUsageAllocationBuilder,
+    HashBuilder, ImportBuilder, ImportManagedObjectBuilder, InteropBuilder, JoinSplitKeyBuilder,
+    LocateBuilder, LogBuilder, LoginBuilder, LogoutBuilder, MacBuilder, MacVerifyBuilder,
+    ModifyAttributeBuilder, ObliterateBuilder, ObtainLeaseBuilder, PingBuilder, Pkcs11Builder,
+    PollBuilder, ProcessBuilder, QueryAsyncRequestsBuilder, QueryBuilder, ReProvisionBuilder,
+    RecertifyBuilder, RecoverBuilder, RegisterBuilder, RekeyBuilder, RekeyKeyPairBuilder,
+    RequestBuilder, RevokeBuilder, RngRetrieveBuilder, RngSeedBuilder, SetAttributeBuilder,
+    SetConstraintsBuilder, SetDefaultsBuilder, SetEndpointRoleBuilder, SignBuilder,
+    SignatureVerifyBuilder, ValidateBuilder,
 };
 pub use kmipkit_protocol::{
     ProfileObjectState, ProfileTransport, ProfileValidationContext, ProfileValidationError,
@@ -533,6 +537,10 @@ mod server_to_client_tests;
 #[cfg(test)]
 #[path = "../tests/unit/set_endpoint_role_execution_tests.rs"]
 mod set_endpoint_role_execution_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/request_version_adapter_tests.rs"]
+mod request_version_adapter_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/test_support_tests.rs"]

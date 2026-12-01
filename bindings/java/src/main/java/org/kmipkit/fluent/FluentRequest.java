@@ -41,6 +41,14 @@ public final class FluentRequest {
         RevokeBuilder builder = new RevokeBuilder(client, reason.rawCode(), reason.message().orElse(null));
         return builder.uniqueIdentifier(id);
     }
+    /** Begins constructing a KMIP 3.0 Revoke request without a Revocation Reason. */
+    public RevokeBuilder revokeWithoutReason() {
+        return new RevokeBuilder(client);
+    }
+    /** Begins constructing a KMIP 3.0 Revoke request without a Revocation Reason for an identifier. */
+    public RevokeBuilder revokeWithoutReason(UniqueIdentifier id) {
+        return new RevokeBuilder(client).uniqueIdentifier(id);
+    }
     public OperationBuilder get(UniqueIdentifier id) { return new OperationBuilder(client, id, false); }
     public GetBuilder get() { return new GetBuilder(client); }
     public OperationBuilder destroy(UniqueIdentifier id) { return new OperationBuilder(client, id, true); }
@@ -92,4 +100,77 @@ public final class FluentRequest {
     public MacBuilder mac() { return new MacBuilder(client); }
     public MacVerifyBuilder macVerify() { return new MacVerifyBuilder(client); }
     public HashBuilder hash() { return new HashBuilder(client); }
+    public AdjustAttributeBuilder adjustAttribute() { return new AdjustAttributeBuilder(client); }
+    public CancelBuilder cancel(byte[] asynchronousCorrelationValue) {
+        return new CancelBuilder(client, asynchronousCorrelationValue);
+    }
+    public CertifyBuilder certify() { return new CertifyBuilder(client); }
+    public CheckBuilder check() { return new CheckBuilder(client); }
+    public DelegatedLoginBuilder delegatedLogin(org.kmipkit.ttlv.TtlvStructure rights) {
+        return new DelegatedLoginBuilder(client, rights);
+    }
+    public DeriveKeyBuilder deriveKey() { return new DeriveKeyBuilder(client); }
+    public DiscoverVersionsBuilder discoverVersions() {
+        return new DiscoverVersionsBuilder(client);
+    }
+    public ExportBuilder export() { return new ExportBuilder(client); }
+    public GetConstraintsBuilder getConstraints() { return new GetConstraintsBuilder(client); }
+    public GetUsageAllocationBuilder getUsageAllocation() {
+        return new GetUsageAllocationBuilder(client);
+    }
+    public ImportBuilder importObject(
+            UniqueIdentifier uniqueIdentifier,
+            long objectType,
+            org.kmipkit.ttlv.TtlvStructure attributes,
+            org.kmipkit.ttlv.TtlvStructure anyObject) {
+        return new ImportBuilder(client, uniqueIdentifier, objectType, attributes, anyObject);
+    }
+    public ImportBuilder importObject(
+            UniqueIdentifier uniqueIdentifier,
+            long objectType,
+            AttributeSet attributes,
+            org.kmipkit.ttlv.TtlvStructure anyObject) {
+        return new ImportBuilder(client, uniqueIdentifier, objectType, attributes, anyObject);
+    }
+    public InteropBuilder interop(long interopFunction, byte[] interopIdentifier) {
+        return new InteropBuilder(client, interopFunction, interopIdentifier);
+    }
+    public JoinSplitKeyBuilder joinSplitKey(
+            long objectType, List<org.kmipkit.extensions.SplitKeyReference> references) {
+        return new JoinSplitKeyBuilder(client, objectType, references);
+    }
+    public LogBuilder log(byte[] logMessage) { return new LogBuilder(client, logMessage); }
+    public LogBuilder log(String logMessage) { return new LogBuilder(client, logMessage); }
+    public LoginBuilder login() { return new LoginBuilder(client); }
+    public LogoutBuilder logout(org.kmipkit.ttlv.TtlvStructure ticket) {
+        return new LogoutBuilder(client, ticket);
+    }
+    public ModifyAttributeBuilder modifyAttribute() { return new ModifyAttributeBuilder(client); }
+    public ObtainLeaseBuilder obtainLease() { return new ObtainLeaseBuilder(client); }
+    public Pkcs11Builder pkcs11(org.kmipkit.ttlv.TtlvStructure function) {
+        return new Pkcs11Builder(client, function);
+    }
+    public PollBuilder poll(byte[] asynchronousCorrelationValue) {
+        return new PollBuilder(client, asynchronousCorrelationValue);
+    }
+    public ProcessBuilder process(byte[] asynchronousCorrelationValue) {
+        return new ProcessBuilder(client, asynchronousCorrelationValue);
+    }
+    public QueryBuilder query() { return new QueryBuilder(client); }
+    public QueryAsyncRequestsBuilder queryAsyncRequests() {
+        return new QueryAsyncRequestsBuilder(client);
+    }
+    public ReProvisionBuilder reprovision() { return new ReProvisionBuilder(client); }
+    public RngRetrieveBuilder rngRetrieve(int dataLength) {
+        return new RngRetrieveBuilder(client, dataLength);
+    }
+    public RngSeedBuilder rngSeed(byte[] data) { return new RngSeedBuilder(client, data); }
+    public SetConstraintsBuilder setConstraints(org.kmipkit.ttlv.TtlvStructure constraints) {
+        return new SetConstraintsBuilder(client, constraints);
+    }
+    public SetDefaultsBuilder setDefaults() { return new SetDefaultsBuilder(client); }
+    public SetEndpointRoleBuilder setEndpointRole(long endpointRole) {
+        return new SetEndpointRoleBuilder(client, endpointRole);
+    }
+    public ValidateBuilder validate() { return new ValidateBuilder(client); }
 }

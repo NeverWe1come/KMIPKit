@@ -40,6 +40,11 @@ fn tag(raw: u32) -> Tag {
 
 #[allow(clippy::too_many_lines)]
 fn make_test_request_batch_ttlv() -> Vec<u8> {
+    make_test_request_batch_ttlv_with_continuation(None)
+}
+
+#[allow(clippy::too_many_lines)]
+fn make_test_request_batch_ttlv_with_continuation(continuation: Option<u32>) -> Vec<u8> {
     let mut header = Structure::new();
     let mut pv = Structure::new();
     pv.try_push(Item::new(tag(PROTOCOL_VERSION_MAJOR_TAG), Value::integer(2)).unwrap())
@@ -52,6 +57,11 @@ fn make_test_request_batch_ttlv() -> Vec<u8> {
     header
         .try_push(Item::new(tag(MAXIMUM_RESPONSE_SIZE_TAG), Value::integer(65536)).unwrap())
         .unwrap();
+    if let Some(opt) = continuation {
+        header
+            .try_push(Item::new(tag(0x0042_000E), Value::enumeration(opt)).unwrap())
+            .unwrap();
+    }
     header
         .try_push(Item::new(tag(BATCH_COUNT_TAG), Value::integer(5)).unwrap())
         .unwrap();
@@ -401,14 +411,27 @@ impl ServerRequestHandler for FailingHandler {
 
 #[test]
 fn dispatcher_handles_failures() {
-    let ttlv = make_test_request_batch_ttlv();
     let limits = CodecLimits::defaults();
-    let batch = IncomingServerBatch::from_ttlv_bytes(&ttlv, &limits).unwrap();
 
-    let mut handler = FailingHandler;
+    // Default (omitted -> Stop = 2) stops after the first failed item.
+    let stop_ttlv = make_test_request_batch_ttlv();
+    let stop_batch = IncomingServerBatch::from_ttlv_bytes(&stop_ttlv, &limits).unwrap();
     let mut dispatcher = ServerRequestDispatcher::new();
+    let stop_response = dispatcher
+        .dispatch(&stop_batch, &mut FailingHandler)
+        .expect("dispatch should succeed");
+    let stop_items: Vec<_> = stop_response.batch_items().collect();
+    assert_eq!(stop_items.len(), 1);
+    assert_eq!(
+        stop_items[0].result_status(),
+        Some(ResultStatus::from_raw(1))
+    );
+
+    // Explicit Continue (1) processes all items in the batch.
+    let cont_ttlv = make_test_request_batch_ttlv_with_continuation(Some(1));
+    let cont_batch = IncomingServerBatch::from_ttlv_bytes(&cont_ttlv, &limits).unwrap();
     let response = dispatcher
-        .dispatch(&batch, &mut handler)
+        .dispatch(&cont_batch, &mut FailingHandler)
         .expect("dispatch should succeed");
 
     let items: Vec<_> = response.batch_items().collect();

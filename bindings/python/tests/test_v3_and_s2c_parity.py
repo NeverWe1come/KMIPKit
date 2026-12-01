@@ -65,7 +65,7 @@ def _int_val(val: int) -> bytes:
     return struct.pack(">i", val)
 
 
-def _build_full_s2c_batch_bytes() -> bytes:
+def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
     # Item 1: Put
     put_payload = (
         _ttlv_test_item(0x00420070, 0x05, _int_val(2))  # PutFunction = Replace (2)
@@ -131,7 +131,10 @@ def _build_full_s2c_batch_bytes() -> bytes:
 
     # Header
     hdr_pv = _ttlv_test_item(0x0042006A, 0x02, _int_val(2)) + _ttlv_test_item(0x0042006B, 0x02, _int_val(1))
-    header = _ttlv_test_item(0x00420069, 0x01, hdr_pv) + _ttlv_test_item(0x0042000D, 0x02, _int_val(5))
+    header = _ttlv_test_item(0x00420069, 0x01, hdr_pv)
+    if continuation_option is not None:
+        header += _ttlv_test_item(0x0042000E, 0x05, _int_val(continuation_option))
+    header += _ttlv_test_item(0x0042000D, 0x02, _int_val(5))
     request_header = _ttlv_test_item(0x00420077, 0x01, header)
 
     root = request_header + batch_item1 + batch_item2 + batch_item3 + batch_item4 + batch_item5
@@ -824,4 +827,107 @@ def test_ffi_signatures_match_rust_sources() -> None:
                 mismatches.append((name, len(py_params), len(rs_params), py_params, rs_params))
 
     assert len(mismatches) == 0, f"Found FFI signature mismatches against Rust: {mismatches}"
+
+
+def test_cryptographic_parameters_v3_round_trip() -> None:
+    from kmipkit.cryptographic_parameters import CryptographicParameters
+
+    with (
+        CryptographicParameters.builder()
+        .cryptographic_algorithm(0x03)
+        .kem_algorithm(0x0A)
+        .deterministic(True)
+        .context_string(b"kem-ctx")
+        .seed(b"\x01\x02\x03")
+        .input_key_material(b"\x04\x05\x06")
+        .internal(True)
+        .external_mu(False)
+        .random(b"\xAA\xBB\xCC")
+        .build() as params
+    ):
+        assert params.kem_algorithm() == 0x0A
+        assert params.deterministic() is True
+        assert params.context_string() == b"kem-ctx"
+        assert params.seed() == b"\x01\x02\x03"
+        assert params.input_key_material() == b"\x04\x05\x06"
+        assert params.internal() is True
+        assert params.external_mu() is False
+        assert params.random() == b"\xAA\xBB\xCC"
+
+
+def test_s2c_capabilities_v3_and_notify_v2() -> None:
+    from kmipkit import ttlv
+    from kmipkit.extensions import UniqueIdentifier, UniqueIdentifierKind
+    from kmipkit.protocol import ProtocolVersion
+    from kmipkit.server_to_client import IncomingServerBatch, S2cCapabilities, S2cUtilities
+
+    limits = ttlv.codec_limits_defaults()
+    with _make_structure_helper([(0x00540001, ttlv.ttlv_value_text_string(b"v3-info", limits))], limits) as server_info:
+        caps = S2cCapabilities(
+            vendor_identification="py-v3",
+            server_information=server_info,
+            application_namespaces=["urn:example:py"],
+            attestation_types=[1],
+            client_registration_methods=[1],
+        )
+        with S2cUtilities.build_query_response_ttlv(
+            0x7FF,
+            capabilities=caps,
+            version=ProtocolVersion(3, 0),
+        ) as resp_struct:
+            with ttlv.ttlv_structure_view(resp_struct) as rview:
+                assert ttlv.ttlv_structure_view_item_count(rview) >= 4
+
+    notify_payload = (
+        _ttlv_test_item(0x00420094, 0x0C, b"id-uid-py")
+        + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+    )
+    item = _ttlv_test_item(0x0042005C, 0x05, _int_val(0x1B)) + _ttlv_test_item(0x00420079, 0x01, notify_payload)
+    hdr_pv = _ttlv_test_item(0x0042006A, 0x02, _int_val(3)) + _ttlv_test_item(0x0042006B, 0x02, _int_val(0))
+    header = _ttlv_test_item(0x00420069, 0x01, hdr_pv)
+    batch_bytes = _ttlv_test_item(
+        0x00420078,
+        0x01,
+        _ttlv_test_item(0x00420077, 0x01, header) + _ttlv_test_item(0x0042000F, 0x01, item),
+    )
+    with IncomingServerBatch.decode_ttlv(batch_bytes, limits) as batch:
+        uid, attrs, deleted = batch.notify_item_v2(0)
+        try:
+            assert uid.kind == UniqueIdentifierKind.IDENTIFIER
+            assert uid.text == "id-uid-py"
+            with ttlv.ttlv_structure_view(deleted) as dview:
+                assert ttlv.ttlv_structure_view_item_count(dview) == 1
+        finally:
+            deleted.close()
+            if attrs is not None:
+                attrs.close()
+
+        from kmipkit.server_to_client import (
+            S2cOperationResult,
+            ServerRequestDispatcher,
+            ServerRequestHandler,
+        )
+
+        seen: list[tuple[UniqueIdentifier | None, bytes | None]] = []
+
+        class _NotifyV2Handler(ServerRequestHandler):
+            def handle_discover_versions(self, item_view, client_versions):
+                return (), S2cOperationResult.success()
+
+            def handle_notify_v2(self, item_view, unique_identifier, attributes_ttlv, deleted_references_ttlv=None):
+                seen.append((unique_identifier, deleted_references_ttlv))
+                return S2cOperationResult.success()
+
+            def handle_put(self, item_view, put_details):
+                return S2cOperationResult.success()
+
+            def handle_query(self, item_view, query_function_flags):
+                return S2cCapabilities(), S2cOperationResult.success()
+
+        with ServerRequestDispatcher.create() as dispatcher:
+            with dispatcher.dispatch_v6(batch, _NotifyV2Handler()) as resp:
+                assert resp is not None
+        assert len(seen) == 1
+        assert seen[0][0] == UniqueIdentifier.identifier("id-uid-py")
+        assert seen[0][1] is not None and len(seen[0][1]) > 0
 

@@ -23,6 +23,39 @@ from .client import (
 )
 from .credentials import SecretBytes, SecretText
 from .cryptographic_parameters import CryptographicParameters
+from .fluent_remaining import (
+    AdjustAttributeBuilder,
+    CancelBuilder,
+    CertifyBuilder,
+    CheckBuilder,
+    DelegatedLoginBuilder,
+    DeriveKeyBuilder,
+    DiscoverVersionsBuilder,
+    ExportBuilder,
+    GetConstraintsBuilder,
+    GetUsageAllocationBuilder,
+    ImportBuilder,
+    InteropBuilder,
+    JoinSplitKeyBuilder,
+    LogBuilder,
+    LoginBuilder,
+    LogoutBuilder,
+    ModifyAttributeBuilder,
+    ObtainLeaseBuilder,
+    Pkcs11Builder,
+    PollBuilder,
+    ProcessBuilder,
+    ProtectionStorageMasks,
+    QueryAsyncRequestsBuilder,
+    QueryBuilder,
+    ReProvisionBuilder,
+    RngRetrieveBuilder,
+    RngSeedBuilder,
+    SetConstraintsBuilder,
+    SetDefaultsBuilder,
+    SetEndpointRoleBuilder,
+    ValidateBuilder,
+)
 from .typed_attributes import StandardAttribute
 
 _MAX_CRYPTO_INPUT_BYTES = 16 * 1024 * 1024
@@ -394,10 +427,16 @@ class Request:
 
     def revoke(
         self,
-        first: Any,
+        first: Any = None,
         second: Any = None,
     ) -> RevokeBuilder:
+        if first is None:
+            if second is not None:
+                errors.raise_for_status(4)
+            return RevokeBuilder(self._client, None, None)
         if isinstance(first, extensions.UniqueIdentifier):
+            if second is None:
+                return RevokeBuilder(self._client, None, None).unique_identifier(first)
             if isinstance(second, extensions.RevocationReason):
                 builder = RevokeBuilder(self._client, second.raw_code, second.message)
             elif isinstance(second, int):
@@ -454,6 +493,114 @@ class Request:
         unique_identifier: extensions.UniqueIdentifier | None = None,
     ) -> GetAttributeListBuilder:
         return GetAttributeListBuilder(self._client, unique_identifier)
+
+    def adjust_attribute(self) -> AdjustAttributeBuilder:
+        return AdjustAttributeBuilder(self._client)
+
+    def cancel(self, correlation_value: bytes | bytearray | memoryview) -> CancelBuilder:
+        return CancelBuilder(self._client, correlation_value)
+
+    def certify(self) -> CertifyBuilder:
+        return CertifyBuilder(self._client)
+
+    def check(self) -> CheckBuilder:
+        return CheckBuilder(self._client)
+
+    def delegated_login(self, rights: ttlv.Structure) -> DelegatedLoginBuilder:
+        return DelegatedLoginBuilder(self._client, rights)
+
+    def derive_key(self) -> DeriveKeyBuilder:
+        return DeriveKeyBuilder(self._client)
+
+    def discover_versions(self) -> DiscoverVersionsBuilder:
+        return DiscoverVersionsBuilder(self._client)
+
+    def export(self) -> ExportBuilder:
+        return ExportBuilder(self._client)
+
+    def get_constraints(self) -> GetConstraintsBuilder:
+        return GetConstraintsBuilder(self._client)
+
+    def get_usage_allocation(self) -> GetUsageAllocationBuilder:
+        return GetUsageAllocationBuilder(self._client)
+
+    def import_object(
+        self,
+        unique_identifier: extensions.UniqueIdentifier | str,
+        object_type: int,
+        attributes: ttlv.Structure | attribute_operations.AttributeSet,
+        any_object: ttlv.Structure,
+    ) -> ImportBuilder:
+        return ImportBuilder(
+            self._client, unique_identifier, object_type, attributes, any_object
+        )
+
+    def interop(
+        self,
+        interop_function: int,
+        interop_identifier: str | bytes | bytearray | memoryview,
+    ) -> InteropBuilder:
+        return InteropBuilder(self._client, interop_function, interop_identifier)
+
+    def join_split_key(
+        self,
+        object_type: int,
+        references: Sequence[extensions.SplitKeyReference],
+    ) -> JoinSplitKeyBuilder:
+        return JoinSplitKeyBuilder(self._client, object_type, references)
+
+    def log(
+        self, log_message: str | bytes | bytearray | memoryview
+    ) -> LogBuilder:
+        return LogBuilder(self._client, log_message)
+
+    def login(self) -> LoginBuilder:
+        return LoginBuilder(self._client)
+
+    def logout(self, ticket: ttlv.Structure) -> LogoutBuilder:
+        return LogoutBuilder(self._client, ticket)
+
+    def modify_attribute(self) -> ModifyAttributeBuilder:
+        return ModifyAttributeBuilder(self._client)
+
+    def obtain_lease(self) -> ObtainLeaseBuilder:
+        return ObtainLeaseBuilder(self._client)
+
+    def pkcs11(self, function: ttlv.Structure) -> Pkcs11Builder:
+        return Pkcs11Builder(self._client, function)
+
+    def poll(self, correlation_value: bytes | bytearray | memoryview) -> PollBuilder:
+        return PollBuilder(self._client, correlation_value)
+
+    def process(self, correlation_value: bytes | bytearray | memoryview) -> ProcessBuilder:
+        return ProcessBuilder(self._client, correlation_value)
+
+    def query(self) -> QueryBuilder:
+        return QueryBuilder(self._client)
+
+    def query_async_requests(self) -> QueryAsyncRequestsBuilder:
+        return QueryAsyncRequestsBuilder(self._client)
+
+    def reprovision(self) -> ReProvisionBuilder:
+        return ReProvisionBuilder(self._client)
+
+    def rng_retrieve(self, data_length: int) -> RngRetrieveBuilder:
+        return RngRetrieveBuilder(self._client, data_length)
+
+    def rng_seed(self, data: bytes | bytearray | memoryview) -> RngSeedBuilder:
+        return RngSeedBuilder(self._client, data)
+
+    def set_constraints(self, constraints: ttlv.Structure) -> SetConstraintsBuilder:
+        return SetConstraintsBuilder(self._client, constraints)
+
+    def set_defaults(self) -> SetDefaultsBuilder:
+        return SetDefaultsBuilder(self._client)
+
+    def set_endpoint_role(self, endpoint_role: int) -> SetEndpointRoleBuilder:
+        return SetEndpointRoleBuilder(self._client, endpoint_role)
+
+    def validate(self) -> ValidateBuilder:
+        return ValidateBuilder(self._client)
 
 
 class LocateBuilder:
@@ -565,16 +712,18 @@ class LocateBuilder:
 
 
 class RevokeBuilder:
-    """Typed KMIP 2.1 Revoke request preserving raw reason and optional fields."""
+    """Typed KMIP 2.1 / 3.0 Revoke request preserving raw reason and optional fields."""
 
     def __init__(
         self,
         client: Client,
-        reason_code: int,
+        reason_code: int | None = None,
         revocation_message: str | None = None,
     ) -> None:
         self._client = client
-        self._reason_code = _unsigned(reason_code, 32)
+        self._reason_code: int | None = (
+            None if reason_code is None else _unsigned(reason_code, 32)
+        )
         if revocation_message is not None and not isinstance(revocation_message, str):
             errors.raise_for_status(4)
         self._revocation_message = revocation_message
@@ -621,6 +770,17 @@ class RevokeBuilder:
             pass
 
     def build(self) -> extensions.ClientBatchItem:
+        if self._reason_code is None:
+            if self._revocation_message is not None:
+                errors.raise_for_status(4)
+            request = extensions.RevokeRequest.without_reason(
+                self._unique_identifier,
+                self._compromise_occurrence_date,
+            )
+            try:
+                return extensions.client_batch_item_revoke(request)
+            finally:
+                request.close()
         reason = extensions.RevocationReason.create(
             self._reason_code, self._revocation_message
         )
@@ -2200,6 +2360,45 @@ class CreateKeyPairBuilder:
             vendor, name, value,
         )
 
+    def _set_protection_storage_masks(
+        self, function: Any, masks: ttlv.Structure | ProtectionStorageMasks,
+    ) -> CreateKeyPairBuilder:
+        self._ensure_open()
+        if isinstance(masks, ProtectionStorageMasks):
+            with masks.to_ttlv() as structure:
+                return self._set_protection_storage_masks(function, structure)
+        if not isinstance(masks, ttlv.Structure):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(function(
+                self._handle, ffi.cast("kmipkit_ttlv_structure_t *", masks._pointer()),
+            ))
+        return self
+
+    def common_protection_storage_masks(
+        self, masks: ttlv.Structure | ProtectionStorageMasks,
+    ) -> CreateKeyPairBuilder:
+        return self._set_protection_storage_masks(
+            lib.kmipkit_create_key_pair_builder_set_common_protection_storage_masks,
+            masks,
+        )
+
+    def private_protection_storage_masks(
+        self, masks: ttlv.Structure | ProtectionStorageMasks,
+    ) -> CreateKeyPairBuilder:
+        return self._set_protection_storage_masks(
+            lib.kmipkit_create_key_pair_builder_set_private_protection_storage_masks,
+            masks,
+        )
+
+    def public_protection_storage_masks(
+        self, masks: ttlv.Structure | ProtectionStorageMasks,
+    ) -> CreateKeyPairBuilder:
+        return self._set_protection_storage_masks(
+            lib.kmipkit_create_key_pair_builder_set_public_protection_storage_masks,
+            masks,
+        )
+
     def with_options(self, options: RequestOptions) -> CreateKeyPairBuilder:
         self._ensure_open()
         if not isinstance(options, RequestOptions):
@@ -3157,7 +3356,19 @@ class RekeyBuilder(_TypedOperationBuilder):
         self._attributes = self._replace_structure(self._attributes, value)
         return self
 
-    def protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
+    def attribute_set(self, value: attribute_operations.AttributeSet) -> Self:
+        self._ensure_open()
+        if not isinstance(value, attribute_operations.AttributeSet):
+            errors.raise_for_status(4)
+        with value.as_items() as structure:
+            return self.attributes(structure)
+
+    def protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        if isinstance(value, ProtectionStorageMasks):
+            with value.to_ttlv() as structure:
+                return self.protection_storage_masks(structure)
         self._protection_storage_masks = self._replace_structure(
             self._protection_storage_masks, value
         )
@@ -3315,7 +3526,19 @@ class RecertifyBuilder(_TypedOperationBuilder):
         self._attributes = self._replace_structure(self._attributes, value)
         return self
 
-    def protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
+    def attribute_set(self, value: attribute_operations.AttributeSet) -> Self:
+        self._ensure_open()
+        if not isinstance(value, attribute_operations.AttributeSet):
+            errors.raise_for_status(4)
+        with value.as_items() as structure:
+            return self.attributes(structure)
+
+    def protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        if isinstance(value, ProtectionStorageMasks):
+            with value.to_ttlv() as structure:
+                return self.protection_storage_masks(structure)
         self._protection_storage_masks = self._replace_structure(
             self._protection_storage_masks, value
         )
@@ -3368,7 +3591,11 @@ class RecertifyBuilder(_TypedOperationBuilder):
 __all__ = [
     "ActivateBuilder",
     "AddAttributeBuilder",
+    "AdjustAttributeBuilder",
     "ArchiveBuilder",
+    "CancelBuilder",
+    "CertifyBuilder",
+    "CheckBuilder",
     "CreateBuilder",
     "CreateCredentialBuilder",
     "CreateCredentialObject",
@@ -3378,20 +3605,41 @@ __all__ = [
     "CreateUserBuilder",
     "DeactivateBuilder",
     "DecapsulateBuilder",
-    "DeleteAttributeBuilder",
     "DecryptBuilder",
+    "DelegatedLoginBuilder",
+    "DeleteAttributeBuilder",
+    "DeriveKeyBuilder",
+    "DiscoverVersionsBuilder",
     "EncapsulateBuilder",
     "EncryptBuilder",
+    "ExportBuilder",
     "GetAttributeListBuilder",
     "GetAttributesBuilder",
     "GetBuilder",
+    "GetConstraintsBuilder",
+    "GetUsageAllocationBuilder",
     "HashBuilder",
+    "ImportBuilder",
+    "InteropBuilder",
+    "JoinSplitKeyBuilder",
     "LocateBuilder",
+    "LogBuilder",
+    "LoginBuilder",
+    "LogoutBuilder",
     "MacBuilder",
     "MacVerifyBuilder",
+    "ModifyAttributeBuilder",
     "ObliterateBuilder",
+    "ObtainLeaseBuilder",
     "Operation",
     "PingBuilder",
+    "Pkcs11Builder",
+    "PollBuilder",
+    "ProcessBuilder",
+    "ProtectionStorageMasks",
+    "QueryAsyncRequestsBuilder",
+    "QueryBuilder",
+    "ReProvisionBuilder",
     "RecertifyBuilder",
     "RecoverBuilder",
     "RegisterBuilder",
@@ -3399,8 +3647,14 @@ __all__ = [
     "RekeyKeyPairBuilder",
     "Request",
     "RevokeBuilder",
+    "RngRetrieveBuilder",
+    "RngSeedBuilder",
     "SetAttributeBuilder",
+    "SetConstraintsBuilder",
+    "SetDefaultsBuilder",
+    "SetEndpointRoleBuilder",
     "SignBuilder",
     "SignatureVerifyBuilder",
     "SymmetricKeyBuilder",
+    "ValidateBuilder",
 ]

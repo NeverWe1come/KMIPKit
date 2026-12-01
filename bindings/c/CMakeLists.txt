@@ -29,6 +29,12 @@ add_library(kmipkit_register_opaque_context_consumer OBJECT
 target_compile_features(kmipkit_register_opaque_context_consumer PRIVATE c_std_11)
 target_include_directories(kmipkit_register_opaque_context_consumer PRIVATE include)
 
+add_library(kmipkit_fluent_kmip30_consumer OBJECT
+    tests/fluent_kmip30_consumer.c
+)
+target_compile_features(kmipkit_fluent_kmip30_consumer PRIVATE c_std_11)
+target_include_directories(kmipkit_fluent_kmip30_consumer PRIVATE include)
+
 option(KMIPKIT_BUILD_COVERAGE_CONSUMER
     "Build the consumer that requires the Rust coverage-c-consumer feature" OFF)
 if(KMIPKIT_BUILD_COVERAGE_CONSUMER)

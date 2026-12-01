@@ -330,6 +330,9 @@ else:
     int32_t kmipkit_create_key_pair_builder_add_common_vendor_attribute(kmipkit_create_key_pair_builder_t *, const uint8_t *, uint64_t, const uint8_t *, uint64_t, kmipkit_ttlv_item_t *);
     int32_t kmipkit_create_key_pair_builder_add_private_vendor_attribute(kmipkit_create_key_pair_builder_t *, const uint8_t *, uint64_t, const uint8_t *, uint64_t, kmipkit_ttlv_item_t *);
     int32_t kmipkit_create_key_pair_builder_add_public_vendor_attribute(kmipkit_create_key_pair_builder_t *, const uint8_t *, uint64_t, const uint8_t *, uint64_t, kmipkit_ttlv_item_t *);
+    int32_t kmipkit_create_key_pair_builder_set_common_protection_storage_masks(kmipkit_create_key_pair_builder_t *, kmipkit_ttlv_structure_t *);
+    int32_t kmipkit_create_key_pair_builder_set_private_protection_storage_masks(kmipkit_create_key_pair_builder_t *, kmipkit_ttlv_structure_t *);
+    int32_t kmipkit_create_key_pair_builder_set_public_protection_storage_masks(kmipkit_create_key_pair_builder_t *, kmipkit_ttlv_structure_t *);
     int32_t kmipkit_create_key_pair_builder_validate(kmipkit_create_key_pair_builder_t *);
     int32_t kmipkit_create_key_pair_builder_build_batch_item(kmipkit_create_key_pair_builder_t *, kmipkit_client_batch_item_t **);
     int32_t kmipkit_create_key_pair_builder_set_asynchronous_indicator(kmipkit_create_key_pair_builder_t *, uint32_t);
@@ -651,6 +654,8 @@ else:
         kmipkit_client_batch_t *batch, uint8_t *out_present, int64_t *out_time_stamp);
     int32_t kmipkit_client_batch_set_order_option(
         kmipkit_client_batch_t *batch, uint8_t enabled);
+    int32_t kmipkit_client_batch_set_protocol_version(
+        kmipkit_client_batch_t *batch, uint16_t major, uint16_t minor);
     int32_t kmipkit_client_batch_add_error_continuation_value(
         kmipkit_client_batch_t *batch, uint32_t value);
     int32_t kmipkit_client_batch_set_asynchronous_indicator(
@@ -2281,6 +2286,76 @@ else:
         kmipkit_cryptographic_parameters_t * parameters,
         kmipkit_cryptographic_parameters_fields_v2_t * out_fields);
 
+    /* Cryptographic parameters v3 */
+    typedef struct kmipkit_cryptographic_parameters_fields_v3_t {
+        uint32_t struct_size;
+        uint32_t abi_version;
+        uint8_t block_cipher_mode_present;
+        uint32_t block_cipher_mode;
+        uint8_t padding_method_present;
+        uint32_t padding_method;
+        uint8_t hashing_algorithm_present;
+        uint32_t hashing_algorithm;
+        uint8_t key_role_type_present;
+        uint32_t key_role_type;
+        uint8_t digital_signature_algorithm_present;
+        uint32_t digital_signature_algorithm;
+        uint8_t cryptographic_algorithm_present;
+        uint32_t cryptographic_algorithm;
+        uint8_t random_iv_present;
+        uint8_t random_iv;
+        uint8_t iv_length_present;
+        int32_t iv_length;
+        uint8_t tag_length_present;
+        int32_t tag_length;
+        uint8_t fixed_field_length_present;
+        int32_t fixed_field_length;
+        uint8_t invocation_field_length_present;
+        int32_t invocation_field_length;
+        uint8_t counter_length_present;
+        int32_t counter_length;
+        uint8_t initial_counter_value_present;
+        int32_t initial_counter_value;
+        uint8_t salt_length_present;
+        int32_t salt_length;
+        uint8_t mask_generator_present;
+        uint32_t mask_generator;
+        uint8_t mask_generator_hashing_algorithm_present;
+        uint32_t mask_generator_hashing_algorithm;
+        uint8_t p_source_present;
+        const uint8_t * p_source;
+        uint64_t p_source_length;
+        uint8_t trailer_field_present;
+        int32_t trailer_field;
+        uint8_t kem_algorithm_present;
+        uint32_t kem_algorithm;
+        uint8_t deterministic_present;
+        uint8_t deterministic;
+        uint8_t context_string_present;
+        const uint8_t * context_string;
+        uint64_t context_string_length;
+        uint8_t seed_present;
+        const uint8_t * seed;
+        uint64_t seed_length;
+        uint8_t input_key_material_present;
+        const uint8_t * input_key_material;
+        uint64_t input_key_material_length;
+        uint8_t internal_present;
+        uint8_t internal;
+        uint8_t external_mu_present;
+        uint8_t external_mu;
+        uint8_t random_present;
+        const uint8_t * random;
+        uint64_t random_length;
+    } kmipkit_cryptographic_parameters_fields_v3_t;
+
+    int32_t kmipkit_cryptographic_parameters_from_fields_v3(
+        const kmipkit_cryptographic_parameters_fields_v3_t * fields,
+        kmipkit_cryptographic_parameters_t ** out_parameters);
+    int32_t kmipkit_cryptographic_parameters_read_fields_v3(
+        kmipkit_cryptographic_parameters_t * parameters,
+        kmipkit_cryptographic_parameters_fields_v3_t * out_fields);
+
     /* Protocol utilities */
     int32_t kmipkit_link_normalizer_v2_to_v3(
         kmipkit_ttlv_item_t * item,
@@ -2522,6 +2597,12 @@ else:
         uint8_t * out_uid_buffer,
         uint64_t uid_capacity,
         uint64_t * out_uid_len);
+    int32_t kmipkit_incoming_server_batch_item_notify_v2(
+        kmipkit_incoming_server_batch_t * batch,
+        uint32_t item_index,
+        kmipkit_unique_identifier_v1_t * out_unique_identifier,
+        kmipkit_ttlv_structure_t ** out_attributes,
+        kmipkit_ttlv_structure_t ** out_deleted_references);
     int32_t kmipkit_incoming_server_batch_item_put(
         kmipkit_incoming_server_batch_t * batch,
         uint32_t item_index,
@@ -2614,6 +2695,33 @@ else:
         uint32_t reserved;
     } kmipkit_s2c_capabilities_v2_t;
 
+    typedef struct kmipkit_s2c_capabilities_v3_t {
+        uint32_t struct_size;
+        uint32_t abi_version;
+        kmipkit_s2c_capabilities_v2_t base;
+        kmipkit_ttlv_structure_t * server_information;
+        const kmipkit_byte_span_v1_t * application_namespaces;
+        uint32_t application_namespaces_count;
+        uint32_t attestation_types_count;
+        const uint32_t * attestation_types;
+        kmipkit_ttlv_structure_t * const * rng_parameters;
+        uint32_t rng_parameters_count;
+        uint32_t profile_information_count;
+        kmipkit_ttlv_structure_t * const * profile_information;
+        kmipkit_ttlv_structure_t * const * validation_information;
+        uint32_t validation_information_count;
+        uint32_t capability_information_count;
+        kmipkit_ttlv_structure_t * const * capability_information;
+        const uint32_t * client_registration_methods;
+        uint32_t client_registration_methods_count;
+        uint32_t reserved;
+        kmipkit_ttlv_structure_t * defaults_information;
+        kmipkit_ttlv_structure_t * protection_storage_masks;
+        kmipkit_ttlv_structure_t * const * credential_information;
+        uint32_t credential_information_count;
+        uint32_t reserved2;
+    } kmipkit_s2c_capabilities_v3_t;
+
     int32_t kmipkit_s2c_query_respond_with_capabilities_v1(
         uint32_t query_function_flags,
         const kmipkit_s2c_capabilities_v1_t * capabilities,
@@ -2622,6 +2730,11 @@ else:
         uint32_t query_function_flags,
         kmipkit_protocol_version_v1_t version,
         const kmipkit_s2c_capabilities_v2_t * capabilities,
+        kmipkit_ttlv_structure_t ** out_structure);
+    int32_t kmipkit_s2c_query_respond_with_capabilities_v3(
+        uint32_t query_function_flags,
+        kmipkit_protocol_version_v1_t version,
+        const kmipkit_s2c_capabilities_v3_t * capabilities,
         kmipkit_ttlv_structure_t ** out_structure);
 
     /* ServerRequestDispatcher */

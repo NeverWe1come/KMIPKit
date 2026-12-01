@@ -391,14 +391,10 @@ fn request_message_model_accepts_the_typed_payload_tree() {
 #[test]
 fn empty_request_sends_no_versions_and_accepts_every_returned_version() {
     let request = DiscoverVersionsRequest::empty();
-    assert!(request.protocol_versions().is_empty());
-    assert!(
-        request
-            .to_ttlv_payload()
-            .unwrap()
-            .view()
-            .children()
-            .is_empty()
+    assert_eq!(request.protocol_versions(), []);
+    assert_eq!(
+        request.to_ttlv_payload().unwrap().view().children().len(),
+        0
     );
 
     let message = response(

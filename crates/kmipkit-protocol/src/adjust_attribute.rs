@@ -292,15 +292,6 @@ impl Error for AdjustAttributeError {
 fn parse_success_payload(
     payload: &StructureView<'_>,
 ) -> Result<UniqueIdentifier, AdjustAttributeError> {
-    let fields = payload.children();
-    if fields.len() != 1 {
-        return Err(AdjustAttributeError::MalformedSuccessPayload);
-    }
-    let field = fields
-        .first()
-        .ok_or(AdjustAttributeError::MalformedSuccessPayload)?;
-    if field.tag().raw() != UNIQUE_IDENTIFIER {
-        return Err(AdjustAttributeError::MalformedSuccessPayload);
-    }
-    UniqueIdentifier::from_item(field).ok_or(AdjustAttributeError::MalformedSuccessPayload)
+    crate::attribute::parse_single_uid_response_payload(payload)
+        .ok_or(AdjustAttributeError::MalformedSuccessPayload)
 }

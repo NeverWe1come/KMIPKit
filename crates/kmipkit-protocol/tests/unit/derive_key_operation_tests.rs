@@ -759,3 +759,17 @@ fn malformed_success_identifiers_and_error_formatting_are_explicit() {
         assert_ne!(error.to_string(), "");
     }
 }
+
+#[test]
+fn derive_key_with_id_placeholder_succeeds_for_kmip30() {
+    let req = DeriveKeyRequest::with_id_placeholder(
+        ObjectType::from_raw(2),
+        DerivationMethod::from_raw(99),
+        DerivationParameters::new(),
+        valid_attributes(),
+    );
+    let payload = req
+        .into_ttlv_payload()
+        .expect("KMIP 3.0 with_id_placeholder allows ID Placeholder");
+    assert_eq!(payload.view().children()[1].tag().raw(), UNIQUE_IDENTIFIER);
+}

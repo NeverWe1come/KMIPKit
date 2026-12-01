@@ -3,6 +3,7 @@ package org.kmipkit.extensions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.kmipkit.InvalidInputException;
 import org.kmipkit.NativeExtensionRegistry;
 import org.kmipkit.internal.NativeHandle;
@@ -68,6 +69,39 @@ public final class IncomingServerBatch implements AutoCloseable {
 
     public byte[] itemNotifyUid(int index) {
         return handle.withValue(raw -> NativeExtensionRegistry.incomingServerBatchItemNotify(raw, index));
+    }
+
+    public record NotifyItemDetails(
+            UniqueIdentifier uniqueIdentifier,
+            @Nullable TtlvStructure attributes,
+            TtlvStructure deletedReferences) {
+        /** Parses the ordered Deleted Attribute References TTLV structure into typed AttributeReference entries. */
+        public List<AttributeReference> deletedAttributeReferenceList() {
+            return AttributeReference.parseFromStructure(deletedReferences);
+        }
+    }
+
+    public NotifyItemDetails itemNotifyV2(int index) {
+        return handle.withValue(raw -> {
+            Object[] res = NativeExtensionRegistry.incomingServerBatchItemNotifyV2(raw, index);
+            int kind = ((Number) res[0]).intValue();
+            byte[] text = (byte[]) res[1];
+            long num = ((Number) res[2]).longValue();
+            long attrHandle = ((Number) res[3]).longValue();
+            long deletedHandle = ((Number) res[4]).longValue();
+            UniqueIdentifier uid = switch (kind) {
+                case 1 -> UniqueIdentifier.textString(new String(text, java.nio.charset.StandardCharsets.UTF_8));
+                case 2 -> UniqueIdentifier.enumeration(num);
+                case 3 -> UniqueIdentifier.integer((int) num);
+                case 4 -> UniqueIdentifier.identifier(new String(text, java.nio.charset.StandardCharsets.UTF_8));
+                case 5 -> UniqueIdentifier.reference(new String(text, java.nio.charset.StandardCharsets.UTF_8));
+                case 6 -> UniqueIdentifier.nameReference(new String(text, java.nio.charset.StandardCharsets.UTF_8));
+                default -> throw new InvalidInputException("unknown unique identifier kind: " + kind);
+            };
+            TtlvStructure attrs = attrHandle != 0 ? TtlvStructure.fromNative(attrHandle, null) : null;
+            TtlvStructure deleted = TtlvStructure.fromNative(deletedHandle, null);
+            return new NotifyItemDetails(uid, attrs, deleted);
+        });
     }
 
     public record PutItemDetails(

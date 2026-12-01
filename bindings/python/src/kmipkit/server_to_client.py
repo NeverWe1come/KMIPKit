@@ -39,7 +39,14 @@ from .client import (
     _validate_transport_input,
     _validate_transport_input_group,
 )
-from .extensions import ExtensionInformation, WireEncoding
+from .extensions import (
+    AttributeReference,
+    ExtensionInformation,
+    UNIQUE_IDENTIFIER_TEXT_KINDS,
+    UniqueIdentifier,
+    UniqueIdentifierKind,
+    WireEncoding,
+)
 from .messages import RequestBatchItemView, ResponseMessage
 
 if TYPE_CHECKING:
@@ -108,6 +115,35 @@ class _CtypesS2cCapabilitiesV2(ctypes.Structure):
     ]
 
 
+class _CtypesS2cCapabilitiesV3(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesS2cCapabilitiesV2),
+        ("server_information", ctypes.c_void_p),
+        ("application_namespaces", ctypes.POINTER(_CtypesByteSpanV1)),
+        ("application_namespaces_count", ctypes.c_uint32),
+        ("attestation_types_count", ctypes.c_uint32),
+        ("attestation_types", ctypes.POINTER(ctypes.c_uint32)),
+        ("rng_parameters", ctypes.POINTER(ctypes.c_void_p)),
+        ("rng_parameters_count", ctypes.c_uint32),
+        ("profile_information_count", ctypes.c_uint32),
+        ("profile_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("validation_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("validation_information_count", ctypes.c_uint32),
+        ("capability_information_count", ctypes.c_uint32),
+        ("capability_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("client_registration_methods", ctypes.POINTER(ctypes.c_uint32)),
+        ("client_registration_methods_count", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+        ("defaults_information", ctypes.c_void_p),
+        ("protection_storage_masks", ctypes.c_void_p),
+        ("credential_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("credential_information_count", ctypes.c_uint32),
+        ("reserved2", ctypes.c_uint32),
+    ]
+
+
 _DISCOVER_VERSIONS_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.c_uint32,
     ctypes.c_void_p,
@@ -125,6 +161,32 @@ _NOTIFY_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.POINTER(_CtypesServerRequestItemViewV1),
     ctypes.POINTER(ctypes.c_uint8),
     ctypes.c_uint64,
+    ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_uint64,
+    ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_uint64,
+    ctypes.POINTER(_CtypesS2cOperationResultV1),
+)
+
+
+class _CtypesUniqueIdentifierV1(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("kind", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+        ("text_data", ctypes.POINTER(ctypes.c_uint8)),
+        ("text_length", ctypes.c_uint64),
+        ("enumeration_value", ctypes.c_uint32),
+        ("integer_value", ctypes.c_int32),
+    ]
+
+
+_NOTIFY_V2_CALLBACK = ctypes.CFUNCTYPE(
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.POINTER(_CtypesServerRequestItemViewV1),
+    ctypes.POINTER(_CtypesUniqueIdentifierV1),
     ctypes.POINTER(ctypes.c_uint8),
     ctypes.c_uint64,
     ctypes.POINTER(ctypes.c_uint8),
@@ -178,6 +240,15 @@ _QUERY_V6_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.POINTER(_CtypesS2cOperationResultV1),
 )
 
+_QUERY_V7_CALLBACK = ctypes.CFUNCTYPE(
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.POINTER(_CtypesServerRequestItemViewV1),
+    ctypes.c_uint32,
+    ctypes.POINTER(_CtypesS2cCapabilitiesV3),
+    ctypes.POINTER(_CtypesS2cOperationResultV1),
+)
+
 
 class _CtypesServerRequestHandlerV5(ctypes.Structure):
     _fields_ = [
@@ -198,6 +269,16 @@ class _CtypesServerRequestHandlerV6(ctypes.Structure):
         ("abi_version", ctypes.c_uint32),
         ("base", _CtypesServerRequestHandlerV5),
         ("handle_query", _QUERY_V6_CALLBACK),
+    ]
+
+
+class _CtypesServerRequestHandlerV7(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesServerRequestHandlerV6),
+        ("handle_query_v3", _QUERY_V7_CALLBACK),
+        ("handle_notify_v2", _NOTIFY_V2_CALLBACK),
     ]
 
 
@@ -268,6 +349,17 @@ class S2cCapabilities:
     vendor_identification: str | bytes | None = None
     extension_tags: Sequence[int] = ()
     extension_information: Sequence[ExtensionInformation] = ()
+    server_information: ttlv.Structure | None = None
+    application_namespaces: Sequence[str] = ()
+    attestation_types: Sequence[int] = ()
+    rng_parameters: Sequence[ttlv.Structure] = ()
+    profile_information: Sequence[ttlv.Structure] = ()
+    validation_information: Sequence[ttlv.Structure] = ()
+    capability_information: Sequence[ttlv.Structure] = ()
+    client_registration_methods: Sequence[int] = ()
+    defaults_information: ttlv.Structure | None = None
+    protection_storage_masks: ttlv.Structure | None = None
+    credential_information: Sequence[ttlv.Structure] = ()
 
     def __post_init__(self) -> None:
         if len(self.operations) > 1024:
@@ -287,6 +379,38 @@ class S2cCapabilities:
         for ext in self.extension_information:
             if not isinstance(ext, ExtensionInformation):
                 errors.raise_for_status(4)
+        if len(self.application_namespaces) > 1024:
+            errors.raise_for_status(6)
+        for ns in self.application_namespaces:
+            if not isinstance(ns, str):
+                errors.raise_for_status(4)
+        if len(self.attestation_types) > 1024:
+            errors.raise_for_status(6)
+        for at in self.attestation_types:
+            _integer_range(at, 0, 0xFFFF_FFFF)
+        if len(self.client_registration_methods) > 1024:
+            errors.raise_for_status(6)
+        for method in self.client_registration_methods:
+            _integer_range(method, 0, 0xFFFF_FFFF)
+        for opt_struct in (
+            self.server_information,
+            self.defaults_information,
+            self.protection_storage_masks,
+        ):
+            if opt_struct is not None and not isinstance(opt_struct, ttlv.Structure):
+                errors.raise_for_status(4)
+        for struct_seq in (
+            self.rng_parameters,
+            self.profile_information,
+            self.validation_information,
+            self.capability_information,
+            self.credential_information,
+        ):
+            if len(struct_seq) > 1024:
+                errors.raise_for_status(6)
+            for item in struct_seq:
+                if not isinstance(item, ttlv.Structure):
+                    errors.raise_for_status(4)
 
 
 @dataclass(slots=True)
@@ -337,6 +461,28 @@ class ServerRequestHandler(ABC):
     ) -> S2cOperationResult:
         """Handle Notify. Defaults to Operation Failed (status=1, reason=5), never silent success."""
         return S2cOperationResult.failure(1, 0x05, "operation not supported")
+
+    def handle_notify_v2(
+        self,
+        item_view: ItemView,
+        unique_identifier: UniqueIdentifier | None,
+        attributes_ttlv: bytes | None,
+        deleted_references_ttlv: bytes | None = None,
+    ) -> S2cOperationResult:
+        """Handle Notify with a typed UniqueIdentifier (supporting KMIP 3.0 Identifier/Reference/NameReference)."""
+        uid_bytes = (
+            unique_identifier.text.encode("utf-8")
+            if unique_identifier is not None and unique_identifier.is_text and unique_identifier.text is not None
+            else None
+        )
+        return self.handle_notify(item_view, uid_bytes, attributes_ttlv, deleted_references_ttlv)
+
+    @staticmethod
+    def parse_deleted_attribute_references(
+        deleted_references_ttlv: bytes | ttlv.Structure | None,
+    ) -> list[AttributeReference]:
+        """Parse Deleted Attribute References TTLV bytes or Structure into typed AttributeReference objects."""
+        return parse_notify_attribute_references(deleted_references_ttlv)
 
     @abstractmethod
     def handle_put(
@@ -1129,6 +1275,55 @@ class IncomingServerBatch(_S2cHandle):
             return None
         return bytes(_client_ffi.buffer(buf, int(written[0])))
 
+    def notify_item_v2(
+        self, index: int
+    ) -> tuple[Any, ttlv.Structure | None, ttlv.Structure]:
+        """Return (unique_identifier, attributes, deleted_references) preserving UID and tag-form references."""
+        from .extensions import UniqueIdentifier
+
+        raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
+        uid_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+        uid_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+        uid_rec.abi_version = 1
+        attrs = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        deleted = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        with _NATIVE_CALL_LOCK:
+            status = _client_lib.kmipkit_incoming_server_batch_item_notify_v2(
+                self._pointer(), raw_idx, uid_rec, attrs, deleted
+            )
+            errors.raise_for_status(status)
+            kind = int(uid_rec.kind)
+            if kind in (1, 4, 5, 6):
+                text = bytes(
+                    _client_ffi.buffer(uid_rec.text_data, int(uid_rec.text_length))
+                ).decode("utf-8")
+                if kind == 1:
+                    uid = UniqueIdentifier.text_string(text)
+                elif kind == 4:
+                    uid = UniqueIdentifier.identifier(text)
+                elif kind == 5:
+                    uid = UniqueIdentifier.reference(text)
+                else:
+                    uid = UniqueIdentifier.name_reference(text)
+            elif kind == 2:
+                uid = UniqueIdentifier.enumeration(int(uid_rec.enumeration_value))
+            elif kind == 3:
+                uid = UniqueIdentifier.integer(int(uid_rec.integer_value))
+            else:
+                errors.raise_for_status(4)
+                raise AssertionError("unreachable")
+        attrs_obj = (
+            _wrap_owned_handle(
+                ttlv.Structure, _base_ptr("kmipkit_ttlv_structure_t *", attrs[0])
+            )
+            if attrs[0] != _client_ffi.NULL
+            else None
+        )
+        deleted_obj = _wrap_owned_handle(
+            ttlv.Structure, _base_ptr("kmipkit_ttlv_structure_t *", deleted[0])
+        )
+        return uid, attrs_obj, deleted_obj
+
     def put_item(self, index: int) -> PutItemDetails:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
         fn = _client_ffi.new("uint32_t *")
@@ -1326,6 +1521,50 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
+        def py_notify_v2(
+            user_data: Any,
+            item_view_ptr: Any,
+            uid_ptr: Any,
+            attrs_data: Any,
+            attrs_len: int,
+            del_data: Any,
+            del_len: int,
+            out_result_ptr: Any,
+        ) -> int:
+            try:
+                op = item_view_ptr.contents.operation
+                item_id = None
+                if item_view_ptr.contents.unique_batch_item_id_length > 0 and item_view_ptr.contents.unique_batch_item_id_data:
+                    item_id = bytes(
+                        ctypes.string_at(
+                            item_view_ptr.contents.unique_batch_item_id_data,
+                            item_view_ptr.contents.unique_batch_item_id_length,
+                        )
+                    )
+                iv = ItemView(op, item_id)
+                uid_obj: UniqueIdentifier | None = None
+                if uid_ptr:
+                    uid_rec = uid_ptr.contents
+                    kind = UniqueIdentifierKind(uid_rec.kind)
+                    if kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
+                        text_bytes = (
+                            bytes(ctypes.string_at(uid_rec.text_data, uid_rec.text_length))
+                            if uid_rec.text_length > 0 and uid_rec.text_data
+                            else b""
+                        )
+                        uid_obj = UniqueIdentifier(kind, text=text_bytes.decode("utf-8", errors="strict"))
+                    elif kind == UniqueIdentifierKind.ENUMERATION:
+                        uid_obj = UniqueIdentifier.enumeration(uid_rec.enumeration_value)
+                    elif kind == UniqueIdentifierKind.INTEGER:
+                        uid_obj = UniqueIdentifier.integer(uid_rec.integer_value)
+                attrs = bytes(ctypes.string_at(attrs_data, attrs_len)) if attrs_len > 0 and attrs_data else None
+                del_refs = bytes(ctypes.string_at(del_data, del_len)) if del_len > 0 and del_data else None
+                res = handler.handle_notify_v2(iv, uid_obj, attrs, del_refs)
+                set_operation_result(out_result_ptr, res)
+                return res.result_status
+            except Exception:
+                return 5
+
         def py_put(
             user_data: Any,
             item_view_ptr: Any,
@@ -1408,7 +1647,10 @@ class ServerRequestDispatcher(_S2cHandle):
                 set_operation_result(out_result_ptr, res)
 
                 if out_caps_ptr:
-                    caps_rec = out_caps_ptr.contents
+                    caps_v3 = out_caps_ptr.contents
+                    caps_v3.struct_size = ctypes.sizeof(_CtypesS2cCapabilitiesV3)
+                    caps_v3.abi_version = 3
+                    caps_rec = caps_v3.base
                     caps_rec.struct_size = ctypes.sizeof(_CtypesS2cCapabilitiesV2)
                     caps_rec.abi_version = 2
                     caps_rec.base.struct_size = ctypes.sizeof(_CtypesS2cCapabilitiesV1)
@@ -1471,6 +1713,72 @@ class ServerRequestDispatcher(_S2cHandle):
                     else:
                         caps_rec.extension_information = None
                         caps_rec.extension_information_count = 0
+
+                    caps_v3.server_information = (
+                        ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", caps.server_information._pointer())))
+                        if caps.server_information is not None
+                        else None
+                    )
+                    caps_v3.defaults_information = (
+                        ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", caps.defaults_information._pointer())))
+                        if caps.defaults_information is not None
+                        else None
+                    )
+                    caps_v3.protection_storage_masks = (
+                        ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", caps.protection_storage_masks._pointer())))
+                        if caps.protection_storage_masks is not None
+                        else None
+                    )
+
+                    if caps.application_namespaces:
+                        spans_arr = (_CtypesByteSpanV1 * len(caps.application_namespaces))()
+                        for idx, ns in enumerate(caps.application_namespaces):
+                            ns_b = ns.encode("utf-8")
+                            ns_arr = (ctypes.c_uint8 * len(ns_b))(*ns_b)
+                            retained.append(ns_arr)
+                            spans_arr[idx].data = ctypes.cast(ns_arr, ctypes.POINTER(ctypes.c_uint8))
+                            spans_arr[idx].length = len(ns_b)
+                        retained.append(spans_arr)
+                        caps_v3.application_namespaces = ctypes.cast(spans_arr, ctypes.POINTER(_CtypesByteSpanV1))
+                        caps_v3.application_namespaces_count = len(caps.application_namespaces)
+                    else:
+                        caps_v3.application_namespaces = None
+                        caps_v3.application_namespaces_count = 0
+
+                    for attr_name, ptr_name, count_name in (
+                        ("attestation_types", "attestation_types", "attestation_types_count"),
+                        ("client_registration_methods", "client_registration_methods", "client_registration_methods_count"),
+                    ):
+                        vals = getattr(caps, attr_name)
+                        if vals:
+                            arr = (ctypes.c_uint32 * len(vals))(*vals)
+                            retained.append(arr)
+                            setattr(caps_v3, ptr_name, ctypes.cast(arr, ctypes.POINTER(ctypes.c_uint32)))
+                            setattr(caps_v3, count_name, len(vals))
+                        else:
+                            setattr(caps_v3, ptr_name, None)
+                            setattr(caps_v3, count_name, 0)
+
+                    for attr_name, ptr_name, count_name in (
+                        ("rng_parameters", "rng_parameters", "rng_parameters_count"),
+                        ("profile_information", "profile_information", "profile_information_count"),
+                        ("validation_information", "validation_information", "validation_information_count"),
+                        ("capability_information", "capability_information", "capability_information_count"),
+                        ("credential_information", "credential_information", "credential_information_count"),
+                    ):
+                        structs = getattr(caps, attr_name)
+                        if structs:
+                            ptrs = [
+                                ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", st._pointer())))
+                                for st in structs
+                            ]
+                            arr = (ctypes.c_void_p * len(ptrs))(*ptrs)
+                            retained.append(arr)
+                            setattr(caps_v3, ptr_name, ctypes.cast(arr, ctypes.POINTER(ctypes.c_void_p)))
+                            setattr(caps_v3, count_name, len(ptrs))
+                        else:
+                            setattr(caps_v3, ptr_name, None)
+                            setattr(caps_v3, count_name, 0)
                 return res.result_status
             except Exception:
                 return 5
@@ -1516,15 +1824,17 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
-        # Build v6 handler record
+        # Build v7 handler record
         cb_disc = _DISCOVER_VERSIONS_CALLBACK(py_discover_versions)
         cb_notif = _NOTIFY_CALLBACK(py_notify)
+        cb_notif_v2 = _NOTIFY_V2_CALLBACK(py_notify_v2)
         cb_put = _PUT_CALLBACK(py_put)
         cb_q5 = _QUERY_V5_CALLBACK(lambda *args: 0)
         cb_ser = _SET_ENDPOINT_ROLE_CALLBACK(py_set_endpoint_role)
-        cb_q6 = _QUERY_V6_CALLBACK(py_query)
+        cb_q6 = _QUERY_V6_CALLBACK(lambda *args: 0)
+        cb_q7 = _QUERY_V7_CALLBACK(py_query)
 
-        retained.extend([cb_disc, cb_notif, cb_put, cb_q5, cb_ser, cb_q6])
+        retained.extend([cb_disc, cb_notif, cb_notif_v2, cb_put, cb_q5, cb_ser, cb_q6, cb_q7])
 
         h_v5 = _CtypesServerRequestHandlerV5(
             struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV5),
@@ -1542,13 +1852,20 @@ class ServerRequestDispatcher(_S2cHandle):
             base=h_v5,
             handle_query=cb_q6,
         )
+        h_v7 = _CtypesServerRequestHandlerV7(
+            struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV7),
+            abi_version=7,
+            base=h_v6,
+            handle_query_v3=cb_q7,
+            handle_notify_v2=cb_notif_v2,
+        )
 
         lib_c = secret_callback_library()
-        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v6
+        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v7
         dispatch_fn.argtypes = [
             ctypes.c_void_p,
             ctypes.c_void_p,
-            ctypes.POINTER(_CtypesServerRequestHandlerV6),
+            ctypes.POINTER(_CtypesServerRequestHandlerV7),
             ctypes.POINTER(ctypes.c_void_p),
         ]
         dispatch_fn.restype = ctypes.c_int32
@@ -1558,7 +1875,7 @@ class ServerRequestDispatcher(_S2cHandle):
         out_resp = ctypes.c_void_p(0)
 
         with _NATIVE_CALL_LOCK:
-            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v6), ctypes.byref(out_resp))
+            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v7), ctypes.byref(out_resp))
         errors.raise_for_status(status)
         if not out_resp.value:
             errors.raise_for_status(7)
@@ -1689,8 +2006,11 @@ class S2cUtilities:
                 "kmipkit_protocol_version_v1_t *",
                 {"major": ver_pv.major, "minor": ver_pv.minor},
             )[0]
-            # Build v2 capabilities record
-            caps_rec = _client_ffi.new("kmipkit_s2c_capabilities_v2_t *")
+            # Build v3 capabilities record
+            caps_v3 = _client_ffi.new("kmipkit_s2c_capabilities_v3_t *")
+            caps_v3.struct_size = _client_ffi.sizeof("kmipkit_s2c_capabilities_v3_t")
+            caps_v3.abi_version = 3
+            caps_rec = caps_v3.base
             caps_rec.struct_size = _client_ffi.sizeof("kmipkit_s2c_capabilities_v2_t")
             caps_rec.abi_version = 2
             caps_rec.base.struct_size = _client_ffi.sizeof("kmipkit_s2c_capabilities_v1_t")
@@ -1737,9 +2057,74 @@ class S2cUtilities:
                 caps_rec.extension_information = ext_arr
                 caps_rec.extension_information_count = len(capabilities.extension_information)
 
+            if capabilities.server_information is not None:
+                caps_v3.server_information = _client_ptr(
+                    "kmipkit_ttlv_structure_t *",
+                    capabilities.server_information._pointer(),
+                )
+            if capabilities.defaults_information is not None:
+                caps_v3.defaults_information = _client_ptr(
+                    "kmipkit_ttlv_structure_t *",
+                    capabilities.defaults_information._pointer(),
+                )
+            if capabilities.protection_storage_masks is not None:
+                caps_v3.protection_storage_masks = _client_ptr(
+                    "kmipkit_ttlv_structure_t *",
+                    capabilities.protection_storage_masks._pointer(),
+                )
+            if capabilities.application_namespaces:
+                ns_spans = _client_ffi.new(
+                    "kmipkit_byte_span_v1_t[]", len(capabilities.application_namespaces)
+                )
+                for idx, ns in enumerate(capabilities.application_namespaces):
+                    ns_b = ns.encode("utf-8")
+                    ns_buf = _client_ffi.new("uint8_t[]", ns_b)
+                    owners.append(ns_buf)
+                    ns_spans[idx].data = ns_buf
+                    ns_spans[idx].length = len(ns_b)
+                owners.append(ns_spans)
+                caps_v3.application_namespaces = ns_spans
+                caps_v3.application_namespaces_count = len(capabilities.application_namespaces)
+
+            if capabilities.attestation_types:
+                att_arr = _client_ffi.new("uint32_t[]", list(capabilities.attestation_types))
+                owners.append(att_arr)
+                caps_v3.attestation_types = att_arr
+                caps_v3.attestation_types_count = len(capabilities.attestation_types)
+
+            if capabilities.client_registration_methods:
+                reg_arr = _client_ffi.new(
+                    "uint32_t[]", list(capabilities.client_registration_methods)
+                )
+                owners.append(reg_arr)
+                caps_v3.client_registration_methods = reg_arr
+                caps_v3.client_registration_methods_count = len(
+                    capabilities.client_registration_methods
+                )
+
+            for attr_name, ptr_name, count_name in (
+                ("rng_parameters", "rng_parameters", "rng_parameters_count"),
+                ("profile_information", "profile_information", "profile_information_count"),
+                ("validation_information", "validation_information", "validation_information_count"),
+                ("capability_information", "capability_information", "capability_information_count"),
+                ("credential_information", "credential_information", "credential_information_count"),
+            ):
+                structs = getattr(capabilities, attr_name)
+                if structs:
+                    s_arr = _client_ffi.new(
+                        "kmipkit_ttlv_structure_t *[]",
+                        [
+                            _client_ptr("kmipkit_ttlv_structure_t *", st._pointer())
+                            for st in structs
+                        ],
+                    )
+                    owners.append(s_arr)
+                    setattr(caps_v3, ptr_name, s_arr)
+                    setattr(caps_v3, count_name, len(structs))
+
             with _NATIVE_CALL_LOCK:
-                status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v2(
-                    raw_flags, c_ver, caps_rec, output
+                status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v3(
+                    raw_flags, c_ver, caps_v3, output
                 )
             del owners
 
@@ -1812,6 +2197,79 @@ class S2cUtilities:
             )
 
 
+def _parse_attribute_references_from_view(
+    view: ttlv.TtlvStructureView,
+) -> list[AttributeReference]:
+    refs: list[AttributeReference] = []
+    for index in range(ttlv.ttlv_structure_view_item_count(view)):
+        with (
+            ttlv.ttlv_structure_view_item_at(view, index) as item,
+            ttlv.ttlv_item_view_tag(item) as tag,
+            ttlv.ttlv_item_view_value(item) as val,
+        ):
+            if ttlv.tag_value(tag) != 0x0042_013B:
+                continue
+            item_type = ttlv.ttlv_value_view_type(val)
+            if item_type == ttlv.ItemType.Enumeration:
+                refs.append(AttributeReference.tag(ttlv.ttlv_value_view_enumeration(val)))
+            elif item_type == ttlv.ItemType.Structure:
+                vendor: str | None = None
+                attr_name: str | None = None
+                with ttlv.ttlv_value_view_structure(val) as nested:
+                    for child_index in range(ttlv.ttlv_structure_view_item_count(nested)):
+                        with (
+                            ttlv.ttlv_structure_view_item_at(nested, child_index) as child,
+                            ttlv.ttlv_item_view_tag(child) as child_tag,
+                            ttlv.ttlv_item_view_value(child) as child_val,
+                        ):
+                            raw = ttlv.tag_value(child_tag)
+                            if (
+                                raw == 0x0042_009D
+                                and ttlv.ttlv_value_view_type(child_val) == ttlv.ItemType.TextString
+                            ):
+                                vendor = ttlv.ttlv_value_view_bytes(child_val).decode("utf-8")
+                            elif (
+                                raw == 0x0042_000A
+                                and ttlv.ttlv_value_view_type(child_val) == ttlv.ItemType.TextString
+                            ):
+                                attr_name = ttlv.ttlv_value_view_bytes(child_val).decode("utf-8")
+                if vendor is None or attr_name is None:
+                    errors.raise_for_status(4)
+                    raise RuntimeError("incomplete Attribute Reference structure")
+                refs.append(AttributeReference.name(vendor, attr_name))
+            else:
+                errors.raise_for_status(4)
+                raise RuntimeError("invalid Attribute Reference TTLV item type")
+    return refs
+
+
+def parse_notify_attribute_references(
+    deleted_references: bytes | ttlv.Structure | None,
+) -> list[AttributeReference]:
+    """Parse S2C Notify Deleted Attribute References TTLV bytes or Structure into AttributeReference objects."""
+    if deleted_references is None:
+        return []
+    if isinstance(deleted_references, ttlv.Structure):
+        with ttlv.ttlv_structure_view(deleted_references) as view:
+            return _parse_attribute_references_from_view(view)
+    if isinstance(deleted_references, (bytes, bytearray, memoryview)):
+        raw = bytes(deleted_references)
+        if not raw:
+            return []
+        with (
+            ttlv.ttlv_decode(raw) as item,
+            ttlv.ttlv_item_view_from_item(item) as item_view,
+            ttlv.ttlv_item_view_value(item_view) as val_view,
+        ):
+            if ttlv.ttlv_value_view_type(val_view) != ttlv.ItemType.Structure:
+                errors.raise_for_status(4)
+                raise RuntimeError("Deleted Attribute References TTLV must be a Structure")
+            with ttlv.ttlv_value_view_structure(val_view) as struct_view:
+                return _parse_attribute_references_from_view(struct_view)
+    errors.raise_for_status(4)
+    raise RuntimeError("invalid deleted_references input")
+
+
 __all__ = [
     "ClientListener",
     "ClientListenerConnection",
@@ -1828,4 +2286,5 @@ __all__ = [
     "S2cUtilities",
     "ServerRequestDispatcher",
     "ServerRequestHandler",
+    "parse_notify_attribute_references",
 ]

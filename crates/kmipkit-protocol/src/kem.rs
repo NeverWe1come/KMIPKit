@@ -139,6 +139,15 @@ impl DeactivateRequest {
         self
     }
 
+    /// Validates a `Deactivation Reason` structure according to KMIP 3.0.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized validation error message if the structure is invalid.
+    pub fn validate_deactivation_reason(reason: &StructureView<'_>) -> Result<(), String> {
+        validate_deactivation_reason(reason)
+    }
+
     /// Serializes Table 293 fields in their defined order.
     ///
     /// # Errors
@@ -147,6 +156,7 @@ impl DeactivateRequest {
     pub fn into_ttlv_payload(self) -> Result<Structure, String> {
         let mut payload = optional_identifier_payload(Some(self.unique_identifier))?;
         if let Some(reason) = self.deactivation_reason {
+            validate_deactivation_reason(&reason.view())?;
             push(
                 &mut payload,
                 DEACTIVATION_REASON_TAG,
@@ -158,6 +168,37 @@ impl DeactivateRequest {
         }
         Ok(payload)
     }
+}
+
+fn validate_deactivation_reason(reason: &StructureView<'_>) -> Result<(), String> {
+    const DEACTIVATION_REASON_CODE_TAG: u32 = 0x0042_01B9;
+    const DEACTIVATION_MESSAGE_TAG: u32 = 0x0042_01B7;
+    let mut code_count = 0usize;
+    let mut message_count = 0usize;
+    for child in reason.children() {
+        match child.tag().raw() {
+            DEACTIVATION_REASON_CODE_TAG => {
+                if message_count > 0
+                    || !child.with_value(|v| matches!(v, ValueView::Enumeration(_)))
+                {
+                    return Err("invalid Deactivation Reason Code".to_owned());
+                }
+                code_count += 1;
+            }
+            DEACTIVATION_MESSAGE_TAG => {
+                if !child.with_value(|v| matches!(v, ValueView::TextString(_))) {
+                    return Err("invalid Deactivation Message".to_owned());
+                }
+                message_count += 1;
+            }
+            tag if (0x0054_0000..=0x0054_ffff).contains(&tag) => {}
+            _ => return Err("unexpected field in Deactivation Reason".to_owned()),
+        }
+    }
+    if code_count != 1 || message_count > 1 {
+        return Err("Deactivation Reason requires exactly one Deactivation Reason Code".to_owned());
+    }
+    Ok(())
 }
 
 impl fmt::Debug for DeactivateRequest {

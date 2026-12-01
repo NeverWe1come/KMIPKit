@@ -902,11 +902,87 @@ impl ClientRequest {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn validate_local_shape(&self) -> Result<(), ProtocolError> {
         if self.validation_report().is_valid() {
             Ok(())
         } else {
             Err(protocol_error(ProtocolErrorKind::InvalidInput))
+        }
+    }
+
+    /// Validates this typed request for a specific KMIP protocol version
+    /// without consuming or encoding it.
+    #[must_use]
+    pub(crate) fn validation_report_for_version(
+        &self,
+        version: ProtocolVersion,
+    ) -> ValidationReport {
+        let report = self.validation_report();
+        if !report.is_valid() {
+            return report;
+        }
+        match self {
+            Self::Revoke(request) if version.major() < 3 && !request.has_revocation_reason() => {
+                let mut payload = Structure::new();
+                if let Some(uid) = request.unique_identifier() {
+                    let _ = push(&mut payload, 0x0042_0094, uid.clone().into_value());
+                }
+                kmipkit_protocol::validate_operation_payload_for_version(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                )
+            }
+            Self::Query(request) if version.major() >= 3 && request.object_groups().is_some() => {
+                if let Ok(payload) = request.to_ttlv_payload() {
+                    kmipkit_protocol::validate_operation_payload_for_version(
+                        self.operation(),
+                        &payload.view(),
+                        version,
+                    )
+                } else {
+                    report
+                }
+            }
+            Self::Cancel(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                )
+            }),
+            Self::Poll(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                )
+            }),
+            Self::Process(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                )
+            }),
+            Self::QueryAsynchronousRequests(request) => {
+                request.to_ttlv_payload().map_or(report, |payload| {
+                    kmipkit_protocol::validate_operation_payload_for_version(
+                        self.operation(),
+                        &payload.view(),
+                        version,
+                    )
+                })
+            }
+            Self::SetEndpointRole(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                )
+            }),
+            _ => report,
         }
     }
 
@@ -5994,6 +6070,7 @@ impl Client {
         })?;
         validate_typed_request_preflight(
             &batch,
+            effective_version,
             profiles.is_some_and(ProfileExchangeValidator::includes_original_creation_date_rule),
         )?;
         validate_request_extension_ownership(&batch, &self.configuration).map_err(|error| {
@@ -7978,6 +8055,23 @@ impl Client {
         limits: &CodecLimits,
         request_options: &RequestOptions,
     ) -> Result<ClientOperationOutcome, ClientError> {
+        self.execute_poll_with_header(request, AsyncRequestHeader::new(), limits, request_options)
+    }
+
+    /// Executes one Poll request with caller-selected Request Header fields
+    /// (such as Authentication and Client Correlation Value) and transport options.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized validation, protocol, or transport error with the
+    /// request delivery state when available.
+    pub fn execute_poll_with_header(
+        &mut self,
+        request: PollRequest,
+        header: AsyncRequestHeader,
+        limits: &CodecLimits,
+        request_options: &RequestOptions,
+    ) -> Result<ClientOperationOutcome, ClientError> {
         let payload = request
             .to_ttlv_payload()
             .map_err(|error| protocol_failure_at(error, RequestDeliveryState::NotSent))?;
@@ -7988,6 +8082,7 @@ impl Client {
             ClientOperation::Poll,
             None,
             None,
+            header,
             limits,
             request_options,
         )
@@ -8023,6 +8118,23 @@ impl Client {
         limits: &CodecLimits,
         request_options: &RequestOptions,
     ) -> Result<ClientOperationOutcome, ClientError> {
+        self.execute_cancel_with_header(request, AsyncRequestHeader::new(), limits, request_options)
+    }
+
+    /// Executes one Cancel request with caller-selected Request Header fields
+    /// (such as Authentication and Client Correlation Value) and transport options.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized validation, protocol, or transport error with the
+    /// request delivery state when available.
+    pub fn execute_cancel_with_header(
+        &mut self,
+        request: CancelRequest,
+        header: AsyncRequestHeader,
+        limits: &CodecLimits,
+        request_options: &RequestOptions,
+    ) -> Result<ClientOperationOutcome, ClientError> {
         let correlation = request.asynchronous_correlation_value();
         let payload = request
             .to_ttlv_payload()
@@ -8033,6 +8145,7 @@ impl Client {
             ClientOperation::Cancel,
             None,
             Some(correlation),
+            header,
             limits,
             request_options,
         )?;
@@ -8077,6 +8190,30 @@ impl Client {
         limits: &CodecLimits,
         request_options: &RequestOptions,
     ) -> Result<ClientOperationOutcome, ClientError> {
+        self.execute_process_with_header(
+            request,
+            asynchronous_indicator,
+            AsyncRequestHeader::new(),
+            limits,
+            request_options,
+        )
+    }
+
+    /// Executes one Process request with caller-selected Request Header fields
+    /// (such as Authentication and Client Correlation Value) and transport options.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized validation, protocol, or transport error with the
+    /// request delivery state when available.
+    pub fn execute_process_with_header(
+        &mut self,
+        request: ProcessRequest,
+        asynchronous_indicator: Option<u32>,
+        header: AsyncRequestHeader,
+        limits: &CodecLimits,
+        request_options: &RequestOptions,
+    ) -> Result<ClientOperationOutcome, ClientError> {
         validate_follow_up_indicator(asynchronous_indicator)?;
         let payload = request
             .to_ttlv_payload()
@@ -8088,6 +8225,7 @@ impl Client {
             ClientOperation::Process,
             asynchronous_indicator,
             None,
+            header,
             limits,
             request_options,
         )
@@ -8139,6 +8277,39 @@ impl Client {
             ClientOperation::QueryAsyncRequests,
             asynchronous_indicator,
             None,
+            AsyncRequestHeader::new(),
+            limits,
+            request_options,
+        )
+    }
+
+    /// Executes one Query Asynchronous Requests operation with caller-selected
+    /// Request Header fields and transport options.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized validation, protocol, or transport error with the
+    /// request delivery state when available.
+    pub fn execute_query_async_requests_with_header(
+        &mut self,
+        request: QueryAsyncRequestsRequest,
+        asynchronous_indicator: Option<u32>,
+        header: AsyncRequestHeader,
+        limits: &CodecLimits,
+        request_options: &RequestOptions,
+    ) -> Result<ClientOperationOutcome, ClientError> {
+        validate_follow_up_indicator(asynchronous_indicator)?;
+        let payload = request
+            .to_ttlv_payload()
+            .map_err(|error| protocol_failure_at(error, RequestDeliveryState::NotSent))?;
+        drop(request);
+        self.execute_async_request(
+            QUERY_ASYNCHRONOUS_REQUESTS_OPERATION,
+            payload,
+            ClientOperation::QueryAsyncRequests,
+            asynchronous_indicator,
+            None,
+            header,
             limits,
             request_options,
         )
@@ -8152,6 +8323,7 @@ impl Client {
         kind: ClientOperation,
         asynchronous_indicator: Option<u32>,
         expected_cancel_correlation: Option<&[u8]>,
+        async_header: AsyncRequestHeader,
         limits: &CodecLimits,
         request_options: &RequestOptions,
     ) -> Result<ClientOperationOutcome, ClientError> {
@@ -8174,6 +8346,7 @@ impl Client {
             payload,
             asynchronous_indicator,
             effective_version,
+            async_header,
         )
         .map_err(|error| protocol_failure_at(error, RequestDeliveryState::NotSent))?;
         let (response, wire_response, delivery_state) =
@@ -8473,10 +8646,13 @@ pub(super) fn validate_batch(
 
 fn validate_typed_request_preflight(
     batch: &ClientBatch,
+    effective_version: ProtocolVersion,
     profile_validates_original_creation_date: bool,
 ) -> Result<(), ClientError> {
     for item in &batch.items {
-        let report = item.request.validation_report();
+        let report = item
+            .request
+            .validation_report_for_version(effective_version);
         let only_profile_owned_creation_date_findings = profile_validates_original_creation_date
             && !report.is_valid()
             && report.issues().iter().all(|issue| {
@@ -8484,13 +8660,11 @@ fn validate_typed_request_preflight(
                     && issue.path().to_string().ends_with("tag(0x4200bc)")
             });
         if !report.is_valid() && !only_profile_owned_creation_date_findings {
-            item.request.validate_local_shape().map_err(|error| {
-                ClientError::validation(
-                    ClientCauseCategory::InvalidInput,
-                    RequestDeliveryState::NotSent,
-                    error,
-                )
-            })?;
+            return Err(ClientError::validation(
+                ClientCauseCategory::InvalidInput,
+                RequestDeliveryState::NotSent,
+                protocol_error(ProtocolErrorKind::InvalidInput),
+            ));
         }
     }
     Ok(())
@@ -9200,11 +9374,99 @@ fn message_extension_structure(
     ])
 }
 
+/// Optional KMIP Request Header fields for single-operation asynchronous follow-up calls.
+#[derive(Default)]
+pub struct AsyncRequestHeader {
+    authentication: Option<Authentication>,
+    client_correlation_value: Option<String>,
+    server_correlation_value: Option<String>,
+    maximum_response_size: Option<i32>,
+    attestation_capable_indicator: Option<bool>,
+    attestation_types: Vec<u32>,
+    request_time_stamp: Option<i64>,
+}
+
+impl std::fmt::Debug for AsyncRequestHeader {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AsyncRequestHeader")
+            .field("has_authentication", &self.authentication.is_some())
+            .field("client_correlation_value", &self.client_correlation_value)
+            .field("server_correlation_value", &self.server_correlation_value)
+            .field("maximum_response_size", &self.maximum_response_size)
+            .field(
+                "attestation_capable_indicator",
+                &self.attestation_capable_indicator,
+            )
+            .field("attestation_types", &self.attestation_types)
+            .field("request_time_stamp", &self.request_time_stamp)
+            .finish()
+    }
+}
+
+impl AsyncRequestHeader {
+    /// Creates an empty header configuration using KMIP defaults.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Attaches Request Header Authentication (`0x0042000C`).
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.authentication = Some(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value (`0x00420105`).
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.client_correlation_value = Some(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value (`0x00420106`).
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.server_correlation_value = Some(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size (`0x0042004F`).
+    #[must_use]
+    pub const fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.maximum_response_size = Some(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator (`0x004200D3`).
+    #[must_use]
+    pub const fn with_attestation_capable_indicator(mut self, capable: bool) -> Self {
+        self.attestation_capable_indicator = Some(capable);
+        self
+    }
+
+    /// Sets the Request Header Attestation Type values (`0x004200C7`).
+    #[must_use]
+    pub fn with_attestation_types(mut self, types: Vec<u32>) -> Self {
+        self.attestation_types = types;
+        self
+    }
+
+    /// Sets the Request Header Time Stamp (`0x00420092`).
+    #[must_use]
+    pub const fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.request_time_stamp = Some(time_stamp);
+        self
+    }
+}
+
 fn build_async_request_message(
     operation: u32,
     payload: Structure,
     asynchronous_indicator: Option<u32>,
     protocol_version: ProtocolVersion,
+    async_header: AsyncRequestHeader,
 ) -> Result<RequestMessage, ProtocolError> {
     let version_fields = structure([
         (
@@ -9222,6 +9484,33 @@ fn build_async_request_message(
         PROTOCOL_VERSION,
         Value::structure(version_fields),
     )?;
+    if let Some(size) = async_header.maximum_response_size {
+        if size <= 0 {
+            return Err(ProtocolError::new(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "maximum response size must be positive",
+                ),
+            ));
+        }
+        push(&mut header, MAXIMUM_RESPONSE_SIZE, Value::integer(size))?;
+    }
+    if let Some(value) = async_header.client_correlation_value {
+        push(
+            &mut header,
+            CLIENT_CORRELATION_VALUE,
+            Value::text_string(value),
+        )?;
+    }
+    if let Some(value) = async_header.server_correlation_value {
+        push(
+            &mut header,
+            SERVER_CORRELATION_VALUE,
+            Value::text_string(value),
+        )?;
+    }
     if let Some(indicator) = asynchronous_indicator {
         push(
             &mut header,
@@ -9232,9 +9521,26 @@ fn build_async_request_message(
     push(
         &mut header,
         ATTESTATION_CAPABLE_INDICATOR,
-        Value::boolean(true),
+        Value::boolean(async_header.attestation_capable_indicator.unwrap_or(true)),
     )?;
-    if protocol_version != ProtocolVersion::V3_0 {
+    for attestation_type in async_header.attestation_types {
+        push(
+            &mut header,
+            ATTESTATION_TYPE,
+            Value::enumeration(attestation_type),
+        )?;
+    }
+    if let Some(authentication) = async_header.authentication {
+        push(
+            &mut header,
+            AUTHENTICATION,
+            Value::structure(authentication.into_ttlv()),
+        )?;
+    }
+    if let Some(value) = async_header.request_time_stamp {
+        push(&mut header, TIME_STAMP, Value::date_time(value))?;
+    }
+    if protocol_version.major() < 3 {
         push(&mut header, BATCH_COUNT, Value::integer(1))?;
     }
 

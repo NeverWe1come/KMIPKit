@@ -142,7 +142,8 @@ pub use archive::{ArchiveError, ArchiveRequest, ArchiveResponse};
 pub use asynchronous::AsynchronousOperationError;
 pub use attribute::{
     Attribute, AttributeDefinition, AttributeSet, AttributeSetError, AttributeValueError,
-    AttributeView, CurrentAttribute, NewAttribute, UniqueIdentifierValue, UniqueIdentifierView,
+    AttributeView, CurrentAttribute, NewAttribute, ProtectionStorageMasks, UniqueIdentifierValue,
+    UniqueIdentifierView,
 };
 pub use attribute_reference::AttributeReference;
 pub use cancel::{CancelRequest, CancelResponse, CancellationResult};
@@ -295,7 +296,8 @@ pub use validate::{ValidateError, ValidateRequest, ValidateResponse};
 pub use validation::{
     NestedStructureSchema, RequestPayloadSchema, ValidateKmipRequest, ValidationCode,
     ValidationIssue, ValidationPath, ValidationPathSegment, ValidationReport, ValidationSchema,
-    ValidationSeverity, ValidationSourceRef, validate_structure,
+    ValidationSeverity, ValidationSourceRef, validate_operation_payload_for_version,
+    validate_structure, validate_structure_for_version,
 };
 pub use version_codec::{CodecContext, VersionedCodec};
 pub use version_gate::{VersionGate, VersionGateError};

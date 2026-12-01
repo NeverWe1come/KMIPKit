@@ -292,6 +292,9 @@ impl CreateCredentialRequest {
     ///
     /// Returns a sanitized TTLV model error.
     pub fn into_ttlv_payload(self) -> Result<Structure, String> {
+        if self.credential_type != self.object.credential_type() {
+            return Err("Credential Type does not match Credential Object".to_owned());
+        }
         let mut payload = Structure::new();
         push(
             &mut payload,
@@ -588,7 +591,11 @@ impl ObliterateResponse {
     ) -> Result<Self, Kmip30OperationError> {
         let (result, _payload, response_ttlv) =
             parse_typed_success_response(item, OBLITERATE_OPERATION, "Obliterate", |payload| {
-                if payload.children().is_empty() {
+                if payload
+                    .children()
+                    .iter()
+                    .all(|field| (0x0054_0000..=0x0054_ffff).contains(&field.tag().raw()))
+                {
                     Ok(())
                 } else {
                     Err(Kmip30OperationError::MalformedSuccessPayload)

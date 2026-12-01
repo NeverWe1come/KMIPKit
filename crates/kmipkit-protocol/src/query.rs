@@ -611,6 +611,14 @@ impl QueryResponse {
         })
     }
 
+    /// Returns KMIP 3.0 Credential Information structures (`0x004201B2`, §6.1.48) in order.
+    pub fn credential_information(&self) -> impl Iterator<Item = &Item> + '_ {
+        self.fields.iter().filter_map(|field| match field {
+            QueryResponseField::Unknown(value) if value.tag().raw() == 0x0042_01b2 => Some(value),
+            _ => None,
+        })
+    }
+
     /// Returns unknown and extension Items in their original order.
     pub fn unknown_items(&self) -> impl Iterator<Item = &Item> + '_ {
         self.fields.iter().filter_map(|field| match field {
@@ -882,6 +890,9 @@ fn clone_value(value: ValueView<'_>) -> Result<Value, QueryError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier(value.to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference(value.to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference(value.to_owned())),
         _ => Err(QueryError::MalformedResponsePayload),
     }
 }

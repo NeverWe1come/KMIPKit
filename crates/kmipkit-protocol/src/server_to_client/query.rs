@@ -2,7 +2,9 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{ItemType, KmipTag, ModelError, Structure, Value, ValueView};
+use kmipkit_ttlv::{
+    Item, ItemType, KmipTag, ModelError, Structure, StructureView, Value, ValueView,
+};
 
 use crate::asynchronous::item;
 use crate::enums::OperationCode;
@@ -17,9 +19,75 @@ pub const QUERY_OPERATION: u32 = OperationCode::Query.as_u32();
 const QUERY_FUNCTION_TAG: u32 = KmipTag::QueryFunction.as_u32();
 const OPERATION_TAG: u32 = KmipTag::Operation.as_u32();
 const OBJECT_TYPE_TAG: u32 = KmipTag::ObjectType.as_u32();
-const SERVER_INFORMATION_TAG: u32 = KmipTag::ServerInformation.as_u32();
 const VENDOR_IDENTIFICATION_TAG: u32 = KmipTag::VendorIdentification.as_u32();
+const SERVER_INFORMATION_TAG: u32 = KmipTag::ServerInformation.as_u32();
+const APPLICATION_NAMESPACE_TAG: u32 = KmipTag::ApplicationNamespace.as_u32();
 const EXTENSION_INFORMATION_TAG: u32 = KmipTag::ExtensionInformation.as_u32();
+const ATTESTATION_TYPE_TAG: u32 = KmipTag::AttestationType.as_u32();
+const RNG_PARAMETERS_TAG: u32 = KmipTag::RNGParameters.as_u32();
+const PROFILE_INFORMATION_TAG: u32 = KmipTag::ProfileInformation.as_u32();
+const VALIDATION_INFORMATION_TAG: u32 = KmipTag::ValidationInformation.as_u32();
+const CAPABILITY_INFORMATION_TAG: u32 = KmipTag::CapabilityInformation.as_u32();
+const CLIENT_REGISTRATION_METHOD_TAG: u32 = KmipTag::ClientRegistrationMethod.as_u32();
+const DEFAULTS_INFORMATION_TAG: u32 = KmipTag::DefaultsInformation.as_u32();
+const PROTECTION_STORAGE_MASKS_TAG: u32 = KmipTag::ProtectionStorageMasks.as_u32();
+const CREDENTIAL_INFORMATION_TAG: u32 = 0x0042_01B2;
+
+#[derive(Debug)]
+struct OwnedCapabilityStructure(Structure);
+
+impl PartialEq for OwnedCapabilityStructure {
+    fn eq(&self, other: &Self) -> bool {
+        structures_equal(&self.0.view(), &other.0.view())
+    }
+}
+
+impl Eq for OwnedCapabilityStructure {}
+
+fn structures_equal(left: &StructureView<'_>, right: &StructureView<'_>) -> bool {
+    let left_children = left.children();
+    let right_children = right.children();
+    left_children.len() == right_children.len()
+        && left_children
+            .iter()
+            .zip(right_children.iter())
+            .all(|(a, b)| items_equal(a, b))
+}
+
+fn items_equal(left: &Item, right: &Item) -> bool {
+    left.tag() == right.tag() && left.with_value(|lv| right.with_value(|rv| values_equal(&lv, &rv)))
+}
+
+fn values_equal(left: &ValueView<'_>, right: &ValueView<'_>) -> bool {
+    match (left, right) {
+        (ValueView::Structure(a), ValueView::Structure(b)) => structures_equal(a, b),
+        (ValueView::Integer(a), ValueView::Integer(b)) => a == b,
+        (ValueView::LongInteger(a), ValueView::LongInteger(b))
+        | (ValueView::DateTime(a), ValueView::DateTime(b))
+        | (ValueView::DateTimeExtended(a), ValueView::DateTimeExtended(b)) => a == b,
+        (ValueView::Enumeration(a), ValueView::Enumeration(b))
+        | (ValueView::Interval(a), ValueView::Interval(b)) => a == b,
+        (ValueView::Boolean(a), ValueView::Boolean(b)) => a == b,
+        (ValueView::TextString(a), ValueView::TextString(b))
+        | (ValueView::Identifier(a), ValueView::Identifier(b))
+        | (ValueView::Reference(a), ValueView::Reference(b))
+        | (ValueView::NameReference(a), ValueView::NameReference(b)) => a == b,
+        (ValueView::ByteString(a), ValueView::ByteString(b))
+        | (ValueView::BigInteger(a), ValueView::BigInteger(b)) => a == b,
+        _ => false,
+    }
+}
+
+impl Clone for OwnedCapabilityStructure {
+    fn clone(&self) -> Self {
+        Self(
+            self.0
+                .view()
+                .try_clone()
+                .unwrap_or_else(|_| Structure::new()),
+        )
+    }
+}
 
 /// Server/Client capabilities queried via §6.2.4.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -27,8 +95,19 @@ pub struct ServerCapabilities {
     operations: Vec<u32>,
     object_types: Vec<u32>,
     vendor_identification: Option<String>,
+    server_information: Option<OwnedCapabilityStructure>,
+    application_namespaces: Vec<String>,
     extension_information: Vec<ExtensionInformation>,
     legacy_extension_tags: Vec<u32>,
+    attestation_types: Vec<u32>,
+    rng_parameters: Vec<OwnedCapabilityStructure>,
+    profile_information: Vec<OwnedCapabilityStructure>,
+    validation_information: Vec<OwnedCapabilityStructure>,
+    capability_information: Vec<OwnedCapabilityStructure>,
+    client_registration_methods: Vec<u32>,
+    defaults_information: Option<OwnedCapabilityStructure>,
+    protection_storage_masks: Option<OwnedCapabilityStructure>,
+    credential_information: Vec<OwnedCapabilityStructure>,
 }
 
 impl ServerCapabilities {
@@ -38,9 +117,14 @@ impl ServerCapabilities {
         Self::default()
     }
 
-    /// Sets the vendor identification string.
+    /// Sets the vendor identification string (emitted at payload top level per §6.2.4).
     pub fn set_vendor_identification(&mut self, id: impl Into<String>) {
         self.vendor_identification = Some(id.into());
+    }
+
+    /// Sets the vendor-specific Server Information structure (`0x00420088`).
+    pub fn set_server_information(&mut self, info: Structure) {
+        self.server_information = Some(OwnedCapabilityStructure(info));
     }
 
     /// Sets the supported operations list.
@@ -53,10 +137,75 @@ impl ServerCapabilities {
         self.object_types = object_types;
     }
 
+    /// Sets the advertised Application Namespaces (`0x00420003`).
+    pub fn set_application_namespaces(&mut self, namespaces: Vec<String>) {
+        self.application_namespaces = namespaces;
+    }
+
     /// Replaces the advertised extension metadata with an ordered list.
     pub fn set_extension_information(&mut self, information: Vec<ExtensionInformation>) {
         self.extension_information = information;
         self.legacy_extension_tags.clear();
+    }
+
+    /// Sets the supported Attestation Type values (`0x004200C7`).
+    pub fn set_attestation_types(&mut self, attestation_types: Vec<u32>) {
+        self.attestation_types = attestation_types;
+    }
+
+    /// Sets the advertised RNG Parameters structures (`0x004200D9`).
+    pub fn set_rng_parameters(&mut self, rng_parameters: Vec<Structure>) {
+        self.rng_parameters = rng_parameters
+            .into_iter()
+            .map(OwnedCapabilityStructure)
+            .collect();
+    }
+
+    /// Sets the advertised Profile Information structures (`0x004200EB`).
+    pub fn set_profile_information(&mut self, profile_information: Vec<Structure>) {
+        self.profile_information = profile_information
+            .into_iter()
+            .map(OwnedCapabilityStructure)
+            .collect();
+    }
+
+    /// Sets the advertised Validation Information structures (`0x004200DF`).
+    pub fn set_validation_information(&mut self, validation_information: Vec<Structure>) {
+        self.validation_information = validation_information
+            .into_iter()
+            .map(OwnedCapabilityStructure)
+            .collect();
+    }
+
+    /// Sets the advertised Capability Information structures (`0x004200F7`).
+    pub fn set_capability_information(&mut self, capability_information: Vec<Structure>) {
+        self.capability_information = capability_information
+            .into_iter()
+            .map(OwnedCapabilityStructure)
+            .collect();
+    }
+
+    /// Sets the supported Client Registration Method values (`0x004200F6`).
+    pub fn set_client_registration_methods(&mut self, methods: Vec<u32>) {
+        self.client_registration_methods = methods;
+    }
+
+    /// Sets the optional Defaults Information structure (`0x00420152`).
+    pub fn set_defaults_information(&mut self, defaults_information: Structure) {
+        self.defaults_information = Some(OwnedCapabilityStructure(defaults_information));
+    }
+
+    /// Sets the optional Protection Storage Masks structure (`0x0042015F`).
+    pub fn set_protection_storage_masks(&mut self, masks: Structure) {
+        self.protection_storage_masks = Some(OwnedCapabilityStructure(masks));
+    }
+
+    /// Sets the KMIP 3.0 Credential Information structures (`0x004201B2`).
+    pub fn set_credential_information(&mut self, credential_information: Vec<Structure>) {
+        self.credential_information = credential_information
+            .into_iter()
+            .map(OwnedCapabilityStructure)
+            .collect();
     }
 
     /// Legacy setter retained for source compatibility.
@@ -73,6 +222,67 @@ impl ServerCapabilities {
     #[must_use]
     pub fn vendor_identification(&self) -> Option<&str> {
         self.vendor_identification.as_deref()
+    }
+
+    /// Returns the Server Information structure, if configured.
+    #[must_use]
+    pub fn server_information(&self) -> Option<&Structure> {
+        self.server_information.as_ref().map(|s| &s.0)
+    }
+
+    /// Returns the configured Application Namespaces.
+    #[must_use]
+    pub fn application_namespaces(&self) -> &[String] {
+        &self.application_namespaces
+    }
+
+    /// Returns the configured Attestation Types.
+    #[must_use]
+    pub fn attestation_types(&self) -> &[u32] {
+        &self.attestation_types
+    }
+
+    /// Returns the configured RNG Parameters structures.
+    pub fn rng_parameters(&self) -> impl Iterator<Item = &Structure> + '_ {
+        self.rng_parameters.iter().map(|s| &s.0)
+    }
+
+    /// Returns the configured Profile Information structures.
+    pub fn profile_information(&self) -> impl Iterator<Item = &Structure> + '_ {
+        self.profile_information.iter().map(|s| &s.0)
+    }
+
+    /// Returns the configured Validation Information structures.
+    pub fn validation_information(&self) -> impl Iterator<Item = &Structure> + '_ {
+        self.validation_information.iter().map(|s| &s.0)
+    }
+
+    /// Returns the configured Capability Information structures.
+    pub fn capability_information(&self) -> impl Iterator<Item = &Structure> + '_ {
+        self.capability_information.iter().map(|s| &s.0)
+    }
+
+    /// Returns the configured Client Registration Methods.
+    #[must_use]
+    pub fn client_registration_methods(&self) -> &[u32] {
+        &self.client_registration_methods
+    }
+
+    /// Returns the configured Defaults Information structure.
+    #[must_use]
+    pub fn defaults_information(&self) -> Option<&Structure> {
+        self.defaults_information.as_ref().map(|s| &s.0)
+    }
+
+    /// Returns the configured Protection Storage Masks structure.
+    #[must_use]
+    pub fn protection_storage_masks(&self) -> Option<&Structure> {
+        self.protection_storage_masks.as_ref().map(|s| &s.0)
+    }
+
+    /// Returns the configured KMIP 3.0 Credential Information structures.
+    pub fn credential_information(&self) -> impl Iterator<Item = &Structure> + '_ {
+        self.credential_information.iter().map(|s| &s.0)
     }
 }
 
@@ -133,10 +343,21 @@ impl ServerQueryRequest {
 pub struct ServerQueryResponse {
     operations: Vec<u32>,
     object_types: Vec<u32>,
-    server_information: Option<Structure>,
+    vendor_identification: Option<String>,
+    server_information: Option<OwnedCapabilityStructure>,
+    application_namespaces: Vec<String>,
     extensions: Vec<ExtensionInformation>,
     extension_query: Option<ExtensionQuery>,
     has_legacy_extension_tags: bool,
+    attestation_types: Vec<u32>,
+    rng_parameters: Vec<OwnedCapabilityStructure>,
+    profile_information: Vec<OwnedCapabilityStructure>,
+    validation_information: Vec<OwnedCapabilityStructure>,
+    capability_information: Vec<OwnedCapabilityStructure>,
+    client_registration_methods: Vec<u32>,
+    defaults_information: Option<OwnedCapabilityStructure>,
+    protection_storage_masks: Option<OwnedCapabilityStructure>,
+    credential_information: Vec<OwnedCapabilityStructure>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -155,9 +376,20 @@ impl ServerQueryResponse {
     pub fn respond(request: &ServerQueryRequest, capabilities: &ServerCapabilities) -> Self {
         let mut operations = Vec::new();
         let mut object_types = Vec::new();
+        let mut vendor_identification = None;
         let mut server_information = None;
+        let mut application_namespaces = Vec::new();
         let mut has_ext_list = false;
         let mut has_ext_map = false;
+        let mut attestation_types = Vec::new();
+        let mut rng_parameters = Vec::new();
+        let mut profile_information = Vec::new();
+        let mut validation_information = Vec::new();
+        let mut capability_information = Vec::new();
+        let mut client_registration_methods = Vec::new();
+        let mut defaults_information = None;
+        let mut protection_storage_masks = None;
+        let mut credential_information = Vec::new();
 
         for qf in &request.query_functions {
             match *qf {
@@ -168,22 +400,45 @@ impl ServerQueryResponse {
                     object_types.clone_from(&capabilities.object_types);
                 }
                 QueryFunction::SERVER_INFORMATION => {
-                    if let Some(ref vendor_id) = capabilities.vendor_identification {
-                        let mut s = Structure::new();
-                        if let Ok(it) = item(
-                            VENDOR_IDENTIFICATION_TAG,
-                            Value::text_string(vendor_id.clone()),
-                        ) {
-                            let _ = s.try_push(it);
-                        }
-                        server_information = Some(s);
-                    }
+                    vendor_identification.clone_from(&capabilities.vendor_identification);
+                    server_information.clone_from(&capabilities.server_information);
+                }
+                QueryFunction::APPLICATION_NAMESPACES => {
+                    application_namespaces.clone_from(&capabilities.application_namespaces);
                 }
                 QueryFunction::EXTENSION_LIST => {
                     has_ext_list = true;
                 }
                 QueryFunction::EXTENSION_MAP => {
                     has_ext_map = true;
+                }
+                QueryFunction::ATTESTATION_TYPES => {
+                    attestation_types.clone_from(&capabilities.attestation_types);
+                }
+                QueryFunction::RNGS => {
+                    rng_parameters.clone_from(&capabilities.rng_parameters);
+                }
+                QueryFunction::VALIDATIONS => {
+                    validation_information.clone_from(&capabilities.validation_information);
+                }
+                QueryFunction::PROFILES => {
+                    profile_information.clone_from(&capabilities.profile_information);
+                }
+                QueryFunction::CAPABILITIES => {
+                    capability_information.clone_from(&capabilities.capability_information);
+                }
+                QueryFunction::CLIENT_REGISTRATION_METHODS => {
+                    client_registration_methods
+                        .clone_from(&capabilities.client_registration_methods);
+                }
+                QueryFunction::DEFAULTS_INFORMATION => {
+                    defaults_information.clone_from(&capabilities.defaults_information);
+                }
+                QueryFunction::STORAGE_PROTECTION_MASKS => {
+                    protection_storage_masks.clone_from(&capabilities.protection_storage_masks);
+                }
+                QueryFunction::CREDENTIAL_INFORMATION => {
+                    credential_information.clone_from(&capabilities.credential_information);
                 }
                 _ => {}
             }
@@ -200,11 +455,22 @@ impl ServerQueryResponse {
         Self {
             operations,
             object_types,
+            vendor_identification,
             server_information,
+            application_namespaces,
             extensions: extension_query
                 .map_or_else(Vec::new, |_| capabilities.extension_information.clone()),
             extension_query,
             has_legacy_extension_tags: !capabilities.legacy_extension_tags.is_empty(),
+            attestation_types,
+            rng_parameters,
+            profile_information,
+            validation_information,
+            capability_information,
+            client_registration_methods,
+            defaults_information,
+            protection_storage_masks,
+            credential_information,
         }
     }
 
@@ -217,12 +483,13 @@ impl ServerQueryResponse {
         self.to_ttlv_payload_for_version(ProtocolVersion::V2_1)
     }
 
-    /// Encodes a response for the request's protocol version.
+    /// Encodes a response for the request's protocol version in §6.2.4 order.
     ///
     /// # Errors
     ///
     /// Returns a protocol error if metadata is missing, a mapped type is unavailable
     /// in the selected version, or structure construction fails.
+    #[allow(clippy::too_many_lines)]
     pub fn to_ttlv_payload_for_version(
         &self,
         version: ProtocolVersion,
@@ -241,10 +508,28 @@ impl ServerQueryResponse {
                 .map_err(protocol_model_error)?;
         }
 
+        if let Some(ref vendor_id) = self.vendor_identification {
+            structure
+                .try_push(item(
+                    VENDOR_IDENTIFICATION_TAG,
+                    Value::text_string(vendor_id.clone()),
+                )?)
+                .map_err(protocol_model_error)?;
+        }
+
         if let Some(ref info) = self.server_information {
-            let cloned_info = info.view().try_clone().map_err(protocol_model_error)?;
+            let cloned_info = info.0.view().try_clone().map_err(protocol_model_error)?;
             structure
                 .try_push(item(SERVER_INFORMATION_TAG, Value::structure(cloned_info))?)
+                .map_err(protocol_model_error)?;
+        }
+
+        for ns in &self.application_namespaces {
+            structure
+                .try_push(item(
+                    APPLICATION_NAMESPACE_TAG,
+                    Value::text_string(ns.clone()),
+                )?)
                 .map_err(protocol_model_error)?;
         }
 
@@ -265,6 +550,90 @@ impl ServerQueryResponse {
                 let fields = extension::to_ttlv(info)?;
                 structure
                     .try_push(item(EXTENSION_INFORMATION_TAG, Value::structure(fields))?)
+                    .map_err(protocol_model_error)?;
+            }
+        }
+
+        for attestation in &self.attestation_types {
+            structure
+                .try_push(item(
+                    ATTESTATION_TYPE_TAG,
+                    Value::enumeration(*attestation),
+                )?)
+                .map_err(protocol_model_error)?;
+        }
+
+        for rng in &self.rng_parameters {
+            let cloned = rng.0.view().try_clone().map_err(protocol_model_error)?;
+            structure
+                .try_push(item(RNG_PARAMETERS_TAG, Value::structure(cloned))?)
+                .map_err(protocol_model_error)?;
+        }
+
+        for profile in &self.profile_information {
+            let cloned = profile.0.view().try_clone().map_err(protocol_model_error)?;
+            structure
+                .try_push(item(PROFILE_INFORMATION_TAG, Value::structure(cloned))?)
+                .map_err(protocol_model_error)?;
+        }
+
+        for validation in &self.validation_information {
+            let cloned = validation
+                .0
+                .view()
+                .try_clone()
+                .map_err(protocol_model_error)?;
+            structure
+                .try_push(item(VALIDATION_INFORMATION_TAG, Value::structure(cloned))?)
+                .map_err(protocol_model_error)?;
+        }
+
+        for capability in &self.capability_information {
+            let cloned = capability
+                .0
+                .view()
+                .try_clone()
+                .map_err(protocol_model_error)?;
+            structure
+                .try_push(item(CAPABILITY_INFORMATION_TAG, Value::structure(cloned))?)
+                .map_err(protocol_model_error)?;
+        }
+
+        for method in &self.client_registration_methods {
+            structure
+                .try_push(item(
+                    CLIENT_REGISTRATION_METHOD_TAG,
+                    Value::enumeration(*method),
+                )?)
+                .map_err(protocol_model_error)?;
+        }
+
+        if let Some(ref defaults) = self.defaults_information {
+            let cloned = defaults
+                .0
+                .view()
+                .try_clone()
+                .map_err(protocol_model_error)?;
+            structure
+                .try_push(item(DEFAULTS_INFORMATION_TAG, Value::structure(cloned))?)
+                .map_err(protocol_model_error)?;
+        }
+
+        if let Some(ref masks) = self.protection_storage_masks {
+            let cloned = masks.0.view().try_clone().map_err(protocol_model_error)?;
+            structure
+                .try_push(item(
+                    PROTECTION_STORAGE_MASKS_TAG,
+                    Value::structure(cloned),
+                )?)
+                .map_err(protocol_model_error)?;
+        }
+
+        if version >= ProtocolVersion::V3_0 {
+            for cred in &self.credential_information {
+                let cloned = cred.0.view().try_clone().map_err(protocol_model_error)?;
+                structure
+                    .try_push(item(CREDENTIAL_INFORMATION_TAG, Value::structure(cloned))?)
                     .map_err(protocol_model_error)?;
             }
         }
