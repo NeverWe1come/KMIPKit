@@ -219,45 +219,81 @@ impl RawTlsTransport {
         })?;
 
         if let Some(connection) = self.resumed.clone() {
-            if wire_encoding != WireEncoding::Ttlv {
-                return Err(reversal_unavailable());
-            }
-            let worker = self.worker.as_ref().ok_or_else(reversal_unavailable)?;
-            return worker
-                .exchange(total_deadline, move |control| async move {
-                    let mut channel = connection
-                        .lock()
-                        .map_err(|_| reversal_unavailable())?
-                        .take()
-                        .ok_or_else(reversal_unavailable)?;
-                    channel
-                        .deadlines
-                        .begin_exchange(
-                            timeout_duration(policy.read()),
-                            timeout_duration(policy.write()),
-                            total_deadline,
-                            control.clone(),
-                        )
-                        .map_err(|error| io_error(error, control.delivery_state()))?;
-                    channel.control = control;
-                    let response = channel
-                        .exchange(
-                            request_owner.as_slice(),
-                            WireEncoding::Ttlv,
-                            max_response_bytes,
-                            #[cfg(test)]
-                            None,
-                            #[cfg(test)]
-                            None,
-                        )
-                        .await?;
-                    channel.deadlines.finish_exchange();
-                    *connection.lock().map_err(|_| reversal_unavailable())? = Some(channel);
-                    Ok(response)
-                })
-                .map_err(worker_error);
+            return self.exchange_resumed(
+                connection,
+                request_owner,
+                wire_encoding,
+                policy,
+                total_deadline,
+                max_response_bytes,
+            );
         }
 
+        self.exchange_fresh(
+            request_owner,
+            wire_encoding,
+            policy,
+            total_deadline,
+            max_response_bytes,
+        )
+    }
+
+    fn exchange_resumed(
+        &mut self,
+        connection: Arc<ReversalSlot>,
+        request_owner: SecretBuffer,
+        wire_encoding: WireEncoding,
+        policy: TimeoutPolicy,
+        total_deadline: Instant,
+        max_response_bytes: usize,
+    ) -> Result<TransportResponse, TransportError> {
+        if wire_encoding != WireEncoding::Ttlv {
+            return Err(reversal_unavailable());
+        }
+        let worker = self.worker.as_ref().ok_or_else(reversal_unavailable)?;
+        worker
+            .exchange(total_deadline, move |control| async move {
+                let mut channel = connection
+                    .lock()
+                    .map_err(|_| reversal_unavailable())?
+                    .take()
+                    .ok_or_else(reversal_unavailable)?;
+                channel
+                    .deadlines
+                    .begin_exchange(
+                        timeout_duration(policy.read()),
+                        timeout_duration(policy.write()),
+                        total_deadline,
+                        control.clone(),
+                    )
+                    .map_err(|error| io_error(error, control.delivery_state()))?;
+                channel.control = control;
+                let response = channel
+                    .exchange(
+                        request_owner.as_slice(),
+                        WireEncoding::Ttlv,
+                        max_response_bytes,
+                        #[cfg(test)]
+                        None,
+                        #[cfg(test)]
+                        None,
+                    )
+                    .await?;
+                channel.deadlines.finish_exchange();
+                *connection.lock().map_err(|_| reversal_unavailable())? = Some(channel);
+                Ok(response)
+            })
+            .map_err(worker_error)
+    }
+
+    fn exchange_fresh(
+        &mut self,
+        request_owner: SecretBuffer,
+        wire_encoding: WireEncoding,
+        policy: TimeoutPolicy,
+        total_deadline: Instant,
+        max_response_bytes: usize,
+    ) -> Result<TransportResponse, TransportError> {
         self.tls
             .refresh_if_changed(&mut self.configuration)
             .map_err(|error| {
