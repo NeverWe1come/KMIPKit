@@ -1502,6 +1502,9 @@ class T076ClientMappingTests(unittest.TestCase):
                 "kmipkit.cryptographic_parameters.CryptographicParametersBuilder.internal",
                 "kmipkit.cryptographic_parameters.CryptographicParametersBuilder.random",
                 "kmipkit.extensions.ClientConfiguration.with_server_hashed_password_secrets",
+                # Endpoint-role configuration helpers are exposed while their
+                # four-language API declarations and parity contracts are pending.
+                "kmipkit.extensions.ClientConfiguration.with_strict_endpoint_role",
                 "kmipkit.extensions.RevokeRequest.without_reason",
                 "kmipkit.extensions.UniqueIdentifier.from_text",
                 "kmipkit.extensions.UniqueIdentifier.id_placeholder",
@@ -1543,6 +1546,7 @@ class T076ClientMappingTests(unittest.TestCase):
                 "kmipkit.server_to_client.ServerRequestHandler.handle_notify_v2",
                 "kmipkit.server_to_client.ServerRequestHandler.parse_deleted_attribute_references",
                 "kmipkit.server_to_client.ServerRequestHandler.rollback_undo_batch",
+                "kmipkit.server_to_client.ServerRequestDispatcher.create_strict_endpoint_role",
                 "kmipkit.server_to_client.parse_notify_attribute_references",
                 "kmipkit.key_usage",
                 "kmipkit.key_usage.KeyUsage",
