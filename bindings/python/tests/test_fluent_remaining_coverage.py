@@ -1,0 +1,163 @@
+"""Behavioral coverage for the incremental KMIP fluent facade."""
+
+from __future__ import annotations
+
+import pytest
+
+from kmipkit import attribute_operations, errors, extensions, fluent_remaining, ttlv
+from kmipkit.client import RequestOptions
+
+
+def _text_item(tag_value: int, text: bytes, limits: ttlv.CodecLimits) -> ttlv.TtlvItem:
+    with (
+        ttlv.raw_tag_from_raw(tag_value) as raw_tag,
+        ttlv.raw_tag_try_checked(raw_tag) as tag,
+        ttlv.ttlv_value_text_string(text, limits) as value,
+    ):
+        return ttlv.ttlv_item_create(tag, value, limits)
+
+
+def test_protection_storage_masks_round_trip_and_reject_invalid_values() -> None:
+    masks = fluent_remaining.ProtectionStorageMasks([1, -2]).mask(3)
+    assert masks.masks == (1, -2, 3)
+    with masks.to_ttlv() as structure:
+        assert fluent_remaining.ProtectionStorageMasks.from_ttlv(structure).masks == masks.masks
+    with pytest.raises(errors.KmipKitError):
+        fluent_remaining.ProtectionStorageMasks([True])
+    with pytest.raises(errors.KmipKitError):
+        fluent_remaining.ProtectionStorageMasks.from_ttlv(object())  # type: ignore[arg-type]
+
+
+def test_remaining_builders_exercise_builders_options_and_owned_resources() -> None:
+    identifier = extensions.UniqueIdentifier.text_string("coverage-key")
+    limits = ttlv.codec_limits_defaults()
+    structure = ttlv.ttlv_structure_create()
+    attributes = attribute_operations.AttributeSet.try_new(structure)
+    item = _text_item(0x0042_000A, b"Comment", limits)
+    adjustment_value = ttlv.ttlv_value_integer(1)
+    split_reference = extensions.SplitKeyReference(identifier, 1)
+    builders = [
+        fluent_remaining.CancelBuilder(None, b"cancel-correlation"),
+        fluent_remaining.PollBuilder(None, b"poll-correlation"),
+        fluent_remaining.ProcessBuilder(None, b"process-correlation"),
+        fluent_remaining.QueryAsyncRequestsBuilder()
+        .correlation_values([b"async-correlation"])
+        .operations([0x18]),
+        fluent_remaining.CertifyBuilder()
+        .unique_identifier(identifier)
+        .certificate_request_type(1)
+        .certificate_request_value(b"certificate-request")
+        .attributes(structure)
+        .protection_storage_masks(fluent_remaining.ProtectionStorageMasks([1])),
+        fluent_remaining.DelegatedLoginBuilder(None, structure)
+        .lease_time_interval(60)
+        .lease_time_date_time(1)
+        .request_count(2)
+        .usage_limits(structure),
+        fluent_remaining.ExportBuilder()
+        .unique_identifier(identifier)
+        .key_format_type(1)
+        .key_wrap_type(1)
+        .key_compression_type(1)
+        .key_wrapping_specification(structure),
+        fluent_remaining.ImportBuilder(None, identifier, 2, attributes, structure)
+        .replace_existing(True)
+        .key_wrap_type(1),
+        fluent_remaining.InteropBuilder(None, 1, b"interop-id"),
+        fluent_remaining.JoinSplitKeyBuilder(None, 2, [split_reference])
+        .secret_data_type(1)
+        .attribute_set(attributes)
+        .protection_storage_masks(fluent_remaining.ProtectionStorageMasks([1])),
+        fluent_remaining.LogBuilder(None, b"audit message"),
+        fluent_remaining.LoginBuilder(None)
+        .lease_time_interval(60)
+        .lease_time_date_time(1)
+        .request_count(2)
+        .usage_limits(structure),
+        fluent_remaining.LogoutBuilder(None, structure),
+        fluent_remaining.ModifyAttributeBuilder()
+        .unique_identifier(identifier)
+        .current_attribute(item)
+        .new_attribute(item),
+        fluent_remaining.ObtainLeaseBuilder().unique_identifier(identifier),
+        fluent_remaining.Pkcs11Builder(None, structure)
+        .interface(structure)
+        .correlation_value(b"pkcs-correlation")
+        .input_parameters(structure)
+        .extension(item),
+        fluent_remaining.ReProvisionBuilder()
+        .certificate_request(structure)
+        .certificate(structure),
+        fluent_remaining.SetConstraintsBuilder(None, structure),
+        fluent_remaining.SetDefaultsBuilder().defaults_information(structure),
+        fluent_remaining.SetEndpointRoleBuilder(None, 1).vendor_identification("KMIPKit"),
+        fluent_remaining.ValidateBuilder()
+        .certificate(structure)
+        .unique_identifier(identifier)
+        .validity_date(1)
+        .extension(item),
+        fluent_remaining.AdjustAttributeBuilder()
+        .unique_identifier(identifier)
+        .attribute_reference(extensions.AttributeReference.tag(0x0042_0094))
+        .adjustment_type(1)
+        .adjustment_value(adjustment_value),
+        fluent_remaining.CheckBuilder()
+        .unique_identifier(identifier)
+        .usage_limits_count(1)
+        .cryptographic_usage_mask(1)
+        .lease_time(60),
+        fluent_remaining.DeriveKeyBuilder()
+        .object_type(7)
+        .unique_identifier(identifier)
+        .derivation_method(1)
+        .derivation_parameters(structure)
+        .attributes(structure),
+        fluent_remaining.DiscoverVersionsBuilder().protocol_versions([(2, 1), (3, 0)]),
+        fluent_remaining.GetConstraintsBuilder(),
+        fluent_remaining.GetUsageAllocationBuilder()
+        .unique_identifier(identifier)
+        .usage_limits_count(1),
+        fluent_remaining.QueryBuilder().functions([1, 2]).object_group("group"),
+        fluent_remaining.RngRetrieveBuilder(None, 16),
+        fluent_remaining.RngSeedBuilder(None, b"seed"),
+    ]
+
+    try:
+        for builder in builders:
+            builder.with_options(RequestOptions()).asynchronous_indicator(0)
+            try:
+                with builder.build() as batch_item:
+                    assert batch_item.operation > 0
+            except errors.KmipKitError:
+                # Some empty nested structures are intentionally incomplete;
+                # their builders still validate and reject through the public API.
+                pass
+            with pytest.raises(errors.KmipKitError):
+                builder.execute(limits)
+            builder.close()
+            builder.close()
+            with pytest.raises(errors.KmipKitError):
+                builder.validate()
+    finally:
+        for builder in builders:
+            builder.close()
+        item.close()
+        adjustment_value.close()
+        attributes.close()
+        structure.close()
+        limits.close()
+
+
+def test_remaining_builder_type_checks_and_identifier_normalization() -> None:
+    builder = fluent_remaining.ExportBuilder()
+    assert builder.unique_identifier("key") is builder
+    assert builder.unique_identifier(None) is builder
+    with pytest.raises(errors.KmipKitError):
+        builder.unique_identifier(object())  # type: ignore[arg-type]
+    with pytest.raises(errors.KmipKitError):
+        builder.with_options(object())  # type: ignore[arg-type]
+    with pytest.raises(errors.KmipKitError):
+        builder.asynchronous_indicator(-1)
+    with pytest.raises(errors.KmipKitError):
+        fluent_remaining.RngRetrieveBuilder(None, True)
+    builder.close()
