@@ -6996,97 +6996,82 @@ cleanup:
     return matches;
 }
 
-static int pkcs11_nested_integer_matches(
+static int pkcs11_integer_item_matches(
     kmipkit_ttlv_structure_view_t *parent,
     uint64_t index,
     uint32_t expected_tag,
     int32_t expected_value) {
-    kmipkit_ttlv_item_view_t *outer_item = 0;
-    kmipkit_ttlv_value_view_t *outer_value = 0;
-    kmipkit_ttlv_structure_view_t *nested = 0;
-    kmipkit_ttlv_item_view_t *inner_item = 0;
-    kmipkit_ttlv_value_view_t *inner_value = 0;
-    kmipkit_tag_t *outer_tag = 0;
-    kmipkit_tag_t *inner_tag = 0;
-    uint32_t actual_outer_tag = 0;
-    uint32_t actual_inner_tag = 0;
-    uint64_t count = 0;
+    kmipkit_ttlv_item_view_t *item = 0;
+    kmipkit_ttlv_value_view_t *value = 0;
     uint8_t type = 0;
+    uint32_t actual_tag = 0;
     int32_t actual_value = 0;
     int result = 0;
-    if (parent == 0 ||
-        kmipkit_ttlv_structure_view_item_at(parent, index, &outer_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(outer_item, &outer_tag) != 0 ||
-        kmipkit_ttlv_tag_value(outer_tag, &actual_outer_tag) != 0 ||
-        actual_outer_tag != expected_tag ||
-        kmipkit_ttlv_item_view_value(outer_item, &outer_value) != 0 ||
-        kmipkit_ttlv_value_view_structure(outer_value, &nested) != 0 ||
-        kmipkit_ttlv_structure_view_item_count(nested, &count) != 0 || count != 1 ||
-        kmipkit_ttlv_structure_view_item_at(nested, 0, &inner_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(inner_item, &inner_tag) != 0 ||
-        kmipkit_ttlv_tag_value(inner_tag, &actual_inner_tag) != 0 ||
-        actual_inner_tag != expected_tag ||
-        kmipkit_ttlv_item_view_type(inner_item, &type) != 0 ||
-        type != KMIPKIT_TTLV_ITEM_TYPE_INTEGER ||
-        kmipkit_ttlv_item_view_value(inner_item, &inner_value) != 0 ||
-        kmipkit_ttlv_value_view_integer(inner_value, &actual_value) != 0 ||
+    if (parent == 0 || !pkcs11_view_item_tag(parent, index, &actual_tag) ||
+        actual_tag != expected_tag ||
+        kmipkit_ttlv_structure_view_item_at(parent, index, &item) != 0 ||
+        kmipkit_ttlv_item_view_type(item, &type) != 0 || type != KMIPKIT_TTLV_ITEM_TYPE_INTEGER ||
+        kmipkit_ttlv_item_view_value(item, &value) != 0 ||
+        kmipkit_ttlv_value_view_integer(value, &actual_value) != 0 ||
         actual_value != expected_value) {
         goto cleanup;
     }
     result = 1;
 cleanup:
-    kmipkit_tag_release(inner_tag);
-    kmipkit_tag_release(outer_tag);
-    kmipkit_ttlv_value_view_release(inner_value);
-    kmipkit_ttlv_item_view_release(inner_item);
-    kmipkit_ttlv_structure_view_release(nested);
-    kmipkit_ttlv_value_view_release(outer_value);
-    kmipkit_ttlv_item_view_release(outer_item);
+    kmipkit_ttlv_value_view_release(value);
+    kmipkit_ttlv_item_view_release(item);
     return result;
 }
 
-static int pkcs11_nested_bytes_match(
+static int pkcs11_enumeration_item_matches(
+    kmipkit_ttlv_structure_view_t *parent,
+    uint64_t index,
+    uint32_t expected_tag,
+    uint32_t expected_value) {
+    kmipkit_ttlv_item_view_t *item = 0;
+    kmipkit_ttlv_value_view_t *value = 0;
+    uint8_t type = 0;
+    uint32_t actual_value = 0;
+    int result = 0;
+    uint32_t actual_tag = 0;
+    if (parent == 0 || !pkcs11_view_item_tag(parent, index, &actual_tag) ||
+        actual_tag != expected_tag ||
+        kmipkit_ttlv_structure_view_item_at(parent, index, &item) != 0 ||
+        kmipkit_ttlv_item_view_type(item, &type) != 0 ||
+        type != KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION ||
+        kmipkit_ttlv_item_view_value(item, &value) != 0 ||
+        kmipkit_ttlv_value_view_enumeration(value, &actual_value) != 0 ||
+        actual_value != expected_value) {
+        goto cleanup;
+    }
+    result = 1;
+cleanup:
+    kmipkit_ttlv_value_view_release(value);
+    kmipkit_ttlv_item_view_release(item);
+    return result;
+}
+
+static int pkcs11_bytes_item_matches(
     kmipkit_ttlv_structure_view_t *parent,
     uint64_t index,
     uint32_t expected_tag,
     const uint8_t *expected,
     uint64_t expected_length) {
-    kmipkit_ttlv_item_view_t *outer_item = 0;
-    kmipkit_ttlv_value_view_t *outer_value = 0;
-    kmipkit_ttlv_structure_view_t *nested = 0;
-    kmipkit_ttlv_item_view_t *inner_item = 0;
-    kmipkit_ttlv_value_view_t *inner_value = 0;
-    kmipkit_tag_t *outer_tag = 0;
-    kmipkit_tag_t *inner_tag = 0;
-    uint32_t actual_outer_tag = 0;
-    uint32_t actual_inner_tag = 0;
-    uint64_t count = 0;
+    kmipkit_ttlv_item_view_t *item = 0;
+    kmipkit_ttlv_value_view_t *value = 0;
+    uint32_t actual_tag = 0;
     int result = 0;
-    if (parent == 0 ||
-        kmipkit_ttlv_structure_view_item_at(parent, index, &outer_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(outer_item, &outer_tag) != 0 ||
-        kmipkit_ttlv_tag_value(outer_tag, &actual_outer_tag) != 0 ||
-        actual_outer_tag != expected_tag ||
-        kmipkit_ttlv_item_view_value(outer_item, &outer_value) != 0 ||
-        kmipkit_ttlv_value_view_structure(outer_value, &nested) != 0 ||
-        kmipkit_ttlv_structure_view_item_count(nested, &count) != 0 || count != 1 ||
-        kmipkit_ttlv_structure_view_item_at(nested, 0, &inner_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(inner_item, &inner_tag) != 0 ||
-        kmipkit_ttlv_tag_value(inner_tag, &actual_inner_tag) != 0 ||
-        actual_inner_tag != expected_tag ||
-        kmipkit_ttlv_item_view_value(inner_item, &inner_value) != 0 ||
-        !pkcs11_bytes_match(inner_value, expected, expected_length)) {
+    if (parent == 0 || !pkcs11_view_item_tag(parent, index, &actual_tag) ||
+        actual_tag != expected_tag ||
+        kmipkit_ttlv_structure_view_item_at(parent, index, &item) != 0 ||
+        kmipkit_ttlv_item_view_value(item, &value) != 0 ||
+        !pkcs11_bytes_match(value, expected, expected_length)) {
         goto cleanup;
     }
     result = 1;
 cleanup:
-    kmipkit_tag_release(inner_tag);
-    kmipkit_tag_release(outer_tag);
-    kmipkit_ttlv_value_view_release(inner_value);
-    kmipkit_ttlv_item_view_release(inner_item);
-    kmipkit_ttlv_structure_view_release(nested);
-    kmipkit_ttlv_value_view_release(outer_value);
-    kmipkit_ttlv_item_view_release(outer_item);
+    kmipkit_ttlv_value_view_release(value);
+    kmipkit_ttlv_item_view_release(item);
     return result;
 }
 
@@ -7208,16 +7193,9 @@ static int pkcs11_response_matches_fixture(
     kmipkit_ttlv_value_view_t *correlation_value = 0;
     kmipkit_tag_t *correlation_tag = 0;
     kmipkit_tag_t *payload_tag = 0;
-    kmipkit_ttlv_item_view_t *return_item = 0;
-    kmipkit_ttlv_value_view_t *return_value = 0;
-    kmipkit_ttlv_structure_view_t *return_code_view = 0;
-    kmipkit_ttlv_item_view_t *code_item = 0;
-    kmipkit_ttlv_value_view_t *code_value = 0;
     kmipkit_ttlv_item_view_t *vendor_item = 0;
     kmipkit_ttlv_value_view_t *vendor_value = 0;
     kmipkit_tag_t *vendor_tag = 0;
-    uint64_t nested_count = 0;
-    uint32_t actual_return_code = 0;
     uint32_t actual_vendor_tag = 0;
     uint32_t actual_nested_tag = 0;
     uint32_t actual_operation = 0;
@@ -7265,22 +7243,12 @@ static int pkcs11_response_matches_fixture(
         !check_view_tags(payload_view, filtered_expected_tags, filtered_expected_tag_count) ||
         pkcs11_view_contains_tag(payload_view, UINT32_C(0x420159)) ||
         pkcs11_view_contains_tag(payload_view, UINT32_C(0x42015b)) ||
-        !pkcs11_nested_integer_matches(payload_view, 0, expected_function_tag,
+        !pkcs11_integer_item_matches(payload_view, 0, expected_function_tag,
             expected_function_value) ||
-        !pkcs11_nested_bytes_match(payload_view, output_index, expected_output_tag, expected_output,
+        !pkcs11_bytes_item_matches(payload_view, output_index, expected_output_tag, expected_output,
             expected_output_length) ||
-        kmipkit_ttlv_structure_view_item_at(payload_view, return_code_index, &return_item) != 0 ||
-        kmipkit_ttlv_item_view_value(return_item, &return_value) != 0 ||
-        kmipkit_ttlv_value_view_structure(return_value, &return_code_view) != 0 ||
-        kmipkit_ttlv_structure_view_item_count(return_code_view, &nested_count) != 0 ||
-        nested_count != 1 || !pkcs11_view_item_tag(return_code_view, 0, &actual_nested_tag) ||
-        actual_nested_tag != expected_return_code_tag ||
-        kmipkit_ttlv_structure_view_item_at(return_code_view, 0, &code_item) != 0 ||
-        kmipkit_ttlv_item_view_type(code_item, &actual_type) != 0 ||
-        actual_type != KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION ||
-        kmipkit_ttlv_item_view_value(code_item, &code_value) != 0 ||
-        kmipkit_ttlv_value_view_enumeration(code_value, &actual_return_code) != 0 ||
-        actual_return_code != expected_return_code ||
+        !pkcs11_enumeration_item_matches(
+            payload_view, return_code_index, expected_return_code_tag, expected_return_code) ||
         kmipkit_ttlv_structure_view_item_at(payload_view, vendor_index, &vendor_item) != 0 ||
         kmipkit_ttlv_item_view_tag(vendor_item, &vendor_tag) != 0 ||
         kmipkit_ttlv_tag_value(vendor_tag, &actual_vendor_tag) != 0 ||
@@ -7313,11 +7281,6 @@ cleanup:
     kmipkit_ttlv_value_view_release(vendor_value);
     kmipkit_tag_release(vendor_tag);
     kmipkit_ttlv_item_view_release(vendor_item);
-    kmipkit_ttlv_value_view_release(code_value);
-    kmipkit_ttlv_item_view_release(code_item);
-    kmipkit_ttlv_structure_view_release(return_code_view);
-    kmipkit_ttlv_value_view_release(return_value);
-    kmipkit_ttlv_item_view_release(return_item);
     kmipkit_ttlv_value_view_release(correlation_value);
     kmipkit_tag_release(correlation_tag);
     kmipkit_ttlv_item_view_release(correlation_item);
@@ -7537,39 +7500,32 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
     metadata.abi_version = 2;
     int32_t execute_status = kmipkit_client_execute(client, &batch, limits, &response);
     if (execute_status != 0) {
-        result = 20;
         goto cleanup;
     }
     if (batch != 0 || response == 0 ||
         kmipkit_client_batch_response_item_count(response, &response_count) != 0 ||
         response_count != 1) {
-        result = 30;
         goto cleanup;
     }
     if (kmipkit_client_batch_response_item_at(response, 0, &response_item) != 0 ||
         response_item == 0) {
-        result = 31;
         goto cleanup;
     }
     int32_t metadata_status =
         kmipkit_client_batch_item_response_metadata_v2(response_item, &metadata);
     if (metadata_status != 0) {
-        result = 40;
         goto cleanup;
     }
     if (metadata.operation != UINT32_C(0x33)) {
-        result = 41;
         goto cleanup;
     }
     if (metadata.result_status != 0) {
-        result = 42;
         goto cleanup;
     }
     uint8_t response_present = 0;
     if (kmipkit_client_batch_item_response_pkcs11_ttlv(
             response_item, &response_present, &response_ttlv) != 0 ||
         response_present != 1 || response_ttlv == 0) {
-        result = 50;
         goto cleanup;
     }
     if (kmipkit_client_batch_item_response_pkcs11_interface_ttlv(
@@ -7582,27 +7538,22 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
             response_item, &output_parameters_present, &output_parameters_ttlv) != 0 ||
         kmipkit_client_batch_item_response_pkcs11_return_code_ttlv(
             response_item, &return_code_present, &return_code_ttlv) != 0) {
-        result = 51;
         goto cleanup;
     }
     if (interface_present != 0 || interface_ttlv != 0 || function_present != 1 ||
         function_ttlv == 0 || output_parameters_present != 1 ||
         output_parameters_ttlv == 0 || return_code_present != 1 || return_code_ttlv == 0) {
-        result = 60;
         goto cleanup;
     }
     if (correlation_present != expected_correlation_present) {
-        result = 61;
         goto cleanup;
     }
     if (response_correlation.length != expected_correlation_length) {
-        result = 62;
         goto cleanup;
     }
     if (response_correlation.length > (uint64_t)sizeof(correlation_copy) ||
         (response_correlation.length > 0 && response_correlation.data == 0) ||
         (!expected_correlation_present && response_correlation.data != 0)) {
-        result = 63;
         goto cleanup;
     }
     if (response_correlation.length > 0) {
@@ -7614,7 +7565,6 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
     response = 0;
     if (expected_correlation_length > 0 &&
         memcmp(correlation_copy, expected_correlation, (size_t)expected_correlation_length) != 0) {
-        result = 70;
         goto cleanup;
     }
     if (!pkcs11_owned_scalar_matches(
@@ -7624,7 +7574,6 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
             expected_output, expected_output_length) ||
         !pkcs11_owned_scalar_matches(return_code_ttlv, expected_return_code_tag,
             KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION, 0, expected_return_code)) {
-        result = 80;
         goto cleanup;
     }
     if (!pkcs11_response_matches_fixture(
@@ -7634,7 +7583,6 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
             expected_output_tag, expected_output, expected_output_length,
             expected_return_code_tag, expected_return_code, expected_vendor_tag,
             expected_vendor_value)) {
-        result = 90;
         goto cleanup;
     }
     result = 0;
