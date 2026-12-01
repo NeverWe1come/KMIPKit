@@ -176,7 +176,6 @@ unsafe extern "C" {
         out_item: *mut *mut c_void,
     ) -> i32;
     fn kmipkit_ttlv_item_release(item: *mut c_void);
-    fn kmipkit_ttlv_value_release(value: *mut c_void);
     fn kmipkit_ttlv_structure_release(structure: *mut c_void);
     fn kmipkit_ttlv_structure_create(out_structure: *mut *mut c_void) -> i32;
     fn kmipkit_fluent_structure_from_fields_v1(
