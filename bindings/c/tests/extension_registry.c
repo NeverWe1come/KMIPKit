@@ -3677,6 +3677,129 @@ static bool test_s2c_extension_query_public_abi(void)
     return true;
 }
 
+static bool test_ffi_fluent_parity_builders(void)
+{
+    static const uint8_t text[] = "builder parity";
+    const kmipkit_byte_span_v1_t span = {
+        .data = text,
+        .length = sizeof(text) - 1U,
+    };
+    const kmipkit_unique_identifier_v1_t uid = {
+        .struct_size = (uint32_t)sizeof(kmipkit_unique_identifier_v1_t),
+        .abi_version = 1U,
+        .kind = KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+        .reserved = 0U,
+        .text_data = text,
+        .text_length = sizeof(text) - 1U,
+        .enumeration_value = 0U,
+        .integer_value = 0,
+    };
+    const kmipkit_attribute_reference_v1_t attribute_reference = {
+        .struct_size = (uint32_t)sizeof(kmipkit_attribute_reference_v1_t),
+        .abi_version = 1U,
+        .kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+        .reserved = 0U,
+        .tag_value = UINT32_C(0x00420094),
+        .reserved2 = 0U,
+        .vendor_identification_data = NULL,
+        .vendor_identification_length = 0U,
+        .attribute_name_data = NULL,
+        .attribute_name_length = 0U,
+    };
+    kmipkit_ttlv_structure_t *structure = NULL;
+    kmipkit_attribute_set_t *attributes = NULL;
+    kmipkit_codec_limits_t *limits = NULL;
+    kmipkit_raw_tag_t *raw_tag = NULL;
+    kmipkit_tag_t *tag = NULL;
+    kmipkit_ttlv_value_t *value = NULL;
+    kmipkit_ttlv_item_t *item = NULL;
+    kmipkit_fluent_builder_t *builder = NULL;
+
+    REQUIRE_STATUS(kmipkit_ttlv_structure_create(&structure), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_attribute_set_create(structure, &attributes), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_codec_limits_defaults(&limits), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x0042000A), &raw_tag), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(raw_tag, &tag), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_value_text_string(
+                       limits, text, sizeof(text) - 1U, &value),
+                   KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_item_create(tag, value, limits, &item), KMIPKIT_SUCCESS);
+
+#define EXERCISE_FLUENT_BUILDER(expression)                                      \
+    do {                                                                          \
+        builder = NULL;                                                           \
+        REQUIRE_STATUS((expression), KMIPKIT_SUCCESS);                            \
+        REQUIRE(builder != NULL);                                                 \
+        (void)kmipkit_fluent_builder_validate(builder);                           \
+        kmipkit_client_batch_item_t *built_item = NULL;                           \
+        if (kmipkit_fluent_builder_build_batch_item(builder, &built_item) ==       \
+            KMIPKIT_SUCCESS) {                                                    \
+            REQUIRE(built_item != NULL);                                          \
+            kmipkit_client_batch_item_release(built_item);                        \
+        }                                                                         \
+        kmipkit_fluent_builder_release(builder);                                  \
+        builder = NULL;                                                           \
+    } while (0)
+
+    EXERCISE_FLUENT_BUILDER(kmipkit_logout_builder_create_with_ticket_v1(1U, &span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_adjust_attribute_builder_create(
+        &uid, &attribute_reference, 1U, NULL, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_cancel_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_certify_builder_create(
+        &uid, 1U, 1U, &span, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_check_builder_create(&uid, 1U, 1, 1U, 1, 1U, 1U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_create_split_key_builder_create(
+        1U, &uid, 2, 1, 1U, NULL, attributes, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_delegated_login_builder_create(
+        structure, 1U, 1U, 1U, 1, 1U, 1, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_derive_key_builder_create(
+        1U, NULL, 0U, 1U, structure, attributes, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_discover_versions_builder_create(NULL, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_export_builder_create(
+        &uid, 1U, 1U, 1U, 1U, 1U, 1U, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_get_builder_create_v1(&uid, 0U, 0U, 0U, 0U, 0U, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_get_constraints_builder_create(&builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_get_usage_allocation_builder_create(&uid, 1, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_import_builder_create(
+        &uid, 1U, 1U, 1U, 1U, 1U, attributes, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_interop_builder_create(1U, &span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_join_split_key_builder_create(
+        1U, NULL, 0U, 1U, 1U, attributes, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_log_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_login_builder_create(1U, 1U, 1U, 1, 1U, 1, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_logout_builder_create(structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_modify_attribute_builder_create(&uid, item, item, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_obtain_lease_builder_create(&uid, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_pkcs11_builder_create(structure, structure, &span, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_poll_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_process_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_query_builder_create(NULL, 0U, NULL, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_query_async_requests_builder_create(NULL, 0U, NULL, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_recertify_builder_create(
+        &uid, &uid, 1U, 1U, &span, 1U, 1U, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_register_builder_create(1U, attributes, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rekey_builder_create(&uid, 1U, 1U, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rekey_key_pair_builder_create(
+        &uid, 1U, 1U, structure, structure, structure, structure, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_reprovision_builder_create(structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rng_retrieve_builder_create(1, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rng_seed_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_set_constraints_builder_create(structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_set_defaults_builder_create(structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_set_endpoint_role_builder_create(1U, &span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_validate_builder_create(NULL, 0U, NULL, 0U, 1U, 1, &builder));
+
+#undef EXERCISE_FLUENT_BUILDER
+    kmipkit_ttlv_item_release(item);
+    kmipkit_ttlv_value_release(value);
+    kmipkit_tag_release(tag);
+    kmipkit_raw_tag_release(raw_tag);
+    kmipkit_codec_limits_release(limits);
+    kmipkit_attribute_set_release(attributes);
+    kmipkit_ttlv_structure_release(structure);
+    return true;
+}
+
 #undef REQUIRE_STATUS_CLEANUP
 #undef REQUIRE_CLEANUP
 
@@ -3712,6 +3835,7 @@ int main(int argc, char **argv)
         {"extension information and definition accessors", test_extension_information_and_definition_accessors},
         {"definition validation and TTLV identity readback", test_definition_validation_and_ttlv_identity_readback},
         {"KMIP 3.0 and lifecycle parity", test_kmip_v3_and_lifecycle_parity},
+        {"Fluent parity builders build and validate", test_ffi_fluent_parity_builders},
         {"S2C extension Query public ABI across versions", test_s2c_extension_query_public_abi}
     };
     size_t index;
