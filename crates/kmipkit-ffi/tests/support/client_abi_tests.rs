@@ -10166,6 +10166,76 @@ fn create_result_wire_fixture() -> Vec<u8> {
     )
 }
 
+fn lifecycle_attribute_response_wire(operation: u64, reference_tag: u32) -> Vec<u8> {
+    let mut payload = vec![ttlv_item(0x0042_0094, 0x07, b"fluent-object")];
+    if operation == 0x0c {
+        payload.push(ttlv_enumeration(0x0042_013b, u64::from(reference_tag)));
+    }
+    ttlv_structure(
+        0x0042_007b,
+        [
+            ttlv_structure(
+                0x0042_007a,
+                [
+                    ttlv_structure(
+                        0x0042_0069,
+                        [ttlv_integer(0x0042_006a, 2), ttlv_integer(0x0042_006b, 1)],
+                    ),
+                    ttlv_datetime(0x0042_0092, 1),
+                    ttlv_integer(0x0042_000d, 1),
+                ],
+            ),
+            ttlv_structure(
+                0x0042_000f,
+                [
+                    ttlv_enumeration(0x0042_005c, operation),
+                    ttlv_enumeration(0x0042_007f, 0),
+                    ttlv_structure_vec(0x0042_007c, payload),
+                ],
+            ),
+        ],
+    )
+}
+
+fn execute_lifecycle_builder_over_tls(
+    builder: *mut crate::kmipkit_fluent_builder_t,
+    operation: u64,
+    limits: *mut crate::kmipkit_codec_limits_t,
+    options: *const crate::kmipkit_request_options_v1_t,
+    wire: Vec<u8>,
+) {
+    use super::fluent_parity::*;
+
+    let (client, peer) = client_with_one_response(wire);
+    let client = make_handle(
+        Kind::Client,
+        HandleValue::Client(Box::new(Mutex::new(client))),
+    );
+    let mut response = ptr::null_mut();
+    let status = if operation == 0x0b {
+        kmipkit_fluent_builder_execute_with_options_v1(
+            builder,
+            client,
+            limits,
+            options,
+            &raw mut response,
+        )
+    } else {
+        kmipkit_fluent_builder_execute_v1(builder, client, limits, &raw mut response)
+    };
+    kmipkit_client_release(client);
+    kmipkit_fluent_builder_release(builder);
+    assert_eq!(status, SUCCESS, "operation {operation:#x}");
+    peer.join().expect("peer served one response");
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_batch_response_item_at(response, 0, &raw mut item),
+        SUCCESS
+    );
+    kmipkit_client_batch_item_response_release(item);
+    kmipkit_client_batch_response_release(response);
+}
+
 #[test]
 fn ffi_lifecycle_and_attribute_builders_execute_over_tls() {
     use super::fluent_parity::*;
@@ -10215,63 +10285,8 @@ fn ffi_lifecycle_and_attribute_builders_execute_over_tls() {
         } else {
             attributes_builder
         };
-
-        let mut payload = vec![ttlv_item(0x0042_0094, 0x07, b"fluent-object")];
-        if operation == 0x0c {
-            payload.push(ttlv_enumeration(0x0042_013b, reference.tag_value));
-        }
-        let wire = ttlv_structure(
-            0x0042_007b,
-            [
-                ttlv_structure(
-                    0x0042_007a,
-                    [
-                        ttlv_structure(
-                            0x0042_0069,
-                            [ttlv_integer(0x0042_006a, 2), ttlv_integer(0x0042_006b, 1)],
-                        ),
-                        ttlv_datetime(0x0042_0092, 1),
-                        ttlv_integer(0x0042_000d, 1),
-                    ],
-                ),
-                ttlv_structure(
-                    0x0042_000f,
-                    [
-                        ttlv_enumeration(0x0042_005c, operation),
-                        ttlv_enumeration(0x0042_007f, 0),
-                        ttlv_structure_vec(0x0042_007c, payload),
-                    ],
-                ),
-            ],
-        );
-        let (client, peer) = client_with_one_response(wire);
-        let client = make_handle(
-            Kind::Client,
-            HandleValue::Client(Box::new(Mutex::new(client))),
-        );
-        let mut response = ptr::null_mut();
-        let status = if operation == 0x0b {
-            kmipkit_fluent_builder_execute_with_options_v1(
-                builder,
-                client,
-                limits,
-                &raw const options,
-                &raw mut response,
-            )
-        } else {
-            kmipkit_fluent_builder_execute_v1(builder, client, limits, &raw mut response)
-        };
-        kmipkit_client_release(client);
-        kmipkit_fluent_builder_release(builder);
-        assert_eq!(status, SUCCESS, "operation {operation:#x}");
-        peer.join().expect("peer served one response");
-        let mut item = ptr::null_mut();
-        assert_eq!(
-            kmipkit_client_batch_response_item_at(response, 0, &raw mut item),
-            SUCCESS
-        );
-        kmipkit_client_batch_item_response_release(item);
-        kmipkit_client_batch_response_release(response);
+        let wire = lifecycle_attribute_response_wire(operation, reference.tag_value);
+        execute_lifecycle_builder_over_tls(builder, operation, limits, &raw const options, wire);
     }
     kmipkit_codec_limits_release(limits);
 }
