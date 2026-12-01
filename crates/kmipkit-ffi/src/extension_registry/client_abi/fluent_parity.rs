@@ -1387,7 +1387,11 @@ pub extern "C" fn kmipkit_fluent_builder_release(builder: *mut kmipkit_fluent_bu
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_adjust_attribute_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_adjust_attribute_builder_create(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
     attribute_reference: *const kmipkit_attribute_reference_v1_t,
     adjustment_type: u32,
@@ -1574,7 +1578,11 @@ pub extern "C" fn kmipkit_delegated_login_builder_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_derive_key_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_derive_key_builder_create(
     object_type: u32,
     unique_identifiers: *const kmipkit_unique_identifier_v1_t,
     unique_identifier_count: u64,
@@ -1613,7 +1621,11 @@ pub extern "C" fn kmipkit_derive_key_builder_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_discover_versions_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_discover_versions_builder_create(
     versions: *const kmipkit_protocol_version_v1_t,
     version_count: u64,
     out_builder: *mut *mut kmipkit_fluent_builder_t,
@@ -1742,7 +1754,11 @@ pub extern "C" fn kmipkit_interop_builder_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_join_split_key_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_join_split_key_builder_create(
     object_type: u32,
     unique_identifiers: *const kmipkit_unique_identifier_v1_t,
     identifier_count: u64,
@@ -1925,7 +1941,11 @@ pub extern "C" fn kmipkit_process_builder_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_query_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_query_builder_create(
     functions: *const u32,
     function_count: u64,
     object_groups: *const kmipkit_byte_span_v1_t,
@@ -1965,7 +1985,11 @@ pub extern "C" fn kmipkit_query_builder_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_query_async_requests_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_query_async_requests_builder_create(
     correlation_values: *const kmipkit_byte_span_v1_t,
     correlation_count: u64,
     operations: *const u32,
@@ -2223,7 +2247,11 @@ pub extern "C" fn kmipkit_set_endpoint_role_builder_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_validate_builder_create(
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+pub unsafe extern "C" fn kmipkit_validate_builder_create(
     certificates: *const *mut kmipkit_ttlv_structure_t,
     certificate_count: u64,
     unique_identifiers: *const kmipkit_unique_identifier_v1_t,

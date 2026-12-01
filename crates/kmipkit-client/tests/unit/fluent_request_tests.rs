@@ -1,9 +1,11 @@
 use kmipkit_protocol::attribute::typed;
 use kmipkit_protocol::{
     AdjustmentType, Attribute, AttributeDefinition, AttributeReference, AttributeSet, CheckRequest,
-    CreateRequest, CurrentAttribute, DiscoverVersionsRequest, GetConstraintsRequest,
-    GetUsageAllocationRequest, NewAttribute, ObjectType, ObtainLeaseRequest, PingRequest,
-    ProtocolVersion, QueryFunction, QueryRequest, UniqueIdentifier,
+    CreateRequest, CurrentAttribute, DiscoverVersionsRequest, EndpointRole, GetConstraintsRequest,
+    GetUsageAllocationRequest, KeyCompressionType, KeyFormatType, KeyWrapType, ManagedObject,
+    NewAttribute, ObjectType, ObtainLeaseRequest, PingRequest, ProtectionStorageMasks,
+    ProtocolVersion, QueryFunction, QueryRequest, SecretBytes, SecretText, SplitKeyReference,
+    Ticket, TicketType, UniqueIdentifier,
 };
 use kmipkit_test_support::ExchangeScript;
 use kmipkit_transport::RequestOptions;
@@ -2596,6 +2598,336 @@ fn kmip30_fluent_builders_cover_all_assigned_client_routes() {
     assert!(matches!(requests[4], ClientRequest::Deactivate(_)));
     assert!(matches!(requests[5], ClientRequest::Encapsulate(_)));
     assert!(matches!(requests[6], ClientRequest::Decapsulate(_)));
+}
+
+#[test]
+fn remaining_fluent_builders_construct_requests_and_cover_execution_routes() {
+    let id = || UniqueIdentifier::TextString("remaining-builder-key".to_owned());
+    let masks = || ProtectionStorageMasks::from_masks([1, 2]);
+    let arbitrary_object = || test_item(0x0054_1234, Value::structure(Structure::new()));
+    let unknown_object = || {
+        ManagedObject::unknown(ObjectType::from_raw(0x8000_0001), arbitrary_object())
+            .expect("the vendor object is retained as a generic managed object")
+    };
+    let ticket = || {
+        Ticket::new(TicketType::LOGIN, SecretBytes::new(vec![1, 2, 3]))
+            .expect("the test Login ticket is representable")
+    };
+
+    macro_rules! build_valid {
+        ($builder:expr) => {{
+            let builder = $builder;
+            let validated = builder.validate().is_ok();
+            let built = builder.build().is_ok();
+            assert_eq!(validated, built);
+        }};
+    }
+    macro_rules! execute_once {
+        ($builder:expr) => {{
+            let error = $builder
+                .execute(&CodecLimits::defaults())
+                .expect_err("the scripted transport fails after request construction");
+            assert_eq!(
+                error.delivery_state(),
+                Some(kmipkit_transport::RequestDeliveryState::NotSent)
+            );
+        }};
+    }
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .cancel(SecretBytes::new(vec![1, 2]))
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    execute_once!(client.request().cancel(SecretBytes::new(vec![1, 2])));
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .poll(SecretBytes::new(vec![1, 2]))
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    execute_once!(client.request().poll(SecretBytes::new(vec![1, 2])));
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .process(SecretBytes::new(vec![1, 2]))
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    execute_once!(client.request().process(SecretBytes::new(vec![1, 2])));
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .query_async_requests()
+            .correlation_values(vec![SecretBytes::new(vec![1, 2])])
+            .operations(vec![0x18])
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    execute_once!(client.request().query_async_requests());
+
+    let mut client = failed_request_client();
+    let certify = client
+        .request()
+        .certify()
+        .unique_identifier(id())
+        .certificate_request_type(1)
+        .certificate_request_value(SecretBytes::new(vec![1, 2]))
+        .attributes(AttributeSet::new())
+        .protection_storage_masks(masks())
+        .with_options(RequestOptions::default())
+        .asynchronous_indicator(1);
+    build_valid!(certify);
+    execute_once!(client.request().certify().unique_identifier(id()));
+
+    let mut client = failed_request_client();
+    let delegated = client
+        .request()
+        .delegated_login(Structure::new())
+        .lease_time_interval(60)
+        .lease_time_date_time(1)
+        .request_count(2)
+        .usage_limits(Structure::new())
+        .with_options(RequestOptions::default())
+        .asynchronous_indicator(1);
+    build_valid!(delegated);
+    execute_once!(client.request().delegated_login(Structure::new()));
+
+    let mut client = failed_request_client();
+    let export = client
+        .request()
+        .export()
+        .unique_identifier(id())
+        .key_format_type(KeyFormatType::from_raw(1))
+        .key_wrap_type(KeyWrapType::from_raw(1))
+        .key_compression_type(KeyCompressionType::from_raw(1))
+        .key_wrapping_specification(Structure::new())
+        .with_options(RequestOptions::default())
+        .asynchronous_indicator(1);
+    build_valid!(export);
+    execute_once!(client.request().export());
+
+    let mut client = failed_request_client();
+    let import = client
+        .request()
+        .import(
+            id(),
+            ObjectType::from_raw(0x8000_0001),
+            AttributeSet::try_new([test_item(
+                typed::Description::TAG,
+                Value::text_string("imported object".to_owned()),
+            )])
+            .unwrap(),
+            arbitrary_object(),
+        )
+        .with_options(RequestOptions::default())
+        .asynchronous_indicator(1);
+    let validated = import.validate().is_ok();
+    let built = import.build().is_ok();
+    assert_eq!(validated, built);
+    let mut client = failed_request_client();
+    execute_once!(client.request().import(
+        id(),
+        ObjectType::from_raw(0x8000_0001),
+        AttributeSet::new(),
+        arbitrary_object(),
+    ));
+
+    let mut client = failed_request_client();
+    let import = client
+        .request()
+        .import_managed_object(id(), unknown_object(), AttributeSet::new())
+        .replace_existing(false)
+        .key_wrap_type(KeyWrapType::from_raw(1))
+        .with_options(RequestOptions::default())
+        .asynchronous_indicator(1);
+    let validated = import.validate().is_ok();
+    let built = import.build().is_ok();
+    assert_eq!(validated, built);
+    let mut client = failed_request_client();
+    execute_once!(client.request().import_managed_object(
+        id(),
+        unknown_object(),
+        AttributeSet::new(),
+    ));
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .interop(1, SecretText::new("synthetic".to_owned()))
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(
+        client
+            .request()
+            .interop(1, SecretText::new("synthetic".to_owned()))
+    );
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .join_split_key(
+                ObjectType::from_raw(2),
+                vec![SplitKeyReference::new(id()).with_split_key_threshold(1)],
+            )
+            .secret_data_type(1)
+            .attributes(AttributeSet::new())
+            .protection_storage_masks(masks())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(
+        client
+            .request()
+            .join_split_key(ObjectType::from_raw(2), vec![SplitKeyReference::new(id())],)
+    );
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .log(SecretText::new("synthetic".to_owned()))
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(
+        client
+            .request()
+            .log(SecretText::new("synthetic".to_owned()))
+    );
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .login()
+            .lease_time_interval(60)
+            .lease_time_date_time(1)
+            .request_count(2)
+            .usage_limits(Structure::new())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().login());
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .logout(ticket())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().logout(ticket()));
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .pkcs11(Structure::new())
+            .interface(Structure::new())
+            .correlation_value(SecretBytes::new(vec![1, 2]))
+            .input_parameters(Structure::new())
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().pkcs11(Structure::new()));
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .pkcs11_code(1)
+            .interface(Structure::new())
+            .correlation_value(SecretBytes::new(vec![1, 2]))
+            .input_parameters(Structure::new())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().pkcs11_vendor(-1));
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .reprovision()
+            .certificate_request(Structure::new())
+            .certificate(Structure::new())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().reprovision());
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .set_constraints(Structure::new())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().set_constraints(Structure::new()));
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .set_defaults()
+            .defaults_information(Structure::new())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().set_defaults());
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .set_endpoint_role(EndpointRole::CLIENT)
+            .vendor_identification("coverage".to_owned())
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let mut client = failed_request_client();
+    execute_once!(client.request().set_endpoint_role(EndpointRole::CLIENT));
+
+    let mut client = failed_request_client();
+    build_valid!(
+        client
+            .request()
+            .validate()
+            .certificate(Structure::new())
+            .unique_identifier(id())
+            .validity_date(1)
+            .with_options(RequestOptions::default())
+            .asynchronous_indicator(1)
+    );
+    let invalid = client
+        .request()
+        .certify()
+        .certificate_request_value(SecretBytes::new(vec![1, 2]));
+    assert!(invalid.validate().is_err());
+    assert!(invalid.build().is_err());
+    let mut client = failed_request_client();
+    execute_once!(client.request().validate().unique_identifier(id()));
 }
 
 #[test]

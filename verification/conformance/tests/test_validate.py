@@ -138,7 +138,7 @@ OPTIONAL_CAPABILITY_TEST_REQUIREMENTS = {
         "KMIPKIT-REQ-SPEC-6.1.43-009-001",
         "KMIPKIT-REQ-SPEC-6.1.43-010-001",
     ),
-    "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::request_without_request_value_requires_public_key_identifier_and_certificate_type_attribute": (
+    "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::request_without_request_value_uses_id_placeholder_and_requires_certificate_type_attribute": (
         "KMIPKIT-REQ-SPEC-6.1.6-002-001",
     ),
     "crates/kmipkit-client/tests/unit/certify_execution_tests.rs::certify_can_produce_the_placeholder_for_a_get_in_the_same_batch": (

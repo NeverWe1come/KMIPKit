@@ -53,6 +53,76 @@ fn clone_secret_text(text: &SecretText) -> SecretText {
     text.with_str(|raw| SecretText::new(raw.to_owned()))
 }
 
+trait IntoFluentRequest {
+    fn into_fluent_request(self) -> Result<ClientRequest, FluentBuildError>;
+}
+
+impl IntoFluentRequest for ClientRequest {
+    fn into_fluent_request(self) -> Result<ClientRequest, FluentBuildError> {
+        Ok(self)
+    }
+}
+
+impl IntoFluentRequest for Result<ClientRequest, FluentBuildError> {
+    fn into_fluent_request(self) -> Result<ClientRequest, FluentBuildError> {
+        self
+    }
+}
+
+macro_rules! impl_fluent_builder_methods {
+    ($builder:ident) => {
+        impl<'a> $builder<'a> {
+            /// Sets explicit transport and validation options for execution.
+            #[must_use]
+            pub fn with_options(mut self, options: RequestOptions) -> Self {
+                self.execution.options = Some(options);
+                self
+            }
+
+            /// Sets the Request Header Asynchronous Indicator for the next exchange.
+            #[must_use]
+            pub fn asynchronous_indicator(mut self, value: u32) -> Self {
+                self.execution.asynchronous_indicator = Some(value);
+                self
+            }
+
+            /// Validates this typed request locally without sending bytes.
+            ///
+            /// # Errors
+            /// Returns [`FluentBuildError`] if the request fails validation.
+            pub fn validate(&self) -> Result<(), FluentBuildError> {
+                let request = self.build_request_from_ref().into_fluent_request()?;
+                validate_client_request(&request)
+            }
+
+            /// Converts this fluent builder into a validated batch item.
+            ///
+            /// # Errors
+            /// Returns [`FluentBuildError`] if request construction or validation fails.
+            pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
+                let request = self.build_request_from_ref().into_fluent_request()?;
+                validate_client_request(&request)?;
+                Ok(ClientBatchItem::new(request))
+            }
+
+            /// Executes this request synchronously on the underlying client.
+            ///
+            /// # Errors
+            /// Returns [`FluentBuildError`] if validation or client execution fails.
+            pub fn execute(
+                self,
+                limits: &kmipkit_ttlv::codec::CodecLimits,
+            ) -> Result<ClientBatchItemResponse, ClientError> {
+                let request = self
+                    .build_request_from_ref()
+                    .into_fluent_request()
+                    .map_err(fluent_client_validation_error)?;
+                self.execution.run(request, limits)
+            }
+        }
+    };
+}
+
 /// A fluent builder for Cancel (`0x1B`).
 pub struct CancelBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
@@ -67,55 +137,9 @@ impl<'a> CancelBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::cancel(CancelRequest::new(raw)));
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::cancel(CancelRequest::new(raw)));
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::cancel(CancelRequest::new(raw)));
-        self.execution.run(request, limits)
+    fn build_request_from_ref(&self) -> ClientRequest {
+        self.correlation_value
+            .with_bytes(|raw| ClientRequest::cancel(CancelRequest::new(raw)))
     }
 }
 
@@ -133,55 +157,9 @@ impl<'a> PollBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::poll(PollRequest::new(raw)));
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::poll(PollRequest::new(raw)));
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::poll(PollRequest::new(raw)));
-        self.execution.run(request, limits)
+    fn build_request_from_ref(&self) -> ClientRequest {
+        self.correlation_value
+            .with_bytes(|raw| ClientRequest::poll(PollRequest::new(raw)))
     }
 }
 
@@ -199,55 +177,9 @@ impl<'a> ProcessBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::process(ProcessRequest::new(raw)));
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::process(ProcessRequest::new(raw)));
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .correlation_value
-            .with_bytes(|raw| ClientRequest::process(ProcessRequest::new(raw)));
-        self.execution.run(request, limits)
+    fn build_request_from_ref(&self) -> ClientRequest {
+        self.correlation_value
+            .with_bytes(|raw| ClientRequest::process(ProcessRequest::new(raw)))
     }
 }
 
@@ -281,21 +213,7 @@ impl<'a> QueryAsyncRequestsBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
-    fn build_request_ref(&self) -> ClientRequest {
+    fn build_request_from_ref(&self) -> ClientRequest {
         let mut request = QueryAsyncRequestsRequest::new();
         if let Some(values) = &self.correlation_values {
             let copied: Vec<Vec<u8>> = values
@@ -308,36 +226,6 @@ impl<'a> QueryAsyncRequestsBuilder<'a> {
             request = request.with_operations(operations.clone());
         }
         ClientRequest::query_async_requests(request)
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        validate_client_request(&self.build_request_ref())
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_ref();
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self.build_request_ref();
-        self.execution.run(request, limits)
     }
 }
 
@@ -398,20 +286,6 @@ impl<'a> CertifyBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = CertifyRequest::new();
         if let Some(uid) = &self.unique_identifier {
@@ -443,39 +317,6 @@ impl<'a> CertifyBuilder<'a> {
             request = request.with_protection_storage_masks(encoded);
         }
         Ok(ClientRequest::certify(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -529,20 +370,6 @@ impl<'a> DelegatedLoginBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = DelegatedLoginRequest::new(clone_structure(&self.rights)?);
         if let Some(interval) = self.lease_time_interval {
@@ -558,39 +385,6 @@ impl<'a> DelegatedLoginBuilder<'a> {
             request = request.with_usage_limits(clone_structure(usage_limits)?);
         }
         Ok(ClientRequest::delegated_login(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -651,20 +445,6 @@ impl<'a> ExportBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = ExportRequest::new();
         if let Some(uid) = &self.unique_identifier {
@@ -683,39 +463,6 @@ impl<'a> ExportBuilder<'a> {
             request = request.with_key_wrapping_specification(clone_structure(spec)?);
         }
         Ok(ClientRequest::export(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -763,20 +510,6 @@ impl<'a> ImportBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let any_object = self
             .any_object
@@ -795,39 +528,6 @@ impl<'a> ImportBuilder<'a> {
             request = request.with_key_wrap_type(kwt);
         }
         Ok(ClientRequest::import(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -876,20 +576,6 @@ impl<'a> ImportManagedObjectBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let object_item = self
             .object_item
@@ -908,39 +594,6 @@ impl<'a> ImportManagedObjectBuilder<'a> {
             request = request.with_key_wrap_type(kwt);
         }
         Ok(ClientRequest::import(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -964,55 +617,11 @@ impl<'a> InteropBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> ClientRequest {
         ClientRequest::interop(InteropRequest::new(
             self.interop_function,
             clone_secret_text(&self.interop_identifier),
         ))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        validate_client_request(&self.build_request_from_ref())
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref();
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self.build_request_from_ref();
-        self.execution.run(request, limits)
     }
 }
 
@@ -1063,20 +672,6 @@ impl<'a> JoinSplitKeyBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let cloned_refs: Vec<SplitKeyReference> = self
             .references
@@ -1105,39 +700,6 @@ impl<'a> JoinSplitKeyBuilder<'a> {
         }
         Ok(ClientRequest::join_split_key(request))
     }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
-    }
 }
 
 /// A fluent builder for Log (`0x31`).
@@ -1154,52 +716,8 @@ impl<'a> LogBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> ClientRequest {
         ClientRequest::log(LogRequest::new(clone_secret_text(&self.log_message)))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        validate_client_request(&self.build_request_from_ref())
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref();
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self.build_request_from_ref();
-        self.execution.run(request, limits)
     }
 }
 
@@ -1251,20 +769,6 @@ impl<'a> LoginBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = LoginRequest::new();
         if let Some(interval) = self.lease_time_interval {
@@ -1280,39 +784,6 @@ impl<'a> LoginBuilder<'a> {
             request = request.with_usage_limits(clone_structure(usage_limits)?);
         }
         Ok(ClientRequest::login(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -1330,49 +801,13 @@ impl<'a> LogoutBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let _ = &self.ticket;
-        Ok(())
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = ClientRequest::logout(LogoutRequest::new(self.ticket));
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = ClientRequest::logout(LogoutRequest::new(self.ticket));
-        self.execution.run(request, limits)
+    fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        let tree = self
+            .ticket
+            .with_ttlv(|view| view.try_clone())
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+        let ticket = Ticket::try_from_ttlv(tree).map_err(|_| FluentBuildError::InvalidRequest)?;
+        Ok(ClientRequest::logout(LogoutRequest::new(ticket)))
     }
 }
 
@@ -1443,20 +878,6 @@ impl<'a> Pkcs11Builder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = match &self.function {
             Pkcs11Function::Structure(s) => Pkcs11Request::new(clone_structure(s)?),
@@ -1473,39 +894,6 @@ impl<'a> Pkcs11Builder<'a> {
             request = request.with_input_parameters(clone_structure(input)?);
         }
         Ok(ClientRequest::pkcs11(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -1539,20 +927,6 @@ impl<'a> ReProvisionBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = ReProvisionRequest::new();
         if let Some(cr) = &self.certificate_request {
@@ -1562,39 +936,6 @@ impl<'a> ReProvisionBuilder<'a> {
             request = request.with_certificate(clone_structure(cert)?);
         }
         Ok(ClientRequest::ReProvision(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -1612,57 +953,10 @@ impl<'a> SetConstraintsBuilder<'a> {
         }
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         Ok(ClientRequest::set_constraints(SetConstraintsRequest::new(
             clone_structure(&self.constraints)?,
         )))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -1687,59 +981,12 @@ impl<'a> SetDefaultsBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = SetDefaultsRequest::new();
         if let Some(info) = &self.defaults_information {
             request = request.with_defaults_information(clone_structure(info)?);
         }
         Ok(ClientRequest::set_defaults(request))
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
     }
 }
 
@@ -1769,56 +1016,12 @@ impl<'a> SetEndpointRoleBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> ClientRequest {
         let mut request = SetEndpointRoleRequest::new(self.endpoint_role);
         if let Some(vendor_id) = &self.vendor_identification {
             request = request.with_vendor_identification(vendor_id.clone());
         }
         ClientRequest::set_endpoint_role(request)
-    }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        validate_client_request(&self.build_request_from_ref())
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref();
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self.build_request_from_ref();
-        self.execution.run(request, limits)
     }
 }
 
@@ -1861,20 +1064,6 @@ impl<'a> ValidateBuilder<'a> {
         self
     }
 
-    /// Sets explicit transport and validation options for execution.
-    #[must_use]
-    pub fn with_options(mut self, options: RequestOptions) -> Self {
-        self.execution.options = Some(options);
-        self
-    }
-
-    /// Sets the Request Header Asynchronous Indicator for the next exchange.
-    #[must_use]
-    pub fn asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution.asynchronous_indicator = Some(value);
-        self
-    }
-
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = ValidateRequest::new();
         for certificate in &self.certificates {
@@ -1888,37 +1077,25 @@ impl<'a> ValidateBuilder<'a> {
         }
         Ok(ClientRequest::validate(request))
     }
-
-    /// Validates this typed request locally without sending bytes.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if the request fails validation.
-    pub fn validate(&self) -> Result<(), FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)
-    }
-
-    /// Converts this fluent builder into a validated batch item.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if request construction or validation fails.
-    pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        let request = self.build_request_from_ref()?;
-        validate_client_request(&request)?;
-        Ok(ClientBatchItem::new(request))
-    }
-
-    /// Executes this request synchronously on the underlying client.
-    ///
-    /// # Errors
-    /// Returns [`FluentBuildError`] if validation or client execution fails.
-    pub fn execute(
-        self,
-        limits: &kmipkit_ttlv::codec::CodecLimits,
-    ) -> Result<ClientBatchItemResponse, ClientError> {
-        let request = self
-            .build_request_from_ref()
-            .map_err(fluent_client_validation_error)?;
-        self.execution.run(request, limits)
-    }
 }
+
+impl_fluent_builder_methods!(CancelBuilder);
+impl_fluent_builder_methods!(PollBuilder);
+impl_fluent_builder_methods!(ProcessBuilder);
+impl_fluent_builder_methods!(QueryAsyncRequestsBuilder);
+impl_fluent_builder_methods!(CertifyBuilder);
+impl_fluent_builder_methods!(DelegatedLoginBuilder);
+impl_fluent_builder_methods!(ExportBuilder);
+impl_fluent_builder_methods!(ImportBuilder);
+impl_fluent_builder_methods!(ImportManagedObjectBuilder);
+impl_fluent_builder_methods!(InteropBuilder);
+impl_fluent_builder_methods!(JoinSplitKeyBuilder);
+impl_fluent_builder_methods!(LogBuilder);
+impl_fluent_builder_methods!(LoginBuilder);
+impl_fluent_builder_methods!(LogoutBuilder);
+impl_fluent_builder_methods!(Pkcs11Builder);
+impl_fluent_builder_methods!(ReProvisionBuilder);
+impl_fluent_builder_methods!(SetConstraintsBuilder);
+impl_fluent_builder_methods!(SetDefaultsBuilder);
+impl_fluent_builder_methods!(SetEndpointRoleBuilder);
+impl_fluent_builder_methods!(ValidateBuilder);

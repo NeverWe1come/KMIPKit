@@ -84,7 +84,7 @@ class CertifyProfileTraceabilityTests(unittest.TestCase):
         self.assertIn(profile_test, requirement["verification_refs"])
         self.assertIn(
             "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::"
-            "request_without_request_value_requires_public_key_identifier_and_certificate_type_attribute",
+            "request_without_request_value_uses_id_placeholder_and_requires_certificate_type_attribute",
             requirement["verification_refs"],
         )
         self.assertIn("crates/kmipkit-protocol/src/profile.rs", certify_element["implementation_refs"])
@@ -99,7 +99,7 @@ class CertifyProfileTraceabilityTests(unittest.TestCase):
         )
         negative_test = (
             f"{PROFILE_TEST_PATH}::"
-            "profile_rejects_omitted_certify_request_value_without_unique_identifier"
+            "profile_accepts_omitted_certify_request_value_without_unique_identifier"
         )
         boundary_test = (
             f"{PROFILE_TEST_PATH}::"

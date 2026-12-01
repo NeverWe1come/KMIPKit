@@ -10082,8 +10082,12 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_notify(
 /// Reads an incoming S2C Notify item with its exact Unique Identifier encoding,
 /// optional Attributes structure, and ordered Attribute Reference items (both
 /// Enumeration tag form and Structure vendor form).
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_incoming_server_batch_item_notify_v2(
+pub unsafe extern "C" fn kmipkit_incoming_server_batch_item_notify_v2(
     batch: *mut kmipkit_incoming_server_batch_t,
     item_index: u32,
     out_unique_identifier: *mut kmipkit_unique_identifier_v1_t,
@@ -11957,8 +11961,12 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v6(
 
 /// Dispatches an incoming Server-to-Client batch with a v7 handler supporting
 /// full v3 Query capabilities and UID-typed Notify callbacks.
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v7(
+pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v7(
     dispatcher: *mut kmipkit_server_request_dispatcher_t,
     batch: *mut kmipkit_incoming_server_batch_t,
     handler: *const kmipkit_server_request_handler_v7_t,
