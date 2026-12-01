@@ -5,7 +5,8 @@ use std::mem::size_of;
 use std::ptr;
 
 use kmipkit_ffi::{
-    kmipkit_byte_span_v1_t, kmipkit_fluent_field_v1_t, kmipkit_unique_identifier_v1_t,
+    kmipkit_byte_span_v1_t, kmipkit_extension_registry_limits_v1_t, kmipkit_fluent_field_v1_t,
+    kmipkit_unique_identifier_v1_t,
 };
 
 unsafe extern "C" {
@@ -94,6 +95,16 @@ unsafe extern "C" {
         extension_registry: *mut c_void,
         out_configuration: *mut *mut c_void,
     ) -> i32;
+    fn kmipkit_extension_registry_limits_v1_default_values(
+        out_limits: *mut kmipkit_extension_registry_limits_v1_t,
+    ) -> i32;
+    fn kmipkit_client_extension_registry_create_v1(
+        definitions: *mut *mut c_void,
+        definition_count: u64,
+        limits: *const kmipkit_extension_registry_limits_v1_t,
+        out_registry: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_client_extension_registry_release(registry: *mut c_void);
     fn kmipkit_client_configuration_with_server_hashed_password_secrets_v1(
         configuration: *mut c_void,
         s1: *const u8,
@@ -733,9 +744,41 @@ fn client_batch_and_server_configuration_options_succeed() {
         assert_eq!(kmipkit_client_batch_add_attestation_type(batch, 1), 0);
         kmipkit_client_batch_release(batch);
 
+        let mut registry_limits = kmipkit_extension_registry_limits_v1_t {
+            struct_size: u32::try_from(size_of::<kmipkit_extension_registry_limits_v1_t>())
+                .expect("registry limits size fits ABI field"),
+            abi_version: 1,
+            max_definitions: 0,
+            max_schema_nodes: 0,
+            max_child_rules_per_structure: 0,
+            max_text_bytes_per_field: 0,
+            max_registry_text_bytes: 0,
+            max_discriminator_scalar_bytes: 0,
+            max_total_discriminator_scalar_bytes: 0,
+            max_constraint_members_per_rule: 0,
+            max_total_constraint_members: 0,
+            max_payload_index_records: 0,
+            max_lookup_comparisons: 0,
+            max_depth: 0,
+        };
+        assert_eq!(
+            kmipkit_extension_registry_limits_v1_default_values(&raw mut registry_limits),
+            0
+        );
+        let mut registry = ptr::null_mut();
+        assert_eq!(
+            kmipkit_client_extension_registry_create_v1(
+                ptr::null_mut(),
+                0,
+                &raw const registry_limits,
+                &raw mut registry
+            ),
+            0
+        );
+
         let mut configuration = ptr::null_mut();
         assert_eq!(
-            kmipkit_client_configuration_create(ptr::null_mut(), &raw mut configuration),
+            kmipkit_client_configuration_create(registry, &raw mut configuration),
             0
         );
         let s1 = [1u8; 32];
@@ -763,6 +806,7 @@ fn client_batch_and_server_configuration_options_succeed() {
         kmipkit_client_configuration_release(strict_configuration);
         kmipkit_client_configuration_release(password_configuration);
         kmipkit_client_configuration_release(configuration);
+        kmipkit_client_extension_registry_release(registry);
     }
 }
 
