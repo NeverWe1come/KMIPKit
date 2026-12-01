@@ -497,18 +497,15 @@ impl ServerRequestDispatcher {
 
         let undo = batch.effective_batch_error_continuation_option() == 3;
         if undo && !handler.begin_undo_batch() {
-            return self.failure_response(batch, 8);
+            return Self::failure_response(batch, 8);
         }
-        let outcome = self
-            .dispatch_items(batch, handler, undo)
-            .and_then(|(response, failed)| {
-                if self.response_fits(batch, &response)? {
-                    Ok((response, failed))
-                } else {
-                    self.failure_response(batch, 2)
-                        .map(|response| (response, true))
-                }
-            });
+        let outcome = Self::dispatch_items(batch, handler, undo).and_then(|(response, failed)| {
+            if Self::response_fits(batch, &response)? {
+                Ok((response, failed))
+            } else {
+                Self::failure_response(batch, 2).map(|response| (response, true))
+            }
+        });
         if undo {
             match &outcome {
                 Ok((_, false)) => handler.commit_undo_batch(),
@@ -519,7 +516,6 @@ impl ServerRequestDispatcher {
     }
 
     fn response_fits(
-        &self,
         batch: &IncomingServerBatch,
         response: &ResponseMessage,
     ) -> Result<bool, ClientError> {
@@ -549,7 +545,6 @@ impl ServerRequestDispatcher {
     }
 
     fn failure_response(
-        &self,
         batch: &IncomingServerBatch,
         reason: u32,
     ) -> Result<ResponseMessage, ClientError> {
@@ -568,7 +563,7 @@ impl ServerRequestDispatcher {
             )
             .map_err(map_protocol_err)?;
         let response = builder.build().map_err(map_protocol_err)?;
-        if !self.response_fits(batch, &response)? {
+        if !Self::response_fits(batch, &response)? {
             return Err(map_protocol_err(make_protocol_error(
                 "response exceeds Maximum Response Size",
             )));
@@ -576,8 +571,8 @@ impl ServerRequestDispatcher {
         Ok(response)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn dispatch_items(
-        &self,
         batch: &IncomingServerBatch,
         handler: &mut dyn ServerRequestHandler,
         undo: bool,

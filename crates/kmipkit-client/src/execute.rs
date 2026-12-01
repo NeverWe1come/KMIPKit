@@ -3867,7 +3867,11 @@ impl ClientBatchOutcome {
     pub const fn result(&self) -> &KmipOperationResult {
         match self {
             Self::Completed(response) => response.result(),
-            Self::Ephemeral { result, .. } => result,
+            Self::Ephemeral { result, .. }
+            | Self::Cancel(result)
+            | Self::Poll(result)
+            | Self::Process(result)
+            | Self::QueryAsyncRequests(result) => result,
             Self::DelegatedLogin(response) => response.result(),
             Self::Login(response) => response.result(),
             Self::Logout(response) => response.result(),
@@ -3920,10 +3924,6 @@ impl ClientBatchOutcome {
             Self::RngSeed(response) => response.result(),
             Self::Query(response) => response.result(),
             Self::SetEndpointRole(response) => response.result(),
-            Self::Cancel(result)
-            | Self::Poll(result)
-            | Self::Process(result)
-            | Self::QueryAsyncRequests(result) => result,
             Self::Kmip30(response) => response.result(),
             Self::Pending(pending) => pending.result(),
         }
@@ -8070,6 +8070,7 @@ impl Client {
         })
     }
 
+    #[allow(clippy::too_many_lines)]
     fn exchange_operation(
         &mut self,
         request_message: RequestMessage,
@@ -11692,37 +11693,5 @@ mod query_payload_limits_tests;
 mod kmip30_draft_payload_tests;
 
 #[cfg(test)]
-mod hashed_password_proof_tests {
-
-    #[test]
-    fn hashed_password_proof_is_bound_to_timestamp_and_both_secrets() {
-        use super::{hashed_password_digest, verify_server_hashed_password};
-        use kmipkit_protocol::SecretBytes;
-        use openssl::hash::{MessageDigest, hash};
-
-        let timestamp = 123_i64;
-        let digest = hashed_password_digest(6).unwrap();
-        let secrets = (
-            SecretBytes::new(vec![0x21; 32]),
-            SecretBytes::new(vec![0x42; 32]),
-        );
-        let inner = hash(MessageDigest::sha256(), &[0x42; 32]).unwrap();
-        let input = [timestamp.to_be_bytes().as_slice(), &[0x21; 32], &inner].concat();
-        let expected = hash(MessageDigest::sha256(), &input).unwrap();
-        assert!(verify_server_hashed_password(
-            digest, &secrets, timestamp, &expected
-        ));
-        assert!(!verify_server_hashed_password(
-            digest,
-            &secrets,
-            timestamp + 1,
-            &expected
-        ));
-        assert!(!verify_server_hashed_password(
-            digest,
-            &secrets,
-            timestamp,
-            &expected[..12]
-        ));
-    }
-}
+#[path = "../tests/unit/hashed_password_proof_tests.rs"]
+mod hashed_password_proof_tests;

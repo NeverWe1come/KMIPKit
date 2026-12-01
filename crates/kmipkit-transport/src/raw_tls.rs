@@ -137,7 +137,7 @@ impl RawTlsTransport {
             ClientRoleReversedChannel {
                 worker: self.worker.take(),
                 connection,
-                policy: self.configuration.timeouts().clone(),
+                policy: self.configuration.timeouts(),
             },
         ))
     }
@@ -547,7 +547,7 @@ impl ClientRoleReversedChannel {
         max_bytes: usize,
     ) -> Result<TransportResponse, TransportError> {
         let worker = self.worker.as_ref().ok_or_else(reversal_unavailable)?;
-        let policy = self.policy.clone();
+        let policy = self.policy;
         let deadline = if let Some(timeout) = timeout {
             Some(
                 Instant::now()

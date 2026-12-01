@@ -12628,8 +12628,14 @@ pub extern "C" fn kmipkit_client_configuration_with_server_hashed_password_secre
 /// Negotiates role reversal on the current raw TLS connection.
 ///
 /// Once the client is consumed, its slot is cleared even if negotiation fails.
+///
+/// # Safety
+///
+/// `client` and `out_session` must point to writable pointer slots. `limits`
+/// must be a valid codec limits handle. `options` must be null or point to a
+/// readable v1 request options structure.
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_client_reverse_endpoint_role_v1(
+pub unsafe extern "C" fn kmipkit_client_reverse_endpoint_role_v1(
     client: *mut *mut kmipkit_client_t,
     limits: *mut kmipkit_codec_limits_t,
     options: *const kmipkit_request_options_v1_t,

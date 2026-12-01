@@ -412,6 +412,10 @@ impl fmt::Debug for ClientConfiguration {
             .field("extension_registry", &self.extension_registry)
             .field("wire_encoding", &self.wire_encoding)
             .field("protocol_version", &self.protocol_version)
+            .field(
+                "server_hashed_password_secrets_configured",
+                &self.server_hashed_password_secrets.is_some(),
+            )
             .finish()
     }
 }
