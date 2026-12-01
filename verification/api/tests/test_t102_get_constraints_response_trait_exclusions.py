@@ -1530,6 +1530,9 @@ class T102GetConstraintsResponseTraitExclusionTests(unittest.TestCase):
             "kmipkit_protocol::LocateRequest::storage_status_mask",
             "kmipkit_protocol::LocateRequest::to_ttlv_payload",
         }
+        declared = {
+            "kmipkit_protocol::LocateRequest::with_object_class_mask",
+        }
         blocked: set[str] = set()
         rows = {
             row["exportName"]: row
@@ -1538,7 +1541,7 @@ class T102GetConstraintsResponseTraitExclusionTests(unittest.TestCase):
             and row.get("exportName", "").startswith("kmipkit_protocol::LocateRequest")
         }
 
-        self.assertEqual(set(rows), verified | set(blocked))
+        self.assertEqual(set(rows), verified | declared | blocked)
         self.assertEqual(
             {name for name, row in rows.items() if row["declarationState"] == "verified"},
             verified,
@@ -1546,6 +1549,10 @@ class T102GetConstraintsResponseTraitExclusionTests(unittest.TestCase):
         self.assertEqual(
             {name for name, row in rows.items() if row["declarationState"] == "blocked"},
             blocked,
+        )
+        self.assertEqual(
+            {name for name, row in rows.items() if row["declarationState"] == "declared"},
+            declared,
         )
         self.assertEqual(
             rows["kmipkit_protocol::LocateRequest"]["capabilityId"],
