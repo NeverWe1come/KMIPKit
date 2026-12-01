@@ -1547,7 +1547,22 @@ class T076ClientMappingTests(unittest.TestCase):
                 "kmipkit.server_to_client.ServerRequestHandler.parse_deleted_attribute_references",
                 "kmipkit.server_to_client.ServerRequestHandler.rollback_undo_batch",
                 "kmipkit.server_to_client.ServerRequestDispatcher.create_strict_endpoint_role",
+                # Server-to-client helpers and their wire-value views have
+                # runtime bindings, but still need versioned four-language
+                # declaration and parity contracts before entering the mapped
+                # API inventory.
+                "kmipkit.server_to_client.ServerRequestDispatcher.set_hashed_password",
+                "kmipkit.server_to_client.PutIdentifierType",
+                "kmipkit.server_to_client.PutIdentifierType.INTEGER",
+                "kmipkit.server_to_client.PutIdentifierType.ENUMERATION",
+                "kmipkit.server_to_client.PutIdentifierType.IDENTIFIER",
+                "kmipkit.server_to_client.PutIdentifierType.TEXT_STRING",
+                "kmipkit.server_to_client.PutIdentifierType.REFERENCE",
+                "kmipkit.server_to_client.PutIdentifierType.NAME_REFERENCE",
+                "kmipkit.server_to_client.PutItemDetails.replaced_identifier_type",
+                "kmipkit.server_to_client.RoleReversedSession.resume_client",
                 "kmipkit.server_to_client.parse_notify_attribute_references",
+                "kmipkit.client.BatchItemResult.ephemeral_unique_identifiers",
                 "kmipkit.key_usage",
                 "kmipkit.key_usage.KeyUsage",
                 *(
