@@ -34,6 +34,24 @@ public final class Client implements AutoCloseable {
         return new Client(nativeClient);
     }
 
+    /** Consumes this client to receive requests on its existing raw TTLV/TLS socket. */
+    public RoleReversedSession reverseEndpointRole(CodecLimits limits)
+            throws ClientOperationException {
+        return reverseEndpointRole(limits, null);
+    }
+
+    /** Reverses the endpoint role with exchange-local timeout overrides. */
+    public RoleReversedSession reverseEndpointRole(CodecLimits limits, @Nullable RequestOptions options)
+            throws ClientOperationException {
+        if (limits == null) {
+            throw new InvalidInputException("codec limits are required");
+        }
+        long[] nativeLimits = NativeExtensionRegistry.codecLimitValues(limits);
+        long[] nativeTimeouts = options == null ? null : timeoutValues(options);
+        return RoleReversedSession.fromNativeHandle(
+                NativeExtensionRegistry.clientReverseEndpointRole(handle.transfer(), nativeLimits, nativeTimeouts));
+    }
+
     /** Executes one caller-ordered typed batch using the canonical TTLV codec limits. */
     public ClientBatchResponse execute(ClientBatch batch, CodecLimits limits)
             throws ClientOperationException {

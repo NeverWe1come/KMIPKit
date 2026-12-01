@@ -88,6 +88,49 @@ impl ServerResponseBuilder {
         unique_id: Option<Vec<u8>>,
         payload: Structure,
     ) -> Result<(), ProtocolError> {
+        self.add_result_item(operation, unique_id, 0, Some(payload))
+    }
+
+    /// Adds a successful acknowledgement with no Response Payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the item cannot be assembled.
+    pub fn add_acknowledgement(
+        &mut self,
+        operation: u32,
+        unique_id: Option<Vec<u8>>,
+    ) -> Result<(), ProtocolError> {
+        self.add_result_item(operation, unique_id, 0, None)
+    }
+
+    /// Adds an Operation Undone result for an operation reverted by the handler.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the item cannot be assembled.
+    pub fn add_undone_item(
+        &mut self,
+        operation: u32,
+        unique_id: Option<Vec<u8>>,
+    ) -> Result<(), ProtocolError> {
+        self.add_result_item(operation, unique_id, 3, Some(Structure::new()))
+    }
+
+    /// Moves the last response item into another builder.
+    pub fn move_last_item_to(&mut self, target: &mut Self) {
+        if let Some(item) = self.items.pop() {
+            target.add_item(item);
+        }
+    }
+
+    fn add_result_item(
+        &mut self,
+        operation: u32,
+        unique_id: Option<Vec<u8>>,
+        status: u32,
+        payload: Option<Structure>,
+    ) -> Result<(), ProtocolError> {
         let mut item_structure = Structure::new();
         item_structure
             .try_push(item(OPERATION_TAG, Value::enumeration(operation))?)
@@ -98,11 +141,13 @@ impl ServerResponseBuilder {
                 .map_err(protocol_model_error)?;
         }
         item_structure
-            .try_push(item(RESULT_STATUS_TAG, Value::enumeration(0))?) // Success = 0
+            .try_push(item(RESULT_STATUS_TAG, Value::enumeration(status))?)
             .map_err(protocol_model_error)?;
-        item_structure
-            .try_push(item(RESPONSE_PAYLOAD_TAG, Value::structure(payload))?)
-            .map_err(protocol_model_error)?;
+        if let Some(payload) = payload {
+            item_structure
+                .try_push(item(RESPONSE_PAYLOAD_TAG, Value::structure(payload))?)
+                .map_err(protocol_model_error)?;
+        }
 
         self.items.push(item_structure);
         Ok(())
@@ -215,8 +260,11 @@ impl ServerResponseBuilder {
         operation: u32,
         payload: Option<Structure>,
     ) -> Result<ResponseMessage, ProtocolError> {
-        let p = payload.unwrap_or_default();
-        self.add_success_item(operation, None, p)?;
+        if matches!(operation, 0x1B | 0x1C) && payload.is_none() {
+            self.add_acknowledgement(operation, None)?;
+        } else {
+            self.add_success_item(operation, None, payload.unwrap_or_default())?;
+        }
         self.build()
     }
 

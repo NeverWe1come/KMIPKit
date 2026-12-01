@@ -221,6 +221,7 @@ dependencies = [
  "kmipkit-test-support",
  "kmipkit-transport",
  "kmipkit-ttlv",
+ "openssl",
  "quick-xml",
  "quickcheck",
  "roxmltree",

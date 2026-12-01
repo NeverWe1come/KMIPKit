@@ -249,6 +249,11 @@ public final class NativeExtensionRegistry {
     public static native long extensionDefinitionValidate(long definition, long value, long[] codecLimits);
     public static native long clientConfigurationCreate(long registry);
     public static native long clientConfigurationWithWireEncoding(long configuration, int encoding);
+    public static native long clientConfigurationWithServerHashedPasswordSecrets(
+            long configuration, byte[] s1, byte[] s2);
+    public static native long clientReverseEndpointRole(long client, long[] limits, long[] timeouts)
+            throws ClientOperationException;
+
     public static native long clientConfigurationWithProtocolVersion(
             long configuration, int major, int minor);
     public static native int clientConfigurationWireEncoding(long configuration);

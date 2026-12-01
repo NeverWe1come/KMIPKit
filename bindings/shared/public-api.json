@@ -758085,6 +758085,78 @@
           "name": "kmipkit_client_batch_item_response_set_defaults_present"
         }
       }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_client_reverse_endpoint_role_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_client_reverse_endpoint_role_v1",
+      "capabilityId": "c_parity_coverage",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ],
+      "declarationState": "declared",
+      "parityScope": "c-only",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_client_reverse_endpoint_role_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_client_configuration_with_server_hashed_password_secrets_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_client_configuration_with_server_hashed_password_secrets_v1",
+      "capabilityId": "c_parity_coverage",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ],
+      "declarationState": "declared",
+      "parityScope": "c-only",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_client_configuration_with_server_hashed_password_secrets_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_server_request_dispatcher_dispatch_v8",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_server_request_dispatcher_dispatch_v8",
+      "capabilityId": "c_parity_coverage",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ],
+      "declarationState": "declared",
+      "parityScope": "c-only",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_server_request_dispatcher_dispatch_v8"
+        }
+      }
     }
   ],
   "approvedExclusions": [

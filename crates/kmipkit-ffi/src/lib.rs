@@ -1525,3 +1525,15 @@ pub struct kmipkit_server_request_handler_v7_t {
         ) -> u32,
     >,
 }
+
+/// S2C v8 handler with optional transaction callbacks for Undo batches.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct kmipkit_server_request_handler_v8_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub base: kmipkit_server_request_handler_v7_t,
+    pub begin_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void) -> u8>,
+    pub commit_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void)>,
+    pub rollback_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void)>,
+}

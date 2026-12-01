@@ -152,13 +152,7 @@ pub unsafe extern "C" fn kmipkit_client_create_mtls_v1(
         let HandleValue::Configuration(configuration) = &configuration.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        let client_configuration =
-            kmipkit_client::extension_registry::ClientConfiguration::from_shared_registry(
-                configuration.shared_extension_registry(),
-            )
-            .with_wire_encoding(configuration.wire_encoding())
-            .with_protocol_version(configuration.protocol_version());
-        match kmipkit_client::Client::new(client_configuration, transport) {
+        match kmipkit_client::Client::new(configuration.clone(), transport) {
             Ok(client) => {
                 *out = try_ffi!(try_make_handle(
                     Kind::Client,

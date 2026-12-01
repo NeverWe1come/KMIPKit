@@ -9,7 +9,7 @@ use crate::{
 use crate::{
     kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_capabilities_v2_t, kmipkit_s2c_capabilities_v3_t,
     kmipkit_server_request_handler_v5_t, kmipkit_server_request_handler_v6_t,
-    kmipkit_server_request_handler_v7_t,
+    kmipkit_server_request_handler_v7_t, kmipkit_server_request_handler_v8_t,
 };
 use crate::{kmipkit_server_request_handler_v3_t, kmipkit_server_request_handler_v4_t};
 use zeroize::{Zeroize, Zeroizing};
@@ -1015,11 +1015,7 @@ pub extern "C" fn kmipkit_client_create(
         if let Err(status) = reference_handle(transport_handle, Kind::TransportConfig) {
             return record_ffi_error(status);
         }
-        let client_configuration = client_extension::ClientConfiguration::from_shared_registry(
-            configuration.shared_extension_registry(),
-        )
-        .with_wire_encoding(configuration.wire_encoding())
-        .with_protocol_version(configuration.protocol_version());
+        let client_configuration = configuration.clone();
         let transport_configuration = match owned_payload(transport_handle, Kind::TransportConfig) {
             Ok(HandleValue::TransportConfig(configuration)) => *configuration,
             Ok(_) => return record_ffi_error(ERROR_INVALID_INPUT),
@@ -11209,10 +11205,40 @@ struct CServerRequestHandlerAdapterV3 {
     handler_v5: Option<kmipkit_server_request_handler_v5_t>,
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
     handler_v7: Option<kmipkit_server_request_handler_v7_t>,
+    handler_v8: Option<kmipkit_server_request_handler_v8_t>,
     current_batch_item_id: Option<Vec<u8>>,
 }
 
 impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
+    fn begin_undo_batch(&mut self) -> bool {
+        self.handler_v8
+            .and_then(|handler| handler.begin_undo_batch)
+            .is_some_and(|callback| {
+                // SAFETY: the callback and user data are valid for this dispatch.
+                unsafe { callback(self.handler.user_data) == 1 }
+            })
+    }
+
+    fn commit_undo_batch(&mut self) {
+        if let Some(callback) = self
+            .handler_v8
+            .and_then(|handler| handler.commit_undo_batch)
+        {
+            // SAFETY: the callback and user data are valid for this dispatch.
+            unsafe { callback(self.handler.user_data) };
+        }
+    }
+
+    fn rollback_undo_batch(&mut self) {
+        if let Some(callback) = self
+            .handler_v8
+            .and_then(|handler| handler.rollback_undo_batch)
+        {
+            // SAFETY: the callback and user data are valid for this dispatch.
+            unsafe { callback(self.handler.user_data) };
+        }
+    }
+
     fn set_current_batch_item(&mut self, item: &kmipkit_client::ServerRequestItemView<'_>) {
         self.current_batch_item_id = item.unique_batch_item_id().map(<[u8]>::to_vec);
     }
@@ -11868,6 +11894,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v3(
             handler_v5: None,
             handler_v6: None,
             handler_v7: None,
+            handler_v8: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -11926,6 +11953,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v4(
             handler_v5: None,
             handler_v6: None,
             handler_v7: None,
+            handler_v8: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -11958,7 +11986,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v5(
         if handler_ref.abi_version != 5 || handler_ref.struct_size != req_size {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, None, out)
+        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, None, None, out)
     })
 }
 
@@ -11983,7 +12011,15 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v6(
         {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, &handler.base, Some(*handler), None, out)
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &handler.base,
+            Some(*handler),
+            None,
+            None,
+            out,
+        )
     })
 }
 
@@ -12023,6 +12059,67 @@ pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v7(
             &handler.base.base,
             Some(handler.base),
             Some(*handler),
+            None,
+            out,
+        )
+    })
+}
+
+/// Dispatches a batch with optional transactional Undo callbacks.
+///
+/// # Safety
+/// Handler pointers, callbacks, user data and output must remain valid throughout dispatch.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v8(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    batch: *mut kmipkit_incoming_server_batch_t,
+    handler: *const kmipkit_server_request_handler_v8_t,
+    out_response: *mut *mut kmipkit_response_message_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        if handler.is_null() || !handler.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller initializes these fields even when using a different
+        // record version. Check the header before accessing the rest of the record.
+        let (struct_size, abi_version) = unsafe {
+            (
+                ptr::addr_of!((*handler).struct_size).read(),
+                ptr::addr_of!((*handler).abi_version).read(),
+            )
+        };
+        if abi_version != 8
+            || struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v8_t>()
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let handler = unsafe { &*handler };
+        let v7 = handler.base;
+        let v6 = v7.base;
+        let v5 = v6.base;
+        let callbacks = [
+            handler.begin_undo_batch.is_some(),
+            handler.commit_undo_batch.is_some(),
+            handler.rollback_undo_batch.is_some(),
+        ];
+        if v7.abi_version != 7
+            || v7.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v7_t>()
+            || v6.abi_version != 6
+            || v6.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v6_t>()
+            || v5.abi_version != 5
+            || v5.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v5_t>()
+            || callbacks.iter().any(|present| *present != callbacks[0])
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &v5,
+            Some(v6),
+            Some(v7),
+            Some(*handler),
             out,
         )
     })
@@ -12034,6 +12131,7 @@ fn dispatch_server_request_v5(
     handler_ref: &kmipkit_server_request_handler_v5_t,
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
     handler_v7: Option<kmipkit_server_request_handler_v7_t>,
+    handler_v8: Option<kmipkit_server_request_handler_v8_t>,
     out: &mut *mut kmipkit_response_message_t,
 ) -> i32 {
     let disp_handle = read_handle!(dispatcher, ServerRequestDispatcher);
@@ -12071,6 +12169,7 @@ fn dispatch_server_request_v5(
         handler_v5: Some(*handler_ref),
         handler_v6,
         handler_v7,
+        handler_v8,
         current_batch_item_id: None,
     };
     match disp.dispatch(batch_val, &mut adapter) {
@@ -12490,6 +12589,84 @@ pub extern "C" fn kmipkit_version_gate_validate_attribute_mutation(
         match kmipkit_protocol::VersionGate::validate_attribute_mutation(pv, attribute_tag) {
             Ok(()) => SUCCESS,
             Err(_) => record_ffi_error(ERROR_INVALID_INPUT),
+        }
+    })
+}
+
+/// Copies S1 and S2 and returns a new immutable client configuration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_configuration_with_server_hashed_password_secrets_v1(
+    configuration: *mut kmipkit_client_configuration_t,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    out_configuration: *mut *mut kmipkit_client_configuration_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_configuration);
+        let configuration = read_handle!(configuration, Configuration);
+        let HandleValue::Configuration(configuration) = &configuration.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if s1_len == 0 || s2_len == 0 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let s1 = kmipkit_protocol::SecretBytes::new(try_ffi!(copy_transport_span(s1, s1_len, 64)));
+        let s2 = kmipkit_protocol::SecretBytes::new(try_ffi!(copy_transport_span(s2, s2_len, 64)));
+        let configuration = configuration
+            .clone()
+            .with_server_hashed_password_secrets(s1, s2);
+        *out = try_ffi!(try_make_handle(
+            Kind::Configuration,
+            HandleValue::Configuration(configuration)
+        ));
+        SUCCESS
+    })
+}
+
+/// Negotiates role reversal on the current raw TLS connection.
+///
+/// Once the client is consumed, its slot is cleared even if negotiation fails.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_reverse_endpoint_role_v1(
+    client: *mut *mut kmipkit_client_t,
+    limits: *mut kmipkit_codec_limits_t,
+    options: *const kmipkit_request_options_v1_t,
+    out_session: *mut *mut kmipkit_role_reversed_session_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_session);
+        let options = if options.is_null() {
+            RequestOptions::default()
+        } else {
+            try_ffi!(request_options_from_pointer_v1(options))
+        };
+        let limits = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits) = &limits.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if client.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller supplies its writable, owned client slot.
+        let client_slot = unsafe { &mut *client };
+        let HandleValue::Client(owner) = try_ffi!(owned_payload(*client_slot, Kind::Client)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *client_slot = ptr::null_mut();
+        let Ok(client) = owner.into_inner() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match client.reverse_endpoint_role(limits, &options) {
+            Ok(session) => {
+                *out = try_ffi!(try_make_handle(
+                    Kind::RoleReversedSession,
+                    HandleValue::RoleReversedSession(Arc::new(Mutex::new(session)))
+                ));
+                SUCCESS
+            }
+            Err(error) => record_client_error(&error),
         }
     })
 }

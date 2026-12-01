@@ -17,6 +17,18 @@ public final class KmipClient implements AutoCloseable {
     public static KmipClient create(ClientConfiguration configuration, TransportConfiguration transport) {
         return new KmipClient(org.kmipkit.extensions.Client.create(configuration, transport));
     }
+    /** Consumes this client to reverse the endpoint role on the same raw TTLV/TLS socket. */
+    public org.kmipkit.extensions.RoleReversedSession reverseEndpointRole(CodecLimits limits)
+            throws org.kmipkit.ClientOperationException {
+        return client.reverseEndpointRole(limits);
+    }
+
+    /** Reverses the endpoint role with exchange-local timeout overrides. */
+    public org.kmipkit.extensions.RoleReversedSession reverseEndpointRole(CodecLimits limits, RequestOptions options)
+            throws org.kmipkit.ClientOperationException {
+        return client.reverseEndpointRole(limits, options);
+    }
+
     public FluentRequest request() { return new FluentRequest(this); }
     /** Executes a typed Create Symmetric Key request with the client's inherited timeout policy. */
     public ClientBatchResponse createSymmetricKey(SymmetricKeyRequest request, CodecLimits limits)

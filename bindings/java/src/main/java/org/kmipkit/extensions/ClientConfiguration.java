@@ -57,6 +57,16 @@ public final class ClientConfiguration implements AutoCloseable {
         return new ClientConfiguration(nativeHandle, definitions, limits, wireEncoding, version);
     }
 
+    /** Copies S1 and S2 into a configuration that verifies KMIP 3.0 Hashed Password proofs. */
+    public ClientConfiguration withServerHashedPasswordSecrets(byte[] s1, byte[] s2) {
+        if (s1 == null || s2 == null) {
+            throw new InvalidInputException("Hashed Password proof secrets are required");
+        }
+        long nativeHandle = handle.withValue(value ->
+                NativeExtensionRegistry.clientConfigurationWithServerHashedPasswordSecrets(value, s1, s2));
+        return new ClientConfiguration(nativeHandle, definitions, limits, wireEncoding, protocolVersion);
+    }
+
     /** Returns the default encoding, which is TTLV for a newly created configuration. */
     public WireEncoding wireEncoding() {
         return wireEncoding;

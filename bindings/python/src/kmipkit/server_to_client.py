@@ -282,6 +282,21 @@ class _CtypesServerRequestHandlerV7(ctypes.Structure):
     ]
 
 
+_BEGIN_UNDO_CALLBACK = ctypes.CFUNCTYPE(ctypes.c_uint8, ctypes.c_void_p)
+_FINISH_UNDO_CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+
+
+class _CtypesServerRequestHandlerV8(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesServerRequestHandlerV7),
+        ("begin_undo_batch", _BEGIN_UNDO_CALLBACK),
+        ("commit_undo_batch", _FINISH_UNDO_CALLBACK),
+        ("rollback_undo_batch", _FINISH_UNDO_CALLBACK),
+    ]
+
+
 # --- Data models ---
 
 @dataclass(frozen=True, slots=True)
@@ -442,6 +457,16 @@ class PutItemDetails:
 
 class ServerRequestHandler(ABC):
     """Callback interface for processing incoming server-to-client operations."""
+
+    def begin_undo_batch(self) -> bool:
+        """Start an Undo transaction and return True only if rollback is supported."""
+        return False
+
+    def commit_undo_batch(self) -> None:
+        """Commit the transaction started by begin_undo_batch."""
+
+    def rollback_undo_batch(self) -> None:
+        """Revert all effects of the active Undo transaction."""
 
     @abstractmethod
     def handle_discover_versions(
@@ -1860,12 +1885,42 @@ class ServerRequestDispatcher(_S2cHandle):
             handle_notify_v2=cb_notif_v2,
         )
 
+        transaction_errors: list[BaseException] = []
+
+        def begin_undo(_: Any) -> int:
+            try:
+                return int(handler.begin_undo_batch() is True)
+            except BaseException as exc:
+                transaction_errors.append(exc)
+                return 0
+
+        def rollback_undo(_: Any) -> None:
+            try:
+                handler.rollback_undo_batch()
+            except BaseException as exc:
+                transaction_errors.append(exc)
+
+        def commit_undo(user_data: Any) -> None:
+            try:
+                handler.commit_undo_batch()
+            except BaseException as exc:
+                transaction_errors.append(exc)
+                rollback_undo(user_data)
+
+        h_v8 = _CtypesServerRequestHandlerV8(
+            struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV8),
+            abi_version=8,
+            base=h_v7,
+            begin_undo_batch=_BEGIN_UNDO_CALLBACK(begin_undo),
+            commit_undo_batch=_FINISH_UNDO_CALLBACK(commit_undo),
+            rollback_undo_batch=_FINISH_UNDO_CALLBACK(rollback_undo),
+        )
         lib_c = secret_callback_library()
-        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v7
+        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v8
         dispatch_fn.argtypes = [
             ctypes.c_void_p,
             ctypes.c_void_p,
-            ctypes.POINTER(_CtypesServerRequestHandlerV7),
+            ctypes.POINTER(_CtypesServerRequestHandlerV8),
             ctypes.POINTER(ctypes.c_void_p),
         ]
         dispatch_fn.restype = ctypes.c_int32
@@ -1875,7 +1930,11 @@ class ServerRequestDispatcher(_S2cHandle):
         out_resp = ctypes.c_void_p(0)
 
         with _NATIVE_CALL_LOCK:
-            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v7), ctypes.byref(out_resp))
+            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v8), ctypes.byref(out_resp))
+        if transaction_errors:
+            if out_resp.value:
+                ResponseMessage._from_native_address(out_resp.value).close()
+            raise transaction_errors[0]
         errors.raise_for_status(status)
         if not out_resp.value:
             errors.raise_for_status(7)

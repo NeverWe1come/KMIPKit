@@ -220,7 +220,7 @@ static SET_ENDPOINT_ROLE_FIELDS: &[FieldDescriptor] = &[
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R300",
         name: "Endpoint Role",
-        tag: FieldTag::Exact(0x0042_0172),
+        tag: FieldTag::Exact(0x0042_0151),
         types: TYPE_ENUMERATION,
         min_count: 1,
         max_count: Some(1),
@@ -457,8 +457,8 @@ pub fn validate_operation_payload_for_version(
         );
     }
     let descriptor = match operation {
-        0x0000_0038 => RequestSchemaDescriptor {
-            source: "§6.1.57",
+        0x0000_0032 => RequestSchemaDescriptor {
+            source: "§6.1.54",
             fields: SET_ENDPOINT_ROLE_FIELDS,
         },
         0x0000_003C => RequestSchemaDescriptor {
@@ -809,16 +809,16 @@ const fn request_schema_for_operation_code(operation: u32) -> Option<RequestPayl
         0x0000_002B => RequestPayloadSchema::Export,
         0x0000_002C => RequestPayloadSchema::Log,
         0x0000_002D => RequestPayloadSchema::Login,
-        0x0000_002E => RequestPayloadSchema::DelegatedLogin,
-        0x0000_002F => RequestPayloadSchema::Logout,
+        0x0000_002E => RequestPayloadSchema::Logout,
+        0x0000_002F => RequestPayloadSchema::DelegatedLogin,
         0x0000_0030 => RequestPayloadSchema::AdjustAttribute,
         0x0000_0031 => RequestPayloadSchema::SetAttribute,
-        0x0000_0032 => RequestPayloadSchema::SetDefaults,
-        0x0000_0033 => RequestPayloadSchema::ReProvision,
-        0x0000_0034 => RequestPayloadSchema::Pkcs11,
-        0x0000_0035 => RequestPayloadSchema::Interop,
-        0x0000_0036 => RequestPayloadSchema::SetConstraints,
-        0x0000_0037 => RequestPayloadSchema::GetConstraints,
+        0x0000_0033 => RequestPayloadSchema::Pkcs11,
+        0x0000_0034 => RequestPayloadSchema::Interop,
+        0x0000_0035 => RequestPayloadSchema::ReProvision,
+        0x0000_0036 => RequestPayloadSchema::SetDefaults,
+        0x0000_0037 => RequestPayloadSchema::SetConstraints,
+        0x0000_0038 => RequestPayloadSchema::GetConstraints,
         0x0000_0039 => RequestPayloadSchema::QueryAsyncRequests,
         0x0000_003A => RequestPayloadSchema::Process,
         0x0000_003B => RequestPayloadSchema::Ping,
@@ -1071,3 +1071,39 @@ fn push_field_issue(
 #[cfg(test)]
 #[path = "../../tests/support/schema_contract_tests.rs"]
 mod schema_contract_tests;
+
+#[cfg(test)]
+mod operation_code_tests {
+    use super::*;
+
+    #[test]
+    fn operation_codes_follow_oasis_operation_enumeration() {
+        // KMIP 2.1 Table 470 and KMIP 3.0 CSD02 Table 584.
+        for (code, schema) in [
+            (0x2E, RequestPayloadSchema::Logout),
+            (0x2F, RequestPayloadSchema::DelegatedLogin),
+            (0x33, RequestPayloadSchema::Pkcs11),
+            (0x34, RequestPayloadSchema::Interop),
+            (0x35, RequestPayloadSchema::ReProvision),
+            (0x36, RequestPayloadSchema::SetDefaults),
+            (0x37, RequestPayloadSchema::SetConstraints),
+            (0x38, RequestPayloadSchema::GetConstraints),
+        ] {
+            assert_eq!(request_schema_for_operation_code(code), Some(schema));
+        }
+
+        let empty = kmipkit_ttlv::Structure::new();
+        let role = crate::SetEndpointRoleRequest::new(crate::EndpointRole::SERVER)
+            .to_ttlv_payload()
+            .unwrap();
+        for version in [crate::ProtocolVersion::V2_1, crate::ProtocolVersion::V3_0] {
+            assert!(
+                validate_operation_payload_for_version(0x38, &empty.view(), version).is_valid()
+            );
+            assert!(validate_operation_payload_for_version(0x32, &role.view(), version).is_valid());
+            assert!(
+                !validate_operation_payload_for_version(0x32, &empty.view(), version).is_valid()
+            );
+        }
+    }
+}

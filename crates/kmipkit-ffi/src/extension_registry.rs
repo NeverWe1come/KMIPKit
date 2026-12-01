@@ -4334,11 +4334,7 @@ pub extern "C" fn kmipkit_client_configuration_with_wire_encoding(
         let HandleValue::Configuration(configuration) = &configuration.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        let configured = client_extension::ClientConfiguration::from_shared_registry(
-            configuration.shared_extension_registry(),
-        )
-        .with_wire_encoding(encoding)
-        .with_protocol_version(configuration.protocol_version());
+        let configured = configuration.clone().with_wire_encoding(encoding);
         *out = try_ffi!(try_make_handle(
             Kind::Configuration,
             HandleValue::Configuration(configured)
@@ -4360,11 +4356,9 @@ pub extern "C" fn kmipkit_client_configuration_with_protocol_version(
         let HandleValue::Configuration(configuration) = &configuration.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        let configured = client_extension::ClientConfiguration::from_shared_registry(
-            configuration.shared_extension_registry(),
-        )
-        .with_wire_encoding(configuration.wire_encoding())
-        .with_protocol_version(kmipkit_protocol::ProtocolVersion::from_raw(major, minor));
+        let configured = configuration
+            .clone()
+            .with_protocol_version(kmipkit_protocol::ProtocolVersion::from_raw(major, minor));
         *out = try_ffi!(try_make_handle(
             Kind::Configuration,
             HandleValue::Configuration(configured)

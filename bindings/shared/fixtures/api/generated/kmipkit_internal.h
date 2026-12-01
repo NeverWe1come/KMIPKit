@@ -1463,6 +1463,7 @@ typedef struct kmipkit_server_request_handler_v4_t kmipkit_server_request_handle
 typedef struct kmipkit_server_request_handler_v5_t kmipkit_server_request_handler_v5_t;
 typedef struct kmipkit_server_request_handler_v6_t kmipkit_server_request_handler_v6_t;
 typedef struct kmipkit_server_request_handler_v7_t kmipkit_server_request_handler_v7_t;
+typedef struct kmipkit_server_request_handler_v8_t kmipkit_server_request_handler_v8_t;
 typedef struct kmipkit_client_async_operation_outcome_t kmipkit_client_async_operation_outcome_t;
 typedef struct kmipkit_client_batch_t kmipkit_client_batch_t;
 typedef struct kmipkit_client_batch_item_t kmipkit_client_batch_item_t;
@@ -2254,6 +2255,19 @@ struct kmipkit_server_request_handler_v7_t {
     uint32_t (*handle_query_v3)(void * user_data, const kmipkit_server_request_item_view_v1_t * item_view, uint32_t query_function_flags, kmipkit_s2c_capabilities_v3_t * out_capabilities, kmipkit_s2c_operation_result_v1_t * out_result);
     uint32_t (*handle_notify_v2)(void * user_data, const kmipkit_server_request_item_view_v1_t * item_view, const kmipkit_unique_identifier_v1_t * unique_identifier, const uint8_t * attributes_ttlv_data, uint64_t attributes_ttlv_length, const uint8_t * deleted_references_ttlv_data, uint64_t deleted_references_ttlv_length, kmipkit_s2c_operation_result_v1_t * out_result);
 };
+
+/* Optional callbacks must all be absent or all be present. They use base.base.base.user_data.
+ * A begin callback returns 1 only after starting a transaction that it can commit or roll back.
+ * Callbacks run synchronously and must not reenter this dispatcher. */
+struct kmipkit_server_request_handler_v8_t {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    kmipkit_server_request_handler_v7_t base;
+    uint8_t (*begin_undo_batch)(void * user_data);
+    void (*commit_undo_batch)(void * user_data);
+    void (*rollback_undo_batch)(void * user_data);
+};
+
 
 
 void kmipkit_add_attribute_request_release(kmipkit_add_attribute_request_t *handle);
@@ -3483,6 +3497,8 @@ int32_t kmipkit_client_configuration_protocol_version(kmipkit_client_configurati
 int32_t kmipkit_client_configuration_wire_encoding(kmipkit_client_configuration_t * configuration, uint32_t * out_encoding);
 /* KMIPKIT-0050-FR-017, KMIPKIT-0053-FR-018 */
 int32_t kmipkit_client_configuration_with_protocol_version(kmipkit_client_configuration_t * configuration, int32_t major, int32_t minor, kmipkit_client_configuration_t ** out_configuration);
+/* Copies S1 and S2 into a new immutable configuration. The caller owns and clears its buffers. */
+int32_t kmipkit_client_configuration_with_server_hashed_password_secrets_v1(kmipkit_client_configuration_t * configuration, const uint8_t * s1, uint64_t s1_len, const uint8_t * s2, uint64_t s2_len, kmipkit_client_configuration_t ** out_configuration);
 /* KMIPKIT-0057-FR-001, KMIPKIT-0057-FR-005 */
 int32_t kmipkit_client_configuration_with_wire_encoding(kmipkit_client_configuration_t * configuration, kmipkit_wire_encoding_t encoding, kmipkit_client_configuration_t ** out_configuration);
 /* KMIPKIT-0007-FR-001, KMIPKIT-0007-FR-006, KMIPKIT-0007-FR-008, KMIPKIT-0043-FR-003, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-021, KMIPKIT-0057-FR-005 */
@@ -4791,6 +4807,8 @@ void kmipkit_client_listener_release(kmipkit_client_listener_t * listener);
 int32_t kmipkit_client_listener_connection_recv_batch(kmipkit_client_listener_connection_t * connection, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_incoming_server_batch_t ** out_batch);
 int32_t kmipkit_client_listener_connection_send_response(kmipkit_client_listener_connection_t * connection, kmipkit_response_message_t * response, uint64_t timeout_ms);
 int32_t kmipkit_client_listener_connection_into_role_reversed(kmipkit_client_listener_connection_t * connection, kmipkit_role_reversed_session_t ** out_session);
+/* Negotiates on raw TTLV/TLS. Clears *client when consumed, even on negotiation failure. NULL options select the defaults. */
+int32_t kmipkit_client_reverse_endpoint_role_v1(kmipkit_client_t ** client, kmipkit_codec_limits_t * limits, const kmipkit_request_options_v1_t * options, kmipkit_role_reversed_session_t ** out_session);
 int32_t kmipkit_client_listener_connection_close(kmipkit_client_listener_connection_t * connection);
 void kmipkit_client_listener_connection_release(kmipkit_client_listener_connection_t * connection);
 
@@ -4825,6 +4843,8 @@ int32_t kmipkit_server_request_dispatcher_dispatch_v4(kmipkit_server_request_dis
 int32_t kmipkit_server_request_dispatcher_dispatch_v5(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v5_t * handler, kmipkit_response_message_t ** out_response);
 int32_t kmipkit_server_request_dispatcher_dispatch_v6(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v6_t * handler, kmipkit_response_message_t ** out_response);
 int32_t kmipkit_server_request_dispatcher_dispatch_v7(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v7_t * handler, kmipkit_response_message_t ** out_response);
+/* Dispatches with optional transaction callbacks for Undo batches. */
+int32_t kmipkit_server_request_dispatcher_dispatch_v8(kmipkit_server_request_dispatcher_t * dispatcher, kmipkit_incoming_server_batch_t * batch, const kmipkit_server_request_handler_v8_t * handler, kmipkit_response_message_t ** out_response);
 void kmipkit_server_request_dispatcher_release(kmipkit_server_request_dispatcher_t * dispatcher);
 
 /* Server-to-Client helpers */

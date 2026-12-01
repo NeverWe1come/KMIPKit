@@ -240,9 +240,21 @@ struct TestHandler {
     put_called: bool,
     query_called: bool,
     set_endpoint_role_called: bool,
+    supports_undo: bool,
+    undo_rolled_back: bool,
+    fail_put: bool,
 }
 
 impl ServerRequestHandler for TestHandler {
+    fn begin_undo_batch(&mut self) -> bool {
+        self.supports_undo
+    }
+
+    fn rollback_undo_batch(&mut self) {
+        self.undo_rolled_back = true;
+        self.notify_called = false;
+    }
+
     fn set_current_batch_item_id(&mut self, id: Option<&[u8]>) {
         self.batch_item_ids.push(id.map(<[u8]>::to_vec));
     }
@@ -270,6 +282,14 @@ impl ServerRequestHandler for TestHandler {
         _request: &ServerPutRequest,
     ) -> Result<ServerPutResponse, KmipOperationResult> {
         self.put_called = true;
+        if self.fail_put {
+            return Err(KmipOperationResult::new(
+                ResultStatus::from_raw(1),
+                Some(ResultReason::from_raw(7)),
+                None,
+            )
+            .unwrap());
+        }
         Ok(ServerPutResponse::new())
     }
 
@@ -1244,4 +1264,26 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
     let mut non_struct_bytes = Vec::new();
     encode_item(&non_struct, &mut non_struct_bytes);
     assert!(IncomingServerBatch::from_ttlv_bytes(&non_struct_bytes, &limits).is_err());
+}
+
+#[test]
+fn undo_reverts_prior_handler_effects_and_reports_undone() {
+    let bytes = make_test_request_batch_ttlv_with_continuation(Some(3));
+    let batch = IncomingServerBatch::from_ttlv_bytes(&bytes, &CodecLimits::defaults()).unwrap();
+    let mut handler = TestHandler {
+        supports_undo: true,
+        fail_put: true,
+        ..TestHandler::default()
+    };
+    let response = ServerRequestDispatcher::new()
+        .dispatch(&batch, &mut handler)
+        .unwrap();
+    let statuses = response
+        .batch_items()
+        .map(|item| item.result_status().unwrap().raw())
+        .collect::<Vec<_>>();
+    assert_eq!(statuses, [3, 3, 1]);
+    assert!(handler.undo_rolled_back);
+    assert!(!handler.notify_called);
+    assert!(!handler.query_called);
 }

@@ -2535,6 +2535,7 @@ else:
         kmipkit_client_listener_connection_t * connection,
         kmipkit_response_message_t * response,
         uint64_t timeout_ms);
+    int32_t kmipkit_client_reverse_endpoint_role_v1(kmipkit_client_t ** client, kmipkit_codec_limits_t * limits, const kmipkit_request_options_v1_t * options, kmipkit_role_reversed_session_t ** out_session);
     int32_t kmipkit_client_listener_connection_into_role_reversed(
         kmipkit_client_listener_connection_t * connection,
         kmipkit_role_reversed_session_t ** out_session);

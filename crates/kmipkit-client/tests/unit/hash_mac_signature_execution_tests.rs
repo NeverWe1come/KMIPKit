@@ -436,12 +436,16 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             unique_batch_item_id: Some(b"hash-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
         },
         BatchIdentity {
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
         },
     ];
     let responses = [
@@ -450,12 +454,16 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             unique_batch_item_id: Some(b"sign-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
         },
         BatchIdentity {
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
         },
     ];
 

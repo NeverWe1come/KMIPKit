@@ -239,10 +239,13 @@ impl RegisteredExtensionValue {
 ///
 /// The production transport constructor can consume this configuration
 /// without rebuilding or sharing registry state between clients.
+#[derive(Clone)]
 pub struct ClientConfiguration {
     extension_registry: Arc<ClientExtensionRegistry>,
     wire_encoding: crate::WireEncoding,
     protocol_version: kmipkit_protocol::ProtocolVersion,
+    server_hashed_password_secrets:
+        Option<Arc<(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes)>>,
 }
 
 /// A registry-validated extension and its caller-selected request criticality.
@@ -312,6 +315,7 @@ impl ClientConfiguration {
             extension_registry: Arc::new(extension_registry),
             wire_encoding: crate::WireEncoding::Ttlv,
             protocol_version: kmipkit_protocol::ProtocolVersion::V2_1,
+            server_hashed_password_secrets: None,
         }
     }
 
@@ -323,6 +327,7 @@ impl ClientConfiguration {
             extension_registry,
             wire_encoding: crate::WireEncoding::Ttlv,
             protocol_version: kmipkit_protocol::ProtocolVersion::V2_1,
+            server_hashed_password_secrets: None,
         }
     }
 
@@ -364,6 +369,26 @@ impl ClientConfiguration {
     #[must_use]
     pub const fn wire_encoding(&self) -> crate::WireEncoding {
         self.wire_encoding
+    }
+
+    /// Supplies S1 and S2 for verifying a KMIP 3.0 Server Hashed Password proof.
+    ///
+    /// Use the secrets derived for the same credential and hashing algorithm
+    /// as the Authentication header. The bytes are zeroized on drop.
+    #[must_use]
+    pub fn with_server_hashed_password_secrets(
+        mut self,
+        s1: kmipkit_protocol::SecretBytes,
+        s2: kmipkit_protocol::SecretBytes,
+    ) -> Self {
+        self.server_hashed_password_secrets = Some(Arc::new((s1, s2)));
+        self
+    }
+
+    pub(crate) fn server_hashed_password_secrets(
+        &self,
+    ) -> Option<&(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes)> {
+        self.server_hashed_password_secrets.as_deref()
     }
 
     /// Returns the registry owned by this client configuration.

@@ -381,13 +381,30 @@ impl EncapsulateResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        Self::convert(item, false)
+    }
+
+    /// Parses Encapsulate with intentionally omitted Data.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the response is invalid or includes Data.
+    pub fn try_from_response_item_without_data(
+        item: ResponseBatchItemView<'_>,
+    ) -> Result<Self, Kmip30OperationError> {
+        Self::convert(item, true)
+    }
+
+    fn convert(
+        item: ResponseBatchItemView<'_>,
+        omit_data: bool,
+    ) -> Result<Self, Kmip30OperationError> {
         let (result, parsed, response_ttlv) =
             parse_typed_success_response(item, ENCAPSULATE_OPERATION, "Encapsulate", |payload| {
-                parse_encapsulate_payload(&payload)
+                parse_encapsulate_payload(&payload, omit_data)
             })?;
-        let (unique_identifier, data) = parsed.map_or((None, None), |(identifier, data)| {
-            (Some(identifier), Some(data))
-        });
+        let (unique_identifier, data) =
+            parsed.map_or((None, None), |(identifier, data)| (Some(identifier), data));
         Ok(Self {
             result,
             unique_identifier,
@@ -455,7 +472,8 @@ impl fmt::Debug for EncapsulateResponse {
 
 fn parse_encapsulate_payload(
     payload: &StructureView<'_>,
-) -> Result<(UniqueIdentifier, Vec<u8>), Kmip30OperationError> {
+    omit_data: bool,
+) -> Result<(UniqueIdentifier, Option<Vec<u8>>), Kmip30OperationError> {
     let mut identifier = None;
     let mut data = None;
     for field in payload.children() {
@@ -485,7 +503,7 @@ fn parse_encapsulate_payload(
         }
     }
     match (identifier, data) {
-        (Some(identifier), Some(data)) => Ok((identifier, data)),
+        (Some(identifier), data) if data.is_some() != omit_data => Ok((identifier, data)),
         _ => Err(Kmip30OperationError::MalformedSuccessPayload),
     }
 }

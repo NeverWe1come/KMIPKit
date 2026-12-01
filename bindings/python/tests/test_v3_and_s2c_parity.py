@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import queue
 import re
 import ssl
@@ -23,6 +24,7 @@ from _test_support import (
 
 from kmipkit import (
     client,
+    credentials,
     errors,
     extensions,
     messages,
@@ -776,6 +778,151 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
         caller_limits.close()
     peer3.join(timeout=3)
     assert failures3.empty()
+
+
+    def reverse_peer(stream: ssl.SSLSocket) -> None:
+        read_ttlv_frame(stream)
+        stream.sendall(_build_set_endpoint_role_response(1, None))
+        stream.sendall(_build_full_s2c_batch_bytes())
+
+    port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reverse_peer)
+    with _make_conf() as config, ttlv.codec_limits_defaults() as limits:
+        with client.Client.create_mtls(
+            config, "127.0.0.1", port, [client_cert_der], client_key_der,
+            [server_cert_der], tls_server_name="localhost",
+        ) as connection:
+            with connection.reverse_endpoint_role(limits) as session:
+                assert connection.closed
+                with session.recv_batch(timeout_ms=3000, limits=limits) as batch:
+                    assert batch.item_count() == 5
+                    assert batch.operation_at(3) == 0x1B
+    peer.join(timeout=3)
+    assert not peer.is_alive()
+    assert failures.empty()
+
+
+@pytest.mark.parametrize("should_fail", [False, True])
+def test_s2c_undo_transaction_callbacks(should_fail: bool) -> None:
+    calls = []
+    state = []
+
+    class Handler(ServerRequestHandler):
+        def begin_undo_batch(self):
+            calls.append("begin")
+            return True
+
+        def commit_undo_batch(self):
+            calls.append("commit")
+
+        def rollback_undo_batch(self):
+            calls.append("rollback")
+            state.clear()
+
+        def handle_put(self, item, details):
+            state.append("put")
+            return S2cOperationResult.success()
+
+        def handle_query(self, item, flags):
+            if should_fail:
+                return S2cCapabilities(), S2cOperationResult.failure(1, 7)
+            return S2cCapabilities(), S2cOperationResult.success()
+
+        def handle_discover_versions(self, item, versions):
+            return [ProtocolVersion(2, 1)], S2cOperationResult.success()
+
+        def handle_notify(self, item, uid, attributes, deleted_references):
+            return S2cOperationResult.success()
+
+        def handle_set_endpoint_role(self, item, target_role, vendor_identification=None):
+            return S2cEndpointRoleResponse(target_role), S2cOperationResult.success()
+
+    with IncomingServerBatch.from_bytes(_build_full_s2c_batch_bytes(3)) as batch:
+        with ServerRequestDispatcher.create() as dispatcher:
+            with dispatcher.dispatch_v6(batch, Handler()) as response:
+                with response.batch_item_at(0) as first:
+                    assert first.result_status == (3 if should_fail else 0)
+                if should_fail:
+                    with response.batch_item_at(1) as failed:
+                        assert failed.result_status == 1
+    assert calls == ["begin", "rollback" if should_fail else "commit"]
+    assert state == ([] if should_fail else ["put"])
+
+
+def test_server_hashed_password_secrets_configuration() -> None:
+    with extensions.create_client_extension_registry(
+        (), extensions.default_extension_registry_limits()
+    ) as registry:
+        with extensions.create_client_configuration(registry) as config:
+            with config.with_server_hashed_password_secrets(b"a" * 32, b"b" * 32) as authenticated:
+                with authenticated.with_protocol_version(ProtocolVersion(3, 0)) as versioned:
+                    assert versioned.protocol_version == ProtocolVersion(3, 0)
+            with pytest.raises(errors.KmipKitError):
+                config.with_server_hashed_password_secrets(b"", b"b")
+
+
+@pytest.mark.parametrize("proof_kind", ["valid", "incorrect", "missing"])
+def test_kmip30_hashed_password_proof_is_checked_before_delivering_results(proof_kind: str) -> None:
+    client_cert = ssl.PEM_cert_to_DER_cert((_FIXTURES / "client-cert.pem").read_text())
+    trusted_cert = ssl.PEM_cert_to_DER_cert((_FIXTURES / "server-cert.pem").read_text())
+    key = (_FIXTURES / "client-key.pem").read_text().splitlines()[1:-1]
+    client_key = bytearray(base64.b64decode("".join(key)))
+    s1, s2 = b"a" * 32, b"b" * 32
+    timestamp = struct.pack(">q", 1_800_000_000)
+    proof = hashlib.sha256(timestamp + s1 + hashlib.sha256(s2).digest()).digest()
+    version = _test_ttlv_structure(
+        0x420069, _ttlv_test_item(0x42006A, 2, _int_val(3)), _ttlv_test_item(0x42006B, 2, _int_val(0)),
+    )
+    header = [version, _ttlv_test_item(0x420092, 9, timestamp)]
+    if proof_kind != "missing":
+        header.append(_ttlv_test_item(0x420155, 8, proof if proof_kind == "valid" else bytes(32)))
+    response = _test_ttlv_structure(
+        0x42007B,
+        _test_ttlv_structure(0x42007A, *header),
+        _test_ttlv_structure(
+            0x42000F, _test_ttlv_enumeration(0x42005C, 0x3B), _test_ttlv_enumeration(0x42007F, 0),
+            _test_ttlv_structure(0x42007C),
+        ),
+    )
+
+    def reply(stream: ssl.SSLSocket) -> None:
+        read_ttlv_frame(stream)
+        stream.sendall(response)
+
+    credential = _test_ttlv_structure(
+        0x420023,
+        _test_ttlv_enumeration(0x420024, 5),
+        _test_ttlv_structure(
+            0x420025,
+            _ttlv_test_item(0x420099, 7, b"alice"),
+            _ttlv_test_item(0x420092, 0x0B, timestamp),
+            _ttlv_test_item(0x420157, 8, bytes(32)),
+        ),
+    )
+    port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reply)
+    with (ttlv.codec_limits_defaults() as limits,
+          extensions.create_client_extension_registry((), extensions.default_extension_registry_limits()) as registry,
+          extensions.create_client_configuration(registry) as base,
+          base.with_server_hashed_password_secrets(s1, s2) as configured,
+          configured.with_protocol_version(ProtocolVersion(3, 0)) as versioned,
+          versioned.with_wire_encoding(extensions.WireEncoding.TTLV) as config,
+          client.Client.create_mtls(config, "127.0.0.1", port, [client_cert], client_key, [trusted_cert],
+                                    tls_server_name="localhost") as connection,
+          client.Batch.create() as batch):
+        auth = credentials.Authentication.from_ttlv(ttlv.ttlv_structure_with_item(
+            ttlv.ttlv_structure_create(), ttlv.ttlv_decode_with_limits(credential, limits), limits,
+        ))
+        batch.set_authentication(auth).add_item(extensions.client_batch_item_ping())
+        if proof_kind == "valid":
+            with connection.execute(batch, limits) as result, result.item_at(0) as item:
+                assert item.result_status == 0
+        else:
+            with pytest.raises(errors.ClientExecutionError) as failure:
+                connection.execute(batch, limits)
+            assert failure.value.client_category == errors.ClientErrorCategory.PROTOCOL
+            assert failure.value.delivery == errors.DeliveryState.RESPONSE_STARTED
+    peer.join(timeout=3)
+    assert not peer.is_alive()
+    assert failures.empty()
 
 
 def test_ffi_signatures_match_rust_sources() -> None:

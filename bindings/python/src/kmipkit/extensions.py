@@ -349,6 +349,27 @@ class ClientConfiguration(NativeHandle):
         """Return this immutable configuration's default KMIP protocol version."""
         return self._protocol_version
 
+    def with_server_hashed_password_secrets(
+        self, s1: bytes | bytearray | memoryview, s2: bytes | bytearray | memoryview,
+    ) -> ClientConfiguration:
+        """Return a configuration that verifies KMIP 3.0 Hashed Password proofs."""
+        if not all(isinstance(secret, (bytes, bytearray, memoryview)) for secret in (s1, s2)):
+            errors.raise_for_status(4)
+        try:
+            first = ffi.from_buffer("const uint8_t[]", s1)
+            second = ffi.from_buffer("const uint8_t[]", s2)
+        except (TypeError, ValueError, BufferError):
+            errors.raise_for_status(4)
+        handle = _make_handle(
+            "kmipkit_client_configuration_t",
+            "kmipkit_client_configuration_with_server_hashed_password_secrets_v1",
+            (self._pointer(), first, len(first), second, len(second)),
+        )
+        return _wrap_owned_handle(
+            ClientConfiguration, handle, self._definitions, self.limits,
+            wire_encoding=self._wire_encoding, protocol_version=self._protocol_version,
+        )
+
     def with_protocol_version(self, version: ProtocolVersion) -> ClientConfiguration:
         """Return a native configuration copy using a different KMIP version."""
         from .client import ProtocolVersion

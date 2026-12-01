@@ -7586,6 +7586,30 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigura
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigurationWithServerHashedPasswordSecrets(
+        JNIEnv* env, jclass, jlong raw_configuration, jbyteArray raw_s1, jbyteArray raw_s2) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_s1 == nullptr || raw_s2 == nullptr
+                || env->GetArrayLength(raw_s1) > 64 || env->GetArrayLength(raw_s2) > 64) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        std::vector<uint8_t> s1, s2;
+        kmipkit::secure::VectorWiper wipe_s1(s1);
+        kmipkit::secure::VectorWiper wipe_s2(s2);
+        bool first = false, second = false;
+        if (!read_optional_java_bytes(env, raw_s1, s1, &first)
+                || !read_optional_java_bytes(env, raw_s2, s2, &second)) {
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_client_configuration_t>(env, [&](auto output) {
+            return kmipkit_client_configuration_with_server_hashed_password_secrets_v1(
+                    from_java_handle<kmipkit_client_configuration_t>(raw_configuration),
+                    s1.data(), s1.size(), s2.data(), s2.size(), output);
+        });
+    });
+}
+
 JNIEXPORT jint JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigurationWireEncoding(
         JNIEnv* env, jclass, jlong raw_configuration) {
     return guarded<jint>(env, 0, [&] {
@@ -16326,6 +16350,27 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerCo
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientReverseEndpointRole(
+        JNIEnv* env, jclass, jlong raw_client, jlongArray raw_limits, jlongArray raw_timeouts) {
+    return guarded<jlong>(env, 0, [&] {
+        auto* client = from_java_handle<kmipkit_client_t>(raw_client);
+        struct ReleaseClient {
+            kmipkit_client_t*& client;
+            ~ReleaseClient() { if (client != nullptr) kmipkit_client_release(client); }
+        } release_client{client};
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        kmipkit_request_options_v1_t options{};
+        if (raw_timeouts != nullptr && !read_request_options(env, raw_timeouts, options)) {
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_role_reversed_session_t>(env, [&](auto output) {
+            return kmipkit_client_reverse_endpoint_role_v1(&client, limits.get(),
+                    raw_timeouts == nullptr ? nullptr : &options, output);
+        });
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionRecvBatch(
         JNIEnv* env, jclass, jlong raw_session, jlongArray raw_limits, jlong timeout_ms) {
     return guarded<jlong>(env, 0, [&] {
@@ -16680,6 +16725,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
 struct S2cCallbackContext {
     JNIEnv* env;
     jobject handler;
+    jthrowable transaction_error = nullptr;
     std::vector<uint32_t> custom_ops;
     std::vector<uint32_t> custom_ots;
     std::vector<uint32_t> custom_exts;
@@ -17724,6 +17770,47 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
     });
 }
 
+static bool capture_undo_exception(S2cCallbackContext& ctx) {
+    if (!ctx.env->ExceptionCheck()) return false;
+    jthrowable error = ctx.env->ExceptionOccurred();
+    ctx.env->ExceptionClear();
+    if (ctx.transaction_error == nullptr) {
+        ctx.transaction_error = error;
+    } else {
+        ctx.env->DeleteLocalRef(error);
+    }
+    return true;
+}
+
+static jmethodID undo_method(S2cCallbackContext& ctx, const char* name, const char* signature) {
+    jclass type = ctx.env->GetObjectClass(ctx.handler);
+    if (type == nullptr) return nullptr;
+    jmethodID method = ctx.env->GetMethodID(type, name, signature);
+    ctx.env->DeleteLocalRef(type);
+    return method;
+}
+
+static uint8_t s2c_begin_undo_batch(void* user_data) {
+    auto& ctx = *static_cast<S2cCallbackContext*>(user_data);
+    jmethodID method = undo_method(ctx, "beginUndoBatch", "()Z");
+    jboolean started = method == nullptr ? JNI_FALSE : ctx.env->CallBooleanMethod(ctx.handler, method);
+    return !capture_undo_exception(ctx) && started == JNI_TRUE ? 1 : 0;
+}
+
+static void s2c_rollback_undo_batch(void* user_data) {
+    auto& ctx = *static_cast<S2cCallbackContext*>(user_data);
+    jmethodID method = undo_method(ctx, "rollbackUndoBatch", "()V");
+    if (method != nullptr) ctx.env->CallVoidMethod(ctx.handler, method);
+    capture_undo_exception(ctx);
+}
+
+static void s2c_commit_undo_batch(void* user_data) {
+    auto& ctx = *static_cast<S2cCallbackContext*>(user_data);
+    jmethodID method = undo_method(ctx, "commitUndoBatch", "()V");
+    if (method != nullptr) ctx.env->CallVoidMethod(ctx.handler, method);
+    if (capture_undo_exception(ctx)) s2c_rollback_undo_batch(user_data);
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDispatcherDispatchV3(
         JNIEnv* env, jclass, jlong raw_dispatcher, jlong raw_batch, jobject handler) {
     return guarded<jlong>(env, 0, [&] {
@@ -17734,7 +17821,13 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
         S2cCallbackContext ctx{};
         ctx.env = env;
         ctx.handler = handler;
-        kmipkit_server_request_handler_v7_t handler_v7{};
+        kmipkit_server_request_handler_v8_t handler_v8{};
+        handler_v8.struct_size = static_cast<uint32_t>(sizeof(handler_v8));
+        handler_v8.abi_version = 8;
+        handler_v8.begin_undo_batch = s2c_begin_undo_batch;
+        handler_v8.commit_undo_batch = s2c_commit_undo_batch;
+        handler_v8.rollback_undo_batch = s2c_rollback_undo_batch;
+        auto& handler_v7 = handler_v8.base;
         handler_v7.struct_size = static_cast<uint32_t>(sizeof(handler_v7));
         handler_v7.abi_version = 7;
         handler_v7.handle_query_v3 = s2c_handle_query_v7;
@@ -17752,11 +17845,20 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
         handler_v5.handle_put = s2c_handle_put_v3;
         handler_v5.handle_set_endpoint_role = s2c_handle_set_endpoint_role_v5;
 
-        return return_handle<kmipkit_response_message_t>(env, [&](auto output) {
-            return kmipkit_server_request_dispatcher_dispatch_v7(
-                    from_java_handle<kmipkit_server_request_dispatcher_t>(raw_dispatcher),
-                    from_java_handle<kmipkit_incoming_server_batch_t>(raw_batch),
-                    &handler_v7, output);
+        kmipkit_response_message_t* output = nullptr;
+        const int32_t status = kmipkit_server_request_dispatcher_dispatch_v8(
+                from_java_handle<kmipkit_server_request_dispatcher_t>(raw_dispatcher),
+                from_java_handle<kmipkit_incoming_server_batch_t>(raw_batch),
+                &handler_v8, &output);
+        if (ctx.transaction_error != nullptr) {
+            if (output != nullptr) kmipkit_response_message_release(output);
+            env->Throw(ctx.transaction_error);
+            env->DeleteLocalRef(ctx.transaction_error);
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_response_message_t>(env, [&](auto slot) {
+            *slot = output;
+            return status;
         });
     });
 }

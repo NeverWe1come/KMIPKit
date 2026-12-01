@@ -1116,3 +1116,101 @@ fn ttlv_item(tag: u32, item_type: u8, value: &[u8]) -> Vec<u8> {
     encoded.resize(8 + value.len().div_ceil(8) * 8, 0);
     encoded
 }
+
+#[test]
+fn endpoint_role_reversal_uses_the_same_tls_connection() {
+    let pki = EphemeralPki::generate().unwrap();
+    let listener = LoopbackTcpListener::bind().unwrap().into_inner();
+    let port = listener.local_addr().unwrap().port();
+    let server = server_configuration(&pki);
+    let peer = thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(PEER_TIMEOUT)).unwrap();
+        socket.set_write_timeout(Some(PEER_TIMEOUT)).unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(server).unwrap(), socket);
+        assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
+
+        let version = ttlv_item(
+            0x420069,
+            1,
+            &[
+                ttlv_item(0x42006A, 2, &2_u32.to_be_bytes()),
+                ttlv_item(0x42006B, 2, &1_u32.to_be_bytes()),
+            ]
+            .concat(),
+        );
+        let batch_count = ttlv_item(0x42000D, 2, &1_u32.to_be_bytes());
+        let response_header = ttlv_item(
+            0x42007A,
+            1,
+            &[
+                version.clone(),
+                ttlv_item(0x420092, 9, &0_i64.to_be_bytes()),
+                batch_count.clone(),
+            ]
+            .concat(),
+        );
+        let response_item = ttlv_item(
+            0x42000F,
+            1,
+            &[
+                ttlv_item(0x42005C, 5, &0x32_u32.to_be_bytes()),
+                ttlv_item(0x42007F, 5, &0_u32.to_be_bytes()),
+                ttlv_item(0x42007C, 1, &ttlv_item(0x420151, 5, &1_u32.to_be_bytes())),
+            ]
+            .concat(),
+        );
+        let response = ttlv_item(0x42007B, 1, &[response_header, response_item].concat());
+        let notification = ttlv_item(
+            0x420078,
+            1,
+            &[
+                ttlv_item(0x420077, 1, &[version, batch_count].concat()),
+                ttlv_item(
+                    0x42000F,
+                    1,
+                    &[
+                        ttlv_item(0x42005C, 5, &0x1B_u32.to_be_bytes()),
+                        ttlv_item(0x420079, 1, &ttlv_item(0x420094, 7, b"test-object")),
+                    ]
+                    .concat(),
+                ),
+            ]
+            .concat(),
+        );
+        tls.write_all(&[response, notification].concat()).unwrap();
+        tls.flush().unwrap();
+        let acknowledgement = kmipkit_ttlv::codec::decode(&read_ttlv_frame(&mut tls)).unwrap();
+        let acknowledgement = kmipkit_protocol::ResponseMessage::try_from_ttlv(
+            acknowledgement.as_structure().unwrap().try_clone().unwrap(),
+        )
+        .unwrap();
+        let item = acknowledgement.batch_items().next().unwrap();
+        assert_eq!(item.operation(), Some(0x1B));
+        assert!(item.raw().is_none());
+    });
+
+    let client = Client::new(
+        empty_client_configuration(),
+        transport_configuration(
+            &pki,
+            Endpoint::raw_tls("127.0.0.1", port),
+            TimeoutPolicy::default(),
+        ),
+    )
+    .unwrap();
+    let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+    let mut session = client
+        .reverse_endpoint_role(&limits, &RequestOptions::default())
+        .unwrap();
+    let notification = session.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+    assert_eq!(notification.items()[0].operation(), 0x1B);
+
+    let mut acknowledgement = kmipkit_protocol::ServerResponseBuilder::new();
+    acknowledgement.add_acknowledgement(0x1B, None).unwrap();
+    session
+        .send_response(&acknowledgement.build().unwrap(), Some(PEER_TIMEOUT))
+        .unwrap();
+    peer.join().unwrap();
+    session.close().unwrap();
+}

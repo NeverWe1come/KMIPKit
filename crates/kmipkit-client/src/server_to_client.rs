@@ -154,6 +154,8 @@ impl<'a> ServerRequestItemView<'a> {
 pub struct IncomingServerBatch {
     message: RequestMessage,
     items: Vec<ServerRequestItemPayload>,
+    encoding: WireEncoding,
+    extension_registry: Option<std::sync::Arc<crate::extension_registry::ClientExtensionRegistry>>,
 }
 
 impl IncomingServerBatch {
@@ -290,7 +292,22 @@ impl IncomingServerBatch {
             items.push(parsed);
         }
 
-        Ok(Self { message, items })
+        Ok(Self {
+            message,
+            items,
+            encoding,
+            extension_registry: None,
+        })
+    }
+
+    /// Associates the receiver's extension definitions with this batch.
+    #[must_use]
+    pub fn with_extension_registry(
+        mut self,
+        registry: std::sync::Arc<crate::extension_registry::ClientExtensionRegistry>,
+    ) -> Self {
+        self.extension_registry = Some(registry);
+        self
     }
 
     /// Decodes an incoming request batch from TTLV bytes.
@@ -348,6 +365,19 @@ impl IncomingServerBatch {
 
 /// Handler trait implemented by applications to process Server-to-Client operations.
 pub trait ServerRequestHandler {
+    /// Starts a transaction for a batch whose continuation option is Undo.
+    ///
+    /// Return true only if commit and full rollback of handler effects are supported.
+    fn begin_undo_batch(&mut self) -> bool {
+        false
+    }
+
+    /// Commits the active Undo transaction.
+    fn commit_undo_batch(&mut self) {}
+
+    /// Reverts every effect of the active Undo transaction.
+    fn rollback_undo_batch(&mut self) {}
+
     /// Supplies the optional ID of the batch item currently being dispatched.
     ///
     /// The default [`Self::set_current_batch_item`] implementation calls this hook.
@@ -439,13 +469,129 @@ impl ServerRequestDispatcher {
         batch: &IncomingServerBatch,
         handler: &mut dyn ServerRequestHandler,
     ) -> Result<ResponseMessage, ClientError> {
+        let registry = batch.extension_registry.as_deref();
+        for item in batch.message.batch_items() {
+            for index in 0..item.message_extension_count() {
+                let extension = item.message_extension(index).ok_or_else(|| {
+                    map_protocol_err(make_protocol_error("missing validated message extension"))
+                })?;
+                if extension.criticality_indicator() == Some(true)
+                    && !registry
+                        .map(|registry| {
+                            crate::execute::inspect_response_extension(
+                                extension,
+                                registry,
+                                &CodecLimits::defaults(),
+                            )
+                        })
+                        .transpose()
+                        .map_err(map_protocol_err)?
+                        .unwrap_or(false)
+                {
+                    return Err(map_protocol_err(make_protocol_error(
+                        "unknown critical message extension",
+                    )));
+                }
+            }
+        }
+
+        let undo = batch.effective_batch_error_continuation_option() == 3;
+        if undo && !handler.begin_undo_batch() {
+            return self.failure_response(batch, 8);
+        }
+        let outcome = self
+            .dispatch_items(batch, handler, undo)
+            .and_then(|(response, failed)| {
+                if self.response_fits(batch, &response)? {
+                    Ok((response, failed))
+                } else {
+                    self.failure_response(batch, 2)
+                        .map(|response| (response, true))
+                }
+            });
+        if undo {
+            match &outcome {
+                Ok((_, false)) => handler.commit_undo_batch(),
+                _ => handler.rollback_undo_batch(),
+            }
+        }
+        outcome.map(|(response, _)| response)
+    }
+
+    fn response_fits(
+        &self,
+        batch: &IncomingServerBatch,
+        response: &ResponseMessage,
+    ) -> Result<bool, ClientError> {
+        let Some(maximum) = batch.message.header().maximum_response_size() else {
+            return Ok(true);
+        };
+        let Ok(maximum) = usize::try_from(maximum) else {
+            return Ok(false);
+        };
+        // The inspection encoder represents each TTLV byte as two hex characters.
+        let render_limit = if batch.encoding == WireEncoding::Ttlv {
+            maximum.saturating_mul(2)
+        } else {
+            maximum
+        };
+        let limits = CodecLimits::new(
+            render_limit,
+            CodecLimits::DEFAULT_MAX_STRUCTURE_DEPTH,
+            CodecLimits::DEFAULT_MAX_ELEMENTS,
+        )
+        .map_err(|error| map_protocol_err(make_protocol_error(error)))?;
+        match crate::execute::render_response_message(response, &limits, batch.encoding) {
+            Ok(_) => Ok(true),
+            Err(crate::execute::ResponseEncodingError::LimitExceeded) => Ok(false),
+            Err(error) => Err(map_protocol_err(make_protocol_error(error))),
+        }
+    }
+
+    fn failure_response(
+        &self,
+        batch: &IncomingServerBatch,
+        reason: u32,
+    ) -> Result<ResponseMessage, ClientError> {
+        let item =
+            batch.items().into_iter().next().ok_or_else(|| {
+                map_protocol_err(make_protocol_error("missing request batch item"))
+            })?;
+        let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
+        builder
+            .add_failure_item(
+                item.operation(),
+                item.unique_batch_item_id().map(<[u8]>::to_vec),
+                ResultStatus::from_raw(1),
+                Some(ResultReason::from_raw(reason)),
+                None,
+            )
+            .map_err(map_protocol_err)?;
+        let response = builder.build().map_err(map_protocol_err)?;
+        if !self.response_fits(batch, &response)? {
+            return Err(map_protocol_err(make_protocol_error(
+                "response exceeds Maximum Response Size",
+            )));
+        }
+        Ok(response)
+    }
+
+    fn dispatch_items(
+        &self,
+        batch: &IncomingServerBatch,
+        handler: &mut dyn ServerRequestHandler,
+        undo: bool,
+    ) -> Result<(ResponseMessage, bool), ClientError> {
         let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
         let continue_on_error = batch.effective_batch_error_continuation_option() == 1;
+        let mut completed = Vec::new();
+        let mut rolled_back = false;
 
         for item_view in batch.items() {
             let unique_id = item_view.unique_batch_item_id().map(<[u8]>::to_vec);
             handler.set_current_batch_item(&item_view);
             let mut item_failed = false;
+            let identity = (item_view.operation(), unique_id.clone());
 
             match item_view.payload {
                 ServerRequestItemPayload::DiscoverVersions(req) => {
@@ -471,10 +617,9 @@ impl ServerRequestDispatcher {
                     }
                 }
                 ServerRequestItemPayload::Notify(req) => match handler.handle_notify(req) {
-                    Ok(resp) => {
-                        let payload = resp.to_ttlv_payload().map_err(map_protocol_err)?;
+                    Ok(_) => {
                         builder
-                            .add_success_item(NOTIFY_OPERATION, unique_id, payload)
+                            .add_acknowledgement(NOTIFY_OPERATION, unique_id)
                             .map_err(map_protocol_err)?;
                     }
                     Err(result) => {
@@ -491,10 +636,9 @@ impl ServerRequestDispatcher {
                     }
                 },
                 ServerRequestItemPayload::Put(req) => match handler.handle_put(req) {
-                    Ok(resp) => {
-                        let payload = resp.to_ttlv_payload().map_err(map_protocol_err)?;
+                    Ok(_) => {
                         builder
-                            .add_success_item(PUT_OPERATION, unique_id, payload)
+                            .add_acknowledgement(PUT_OPERATION, unique_id)
                             .map_err(map_protocol_err)?;
                     }
                     Err(result) => {
@@ -579,12 +723,30 @@ impl ServerRequestDispatcher {
                 }
             }
 
+            if undo && item_failed {
+                let mut reverted = ServerResponseBuilder::with_version(batch.protocol_version());
+                for (operation, id) in completed {
+                    reverted
+                        .add_undone_item(operation, id)
+                        .map_err(map_protocol_err)?;
+                }
+                builder.move_last_item_to(&mut reverted);
+                builder = reverted;
+                rolled_back = true;
+                break;
+            }
             if item_failed && !continue_on_error {
                 break;
             }
+            if undo {
+                completed.push(identity);
+            }
         }
 
-        builder.build().map_err(map_protocol_err)
+        builder
+            .build()
+            .map(|response| (response, rolled_back))
+            .map_err(map_protocol_err)
     }
 }
 

@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
 
@@ -439,13 +440,17 @@ class V3AndS2cParityTest {
     }
 
     private static byte[] buildS2cRequestHeaderBytes(int batchCount) throws Exception {
+        return buildS2cRequestHeaderBytes(batchCount, 1);
+    }
+
+    private static byte[] buildS2cRequestHeaderBytes(int batchCount, int continuation) throws Exception {
         ByteArrayOutputStream hdrPv = new ByteArrayOutputStream();
         hdrPv.writeBytes(ttlvTestItem(0x0042006A, 0x02, intVal(2)));
         hdrPv.writeBytes(ttlvTestItem(0x0042006B, 0x02, intVal(1)));
         ByteArrayOutputStream header = new ByteArrayOutputStream();
         header.writeBytes(ttlvTestItem(0x00420069, 0x01, hdrPv.toByteArray()));
         if (batchCount > 1) {
-            header.writeBytes(ttlvTestItem(0x0042000E, 0x05, intVal(1)));
+            header.writeBytes(ttlvTestItem(0x0042000E, 0x05, intVal(continuation)));
         }
         header.writeBytes(ttlvTestItem(0x0042000D, 0x02, intVal(batchCount)));
         return ttlvTestItem(0x00420077, 0x01, header.toByteArray());
@@ -585,6 +590,147 @@ class V3AndS2cParityTest {
             assertTrue(putCalled.get(), "handlePut must be called");
             assertTrue(queryCalled.get(), "handleQuery must be called");
             assertTrue(roleCalled.get(), "handleSetEndpointRole must be called");
+        }
+    }
+
+    @Test
+    void s2cUndoTransactionRollsBackPreviousOperations() throws Exception {
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        request.writeBytes(buildS2cRequestHeaderBytes(2, 3));
+        request.writeBytes(buildS2cBatchItem4Bytes());
+        request.writeBytes(buildS2cBatchItem2Bytes());
+        List<String> calls = new ArrayList<>();
+        List<String> state = new ArrayList<>();
+
+        ServerRequestHandler handler = new ServerRequestHandler() {
+            @Override
+            public boolean beginUndoBatch() {
+                calls.add("begin");
+                return true;
+            }
+
+            @Override
+            public void commitUndoBatch() {
+                calls.add("commit");
+            }
+
+            @Override
+            public void rollbackUndoBatch() {
+                calls.add("rollback");
+                state.clear();
+            }
+
+            @Override
+            public S2cOperationResult handleDiscoverVersions(ItemView item, List<ProtocolVersion> versions,
+                    List<ProtocolVersion> supportedVersions) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public S2cOperationResult handleNotify(ItemView item, byte[] identifier, byte[] attributes) {
+                state.add("notify");
+                return S2cOperationResult.success();
+            }
+
+            @Override
+            public S2cOperationResult handlePut(ItemView item, long function, byte[] identifier,
+                    byte[] replaced, byte[] object, byte[] attributes) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public S2cOperationResult handleQuery(ItemView item, long functions, S2cCapabilities capabilities) {
+                return S2cOperationResult.failure(7);
+            }
+        };
+
+        byte[] bytes = ttlvTestItem(0x00420078, 0x01, request.toByteArray());
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(bytes, CodecLimits.defaults());
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+             ResponseMessage response = dispatcher.dispatch(batch, handler);
+             ResponseBatchItemView first = response.batchItemAt(0);
+             ResponseBatchItemView failed = response.batchItemAt(1)) {
+            assertEquals(3L, first.resultStatus().orElseThrow());
+            assertEquals(1L, failed.resultStatus().orElseThrow());
+        }
+        assertEquals(List.of("begin", "rollback"), calls);
+        assertTrue(state.isEmpty());
+    }
+
+    @Test
+    void reversesEndpointRoleOnExistingTlsSocket() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext serverContext = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try (SSLServerSocket server = (SSLServerSocket) serverContext.getServerSocketFactory().createServerSocket(
+                     0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+             ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration config = ClientConfiguration.create(registry);
+             TransportConfiguration transport = TransportConfiguration.builder()
+                     .rawTls("127.0.0.1", server.getLocalPort())
+                     .tlsServerName("localhost")
+                     .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                     .trustCertificatesPem(new byte[][] {serverCert})
+                     .build();
+             Client client = Client.create(config, transport)) {
+            server.setNeedClientAuth(true);
+            server.setSoTimeout(10_000);
+            Future<?> peer = executor.submit(() -> {
+                try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(10_000);
+                    InputStream input = socket.getInputStream();
+                    byte[] header = input.readNBytes(8);
+                    assertEquals(8, header.length);
+                    int length = ByteBuffer.wrap(header, 4, 4).getInt();
+                    assertEquals(length, input.readNBytes(length).length);
+
+                    ByteArrayOutputStream version = new ByteArrayOutputStream();
+                    version.writeBytes(ttlvTestItem(0x42006A, 2, intVal(2)));
+                    version.writeBytes(ttlvTestItem(0x42006B, 2, intVal(1)));
+                    ByteArrayOutputStream responseHeader = new ByteArrayOutputStream();
+                    responseHeader.writeBytes(ttlvTestItem(0x420069, 1, version.toByteArray()));
+                    responseHeader.writeBytes(ttlvTestItem(0x420092, 9, new byte[8]));
+                    responseHeader.writeBytes(ttlvTestItem(0x42000D, 2, intVal(1)));
+                    ByteArrayOutputStream responseItem = new ByteArrayOutputStream();
+                    responseItem.writeBytes(ttlvTestItem(0x42005C, 5, intVal(0x32)));
+                    responseItem.writeBytes(ttlvTestItem(0x42007F, 5, intVal(0)));
+                    responseItem.writeBytes(ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420151, 5, intVal(1))));
+                    ByteArrayOutputStream response = new ByteArrayOutputStream();
+                    response.writeBytes(ttlvTestItem(0x42007A, 1, responseHeader.toByteArray()));
+                    response.writeBytes(ttlvTestItem(0x42000F, 1, responseItem.toByteArray()));
+                    OutputStream output = socket.getOutputStream();
+                    output.write(ttlvTestItem(0x42007B, 1, response.toByteArray()));
+                    output.write(buildFullS2cBatchBytes());
+                    output.flush();
+                }
+                return null;
+            });
+
+            try (RoleReversedSession session = client.reverseEndpointRole(limits, RequestOptions.defaults());
+                 IncomingServerBatch batch = session.recvBatch(limits, Duration.ofSeconds(10))) {
+                assertEquals(5, batch.itemCount());
+                assertEquals(0x1B, batch.itemOperation(3));
+            }
+            peer.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void configuresServerHashedPasswordSecrets() {
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration config = ClientConfiguration.create(registry);
+             ClientConfiguration verified = config.withServerHashedPasswordSecrets(new byte[32], new byte[32]);
+             ClientConfiguration versioned = verified.withProtocolVersion(new org.kmipkit.extensions.ProtocolVersion(3, 0))) {
+            assertEquals(new org.kmipkit.extensions.ProtocolVersion(3, 0), versioned.protocolVersion());
+            assertThrows(InvalidInputException.class,
+                    () -> config.withServerHashedPasswordSecrets(new byte[0], new byte[32]));
         }
     }
 

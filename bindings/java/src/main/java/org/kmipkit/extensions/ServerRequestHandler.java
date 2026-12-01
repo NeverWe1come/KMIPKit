@@ -9,6 +9,15 @@ import org.kmipkit.protocol.VersionGate.ProtocolVersion;
 public interface ServerRequestHandler {
     public record ItemView(long operation, byte[] uniqueBatchItemId) {}
 
+    /** Begins an Undo transaction. Return true only if all effects can be rolled back. */
+    default boolean beginUndoBatch() { return false; }
+
+    /** Commits the active Undo transaction. */
+    default void commitUndoBatch() {}
+
+    /** Rolls back the active Undo transaction. */
+    default void rollbackUndoBatch() {}
+
     S2cOperationResult handleDiscoverVersions(
             ItemView item,
             List<ProtocolVersion> clientVersions,

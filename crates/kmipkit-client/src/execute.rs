@@ -2383,6 +2383,79 @@ pub enum ClientOperation {
 }
 
 impl ClientOperation {
+    fn from_raw(raw: u32) -> Option<Self> {
+        const OPERATIONS: &[ClientOperation] = &[
+            ClientOperation::Activate,
+            ClientOperation::AddAttribute,
+            ClientOperation::AdjustAttribute,
+            ClientOperation::Archive,
+            ClientOperation::Cancel,
+            ClientOperation::Certify,
+            ClientOperation::Check,
+            ClientOperation::Create,
+            ClientOperation::CreateKeyPair,
+            ClientOperation::CreateSplitKey,
+            ClientOperation::Decrypt,
+            ClientOperation::DeleteAttribute,
+            ClientOperation::DeriveKey,
+            ClientOperation::Destroy,
+            ClientOperation::DiscoverVersions,
+            ClientOperation::Encrypt,
+            ClientOperation::Export,
+            ClientOperation::Get,
+            ClientOperation::GetAttributeList,
+            ClientOperation::GetAttributes,
+            ClientOperation::GetConstraints,
+            ClientOperation::GetUsageAllocation,
+            ClientOperation::Hash,
+            ClientOperation::Import,
+            ClientOperation::Interop,
+            ClientOperation::JoinSplitKey,
+            ClientOperation::Log,
+            ClientOperation::Login,
+            ClientOperation::Logout,
+            ClientOperation::Locate,
+            ClientOperation::Mac,
+            ClientOperation::MacVerify,
+            ClientOperation::ModifyAttribute,
+            ClientOperation::ObtainLease,
+            ClientOperation::Pkcs11,
+            ClientOperation::Ping,
+            ClientOperation::Poll,
+            ClientOperation::Process,
+            ClientOperation::Query,
+            ClientOperation::QueryAsyncRequests,
+            ClientOperation::Recertify,
+            ClientOperation::Recover,
+            ClientOperation::Register,
+            ClientOperation::Rekey,
+            ClientOperation::RekeyKeyPair,
+            ClientOperation::ReProvision,
+            ClientOperation::Revoke,
+            ClientOperation::RngRetrieve,
+            ClientOperation::RngSeed,
+            ClientOperation::SetAttribute,
+            ClientOperation::SetConstraints,
+            ClientOperation::SetDefaults,
+            ClientOperation::Sign,
+            ClientOperation::SignatureVerify,
+            ClientOperation::Validate,
+            ClientOperation::DelegatedLogin,
+            ClientOperation::SetEndpointRole,
+            ClientOperation::CreateGroup,
+            ClientOperation::Obliterate,
+            ClientOperation::CreateUser,
+            ClientOperation::CreateCredential,
+            ClientOperation::Deactivate,
+            ClientOperation::Encapsulate,
+            ClientOperation::Decapsulate,
+        ];
+        OPERATIONS
+            .iter()
+            .copied()
+            .find(|operation| operation.raw() == raw)
+    }
+
     /// Returns the operation enumeration assigned by the selected KMIP version.
     ///
     /// Operations shared by KMIP 2.0 and 2.1 use §11.36, Table 470. The seven
@@ -3712,6 +3785,13 @@ pub enum ClientBatchOutcome {
     QueryAsyncRequests(KmipOperationResult),
     /// The server returned a typed KMIP 3.0 operation result.
     Kmip30(Kmip30OperationResponse),
+    /// A successful response with fields intentionally omitted by Ephemeral.
+    Ephemeral {
+        /// Operation whose response was reduced.
+        operation: ClientOperation,
+        /// Result metadata. The reduced payload remains available through the item view.
+        result: KmipOperationResult,
+    },
 }
 
 impl ClientBatchOutcome {
@@ -3776,7 +3856,8 @@ impl ClientBatchOutcome {
             | Self::Process(_)
             | Self::QueryAsyncRequests(_)
             | Self::Pkcs11(_)
-            | Self::Kmip30(_) => None,
+            | Self::Kmip30(_)
+            | Self::Ephemeral { .. } => None,
             Self::Pending(pending) => Some(pending.asynchronous_correlation_value()),
         }
     }
@@ -3786,6 +3867,7 @@ impl ClientBatchOutcome {
     pub const fn result(&self) -> &KmipOperationResult {
         match self {
             Self::Completed(response) => response.result(),
+            Self::Ephemeral { result, .. } => result,
             Self::DelegatedLogin(response) => response.result(),
             Self::Login(response) => response.result(),
             Self::Logout(response) => response.result(),
@@ -3852,6 +3934,7 @@ impl ClientBatchOutcome {
     pub const fn operation(&self) -> ClientOperation {
         match self {
             Self::Completed(_) => ClientOperation::DiscoverVersions,
+            Self::Ephemeral { operation, .. } => *operation,
             Self::DelegatedLogin(_) => ClientOperation::DelegatedLogin,
             Self::Login(_) => ClientOperation::Login,
             Self::Logout(_) => ClientOperation::Logout,
@@ -4568,7 +4651,8 @@ impl ClientBatchOutcome {
             Self::Cancel(result)
             | Self::Poll(result)
             | Self::Process(result)
-            | Self::QueryAsyncRequests(result) => {
+            | Self::QueryAsyncRequests(result)
+            | Self::Ephemeral { result, .. } => {
                 ClientResponseView::new(ClientResponseRef::AsyncResult(result))
             }
             Self::Kmip30(response) => ClientResponseView::new(ClientResponseRef::Kmip30(response)),
@@ -4582,6 +4666,7 @@ impl fmt::Debug for ClientBatchOutcome {
     #[allow(clippy::too_many_lines)]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Ephemeral { operation, result } => write!(formatter, "{operation:?}({result})"),
             Self::Completed(response) => {
                 formatter.debug_tuple("Completed").field(response).finish()
             }
@@ -4732,6 +4817,7 @@ impl fmt::Display for ClientBatchOutcome {
     #[allow(clippy::too_many_lines)]
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Ephemeral { operation, result } => write!(formatter, "{operation:?}({result})"),
             Self::Completed(response) => write!(formatter, "Completed({})", response.result()),
             Self::DelegatedLogin(response) => {
                 write!(formatter, "DelegatedLogin({})", response.result())
@@ -7147,6 +7233,62 @@ impl Client {
         take_single_response(response)
     }
 
+    /// Negotiates role reversal and takes ownership of the same raw TTLV/TLS connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the active transport cannot reverse roles, the peer
+    /// fails the operation, or its accepted role differs from the requested role.
+    pub fn reverse_endpoint_role(
+        mut self,
+        limits: &CodecLimits,
+        options: &RequestOptions,
+    ) -> Result<crate::RoleReversedSession, ClientError> {
+        let encoding = options
+            .wire_encoding()
+            .unwrap_or(self.configuration.wire_encoding());
+        let ClientTransport::RawTls(transport) = &mut self.transport else {
+            return Err(protocol_failure_at(
+                protocol_error(ProtocolErrorKind::UnsupportedValue),
+                RequestDeliveryState::NotSent,
+            ));
+        };
+        if encoding != WireEncoding::Ttlv {
+            return Err(protocol_failure_at(
+                protocol_error(ProtocolErrorKind::UnsupportedValue),
+                RequestDeliveryState::NotSent,
+            ));
+        }
+        transport.prepare_role_reversal();
+        let role = kmipkit_protocol::EndpointRole::CLIENT;
+        let reply = self.set_endpoint_role_with_options(
+            SetEndpointRoleRequest::new(role),
+            limits,
+            options,
+        )?;
+        if reply.set_endpoint_role().is_none_or(|reply| {
+            reply.endpoint_role() != Some(role) || reply.result().status().raw() != 0
+        }) {
+            return Err(protocol_failure_at(
+                protocol_error(ProtocolErrorKind::InvalidValue),
+                RequestDeliveryState::ResponseStarted,
+            ));
+        }
+        let ClientTransport::RawTls(transport) = self.transport else {
+            return Err(protocol_failure_at(
+                protocol_error(ProtocolErrorKind::UnsupportedValue),
+                RequestDeliveryState::ResponseStarted,
+            ));
+        };
+        let stream = transport.into_role_reversed().ok_or_else(|| {
+            protocol_failure_at(
+                protocol_error(ProtocolErrorKind::InvalidValue),
+                RequestDeliveryState::ResponseStarted,
+            )
+        })?;
+        Ok(crate::RoleReversedSession::new(stream))
+    }
+
     /// Executes one Derive Key request with caller-selected derivation inputs.
     ///
     /// The request travels through one server exchange. `KMIPKit` does not
@@ -7941,6 +8083,31 @@ impl Client {
         ),
         ClientError,
     > {
+        let request_header = request_message.header();
+        let hashed_password = request_header
+            .with_authentication(|authentication| hashed_password_algorithm(&authentication))
+            .flatten();
+        let verify_server_proof =
+            hashed_password.is_some() && request_header.protocol_version().major() >= 3;
+        let proof = if verify_server_proof {
+            let digest = hashed_password.and_then(hashed_password_digest);
+            let secrets = self.configuration.server_hashed_password_secrets();
+            Some(digest.zip(secrets).ok_or_else(|| {
+                protocol_failure_at(
+                    ProtocolError::new(
+                        ProtocolErrorKind::UnsupportedValue,
+                        ProtocolCauseCategory::InvalidValue,
+                        std::io::Error::other(
+                            "KMIP 3.0 Hashed Password requires proof secrets and a supported hash",
+                        ),
+                    ),
+                    RequestDeliveryState::NotSent,
+                )
+            })?)
+        } else {
+            None
+        };
+
         let encoding = request_options
             .wire_encoding()
             .unwrap_or(self.configuration.wire_encoding());
@@ -7993,13 +8160,34 @@ impl Client {
                 ClientError::transport(error)
             }
         })?;
-        decode_transport_response(
+        let decoded = decode_transport_response(
             response,
             limits,
             encoding,
             #[cfg(test)]
             self.limits_identity_observer.as_ref(),
-        )
+        )?;
+        if hashed_password.is_some() {
+            let header = decoded.0.header();
+            let verified = header.with_server_hashed_password(|received| {
+                !received.is_empty()
+                    && proof.is_none_or(|(digest, secrets)| {
+                        verify_server_hashed_password(
+                            digest,
+                            secrets,
+                            header.time_stamp(),
+                            received,
+                        )
+                    })
+            });
+            if verified != Some(true) {
+                return Err(protocol_failure_at(
+                    protocol_error(ProtocolErrorKind::InvalidValue),
+                    decoded.2,
+                ));
+            }
+        }
+        Ok(decoded)
     }
 
     /// Executes one explicit Poll request and returns the original operation's
@@ -9595,12 +9783,13 @@ pub(super) fn protocol_version_is_supported(version: ProtocolVersion) -> bool {
     version.is_catalogued()
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct BatchIdentity {
     pub(super) operation: u32,
     pub(super) unique_batch_item_id: Option<Vec<u8>>,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
+    pub(super) ephemeral: Option<kmipkit_protocol::EphemeralMode>,
+    pub(super) cancel_correlation: Option<Zeroizing<Vec<u8>>>,
 }
 
 impl BatchIdentity {
@@ -9609,6 +9798,13 @@ impl BatchIdentity {
             operation: item.request.operation(),
             unique_batch_item_id: item.unique_batch_item_id.clone(),
             response_context: item.request.response_context(),
+            ephemeral: item.ephemeral,
+            cancel_correlation: match &item.request {
+                ClientRequest::Cancel(request) => Some(Zeroizing::new(
+                    request.asynchronous_correlation_value().to_vec(),
+                )),
+                _ => None,
+            },
             offered_versions: match &item.request {
                 ClientRequest::DiscoverVersions(request) => {
                     Some(request.protocol_versions().to_vec())
@@ -9624,6 +9820,8 @@ impl BatchIdentity {
             unique_batch_item_id: item.with_unique_batch_item_id(<[u8]>::to_vec),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
         }
     }
 }
@@ -9878,16 +10076,6 @@ fn validate_response_inner(
     }
     .map_err(ProtocolError::from)?;
 
-    let outcome_states = response_items
-        .iter()
-        .map(|item| PendingState {
-            pending: item.result_status() == Some(ResultStatus::from_raw(RESULT_STATUS_PENDING)),
-            has_correlation_value: item.with_asynchronous_correlation_value(|_| ()).is_some(),
-        })
-        .collect::<Vec<_>>();
-    validate_pending_states(options.asynchronous_indicator, &outcome_states)
-        .map_err(ProtocolError::from)?;
-
     let mut ordered = Vec::with_capacity(request_identities.len());
     for (request_index, response_index) in association.into_iter().enumerate() {
         let Some(response_index) = response_index else {
@@ -9896,6 +10084,20 @@ fn validate_response_inner(
         let item = response_items[response_index];
         let extensions = preserve_response_extensions(item, registry, limits)?;
         let request_identity = &request_identities[request_index];
+        if request_identity.operation != POLL_OPERATION {
+            validate_pending_states(
+                options.asynchronous_indicator,
+                &[PendingState {
+                    pending: item
+                        .result_status()
+                        .is_some_and(|status| status.raw() == RESULT_STATUS_PENDING),
+                    has_correlation_value: item
+                        .with_asynchronous_correlation_value(|_| ())
+                        .is_some(),
+                }],
+            )
+            .map_err(ProtocolError::from)?;
+        }
         let outcome = response_outcome(request_identity, item)?;
         #[cfg(test)]
         if let (Some(observer), ClientBatchOutcome::Pending(pending)) =
@@ -9923,8 +10125,63 @@ fn response_outcome(
     item: ResponseBatchItemView<'_>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     let operation = request.operation;
+    if operation == CANCEL_OPERATION {
+        let (result, _) = parse_async_operation_result(
+            item,
+            ClientOperation::Cancel,
+            request
+                .cancel_correlation
+                .as_ref()
+                .map(|bytes| bytes.as_slice()),
+        )?;
+        return Ok(ClientBatchOutcome::Cancel(result));
+    }
+    if let Some(mode) = request.ephemeral
+        && item.result_status().is_some_and(|status| status.raw() == 0)
+    {
+        use kmipkit_protocol::EphemeralMode;
+        let shape_valid = item
+            .with_response_payload(|payload| {
+                let fields = payload.children();
+                match mode {
+                    EphemeralMode::Empty => fields.is_empty(),
+                    EphemeralMode::UniqueIdentifier => fields.iter().all(|field| {
+                        field.tag().raw() == 0x0042_0094
+                            && UniqueIdentifier::from_item(field).is_some()
+                    }),
+                    EphemeralMode::Data => {
+                        fields.iter().all(|field| field.tag().raw() != 0x0042_00C2)
+                    }
+                }
+            })
+            .unwrap_or(false);
+        if !shape_valid {
+            return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
+        }
+        if mode != EphemeralMode::Data {
+            let operation = ClientOperation::from_raw(operation)
+                .ok_or_else(|| protocol_error(ProtocolErrorKind::UnsupportedValue))?;
+            let result = KmipOperationResult::new(
+                item.result_status()
+                    .ok_or_else(|| protocol_error(ProtocolErrorKind::MalformedMessage))?,
+                item.result_reason(),
+                item.with_result_message(|text| {
+                    kmipkit_protocol::ResultMessage::new(text.to_owned())
+                }),
+            )
+            .map_err(|_| protocol_error(ProtocolErrorKind::MalformedMessage))?;
+            return Ok(ClientBatchOutcome::Ephemeral { operation, result });
+        }
+    }
+    let omit_data = request.ephemeral == Some(kmipkit_protocol::EphemeralMode::Data);
     if is_crypto_operation(operation) {
-        return crypto_response_outcome(operation, item, request.response_context);
+        let context = if omit_data && operation == HASH_OPERATION {
+            // Hash uses its response context only to determine whether Data is expected.
+            Some(CryptographicOperationResponseContext::MultipartNonFinal)
+        } else {
+            request.response_context
+        };
+        return crypto_response_outcome(operation, item, context);
     }
     match operation {
         ACTIVATE_OPERATION => read_operation_outcome(
@@ -9976,15 +10233,8 @@ fn response_outcome(
             PendingResponse::Query,
             ClientBatchOutcome::Query,
         ),
-        CANCEL_OPERATION => {
-            let typed = CancelResponse::try_from_response_item(item)
-                .map_err(asynchronous_operation_error)?;
-            Ok(ClientBatchOutcome::Cancel(typed.result().clone()))
-        }
         POLL_OPERATION => {
-            let typed =
-                PollResponse::try_from_response_item(item).map_err(asynchronous_operation_error)?;
-            let result = typed.result().clone();
+            let (result, _) = parse_async_operation_result(item, ClientOperation::Poll, None)?;
             if result.status().raw() == RESULT_STATUS_PENDING {
                 pending_outcome(
                     ClientOperation::Poll,
@@ -10043,7 +10293,7 @@ fn response_outcome(
         | CREATE_CREDENTIAL_OPERATION
         | DEACTIVATE_OPERATION
         | ENCAPSULATE_OPERATION
-        | DECAPSULATE_OPERATION => kmip30_response_outcome(operation, item),
+        | DECAPSULATE_OPERATION => kmip30_response_outcome(operation, item, omit_data),
         PKCS11_OPERATION => pkcs11_response_outcome(item),
         PING_OPERATION | INTEROP_OPERATION | LOG_OPERATION | VALIDATE_OPERATION => {
             diagnostics_response_outcome(operation, item)
@@ -10052,7 +10302,9 @@ fn response_outcome(
         SET_CONSTRAINTS_OPERATION => set_constraints_response_outcome(item),
         SET_DEFAULTS_OPERATION => set_defaults_response_outcome(item),
         GET_USAGE_ALLOCATION_OPERATION => get_usage_allocation_response_outcome(item),
-        RNG_RETRIEVE_OPERATION | RNG_SEED_OPERATION => rng_response_outcome(operation, item),
+        RNG_RETRIEVE_OPERATION | RNG_SEED_OPERATION => {
+            rng_response_outcome(operation, item, omit_data)
+        }
         DISCOVER_VERSIONS_OPERATION => {
             let offered = request
                 .offered_versions
@@ -10096,6 +10348,7 @@ fn response_outcome(
 fn kmip30_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
+    omit_data: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     let response = match operation {
         CREATE_GROUP_OPERATION => CreateGroupResponse::try_from_response_item(item)
@@ -10108,6 +10361,10 @@ fn kmip30_response_outcome(
             .map(Kmip30OperationResponse::CreateCredential),
         DEACTIVATE_OPERATION => DeactivateResponse::try_from_response_item(item)
             .map(Kmip30OperationResponse::Deactivate),
+        ENCAPSULATE_OPERATION if omit_data => {
+            EncapsulateResponse::try_from_response_item_without_data(item)
+                .map(Kmip30OperationResponse::Encapsulate)
+        }
         ENCAPSULATE_OPERATION => EncapsulateResponse::try_from_response_item(item)
             .map(Kmip30OperationResponse::Encapsulate),
         DECAPSULATE_OPERATION => DecapsulateResponse::try_from_response_item(item)
@@ -10197,13 +10454,18 @@ fn get_usage_allocation_response_outcome(
 fn rng_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
+    omit_data: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         RNG_RETRIEVE_OPERATION => read_crypto_operation_outcome(
             ClientOperation::RngRetrieve,
             item,
             RngRetrieveResponse::try_from_pending_response_item,
-            RngRetrieveResponse::try_from_response_item,
+            if omit_data {
+                RngRetrieveResponse::try_from_response_item_without_data
+            } else {
+                RngRetrieveResponse::try_from_response_item
+            },
             RngRetrieveResponse::result,
             PendingResponse::RngRetrieve,
             ClientBatchOutcome::RngRetrieve,
@@ -10856,6 +11118,8 @@ fn validate_async_response(
         unique_batch_item_id: None,
         response_context: None,
         offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
     }];
     let response_identities = response_items
         .iter()
@@ -10966,7 +11230,7 @@ fn preserve_response_extensions(
     Ok(extensions)
 }
 
-fn inspect_response_extension(
+pub(crate) fn inspect_response_extension(
     extension: MessageExtensionView<'_>,
     registry: &ClientExtensionRegistry,
     limits: &CodecLimits,
@@ -10992,6 +11256,81 @@ fn asynchronous_operation_error(error: AsynchronousOperationError) -> ProtocolEr
         ProtocolCauseCategory::InvalidValue,
         error,
     )
+}
+
+fn hashed_password_algorithm(authentication: &StructureView<'_>) -> Option<u32> {
+    authentication.children().iter().find_map(|credential| {
+        let fields = credential.as_structure()?;
+        let is_hashed_password = credential.tag().raw() == 0x0042_0023
+            && fields.children().iter().any(|field| {
+                field.tag().raw() == 0x0042_0024
+                    && field.with_value(|value| matches!(value, ValueView::Enumeration(5)))
+            });
+        if !is_hashed_password {
+            return None;
+        }
+        let algorithm = fields
+            .children()
+            .iter()
+            .find(|field| field.tag().raw() == 0x0042_0025)
+            .and_then(Item::as_structure)
+            .and_then(|value| {
+                value.children().iter().find_map(|field| {
+                    if field.tag().raw() != 0x0042_0038 {
+                        return None;
+                    }
+                    field.with_value(|value| match value {
+                        ValueView::Enumeration(algorithm) => Some(*algorithm),
+                        _ => None,
+                    })
+                })
+            })
+            .unwrap_or(6);
+        Some(algorithm)
+    })
+}
+
+fn hashed_password_digest(algorithm: u32) -> Option<openssl::hash::MessageDigest> {
+    let name =
+        kmipkit_protocol::named_values_generated::values::enumeration::hashing_algorithm::name(
+            algorithm,
+        )?;
+    let openssl_name = match name {
+        "SHA-1" => "SHA1",
+        "SHA-224" => "SHA224",
+        "SHA-256" => "SHA256",
+        "SHA-384" => "SHA384",
+        "SHA-512" => "SHA512",
+        "RIPEMD-160" => "RIPEMD160",
+        "SHA-512/224" => "SHA512-224",
+        "SHA-512/256" => "SHA512-256",
+        _ => name,
+    };
+    openssl::hash::MessageDigest::from_name(openssl_name)
+}
+
+fn verify_server_hashed_password(
+    digest: openssl::hash::MessageDigest,
+    (s1, s2): &(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes),
+    timestamp: i64,
+    received: &[u8],
+) -> bool {
+    use openssl::hash::{Hasher, hash};
+
+    let calculate = || {
+        let mut hasher = Hasher::new(digest)?;
+        hasher.update(&timestamp.to_be_bytes())?;
+        s1.with_bytes(|s1| hasher.update(s1))?;
+        let mut s2_hash = s2.with_bytes(|s2| hash(digest, s2))?;
+        let result = hasher.update(&s2_hash);
+        zeroize::Zeroize::zeroize(&mut *s2_hash);
+        result?;
+        let mut expected = hasher.finish()?;
+        let matches = expected.len() == received.len() && openssl::memcmp::eq(&expected, received);
+        zeroize::Zeroize::zeroize(&mut *expected);
+        Ok::<bool, openssl::error::ErrorStack>(matches)
+    };
+    calculate().unwrap_or(false)
 }
 
 fn protocol_error(kind: ProtocolErrorKind) -> ProtocolError {
@@ -11351,3 +11690,39 @@ mod query_payload_limits_tests;
 #[cfg(test)]
 #[path = "../tests/unit/kmip30_draft_payload_tests.rs"]
 mod kmip30_draft_payload_tests;
+
+#[cfg(test)]
+mod hashed_password_proof_tests {
+
+    #[test]
+    fn hashed_password_proof_is_bound_to_timestamp_and_both_secrets() {
+        use super::{hashed_password_digest, verify_server_hashed_password};
+        use kmipkit_protocol::SecretBytes;
+        use openssl::hash::{MessageDigest, hash};
+
+        let timestamp = 123_i64;
+        let digest = hashed_password_digest(6).unwrap();
+        let secrets = (
+            SecretBytes::new(vec![0x21; 32]),
+            SecretBytes::new(vec![0x42; 32]),
+        );
+        let inner = hash(MessageDigest::sha256(), &[0x42; 32]).unwrap();
+        let input = [timestamp.to_be_bytes().as_slice(), &[0x21; 32], &inner].concat();
+        let expected = hash(MessageDigest::sha256(), &input).unwrap();
+        assert!(verify_server_hashed_password(
+            digest, &secrets, timestamp, &expected
+        ));
+        assert!(!verify_server_hashed_password(
+            digest,
+            &secrets,
+            timestamp + 1,
+            &expected
+        ));
+        assert!(!verify_server_hashed_password(
+            digest,
+            &secrets,
+            timestamp,
+            &expected[..12]
+        ));
+    }
+}

@@ -3474,6 +3474,31 @@ class Client(_ClientHandle):
 
         return Request(self)
 
+    def reverse_endpoint_role(
+        self, limits: ttlv.CodecLimits, options: RequestOptions | None = None,
+    ) -> _server_to_client.RoleReversedSession:
+        """Consume this client and receive requests on its existing raw TTLV/TLS socket."""
+
+        if not isinstance(limits, ttlv.CodecLimits):
+            errors.raise_for_status(4)
+        record = ffi.NULL if options is None else _request_options_record(options)
+        output = ffi.new("kmipkit_role_reversed_session_t **")
+        with _NATIVE_CALL_LOCK:
+            native_limits = ffi.cast("kmipkit_codec_limits_t *", limits._pointer())
+            slot = ffi.new("kmipkit_client_t **", self._pointer())
+            handle, owner = self._take()
+            try:
+                status = lib.kmipkit_client_reverse_endpoint_role_v1(
+                    slot, native_limits, record, output
+                )
+            finally:
+                if slot[0] != ffi.NULL:
+                    self._restore(handle, owner)
+            _raise_abi_status(status)
+            if output[0] == ffi.NULL:
+                errors.raise_for_status(7)
+        return _wrap_owned_handle(_server_to_client.RoleReversedSession, output[0])
+
     def create_symmetric_key(
         self,
         limits: ttlv.CodecLimits,
@@ -7665,6 +7690,9 @@ def _nonempty_text(value: str) -> str:
         errors.raise_for_status(6)
     return value
 
+
+# The server-to-client module shares client transport types defined above.
+from . import server_to_client as _server_to_client  # noqa: E402
 
 __all__ = [
     "ActivateResponse",

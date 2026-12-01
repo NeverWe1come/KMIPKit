@@ -767,9 +767,12 @@ fn validate_response_batch_item(
             None,
         ));
     }
+    // Notify and Put acknowledge success without a payload.
+    let s2c_acknowledgement = is_success && matches!(operation, Some(0x1B | 0x1C));
     if (is_failure == response_payload || (!is_failure && !response_payload))
         && !check_denial_with_payload
         && !poll_pending_without_payload
+        && !s2c_acknowledgement
     {
         return Err(error(
             MessageValidationErrorKind::InvalidResult,
