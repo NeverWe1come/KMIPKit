@@ -13475,7 +13475,6 @@ fn profile_maps_variable_iv_modes_to_required_iv_length() {
     const CBC_MODE: u32 = 1;
     const CTR_MODE: u32 = 6;
     const CCM_MODE: u32 = 8;
-    const GCM_MODE: u32 = 9;
 
     let (evaluate, result) = variable_iv_profile_rule();
 
@@ -13496,7 +13495,7 @@ fn profile_maps_variable_iv_modes_to_required_iv_length() {
         )
     };
 
-    for (mode, include_tag_length) in [(CTR_MODE, false), (CCM_MODE, false), (GCM_MODE, true)] {
+    for (mode, include_tag_length) in [(CTR_MODE, false), (CCM_MODE, false)] {
         let valid = request_with_parameters(mode, true, include_tag_length);
         assert!(evaluate(Some(&valid), None));
         result
@@ -13560,10 +13559,10 @@ fn profile_checks_variable_iv_length_in_nested_register_attributes() {
         .expect("nested Register parameters pass when IV Length is supplied");
 
     let nested_invalid = nested_register_request(false);
-    assert!(!evaluate(Some(&nested_invalid), None));
+    assert!(evaluate(Some(&nested_invalid), None));
     result
         .validate_request(&nested_invalid)
-        .expect_err("nested Register parameters without IV Length violate §4.16");
+        .expect("Register can store GCM defaults without a request IV");
 }
 
 #[test]
@@ -13666,6 +13665,7 @@ fn profile_maps_gcm_tag_length_as_required_behavior() {
             tagged(IV_LENGTH_TAG, Value::integer(96)),
             tagged(TAG_LENGTH_TAG, Value::integer(16)),
         ]))
+        .with_iv_counter_nonce(crate::SecretBytes::new(vec![0; 12]))
         .to_ttlv_payload()
         .expect("GCM request has the required IV Length and Tag Length"),
     );

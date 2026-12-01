@@ -92,7 +92,7 @@ pub(super) fn enum_name(raw: u32, value: u32) -> Option<String> {
     let family = family(raw, "F")?;
     rows("E")
         .find(|r| r[1] == family && u32::from_str_radix(r[2], 16) == Ok(value))
-        .map(|r| normalize(r[3]))
+        .map(|r| normalize(crate::wire_codec_common::profile_enum_name(family, r[3])))
 }
 
 pub(super) fn enum_value(raw: u32, value: &str) -> Result<u32, WireCodecError> {
@@ -104,7 +104,11 @@ pub(super) fn enum_value(raw: u32, value: &str) -> Result<u32, WireCodecError> {
     }
     let family = family(raw, "F").ok_or(INVALID_VALUE)?;
     rows("E")
-        .find(|r| r[1] == family && normalize(r[3]) == value)
+        .find(|r| {
+            r[1] == family
+                && (normalize(r[3]) == value
+                    || crate::wire_codec_common::profile_enum_name(family, r[3]) == value)
+        })
         .and_then(|r| u32::from_str_radix(r[2], 16).ok())
         .ok_or(INVALID_VALUE)
 }

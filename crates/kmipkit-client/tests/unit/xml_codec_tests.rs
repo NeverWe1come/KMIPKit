@@ -839,3 +839,25 @@ fn oasis_pkcs11_profile_messages_validate_and_requests_match_flat_serialization(
         }
     }
 }
+
+#[test]
+fn oaep_mask_generator_accepts_legacy_alias_and_emits_the_profile_name() {
+    let limits = CodecLimits::defaults();
+    for name in ["MGF1", "MFG1", "0x00000001"] {
+        let from_xml = parse(&format!(
+            r#"<MaskGenerator type="Enumeration" value="{name}"/>"#
+        ));
+        let source = format!(r#"{{"tag":"MaskGenerator","type":"Enumeration","value":"{name}"}}"#);
+        let from_json = crate::json_encoding::decode(source.as_bytes(), &limits).unwrap();
+        for decoded in [&from_xml, &from_json] {
+            assert!(decoded.with_value(|value| matches!(value, ValueView::Enumeration(1))));
+            assert!(xml(decoded).contains(r#"value="MGF1""#));
+            let json = crate::json_encoding::encode(decoded, &limits).unwrap();
+            assert!(
+                std::str::from_utf8(&json)
+                    .unwrap()
+                    .contains(r#""value":"MGF1""#)
+            );
+        }
+    }
+}

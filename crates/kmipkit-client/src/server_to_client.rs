@@ -253,16 +253,12 @@ impl IncomingServerBatch {
                         })?;
                     ServerRequestItemPayload::Notify(req)
                 }
-                Some(PUT_OPERATION) => {
-                    let req =
-                        ServerPutRequest::try_from_request_item(item_view).map_err(|err| {
-                            ClientError::protocol(
-                                make_protocol_error(err),
-                                RequestDeliveryState::PossiblySent,
-                            )
-                        })?;
-                    ServerRequestItemPayload::Put(req)
-                }
+                Some(PUT_OPERATION) => ServerPutRequest::try_from_request_item(item_view).map_or(
+                    ServerRequestItemPayload::Unknown {
+                        operation: PUT_OPERATION,
+                    },
+                    ServerRequestItemPayload::Put,
+                ),
                 Some(QUERY_OPERATION) => {
                     let req =
                         ServerQueryRequest::try_from_request_item(item_view).map_err(|err| {
@@ -615,7 +611,14 @@ impl ServerRequestDispatcher {
 
         for item_view in batch.items() {
             let unique_id = item_view.unique_batch_item_id().map(<[u8]>::to_vec);
-            handler.set_current_batch_item(&item_view);
+            if !matches!(
+                item_view.payload,
+                ServerRequestItemPayload::Unknown {
+                    operation: PUT_OPERATION
+                }
+            ) {
+                handler.set_current_batch_item(&item_view);
+            }
             let mut item_failed = false;
             let identity = (item_view.operation(), unique_id.clone());
 
@@ -747,8 +750,13 @@ impl ServerRequestDispatcher {
                             *operation,
                             unique_id,
                             ResultStatus::from_raw(1),
-                            Some(ResultReason::from_raw(0x05)),
-                            Some("operation not supported".to_owned()),
+                            Some(ResultReason::from_raw(if *operation == PUT_OPERATION {
+                                0x07
+                            } else {
+                                0x05
+                            })),
+                            (*operation != PUT_OPERATION)
+                                .then(|| "operation not supported".to_owned()),
                         )
                         .map_err(map_protocol_err)?;
                 }

@@ -110,7 +110,7 @@ fn cryptographic_parameters_require_iv_and_gcm_tag_lengths_when_mode_requires_th
         .iter()
         .map(|issue| issue.path().to_string())
         .collect::<Vec<_>>();
-    assert_eq!(paths, ["IV Length", "Tag Length"]);
+    assert_eq!(paths, ["Tag Length"]);
     assert!(
         report
             .issues()

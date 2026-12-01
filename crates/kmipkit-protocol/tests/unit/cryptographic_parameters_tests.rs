@@ -119,7 +119,7 @@ fn gcm_requires_tag_length_and_preserves_supplied_parameters() {
         (BLOCK_CIPHER_MODE_TAG, Value::enumeration(GCM_MODE)),
         (TAG_LENGTH_TAG, Value::integer(16)),
     ]);
-    assert!(validated_parameters(without_iv_length).is_err());
+    assert!(validated_parameters(without_iv_length).is_ok());
 
     let without_tag_length = parameters([
         (BLOCK_CIPHER_MODE_TAG, Value::enumeration(GCM_MODE)),

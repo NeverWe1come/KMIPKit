@@ -658,7 +658,7 @@ static LOCATE_FIELDS: &[FieldDescriptor] = &[
     field!(R101 "Offset Items" 0x0042_00d4 0x002 0 1 none),
     field!(R102 "Storage Status Mask" 0x0042_008e 0x002 0 1 none),
     field!(R103 "Object Group Member" 0x0042_00ac 0x010 0 1 none),
-    field!(R104 "Attributes" 0x0042_0125 0x001 1 1 Attributes),
+    field!(R104 "Attributes" 0x0042_0125 0x001 1 1 none),
 ];
 
 static LOG_FIELDS: &[FieldDescriptor] = &[field!(R105 "Log Message" 0x0042_0141 0x040 1 1 none)];

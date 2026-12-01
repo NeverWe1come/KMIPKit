@@ -97,7 +97,9 @@ fn metadata() -> &'static Names {
                             &mut family.masks
                         };
                         values.by_name.insert(normalize(source), raw);
-                        values.by_raw.insert(raw, source);
+                        let canonical = crate::wire_codec_common::profile_enum_name(first, source);
+                        values.by_name.insert(normalize(canonical), raw);
+                        values.by_raw.insert(raw, canonical);
                     }
                 }
                 _ => (),

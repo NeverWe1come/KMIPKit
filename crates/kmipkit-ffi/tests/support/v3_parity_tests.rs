@@ -926,9 +926,9 @@ fn test_s2c_put_and_query_callbacks_with_real_payloads() {
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0070, 0x05, &2u32.to_be_bytes())); // PutFunction Replace
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0094, 0x07, b"sym-key-uid"));
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0076, 0x07, b"replaced-sym-uid"));
-    // Managed Object: SymmetricKey (0x0042_008F)
-    let sym_obj = ttlv_test_item(0x0042_0057, 0x05, &2u32.to_be_bytes()); // ObjectType: SymmetricKey
-    put_payload.extend_from_slice(&ttlv_test_item(0x0042_008F, 0x01, &sym_obj));
+    let mut opaque = ttlv_test_item(0x0042_0059, 0x05, &0x8000_0001u32.to_be_bytes());
+    opaque.extend_from_slice(&ttlv_test_item(0x0042_005a, 0x08, &[1]));
+    put_payload.extend_from_slice(&ttlv_test_item(0x0042_005b, 0x01, &opaque));
     // Attributes (0x0042_0125)
     let attr_inner = ttlv_test_item(0x0042_0030, 0x07, b"TestKey");
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0125, 0x01, &attr_inner));

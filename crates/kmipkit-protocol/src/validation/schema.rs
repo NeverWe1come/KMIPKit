@@ -207,10 +207,53 @@ pub fn validate_structure(
 
     let (request_schema, descriptor) = request_payload_schema;
     let mut report = validate_structure_with_descriptor(structure, &descriptor);
+    if matches!(
+        request_schema,
+        RequestPayloadSchema::Encrypt | RequestPayloadSchema::Decrypt
+    ) && let Err(member) = crate::cryptographic_parameters::validate_gcm_request(structure)
+    {
+        push_gcm_parameter_issue(&mut report, member);
+    }
+    if request_schema == RequestPayloadSchema::Locate {
+        for attributes in structure
+            .children()
+            .iter()
+            .filter(|item| item.tag().raw() == 0x0042_0125)
+            .filter_map(kmipkit_ttlv::Item::as_structure)
+        {
+            super::nested::validate_attribute_cardinality(
+                attributes.children(),
+                &ValidationPath::root()
+                    .field("Request Payload")
+                    .field("Attributes"),
+                &mut report,
+                true,
+            );
+        }
+    }
     if request_schema == RequestPayloadSchema::DeriveKey {
         report.append(super::nested::validate_derive_key_conditions(structure));
     }
     report
+}
+
+pub(super) fn push_gcm_parameter_issue(report: &mut ValidationReport, member: &'static str) {
+    report.push(ValidationIssue::new(
+        ValidationCode::new(if member == "IV Length" {
+            "PAYLOAD-RULE-R219"
+        } else {
+            "PAYLOAD-RULE-R220"
+        }),
+        ValidationPath::root()
+            .field("Request Payload")
+            .field("Cryptographic Parameters")
+            .field(member),
+        ValidationSeverity::Error,
+        ValidationSourceRef::Oasis {
+            document: "KMIP v2.1",
+            reference: "§4.16, Table 59",
+        },
+    ));
 }
 
 const KMIP30_UID_TYPES: u16 =

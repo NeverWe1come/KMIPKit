@@ -134,7 +134,16 @@ fn make_test_request_batch_ttlv_with_continuation(continuation: Option<u32>) -> 
         .unwrap(),
     )
     .unwrap();
-    p3.try_push(Item::new(tag(0x0042_0088), Value::structure(Structure::new())).unwrap())
+    p3.try_push(Item::new(tag(0x0042_0070), Value::enumeration(1)).unwrap())
+        .unwrap();
+    let mut object = Structure::new();
+    object
+        .try_push(Item::new(tag(0x0042_0059), Value::enumeration(0x8000_0001)).unwrap())
+        .unwrap();
+    object
+        .try_push(Item::new(tag(0x0042_005a), Value::byte_string(vec![1])).unwrap())
+        .unwrap();
+    p3.try_push(Item::new(tag(0x0042_005b), Value::structure(object)).unwrap())
         .unwrap();
     item3
         .try_push(Item::new(tag(REQUEST_PAYLOAD_TAG), Value::structure(p3)).unwrap())
@@ -1226,7 +1235,8 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
         )
         .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_put, &limits).is_err());
+    let batch = IncomingServerBatch::from_ttlv_bytes(&bytes_put, &limits).unwrap();
+    assert_invalid_put(&batch);
 
     // 4. Query with empty payload (missing query functions)
     let bytes_query = make_custom_batch_with_item(|item| {
@@ -1286,4 +1296,70 @@ fn undo_reverts_prior_handler_effects_and_reports_undone() {
     assert!(handler.undo_rolled_back);
     assert!(!handler.notify_called);
     assert!(!handler.query_called);
+}
+
+fn assert_invalid_put(batch: &IncomingServerBatch) {
+    let mut handler = TestHandler::default();
+    let response = ServerRequestDispatcher::new()
+        .dispatch(batch, &mut handler)
+        .unwrap();
+    assert!(!handler.put_called);
+    let item = response.batch_items().next().unwrap();
+    assert_eq!(item.operation(), Some(0x1c));
+    assert_eq!(item.result_status().unwrap().raw(), 1);
+    assert_eq!(item.result_reason().unwrap().raw(), 7);
+}
+
+#[test]
+fn put_validates_required_fields_and_preserves_a_v3_reference() {
+    let opaque = r#"<OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject>"#;
+    let unrelated = r#"<Comment type="TextString" value="not an object"/>"#;
+    let new = r#"<PutFunction type="Enumeration" value="New"/>"#;
+    let unknown = r#"<PutFunction type="Enumeration" value="0x00000003"/>"#;
+    let replace = r#"<PutFunction type="Enumeration" value="Replace"/><ReplacedUniqueIdentifier type="Reference" value="old-object"/>"#;
+    let request = |major, minor, fields: &str| {
+        let count = if major == 3 {
+            ""
+        } else {
+            r#"<BatchCount type="Integer" value="1"/>"#
+        };
+        let doc = format!(
+            r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/></ProtocolVersion>{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="TextString" value="new-object"/>{fields}</RequestPayload></BatchItem></RequestMessage>"#
+        );
+        IncomingServerBatch::from_encoded_bytes(
+            doc.as_bytes(),
+            WireEncoding::Xml,
+            &CodecLimits::defaults(),
+        )
+        .unwrap()
+    };
+    for (major, minor) in [(2, 0), (2, 1), (3, 0)] {
+        for invalid in [
+            opaque.to_owned(),
+            new.to_owned(),
+            format!("{new}{unrelated}"),
+            format!("{unknown}{opaque}"),
+        ] {
+            assert_invalid_put(&request(major, minor, &invalid));
+        }
+    }
+    assert_invalid_put(&request(2, 1, &format!("{replace}{opaque}")));
+    let batch = request(3, 0, &format!("{replace}{opaque}"));
+    let items = batch.items();
+    let put = items[0].as_put().unwrap();
+    assert_eq!(put.replaced_unique_identifier(), Some("old-object"));
+    assert_eq!(
+        put.replaced_unique_identifier_value(),
+        Some(kmipkit_protocol::UniqueIdentifier::Reference(
+            "old-object".to_owned()
+        ))
+    );
+    let mut handler = TestHandler::default();
+    let response = ServerRequestDispatcher::new()
+        .dispatch(&batch, &mut handler)
+        .unwrap();
+    assert!(handler.put_called);
+    let item = response.batch_items().next().unwrap();
+    assert_eq!(item.result_status().unwrap().raw(), 0);
+    assert!(item.with_response_payload(|_| ()).is_none());
 }

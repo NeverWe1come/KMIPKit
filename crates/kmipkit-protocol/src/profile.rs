@@ -2398,10 +2398,14 @@ fn client_variable_iv_cryptographic_parameters_include_iv_length(
     request.batch_items().all(|batch_item| {
         batch_item
             .with_request_payload(|payload| {
-                payload
-                    .children()
-                    .iter()
-                    .all(item_and_nested_variable_iv_parameters_are_valid)
+                let contextual_iv_valid = !matches!(batch_item.operation(), Some(0x1f | 0x20))
+                    || crate::cryptographic_parameters::validate_gcm_request(&payload)
+                        != Err("IV Length");
+                contextual_iv_valid
+                    && payload
+                        .children()
+                        .iter()
+                        .all(item_and_nested_variable_iv_parameters_are_valid)
             })
             .unwrap_or(false)
     })
@@ -2421,7 +2425,7 @@ fn item_and_nested_variable_iv_parameters_are_valid(item: &Item) -> bool {
                             BLOCK_CIPHER_MODE => parameter.with_value(|value| {
                                 if let ValueView::Enumeration(mode) = value {
                                     variable_iv_mode_is_selected |=
-                                        matches!(*mode, CTR_MODE | CCM_MODE | GCM_MODE);
+                                        matches!(*mode, CTR_MODE | CCM_MODE);
                                     true
                                 } else {
                                     false

@@ -35,6 +35,12 @@ impl<'a> RequestBatchItemView<'a> {
         }
     }
 
+    /// Returns the version of the request containing this item.
+    #[must_use]
+    pub(crate) fn protocol_version(self) -> super::ProtocolVersion {
+        self.message.header().protocol_version()
+    }
+
     fn with_batch<R>(self, callback: impl for<'b> FnOnce(StructureView<'b>) -> R) -> Option<R> {
         self.message
             .with_root_item_structure(self.root_index, callback)

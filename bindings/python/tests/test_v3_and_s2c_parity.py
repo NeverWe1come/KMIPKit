@@ -75,7 +75,7 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
         _ttlv_test_item(0x00420070, 0x05, _int_val(2))  # PutFunction = Replace (2)
         + _ttlv_test_item(0x00420094, 0x07, b"sym-key-uid")  # UniqueIdentifier
         + _ttlv_test_item(0x00420076, 0x07, b"replaced-sym-uid")  # ReplacedUniqueIdentifier
-        + _ttlv_test_item(0x0042008F, 0x01, _ttlv_test_item(0x0042008E, 0x08, b"\x01\x02\x03\x04"))  # SymKey
+        + _ttlv_test_item(0x0042005B, 0x01, _ttlv_test_item(0x00420059, 0x05, _int_val(1)) + _ttlv_test_item(0x0042005A, 0x08, b"\x01"))
         + _ttlv_test_item(0x00420125, 0x01, _ttlv_test_item(0x00420008, 0x07, b"CustomAttr"))  # AttrStruct
     )
     item1 = (

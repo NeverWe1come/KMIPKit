@@ -363,9 +363,10 @@ class V3AndS2cParityTest {
         putPayload.writeBytes(ttlvTestItem(0x00420070, 0x05, intVal(2))); // PutFunction = Replace (2)
         putPayload.writeBytes(ttlvTestItem(0x00420094, 0x07, "sym-key-uid".getBytes(StandardCharsets.UTF_8))); // UniqueIdentifier
         putPayload.writeBytes(ttlvTestItem(0x00420076, 0x07, "replaced-sym-uid".getBytes(StandardCharsets.UTF_8))); // ReplacedUniqueIdentifier
-        byte[] keyBlock = ttlvTestItem(0x0042008E, 0x08, new byte[] {0x01, 0x02, 0x03, 0x04});
-        byte[] symKey = ttlvTestItem(0x0042008F, 0x01, keyBlock);
-        putPayload.writeBytes(symKey);
+        ByteArrayOutputStream opaque = new ByteArrayOutputStream();
+        opaque.writeBytes(ttlvTestItem(0x00420059, 0x05, intVal(1)));
+        opaque.writeBytes(ttlvTestItem(0x0042005A, 0x08, new byte[] {0x01}));
+        putPayload.writeBytes(ttlvTestItem(0x0042005B, 0x01, opaque.toByteArray()));
         ByteArrayOutputStream attrSt = new ByteArrayOutputStream();
         attrSt.writeBytes(ttlvTestItem(0x00420008, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
         byte[] attrStruct = ttlvTestItem(0x00420125, 0x01, attrSt.toByteArray());

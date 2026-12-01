@@ -71,7 +71,6 @@ impl_typed_request_validation! {
     GetAttributeListRequest => GetAttributeList,
     GetConstraintsRequest => GetConstraints,
     GetUsageAllocationRequest => GetUsageAllocation,
-    LocateRequest => Locate,
     LogoutRequest => Logout,
     ObtainLeaseRequest => ObtainLease,
     PingRequest => Ping,
@@ -81,6 +80,23 @@ impl_typed_request_validation! {
     RecoverRequest => Recover,
     RngRetrieveRequest => RngRetrieve,
     RngSeedRequest => RngSeed,
+}
+
+impl ValidateKmipRequest for LocateRequest {
+    const SCHEMA: RequestPayloadSchema = RequestPayloadSchema::Locate;
+
+    fn validate(&self) -> ValidationReport {
+        let mut report = ValidationReport::default();
+        super::nested::validate_attribute_cardinality(
+            self.attributes().as_items(),
+            &crate::ValidationPath::root()
+                .field("Request Payload")
+                .field("Attributes"),
+            &mut report,
+            true,
+        );
+        report
+    }
 }
 
 impl ValidateKmipRequest for crate::AdjustAttributeRequest {
@@ -587,6 +603,9 @@ impl ValidateKmipRequest for crate::EncryptRequest {
                 "Cryptographic Parameters",
             ));
         }
+        if let Err(member) = self.validate_gcm_parameters() {
+            super::schema::push_gcm_parameter_issue(&mut report, member);
+        }
         report
     }
 }
@@ -633,6 +652,9 @@ impl ValidateKmipRequest for crate::DecryptRequest {
                 crate::NestedStructureSchema::CryptographicParameters,
                 "Cryptographic Parameters",
             ));
+        }
+        if let Err(member) = self.validate_gcm_parameters() {
+            super::schema::push_gcm_parameter_issue(&mut report, member);
         }
         report
     }

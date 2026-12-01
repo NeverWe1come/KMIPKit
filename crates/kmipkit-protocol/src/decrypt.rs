@@ -116,6 +116,26 @@ impl DecryptRequest {
         self.cryptographic_parameters.as_ref()
     }
 
+    pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {
+        self.cryptographic_parameters
+            .as_ref()
+            .map_or(Ok(()), |parameters| {
+                crate::cryptographic_parameters::validate_gcm_parameters(
+                    &parameters.view(),
+                    self.iv_counter_nonce
+                        .as_ref()
+                        .map(|bytes| bytes.with_bytes(<[u8]>::len)),
+                    self.authenticated_encryption_tag
+                        .as_ref()
+                        .map(|bytes| bytes.with_bytes(<[u8]>::len)),
+                    self.correlation_value
+                        .as_ref()
+                        .is_some_and(|bytes| !bytes.with_bytes(<[u8]>::is_empty))
+                        && self.init_indicator != Some(true),
+                )
+            })
+    }
+
     /// Supplies typed Cryptographic Parameters for this request.
     #[must_use]
     pub fn with_typed_cryptographic_parameters(
@@ -545,6 +565,8 @@ pub(crate) fn validate_request_payload(payload: &Structure) -> Result<(), Protoc
         }
     }
 
+    crate::cryptographic_parameters::validate_gcm_request(&payload.view())
+        .map_err(|_| invalid_request_payload())?;
     crate::multipart::validate_data_multipart_shape(
         has_data,
         has_correlation_value,

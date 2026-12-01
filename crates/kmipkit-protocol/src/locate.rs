@@ -216,8 +216,8 @@ impl LocateRequest {
     /// Builds the ordered Request Payload Structure from Table 247.
     ///
     /// This consumes the validated criteria and moves each Attribute item into
-    /// the required outer Attributes Structure without changing its value,
-    /// repetition, or order.
+    /// the required outer Attributes Structure. Each date range is sent as
+    /// two inclusive bounds, with the earlier value first.
     ///
     /// # Errors
     ///
@@ -259,7 +259,26 @@ impl LocateRequest {
         }
 
         let mut attributes = Structure::new();
-        for attribute in self.attributes.into_items() {
+        let mut criteria = self.attributes.into_items();
+        let mut bounds = std::collections::HashMap::new();
+        for index in 0..criteria.len() {
+            let tag = criteria[index].tag().raw();
+            if !is_date_criterion(tag) {
+                continue;
+            }
+            let current = criterion_date(&criteria[index])?;
+            let (first, paired) = bounds.entry(tag).or_insert((index, false));
+            if *first != index {
+                if *paired {
+                    return Err(invalid_date_criterion());
+                }
+                *paired = true;
+                if criterion_date(&criteria[*first])? > current {
+                    criteria.swap(*first, index);
+                }
+            }
+        }
+        for attribute in criteria {
             attributes
                 .try_push(attribute)
                 .map_err(protocol_model_error)?;
@@ -269,6 +288,25 @@ impl LocateRequest {
             .map_err(protocol_model_error)?;
         Ok(payload)
     }
+}
+
+pub(crate) fn is_date_criterion(tag: u32) -> bool {
+    crate::attribute_types_generated::expected_types(tag)
+        .is_some_and(|types| types.contains(&kmipkit_ttlv::ItemType::DateTime))
+}
+
+fn invalid_date_criterion() -> ProtocolError {
+    ProtocolError::categorized(
+        ProtocolErrorKind::InvalidValue,
+        ProtocolCauseCategory::InvalidValue,
+    )
+}
+
+fn criterion_date(item: &Item) -> Result<i64, ProtocolError> {
+    item.with_value(|value| match value {
+        ValueView::DateTime(date) => Ok(*date),
+        _ => Err(invalid_date_criterion()),
+    })
 }
 
 impl fmt::Debug for LocateRequest {

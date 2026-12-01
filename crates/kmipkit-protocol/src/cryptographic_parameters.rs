@@ -719,8 +719,8 @@ fn push_boolean(
 ///
 /// The supplied tree is never rebuilt or reordered. Unknown members, unknown
 /// mode values, and the original encoded values remain intact. This validator
-/// recognizes CTR (6), CCM (8), and GCM (9) as variable-IV modes requiring IV
-/// Length. GCM also requires Tag Length; CCM does not. Other mode values are
+/// requires an explicit IV Length for CTR (6) and CCM (8). GCM requires Tag
+/// Length and resolves IV Length from the operation context. Other modes are
 /// preserved without inferred requirements. An omitted operation-level value
 /// remains omitted, because the server may obtain parameters from object
 /// attributes that the client cannot inspect.
@@ -732,7 +732,7 @@ fn push_boolean(
 /// # Errors
 ///
 /// Returns a sanitized `InvalidValue` error when supplied parameters identify
-/// CTR, CCM, or GCM without IV Length, or GCM without Tag Length. The error
+/// CTR or CCM without IV Length, or GCM without Tag Length. The error
 /// contains no member values or raw parameter data.
 pub(crate) fn validate_cryptographic_parameters(
     parameters: Option<Structure>,
@@ -766,7 +766,6 @@ pub(crate) fn validate_cryptographic_parameters_view(
                 match mode {
                     Some(CTR_MODE | CCM_MODE) => requires_iv_length = true,
                     Some(GCM_MODE) => {
-                        requires_iv_length = true;
                         requires_tag_length = true;
                     }
                     Some(_) | None => {}
@@ -785,6 +784,95 @@ pub(crate) fn validate_cryptographic_parameters_view(
         ));
     }
 
+    Ok(())
+}
+
+fn field<'a>(structure: &'a StructureView<'_>, tag: u32) -> Option<&'a Item> {
+    structure
+        .children()
+        .iter()
+        .find(|item| item.tag().raw() == tag)
+}
+
+/// Resolves GCM IV length from the request, leaving generation and multipart
+/// state to the KMIP server.
+pub(crate) fn validate_gcm_request(payload: &StructureView<'_>) -> Result<(), &'static str> {
+    let Some(parameters) = field(payload, 0x0042_002b).and_then(kmipkit_ttlv::Item::as_structure)
+    else {
+        return Ok(());
+    };
+    let byte_length = |tag| {
+        field(payload, tag).and_then(|item| {
+            item.with_value(|value| match value {
+                ValueView::ByteString(bytes) => Some(bytes.len()),
+                _ => None,
+            })
+        })
+    };
+    let enabled = |structure: &StructureView<'_>, tag| {
+        field(structure, tag)
+            .is_some_and(|item| item.with_value(|value| matches!(value, ValueView::Boolean(true))))
+    };
+
+    validate_gcm_parameters(
+        &parameters,
+        byte_length(0x0042_003d),
+        byte_length(0x0042_00ff),
+        byte_length(0x0042_00d6).is_some_and(|length| length > 0) && !enabled(payload, 0x0042_00d7),
+    )
+}
+
+pub(crate) fn validate_gcm_parameters(
+    parameters: &StructureView<'_>,
+    iv_bytes: Option<usize>,
+    tag_bytes: Option<usize>,
+    inherited: bool,
+) -> Result<(), &'static str> {
+    let mode = field(parameters, BLOCK_CIPHER_MODE).and_then(|item| {
+        item.with_value(|value| match value {
+            ValueView::Enumeration(value) => Some(*value),
+            _ => None,
+        })
+    });
+    if mode != Some(GCM_MODE) {
+        return Ok(());
+    }
+
+    let length = |tag| {
+        field(parameters, tag).and_then(|item| {
+            item.with_value(|value| match value {
+                ValueView::Integer(value) => Some(*value),
+                _ => None,
+            })
+        })
+    };
+    let random = field(parameters, RANDOM_IV)
+        .is_some_and(|item| item.with_value(|value| matches!(value, ValueView::Boolean(true))));
+    let iv_length_bits = length(IV_LENGTH);
+    let effective_bits = match iv_bytes {
+        Some(bytes) => {
+            let bits = bytes
+                .checked_mul(8)
+                .and_then(|bits| i32::try_from(bits).ok())
+                .ok_or("IV Length")?;
+            if iv_length_bits.is_some_and(|length| length != bits) {
+                return Err("IV Length");
+            }
+            Some(bits)
+        }
+        None if random => Some(iv_length_bits.unwrap_or(96)),
+        None if inherited => iv_length_bits,
+        None => return Err("IV Length"),
+    };
+    if effective_bits.is_some_and(|bits| bits <= 0) {
+        return Err("IV Length");
+    }
+
+    if length(TAG_LENGTH).is_some_and(|tag_length| {
+        tag_length <= 0 || tag_bytes.is_some_and(|bytes| usize::try_from(tag_length) != Ok(bytes))
+    }) {
+        return Err("Tag Length");
+    }
     Ok(())
 }
 

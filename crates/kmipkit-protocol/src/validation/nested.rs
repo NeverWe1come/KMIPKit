@@ -842,7 +842,7 @@ pub(super) fn validate_nested_with_prefix(
         validate_cryptographic_parameter_requirements(structure, prefix, &mut report);
     }
     if schema == NestedStructureSchema::Attributes {
-        validate_attributes_single_instance(structure, prefix, &mut report);
+        validate_attribute_cardinality(structure.children(), prefix, &mut report, false);
     }
     if schema == NestedStructureSchema::KeyBlock {
         report.append(validate_key_block_requirements(structure, prefix));
@@ -1272,23 +1272,32 @@ fn validate_attribute_wrapper(
     ));
 }
 
-fn validate_attributes_single_instance(
-    structure: &StructureView<'_>,
+pub(super) fn validate_attribute_cardinality(
+    items: &[kmipkit_ttlv::Item],
     prefix: &ValidationPath,
     report: &mut ValidationReport,
+    locate: bool,
 ) {
-    let mut seen = std::collections::HashSet::new();
-    for (index, item) in structure.children().iter().enumerate() {
+    let mut seen = std::collections::HashMap::<_, usize>::new();
+    for (index, item) in items.iter().enumerate() {
         let raw_tag = item.tag().raw();
-        if !seen.insert(raw_tag)
-            && let Some(policy) = crate::attribute_policy::ATTRIBUTE_POLICIES
+        let is_date = locate && crate::locate::is_date_criterion(raw_tag);
+        let count = seen.entry(raw_tag).or_default();
+        *count += 1;
+        let invalid_date =
+            is_date && (*count > 2 || item.item_type() != kmipkit_ttlv::ItemType::DateTime);
+        let duplicate_singleton = !is_date
+            && *count > 1
+            && crate::attribute_policy::ATTRIBUTE_POLICIES
                 .iter()
-                .find(|policy| policy.tag == raw_tag)
-            && matches!(
-                policy.multiplicity(),
-                crate::attribute_policy::AttributeMultiplicity::Single
-            )
-        {
+                .any(|policy| {
+                    policy.tag == raw_tag
+                        && matches!(
+                            policy.multiplicity(),
+                            crate::attribute_policy::AttributeMultiplicity::Single
+                        )
+                });
+        if invalid_date || duplicate_singleton {
             report.push(ValidationIssue::new(
                 ValidationCode::new("PAYLOAD-RULE-R279"),
                 prefix.clone().tag(raw_tag).index(index),
@@ -1349,7 +1358,6 @@ fn validate_cryptographic_parameter_requirements(
                 match mode {
                     Some(CTR_MODE | CCM_MODE) => variable_iv_length_required = true,
                     Some(GCM_MODE) => {
-                        variable_iv_length_required = true;
                         tag_length_required = true;
                     }
                     Some(_) | None => {}
