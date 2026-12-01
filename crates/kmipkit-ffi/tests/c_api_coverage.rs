@@ -6039,29 +6039,37 @@ fn compiled_c_consumer_returns_to_client_on_the_same_tls_connection() {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
-        let version = || structure(0x420069, [integer(0x42006A, 2), integer(0x42006B, 1)]);
-        let count = || integer(0x42000D, 1);
-        let operation = |code| enumeration(0x42005C, code);
+        let version = || {
+            structure(
+                0x0042_0069,
+                [integer(0x0042_006A, 2), integer(0x0042_006B, 1)],
+            )
+        };
+        let count = || integer(0x0042_000D, 1);
+        let operation = |code| enumeration(0x0042_005C, code);
         let request = |code, payload| {
             structure(
-                0x420078,
+                0x0042_0078,
                 [
-                    structure(0x420077, [version(), count()]),
-                    structure(0x42000F, [operation(code), structure(0x420079, [payload])]),
+                    structure(0x0042_0077, [version(), count()]),
+                    structure(
+                        0x0042_000F,
+                        [operation(code), structure(0x0042_0079, [payload])],
+                    ),
                 ],
             )
         };
         let response = |code, fields: Vec<_>| {
             structure(
-                0x42007B,
+                0x0042_007B,
                 [
-                    structure(0x42007A, [version(), date_time(0x420092, 1), count()]),
+                    structure(0x0042_007A, [version(), date_time(0x0042_0092, 1), count()]),
                     structure(
-                        0x42000F,
+                        0x0042_000F,
                         [
                             operation(code),
-                            enumeration(0x42007F, 0),
-                            structure(0x42007C, fields),
+                            enumeration(0x0042_007F, 0),
+                            structure(0x0042_007C, fields),
                         ],
                     ),
                 ],
@@ -6078,13 +6086,13 @@ fn compiled_c_consumer_returns_to_client_on_the_same_tls_connection() {
         };
 
         receive(&mut tls, 0x32);
-        tls.write_all(&response(0x32, vec![enumeration(0x420151, 1)]))
+        tls.write_all(&response(0x32, vec![enumeration(0x0042_0151, 1)]))
             .unwrap();
-        tls.write_all(&request(0x1B, ttlv_item(0x420094, 7, b"id")))
+        tls.write_all(&request(0x1B, ttlv_item(0x0042_0094, 7, b"id")))
             .unwrap();
         tls.flush().unwrap();
         receive(&mut tls, 0x1B);
-        tls.write_all(&request(0x32, enumeration(0x420151, 1)))
+        tls.write_all(&request(0x32, enumeration(0x0042_0151, 1)))
             .unwrap();
         tls.flush().unwrap();
         receive(&mut tls, 0x32);
@@ -6145,23 +6153,27 @@ fn compiled_c_consumer_gets_typed_ephemeral_identifier() {
             .unwrap();
         let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
         let request = read_ttlv_frame(&mut tls).unwrap();
-        let ephemeral = enumeration(0x420154, 3);
+        let ephemeral = enumeration(0x0042_0154, 3);
         assert!(
             request
                 .windows(ephemeral.len())
                 .any(|part| part == ephemeral)
         );
-        let version = structure(0x420069, [integer(0x42006A, 3), integer(0x42006B, 0)]);
-        let header = structure(0x42007A, [version, date_time(0x420092, 1)]);
+        let version = structure(
+            0x0042_0069,
+            [integer(0x0042_006A, 3), integer(0x0042_006B, 0)],
+        );
+        let header = structure(0x0042_007A, [version, date_time(0x0042_0092, 1)]);
         let item = structure(
-            0x42000F,
+            0x0042_000F,
             [
-                enumeration(0x42005C, 0x0A),
-                enumeration(0x42007F, 0),
-                structure(0x42007C, [ttlv_item(0x420094, 12, b"retained")]),
+                enumeration(0x0042_005C, 0x0A),
+                enumeration(0x0042_007F, 0),
+                structure(0x0042_007C, [ttlv_item(0x0042_0094, 12, b"retained")]),
             ],
         );
-        tls.write_all(&structure(0x42007B, [header, item])).unwrap();
+        tls.write_all(&structure(0x0042_007B, [header, item]))
+            .unwrap();
         tls.flush().unwrap();
     });
     run_c_conformance_tls_consumer(&paths, port, "ephemeral-get");
@@ -6180,29 +6192,32 @@ fn compiled_c_consumer_encodes_conformance_fluent_payloads_on_wire() {
     ]);
     let version_two = [
         [
-            enumeration(0x42005C, 0x14),
-            ttlv_item(0x420093, 8, &[1]),
-            structure(0x420079, []),
+            enumeration(0x0042_005C, 0x14),
+            ttlv_item(0x0042_0093, 8, &[1]),
+            structure(0x0042_0079, []),
         ]
         .concat(),
-        enumeration(0x42015A, 1),
-        integer(0x42015A, -42),
+        enumeration(0x0042_015A, 1),
+        integer(0x0042_015A, -42),
         structure(
-            0x420167,
-            [enumeration(0x420057, 2), enumeration(0x420057, 3)],
+            0x0042_0167,
+            [enumeration(0x0042_0057, 2), enumeration(0x0042_0057, 3)],
         ),
         structure(
-            0x42014F,
-            [enumeration(0x42005C, 0x0A), enumeration(0x42005C, 0x12)],
+            0x0042_014F,
+            [
+                enumeration(0x0042_005C, 0x0A),
+                enumeration(0x0042_005C, 0x12),
+            ],
         ),
-        structure(0x420166, [ttlv_item(0x420056, 7, b"example-group")]),
+        structure(0x0042_0166, [ttlv_item(0x0042_0056, 7, b"example-group")]),
     ];
     let version_three = [
-        integer(0x42019F, 1),
-        ttlv_item(0x4201C6, 8, &[1, 2, 3, 4]),
+        integer(0x0042_019F, 1),
+        ttlv_item(0x0042_01C6, 8, &[1, 2, 3, 4]),
         [
-            enumeration(0x42005C, 0x13),
-            structure(0x420079, [ttlv_item(0x420094, 13, b"object")]),
+            enumeration(0x0042_005C, 0x13),
+            structure(0x0042_0079, [ttlv_item(0x0042_0094, 13, b"object")]),
         ]
         .concat(),
     ];
