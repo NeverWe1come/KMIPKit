@@ -395,12 +395,14 @@ fn validate_response_payload(payload: &StructureView<'_>) -> Result<(), Pkcs11Er
         }
         seen[position] = true;
         last = position;
-        let valid = field.with_value(|v| match (tag, v) {
-            (CORRELATION | OUTPUT, ValueView::ByteString(_))
-            | (FUNCTION, ValueView::Enumeration(_) | ValueView::Integer(_))
-            | (RETURN, ValueView::Enumeration(_))
-            | (INTERFACE, ValueView::TextString(_)) => true,
-            _ => false,
+        let valid = field.with_value(|v| {
+            matches!(
+                (tag, v),
+                (CORRELATION | OUTPUT, ValueView::ByteString(_))
+                    | (FUNCTION, ValueView::Enumeration(_) | ValueView::Integer(_))
+                    | (RETURN, ValueView::Enumeration(_))
+                    | (INTERFACE, ValueView::TextString(_))
+            )
         });
         if !valid {
             return Err(Pkcs11Error::MalformedPayload);
