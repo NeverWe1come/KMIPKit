@@ -1156,7 +1156,11 @@ fn endpoint_role_reversal_uses_the_same_tls_connection() {
             &[
                 ttlv_item(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
                 ttlv_item(0x0042_007F, 5, &0_u32.to_be_bytes()),
-                ttlv_item(0x0042_007C, 1, &ttlv_item(0x0042_0151, 5, &1_u32.to_be_bytes())),
+                ttlv_item(
+                    0x0042_007C,
+                    1,
+                    &ttlv_item(0x0042_0151, 5, &1_u32.to_be_bytes()),
+                ),
             ]
             .concat(),
         );
