@@ -4,7 +4,9 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use kmipkit_ffi::{kmipkit_byte_span_v1_t, kmipkit_unique_identifier_v1_t};
+use kmipkit_ffi::{
+    kmipkit_byte_span_v1_t, kmipkit_fluent_field_v1_t, kmipkit_unique_identifier_v1_t,
+};
 
 unsafe extern "C" {
     fn kmipkit_protection_storage_masks_builder_create(out_builder: *mut *mut c_void) -> i32;
@@ -17,6 +19,10 @@ unsafe extern "C" {
 
     fn kmipkit_attribute_set_builder_create(out_builder: *mut *mut c_void) -> i32;
     fn kmipkit_attribute_set_builder_add_item(builder: *mut c_void, item: *mut c_void) -> i32;
+    fn kmipkit_attribute_set_builder_add_field_v1(
+        builder: *mut c_void,
+        field: *const kmipkit_fluent_field_v1_t,
+    ) -> i32;
     fn kmipkit_attribute_set_builder_build(
         builder: *mut c_void,
         out_attributes: *mut *mut c_void,
@@ -170,8 +176,22 @@ unsafe extern "C" {
         out_item: *mut *mut c_void,
     ) -> i32;
     fn kmipkit_ttlv_item_release(item: *mut c_void);
+    fn kmipkit_ttlv_value_release(value: *mut c_void);
     fn kmipkit_ttlv_structure_release(structure: *mut c_void);
     fn kmipkit_ttlv_structure_create(out_structure: *mut *mut c_void) -> i32;
+    fn kmipkit_fluent_structure_from_fields_v1(
+        fields: *const kmipkit_fluent_field_v1_t,
+        count: u64,
+        out_structure: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_fluent_item_from_field_v1(
+        field: *const kmipkit_fluent_field_v1_t,
+        out_item: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_fluent_value_from_field_v1(
+        field: *const kmipkit_fluent_field_v1_t,
+        out_value: *mut *mut c_void,
+    ) -> i32;
 
     fn kmipkit_get_builder_create_v1(
         unique_identifier: *const kmipkit_unique_identifier_v1_t,
@@ -181,10 +201,6 @@ unsafe extern "C" {
         key_wrap_type: u32,
         has_key_compression_type: u8,
         key_compression_type: u32,
-        out_builder: *mut *mut c_void,
-    ) -> i32;
-    fn kmipkit_key_wrapping_specification_builder_create(
-        wrapping_method: u32,
         out_builder: *mut *mut c_void,
     ) -> i32;
     fn kmipkit_key_wrapping_specification_builder_set_key_information_v1(
@@ -205,8 +221,6 @@ unsafe extern "C" {
         builder: *mut c_void,
         specification: *mut c_void,
     ) -> i32;
-    fn kmipkit_key_wrapping_specification_builder_release(builder: *mut c_void);
-
     fn kmipkit_login_builder_create(
         has_lease_time_interval: u8,
         lease_time_interval: u32,
@@ -802,5 +816,95 @@ fn dispatcher_password_and_legacy_version_paths_are_checked() {
             0
         );
         kmipkit_server_request_dispatcher_release(dispatcher);
+    }
+}
+
+#[test]
+fn native_field_inputs_copy_nested_values_and_reject_invalid_types() {
+    unsafe {
+        let text = b"typed-field";
+        let text_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0094,
+            item_type: 0x07,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: text.as_ptr(),
+                length: text.len() as u64,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let nested = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0077,
+            item_type: 0x01,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: &raw const text_field,
+            child_count: 1,
+        };
+
+        let mut structure = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_structure_from_fields_v1(&raw const nested, 1, &raw mut structure),
+            0
+        );
+        kmipkit_ttlv_structure_release(structure);
+
+        let mut item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_item_from_field_v1(&raw const text_field, &raw mut item),
+            0
+        );
+        kmipkit_ttlv_item_release(item);
+        let mut value = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_value_from_field_v1(&raw const text_field, &raw mut value),
+            0
+        );
+        kmipkit_ttlv_value_release(value);
+
+        let invalid = kmipkit_fluent_field_v1_t {
+            item_type: u32::MAX,
+            ..text_field
+        };
+        assert_ne!(
+            kmipkit_fluent_value_from_field_v1(&raw const invalid, &raw mut value),
+            0
+        );
+        assert_ne!(
+            kmipkit_fluent_structure_from_fields_v1(&raw const invalid, 1, &raw mut structure),
+            0
+        );
+
+        let attribute = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_002A,
+            item_type: 0x02,
+            number: 1,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let mut attributes_builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_create(&raw mut attributes_builder),
+            0
+        );
+        assert_eq!(
+            kmipkit_attribute_set_builder_add_field_v1(attributes_builder, &raw const attribute),
+            0
+        );
+        let mut attributes = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_build(attributes_builder, &raw mut attributes),
+            0
+        );
+        kmipkit_attribute_set_release(attributes);
+        kmipkit_attribute_set_builder_release(attributes_builder);
     }
 }
