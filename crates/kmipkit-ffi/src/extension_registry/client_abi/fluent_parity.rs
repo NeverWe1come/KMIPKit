@@ -41,7 +41,7 @@ fn structure_to_attribute_set(structure: &Structure) -> FfiResult<AttributeSet> 
 }
 
 fn derivation_params_from_structure(source: &Structure) -> FfiResult<DerivationParameters> {
-    super::derivation_params_from_view(source.view())
+    super::derivation_params_from_view(&source.view())
 }
 
 fn clone_structure(structure: &Structure) -> FfiResult<Structure> {

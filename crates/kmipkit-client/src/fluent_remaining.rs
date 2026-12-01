@@ -27,6 +27,160 @@ fn validate_client_request(request: &ClientRequest) -> Result<(), FluentBuildErr
     }
 }
 
+#[derive(Default)]
+struct AttributeBuilderOptions {
+    attributes: Option<AttributeSet>,
+    protection_storage_masks: Option<ProtectionStorageMasks>,
+}
+
+impl AttributeBuilderOptions {
+    fn set_attributes(&mut self, value: AttributeSet) {
+        self.attributes = Some(value);
+    }
+
+    fn set_protection_storage_masks(&mut self, value: ProtectionStorageMasks) {
+        self.protection_storage_masks = Some(value);
+    }
+}
+
+trait AttributeBuilderOptionsAccess: Sized {
+    fn attribute_builder_options_mut(&mut self) -> &mut AttributeBuilderOptions;
+}
+
+fn update_attribute_options<B, V>(
+    mut builder: B,
+    value: V,
+    update: fn(&mut AttributeBuilderOptions, V),
+) -> B
+where
+    B: AttributeBuilderOptionsAccess,
+{
+    update(builder.attribute_builder_options_mut(), value);
+    builder
+}
+
+#[derive(Default)]
+struct LoginBuilderOptions {
+    lease_time_interval: Option<u32>,
+    lease_time_date_time: Option<i64>,
+    request_count: Option<i32>,
+    usage_limits: Option<Structure>,
+}
+
+impl LoginBuilderOptions {
+    fn set_lease_time_interval(&mut self, value: u32) {
+        self.lease_time_interval = Some(value);
+    }
+
+    fn set_lease_time_date_time(&mut self, value: i64) {
+        self.lease_time_date_time = Some(value);
+    }
+
+    fn set_request_count(&mut self, value: i32) {
+        self.request_count = Some(value);
+    }
+
+    fn set_usage_limits(&mut self, value: Structure) {
+        self.usage_limits = Some(value);
+    }
+}
+
+trait LoginBuilderOptionsAccess: Sized {
+    fn login_builder_options_mut(&mut self) -> &mut LoginBuilderOptions;
+}
+
+fn update_login_options<B, V>(
+    mut builder: B,
+    value: V,
+    update: fn(&mut LoginBuilderOptions, V),
+) -> B
+where
+    B: LoginBuilderOptionsAccess,
+{
+    update(builder.login_builder_options_mut(), value);
+    builder
+}
+
+#[derive(Default)]
+struct ImportBuilderOptions {
+    replace_existing: Option<bool>,
+    key_wrap_type: Option<KeyWrapType>,
+}
+
+impl ImportBuilderOptions {
+    fn set_replace_existing(&mut self, value: bool) {
+        self.replace_existing = Some(value);
+    }
+
+    fn set_key_wrap_type(&mut self, value: KeyWrapType) {
+        self.key_wrap_type = Some(value);
+    }
+}
+
+trait ImportBuilderOptionsAccess: Sized {
+    fn import_builder_options_mut(&mut self) -> &mut ImportBuilderOptions;
+}
+
+fn update_import_options<B, V>(
+    mut builder: B,
+    value: V,
+    update: fn(&mut ImportBuilderOptions, V),
+) -> B
+where
+    B: ImportBuilderOptionsAccess,
+{
+    update(builder.import_builder_options_mut(), value);
+    builder
+}
+
+fn update_certify_builder_options<V>(
+    builder: CertifyBuilder<'_>,
+    value: V,
+    update: fn(&mut AttributeBuilderOptions, V),
+) -> CertifyBuilder<'_> {
+    update_attribute_options(builder, value, update)
+}
+
+fn update_join_split_key_builder_options<V>(
+    builder: JoinSplitKeyBuilder<'_>,
+    value: V,
+    update: fn(&mut AttributeBuilderOptions, V),
+) -> JoinSplitKeyBuilder<'_> {
+    update_attribute_options(builder, value, update)
+}
+
+fn update_delegated_login_builder_options<V>(
+    builder: DelegatedLoginBuilder<'_>,
+    value: V,
+    update: fn(&mut LoginBuilderOptions, V),
+) -> DelegatedLoginBuilder<'_> {
+    update_login_options(builder, value, update)
+}
+
+fn update_login_builder_options<V>(
+    builder: LoginBuilder<'_>,
+    value: V,
+    update: fn(&mut LoginBuilderOptions, V),
+) -> LoginBuilder<'_> {
+    update_login_options(builder, value, update)
+}
+
+fn update_import_builder_options<V>(
+    builder: ImportBuilder<'_>,
+    value: V,
+    update: fn(&mut ImportBuilderOptions, V),
+) -> ImportBuilder<'_> {
+    update_import_options(builder, value, update)
+}
+
+fn update_import_managed_object_builder_options<V>(
+    builder: ImportManagedObjectBuilder<'_>,
+    value: V,
+    update: fn(&mut ImportBuilderOptions, V),
+) -> ImportManagedObjectBuilder<'_> {
+    update_import_options(builder, value, update)
+}
+
 trait IntoFluentRequest {
     fn into_fluent_request(self) -> Result<ClientRequest, FluentBuildError>;
 }
@@ -252,8 +406,13 @@ pub struct CertifyBuilder<'a> {
     unique_identifier: Option<UniqueIdentifier>,
     certificate_request_type: Option<u32>,
     certificate_request_value: Option<SecretBytes>,
-    attributes: Option<AttributeSet>,
-    protection_storage_masks: Option<ProtectionStorageMasks>,
+    attribute_options: AttributeBuilderOptions,
+}
+
+impl AttributeBuilderOptionsAccess for CertifyBuilder<'_> {
+    fn attribute_builder_options_mut(&mut self) -> &mut AttributeBuilderOptions {
+        &mut self.attribute_options
+    }
 }
 
 impl<'a> CertifyBuilder<'a> {
@@ -263,8 +422,7 @@ impl<'a> CertifyBuilder<'a> {
             unique_identifier: None,
             certificate_request_type: None,
             certificate_request_value: None,
-            attributes: None,
-            protection_storage_masks: None,
+            attribute_options: AttributeBuilderOptions::default(),
         }
     }
 
@@ -291,16 +449,18 @@ impl<'a> CertifyBuilder<'a> {
 
     /// Sets the optional typed `AttributeSet`.
     #[must_use]
-    pub fn attributes(mut self, attributes: AttributeSet) -> Self {
-        self.attributes = Some(attributes);
-        self
+    pub fn attributes(self, attributes: AttributeSet) -> Self {
+        update_certify_builder_options(self, attributes, AttributeBuilderOptions::set_attributes)
     }
 
     /// Sets the optional Protection Storage Masks.
     #[must_use]
-    pub fn protection_storage_masks(mut self, masks: ProtectionStorageMasks) -> Self {
-        self.protection_storage_masks = Some(masks);
-        self
+    pub fn protection_storage_masks(self, masks: ProtectionStorageMasks) -> Self {
+        update_certify_builder_options(
+            self,
+            masks,
+            AttributeBuilderOptions::set_protection_storage_masks,
+        )
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -328,7 +488,7 @@ impl<'a> CertifyBuilder<'a> {
         if let Some(req_value) = &self.certificate_request_value {
             request = request.with_certificate_request_value(clone_secret_bytes(req_value));
         }
-        if let Some(attributes) = &self.attributes {
+        if let Some(attributes) = &self.attribute_options.attributes {
             let mut attr_struct = Structure::new();
             for item in attributes.as_items() {
                 attr_struct
@@ -340,7 +500,7 @@ impl<'a> CertifyBuilder<'a> {
             }
             request = request.with_attributes(attr_struct);
         }
-        if let Some(masks) = &self.protection_storage_masks {
+        if let Some(masks) = &self.attribute_options.protection_storage_masks {
             let encoded = masks
                 .clone()
                 .into_ttlv()
@@ -355,10 +515,13 @@ impl<'a> CertifyBuilder<'a> {
 pub struct DelegatedLoginBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     rights: Structure,
-    lease_time_interval: Option<u32>,
-    lease_time_date_time: Option<i64>,
-    request_count: Option<i32>,
-    usage_limits: Option<Structure>,
+    login_options: LoginBuilderOptions,
+}
+
+impl LoginBuilderOptionsAccess for DelegatedLoginBuilder<'_> {
+    fn login_builder_options_mut(&mut self) -> &mut LoginBuilderOptions {
+        &mut self.login_options
+    }
 }
 
 impl<'a> DelegatedLoginBuilder<'a> {
@@ -366,39 +529,48 @@ impl<'a> DelegatedLoginBuilder<'a> {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             rights,
-            lease_time_interval: None,
-            lease_time_date_time: None,
-            request_count: None,
-            usage_limits: None,
+            login_options: LoginBuilderOptions::default(),
         }
     }
 
     /// Sets the Lease Time Interval in seconds.
     #[must_use]
-    pub fn lease_time_interval(mut self, interval: u32) -> Self {
-        self.lease_time_interval = Some(interval);
-        self
+    pub fn lease_time_interval(self, interval: u32) -> Self {
+        update_delegated_login_builder_options(
+            self,
+            interval,
+            LoginBuilderOptions::set_lease_time_interval,
+        )
     }
 
     /// Sets the Lease Time Date-Time timestamp.
     #[must_use]
-    pub fn lease_time_date_time(mut self, date_time: i64) -> Self {
-        self.lease_time_date_time = Some(date_time);
-        self
+    pub fn lease_time_date_time(self, date_time: i64) -> Self {
+        update_delegated_login_builder_options(
+            self,
+            date_time,
+            LoginBuilderOptions::set_lease_time_date_time,
+        )
     }
 
     /// Sets the maximum delegated request count.
     #[must_use]
-    pub fn request_count(mut self, request_count: i32) -> Self {
-        self.request_count = Some(request_count);
-        self
+    pub fn request_count(self, request_count: i32) -> Self {
+        update_delegated_login_builder_options(
+            self,
+            request_count,
+            LoginBuilderOptions::set_request_count,
+        )
     }
 
     /// Sets the optional Usage Limits structure.
     #[must_use]
-    pub fn usage_limits(mut self, usage_limits: Structure) -> Self {
-        self.usage_limits = Some(usage_limits);
-        self
+    pub fn usage_limits(self, usage_limits: Structure) -> Self {
+        update_delegated_login_builder_options(
+            self,
+            usage_limits,
+            LoginBuilderOptions::set_usage_limits,
+        )
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -417,16 +589,16 @@ impl<'a> DelegatedLoginBuilder<'a> {
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = DelegatedLoginRequest::new(clone_structure(&self.rights)?);
-        if let Some(interval) = self.lease_time_interval {
+        if let Some(interval) = self.login_options.lease_time_interval {
             request = request.with_lease_time_interval(interval);
         }
-        if let Some(date_time) = self.lease_time_date_time {
+        if let Some(date_time) = self.login_options.lease_time_date_time {
             request = request.with_lease_time_date_time(date_time);
         }
-        if let Some(count) = self.request_count {
+        if let Some(count) = self.login_options.request_count {
             request = request.with_request_count(count);
         }
-        if let Some(usage_limits) = &self.usage_limits {
+        if let Some(usage_limits) = &self.login_options.usage_limits {
             request = request.with_usage_limits(clone_structure(usage_limits)?);
         }
         Ok(ClientRequest::delegated_login(request))
@@ -532,8 +704,13 @@ pub struct ImportBuilder<'a> {
     object_type: ObjectType,
     attributes: AttributeSet,
     any_object: Item,
-    replace_existing: Option<bool>,
-    key_wrap_type: Option<KeyWrapType>,
+    import_options: ImportBuilderOptions,
+}
+
+impl ImportBuilderOptionsAccess for ImportBuilder<'_> {
+    fn import_builder_options_mut(&mut self) -> &mut ImportBuilderOptions {
+        &mut self.import_options
+    }
 }
 
 impl<'a> ImportBuilder<'a> {
@@ -550,23 +727,20 @@ impl<'a> ImportBuilder<'a> {
             object_type,
             attributes,
             any_object,
-            replace_existing: None,
-            key_wrap_type: None,
+            import_options: ImportBuilderOptions::default(),
         }
     }
 
     /// Sets the optional Replace Existing boolean flag.
     #[must_use]
-    pub fn replace_existing(mut self, replace: bool) -> Self {
-        self.replace_existing = Some(replace);
-        self
+    pub fn replace_existing(self, replace: bool) -> Self {
+        update_import_builder_options(self, replace, ImportBuilderOptions::set_replace_existing)
     }
 
     /// Sets the optional Key Wrap Type.
     #[must_use]
-    pub fn key_wrap_type(mut self, key_wrap_type: KeyWrapType) -> Self {
-        self.key_wrap_type = Some(key_wrap_type);
-        self
+    pub fn key_wrap_type(self, key_wrap_type: KeyWrapType) -> Self {
+        update_import_builder_options(self, key_wrap_type, ImportBuilderOptions::set_key_wrap_type)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -594,10 +768,10 @@ impl<'a> ImportBuilder<'a> {
             clone_attribute_set(&self.attributes)?,
             any_object,
         );
-        if let Some(replace) = self.replace_existing {
+        if let Some(replace) = self.import_options.replace_existing {
             request = request.with_replace_existing(replace);
         }
-        if let Some(kwt) = self.key_wrap_type {
+        if let Some(kwt) = self.import_options.key_wrap_type {
             request = request.with_key_wrap_type(kwt);
         }
         Ok(ClientRequest::import(request))
@@ -611,8 +785,13 @@ pub struct ImportManagedObjectBuilder<'a> {
     object_type: ObjectType,
     object_item: Item,
     attributes: AttributeSet,
-    replace_existing: Option<bool>,
-    key_wrap_type: Option<KeyWrapType>,
+    import_options: ImportBuilderOptions,
+}
+
+impl ImportBuilderOptionsAccess for ImportManagedObjectBuilder<'_> {
+    fn import_builder_options_mut(&mut self) -> &mut ImportBuilderOptions {
+        &mut self.import_options
+    }
 }
 
 impl<'a> ImportManagedObjectBuilder<'a> {
@@ -630,23 +809,28 @@ impl<'a> ImportManagedObjectBuilder<'a> {
             object_type,
             object_item,
             attributes,
-            replace_existing: None,
-            key_wrap_type: None,
+            import_options: ImportBuilderOptions::default(),
         }
     }
 
     /// Sets the optional Replace Existing boolean flag.
     #[must_use]
-    pub fn replace_existing(mut self, replace: bool) -> Self {
-        self.replace_existing = Some(replace);
-        self
+    pub fn replace_existing(self, replace: bool) -> Self {
+        update_import_managed_object_builder_options(
+            self,
+            replace,
+            ImportBuilderOptions::set_replace_existing,
+        )
     }
 
     /// Sets the optional Key Wrap Type.
     #[must_use]
-    pub fn key_wrap_type(mut self, key_wrap_type: KeyWrapType) -> Self {
-        self.key_wrap_type = Some(key_wrap_type);
-        self
+    pub fn key_wrap_type(self, key_wrap_type: KeyWrapType) -> Self {
+        update_import_managed_object_builder_options(
+            self,
+            key_wrap_type,
+            ImportBuilderOptions::set_key_wrap_type,
+        )
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -674,10 +858,10 @@ impl<'a> ImportManagedObjectBuilder<'a> {
             clone_attribute_set(&self.attributes)?,
             object_item,
         );
-        if let Some(replace) = self.replace_existing {
+        if let Some(replace) = self.import_options.replace_existing {
             request = request.with_replace_existing(replace);
         }
-        if let Some(kwt) = self.key_wrap_type {
+        if let Some(kwt) = self.import_options.key_wrap_type {
             request = request.with_key_wrap_type(kwt);
         }
         Ok(ClientRequest::import(request))
@@ -732,8 +916,13 @@ pub struct JoinSplitKeyBuilder<'a> {
     object_type: ObjectType,
     references: Vec<SplitKeyReference>,
     secret_data_type: Option<u32>,
-    attributes: Option<AttributeSet>,
-    protection_storage_masks: Option<ProtectionStorageMasks>,
+    attribute_options: AttributeBuilderOptions,
+}
+
+impl AttributeBuilderOptionsAccess for JoinSplitKeyBuilder<'_> {
+    fn attribute_builder_options_mut(&mut self) -> &mut AttributeBuilderOptions {
+        &mut self.attribute_options
+    }
 }
 
 impl<'a> JoinSplitKeyBuilder<'a> {
@@ -747,8 +936,7 @@ impl<'a> JoinSplitKeyBuilder<'a> {
             object_type,
             references,
             secret_data_type: None,
-            attributes: None,
-            protection_storage_masks: None,
+            attribute_options: AttributeBuilderOptions::default(),
         }
     }
 
@@ -761,16 +949,22 @@ impl<'a> JoinSplitKeyBuilder<'a> {
 
     /// Sets the optional `AttributeSet` for the joined object.
     #[must_use]
-    pub fn attributes(mut self, attributes: AttributeSet) -> Self {
-        self.attributes = Some(attributes);
-        self
+    pub fn attributes(self, attributes: AttributeSet) -> Self {
+        update_join_split_key_builder_options(
+            self,
+            attributes,
+            AttributeBuilderOptions::set_attributes,
+        )
     }
 
     /// Sets the optional Protection Storage Masks.
     #[must_use]
-    pub fn protection_storage_masks(mut self, masks: ProtectionStorageMasks) -> Self {
-        self.protection_storage_masks = Some(masks);
-        self
+    pub fn protection_storage_masks(self, masks: ProtectionStorageMasks) -> Self {
+        update_join_split_key_builder_options(
+            self,
+            masks,
+            AttributeBuilderOptions::set_protection_storage_masks,
+        )
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -803,10 +997,10 @@ impl<'a> JoinSplitKeyBuilder<'a> {
         if let Some(sdt) = self.secret_data_type {
             request = request.with_secret_data_type(sdt);
         }
-        if let Some(attributes) = &self.attributes {
+        if let Some(attributes) = &self.attribute_options.attributes {
             request = request.with_attributes(clone_attribute_set(attributes)?);
         }
-        if let Some(masks) = &self.protection_storage_masks {
+        if let Some(masks) = &self.attribute_options.protection_storage_masks {
             let encoded = masks
                 .clone()
                 .into_ttlv()
@@ -853,49 +1047,49 @@ impl<'a> LogBuilder<'a> {
 /// A fluent builder for Login (`0x2A`).
 pub struct LoginBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
-    lease_time_interval: Option<u32>,
-    lease_time_date_time: Option<i64>,
-    request_count: Option<i32>,
-    usage_limits: Option<Structure>,
+    login_options: LoginBuilderOptions,
+}
+
+impl LoginBuilderOptionsAccess for LoginBuilder<'_> {
+    fn login_builder_options_mut(&mut self) -> &mut LoginBuilderOptions {
+        &mut self.login_options
+    }
 }
 
 impl<'a> LoginBuilder<'a> {
     pub(super) fn new(client: &'a mut Client) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
-            lease_time_interval: None,
-            lease_time_date_time: None,
-            request_count: None,
-            usage_limits: None,
+            login_options: LoginBuilderOptions::default(),
         }
     }
 
     /// Sets the Lease Time Interval in seconds.
     #[must_use]
-    pub fn lease_time_interval(mut self, interval: u32) -> Self {
-        self.lease_time_interval = Some(interval);
-        self
+    pub fn lease_time_interval(self, interval: u32) -> Self {
+        update_login_builder_options(self, interval, LoginBuilderOptions::set_lease_time_interval)
     }
 
     /// Sets the Lease Time Date-Time timestamp.
     #[must_use]
-    pub fn lease_time_date_time(mut self, date_time: i64) -> Self {
-        self.lease_time_date_time = Some(date_time);
-        self
+    pub fn lease_time_date_time(self, date_time: i64) -> Self {
+        update_login_builder_options(
+            self,
+            date_time,
+            LoginBuilderOptions::set_lease_time_date_time,
+        )
     }
 
     /// Sets the maximum request count.
     #[must_use]
-    pub fn request_count(mut self, request_count: i32) -> Self {
-        self.request_count = Some(request_count);
-        self
+    pub fn request_count(self, request_count: i32) -> Self {
+        update_login_builder_options(self, request_count, LoginBuilderOptions::set_request_count)
     }
 
     /// Sets the optional Usage Limits structure.
     #[must_use]
-    pub fn usage_limits(mut self, usage_limits: Structure) -> Self {
-        self.usage_limits = Some(usage_limits);
-        self
+    pub fn usage_limits(self, usage_limits: Structure) -> Self {
+        update_login_builder_options(self, usage_limits, LoginBuilderOptions::set_usage_limits)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -914,16 +1108,16 @@ impl<'a> LoginBuilder<'a> {
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         let mut request = LoginRequest::new();
-        if let Some(interval) = self.lease_time_interval {
+        if let Some(interval) = self.login_options.lease_time_interval {
             request = request.with_lease_time_interval(interval);
         }
-        if let Some(date_time) = self.lease_time_date_time {
+        if let Some(date_time) = self.login_options.lease_time_date_time {
             request = request.with_lease_time_date_time(date_time);
         }
-        if let Some(count) = self.request_count {
+        if let Some(count) = self.login_options.request_count {
             request = request.with_request_count(count);
         }
-        if let Some(usage_limits) = &self.usage_limits {
+        if let Some(usage_limits) = &self.login_options.usage_limits {
             request = request.with_usage_limits(clone_structure(usage_limits)?);
         }
         Ok(ClientRequest::login(request))

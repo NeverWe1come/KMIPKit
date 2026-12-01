@@ -1997,7 +1997,7 @@ fn clone_nth_root_structure_field(
 }
 
 fn derivation_params_from_view(
-    source: kmipkit_ttlv::StructureView<'_>,
+    source: &kmipkit_ttlv::StructureView<'_>,
 ) -> FfiResult<DerivationParameters> {
     const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
     const INITIALIZATION_VECTOR: u32 = 0x0042_003A;
@@ -2089,7 +2089,7 @@ fn derive_key_parameters_from_handle(
     let HandleValue::Structure(source) = &handle.value else {
         return Err(ERROR_INVALID_INPUT);
     };
-    derivation_params_from_view(source.view())
+    derivation_params_from_view(&source.view())
 }
 fn limits_from_fields(fields: [u64; 12]) -> FfiResult<extension::ExtensionRegistryLimits> {
     extension::with_values(
