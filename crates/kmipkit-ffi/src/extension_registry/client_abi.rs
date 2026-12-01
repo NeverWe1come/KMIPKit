@@ -5461,6 +5461,9 @@ pub(super) fn write_unique_identifier_v1(
     out_identifier: *mut kmipkit_unique_identifier_v1_t,
     identifier: Option<&kmipkit_protocol::UniqueIdentifier>,
 ) -> FfiResult<()> {
+    if out_identifier.is_null() || !out_identifier.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
     let mut output = empty_unique_identifier_v1(out_identifier)?;
     if let Some(identifier) = identifier {
         match identifier {
