@@ -274,7 +274,7 @@ ID_PLACEHOLDER_REGRESSION_TEST_REQUIREMENTS = {
     "crates/kmipkit-client/tests/unit/execute_id_placeholder_tests.rs::explicit_id_placeholder_consumers_including_certify_reject_false_batch_order_before_send": (
         "KMIPKIT-REQ-SPEC-6.1-003-002",
     ),
-    "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_malformed_certify_identifier_for_omitted_request_value": (
+    "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_repeated_certify_identifier_for_omitted_request_value": (
         "KMIPKIT-REQ-SPEC-6.1.6-002-002",
     ),
     "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_get_id_placeholder_without_a_preceding_producer": (

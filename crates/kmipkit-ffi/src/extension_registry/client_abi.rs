@@ -46,6 +46,34 @@ fn batch_response_item_from_handle(
     response.get(*index).ok_or(ERROR_INTERNAL)
 }
 
+fn copy_response_payload_ttlv(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response_ttlv: *mut *mut kmipkit_ttlv_structure_t,
+    payload: impl FnOnce(&kmipkit_client::ClientBatchItemResponse) -> Option<FfiResult<Structure>>,
+) -> i32 {
+    if out_present.is_null()
+        || out_response_ttlv.is_null()
+        || ffi_output_ranges_overlap(out_present, out_response_ttlv)
+    {
+        return record_ffi_error(ERROR_INVALID_INPUT);
+    }
+    let present = scalar_out!(out_present);
+    let response_ttlv = out_slot!(out_response_ttlv);
+    *present = 0;
+    let response_handle = read_handle!(item, ClientBatchItemResponse);
+    let item = try_ffi!(batch_response_item_from_handle(&response_handle));
+    if let Some(cloned) = payload(item) {
+        let structure = try_ffi!(cloned);
+        *response_ttlv = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure),
+        ));
+        *present = 1;
+    }
+    SUCCESS
+}
+
 fn copy_attribute_set_model(
     attributes: *mut crate::kmipkit_attribute_set_t,
 ) -> FfiResult<AttributeSet> {

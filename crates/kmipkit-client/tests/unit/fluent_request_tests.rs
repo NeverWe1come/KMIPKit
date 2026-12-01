@@ -2601,6 +2601,7 @@ fn kmip30_fluent_builders_cover_all_assigned_client_routes() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn remaining_fluent_builders_construct_requests_and_cover_execution_routes() {
     let id = || UniqueIdentifier::TextString("remaining-builder-key".to_owned());
     let masks = || ProtectionStorageMasks::from_masks([1, 2]);

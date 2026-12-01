@@ -1996,8 +1996,8 @@ fn clone_nth_root_structure_field(
     }
 }
 
-fn derive_key_parameters_from_handle(
-    structure: *mut kmipkit_ttlv_structure_t,
+fn derivation_params_from_view(
+    source: kmipkit_ttlv::StructureView<'_>,
 ) -> FfiResult<DerivationParameters> {
     const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
     const INITIALIZATION_VECTOR: u32 = 0x0042_003A;
@@ -2005,17 +2005,9 @@ fn derive_key_parameters_from_handle(
     const SALT: u32 = 0x0042_0084;
     const ITERATION_COUNT: u32 = 0x0042_003C;
 
-    if structure.is_null() {
-        return Err(ERROR_INVALID_INPUT);
-    }
-    let handle = reference_handle(structure, Kind::Structure)?;
-    let HandleValue::Structure(source) = &handle.value else {
-        return Err(ERROR_INVALID_INPUT);
-    };
-
     let mut seen = [false; 4];
     let mut parameters = DerivationParameters::new();
-    for item in source.view().children() {
+    for item in source.children() {
         match item.tag().raw() {
             CRYPTOGRAPHIC_PARAMETERS => {
                 if seen[0] {
@@ -2085,6 +2077,19 @@ fn derive_key_parameters_from_handle(
         }
     }
     Ok(parameters)
+}
+
+fn derive_key_parameters_from_handle(
+    structure: *mut kmipkit_ttlv_structure_t,
+) -> FfiResult<DerivationParameters> {
+    if structure.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let handle = reference_handle(structure, Kind::Structure)?;
+    let HandleValue::Structure(source) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    derivation_params_from_view(source.view())
 }
 fn limits_from_fields(fields: [u64; 12]) -> FfiResult<extension::ExtensionRegistryLimits> {
     extension::with_values(

@@ -56,6 +56,47 @@ pub(super) struct FieldDescriptor {
     pub(super) nested_schema: Option<NestedStructureSchema>,
 }
 
+const fn kmip30_unique_identifier_field(rule_id: &'static str) -> FieldDescriptor {
+    FieldDescriptor {
+        rule_id,
+        name: "Unique Identifier",
+        tag: FieldTag::Exact(0x0042_0094),
+        types: KMIP30_UID_TYPES,
+        min_count: 1,
+        max_count: Some(1),
+        nested_schema: None,
+    }
+}
+
+const fn cryptographic_parameters_field(rule_id: &'static str) -> FieldDescriptor {
+    FieldDescriptor {
+        rule_id,
+        name: "Cryptographic Parameters",
+        tag: FieldTag::Exact(0x0042_002B),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(NestedStructureSchema::CryptographicParameters),
+    }
+}
+
+const fn optional_nested_field(
+    rule_id: &'static str,
+    name: &'static str,
+    tag: u32,
+    nested_schema: NestedStructureSchema,
+) -> FieldDescriptor {
+    FieldDescriptor {
+        rule_id,
+        name,
+        tag: FieldTag::Exact(tag),
+        types: TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: Some(1),
+        nested_schema: Some(nested_schema),
+    }
+}
+
 /// Explicit identity for a reusable nested KMIP 2.1 Structure schema.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -257,24 +298,8 @@ static DEACTIVATE_FIELDS: &[FieldDescriptor] = &[
 ];
 
 static ENCAPSULATE_FIELDS: &[FieldDescriptor] = &[
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R308",
-        name: "Unique Identifier",
-        tag: FieldTag::Exact(0x0042_0094),
-        types: KMIP30_UID_TYPES,
-        min_count: 1,
-        max_count: Some(1),
-        nested_schema: None,
-    },
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R309",
-        name: "Cryptographic Parameters",
-        tag: FieldTag::Exact(0x0042_002B),
-        types: TYPE_STRUCTURE,
-        min_count: 0,
-        max_count: Some(1),
-        nested_schema: Some(NestedStructureSchema::CryptographicParameters),
-    },
+    kmip30_unique_identifier_field("PAYLOAD-RULE-R308"),
+    cryptographic_parameters_field("PAYLOAD-RULE-R309"),
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R310",
         name: "Attributes",
@@ -287,24 +312,8 @@ static ENCAPSULATE_FIELDS: &[FieldDescriptor] = &[
 ];
 
 static DECAPSULATE_FIELDS: &[FieldDescriptor] = &[
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R311",
-        name: "Unique Identifier",
-        tag: FieldTag::Exact(0x0042_0094),
-        types: KMIP30_UID_TYPES,
-        min_count: 1,
-        max_count: Some(1),
-        nested_schema: None,
-    },
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R312",
-        name: "Cryptographic Parameters",
-        tag: FieldTag::Exact(0x0042_002B),
-        types: TYPE_STRUCTURE,
-        min_count: 0,
-        max_count: Some(1),
-        nested_schema: Some(NestedStructureSchema::CryptographicParameters),
-    },
+    kmip30_unique_identifier_field("PAYLOAD-RULE-R311"),
+    cryptographic_parameters_field("PAYLOAD-RULE-R312"),
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R313",
         name: "Data",
@@ -326,15 +335,7 @@ static DECAPSULATE_FIELDS: &[FieldDescriptor] = &[
 ];
 
 static REKEY_KEY_PAIR_V30_FIELDS: &[FieldDescriptor] = &[
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R156",
-        name: "Unique Identifier",
-        tag: FieldTag::Exact(0x0042_0094),
-        types: KMIP30_UID_TYPES,
-        min_count: 1,
-        max_count: Some(1),
-        nested_schema: None,
-    },
+    kmip30_unique_identifier_field("PAYLOAD-RULE-R156"),
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R157",
         name: "Offset",
@@ -344,33 +345,24 @@ static REKEY_KEY_PAIR_V30_FIELDS: &[FieldDescriptor] = &[
         max_count: Some(1),
         nested_schema: None,
     },
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R158",
-        name: "Common Attributes",
-        tag: FieldTag::Exact(0x0042_0126),
-        types: TYPE_STRUCTURE,
-        min_count: 0,
-        max_count: Some(1),
-        nested_schema: Some(NestedStructureSchema::Attributes),
-    },
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R159",
-        name: "Private Key Attributes",
-        tag: FieldTag::Exact(0x0042_0127),
-        types: TYPE_STRUCTURE,
-        min_count: 0,
-        max_count: Some(1),
-        nested_schema: Some(NestedStructureSchema::Attributes),
-    },
-    FieldDescriptor {
-        rule_id: "PAYLOAD-RULE-R160",
-        name: "Public Key Attributes",
-        tag: FieldTag::Exact(0x0042_0128),
-        types: TYPE_STRUCTURE,
-        min_count: 0,
-        max_count: Some(1),
-        nested_schema: Some(NestedStructureSchema::Attributes),
-    },
+    optional_nested_field(
+        "PAYLOAD-RULE-R158",
+        "Common Attributes",
+        0x0042_0126,
+        NestedStructureSchema::Attributes,
+    ),
+    optional_nested_field(
+        "PAYLOAD-RULE-R159",
+        "Private Key Attributes",
+        0x0042_0127,
+        NestedStructureSchema::Attributes,
+    ),
+    optional_nested_field(
+        "PAYLOAD-RULE-R160",
+        "Public Key Attributes",
+        0x0042_0128,
+        NestedStructureSchema::Attributes,
+    ),
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R161",
         name: "Common Protection Storage Masks",

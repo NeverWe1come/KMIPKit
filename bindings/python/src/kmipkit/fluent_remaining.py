@@ -220,6 +220,47 @@ class _RemainingBase:
             pass
 
 
+class _AttributeSetBuilder(_RemainingBase):
+    def attributes(self, value: ttlv.Structure | None) -> Self:
+        self._attributes = self._replace_structure(self._attributes, value)
+        return self
+
+    def attribute_set(self, value: attribute_operations.AttributeSet) -> Self:
+        self._ensure_open()
+        if not isinstance(value, attribute_operations.AttributeSet):
+            _raise_invalid()
+        with value.as_items() as structure:
+            return self.attributes(structure)
+
+
+class _LoginOptionsBuilder(_RemainingBase):
+    def __init__(self, client: Client | None = None) -> None:
+        super().__init__(client)
+        self._lease_time_interval: int | None = None
+        self._lease_time_date_time: int | None = None
+        self._request_count: int | None = None
+        self._usage_limits: ttlv.Structure | None = None
+
+    def lease_time_interval(self, seconds: int | None) -> Self:
+        self._ensure_open()
+        self._lease_time_interval = None if seconds is None else _unsigned(seconds, 32)
+        return self
+
+    def lease_time_date_time(self, unix_seconds: int | None) -> Self:
+        self._ensure_open()
+        self._lease_time_date_time = unix_seconds
+        return self
+
+    def request_count(self, count: int | None) -> Self:
+        self._ensure_open()
+        self._request_count = count
+        return self
+
+    def usage_limits(self, value: ttlv.Structure | None) -> Self:
+        self._usage_limits = self._replace_structure(self._usage_limits, value)
+        return self
+
+
 class CancelBuilder(_RemainingBase):
     """Fluent typed Cancel (0x19) request builder."""
 
@@ -304,7 +345,7 @@ class QueryAsyncRequestsBuilder(_RemainingBase):
             req.close()
 
 
-class CertifyBuilder(_RemainingBase):
+class CertifyBuilder(_AttributeSetBuilder):
     """Fluent typed Certify (0x06) request builder."""
 
     def __init__(self, client: Client | None = None) -> None:
@@ -338,17 +379,6 @@ class CertifyBuilder(_RemainingBase):
             self._certificate_request_value = bytearray(value)
         return self
 
-    def attributes(self, value: ttlv.Structure | None) -> Self:
-        self._attributes = self._replace_structure(self._attributes, value)
-        return self
-
-    def attribute_set(self, value: attribute_operations.AttributeSet) -> Self:
-        self._ensure_open()
-        if not isinstance(value, attribute_operations.AttributeSet):
-            _raise_invalid()
-        with value.as_items() as structure:
-            return self.attributes(structure)
-
     def protection_storage_masks(
         self, value: ttlv.Structure | ProtectionStorageMasks | None
     ) -> Self:
@@ -379,7 +409,7 @@ class CertifyBuilder(_RemainingBase):
         )
 
 
-class DelegatedLoginBuilder(_RemainingBase):
+class DelegatedLoginBuilder(_LoginOptionsBuilder):
     """Fluent typed Delegated Login (0x2F) request builder."""
 
     def __init__(self, client: Client | None, rights: ttlv.Structure) -> None:
@@ -387,30 +417,6 @@ class DelegatedLoginBuilder(_RemainingBase):
         if not isinstance(rights, ttlv.Structure):
             _raise_invalid()
         self._rights = self._own(rights.copy())
-        self._lease_time_interval: int | None = None
-        self._lease_time_date_time: int | None = None
-        self._request_count: int | None = None
-        self._usage_limits: ttlv.Structure | None = None
-
-    def lease_time_interval(self, seconds: int | None) -> Self:
-        self._ensure_open()
-        self._lease_time_interval = None if seconds is None else _unsigned(seconds, 32)
-        return self
-
-    def lease_time_date_time(self, unix_seconds: int | None) -> Self:
-        self._ensure_open()
-        self._lease_time_date_time = unix_seconds
-        return self
-
-    def request_count(self, count: int | None) -> Self:
-        self._ensure_open()
-        self._request_count = count
-        return self
-
-    def usage_limits(self, value: ttlv.Structure | None) -> Self:
-        self._usage_limits = self._replace_structure(self._usage_limits, value)
-        return self
-
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
         return _validated_item(
@@ -553,7 +559,7 @@ class InteropBuilder(_RemainingBase):
         )
 
 
-class JoinSplitKeyBuilder(_RemainingBase):
+class JoinSplitKeyBuilder(_AttributeSetBuilder):
     """Fluent typed Join Split Key (0x29) request builder."""
 
     def __init__(
@@ -573,17 +579,6 @@ class JoinSplitKeyBuilder(_RemainingBase):
         self._ensure_open()
         self._secret_data_type = None if value is None else _unsigned(value, 32)
         return self
-
-    def attributes(self, value: ttlv.Structure | None) -> Self:
-        self._attributes = self._replace_structure(self._attributes, value)
-        return self
-
-    def attribute_set(self, value: attribute_operations.AttributeSet) -> Self:
-        self._ensure_open()
-        if not isinstance(value, attribute_operations.AttributeSet):
-            _raise_invalid()
-        with value.as_items() as structure:
-            return self.attributes(structure)
 
     def protection_storage_masks(
         self, value: ttlv.Structure | ProtectionStorageMasks | None
@@ -627,34 +622,8 @@ class LogBuilder(_RemainingBase):
         return _validated_item(extensions.client_batch_item_log(self._log_message))
 
 
-class LoginBuilder(_RemainingBase):
+class LoginBuilder(_LoginOptionsBuilder):
     """Fluent typed Login (0x2D) request builder."""
-
-    def __init__(self, client: Client | None = None) -> None:
-        super().__init__(client)
-        self._lease_time_interval: int | None = None
-        self._lease_time_date_time: int | None = None
-        self._request_count: int | None = None
-        self._usage_limits: ttlv.Structure | None = None
-
-    def lease_time_interval(self, seconds: int | None) -> Self:
-        self._ensure_open()
-        self._lease_time_interval = None if seconds is None else _unsigned(seconds, 32)
-        return self
-
-    def lease_time_date_time(self, unix_seconds: int | None) -> Self:
-        self._ensure_open()
-        self._lease_time_date_time = unix_seconds
-        return self
-
-    def request_count(self, count: int | None) -> Self:
-        self._ensure_open()
-        self._request_count = count
-        return self
-
-    def usage_limits(self, value: ttlv.Structure | None) -> Self:
-        self._usage_limits = self._replace_structure(self._usage_limits, value)
-        return self
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()

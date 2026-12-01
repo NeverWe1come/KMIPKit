@@ -41,84 +41,7 @@ fn structure_to_attribute_set(structure: &Structure) -> FfiResult<AttributeSet> 
 }
 
 fn derivation_params_from_structure(source: &Structure) -> FfiResult<DerivationParameters> {
-    const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
-    const INITIALIZATION_VECTOR: u32 = 0x0042_003A;
-    const DERIVATION_DATA: u32 = 0x0042_0030;
-    const SALT: u32 = 0x0042_0084;
-    const ITERATION_COUNT: u32 = 0x0042_003C;
-
-    let mut seen = [false; 4];
-    let mut parameters = DerivationParameters::new();
-    for item in source.view().children() {
-        match item.tag().raw() {
-            CRYPTOGRAPHIC_PARAMETERS => {
-                if seen[0] {
-                    return Err(ERROR_INVALID_INPUT);
-                }
-                seen[0] = true;
-                let value = item.with_value(|value| match value {
-                    ValueView::Structure(value) => Some(clone_structure_view(&value)),
-                    _ => None,
-                });
-                let structure = value.ok_or(ERROR_INVALID_INPUT)??;
-                parameters = parameters.with_cryptographic_parameters(structure);
-            }
-            INITIALIZATION_VECTOR => {
-                if seen[1] {
-                    return Err(ERROR_INVALID_INPUT);
-                }
-                seen[1] = true;
-                let bytes = item
-                    .with_value(|value| match value {
-                        ValueView::ByteString(value) => Some(value.to_vec()),
-                        _ => None,
-                    })
-                    .ok_or(ERROR_INVALID_INPUT)?;
-                parameters = parameters.with_initialization_vector(SecretBytes::new(bytes));
-            }
-            DERIVATION_DATA => {
-                let bytes = item
-                    .with_value(|value| match value {
-                        ValueView::ByteString(value) => Some(value.to_vec()),
-                        _ => None,
-                    })
-                    .ok_or(ERROR_INVALID_INPUT)?;
-                parameters = parameters.with_derivation_data(SecretBytes::new(bytes));
-            }
-            SALT => {
-                if seen[2] {
-                    return Err(ERROR_INVALID_INPUT);
-                }
-                seen[2] = true;
-                let bytes = item
-                    .with_value(|value| match value {
-                        ValueView::ByteString(value) => Some(value.to_vec()),
-                        _ => None,
-                    })
-                    .ok_or(ERROR_INVALID_INPUT)?;
-                parameters = parameters.with_salt(SecretBytes::new(bytes));
-            }
-            ITERATION_COUNT => {
-                if seen[3] {
-                    return Err(ERROR_INVALID_INPUT);
-                }
-                seen[3] = true;
-                let value = item
-                    .with_value(|value| match value {
-                        ValueView::Integer(value) => Some(*value),
-                        _ => None,
-                    })
-                    .ok_or(ERROR_INVALID_INPUT)?;
-                parameters = parameters.with_iteration_count(value);
-            }
-            _ => {
-                parameters = parameters
-                    .with_extension(item.try_clone().map_err(model_status)?)
-                    .map_err(|error| protocol_status(&error))?;
-            }
-        }
-    }
-    Ok(parameters)
+    super::derivation_params_from_view(source.view())
 }
 
 fn clone_structure(structure: &Structure) -> FfiResult<Structure> {
@@ -2413,29 +2336,11 @@ pub extern "C" fn kmipkit_client_batch_item_response_poll_ttlv(
     out_response_ttlv: *mut *mut kmipkit_ttlv_structure_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        if out_present.is_null()
-            || out_response_ttlv.is_null()
-            || ffi_output_ranges_overlap(out_present, out_response_ttlv)
-        {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
-        let present = scalar_out!(out_present);
-        let response_ttlv = out_slot!(out_response_ttlv);
-        *present = 0;
-        let response_handle = read_handle!(item, ClientBatchItemResponse);
-        let item = try_ffi!(batch_response_item_from_handle(&response_handle));
-        if let Some(poll) = item.poll_response()
-            && let Some(cloned) =
+        super::copy_response_payload_ttlv(item, out_present, out_response_ttlv, |item| {
+            item.poll_response().and_then(|poll| {
                 poll.with_response_payload(|view| super::clone_structure_view(&view))
-        {
-            let structure = try_ffi!(cloned);
-            *response_ttlv = try_ffi!(try_make_handle(
-                Kind::Structure,
-                HandleValue::Structure(structure),
-            ));
-            *present = 1;
-        }
-        SUCCESS
+            })
+        })
     })
 }
 
@@ -2447,28 +2352,10 @@ pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_ttlv(
     out_response_ttlv: *mut *mut kmipkit_ttlv_structure_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        if out_present.is_null()
-            || out_response_ttlv.is_null()
-            || ffi_output_ranges_overlap(out_present, out_response_ttlv)
-        {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
-        let present = scalar_out!(out_present);
-        let response_ttlv = out_slot!(out_response_ttlv);
-        *present = 0;
-        let response_handle = read_handle!(item, ClientBatchItemResponse);
-        let item = try_ffi!(batch_response_item_from_handle(&response_handle));
-        if let Some(qar) = item.query_async_requests_response()
-            && let Some(cloned) =
-                qar.with_response_payload(|view| super::clone_structure_view(&view))
-        {
-            let structure = try_ffi!(cloned);
-            *response_ttlv = try_ffi!(try_make_handle(
-                Kind::Structure,
-                HandleValue::Structure(structure),
-            ));
-            *present = 1;
-        }
-        SUCCESS
+        super::copy_response_payload_ttlv(item, out_present, out_response_ttlv, |item| {
+            item.query_async_requests_response().and_then(|response| {
+                response.with_response_payload(|view| super::clone_structure_view(&view))
+            })
+        })
     })
 }
