@@ -704,7 +704,7 @@ fn ffi_query_response_rejects_duplicate_singleton_before_field_access() {
 #[test]
 fn ffi_query_field_count_distinguishes_empty_payload_from_no_payload() {
     let empty_payload = successful_response_item(
-        ClientRequest::query(QueryRequest::new([QueryFunction::from_raw(1)])),
+        ClientRequest::query(QueryRequest::new([QueryFunction::APPLICATION_NAMESPACES])),
         QUERY_OPERATION,
         b"empty-query-payload",
         Vec::new(),

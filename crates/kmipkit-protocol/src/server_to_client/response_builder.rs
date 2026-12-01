@@ -29,6 +29,7 @@ const RESPONSE_PAYLOAD_TAG: u32 = 0x0042_007C;
 pub struct ServerResponseBuilder {
     version: ProtocolVersion,
     timestamp: i64,
+    server_hashed_password: Option<crate::SecretBytes>,
     maximum_response_size: Option<usize>,
     items: Vec<Structure>,
 }
@@ -43,6 +44,7 @@ impl Default for ServerResponseBuilder {
         Self {
             version: ProtocolVersion::from_raw(2, 1),
             timestamp: ts,
+            server_hashed_password: None,
             maximum_response_size: None,
             items: Vec::new(),
         }
@@ -63,6 +65,24 @@ impl ServerResponseBuilder {
             version,
             ..Self::default()
         }
+    }
+
+    /// Sets the timestamp and the Server Hashed Password proof calculated for it.
+    #[must_use]
+    pub fn with_server_hashed_password(
+        mut self,
+        timestamp: i64,
+        proof: crate::SecretBytes,
+    ) -> Self {
+        self.timestamp = timestamp;
+        self.server_hashed_password = Some(proof);
+        self
+    }
+
+    /// Returns the timestamp that will be encoded in the response.
+    #[must_use]
+    pub const fn timestamp(&self) -> i64 {
+        self.timestamp
     }
 
     /// Sets the optional maximum response size limit in bytes.
@@ -225,6 +245,11 @@ impl ServerResponseBuilder {
         header
             .try_push(item(TIME_STAMP_TAG, Value::date_time(self.timestamp))?)
             .map_err(protocol_model_error)?;
+        if let Some(proof) = self.server_hashed_password {
+            header
+                .try_push(item(0x0042_0155, proof.into_ttlv_value())?)
+                .map_err(protocol_model_error)?;
+        }
         if self.version != ProtocolVersion::V3_0 {
             header
                 .try_push(item(BATCH_COUNT_TAG, Value::integer(count))?)

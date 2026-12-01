@@ -160,6 +160,9 @@ fn candidate_associate_response(
         .batch_items
         .iter()
         .map(|item| BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: item.operation,
             unique_batch_item_id: item.unique_batch_item_id.clone(),
             response_context: None,
@@ -172,6 +175,9 @@ fn candidate_associate_response(
         .batch_items
         .iter()
         .map(|item| BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: item.operation,
             unique_batch_item_id: item.unique_batch_item_id.clone(),
             response_context: None,

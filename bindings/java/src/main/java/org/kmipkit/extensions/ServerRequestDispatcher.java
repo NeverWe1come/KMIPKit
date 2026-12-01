@@ -25,6 +25,16 @@ public final class ServerRequestDispatcher implements AutoCloseable {
         return new ServerRequestDispatcher(NativeExtensionRegistry.serverRequestDispatcherCreateStrictEndpointRole());
     }
 
+    /** Configures the username, derived secrets and policy for incoming Hashed Password credentials. */
+    public void setHashedPassword(String username, long algorithm, byte[] s1, byte[] s2, boolean required) {
+        byte[] user = Objects.requireNonNull(username, "username").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        handle.withValue(dispatcher -> {
+            NativeExtensionRegistry.serverRequestDispatcherSetHashedPassword(
+                    dispatcher, user, algorithm, s1, s2, required);
+            return null;
+        });
+    }
+
     public ResponseMessage dispatch(IncomingServerBatch batch, ServerRequestHandler handler) {
         Objects.requireNonNull(batch, "batch");
         Objects.requireNonNull(handler, "handler");

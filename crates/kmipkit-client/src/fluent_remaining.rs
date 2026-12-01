@@ -9,8 +9,9 @@ use kmipkit_protocol::{
     ExportRequest, ImportRequest, InteropRequest, JoinSplitKeyRequest, KeyCompressionType,
     KeyFormatType, KeyWrapType, LogRequest, LoginRequest, LogoutRequest, ObjectType, Pkcs11Request,
     PollRequest, ProcessRequest, ProtectionStorageMasks, QueryAsyncRequestsRequest,
-    ReProvisionRequest, SecretBytes, SecretText, SetConstraintsRequest, SetDefaultsRequest,
-    SetEndpointRoleRequest, SplitKeyReference, Ticket, UniqueIdentifier, ValidateRequest,
+    ReProvisionRequest, RightUsageLimits, SecretBytes, SecretText, SetConstraintsRequest,
+    SetDefaultsRequest, SetEndpointRoleRequest, SplitKeyReference, Ticket, UniqueIdentifier,
+    ValidateRequest, constraint_entry, right_entry,
 };
 use kmipkit_ttlv::{Item, Structure};
 
@@ -531,6 +532,34 @@ impl<'a> DelegatedLoginBuilder<'a> {
             rights,
             login_options: LoginBuilderOptions::default(),
         }
+    }
+
+    /// Adds one Right covering the provided operation codes.
+    ///
+    /// # Errors
+    /// Returns an error if the Right cannot be represented as TTLV.
+    pub fn add_operation_right(self, operations: &[u32]) -> Result<Self, FluentBuildError> {
+        self.add_right(operations, &[], &[], None)
+    }
+
+    /// Adds one Right with operation, object, group and usage selectors.
+    ///
+    /// # Errors
+    /// Returns an error if the Right cannot be represented as TTLV.
+    pub fn add_right(
+        mut self,
+        operations: &[u32],
+        objects: &[UniqueIdentifier],
+        object_groups: &[&str],
+        usage: Option<RightUsageLimits>,
+    ) -> Result<Self, FluentBuildError> {
+        self.rights
+            .try_push(
+                right_entry(operations, objects, object_groups, usage)
+                    .map_err(|_| FluentBuildError::InvalidRequest)?,
+            )
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+        Ok(self)
     }
 
     /// Sets the Lease Time Interval in seconds.
@@ -1321,6 +1350,36 @@ impl<'a> SetConstraintsBuilder<'a> {
             execution: Kmip30BuilderExecution::new(client),
             constraints,
         }
+    }
+
+    /// Adds one Constraint covering the provided Object Type codes.
+    ///
+    /// # Errors
+    /// Returns an error if the Constraint cannot be represented as TTLV.
+    pub fn add_object_type_constraint(
+        self,
+        object_types: &[u32],
+    ) -> Result<Self, FluentBuildError> {
+        self.add_constraint(object_types, &[], None)
+    }
+
+    /// Adds one Constraint with optional Object Types, Object Groups and Attributes.
+    ///
+    /// # Errors
+    /// Returns an error if the Constraint cannot be represented as TTLV.
+    pub fn add_constraint(
+        mut self,
+        object_types: &[u32],
+        object_groups: &[&str],
+        attributes: Option<AttributeSet>,
+    ) -> Result<Self, FluentBuildError> {
+        self.constraints
+            .try_push(
+                constraint_entry(object_types, object_groups, attributes)
+                    .map_err(|_| FluentBuildError::InvalidRequest)?,
+            )
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+        Ok(self)
     }
 
     /// Sets explicit transport and validation options for execution.

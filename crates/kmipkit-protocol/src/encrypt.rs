@@ -109,6 +109,21 @@ impl EncryptRequest {
         self.cryptographic_parameters.as_ref()
     }
 
+    /// Returns the expected GCM IV length in bits when determined by this request.
+    #[must_use]
+    pub fn expected_gcm_iv_bits(&self) -> Option<i32> {
+        self.cryptographic_parameters
+            .as_ref()
+            .and_then(|parameters| {
+                crate::cryptographic_parameters::gcm_iv_length(
+                    &parameters.view(),
+                    self.iv_counter_nonce
+                        .as_ref()
+                        .map(|nonce| nonce.with_bytes(<[u8]>::len)),
+                )
+            })
+    }
+
     pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {
         self.cryptographic_parameters
             .as_ref()
@@ -199,6 +214,11 @@ impl EncryptRequest {
                 Some(parameters),
             )?
             .ok_or_else(invalid_request_payload)?;
+            let parameters = if self.iv_counter_nonce.is_none() {
+                crate::cryptographic_parameters::with_gcm_default_iv_length(parameters)?
+            } else {
+                parameters
+            };
             push(
                 &mut payload,
                 CRYPTOGRAPHIC_PARAMETERS,

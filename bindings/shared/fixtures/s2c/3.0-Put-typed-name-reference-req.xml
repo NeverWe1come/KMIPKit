@@ -1,0 +1,20 @@
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Put"/>
+    <RequestPayload>
+      <UniqueIdentifier type="Identifier" value="new-object"/>
+      <PutFunction type="Enumeration" value="Replace"/>
+      <ReplacedUniqueIdentifier type="NameReference" value="same-id"/>
+      <OpaqueObject>
+        <OpaqueDataType type="Enumeration" value="0x80000001"/>
+        <OpaqueDataValue type="ByteString" value="01"/>
+      </OpaqueObject>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>

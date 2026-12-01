@@ -623,6 +623,14 @@ public final class ClientBatchItemResult implements AutoCloseable {
         return parseGetResponse(values);
     }
 
+    /** Returns the validated identifiers retained by a KMIP 3.0 Ephemeral response. */
+    public List<UniqueIdentifier> ephemeralUniqueIdentifiers() {
+        Object[] identifiers = handle.withValue(NativeExtensionRegistry::clientBatchItemResponseEphemeralIdentifiers);
+        List<UniqueIdentifier> result = new ArrayList<>(identifiers.length);
+        for (Object identifier : identifiers) result.add(identifierRecord(identifier));
+        return List.copyOf(result);
+    }
+
     /** Returns the ordered Locate identifiers and optional Located Items value. */
     public Optional<LocateResponse> locateResponse() {
         NativeExtensionRegistry.ensureLoaded();

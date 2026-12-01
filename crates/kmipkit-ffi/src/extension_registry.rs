@@ -685,7 +685,7 @@ struct LocateBuilderState {
 }
 
 struct RevokeBuilderState {
-    reason: RevocationReason,
+    reason: Option<RevocationReason>,
     unique_identifier: Option<UniqueIdentifier>,
     revocation_message: Option<String>,
     compromise_occurrence_date: Option<i64>,

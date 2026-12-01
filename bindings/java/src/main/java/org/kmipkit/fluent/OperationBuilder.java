@@ -19,7 +19,7 @@ public final class OperationBuilder {
         this(client, id, destroy ? Kind.DESTROY : Kind.GET);
     }
     OperationBuilder(KmipClient client, UniqueIdentifier id, Kind kind) {
-        if (client == null || id == null) throw new InvalidInputException("operation inputs are invalid");
+        if (client == null || (id == null && kind != Kind.DESTROY)) throw new InvalidInputException("operation inputs are invalid");
         if (kind == null) throw new InvalidInputException("operation kind is invalid");
         this.client = client; this.id = id; this.kind = kind;
     }

@@ -455,7 +455,7 @@ class Request:
         """Start a Get request with all selectors initially unset."""
         return GetBuilder(self._client)
 
-    def destroy(self, unique_identifier: extensions.UniqueIdentifier) -> Operation:
+    def destroy(self, unique_identifier: extensions.UniqueIdentifier | None = None) -> Operation:
         return Operation(self._client, "destroy", unique_identifier)
 
     def encrypt(self) -> EncryptBuilder:
@@ -506,7 +506,10 @@ class Request:
     def check(self) -> CheckBuilder:
         return CheckBuilder(self._client)
 
-    def delegated_login(self, rights: ttlv.Structure) -> DelegatedLoginBuilder:
+    def delegated_login(self, rights: ttlv.Structure | None = None) -> DelegatedLoginBuilder:
+        if rights is None:
+            with ttlv.ttlv_structure_create() as empty:
+                return DelegatedLoginBuilder(self._client, empty)
         return DelegatedLoginBuilder(self._client, rights)
 
     def derive_key(self) -> DeriveKeyBuilder:
@@ -566,6 +569,12 @@ class Request:
     def obtain_lease(self) -> ObtainLeaseBuilder:
         return ObtainLeaseBuilder(self._client)
 
+    def pkcs11_code(self, function: int) -> Pkcs11Builder:
+        return Pkcs11Builder.from_function(self._client, function)
+
+    def pkcs11_vendor(self, function: int) -> Pkcs11Builder:
+        return Pkcs11Builder.from_function(self._client, function, vendor=True)
+
     def pkcs11(self, function: ttlv.Structure) -> Pkcs11Builder:
         return Pkcs11Builder(self._client, function)
 
@@ -590,13 +599,17 @@ class Request:
     def rng_seed(self, data: bytes | bytearray | memoryview) -> RngSeedBuilder:
         return RngSeedBuilder(self._client, data)
 
-    def set_constraints(self, constraints: ttlv.Structure) -> SetConstraintsBuilder:
+    def set_constraints(self, constraints: ttlv.Structure | None = None) -> SetConstraintsBuilder:
+        if constraints is None:
+            with ttlv.ttlv_structure_create() as empty:
+                return SetConstraintsBuilder(self._client, empty)
         return SetConstraintsBuilder(self._client, constraints)
 
     def set_defaults(self) -> SetDefaultsBuilder:
         return SetDefaultsBuilder(self._client)
 
     def set_endpoint_role(self, endpoint_role: int) -> SetEndpointRoleBuilder:
+        """Build the message only. Use Client.reverse_endpoint_role to change the connection role."""
         return SetEndpointRoleBuilder(self._client, endpoint_role)
 
     def validate(self) -> ValidateBuilder:
@@ -619,6 +632,7 @@ class LocateBuilder:
         self._offset_items: int | None = None
         self._storage_status_mask: int | None = None
         self._object_group_member: int | None = None
+        self._object_class_mask: int | None = None
         self._options: RequestOptions | None = None
         self._asynchronous_indicator: int | None = None
 
@@ -640,6 +654,13 @@ class LocateBuilder:
 
     def object_group_member(self, value: int) -> LocateBuilder:
         self._object_group_member = _unsigned(value, 32)
+        self._object_class_mask = None
+        return self
+
+    def object_class_mask(self, value: int) -> LocateBuilder:
+        """Select the KMIP 3.0 Object Class Mask."""
+        self._object_class_mask = _unsigned(value, 32)
+        self._object_group_member = None
         return self
 
     def with_options(self, options: RequestOptions) -> LocateBuilder:
@@ -665,6 +686,7 @@ class LocateBuilder:
             offset_items=self._offset_items,
             storage_status_mask=self._storage_status_mask,
             object_group_member=self._object_group_member,
+            object_class_mask=self._object_class_mask,
         )
 
     def to_batch_item(self) -> extensions.ClientBatchItem:
@@ -1977,8 +1999,9 @@ class GetAttributeListBuilder(_AttributeReadBuilder):
 
 class Operation:
     def __init__(self, client: Client, operation: str,
-                 unique_identifier: extensions.UniqueIdentifier) -> None:
-        _identifier(unique_identifier)
+                 unique_identifier: extensions.UniqueIdentifier | None) -> None:
+        if operation != "destroy" or unique_identifier is not None:
+            _identifier(unique_identifier)
         self._client, self._operation, self._identifier = client, operation, unique_identifier
         self._options: RequestOptions | None = None
         self._asynchronous_indicator: int | None = None
@@ -2227,6 +2250,19 @@ class CreateKeyPairBuilder:
                 or not -(1 << 31) <= bits < (1 << 31)):
             errors.raise_for_status(4)
         return self._set(lib.kmipkit_create_key_pair_builder_set_length, bits)
+
+    def seed(self, value: bytes | bytearray | memoryview) -> CreateKeyPairBuilder:
+        """Set the optional KMIP 3.0 Seed."""
+        self._ensure_open()
+        if not isinstance(value, (bytes, bytearray, memoryview)):
+            errors.raise_for_status(4)
+        view = memoryview(value)
+        with _NATIVE_CALL_LOCK:
+            handle = ffi.from_buffer("const uint8_t[]", view)
+            _raise_client_status(lib.kmipkit_create_key_pair_builder_set_seed_v1(
+                self._handle, handle, view.nbytes,
+            ))
+        return self
 
     def private_usage_mask(self, value: int) -> CreateKeyPairBuilder:
         return self._set(

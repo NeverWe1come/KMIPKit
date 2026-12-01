@@ -450,6 +450,20 @@ pub trait ServerRequestHandler {
 #[derive(Default)]
 pub struct ServerRequestDispatcher {
     strict_endpoint_role: bool,
+    hashed_password: Option<ServerHashedPassword>,
+}
+
+struct ServerHashedPassword {
+    username: String,
+    algorithm: u32,
+    secrets: (kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes),
+    required: bool,
+    last_timestamp: Option<i64>,
+}
+
+struct VerifiedResponseProof {
+    timestamp: i64,
+    bytes: zeroize::Zeroizing<Vec<u8>>,
 }
 
 /// The compatibility dispatcher value, also available through [`ServerRequestDispatcher::new`].
@@ -462,6 +476,7 @@ impl ServerRequestDispatcher {
     pub const fn new() -> Self {
         Self {
             strict_endpoint_role: false,
+            hashed_password: None,
         }
     }
 
@@ -470,7 +485,68 @@ impl ServerRequestDispatcher {
     pub const fn new_strict_endpoint_role() -> Self {
         Self {
             strict_endpoint_role: true,
+            hashed_password: None,
         }
+    }
+
+    /// Configures the allowed Hashed Password username, algorithm, and derived secrets.
+    ///
+    /// When required, requests without this credential fail before dispatch. The
+    /// monotonic timestamp is tracked for the lifetime of the configured dispatcher.
+    pub fn set_hashed_password(
+        &mut self,
+        username: String,
+        algorithm: u32,
+        s1: kmipkit_protocol::SecretBytes,
+        s2: kmipkit_protocol::SecretBytes,
+        required: bool,
+    ) -> Result<(), ClientError> {
+        let invalid =
+            || map_protocol_err(make_protocol_error("invalid Hashed Password configuration"));
+        let digest = crate::execute::hashed_password_digest(algorithm).ok_or_else(invalid)?;
+        if username.is_empty()
+            || !s1.with_bytes(|value| value.len() == digest.size())
+            || !s2.with_bytes(|value| value.len() == digest.size())
+        {
+            return Err(invalid());
+        }
+        self.hashed_password = Some(ServerHashedPassword {
+            username,
+            algorithm,
+            secrets: (s1, s2),
+            required,
+            last_timestamp: None,
+        });
+        Ok(())
+    }
+
+    fn authenticate(
+        &mut self,
+        batch: &IncomingServerBatch,
+    ) -> Result<Option<VerifiedResponseProof>, ()> {
+        let auth = batch.message.header();
+        let uses_hashed_password = auth
+            .with_authentication(|authentication| {
+                crate::execute::hashed_password_algorithm(&authentication).is_some()
+            })
+            .unwrap_or(false);
+        if !uses_hashed_password {
+            return if self
+                .hashed_password
+                .as_ref()
+                .is_some_and(|config| config.required)
+            {
+                Err(())
+            } else {
+                Ok(None)
+            };
+        }
+        let config = self.hashed_password.as_mut().ok_or(())?;
+        auth.with_authentication(|authentication| {
+            config.verify(&authentication, batch.protocol_version())
+        })
+        .ok_or(())?
+        .map(Some)
     }
 
     /// Dispatches all items in `batch` to `handler` and compiles the canonical response message.
@@ -489,6 +565,36 @@ impl ServerRequestDispatcher {
         batch: &IncomingServerBatch,
         handler: &mut dyn ServerRequestHandler,
     ) -> Result<ResponseMessage, ClientError> {
+        self.validate_envelope(batch)?;
+
+        let proof = match self.authenticate(batch) {
+            Ok(proof) => proof,
+            Err(()) => return Self::failure_response(batch, 3, None),
+        };
+        let undo = batch.effective_batch_error_continuation_option() == 3;
+        if undo && !handler.begin_undo_batch() {
+            return Self::failure_response(batch, 8, proof.as_ref());
+        }
+        let outcome = self
+            .dispatch_items(batch, handler, undo, proof.as_ref())
+            .and_then(|(response, failed)| {
+                if Self::response_fits(batch, &response)? {
+                    Ok((response, failed))
+                } else {
+                    Self::failure_response(batch, 2, proof.as_ref())
+                        .map(|response| (response, true))
+                }
+            });
+        if undo {
+            match &outcome {
+                Ok((_, false)) => handler.commit_undo_batch(),
+                _ => handler.rollback_undo_batch(),
+            }
+        }
+        outcome.map(|(response, _)| response)
+    }
+
+    fn validate_envelope(&self, batch: &IncomingServerBatch) -> Result<(), ClientError> {
         let registry = batch.extension_registry.as_deref();
         for item in batch.message.batch_items() {
             if self.strict_endpoint_role && item.operation() == Some(SET_ENDPOINT_ROLE_OPERATION) {
@@ -519,26 +625,7 @@ impl ServerRequestDispatcher {
             }
         }
 
-        let undo = batch.effective_batch_error_continuation_option() == 3;
-        if undo && !handler.begin_undo_batch() {
-            return Self::failure_response(batch, 8);
-        }
-        let outcome = self
-            .dispatch_items(batch, handler, undo)
-            .and_then(|(response, failed)| {
-                if Self::response_fits(batch, &response)? {
-                    Ok((response, failed))
-                } else {
-                    Self::failure_response(batch, 2).map(|response| (response, true))
-                }
-            });
-        if undo {
-            match &outcome {
-                Ok((_, false)) => handler.commit_undo_batch(),
-                _ => handler.rollback_undo_batch(),
-            }
-        }
-        outcome.map(|(response, _)| response)
+        Ok(())
     }
 
     fn response_fits(
@@ -573,12 +660,13 @@ impl ServerRequestDispatcher {
     fn failure_response(
         batch: &IncomingServerBatch,
         reason: u32,
+        proof: Option<&VerifiedResponseProof>,
     ) -> Result<ResponseMessage, ClientError> {
         let item =
             batch.items().into_iter().next().ok_or_else(|| {
                 map_protocol_err(make_protocol_error("missing request batch item"))
             })?;
-        let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
+        let mut builder = response_builder(batch.protocol_version(), proof);
         builder
             .add_failure_item(
                 item.operation(),
@@ -603,8 +691,9 @@ impl ServerRequestDispatcher {
         batch: &IncomingServerBatch,
         handler: &mut dyn ServerRequestHandler,
         undo: bool,
+        proof: Option<&VerifiedResponseProof>,
     ) -> Result<(ResponseMessage, bool), ClientError> {
-        let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
+        let mut builder = response_builder(batch.protocol_version(), proof);
         let continue_on_error = batch.effective_batch_error_continuation_option() == 1;
         let mut completed = Vec::new();
         let mut rolled_back = false;
@@ -789,6 +878,120 @@ impl ServerRequestDispatcher {
     }
 }
 
+fn response_builder(
+    version: ProtocolVersion,
+    proof: Option<&VerifiedResponseProof>,
+) -> ServerResponseBuilder {
+    let builder = ServerResponseBuilder::with_version(version);
+    match proof {
+        Some(proof) => builder.with_server_hashed_password(
+            proof.timestamp,
+            kmipkit_protocol::SecretBytes::new(proof.bytes.to_vec()),
+        ),
+        None => builder,
+    }
+}
+
+impl ServerHashedPassword {
+    fn verify(
+        &mut self,
+        authentication: &kmipkit_ttlv::StructureView<'_>,
+        version: ProtocolVersion,
+    ) -> Result<VerifiedResponseProof, ()> {
+        let owned = authentication.try_clone().map_err(|_| ())?;
+        let authentication =
+            kmipkit_protocol::Authentication::try_from_ttlv(owned).map_err(|_| ())?;
+        let mut credentials = authentication
+            .credentials()
+            .filter(|credential| credential.credential_type_raw() == 5);
+        let credential = credentials.next().ok_or(())?;
+        if credentials.next().is_some() {
+            return Err(());
+        }
+        let value = credential
+            .with_ttlv(|fields| {
+                fields
+                    .children()
+                    .iter()
+                    .find(|item| item.tag().raw() == 0x0042_0025)
+                    .and_then(kmipkit_ttlv::Item::as_structure)
+                    .and_then(|value| value.try_clone().ok())
+            })
+            .flatten()
+            .ok_or(())?;
+        let value =
+            kmipkit_protocol::HashedPasswordCredential::try_from_ttlv(value).map_err(|_| ())?;
+        if value.effective_hashing_algorithm_raw() != self.algorithm {
+            return Err(());
+        }
+        let digest = crate::execute::hashed_password_digest(self.algorithm).ok_or(())?;
+        let timestamp = value.with_ttlv(|fields| {
+            let field = |tag| {
+                fields
+                    .children()
+                    .iter()
+                    .find(|item| item.tag().raw() == tag)
+            };
+            let username_matches = field(0x0042_0099).is_some_and(|item| {
+                item.with_value(|value| {
+                matches!(value, kmipkit_ttlv::ValueView::TextString(name) if name == self.username)
+            })
+            });
+            let timestamp = field(0x0042_0092)
+                .and_then(|item| {
+                    item.with_value(|value| match value {
+                        kmipkit_ttlv::ValueView::DateTimeExtended(timestamp) => Some(*timestamp),
+                        _ => None,
+                    })
+                })
+                .ok_or(())?;
+            if !username_matches
+                || self
+                    .last_timestamp
+                    .is_some_and(|previous| timestamp <= previous)
+            {
+                return Err(());
+            }
+            let mut hasher = openssl::hash::Hasher::new(digest).map_err(|_| ())?;
+            self.secrets
+                .0
+                .with_bytes(|s1| hasher.update(s1))
+                .map_err(|_| ())?;
+            hasher.update(&timestamp.to_be_bytes()).map_err(|_| ())?;
+            let mut hash = hasher.finish().map_err(|_| ())?;
+            let matches = field(0x0042_0157).is_some_and(|item| {
+                item.with_value(|value| {
+                    let kmipkit_ttlv::ValueView::ByteString(received) = value else {
+                        return false;
+                    };
+                    let length = digest.size();
+                    if received.len() != 2 * length {
+                        return false;
+                    }
+                    let (prefix, suffix) = received.split_at(length);
+                    let first = openssl::memcmp::eq(&hash, prefix);
+                    let second = self
+                        .secrets
+                        .1
+                        .with_bytes(|s2| openssl::memcmp::eq(s2, suffix));
+                    first & second
+                })
+            });
+            zeroize::Zeroize::zeroize(&mut *hash);
+            matches.then_some(timestamp).ok_or(())
+        })?;
+        let response_timestamp = ServerResponseBuilder::with_version(version).timestamp();
+        let proof =
+            crate::execute::server_hashed_password(digest, &self.secrets, response_timestamp)
+                .map_err(|_| ())?;
+        self.last_timestamp = Some(timestamp);
+        Ok(VerifiedResponseProof {
+            timestamp: response_timestamp,
+            bytes: proof,
+        })
+    }
+}
+
 fn map_protocol_err(err: ProtocolError) -> ClientError {
     ClientError::protocol(err, RequestDeliveryState::PossiblySent)
 }
@@ -797,6 +1000,7 @@ fn map_protocol_err(err: ProtocolError) -> ClientError {
 pub struct RoleReversedSession {
     stream: RawTlsRoleReversedStream,
     extension_registry: Option<Arc<ClientExtensionRegistry>>,
+    client_configuration: Option<crate::extension_registry::ClientConfiguration>,
 }
 
 impl RoleReversedSession {
@@ -806,6 +1010,7 @@ impl RoleReversedSession {
         Self {
             stream,
             extension_registry: None,
+            client_configuration: None,
         }
     }
 
@@ -815,6 +1020,79 @@ impl RoleReversedSession {
     ) -> Self {
         self.extension_registry = registry;
         self
+    }
+
+    pub(crate) fn with_client_configuration(
+        mut self,
+        configuration: crate::extension_registry::ClientConfiguration,
+    ) -> Self {
+        self.extension_registry = Some(configuration.shared_extension_registry());
+        self.client_configuration = Some(configuration);
+        self
+    }
+
+    /// Receives and acknowledges a standalone Set Endpoint Role requesting the Client role.
+    ///
+    /// On success the returned Client owns the same TTLV/TLS connection. This
+    /// method applies to sessions created by [`crate::Client::reverse_endpoint_role`].
+    /// Listener sessions receive and respond to S2C traffic. They do not originate
+    /// the five S2C request operations for the server actor.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the session cannot resume or if the exchange does
+    /// not contain a valid Set Endpoint Role request.
+    pub fn resume_client(
+        &mut self,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<crate::Client, ClientError> {
+        let invalid = || map_protocol_err(make_protocol_error("invalid return to the client role"));
+        if self.client_configuration.is_none() {
+            return Err(invalid());
+        }
+        let batch = self.recv_batch(limits, timeout)?;
+        ServerRequestDispatcher::new_strict_endpoint_role().validate_envelope(&batch)?;
+        let items = batch.items();
+        let [item] = items.as_slice() else {
+            return Err(invalid());
+        };
+        let role = kmipkit_protocol::EndpointRole::CLIENT;
+        if !item
+            .as_set_endpoint_role()
+            .is_some_and(|request| request.endpoint_role() == role)
+            || batch
+                .message
+                .header()
+                .with_authentication(|auth| {
+                    crate::execute::hashed_password_algorithm(&auth).is_some()
+                })
+                .unwrap_or(false)
+        {
+            return Err(invalid());
+        }
+        let payload = SetEndpointRoleResponse::success(role, None)
+            .to_ttlv_payload_strict()
+            .map_err(map_protocol_err)?;
+        let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
+        builder
+            .add_success_item(
+                SET_ENDPOINT_ROLE_OPERATION,
+                item.unique_batch_item_id().map(<[u8]>::to_vec),
+                payload,
+            )
+            .map_err(map_protocol_err)?;
+        let response = builder.build().map_err(map_protocol_err)?;
+        if !ServerRequestDispatcher::response_fits(&batch, &response)? {
+            return Err(invalid());
+        }
+        self.send_response(&response, timeout)?;
+        let transport = self.stream.resume_client().ok_or_else(invalid)?;
+        let configuration = self.client_configuration.take().ok_or_else(invalid)?;
+        Ok(crate::Client::from_resumed_transport(
+            transport,
+            configuration,
+        ))
     }
 
     /// Reads and decodes an incoming request batch from the server.

@@ -79,6 +79,9 @@ fn protocol_error_mappings_cover_association_and_outcome_failures() {
 fn response_association_rejects_duplicate_request_id_matches() {
     let requests = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
             response_context: None,
@@ -87,6 +90,9 @@ fn response_association_rejects_duplicate_request_id_matches() {
             cancel_correlation: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
             response_context: None,
@@ -97,6 +103,9 @@ fn response_association_rejects_duplicate_request_id_matches() {
     ];
     let responses = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
             response_context: None,
@@ -105,6 +114,9 @@ fn response_association_rejects_duplicate_request_id_matches() {
             cancel_correlation: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"different-response-id".to_vec()),
             response_context: None,
@@ -123,6 +135,9 @@ fn response_association_rejects_duplicate_request_id_matches() {
 #[test]
 fn response_association_rejects_an_unmatched_batch_item_identifier() {
     let requests = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"requested-id".to_vec()),
         response_context: None,
@@ -131,6 +146,9 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
         cancel_correlation: None,
     }];
     let responses = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"returned-id".to_vec()),
         response_context: None,
@@ -149,6 +167,9 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
 fn partial_stop_or_undo_responses_keep_request_id_associations() {
     let requests = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"request-0".to_vec()),
             response_context: None,
@@ -157,6 +178,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
             cancel_correlation: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"request-1".to_vec()),
             response_context: None,
@@ -166,6 +190,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
         },
     ];
     let responses = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"request-0".to_vec()),
         response_context: None,
@@ -184,6 +211,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
     );
 
     let later_response = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"request-1".to_vec()),
         response_context: None,
@@ -197,6 +227,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
     );
 
     let unknown_response = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"unknown-id".to_vec()),
         response_context: None,
@@ -210,6 +243,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
     );
 
     let wrong_operation = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: 0x0000_0020,
         unique_batch_item_id: Some(b"request-0".to_vec()),
         response_context: None,
@@ -224,6 +260,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
 
     let duplicate_response = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"request-0".to_vec()),
             response_context: None,
@@ -232,6 +271,9 @@ fn partial_stop_or_undo_responses_keep_request_id_associations() {
             cancel_correlation: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"request-0".to_vec()),
             response_context: None,
@@ -302,6 +344,9 @@ fn discover_versions_outcome_requires_the_original_offer() {
         .expect("the Discover Versions message has a valid envelope");
     let item = message.batch_items().next().expect("one response item");
     let request = BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: super::DISCOVER_VERSIONS_OPERATION,
         unique_batch_item_id: None,
         response_context: None,

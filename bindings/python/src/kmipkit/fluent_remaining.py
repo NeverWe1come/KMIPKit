@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, NoReturn, Self
 
 from . import async_operations, attribute_operations, errors, extensions, ttlv
@@ -409,6 +409,52 @@ class CertifyBuilder(_AttributeSetBuilder):
         )
 
 
+def _append_field(
+    target: ttlv.Structure, raw_tag: int, value: ttlv.Value, limits: ttlv.CodecLimits,
+) -> ttlv.Structure:
+    with ttlv.raw_tag_from_raw(raw_tag) as raw, ttlv.raw_tag_try_checked(raw) as tag:
+        with ttlv.ttlv_item_create(tag, value, limits) as item:
+            return ttlv.ttlv_structure_with_item(target, item, limits)
+
+
+def _append_structure(
+    target: ttlv.Structure, tag: int, source: ttlv.Structure, limits: ttlv.CodecLimits,
+) -> ttlv.Structure:
+    with ttlv.ttlv_value_structure(source, limits) as value:
+        return _append_field(target, tag, value, limits)
+
+
+def _append_group(
+    target: ttlv.Structure, group: int, entry: int, values: Sequence[Any],
+    convert: Callable[[Any], ttlv.Value], limits: ttlv.CodecLimits,
+) -> ttlv.Structure:
+    if not values:
+        return target
+    members = ttlv.ttlv_structure_create()
+    try:
+        for value in values:
+            with convert(value) as field:
+                members = _append_field(members, entry, field, limits)
+        return _append_structure(target, group, members, limits)
+    finally:
+        members.close()
+
+
+def _identifier_field(identifier: extensions.UniqueIdentifier, limits: ttlv.CodecLimits) -> ttlv.Value:
+    kind = extensions.UniqueIdentifierKind
+    if identifier.kind is kind.INTEGER:
+        return ttlv.ttlv_value_integer(identifier.number)
+    if identifier.kind is kind.ENUMERATION:
+        return ttlv.ttlv_value_enumeration(identifier.number)
+    encoder = {
+        kind.TEXT_STRING: ttlv.ttlv_value_text_string,
+        kind.IDENTIFIER: ttlv.ttlv_value_identifier,
+        kind.REFERENCE: ttlv.ttlv_value_reference,
+        kind.NAME_REFERENCE: ttlv.ttlv_value_name_reference,
+    }[identifier.kind]
+    return encoder(identifier.text.encode("utf-8"), limits)
+
+
 class DelegatedLoginBuilder(_LoginOptionsBuilder):
     """Fluent typed Delegated Login (0x2F) request builder."""
 
@@ -417,6 +463,44 @@ class DelegatedLoginBuilder(_LoginOptionsBuilder):
         if not isinstance(rights, ttlv.Structure):
             _raise_invalid()
         self._rights = self._own(rights.copy())
+    def add_operation_right(self, *codes: int) -> Self:
+        return self.add_right(operations=codes)
+
+    def add_right(
+        self, *, operations: Sequence[int] = (), objects: Sequence[extensions.UniqueIdentifier] = (),
+        object_groups: Sequence[str] = (), usage_limits: tuple[int, int, int] | None = None,
+    ) -> Self:
+        """Add one Right with optional (total, count, unit) and object selectors."""
+        self._ensure_open()
+        fields = ttlv.ttlv_structure_create()
+        try:
+            with ttlv.codec_limits_defaults() as limits, self._rights.copy() as staged:
+                if usage_limits is not None:
+                    total, count, unit = usage_limits
+                    usage = ttlv.ttlv_structure_create()
+                    try:
+                        for tag, convert, value in (
+                            (0x420097, ttlv.ttlv_value_long_integer, total),
+                            (0x420096, ttlv.ttlv_value_long_integer, count),
+                            (0x420098, ttlv.ttlv_value_enumeration, unit),
+                        ):
+                            with convert(value) as encoded:
+                                usage = _append_field(usage, tag, encoded, limits)
+                        fields = _append_structure(fields, 0x420095, usage, limits)
+                    finally:
+                        usage.close()
+                fields = _append_group(fields, 0x42014F, 0x42005C, operations, ttlv.ttlv_value_enumeration, limits)
+                fields = _append_group(fields, 0x42014E, 0x420094, objects,
+                                       lambda value: _identifier_field(value, limits), limits)
+                fields = _append_group(fields, 0x420166, 0x420056, object_groups,
+                                       lambda value: ttlv.ttlv_value_text_string(value.encode("utf-8"), limits), limits)
+                updated = _append_structure(staged, 0x420150, fields, limits)
+            self._discard(self._rights)
+            self._rights = self._own(updated)
+            return self
+        finally:
+            fields.close()
+
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
         return _validated_item(
@@ -664,6 +748,14 @@ class Pkcs11Builder(_RemainingBase):
         self._input_parameters: ttlv.Structure | None = None
         self._payload_extensions: list[ttlv.TtlvItem] = []
 
+    @classmethod
+    def from_function(cls, client: Client | None, code: int, *, vendor: bool = False) -> Self:
+        """Use an Enumeration code or a vendor Integer as the PKCS#11 function."""
+        with ttlv.codec_limits_defaults() as limits, ttlv.ttlv_structure_create() as empty:
+            value = ttlv.ttlv_value_integer(code) if vendor else ttlv.ttlv_value_enumeration(_unsigned(code, 32))
+            with value, _append_field(empty, 0x42015A, value, limits) as function:
+                return cls(client, function)
+
     def interface(self, value: ttlv.Structure | None) -> Self:
         self._interface = self._replace_structure(self._interface, value)
         return self
@@ -745,6 +837,31 @@ class SetConstraintsBuilder(_RemainingBase):
         if not isinstance(constraints, ttlv.Structure):
             _raise_invalid()
         self._constraints = self._own(constraints.copy())
+
+    def add_object_type_constraint(self, *codes: int) -> Self:
+        return self.add_constraint(object_types=codes)
+
+    def add_constraint(
+        self, *, object_types: Sequence[int] = (), object_groups: Sequence[str] = (),
+        attributes: attribute_operations.AttributeSet | None = None,
+    ) -> Self:
+        """Add one Constraint with object types, group names and typed attributes."""
+        self._ensure_open()
+        fields = ttlv.ttlv_structure_create()
+        try:
+            with ttlv.codec_limits_defaults() as limits, self._constraints.copy() as staged:
+                fields = _append_group(fields, 0x420167, 0x420057, object_types, ttlv.ttlv_value_enumeration, limits)
+                fields = _append_group(fields, 0x420166, 0x420056, object_groups,
+                                       lambda value: ttlv.ttlv_value_text_string(value.encode("utf-8"), limits), limits)
+                if attributes is not None:
+                    with attributes.as_items() as items:
+                        fields = _append_structure(fields, 0x420125, items, limits)
+                updated = _append_structure(staged, 0x420169, fields, limits)
+            self._discard(self._constraints)
+            self._constraints = self._own(updated)
+            return self
+        finally:
+            fields.close()
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()

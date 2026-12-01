@@ -3671,6 +3671,18 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPai
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetSeed(
+        JNIEnv* env, jclass, jlong raw_builder, jbyteArray raw_seed) {
+    guarded<int>(env, 0, [&] {
+        std::vector<uint8_t> seed;
+        kmipkit::secure::VectorWiper wipe(seed);
+        if (!read_java_bytes(env, raw_seed, seed, false)) return 0;
+        check_status(env, [&] { return kmipkit_create_key_pair_builder_set_seed_v1(
+                from_java_handle<kmipkit_create_key_pair_builder_t>(raw_builder), seed.data(), seed.size()); });
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetLength(
         JNIEnv* env, jclass, jlong raw_builder, jint length) {
     guarded<int>(env, 0, [&] {
@@ -10527,6 +10539,39 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
     });
 }
 
+JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseEphemeralIdentifiers(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return guarded<jobjectArray>(env, nullptr, [&] {
+        auto* item = from_java_handle<kmipkit_client_batch_item_response_t>(raw_item);
+        uint64_t count = 0;
+        if (!check_status(env, [&] { return kmipkit_client_batch_item_response_ephemeral_identifier_count_v1(item, &count); })) {
+            return static_cast<jobjectArray>(nullptr);
+        }
+        if (count > kMaximumNativeInputArrayElements) {
+            throw_java(env, "org/kmipkit/ResourceLimitException", "Ephemeral identifier count exceeds the configured limit");
+            return static_cast<jobjectArray>(nullptr);
+        }
+        jclass object_class = env->FindClass("java/lang/Object");
+        if (object_class == nullptr) return static_cast<jobjectArray>(nullptr);
+        jobjectArray entries = env->NewObjectArray(static_cast<jsize>(count), object_class, nullptr);
+        env->DeleteLocalRef(object_class);
+        if (entries == nullptr) return entries;
+        for (uint64_t index = 0; index < count; ++index) {
+            kmipkit_unique_identifier_v1_t identifier{};
+            identifier.struct_size = static_cast<uint32_t>(sizeof(identifier));
+            identifier.abi_version = 1;
+            if (!check_status(env, [&] { return kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(
+                    item, index, &identifier); })) return static_cast<jobjectArray>(nullptr);
+            jobject entry = identifier_to_java(env, identifier, 1);
+            if (entry == nullptr) return static_cast<jobjectArray>(nullptr);
+            env->SetObjectArrayElement(entries, static_cast<jsize>(index), entry);
+            env->DeleteLocalRef(entry);
+            if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
+        }
+        return entries;
+    });
+}
+
 JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseLocate(
         JNIEnv* env, jclass, jlong raw_item) {
     return guarded<jobjectArray>(env, nullptr, [&] {
@@ -16393,6 +16438,23 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientReverseEn
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionResumeClient(
+        JNIEnv* env, jclass, jlong raw_session, jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (timeout_ms < 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        return return_handle<kmipkit_client_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_resume_client_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionRecvBatch(
         JNIEnv* env, jclass, jlong raw_session, jlongArray raw_limits, jlong timeout_ms) {
     return guarded<jlong>(env, 0, [&] {
@@ -16757,6 +16819,26 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
         return return_handle<kmipkit_server_request_dispatcher_t>(env, [&](auto output) {
             return kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(output);
         });
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDispatcherSetHashedPassword(
+        JNIEnv* env, jclass, jlong dispatcher, jbyteArray raw_username, jlong algorithm,
+        jbyteArray raw_s1, jbyteArray raw_s2, jboolean required) {
+    guarded<int>(env, 0, [&] {
+        if (algorithm < 0 || algorithm > UINT32_MAX) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        std::vector<uint8_t> username, s1, s2;
+        kmipkit::secure::VectorWiper wipe_s1(s1), wipe_s2(s2);
+        if (!read_bytes(env, raw_username, 4096, username) ||
+                !read_bytes(env, raw_s1, 64, s1) || !read_bytes(env, raw_s2, 64, s2)) return 0;
+        check_status(env, [&] { return kmipkit_server_request_dispatcher_set_hashed_password_v1(
+                from_java_handle<kmipkit_server_request_dispatcher_t>(dispatcher),
+                username.data(), username.size(), static_cast<uint32_t>(algorithm),
+                s1.data(), s1.size(), s2.data(), s2.size(), required != JNI_FALSE); });
+        return 0;
     });
 }
 
@@ -17278,7 +17360,7 @@ static uint32_t s2c_handle_put_v3(
     }
 
     jclass item_view_class = env->FindClass("org/kmipkit/extensions/ServerRequestHandler$ItemView");
-    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
+    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[BI)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
         item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
@@ -17286,7 +17368,8 @@ static uint32_t s2c_handle_put_v3(
                                 reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
-            item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
+            item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr,
+            static_cast<jint>(kmipkit_server_put_item_view_replaced_identifier_type_v1(item_view)));
     if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
 
     auto make_arr = [&](const uint8_t* p, uint64_t len) -> jbyteArray {

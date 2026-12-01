@@ -51,7 +51,13 @@ public final class FluentRequest {
     }
     public OperationBuilder get(UniqueIdentifier id) { return new OperationBuilder(client, id, false); }
     public GetBuilder get() { return new GetBuilder(client); }
-    public OperationBuilder destroy(UniqueIdentifier id) { return new OperationBuilder(client, id, true); }
+    public OperationBuilder destroy(UniqueIdentifier id) {
+        if (id == null) throw new org.kmipkit.InvalidInputException("unique identifier is required");
+        return new OperationBuilder(client, id, true);
+    }
+
+    /** Omits the Unique Identifier so KMIP 2.x can use the batch ID Placeholder. */
+    public OperationBuilder destroy() { return new OperationBuilder(client, null, true); }
     public OperationBuilder activate(UniqueIdentifier id) {
         return new OperationBuilder(client, id, OperationBuilder.Kind.ACTIVATE);
     }
@@ -106,6 +112,12 @@ public final class FluentRequest {
     }
     public CertifyBuilder certify() { return new CertifyBuilder(client); }
     public CheckBuilder check() { return new CheckBuilder(client); }
+    public DelegatedLoginBuilder delegatedLogin() {
+        try (var empty = org.kmipkit.ttlv.TtlvStructure.create()) {
+            return delegatedLogin(empty);
+        }
+    }
+
     public DelegatedLoginBuilder delegatedLogin(org.kmipkit.ttlv.TtlvStructure rights) {
         return new DelegatedLoginBuilder(client, rights);
     }
@@ -147,6 +159,21 @@ public final class FluentRequest {
     }
     public ModifyAttributeBuilder modifyAttribute() { return new ModifyAttributeBuilder(client); }
     public ObtainLeaseBuilder obtainLease() { return new ObtainLeaseBuilder(client); }
+    public Pkcs11Builder pkcs11Code(long function) {
+        return pkcs11Scalar(org.kmipkit.ttlv.TtlvValue.Enumeration(function));
+    }
+
+    public Pkcs11Builder pkcs11Vendor(int function) {
+        return pkcs11Scalar(org.kmipkit.ttlv.TtlvValue.Integer(function));
+    }
+
+    private Pkcs11Builder pkcs11Scalar(org.kmipkit.ttlv.TtlvValue value) {
+        try (value; var empty = org.kmipkit.ttlv.TtlvStructure.create();
+             var function = FluentPayloadFields.append(empty, 0x42015A, value)) {
+            return pkcs11(function);
+        }
+    }
+
     public Pkcs11Builder pkcs11(org.kmipkit.ttlv.TtlvStructure function) {
         return new Pkcs11Builder(client, function);
     }
@@ -165,10 +192,20 @@ public final class FluentRequest {
         return new RngRetrieveBuilder(client, dataLength);
     }
     public RngSeedBuilder rngSeed(byte[] data) { return new RngSeedBuilder(client, data); }
+    public SetConstraintsBuilder setConstraints() {
+        try (var empty = org.kmipkit.ttlv.TtlvStructure.create()) {
+            return setConstraints(empty);
+        }
+    }
+
     public SetConstraintsBuilder setConstraints(org.kmipkit.ttlv.TtlvStructure constraints) {
         return new SetConstraintsBuilder(client, constraints);
     }
     public SetDefaultsBuilder setDefaults() { return new SetDefaultsBuilder(client); }
+    /**
+     * Builds the protocol message only. Use the native client's
+     * {@code reverseEndpointRole} to change the transport role on a live TLS channel.
+     */
     public SetEndpointRoleBuilder setEndpointRole(long endpointRole) {
         return new SetEndpointRoleBuilder(client, endpointRole);
     }

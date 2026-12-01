@@ -443,6 +443,28 @@ final class FluentFacadeShapeTest {
                         .trustCertificatesPem(new byte[][] {serverCertificate})
                         .build();
                 KmipClient client = KmipClient.create(configuration, transport)) {
+            try (TtlvStructure empty = TtlvStructure.create();
+                    var attributes = org.kmipkit.extensions.AttributeSet.tryNew(empty);
+                    var locate = client.request().locate(attributes).objectClassMask(1);
+                    var pair = client.request().createKeyPair().algorithm(3).length(2048).seed(new byte[] {1, 2, 3});
+                    var vendor = client.request().pkcs11Vendor(-42);
+                    var function = client.request().pkcs11Code(1);
+                    var constraints = client.request().setConstraints()
+                            .addConstraint(new long[] {2, 3}, List.of("group"), attributes);
+                    var rights = client.request().delegatedLogin().addRight(new long[] {0x0A, 0x12},
+                            List.of(UniqueIdentifier.textString("object")), List.of("group"),
+                            new DelegatedLoginBuilder.RightUsageLimits(5, 3, 1))) {
+                try (ClientBatchItem locateItem = locate.build(); ClientBatchItem pairItem = pair.build();
+                        ClientBatchItem revokeItem = client.request().revokeWithoutReason(UniqueIdentifier.identifier("id")).build();
+                        ClientBatchItem omitted = client.request().destroy().build();
+                        ClientBatchItem vendorItem = vendor.build(); ClientBatchItem functionItem = function.build();
+                        ClientBatchItem constraintsItem = constraints.build(); ClientBatchItem rightsItem = rights.build()) {
+                    assertEquals(List.of(8L, 2L, 19L, 20L, 51L, 51L, 55L, 47L),
+                            List.of(locateItem.operation(), pairItem.operation(), revokeItem.operation(),
+                                    omitted.operation(), vendorItem.operation(), functionItem.operation(),
+                                    constraintsItem.operation(), rightsItem.operation()));
+                }
+            }
             CodecLimits limits = CodecLimits.defaults();
             UniqueIdentifier id = UniqueIdentifier.textString("fluent-id");
             try (ClientBatchItem create = client.request().createSymmetricKey().aes256()

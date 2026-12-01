@@ -7,7 +7,7 @@ import org.kmipkit.ttlv.TtlvStructure;
 
 /** Fluent typed Delegated Login ({@code 0x2F}) request builder. */
 public final class DelegatedLoginBuilder extends TypedOperationBuilder<DelegatedLoginBuilder> {
-    private final TtlvStructure rights;
+    private TtlvStructure rights;
     private Long leaseTimeInterval;
     private Long leaseTimeDateTime;
     private Integer requestCount;
@@ -19,6 +19,46 @@ public final class DelegatedLoginBuilder extends TypedOperationBuilder<Delegated
             throw new InvalidInputException("rights structure is null");
         }
         this.rights = own(rights.copy());
+    }
+
+    /** Usage limits attached to one Right. */
+    public record RightUsageLimits(long total, long count, long unit) {}
+
+    /** Adds a Right for the supplied operations. */
+    public DelegatedLoginBuilder addOperationRight(long... codes) {
+        return addRight(codes, java.util.List.of(), java.util.List.of(), null);
+    }
+
+    /** Adds one Right with usage limits, operation codes, object IDs and groups. */
+    public DelegatedLoginBuilder addRight(long[] operations,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> objects,
+            java.util.List<String> objectGroups, RightUsageLimits usage) {
+        ensureOpen();
+        TtlvStructure fields = TtlvStructure.create();
+        try (TtlvStructure staged = rights.copy()) {
+            if (usage != null) {
+                TtlvStructure limits = TtlvStructure.create();
+                try (var total = org.kmipkit.ttlv.TtlvValue.LongInteger(usage.total());
+                        var count = org.kmipkit.ttlv.TtlvValue.LongInteger(usage.count());
+                        var unit = org.kmipkit.ttlv.TtlvValue.Enumeration(usage.unit())) {
+                    limits = FluentPayloadFields.append(limits, 0x420097, total);
+                    limits = FluentPayloadFields.append(limits, 0x420096, count);
+                    limits = FluentPayloadFields.append(limits, 0x420098, unit);
+                    fields = FluentPayloadFields.appendStructure(fields, 0x420095, limits);
+                } finally {
+                    limits.close();
+                }
+            }
+            fields = FluentPayloadFields.appendEnums(fields, 0x42014F, 0x42005C, operations);
+            fields = FluentPayloadFields.appendObjects(fields, objects);
+            fields = FluentPayloadFields.appendGroups(fields, objectGroups);
+            TtlvStructure updated = FluentPayloadFields.appendStructure(staged, 0x420150, fields);
+            discard(rights);
+            rights = own(updated);
+        } finally {
+            fields.close();
+        }
+        return this;
     }
 
     @Override

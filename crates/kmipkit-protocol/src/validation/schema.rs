@@ -409,7 +409,7 @@ static REKEY_KEY_PAIR_V30_FIELDS: &[FieldDescriptor] = &[
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R161",
         name: "Common Protection Storage Masks",
-        tag: FieldTag::Exact(0x0042_0162),
+        tag: FieldTag::Exact(0x0042_0163),
         types: TYPE_STRUCTURE,
         min_count: 0,
         max_count: Some(1),
@@ -418,7 +418,7 @@ static REKEY_KEY_PAIR_V30_FIELDS: &[FieldDescriptor] = &[
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R162",
         name: "Private Protection Storage Masks",
-        tag: FieldTag::Exact(0x0042_0160),
+        tag: FieldTag::Exact(0x0042_0164),
         types: TYPE_STRUCTURE,
         min_count: 0,
         max_count: Some(1),
@@ -427,7 +427,7 @@ static REKEY_KEY_PAIR_V30_FIELDS: &[FieldDescriptor] = &[
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R163",
         name: "Public Protection Storage Masks",
-        tag: FieldTag::Exact(0x0042_0161),
+        tag: FieldTag::Exact(0x0042_0165),
         types: TYPE_STRUCTURE,
         min_count: 0,
         max_count: Some(1),
@@ -446,6 +446,17 @@ pub fn validate_structure_for_version(
     let Some(schema) = schema else {
         return ValidationReport::default();
     };
+    let mut version_report = ValidationReport::default();
+    if version == crate::ProtocolVersion::V3_0
+        && matches!(schema, ValidationSchema::RequestPayload(_))
+    {
+        validate_version_tags(
+            structure,
+            version,
+            &ValidationPath::root().field("Request Payload"),
+            &mut version_report,
+        );
+    }
     if matches!(
         schema,
         ValidationSchema::RequestPayload(RequestPayloadSchema::RekeyKeyPair)
@@ -457,27 +468,28 @@ pub fn validate_structure_for_version(
         };
         let mut report = validate_structure_with_descriptor(structure, &descriptor);
         validate_identifier_types_for_version(structure, version, &mut report);
-        if structure
-            .children()
-            .iter()
-            .any(|item| item.tag().raw() == 0x0042_0066)
-        {
+        for item in structure.children() {
+            let name = match item.tag().raw() {
+                0x0042_0066 => "Private Key Unique Identifier",
+                0x0042_0160..=0x0042_0162 => "Protection Storage Masks",
+                _ => continue,
+            };
             report.push(ValidationIssue::new(
                 ValidationCode::new("PAYLOAD-RULE-R156"),
-                ValidationPath::root()
-                    .field("Request Payload")
-                    .field("Private Key Unique Identifier"),
+                ValidationPath::root().field("Request Payload").field(name),
                 ValidationSeverity::Error,
                 ValidationSourceRef::Oasis {
                     document: "KMIP v3.0",
-                    reference: "§6.1.51",
+                    reference: "§6.1.54, Table 419",
                 },
             ));
         }
+        report.append(version_report);
         return report;
     }
 
     let mut report = validate_structure(structure, Some(schema));
+    report.append(version_report);
     if let ValidationSchema::RequestPayload(request_schema) = schema {
         apply_version_request_rules(structure, request_schema, version, &mut report);
     }
@@ -533,6 +545,14 @@ pub fn validate_operation_payload_for_version(
     };
     let mut report = validate_structure_with_descriptor(structure, &descriptor);
     validate_identifier_types_for_version(structure, version, &mut report);
+    if version == crate::ProtocolVersion::V3_0 {
+        validate_version_tags(
+            structure,
+            version,
+            &ValidationPath::root().field("Request Payload"),
+            &mut report,
+        );
+    }
     report
 }
 
@@ -603,6 +623,14 @@ fn validate_create_credential_payload(
         ));
     }
     validate_identifier_types_for_version(structure, version, &mut report);
+    if version == crate::ProtocolVersion::V3_0 {
+        validate_version_tags(
+            structure,
+            version,
+            &ValidationPath::root().field("Request Payload"),
+            &mut report,
+        );
+    }
     report
 }
 
@@ -704,6 +732,30 @@ fn apply_version_request_rules(
             "§6.1.34",
             report,
         );
+    }
+}
+
+fn validate_version_tags(
+    structure: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+    path: &ValidationPath,
+    report: &mut ValidationReport,
+) {
+    for (index, item) in structure.children().iter().enumerate() {
+        if crate::VersionGate::validate_tag(version, item.tag().raw()).is_err() {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-POLICY-P006"),
+                path.clone().index(index),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v3.0",
+                    reference: "§11.58, Table 605",
+                },
+            ));
+        }
+        if let Some(nested) = item.as_structure() {
+            validate_version_tags(&nested, version, &path.clone().index(index), report);
+        }
     }
 }
 

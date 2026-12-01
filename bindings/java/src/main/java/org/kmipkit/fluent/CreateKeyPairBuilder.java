@@ -60,6 +60,15 @@ public final class CreateKeyPairBuilder implements AutoCloseable {
         return this;
     }
 
+    /** Sets the optional KMIP 3.0 Seed. */
+    public CreateKeyPairBuilder seed(byte[] value) {
+        handle.withValue(builder -> {
+            NativeFluentRegistry.createKeyPairBuilderSetSeed(builder, value);
+            return null;
+        });
+        return this;
+    }
+
     /** Selects named KMIP key usage flags. */
     public CreateKeyPairBuilder privateUsageMask(KeyUsage... flags) {
         return privateUsageMask(KeyUsage.mask(flags));

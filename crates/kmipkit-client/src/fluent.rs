@@ -4,6 +4,8 @@ use std::error::Error;
 use std::fmt;
 use std::ops::BitOr;
 
+pub use kmipkit_protocol::RightUsageLimits;
+
 use kmipkit_protocol::attribute::typed;
 use kmipkit_protocol::named_values_generated::values::bitmask::cryptographic_usage_mask;
 use kmipkit_protocol::{
@@ -598,6 +600,17 @@ impl<'a> RequestBuilder<'a> {
         }
     }
 
+    /// Begins a KMIP 2.x Destroy request using the batch ID Placeholder.
+    #[must_use]
+    pub fn destroy_without_identifier(self) -> DestroyBuilder<'a> {
+        DestroyBuilder {
+            client: self.client,
+            request: DestroyRequest::new(None),
+            options: None,
+            asynchronous_indicator: None,
+        }
+    }
+
     /// Begins an Activate request with its optional identifier omitted.
     #[must_use]
     pub fn activate(self) -> ActivateBuilder<'a> {
@@ -620,6 +633,12 @@ impl<'a> RequestBuilder<'a> {
     #[must_use]
     pub fn revoke(self, reason: RevocationReason) -> RevokeBuilder<'a> {
         RevokeBuilder::new(self.client, reason)
+    }
+
+    /// Begins a KMIP 3.0 Revoke request without a Revocation Reason.
+    #[must_use]
+    pub fn revoke_without_reason(self) -> RevokeBuilder<'a> {
+        RevokeBuilder::from_request(self.client, RevokeRequest::without_reason())
     }
 
     /// Begins a Locate request with the caller's required Attributes criteria.
@@ -712,6 +731,12 @@ impl<'a> RequestBuilder<'a> {
     #[must_use]
     pub fn delegated_login(self, rights: Structure) -> DelegatedLoginBuilder<'a> {
         DelegatedLoginBuilder::new(self.client, rights)
+    }
+
+    /// Begins a Delegated Login with no Rights entries.
+    #[must_use]
+    pub fn delegated_login_with_rights(self) -> DelegatedLoginBuilder<'a> {
+        self.delegated_login(Structure::new())
     }
 
     /// Begins a typed Export request (`0x2B`).
@@ -835,6 +860,12 @@ impl<'a> RequestBuilder<'a> {
         SetConstraintsBuilder::new(self.client, constraints)
     }
 
+    /// Begins Set Constraints with no Constraint entries.
+    #[must_use]
+    pub fn set_constraints_with_entries(self) -> SetConstraintsBuilder<'a> {
+        self.set_constraints(Structure::new())
+    }
+
     /// Begins a typed Set Defaults request (`0x36`).
     #[must_use]
     pub fn set_defaults(self) -> SetDefaultsBuilder<'a> {
@@ -842,6 +873,8 @@ impl<'a> RequestBuilder<'a> {
     }
 
     /// Begins a typed Set Endpoint Role request (`0x32`).
+    /// This builder only exchanges a message. Use [`Client::reverse_endpoint_role`]
+    /// to change the transport role on the existing TLS connection.
     #[must_use]
     pub fn set_endpoint_role(
         self,
@@ -5613,9 +5646,13 @@ pub struct RevokeBuilder<'a> {
 
 impl<'a> RevokeBuilder<'a> {
     fn new(client: &'a mut Client, reason: RevocationReason) -> Self {
+        Self::from_request(client, RevokeRequest::new(reason))
+    }
+
+    fn from_request(client: &'a mut Client, request: RevokeRequest) -> Self {
         Self {
             client,
-            request: RevokeRequest::new(reason),
+            request,
             options: None,
             asynchronous_indicator: None,
         }

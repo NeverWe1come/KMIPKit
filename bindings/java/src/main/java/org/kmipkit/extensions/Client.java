@@ -16,6 +16,10 @@ import org.jspecify.annotations.Nullable;
 public final class Client implements AutoCloseable {
     private final NativeHandle handle;
 
+    static Client fromNativeHandle(long nativeHandle) {
+        return new Client(nativeHandle);
+    }
+
     private Client(long nativeHandle) {
         handle = NativeHandle.owned(nativeHandle, NativeExtensionRegistry.CLIENT);
     }

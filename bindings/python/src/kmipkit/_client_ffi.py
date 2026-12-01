@@ -317,6 +317,8 @@ else:
     void kmipkit_create_builder_release(kmipkit_create_builder_t *);
     int32_t kmipkit_create_key_pair_builder_create(kmipkit_create_key_pair_builder_t **);
     int32_t kmipkit_create_key_pair_builder_set_algorithm(kmipkit_create_key_pair_builder_t *, uint32_t);
+    int32_t kmipkit_create_key_pair_builder_set_seed_v1(
+        kmipkit_create_key_pair_builder_t *builder, const uint8_t *seed, uint64_t seed_len);
     int32_t kmipkit_create_key_pair_builder_set_length(kmipkit_create_key_pair_builder_t *, int32_t);
     int32_t kmipkit_create_key_pair_builder_set_private_usage_mask(kmipkit_create_key_pair_builder_t *, int32_t);
     int32_t kmipkit_create_key_pair_builder_set_public_usage_mask(kmipkit_create_key_pair_builder_t *, int32_t);
@@ -1130,6 +1132,8 @@ else:
         uint8_t *out_located_items_present,
         int32_t *out_located_items,
         uint64_t *out_unique_identifier_count);
+    int32_t kmipkit_client_batch_item_response_ephemeral_identifier_count_v1(kmipkit_client_batch_item_response_t *item, uint64_t *out_count);
+    int32_t kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(kmipkit_client_batch_item_response_t *item, uint64_t index, kmipkit_unique_identifier_v1_t *out);
     int32_t kmipkit_client_batch_item_response_locate_unique_identifier_at(
         kmipkit_client_batch_item_response_t *item,
         uint64_t index,
@@ -2548,6 +2552,9 @@ else:
     void kmipkit_client_listener_connection_release(
         kmipkit_client_listener_connection_t * connection);
 
+    int32_t kmipkit_server_put_item_view_replaced_identifier_type_v1(const void *view);
+    int32_t kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
+    int32_t kmipkit_role_reversed_session_resume_client_v1(kmipkit_role_reversed_session_t *session, kmipkit_codec_limits_t *limits, uint64_t timeout_ms, kmipkit_client_t **out_client);
     int32_t kmipkit_role_reversed_session_recv_batch(
         kmipkit_role_reversed_session_t * session,
         kmipkit_codec_limits_t * limits,
@@ -2751,6 +2758,7 @@ else:
 
     /* ServerRequestDispatcher */
     typedef struct kmipkit_server_request_dispatcher_t kmipkit_server_request_dispatcher_t;
+    int32_t kmipkit_server_request_dispatcher_set_hashed_password_v1(kmipkit_server_request_dispatcher_t *dispatcher, const uint8_t *username, uint64_t username_len, uint32_t algorithm, const uint8_t *s1, uint64_t s1_len, const uint8_t *s2, uint64_t s2_len, uint8_t required);
     int32_t kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(
         kmipkit_server_request_dispatcher_t ** out_dispatcher);
     int32_t kmipkit_server_request_dispatcher_create(
@@ -2796,6 +2804,7 @@ else:
         uint32_t value);
 
     typedef struct kmipkit_revoke_builder_t kmipkit_revoke_builder_t;
+    int32_t kmipkit_revoke_builder_create_without_reason_v1(kmipkit_revoke_builder_t **out_builder);
     int32_t kmipkit_revoke_builder_create(
         uint32_t reason,
         kmipkit_revoke_builder_t ** out_builder);

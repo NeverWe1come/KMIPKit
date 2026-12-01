@@ -105,10 +105,14 @@ fn query_sends_one_request_with_repeated_functions_and_ordered_object_groups() {
         0,
         None,
         None,
-        Some(test_structure([test_item(
-            PROTECTION_STORAGE_MASKS,
-            kmipkit_ttlv::Value::structure(test_structure([])),
-        )])),
+        Some(test_structure([
+            test_item(0x0042_005c, kmipkit_ttlv::Value::enumeration(QUERY)),
+            test_item(0x0042_0057, kmipkit_ttlv::Value::enumeration(2)),
+            test_item(
+                PROTECTION_STORAGE_MASKS,
+                kmipkit_ttlv::Value::structure(test_structure([])),
+            ),
+        ])),
     );
     let (mut client, transport, captured) = client_for(ExchangeScript::Success {
         response,
@@ -129,7 +133,7 @@ fn query_sends_one_request_with_repeated_functions_and_ordered_object_groups() {
         panic!("the typed outcome is Query");
     };
 
-    assert_eq!(query.response_fields().len(), 1);
+    assert_eq!(query.response_fields().len(), 3);
     assert_eq!(outcome.outcome().operation(), ClientOperation::Query);
     assert_eq!(outcome.outcome().result().status().raw(), 0);
     let response = outcome.outcome().response();
@@ -214,7 +218,16 @@ fn query_element_limit_is_configurable_and_default_rejection_is_not_sent() {
         QueryRequest::new(vec![QueryFunction::OPERATIONS; item_count])
             .with_object_groups(vec!["group"; item_count])
     };
-    let response = asynchronous_response_bytes(QUERY, 0, None, None, Some(test_structure([])));
+    let response = asynchronous_response_bytes(
+        QUERY,
+        0,
+        None,
+        None,
+        Some(test_structure([test_item(
+            0x0042_005c,
+            kmipkit_ttlv::Value::enumeration(QUERY),
+        )])),
+    );
     let (mut default_client, default_transport, _) = client_for(ExchangeScript::Success {
         response: response.clone(),
         request_write_chunks: Vec::new(),

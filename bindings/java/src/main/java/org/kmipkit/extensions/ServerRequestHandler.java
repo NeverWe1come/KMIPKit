@@ -7,7 +7,30 @@ import org.kmipkit.protocol.VersionGate.ProtocolVersion;
 
 /** Callback handler for incoming server-to-client operations. */
 public interface ServerRequestHandler {
-    public record ItemView(long operation, byte[] uniqueBatchItemId) {}
+    enum PutIdentifierType {
+        ABSENT(0), INTEGER(2), ENUMERATION(5), TEXT_STRING(7),
+        IDENTIFIER(12), REFERENCE(13), NAME_REFERENCE(14);
+
+        private final int code;
+        PutIdentifierType(int code) { this.code = code; }
+
+        static PutIdentifierType fromCode(int code) {
+            for (PutIdentifierType kind : values()) {
+                if (kind.code == code) return kind;
+            }
+            throw new IllegalArgumentException("Unknown Put identifier type");
+        }
+    }
+
+    record ItemView(long operation, byte[] uniqueBatchItemId, PutIdentifierType replacedIdentifierType) {
+        public ItemView(long operation, byte[] uniqueBatchItemId) {
+            this(operation, uniqueBatchItemId, PutIdentifierType.ABSENT);
+        }
+
+        public ItemView(long operation, byte[] uniqueBatchItemId, int replacedIdentifierType) {
+            this(operation, uniqueBatchItemId, PutIdentifierType.fromCode(replacedIdentifierType));
+        }
+    }
 
     /** Begins an Undo transaction. Return true only if all effects can be rolled back. */
     default boolean beginUndoBatch() { return false; }

@@ -20,6 +20,19 @@ unsafe extern "C" {
 
 #[link(name = "kmipkit_client_abi_c_consumer", kind = "static")]
 unsafe extern "C" {
+    fn kmipkit_client_abi_c_consumer_authenticates_hashed_password(
+        fixture: *const u8,
+        length: u64,
+        expected_status: u32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
+    fn kmipkit_client_abi_c_consumer_distinguishes_put_references(
+        fixture: *const u8,
+        length: u64,
+        expected: u32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
+    fn kmipkit_client_abi_c_consumer_conformance_fluent_requests() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_attribute_set() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_standalone_attribute_requests() -> i32;
     fn kmipkit_client_abi_c_consumer_exercises_attribute_request_models() -> i32;
@@ -5996,4 +6009,303 @@ fn ttlv_item(tag: u32, item_type: u8, value: &[u8]) -> Vec<u8> {
     encoded.extend_from_slice(value);
     encoded.resize(8 + value.len().div_ceil(8) * 8, 0);
     encoded
+}
+
+#[test]
+fn compiled_c_consumer_builds_conformance_fluent_variants() {
+    // SAFETY: the compiled C consumer takes no arguments and releases its own handles.
+    assert_eq!(
+        unsafe { kmipkit_client_abi_c_consumer_conformance_fluent_requests() },
+        1
+    );
+}
+
+#[test]
+fn compiled_c_consumer_returns_to_client_on_the_same_tls_connection() {
+    let pki = EphemeralPki::generate().unwrap();
+    let chain = pki.client_identity().certificate_chain_der();
+    let paths = TemporaryCredentialFiles::create([
+        chain[0],
+        chain[1],
+        pki.client_identity().private_key_der(),
+        pki.authority_certificate_der(),
+    ]);
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = mtls_server_config(&pki);
+    let peer = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+        let version = || structure(0x420069, [integer(0x42006A, 2), integer(0x42006B, 1)]);
+        let count = || integer(0x42000D, 1);
+        let operation = |code| enumeration(0x42005C, code);
+        let request = |code, payload| {
+            structure(
+                0x420078,
+                [
+                    structure(0x420077, [version(), count()]),
+                    structure(0x42000F, [operation(code), structure(0x420079, [payload])]),
+                ],
+            )
+        };
+        let response = |code, fields: Vec<_>| {
+            structure(
+                0x42007B,
+                [
+                    structure(0x42007A, [version(), date_time(0x420092, 1), count()]),
+                    structure(
+                        0x42000F,
+                        [
+                            operation(code),
+                            enumeration(0x42007F, 0),
+                            structure(0x42007C, fields),
+                        ],
+                    ),
+                ],
+            )
+        };
+        let receive = |tls: &mut _, code| {
+            let expected = operation(code);
+            assert!(
+                read_ttlv_frame(tls)
+                    .unwrap()
+                    .windows(expected.len())
+                    .any(|window| window == expected)
+            );
+        };
+
+        receive(&mut tls, 0x32);
+        tls.write_all(&response(0x32, vec![enumeration(0x420151, 1)]))
+            .unwrap();
+        tls.write_all(&request(0x1B, ttlv_item(0x420094, 7, b"id")))
+            .unwrap();
+        tls.flush().unwrap();
+        receive(&mut tls, 0x1B);
+        tls.write_all(&request(0x32, enumeration(0x420151, 1)))
+            .unwrap();
+        tls.flush().unwrap();
+        receive(&mut tls, 0x32);
+        receive(&mut tls, 0x3B);
+        tls.write_all(&response(0x3B, vec![])).unwrap();
+        tls.flush().unwrap();
+    });
+    run_c_conformance_tls_consumer(&paths, port, "role-return");
+    peer.join().unwrap();
+}
+
+fn run_c_conformance_tls_consumer(paths: &TemporaryCredentialFiles, port: u16, mode: &str) {
+    let mut arguments = vec![CString::new("kmipkit-tls-consumer").unwrap()];
+    arguments.extend(
+        paths
+            .paths
+            .iter()
+            .map(|path| CString::new(path.to_string_lossy().as_bytes()).unwrap()),
+    );
+    arguments.push(CString::new(port.to_string()).unwrap());
+    arguments.push(CString::new(mode).unwrap());
+    let mut argv = arguments
+        .iter()
+        .map(|arg| arg.as_ptr().cast_mut())
+        .collect::<Vec<_>>();
+    let mut limits = std::ptr::null_mut();
+    // SAFETY: argv and the output slot remain live during these synchronous ABI calls.
+    let result = unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        let result = kmipkit_client_abi_c_consumer_execute_tls(
+            i32::try_from(argv.len()).unwrap(),
+            argv.as_mut_ptr(),
+            limits,
+        );
+        kmipkit_codec_limits_release(limits);
+        result
+    };
+    assert_eq!(result, 0);
+}
+
+#[test]
+fn compiled_c_consumer_gets_typed_ephemeral_identifier() {
+    let pki = EphemeralPki::generate().unwrap();
+    let chain = pki.client_identity().certificate_chain_der();
+    let paths = TemporaryCredentialFiles::create([
+        chain[0],
+        chain[1],
+        pki.client_identity().private_key_der(),
+        pki.authority_certificate_der(),
+    ]);
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = mtls_server_config(&pki);
+    let peer = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+        let request = read_ttlv_frame(&mut tls).unwrap();
+        let ephemeral = enumeration(0x420154, 3);
+        assert!(
+            request
+                .windows(ephemeral.len())
+                .any(|part| part == ephemeral)
+        );
+        let version = structure(0x420069, [integer(0x42006A, 3), integer(0x42006B, 0)]);
+        let header = structure(0x42007A, [version, date_time(0x420092, 1)]);
+        let item = structure(
+            0x42000F,
+            [
+                enumeration(0x42005C, 0x0A),
+                enumeration(0x42007F, 0),
+                structure(0x42007C, [ttlv_item(0x420094, 12, b"retained")]),
+            ],
+        );
+        tls.write_all(&structure(0x42007B, [header, item])).unwrap();
+        tls.flush().unwrap();
+    });
+    run_c_conformance_tls_consumer(&paths, port, "ephemeral-get");
+    peer.join().unwrap();
+}
+
+#[test]
+fn compiled_c_consumer_encodes_conformance_fluent_payloads_on_wire() {
+    let pki = EphemeralPki::generate().unwrap();
+    let chain = pki.client_identity().certificate_chain_der();
+    let paths = TemporaryCredentialFiles::create([
+        chain[0],
+        chain[1],
+        pki.client_identity().private_key_der(),
+        pki.authority_certificate_der(),
+    ]);
+    let version_two = [
+        [
+            enumeration(0x42005C, 0x14),
+            ttlv_item(0x420093, 8, &[1]),
+            structure(0x420079, []),
+        ]
+        .concat(),
+        enumeration(0x42015A, 1),
+        integer(0x42015A, -42),
+        structure(
+            0x420167,
+            [enumeration(0x420057, 2), enumeration(0x420057, 3)],
+        ),
+        structure(
+            0x42014F,
+            [enumeration(0x42005C, 0x0A), enumeration(0x42005C, 0x12)],
+        ),
+        structure(0x420166, [ttlv_item(0x420056, 7, b"example-group")]),
+    ];
+    let version_three = [
+        integer(0x42019F, 1),
+        ttlv_item(0x4201C6, 8, &[1, 2, 3, 4]),
+        [
+            enumeration(0x42005C, 0x13),
+            structure(0x420079, [ttlv_item(0x420094, 13, b"object")]),
+        ]
+        .concat(),
+    ];
+    for (mode, expected) in [
+        ("fluent-wire-v2", version_two.as_slice()),
+        ("fluent-wire-v3", version_three.as_slice()),
+    ] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let config = mtls_server_config(&pki);
+        let peer = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+            read_ttlv_frame(&mut tls).unwrap()
+        });
+        run_c_conformance_tls_consumer(&paths, port, mode);
+        let wire = peer.join().unwrap();
+        for field in expected {
+            assert!(
+                wire.windows(field.len()).any(|window| window == field),
+                "missing {field:02X?} in {mode}"
+            );
+        }
+    }
+}
+
+#[test]
+fn compiled_c_consumer_distinguishes_put_reference_and_name_reference() {
+    let mut limits = std::ptr::null_mut();
+    // SAFETY: these calls borrow exact byte spans and a live test-owned codec handle.
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        let fixtures: [(&[u8], u32); 2] = [
+            (
+                include_bytes!(
+                    "../../../bindings/shared/fixtures/s2c/3.0-Put-typed-reference-req.xml"
+                ),
+                13,
+            ),
+            (
+                include_bytes!(
+                    "../../../bindings/shared/fixtures/s2c/3.0-Put-typed-name-reference-req.xml"
+                ),
+                14,
+            ),
+        ];
+        for (fixture, expected) in fixtures {
+            assert_eq!(
+                kmipkit_client_abi_c_consumer_distinguishes_put_references(
+                    fixture.as_ptr(),
+                    fixture.len() as u64,
+                    expected,
+                    limits
+                ),
+                1
+            );
+        }
+        kmipkit_codec_limits_release(limits);
+    }
+}
+
+#[test]
+fn compiled_c_consumer_authenticates_s2c_hashed_password_in_all_versions() {
+    let valid = "7bb19ad8acbafbeca474f46e009df5cad6652e5c9533251e7610fbd1c671e52d0202020202020202020202020202020202020202020202020202020202020202";
+    let invalid = "00".repeat(64);
+    let mut limits = std::ptr::null_mut();
+    // SAFETY: the spans and codec handle stay live for each synchronous call.
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        for (major, minor) in [(2, 0), (2, 1), (3, 0)] {
+            let (count, kind) = if major == 2 {
+                (r#"<BatchCount type="Integer" value="1"/>"#, "TextString")
+            } else {
+                ("", "Identifier")
+            };
+            for (credential, status) in [(None, 1), (Some(invalid.as_str()), 1), (Some(valid), 0)] {
+                let auth = credential.map_or_else(String::new, |hash| format!(
+                    r#"<Authentication><Credential><CredentialType type="Enumeration" value="HashedPassword"/>
+                    <CredentialValue><Username type="TextString" value="test-peer"/>
+                    <TimeStamp type="DateTimeExtended" value="1234"/>
+                    <HashedPassword type="ByteString" value="{hash}"/></CredentialValue></Credential></Authentication>"#
+                ));
+                let fixture = format!(
+                    r#"<RequestMessage><RequestHeader><ProtocolVersion>
+                    <ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/>
+                    </ProtocolVersion>{auth}{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="Notify"/>
+                    <RequestPayload><UniqueIdentifier type="{kind}" value="object"/></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                assert_eq!(
+                    kmipkit_client_abi_c_consumer_authenticates_hashed_password(
+                        fixture.as_ptr(),
+                        fixture.len() as u64,
+                        status,
+                        limits,
+                    ),
+                    1,
+                    "KMIP {major}.{minor} status {status}",
+                );
+            }
+        }
+        kmipkit_codec_limits_release(limits);
+    }
 }

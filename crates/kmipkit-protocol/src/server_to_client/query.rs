@@ -341,6 +341,7 @@ impl ServerQueryRequest {
 /// A server-to-client Query response payload (§6.2.4).
 #[derive(Debug)]
 pub struct ServerQueryResponse {
+    requested_functions: Vec<QueryFunction>,
     operations: Vec<u32>,
     object_types: Vec<u32>,
     vendor_identification: Option<String>,
@@ -453,6 +454,7 @@ impl ServerQueryResponse {
         };
 
         Self {
+            requested_functions: request.query_functions.clone(),
             operations,
             object_types,
             vendor_identification,
@@ -494,6 +496,15 @@ impl ServerQueryResponse {
         &self,
         version: ProtocolVersion,
     ) -> Result<Structure, ProtocolError> {
+        if self
+            .requested_functions
+            .contains(&QueryFunction::SERVER_INFORMATION)
+            && self.server_information.is_none()
+        {
+            return Err(invalid_extension_information(
+                "Query Server Information requires Server Information",
+            ));
+        }
         let mut structure = Structure::new();
 
         for op in &self.operations {
@@ -560,6 +571,17 @@ impl ServerQueryResponse {
                     ATTESTATION_TYPE_TAG,
                     Value::enumeration(*attestation),
                 )?)
+                .map_err(protocol_model_error)?;
+        }
+
+        if self.rng_parameters.is_empty() && self.requested_functions.contains(&QueryFunction::RNGS)
+        {
+            let mut parameters = Structure::new();
+            parameters
+                .try_push(item(KmipTag::RNGAlgorithm.as_u32(), Value::enumeration(1))?)
+                .map_err(protocol_model_error)?;
+            structure
+                .try_push(item(RNG_PARAMETERS_TAG, Value::structure(parameters))?)
                 .map_err(protocol_model_error)?;
         }
 

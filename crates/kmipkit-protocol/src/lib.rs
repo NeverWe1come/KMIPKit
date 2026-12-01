@@ -26,6 +26,7 @@ mod attribute_types_generated;
 mod cancel;
 mod certify;
 mod check;
+mod constraint_right;
 mod create;
 mod create_key_pair;
 mod create_split_key;
@@ -149,6 +150,7 @@ pub use attribute_reference::AttributeReference;
 pub use cancel::{CancelRequest, CancelResponse, CancellationResult};
 pub use certify::{CertifyError, CertifyRequest, CertifyResponse};
 pub use check::{CheckError, CheckRequest, CheckResponse};
+pub use constraint_right::{RightUsageLimits, constraint_entry, right_entry};
 pub use create::{CreateError, CreateRequest, CreateResponse, ObjectType, UniqueIdentifier};
 pub use create_key_pair::{CreateKeyPairError, CreateKeyPairRequest, CreateKeyPairResponse};
 pub use create_split_key::{

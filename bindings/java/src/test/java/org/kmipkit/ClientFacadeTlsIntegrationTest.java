@@ -827,9 +827,9 @@ final class ClientFacadeTlsIntegrationTest {
                 }
                 try (TtlvStructure queryPayload = queryResult.queryResponse().orElseThrow();
                         TtlvStructureView payloadView = queryPayload.view();
-                        TtlvItemView masksItem = payloadView.itemAt(1);
+                        TtlvItemView masksItem = payloadView.itemAt(3);
                         Tag masksTag = masksItem.tag()) {
-                    assertEquals(2, payloadView.itemCount());
+                    assertEquals(4, payloadView.itemCount());
                     assertEquals(0x42015f, masksTag.raw());
                     assertEquals(TtlvItemType.Structure, masksItem.itemType());
                     try (TtlvValueView masksValue = masksItem.value();
@@ -850,7 +850,7 @@ final class ClientFacadeTlsIntegrationTest {
                 }
                 try (TtlvStructure queryPayload = queryResult.raw().orElseThrow();
                         TtlvStructureView queryPayloadView = queryPayload.view();
-                        TtlvItemView serverInformationItem = queryPayloadView.itemAt(0);
+                        TtlvItemView serverInformationItem = queryPayloadView.itemAt(2);
                         Tag serverInformationTag = serverInformationItem.tag();
                         TtlvValueView serverInformationValue = serverInformationItem.value();
                         TtlvStructureView serverInformation = serverInformationValue.structure();
@@ -868,7 +868,7 @@ final class ClientFacadeTlsIntegrationTest {
                 }
             }
             try (retainedQueryRaw; TtlvStructureView detachedView = retainedQueryRaw.view()) {
-                assertEquals(2, detachedView.itemCount(),
+                assertEquals(4, detachedView.itemCount(),
                         "the copied raw payload survives closing its response owner");
             }
             request = peer.get(15, TimeUnit.SECONDS);
@@ -1623,14 +1623,14 @@ final class ClientFacadeTlsIntegrationTest {
                     NativeBridgeCoverageTest.assertResponseMappers(result, "queryResponse");
                     assertEquals(0x18, result.operation());
                     assertNotNull(queryPayload);
-                    assertEquals(7, typedQuery.fieldCount());
+                    assertEquals(8, typedQuery.fieldCount());
                     assertEquals(List.of(0x3bL, 0x3bL), typedQuery.operations());
                     assertEquals(List.of("namespace-a", "namespace-b"),
                             typedQuery.applicationNamespaces());
-                    assertEquals(0x0054_1234, typedQuery.fieldAt(2).tag());
+                    assertEquals(0x0054_1234, typedQuery.fieldAt(3).tag());
                     assertEquals(org.kmipkit.extensions.QueryResponseFieldKind.UNKNOWN,
-                            typedQuery.fieldAt(2).kind());
-                    try (TtlvItemView unknown = typedQuery.fieldAt(2).item().orElseThrow();
+                            typedQuery.fieldAt(3).kind());
+                    try (TtlvItemView unknown = typedQuery.fieldAt(3).item().orElseThrow();
                             Tag unknownTag = unknown.tag()) {
                         assertEquals(0x0054_1234, unknownTag.raw());
                     }
@@ -6279,6 +6279,8 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42007f, 0),
                 structure(0x42007c), responseExtension);
         byte[] queryPayload = structure(0x42007c,
+                enumeration(0x42005c, 0x18),
+                enumeration(0x420057, 2),
                 structure(0x420088,
                         structure(0x540001, item(0x540002, 2, integer(0x1234)))),
                 structure(0x42015f,
@@ -6339,6 +6341,7 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x0054_0001, 7, "server-extension".getBytes(StandardCharsets.UTF_8)));
         byte[] payload = structure(0x42007c,
                 enumeration(0x42005c, 0x3b),
+                enumeration(0x420057, 2),
                 item(0x420003, 7, "namespace-a".getBytes(StandardCharsets.UTF_8)),
                 item(0x0054_1234, 7, "vendor-extension".getBytes(StandardCharsets.UTF_8)),
                 enumeration(0x42005c, 0x3b),

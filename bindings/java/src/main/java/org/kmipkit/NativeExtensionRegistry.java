@@ -671,6 +671,7 @@ public final class NativeExtensionRegistry {
     public static native Object[] clientBatchItemResponseImport(long itemResponse);
     public static native Object[] clientBatchItemResponseJoinSplitKey(long itemResponse);
     public static native Object[] clientBatchItemResponseGet(long itemResponse);
+    public static native Object[] clientBatchItemResponseEphemeralIdentifiers(long itemResponse);
     public static native Object[] clientBatchItemResponseLocate(long itemResponse);
     public static native Object[] clientBatchItemResponseGetConstraints(long itemResponse);
     public static native Object[] clientBatchItemResponseGetAttributeList(
@@ -915,6 +916,9 @@ public final class NativeExtensionRegistry {
     public static native long clientListenerConnectionIntoRoleReversed(long rawConnection);
     public static native void clientListenerConnectionClose(long rawConnection);
 
+    public static native long roleReversedSessionResumeClient(long rawSession, long[] limits, long timeoutMs);
+    public static native void serverRequestDispatcherSetHashedPassword(
+            long dispatcher, byte[] username, long algorithm, byte[] s1, byte[] s2, boolean required);
     public static native long roleReversedSessionRecvBatch(long rawSession, long[] limits, long timeoutMs);
     public static native void roleReversedSessionSendResponse(long rawSession, long rawResponse, long timeoutMs);
     public static native void roleReversedSessionClose(long rawSession);

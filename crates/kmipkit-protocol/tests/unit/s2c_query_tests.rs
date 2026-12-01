@@ -161,6 +161,7 @@ fn test_server_query_constructors_and_capabilities_coverage() {
 
     let mut caps = ServerCapabilities::new();
     caps.set_vendor_identification("AcmeVendor");
+    caps.set_server_information(Structure::new());
     caps.set_operations(vec![0x18, 0x1E]);
     caps.set_object_types(vec![1, 2]);
     caps.set_extension_information(vec![extension_information("TenantLabel").unwrap()]);
@@ -178,7 +179,7 @@ fn test_server_query_constructors_and_capabilities_coverage() {
     let ttlv = resp.to_ttlv_payload().expect("to_ttlv_payload succeeds");
     let binding = ttlv.view();
     let children = binding.children();
-    assert_eq!(children.len(), 6); // 2 operations + 2 object types + 1 top-level vendor identification + 1 extension list
+    assert_eq!(children.len(), 7);
     assert_eq!(children[4].tag().raw(), 0x0042_009D);
     assert!(
         children[4].with_value(

@@ -2058,7 +2058,7 @@ pub extern "C" fn kmipkit_delegated_login_builder_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = parity_out_slot!(out_builder);
-        let rights = try_ffi!(copy_required_structure(rights));
+        let rights = try_ffi!(copy_opt_structure(rights)).unwrap_or_default();
         let usage_limits = try_ffi!(copy_opt_structure(usage_limits));
         *out = try_ffi!(make_fluent_builder(FluentSpec::DelegatedLogin {
             rights,
@@ -2559,6 +2559,42 @@ pub extern "C" fn kmipkit_pkcs11_builder_create(
     })
 }
 
+/// Creates a PKCS#11 builder from an Enumeration or vendor Integer.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_pkcs11_builder_create_function_v1(
+    function_type: u32,
+    function: u32,
+    interface: *mut kmipkit_ttlv_structure_t,
+    correlation_value: *const kmipkit_byte_span_v1_t,
+    input_parameters: *mut kmipkit_ttlv_structure_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let value = match function_type {
+            5 => Value::enumeration(function),
+            2 => Value::integer(function.cast_signed()),
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let mut function = Structure::new();
+        try_ffi!(push_field(&mut function, KmipTag::PKCS11Function, value));
+        let interface = try_ffi!(copy_opt_structure(interface));
+        let correlation = try_ffi!(read_span_bytes(
+            correlation_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ))
+        .map(SecretBytes::new);
+        let input_params = try_ffi!(copy_opt_structure(input_parameters));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Pkcs11 {
+            function,
+            interface,
+            correlation,
+            input_params
+        }));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_poll_builder_create(
     correlation_value: *const kmipkit_byte_span_v1_t,
@@ -2861,8 +2897,149 @@ pub extern "C" fn kmipkit_set_constraints_builder_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = parity_out_slot!(out_builder);
-        let constraints = try_ffi!(copy_required_structure(constraints));
+        let constraints = try_ffi!(copy_opt_structure(constraints)).unwrap_or_default();
         *out = try_ffi!(make_fluent_builder(FluentSpec::SetConstraints(constraints)));
+        SUCCESS
+    })
+}
+
+fn add_constraint_to_builder(builder: *mut kmipkit_fluent_builder_t, entry: Item) -> FfiResult<()> {
+    update_fluent_builder(builder, |builder| match &mut builder.request {
+        FluentSpec::SetConstraints(constraints) => {
+            constraints.try_push(entry).map_err(model_status)
+        }
+        _ => Err(ERROR_INVALID_INPUT),
+    })
+}
+
+fn add_right_to_builder(builder: *mut kmipkit_fluent_builder_t, entry: Item) -> FfiResult<()> {
+    update_fluent_builder(builder, |builder| match &mut builder.request {
+        FluentSpec::DelegatedLogin { rights, .. } => rights.try_push(entry).map_err(model_status),
+        _ => Err(ERROR_INVALID_INPUT),
+    })
+}
+
+/// Adds an Object Type constraint without a caller-built TTLV structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_constraints_builder_add_object_type_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    object_type: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let entry = try_ffi!(
+            kmipkit_protocol::constraint_entry(&[object_type], &[], None)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(add_constraint_to_builder(builder, entry));
+        SUCCESS
+    })
+}
+
+/// Adds an operation Right without a caller-built TTLV structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_delegated_login_builder_add_operation_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    operation: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let entry = try_ffi!(
+            kmipkit_protocol::right_entry(&[operation], &[], &[], None)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(add_right_to_builder(builder, entry));
+        SUCCESS
+    })
+}
+
+fn group_names(group_spans: *const kmipkit_byte_span_v1_t, count: u64) -> FfiResult<Vec<String>> {
+    if !group_spans.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let mut available = MAX_FFI_INPUT_BYTES;
+    input_array(group_spans, count, 100_000)?
+        .iter()
+        .map(|span| {
+            let bytes = input_span(span.data, span.length, available)?;
+            available -= span.length;
+            std::str::from_utf8(bytes)
+                .map(str::to_owned)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        })
+        .collect()
+}
+
+/// Copies Object Type codes, UTF-8 group spans and optional attributes into one Constraint.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_constraints_builder_add_constraint_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    object_types: *const u32,
+    object_type_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    attributes: *mut kmipkit_attribute_set_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if !object_types.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let object_types = try_ffi!(input_array(object_types, object_type_count, 100_000));
+        let groups = try_ffi!(group_names(object_groups, object_group_count));
+        let groups = groups.iter().map(String::as_str).collect::<Vec<_>>();
+        let attributes = try_ffi!(copy_opt_attributes(attributes));
+        let entry = try_ffi!(
+            kmipkit_protocol::constraint_entry(object_types, &groups, attributes)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(add_constraint_to_builder(builder, entry));
+        SUCCESS
+    })
+}
+
+/// Copies operations, identifiers, groups and optional usage limits into one Right.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_delegated_login_builder_add_right_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    operations: *const u32,
+    operation_count: u64,
+    objects: *const kmipkit_unique_identifier_v1_t,
+    object_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    has_usage_limits: u8,
+    total: i64,
+    count: i64,
+    unit: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if !operations.is_aligned() || !objects.is_aligned() || has_usage_limits > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let operations = try_ffi!(input_array(operations, operation_count, 100_000));
+        let objects = try_ffi!(input_array(objects, object_count, 100_000));
+        let mut available = MAX_FFI_INPUT_BYTES;
+        let objects = try_ffi!(
+            objects
+                .iter()
+                .map(|object| {
+                    available = available
+                        .checked_sub(object.text_length)
+                        .ok_or(ERROR_INVALID_INPUT)?;
+                    copy_optional_identifier(object).and_then(|id| id.ok_or(ERROR_INVALID_INPUT))
+                })
+                .collect::<FfiResult<Vec<_>>>()
+        );
+        let groups = try_ffi!(group_names(object_groups, object_group_count));
+        let groups = groups.iter().map(String::as_str).collect::<Vec<_>>();
+        let usage = (has_usage_limits == 1).then_some(kmipkit_protocol::RightUsageLimits {
+            total,
+            count,
+            unit,
+        });
+        let entry = try_ffi!(
+            kmipkit_protocol::right_entry(operations, &objects, &groups, usage)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(add_right_to_builder(builder, entry));
         SUCCESS
     })
 }

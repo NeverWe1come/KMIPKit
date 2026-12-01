@@ -3013,7 +3013,9 @@ fn revoke_builder_request(
         return Err(ERROR_INVALID_INPUT);
     };
     let builder = builder.lock().map_err(|_| ERROR_INTERNAL)?;
-    let mut request = RevokeRequest::new(builder.reason);
+    let mut request = builder
+        .reason
+        .map_or_else(RevokeRequest::without_reason, RevokeRequest::new);
     if let Some(identifier) = &builder.unique_identifier {
         request = request.with_unique_identifier(identifier.clone());
     }
@@ -3024,6 +3026,7 @@ fn revoke_builder_request(
         request = request.with_compromise_occurrence_date(date);
     }
     if request.compromise_occurrence_date().is_some()
+        && request.has_revocation_reason()
         && !matches!(request.revocation_reason().raw(), 2 | 3)
     {
         return Err(ERROR_INVALID_INPUT);
@@ -3259,20 +3262,33 @@ pub extern "C" fn kmipkit_revoke_builder_create(
     reason: u32,
     out_builder: *mut *mut kmipkit_revoke_builder_t,
 ) -> i32 {
-    ffi_entrypoint(|| {
-        let out = out_slot!(out_builder);
-        *out = try_ffi!(try_make_handle(
-            Kind::RevokeBuilder,
-            HandleValue::RevokeBuilder(Mutex::new(super::super::RevokeBuilderState {
-                reason: RevocationReason::from_raw(reason),
-                unique_identifier: None,
-                revocation_message: None,
-                compromise_occurrence_date: None,
-                asynchronous_indicator: None,
-            })),
-        ));
-        SUCCESS
-    })
+    ffi_entrypoint(|| create_revoke_builder(Some(RevocationReason::from_raw(reason)), out_builder))
+}
+
+/// Creates a KMIP 3.0 fluent Revoke builder with the reason omitted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_revoke_builder_create_without_reason_v1(
+    out_builder: *mut *mut kmipkit_revoke_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| create_revoke_builder(None, out_builder))
+}
+
+fn create_revoke_builder(
+    reason: Option<RevocationReason>,
+    out_builder: *mut *mut kmipkit_revoke_builder_t,
+) -> i32 {
+    let out = out_slot!(out_builder);
+    *out = try_ffi!(try_make_handle(
+        Kind::RevokeBuilder,
+        HandleValue::RevokeBuilder(Mutex::new(super::super::RevokeBuilderState {
+            reason,
+            unique_identifier: None,
+            revocation_message: None,
+            compromise_occurrence_date: None,
+            asynchronous_indicator: None,
+        })),
+    ));
+    SUCCESS
 }
 
 /// Sets or clears the optional Unique Identifier from a versioned input record.

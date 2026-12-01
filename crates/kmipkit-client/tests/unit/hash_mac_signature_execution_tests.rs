@@ -432,6 +432,9 @@ fn pending_views_preserve_each_operation_response_type() {
 fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
     let requests = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
             response_context: None,
@@ -440,6 +443,9 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             cancel_correlation: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
             response_context: None,
@@ -450,6 +456,9 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
     ];
     let responses = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
             response_context: None,
@@ -458,6 +467,9 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             cancel_correlation: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: false,
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
             response_context: None,

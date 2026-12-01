@@ -822,6 +822,56 @@ pub(crate) fn validate_gcm_request(payload: &StructureView<'_>) -> Result<(), &'
     )
 }
 
+pub(crate) const DEFAULT_GCM_IV_LENGTH_BITS: i32 = 96;
+
+pub(crate) fn gcm_iv_length(
+    parameters: &StructureView<'_>,
+    explicit_nonce_bytes: Option<usize>,
+) -> Option<i32> {
+    let gcm = field(parameters, BLOCK_CIPHER_MODE).is_some_and(|item| {
+        item.with_value(|v| matches!(v, ValueView::Enumeration(code) if *code == GCM_MODE))
+    });
+    if !gcm {
+        return None;
+    }
+    let declared = field(parameters, IV_LENGTH).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Integer(bits) => Some(*bits),
+            _ => None,
+        })
+    });
+    declared.or_else(|| {
+        if let Some(bytes) = explicit_nonce_bytes {
+            return bytes
+                .checked_mul(8)
+                .and_then(|bits| i32::try_from(bits).ok());
+        }
+        field(parameters, RANDOM_IV)
+            .is_some_and(|item| item.with_value(|v| matches!(v, ValueView::Boolean(true))))
+            .then_some(DEFAULT_GCM_IV_LENGTH_BITS)
+    })
+}
+
+pub(crate) fn with_gcm_default_iv_length(
+    parameters: Structure,
+) -> Result<Structure, ProtocolError> {
+    let view = parameters.view();
+    if gcm_iv_length(&view, None).is_none() || field(&view, IV_LENGTH).is_some() {
+        return Ok(parameters);
+    }
+    let mut result = Structure::new();
+    // IV Length follows Random IV in the standard field order.
+    for child in view.children() {
+        result
+            .try_push(child.try_clone().map_err(model_error)?)
+            .map_err(model_error)?;
+        if child.tag().raw() == RANDOM_IV {
+            push_integer(&mut result, IV_LENGTH, Some(DEFAULT_GCM_IV_LENGTH_BITS))?;
+        }
+    }
+    Ok(result)
+}
+
 pub(crate) fn validate_gcm_parameters(
     parameters: &StructureView<'_>,
     iv_bytes: Option<usize>,
@@ -860,7 +910,7 @@ pub(crate) fn validate_gcm_parameters(
             }
             Some(bits)
         }
-        None if random => Some(iv_length_bits.unwrap_or(96)),
+        None if random => Some(iv_length_bits.unwrap_or(DEFAULT_GCM_IV_LENGTH_BITS)),
         None if inherited => iv_length_bits,
         None => return Err("IV Length"),
     };

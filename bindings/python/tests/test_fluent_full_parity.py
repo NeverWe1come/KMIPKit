@@ -230,3 +230,34 @@ def test_parse_notify_attribute_references_decodes_tag_and_name_forms() -> None:
             assert refs_from_bytes[1].attribute_name == "custom"
         finally:
             s.close()
+
+
+def test_conformance_fluent_variants_build() -> None:
+    request = fluent.Request(None)
+    with ExitStack() as stack:
+        enter = stack.enter_context
+        empty = enter(ttlv.ttlv_structure_create())
+        attributes = enter(attribute_operations.AttributeSet.try_new(empty))
+        locate = enter(request.locate(attributes))
+        pair = enter(request.create_key_pair().algorithm(3).length(2048).seed(b"seed"))
+        standard_function = enter(request.pkcs11_code(1))
+        vendor_function = enter(request.pkcs11_vendor(-42))
+        constraints = enter(request.set_constraints().add_constraint(
+            object_types=(2, 3), object_groups=("group",), attributes=attributes,
+        ))
+        delegated = enter(request.delegated_login().add_right(
+            operations=(0x0A, 0x12), objects=(extensions.UniqueIdentifier.text_string("object"),),
+            object_groups=("group",), usage_limits=(5, 3, 1),
+        ))
+        for builder, opcode in (
+            (locate.object_class_mask(1), 0x08),
+            (pair, 0x02),
+            (request.revoke(extensions.UniqueIdentifier.identifier("object")), 0x13),
+            (request.destroy(), 0x14),
+            (standard_function, 0x33),
+            (vendor_function, 0x33),
+            (constraints, 0x37),
+            (delegated, 0x2F),
+        ):
+            with builder.build() as item:
+                assert item.operation == opcode

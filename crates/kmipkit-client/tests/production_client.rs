@@ -1169,7 +1169,11 @@ fn endpoint_role_reversal_uses_the_same_tls_connection() {
             0x0042_0078,
             1,
             &[
-                ttlv_item(0x0042_0077, 1, &[version, batch_count].concat()),
+                ttlv_item(
+                    0x0042_0077,
+                    1,
+                    &[version.clone(), batch_count.clone()].concat(),
+                ),
                 ttlv_item(
                     0x0042_000F,
                     1,
@@ -1192,6 +1196,33 @@ fn endpoint_role_reversal_uses_the_same_tls_connection() {
         let item = acknowledgement.batch_items().next().unwrap();
         assert_eq!(item.operation(), Some(0x1B));
         assert!(item.raw().is_none());
+        let restore = ttlv_item(
+            0x0042_0078,
+            1,
+            &[
+                ttlv_item(0x0042_0077, 1, &[version, batch_count].concat()),
+                ttlv_item(
+                    0x0042_000F,
+                    1,
+                    &[
+                        ttlv_item(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
+                        ttlv_item(
+                            0x0042_0079,
+                            1,
+                            &ttlv_item(0x0042_0151, 5, &1_u32.to_be_bytes()),
+                        ),
+                    ]
+                    .concat(),
+                ),
+            ]
+            .concat(),
+        );
+        tls.write_all(&restore).unwrap();
+        tls.flush().unwrap();
+        assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
+        assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x1E);
+        tls.write_all(&discover_versions_response()).unwrap();
+        tls.flush().unwrap();
     });
 
     let client = Client::new(
@@ -1215,6 +1246,10 @@ fn endpoint_role_reversal_uses_the_same_tls_connection() {
     session
         .send_response(&acknowledgement.build().unwrap(), Some(PEER_TIMEOUT))
         .unwrap();
-    peer.join().unwrap();
+    let mut client = session.resume_client(&limits, Some(PEER_TIMEOUT)).unwrap();
     session.close().unwrap();
+    client
+        .discover_versions(kmipkit_protocol::DiscoverVersionsRequest::new(), &limits)
+        .unwrap();
+    peer.join().unwrap();
 }

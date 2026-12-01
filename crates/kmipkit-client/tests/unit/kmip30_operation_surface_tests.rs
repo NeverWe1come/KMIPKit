@@ -591,6 +591,9 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
     use super::{BatchIdentity, ResponseAssociationError, associate_v3_batch_items};
 
     let identity = |operation: ClientOperation| BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation: operation.raw(),
         unique_batch_item_id: None,
         response_context: None,

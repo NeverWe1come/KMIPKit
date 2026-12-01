@@ -494,6 +494,39 @@ impl QueryResponse {
         Ok(payload)
     }
 
+    /// Checks fields required by the Query Functions in the originating request.
+    ///
+    /// # Errors
+    ///
+    /// A successful response may omit only fields for which there can be no values.
+    pub fn validate_requested_functions(
+        &self,
+        functions: &[QueryFunction],
+    ) -> Result<(), QueryError> {
+        if self.result.status().raw() != 0 {
+            return Ok(());
+        }
+        for function in functions {
+            let present = match *function {
+                QueryFunction::OPERATIONS => self.operations().next().is_some(),
+                QueryFunction::OBJECTS => self.object_types().next().is_some(),
+                QueryFunction::SERVER_INFORMATION => self.server_information().is_some(),
+                QueryFunction::RNGS => self.rng_parameters().next().is_some(),
+                QueryFunction::STORAGE_PROTECTION_MASKS => {
+                    self.protection_storage_masks().is_some()
+                }
+                QueryFunction::CREDENTIAL_INFORMATION => {
+                    self.credential_information().next().is_some()
+                }
+                _ => true,
+            };
+            if !present {
+                return Err(QueryError::MalformedResponsePayload);
+            }
+        }
+        Ok(())
+    }
+
     /// Returns all Operation values in their original order.
     pub fn operations(&self) -> impl Iterator<Item = u32> + '_ {
         self.fields.iter().filter_map(|field| match field {

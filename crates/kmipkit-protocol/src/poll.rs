@@ -96,7 +96,22 @@ impl<'a> PollResponse<'a> {
         if item.operation() != Some(POLL_OPERATION) {
             return Err(AsynchronousOperationError::UnexpectedOperation);
         }
+        Self::try_from_polled_operation_item(item)
+    }
+
+    /// Parses a response after the client associated this item with a Poll request.
+    ///
+    /// # Errors
+    /// Rejects malformed result or payload fields and Pending under another opcode.
+    pub fn try_from_polled_operation_item(
+        item: ResponseBatchItemView<'a>,
+    ) -> Result<Self, AsynchronousOperationError> {
         let result = operation_result(item)?;
+        if item.operation().is_none()
+            || (is_pending(result.status()) && item.operation() != Some(POLL_OPERATION))
+        {
+            return Err(AsynchronousOperationError::UnexpectedOperation);
+        }
         if is_pending(result.status()) {
             if item.with_asynchronous_correlation_value(|_| ()).is_none() {
                 return Err(AsynchronousOperationError::MissingAsynchronousCorrelationValue);
@@ -108,6 +123,14 @@ impl<'a> PollResponse<'a> {
             return Err(AsynchronousOperationError::MissingResponsePayload);
         }
         Ok(Self { item, result })
+    }
+
+    /// Returns the exact Operation code carried by the response.
+    #[must_use]
+    pub fn received_operation(&self) -> u32 {
+        self.item
+            .operation()
+            .expect("validated Poll response has an operation")
     }
 
     /// Returns the complete original-operation result.

@@ -1486,8 +1486,8 @@ fn query_builder_preserves_functions_and_groups_and_executes_once() {
         None,
         None,
         Some(test_structure([test_item(
-            0x0042_015f,
-            Value::structure(test_structure([])),
+            0x0042_005c,
+            Value::enumeration(QUERY_OPERATION),
         )])),
     );
     let (mut client, transport, _) = client_for(ExchangeScript::Success {

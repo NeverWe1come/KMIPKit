@@ -869,6 +869,20 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
         read_ttlv_frame(stream)
         stream.sendall(_build_set_endpoint_role_response(1, None))
         stream.sendall(_critical_s2c_batch())
+        read_ttlv_frame(stream)
+        version = _test_ttlv_structure(0x420069,
+            _ttlv_test_item(0x42006A, 2, _int_val(2)), _ttlv_test_item(0x42006B, 2, _int_val(1)))
+        count = _ttlv_test_item(0x42000D, 2, _int_val(1))
+        stream.sendall(_test_ttlv_structure(0x420078,
+            _test_ttlv_structure(0x420077, version, count),
+            _test_ttlv_structure(0x42000F, _test_ttlv_enumeration(0x42005C, 0x32),
+                _test_ttlv_structure(0x420079, _test_ttlv_enumeration(0x420151, 1)))))
+        assert bytes.fromhex("42005C050000000400000032") in read_ttlv_frame(stream)
+        assert bytes.fromhex("42005C05000000040000003B") in read_ttlv_frame(stream)
+        stream.sendall(_test_ttlv_structure(0x42007B,
+            _test_ttlv_structure(0x42007A, version, _ttlv_test_item(0x420092, 9, bytes(8)), count),
+            _test_ttlv_structure(0x42000F, _test_ttlv_enumeration(0x42005C, 0x3B),
+                _test_ttlv_enumeration(0x42007F, 0), _test_ttlv_structure(0x42007C))))
 
     port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reverse_peer)
     with (_critical_extension_registry() as registry,
@@ -885,6 +899,11 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
                     with ServerRequestDispatcher.create() as dispatcher:
                         with dispatcher.dispatch_v6(batch, handler) as response:
                             assert response.batch_item_count == handler.calls == 2
+                            session.send_response(response, timeout_ms=3000)
+                with session.resume_client(timeout_ms=3000, limits=limits) as resumed, client.Batch.create() as batch:
+                    batch.add_item(extensions.client_batch_item_ping())
+                    with resumed.execute(batch, limits) as result:
+                        assert result.item_at(0).result_status == 0
     peer.join(timeout=3)
     assert not peer.is_alive()
     assert failures.empty()
@@ -952,7 +971,7 @@ def test_s2c_undo_transaction_callbacks(should_fail: bool) -> None:
         def handle_query(self, item, flags):
             if should_fail:
                 return S2cCapabilities(), S2cOperationResult.failure(1, 7)
-            return S2cCapabilities(), S2cOperationResult.success()
+            return S2cCapabilities(vendor_identification="fixture-peer"), S2cOperationResult.success()
 
         def handle_discover_versions(self, item, versions):
             return [ProtocolVersion(2, 1)], S2cOperationResult.success()
@@ -1205,3 +1224,179 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
         assert seen[0][0] == UniqueIdentifier.identifier("id-uid-py")
         assert seen[0][1] is not None and len(seen[0][1]) > 0
 
+
+
+@pytest.mark.parametrize("major,minor", [(2, 1), (3, 0)])
+def test_fluent_conformance_payloads_on_wire(major: int, minor: int) -> None:
+    def capture(stream: ssl.SSLSocket) -> None:
+        request = read_ttlv_frame(stream)
+        if major == 3:
+            assert _test_ttlv_item(0x42019F, 2, struct.pack(">i", 1)) in request
+            assert _test_ttlv_item(0x4201C6, 8, b"seed") in request
+            assert (_test_ttlv_enumeration(0x42005C, 0x13) + _test_ttlv_structure(
+                0x420079, _test_ttlv_item(0x420094, 13, b"object"),
+            )) in request
+        else:
+            assert (_test_ttlv_enumeration(0x42005C, 0x14) + _test_ttlv_item(0x420093, 8, b"\x01")
+                    + _test_ttlv_structure(0x420079)) in request
+            assert _test_ttlv_enumeration(0x42015A, 1) in request
+            assert _test_ttlv_item(0x42015A, 2, struct.pack(">i", -42)) in request
+            assert _test_ttlv_structure(0x420167, _test_ttlv_enumeration(0x420057, 2)) in request
+            assert _test_ttlv_structure(0x42014F, _test_ttlv_enumeration(0x42005C, 0x0A)) in request
+            assert _test_ttlv_structure(0x42014E, _test_ttlv_item(0x420094, 7, b"object")) in request
+
+    port, failures, peer = start_tls13_mtls_peer(_FIXTURES, capture)
+    client_cert, server_cert = (
+        ssl.PEM_cert_to_DER_cert((_FIXTURES / name).read_text())
+        for name in ("client-cert.pem", "server-cert.pem")
+    )
+    private_key = (_FIXTURES / "client-key.pem").read_text().splitlines()
+    client_key = bytearray(base64.b64decode("".join(line for line in private_key if not line.startswith("-----"))))
+    from contextlib import ExitStack
+    from kmipkit import attribute_operations, fluent
+    with ExitStack() as stack:
+        enter = stack.enter_context
+        registry = enter(extensions.create_client_extension_registry((), extensions.default_extension_registry_limits()))
+        config = enter(extensions.create_client_configuration(registry))
+        versioned = enter(config.with_protocol_version(ProtocolVersion(major, minor)))
+        connection = enter(client.Client.create_mtls(versioned, "127.0.0.1", port, [client_cert], client_key,
+                                                     [server_cert], tls_server_name="localhost"))
+        batch = enter(client.Batch.create())
+        limits = enter(ttlv.codec_limits_defaults())
+        empty = enter(ttlv.ttlv_structure_create())
+        attributes = enter(attribute_operations.AttributeSet.try_new(empty))
+        request = fluent.Request(connection)
+        if major == 3:
+            builders = (
+                enter(request.locate(attributes)).object_class_mask(1),
+                enter(request.create_key_pair()).algorithm(3).length(2048).seed(b"seed"),
+                request.revoke(extensions.UniqueIdentifier.reference("object")),
+            )
+        else:
+            builders = (
+                request.create_symmetric_key().aes_256().usage_mask(0x0C),
+                request.destroy(),
+                enter(request.pkcs11_code(1)),
+                enter(request.pkcs11_vendor(-42)),
+                enter(request.set_constraints()).add_constraint(object_types=(2,), object_groups=("group",)),
+                enter(request.delegated_login()).add_right(
+                    operations=(0x0A,), objects=(extensions.UniqueIdentifier.text_string("object"),),
+                    object_groups=("group",), usage_limits=(5, 3, 1),
+                ),
+            )
+        for index, builder in enumerate(builders):
+            with builder.build() as item:
+                if major == 2:
+                    with extensions.with_unique_batch_item_id(item, bytes([index])) as identified:
+                        batch.add_item(identified)
+                else:
+                    batch.add_item(item)
+        with pytest.raises(errors.ClientExecutionError) as disconnected:
+            connection.execute(batch, limits)
+        assert disconnected.value.client_category == errors.ClientErrorCategory.TRANSPORT, disconnected.value.cause
+    peer.join(timeout=5)
+    assert not peer.is_alive()
+    if not failures.empty():
+        raise failures.get()
+
+
+def test_ephemeral_get_exposes_typed_identifier_over_tls() -> None:
+    version = _test_ttlv_structure(
+        0x420069,
+        _test_ttlv_item(0x42006A, 2, struct.pack(">i", 3)),
+        _test_ttlv_item(0x42006B, 2, struct.pack(">i", 0)),
+    )
+    header = _test_ttlv_structure(0x42007A, version, _test_ttlv_item(0x420092, 9, bytes(8)))
+    result = _test_ttlv_structure(
+        0x42000F, _test_ttlv_enumeration(0x42005C, 0x0A), _test_ttlv_enumeration(0x42007F, 0),
+        _test_ttlv_structure(0x42007C, _test_ttlv_item(0x420094, 12, b"retained")),
+    )
+
+    def reply(stream: ssl.SSLSocket) -> None:
+        assert _test_ttlv_enumeration(0x420154, EphemeralMode.UNIQUE_IDENTIFIER) in read_ttlv_frame(stream)
+        stream.sendall(_test_ttlv_structure(0x42007B, header, result))
+
+    port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reply)
+    client_cert = ssl.PEM_cert_to_DER_cert((_FIXTURES / "client-cert.pem").read_text())
+    server_cert = ssl.PEM_cert_to_DER_cert((_FIXTURES / "server-cert.pem").read_text())
+    pem_key = (_FIXTURES / "client-key.pem").read_text().splitlines()
+    client_key = bytearray(base64.b64decode("".join(line for line in pem_key if not line.startswith("-----"))))
+    with (
+        extensions.create_client_extension_registry((), extensions.default_extension_registry_limits()) as registry,
+        extensions.create_client_configuration(registry) as config,
+        config.with_protocol_version(ProtocolVersion(3, 0)) as versioned,
+        client.Client.create_mtls(versioned, "127.0.0.1", port, [client_cert], client_key, [server_cert],
+                                  tls_server_name="localhost") as connection,
+        client.Batch.create() as batch,
+        ttlv.codec_limits_defaults() as limits,
+        extensions.client_batch_item_get(extensions.UniqueIdentifier.reference("object")) as get,
+        extensions.with_ephemeral(get, EphemeralMode.UNIQUE_IDENTIFIER) as ephemeral,
+    ):
+        batch.add_item(ephemeral)
+        with connection.execute(batch, limits) as response, response.item_at(0) as item:
+            assert item.ephemeral_unique_identifiers() == (extensions.UniqueIdentifier.identifier("retained"),)
+    peer.join(timeout=5)
+    assert not peer.is_alive() and failures.empty()
+
+
+@pytest.mark.parametrize("kind", ["Reference", "NameReference"])
+def test_dispatched_put_distinguishes_reference_types(kind: str) -> None:
+    from kmipkit.server_to_client import PutIdentifierType
+
+    suffix = "reference" if kind == "Reference" else "name-reference"
+    xml = (Path(__file__).resolve().parents[2] / "shared" / "fixtures" / "s2c"
+           / f"3.0-Put-typed-{suffix}-req.xml").read_bytes()
+    expected = PutIdentifierType.REFERENCE if kind == "Reference" else PutIdentifierType.NAME_REFERENCE
+
+    class Handler(_CriticalExtensionHandler):
+        def handle_put(self, item, details):
+            self.calls += 1
+            assert details.replaced_unique_identifier == b"same-id"
+            assert details.replaced_identifier_type is expected
+            return S2cOperationResult.success()
+
+    handler = Handler()
+    with IncomingServerBatch.from_bytes(xml, extensions.WireEncoding.XML) as batch, ServerRequestDispatcher.create() as dispatcher:
+        with batch.put_item(0) as details:
+            assert details.replaced_identifier_type is expected
+        with dispatcher.dispatch_v6(batch, handler) as response:
+            assert handler.calls == 1
+            assert response.batch_item_count == 1
+
+
+@pytest.mark.parametrize("major,minor", [(2, 0), (2, 1), (3, 0)])
+def test_s2c_hashed_password_verifies_and_returns_header_proof(major: int, minor: int) -> None:
+    s1, s2 = bytes([1]) * 32, bytes([2]) * 32
+    version = _test_ttlv_structure(0x420069,
+        _ttlv_test_item(0x42006A, 2, _int_val(major)), _ttlv_test_item(0x42006B, 2, _int_val(minor)))
+    timestamp = struct.pack(">q", 1234)
+    hashed = hashlib.sha256(s1 + timestamp).digest() + s2
+
+    def request(credential: bytes | None) -> bytes:
+        fields = [version]
+        if credential is not None:
+            fields.append(_test_ttlv_structure(0x42000C,
+                _test_ttlv_structure(0x420023, _test_ttlv_enumeration(0x420024, 5),
+                    _test_ttlv_structure(0x420025,
+                        _ttlv_test_item(0x420099, 7, b"test-peer"),
+                        _ttlv_test_item(0x420092, 0x0B, timestamp),
+                        _ttlv_test_item(0x420157, 8, credential)))))
+        if major == 2:
+            fields.append(_ttlv_test_item(0x42000D, 2, _int_val(1)))
+        return _test_ttlv_structure(0x420078, _test_ttlv_structure(0x420077, *fields),
+            _test_ttlv_structure(0x42000F, _test_ttlv_enumeration(0x42005C, 0x1B),
+                _test_ttlv_structure(0x420079, _ttlv_test_item(0x420094, 12 if major == 3 else 7, b"id"))))
+
+    with ServerRequestDispatcher.create() as dispatcher:
+        dispatcher.set_hashed_password("test-peer", s1, s2)
+        handler = _CriticalExtensionHandler()
+        for value, expected in [(None, 1), (bytes(64), 1), (hashed, 0), (hashed, 1)]:
+            with IncomingServerBatch.decode_ttlv(request(value)) as batch:
+                with dispatcher.dispatch_v6(batch, handler) as response:
+                    with response.batch_item_at(0) as item:
+                        assert item.result_status == expected
+                    if expected == 0:
+                        with response.header() as header:
+                            ts = struct.pack(">q", header.time_stamp)
+                            assert header.server_hashed_password == hashlib.sha256(ts + s1 + hashlib.sha256(s2).digest()).digest()
+        assert handler.calls == 1

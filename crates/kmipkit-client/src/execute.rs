@@ -2659,7 +2659,7 @@ impl ClientOperationOutcome {
         if self.operation != ClientOperation::Poll {
             return None;
         }
-        PollResponse::try_from_response_item(self.response.batch_items().next()?).ok()
+        PollResponse::try_from_polled_operation_item(self.response.batch_items().next()?).ok()
     }
 
     /// Returns the typed Process response when this outcome is Process.
@@ -4938,6 +4938,7 @@ impl fmt::Display for ClientBatchOutcome {
 
 /// A validated result associated with its originating typed request item.
 pub struct ClientBatchItemResponse {
+    ephemeral_unique_identifiers: Vec<UniqueIdentifier>,
     unique_batch_item_id: Option<Vec<u8>>,
     outcome: ClientBatchOutcome,
     extensions: Vec<ClientMessageExtension>,
@@ -5002,6 +5003,7 @@ fn map_response_encoding_error(error: &private_wire_writer::EncodeError) -> Resp
 mod response_encoding_error_tests;
 
 struct PendingClientBatchItemResponse {
+    ephemeral_unique_identifiers: Vec<UniqueIdentifier>,
     unique_batch_item_id: Option<Vec<u8>>,
     outcome: ClientBatchOutcome,
     extensions: Vec<ClientMessageExtension>,
@@ -5210,14 +5212,22 @@ impl ClientBatchItemResponse {
         .ok()
     }
 
+    /// Returns the validated identifiers retained by an Ephemeral response in wire order.
+    #[must_use]
+    pub fn ephemeral_unique_identifiers(&self) -> &[UniqueIdentifier] {
+        &self.ephemeral_unique_identifiers
+    }
+
     /// Returns the typed Poll response when this item is Poll.
     #[must_use]
     pub fn poll_response(&self) -> Option<PollResponse<'_>> {
         if self.outcome.operation() != ClientOperation::Poll {
             return None;
         }
-        PollResponse::try_from_response_item(self.response.batch_items().nth(self.response_index)?)
-            .ok()
+        PollResponse::try_from_polled_operation_item(
+            self.response.batch_items().nth(self.response_index)?,
+        )
+        .ok()
     }
 
     /// Returns the typed Process response when this item is Process.
@@ -7286,8 +7296,23 @@ impl Client {
                 RequestDeliveryState::ResponseStarted,
             )
         })?;
-        Ok(crate::RoleReversedSession::new(stream)
-            .with_extension_registry(Some(self.configuration.shared_extension_registry())))
+        Ok(crate::RoleReversedSession::new(stream).with_client_configuration(self.configuration))
+    }
+
+    pub(crate) fn from_resumed_transport(
+        transport: RawTlsTransport,
+        configuration: ClientConfiguration,
+    ) -> Self {
+        Self {
+            transport: ClientTransport::RawTls(transport),
+            configuration,
+            #[cfg(test)]
+            request_owner_observer: None,
+            #[cfg(test)]
+            pending_owner_observer: None,
+            #[cfg(test)]
+            limits_identity_observer: None,
+        }
     }
 
     /// Executes one Derive Key request with caller-selected derivation inputs.
@@ -8676,7 +8701,7 @@ impl Client {
 }
 
 #[cfg(test)]
-fn empty_test_configuration() -> ClientConfiguration {
+pub(super) fn empty_test_configuration() -> ClientConfiguration {
     let registry = crate::extension_registry::client_extension_registry(
         Vec::new(),
         kmipkit_protocol::extension::defaults(),
@@ -9813,6 +9838,9 @@ pub(super) fn protocol_version_is_supported(version: ProtocolVersion) -> bool {
 pub(super) struct BatchIdentity {
     pub(super) operation: u32,
     pub(super) unique_batch_item_id: Option<Vec<u8>>,
+    pub(super) query_functions: Vec<kmipkit_protocol::QueryFunction>,
+    pub(super) gcm_iv_bits: Option<i32>,
+    pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
     pub(super) ephemeral: Option<kmipkit_protocol::EphemeralMode>,
@@ -9824,6 +9852,15 @@ impl BatchIdentity {
         Self {
             operation: item.request.operation(),
             unique_batch_item_id: item.unique_batch_item_id.clone(),
+            query_functions: match &item.request {
+                ClientRequest::Query(request) => request.functions().to_vec(),
+                _ => Vec::new(),
+            },
+            gcm_iv_bits: match &item.request {
+                ClientRequest::Encrypt(request) => request.expected_gcm_iv_bits(),
+                _ => None,
+            },
+            terminal_response: false,
             response_context: item.request.response_context(),
             ephemeral: item.ephemeral,
             cancel_correlation: match &item.request {
@@ -9841,10 +9878,22 @@ impl BatchIdentity {
         }
     }
 
+    fn accepts(&self, response: &Self) -> bool {
+        self.operation == response.operation
+            || (self.operation == POLL_OPERATION
+                && response.terminal_response
+                && ClientOperation::from_raw(response.operation).is_some())
+    }
+
     fn from_response(item: &ResponseBatchItemView<'_>) -> Self {
         Self {
             operation: item.operation().unwrap_or_default(),
             unique_batch_item_id: item.with_unique_batch_item_id(<[u8]>::to_vec),
+            query_functions: Vec::new(),
+            gcm_iv_bits: None,
+            terminal_response: item
+                .result_status()
+                .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
             response_context: None,
             offered_versions: None,
             ephemeral: None,
@@ -9923,7 +9972,7 @@ pub(super) fn associate_batch_items_allow_missing(
         if associated[request_index].is_some() {
             return Err(ResponseAssociationError::DuplicateId);
         }
-        if response.operation != requests[request_index].operation {
+        if !requests[request_index].accepts(response) {
             return Err(ResponseAssociationError::ItemOperationMismatch);
         }
         associated[request_index] = Some(response_index);
@@ -9944,7 +9993,7 @@ fn associate_v3_batch_items(
     }
     // KMIP 3.0 executes the batch in wire order and reserves Unique Batch Item ID.
     for (request, response) in requests.iter().zip(responses) {
-        if request.operation != response.operation {
+        if !request.accepts(response) {
             return Err(ResponseAssociationError::ItemOperationMismatch);
         }
     }
@@ -10038,6 +10087,7 @@ fn validate_response(
             let items = pending_items
                 .into_iter()
                 .map(|item| ClientBatchItemResponse {
+                    ephemeral_unique_identifiers: item.ephemeral_unique_identifiers,
                     unique_batch_item_id: item.unique_batch_item_id,
                     outcome: item.outcome,
                     extensions: item.extensions,
@@ -10109,6 +10159,13 @@ fn validate_response_inner(
             continue;
         };
         let item = response_items[response_index];
+        if request_identities[request_index].operation == POLL_OPERATION
+            && item.operation().is_some_and(|code| {
+                kmipkit_protocol::VersionGate::validate_operation(resp_ver, code).is_err()
+            })
+        {
+            return Err(protocol_error(ProtocolErrorKind::UnsupportedValue));
+        }
         let extensions = preserve_response_extensions(item, registry, limits)?;
         let request_identity = &request_identities[request_index];
         if request_identity.operation != POLL_OPERATION {
@@ -10132,7 +10189,23 @@ fn validate_response_inner(
         {
             observer.expect_initialized_len(pending.asynchronous_correlation_value.len());
         }
+        let ephemeral_unique_identifiers = if request_identity.ephemeral
+            == Some(kmipkit_protocol::EphemeralMode::UniqueIdentifier)
+            && matches!(outcome, ClientBatchOutcome::Ephemeral { .. })
+        {
+            item.with_response_payload(|payload| {
+                payload
+                    .children()
+                    .iter()
+                    .filter_map(ephemeral_identifier)
+                    .collect()
+            })
+            .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         ordered.push(PendingClientBatchItemResponse {
+            ephemeral_unique_identifiers,
             unique_batch_item_id: request_identities[request_index]
                 .unique_batch_item_id
                 .clone(),
@@ -10146,12 +10219,109 @@ fn validate_response_inner(
     Ok(ordered)
 }
 
+const EPHEMERAL_UID: u32 = 0x0042_0094;
+const EPHEMERAL_PRIVATE_UID: u32 = 0x0042_0066;
+const EPHEMERAL_PUBLIC_UID: u32 = 0x0042_006F;
+
+fn ephemeral_identifier(field: &Item) -> Option<UniqueIdentifier> {
+    field.with_value(|value| match value {
+        ValueView::Identifier(id) if !id.is_empty() => {
+            Some(UniqueIdentifier::Identifier(id.to_owned()))
+        }
+        _ => None,
+    })
+}
+
+fn validate_ephemeral_identifiers(operation: u32, fields: &[Item]) -> bool {
+    // CSD02 Table 564 retains the operation's identifier fields. Key-pair
+    // operations assign separate tags to the two required identifiers.
+    if matches!(
+        operation,
+        CREATE_KEY_PAIR_OPERATION | REKEY_KEY_PAIR_OPERATION
+    ) {
+        return fields.len() == 2
+            && fields[0].tag().raw() == EPHEMERAL_PRIVATE_UID
+            && fields[1].tag().raw() == EPHEMERAL_PUBLIC_UID
+            && fields
+                .iter()
+                .all(|field| ephemeral_identifier(field).is_some());
+    }
+    let count_valid = match operation {
+        LOCATE_OPERATION => true,
+        CREATE_SPLIT_KEY_OPERATION => !fields.is_empty(),
+        REPROVISION_OPERATION => fields.len() <= 1,
+        ACTIVATE_OPERATION
+        | ADD_ATTRIBUTE_OPERATION
+        | ADJUST_ATTRIBUTE_OPERATION
+        | ARCHIVE_OPERATION
+        | CERTIFY_OPERATION
+        | CHECK_OPERATION
+        | CREATE_OPERATION
+        | CREATE_CREDENTIAL_OPERATION
+        | CREATE_GROUP_OPERATION
+        | CREATE_USER_OPERATION
+        | DEACTIVATE_OPERATION
+        | DECAPSULATE_OPERATION
+        | DECRYPT_OPERATION
+        | DELETE_ATTRIBUTE_OPERATION
+        | DERIVE_KEY_OPERATION
+        | DESTROY_OPERATION
+        | ENCAPSULATE_OPERATION
+        | ENCRYPT_OPERATION
+        | EXPORT_OPERATION
+        | GET_OPERATION
+        | GET_ATTRIBUTES_OPERATION
+        | GET_ATTRIBUTE_LIST_OPERATION
+        | GET_USAGE_ALLOCATION_OPERATION
+        | IMPORT_OPERATION
+        | JOIN_SPLIT_KEY_OPERATION
+        | MAC_OPERATION
+        | MAC_VERIFY_OPERATION
+        | MODIFY_ATTRIBUTE_OPERATION
+        | OBTAIN_LEASE_OPERATION
+        | RECOVER_OPERATION
+        | REGISTER_OPERATION
+        | REVOKE_OPERATION
+        | RECERTIFY_OPERATION
+        | REKEY_OPERATION
+        | SET_ATTRIBUTE_OPERATION
+        | SIGN_OPERATION
+        | SIGNATURE_VERIFY_OPERATION => fields.len() == 1,
+        _ => fields.is_empty(),
+    };
+    count_valid
+        && fields.iter().all(|field| {
+            field.tag().raw() == EPHEMERAL_UID && ephemeral_identifier(field).is_some()
+        })
+}
+
 #[allow(clippy::too_many_lines)]
 fn response_outcome(
     request: &BatchIdentity,
     item: ResponseBatchItemView<'_>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     let operation = request.operation;
+    if let Some(expected) = request.gcm_iv_bits
+        && item.result_status().is_some_and(|status| status.raw() == 0)
+        && let Some(false) = item
+            .with_response_payload(|payload| {
+                payload
+                    .children()
+                    .iter()
+                    .find(|field| field.tag().raw() == 0x0042_003D)
+                    .map(|field| {
+                        field.with_value(|value| match value {
+                            ValueView::ByteString(iv) => {
+                                iv.len().checked_mul(8) == usize::try_from(expected).ok()
+                            }
+                            _ => false,
+                        })
+                    })
+            })
+            .flatten()
+    {
+        return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
+    }
     if operation == CANCEL_OPERATION {
         let (result, _) = parse_async_operation_result(
             item,
@@ -10172,10 +10342,9 @@ fn response_outcome(
                 let fields = payload.children();
                 match mode {
                     EphemeralMode::Empty => fields.is_empty(),
-                    EphemeralMode::UniqueIdentifier => fields.iter().all(|field| {
-                        field.tag().raw() == 0x0042_0094
-                            && UniqueIdentifier::from_item(field).is_some()
-                    }),
+                    EphemeralMode::UniqueIdentifier => {
+                        validate_ephemeral_identifiers(operation, fields)
+                    }
                     EphemeralMode::Data => {
                         fields.iter().all(|field| field.tag().raw() != 0x0042_00C2)
                     }
@@ -10255,7 +10424,11 @@ fn response_outcome(
         QUERY_OPERATION => read_operation_outcome(
             ClientOperation::Query,
             item,
-            QueryResponse::try_from_response_item,
+            |item| {
+                let response = QueryResponse::try_from_response_item(item)?;
+                response.validate_requested_functions(&request.query_functions)?;
+                Ok::<_, kmipkit_protocol::QueryError>(response)
+            },
             QueryResponse::result,
             PendingResponse::Query,
             ClientBatchOutcome::Query,
@@ -11141,6 +11314,9 @@ fn validate_async_response(
 
     let response_items = response.batch_items().collect::<Vec<_>>();
     let requests = [BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
         operation,
         unique_batch_item_id: None,
         response_context: None,
@@ -11162,6 +11338,13 @@ fn validate_async_response(
         .copied()
         .ok_or_else(|| protocol_error(ProtocolErrorKind::MalformedMessage))?;
 
+    if kind == ClientOperation::Poll
+        && item.operation().is_some_and(|code| {
+            kmipkit_protocol::VersionGate::validate_operation(resp_ver, code).is_err()
+        })
+    {
+        return Err(protocol_error(ProtocolErrorKind::UnsupportedValue));
+    }
     let extensions = preserve_response_extensions(item, registry, limits)?;
 
     let (result, cancellation_result) =
@@ -11201,8 +11384,8 @@ fn parse_async_operation_result(
 ) -> Result<(KmipOperationResult, Option<CancellationResult>), ProtocolError> {
     match kind {
         ClientOperation::Poll => {
-            let typed =
-                PollResponse::try_from_response_item(item).map_err(asynchronous_operation_error)?;
+            let typed = PollResponse::try_from_polled_operation_item(item)
+                .map_err(asynchronous_operation_error)?;
             Ok((typed.result().clone(), None))
         }
         ClientOperation::Cancel => {
@@ -11285,7 +11468,7 @@ fn asynchronous_operation_error(error: AsynchronousOperationError) -> ProtocolEr
     )
 }
 
-fn hashed_password_algorithm(authentication: &StructureView<'_>) -> Option<u32> {
+pub(crate) fn hashed_password_algorithm(authentication: &StructureView<'_>) -> Option<u32> {
     authentication.children().iter().find_map(|credential| {
         let fields = credential.as_structure()?;
         let is_hashed_password = credential.tag().raw() == 0x0042_0023
@@ -11317,7 +11500,7 @@ fn hashed_password_algorithm(authentication: &StructureView<'_>) -> Option<u32> 
     })
 }
 
-fn hashed_password_digest(algorithm: u32) -> Option<openssl::hash::MessageDigest> {
+pub(crate) fn hashed_password_digest(algorithm: u32) -> Option<openssl::hash::MessageDigest> {
     let name =
         kmipkit_protocol::named_values_generated::values::enumeration::hashing_algorithm::name(
             algorithm,
@@ -11336,28 +11519,34 @@ fn hashed_password_digest(algorithm: u32) -> Option<openssl::hash::MessageDigest
     openssl::hash::MessageDigest::from_name(openssl_name)
 }
 
-fn verify_server_hashed_password(
+pub(crate) fn server_hashed_password(
     digest: openssl::hash::MessageDigest,
     (s1, s2): &(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes),
     timestamp: i64,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, openssl::error::ErrorStack> {
+    use openssl::hash::{Hasher, hash};
+    let mut hasher = Hasher::new(digest)?;
+    hasher.update(&timestamp.to_be_bytes())?;
+    s1.with_bytes(|s1| hasher.update(s1))?;
+    let mut s2_hash = s2.with_bytes(|s2| hash(digest, s2))?;
+    let result = hasher.update(&s2_hash);
+    zeroize::Zeroize::zeroize(&mut *s2_hash);
+    result?;
+    let mut proof = hasher.finish()?;
+    let bytes = Zeroizing::new(proof.to_vec());
+    zeroize::Zeroize::zeroize(&mut *proof);
+    Ok(bytes)
+}
+
+fn verify_server_hashed_password(
+    digest: openssl::hash::MessageDigest,
+    secrets: &(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes),
+    timestamp: i64,
     received: &[u8],
 ) -> bool {
-    use openssl::hash::{Hasher, hash};
-
-    let calculate = || {
-        let mut hasher = Hasher::new(digest)?;
-        hasher.update(&timestamp.to_be_bytes())?;
-        s1.with_bytes(|s1| hasher.update(s1))?;
-        let mut s2_hash = s2.with_bytes(|s2| hash(digest, s2))?;
-        let result = hasher.update(&s2_hash);
-        zeroize::Zeroize::zeroize(&mut *s2_hash);
-        result?;
-        let mut expected = hasher.finish()?;
-        let matches = expected.len() == received.len() && openssl::memcmp::eq(&expected, received);
-        zeroize::Zeroize::zeroize(&mut *expected);
-        Ok::<bool, openssl::error::ErrorStack>(matches)
-    };
-    calculate().unwrap_or(false)
+    server_hashed_password(digest, secrets, timestamp).is_ok_and(|expected| {
+        expected.len() == received.len() && openssl::memcmp::eq(&expected, received)
+    })
 }
 
 fn protocol_error(kind: ProtocolErrorKind) -> ProtocolError {
@@ -11721,3 +11910,7 @@ mod kmip30_draft_payload_tests;
 #[cfg(test)]
 #[path = "../tests/unit/hashed_password_proof_tests.rs"]
 mod hashed_password_proof_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/conformance_review_tests.rs"]
+mod conformance_review_tests;

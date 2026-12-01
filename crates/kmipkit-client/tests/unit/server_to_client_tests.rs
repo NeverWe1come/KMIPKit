@@ -1363,3 +1363,146 @@ fn put_validates_required_fields_and_preserves_a_v3_reference() {
     assert_eq!(item.result_status().unwrap().raw(), 0);
     assert!(item.with_response_payload(|_| ()).is_none());
 }
+
+fn single_incoming_xml(
+    version: ProtocolVersion,
+    auth: &str,
+    operation: &str,
+    payload: &str,
+) -> IncomingServerBatch {
+    let count = if version.major() == 2 {
+        r#"<BatchCount type="Integer" value="1"/>"#
+    } else {
+        ""
+    };
+    let doc = format!(
+        r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{}"/><ProtocolVersionMinor type="Integer" value="{}"/></ProtocolVersion>{auth}{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="{operation}"/><RequestPayload>{payload}</RequestPayload></BatchItem></RequestMessage>"#,
+        version.major(),
+        version.minor(),
+    );
+    IncomingServerBatch::from_encoded_bytes(
+        doc.as_bytes(),
+        WireEncoding::Xml,
+        &CodecLimits::defaults(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn query_s2c_encodes_rng_fallback_and_rejects_missing_server_information() {
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let mut handler = TestHandler::default();
+        for (function, status) in [("QueryRNGs", 0), ("QueryServerInformation", 1)] {
+            let batch = single_incoming_xml(
+                version,
+                "",
+                "Query",
+                &format!(r#"<QueryFunction type="Enumeration" value="{function}"/>"#),
+            );
+            let response = ServerRequestDispatcher::new()
+                .dispatch(&batch, &mut handler)
+                .unwrap();
+            let item = response.batch_items().next().unwrap();
+            assert_eq!(item.result_status().unwrap().raw(), status);
+            if status == 0 {
+                assert_eq!(
+                    item.with_response_payload(|payload| {
+                        let rng = &payload.children()[0];
+                        assert_eq!(
+                            rng.tag().raw(),
+                            kmipkit_ttlv::KmipTag::RNGParameters.as_u32()
+                        );
+                        rng.as_structure().unwrap().children()[0].with_value(|value| {
+                            matches!(value, kmipkit_ttlv::ValueView::Enumeration(1))
+                        })
+                    }),
+                    Some(true)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hashed_password_s2c_checks_credentials_and_proves_success_in_all_versions() {
+    use openssl::hash::{Hasher, MessageDigest};
+    let timestamp = 1234_i64;
+    let s1 = [0xA5; 32];
+    let s2 = [0x73; 32];
+    let mut request_hash = Hasher::new(MessageDigest::sha256()).unwrap();
+    request_hash.update(&s1).unwrap();
+    request_hash.update(&timestamp.to_be_bytes()).unwrap();
+    let prefix = request_hash.finish().unwrap();
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    let auth = |hash| {
+        format!(
+            r#"<Authentication><Credential><CredentialType type="Enumeration" value="HashedPassword"/><CredentialValue><Username type="TextString" value="test-peer"/><TimeStamp type="DateTimeExtended" value="{timestamp}"/><HashedPassword type="ByteString" value="{hash}"/></CredentialValue></Credential></Authentication>"#
+        )
+    };
+    let correct = auth(hex(&[prefix.as_ref(), &s2].concat()));
+    let invalid = auth(hex(&[0; 64]));
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let mut dispatcher = ServerRequestDispatcher::new();
+        dispatcher
+            .set_hashed_password(
+                "test-peer".into(),
+                6,
+                kmipkit_protocol::SecretBytes::new(s1.to_vec()),
+                kmipkit_protocol::SecretBytes::new(s2.to_vec()),
+                true,
+            )
+            .unwrap();
+        for (auth, accepted) in [
+            ("", false),
+            (invalid.as_str(), false),
+            (correct.as_str(), true),
+            (correct.as_str(), false),
+        ] {
+            let id_type = if version.major() == 3 {
+                "Identifier"
+            } else {
+                "TextString"
+            };
+            let payload = format!(r#"<UniqueIdentifier type="{id_type}" value="test-object"/>"#);
+            let batch = single_incoming_xml(version, auth, "Notify", &payload);
+            let mut handler = TestHandler::default();
+            let response = dispatcher.dispatch(&batch, &mut handler).unwrap();
+            assert_eq!(handler.notify_called, accepted);
+            let item = response.batch_items().next().unwrap();
+            if accepted {
+                assert_eq!(item.result_status().unwrap().raw(), 0);
+                let header = response.header();
+                let timestamp = header.time_stamp();
+                let expected = crate::execute::server_hashed_password(
+                    MessageDigest::sha256(),
+                    &(
+                        kmipkit_protocol::SecretBytes::new(s1.to_vec()),
+                        kmipkit_protocol::SecretBytes::new(s2.to_vec()),
+                    ),
+                    timestamp,
+                )
+                .unwrap();
+                assert_eq!(
+                    header.with_server_hashed_password(|value| value == expected.as_slice()),
+                    Some(true)
+                );
+            } else {
+                assert_eq!(item.result_reason().unwrap().raw(), 3);
+            }
+        }
+    }
+}

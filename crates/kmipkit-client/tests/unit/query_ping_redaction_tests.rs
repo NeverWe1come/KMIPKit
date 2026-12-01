@@ -44,6 +44,7 @@ fn query_request_and_success_diagnostics_redact_ttlv_text_values() {
         None,
         None,
         Some(test_structure([
+            test_item(0x0042_005c, kmipkit_ttlv::Value::enumeration(QUERY)),
             test_item(
                 PROTECTION_STORAGE_MASKS,
                 kmipkit_ttlv::Value::structure(test_structure([])),

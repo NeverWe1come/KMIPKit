@@ -78,6 +78,7 @@ pub struct RawTlsTransport {
     resolver: Resolver,
     worker: Option<ClientWorker>,
     retained: Option<Arc<ReversalSlot>>,
+    resumed: Option<Arc<ReversalSlot>>,
     #[cfg(test)]
     observer: Option<SecretBufferObserver>,
     #[cfg(test)]
@@ -109,6 +110,7 @@ impl RawTlsTransport {
             resolver: Resolver::system(),
             worker: None,
             retained: None,
+            resumed: None,
             #[cfg(test)]
             observer: None,
             #[cfg(test)]
@@ -125,7 +127,11 @@ impl RawTlsTransport {
     /// Call this only for an explicit Set Endpoint Role exchange. After validating
     /// the response, consume this transport to take ownership of the connection.
     pub fn prepare_role_reversal(&mut self) {
-        self.retained = Some(Arc::new(std::sync::Mutex::new(None)));
+        self.retained = Some(
+            self.resumed
+                .clone()
+                .unwrap_or_else(|| Arc::new(std::sync::Mutex::new(None))),
+        );
     }
 
     /// Takes ownership of the connection retained after an exchange.
@@ -138,6 +144,7 @@ impl RawTlsTransport {
                 worker: self.worker.take(),
                 connection,
                 policy: self.configuration.timeouts(),
+                transport: Some(self),
             },
         ))
     }
@@ -210,6 +217,46 @@ impl RawTlsTransport {
                 error,
             )
         })?;
+
+        if let Some(connection) = self.resumed.clone() {
+            if wire_encoding != WireEncoding::Ttlv {
+                return Err(reversal_unavailable());
+            }
+            let worker = self.worker.as_ref().ok_or_else(reversal_unavailable)?;
+            return worker
+                .exchange(total_deadline, move |control| async move {
+                    let mut channel = connection
+                        .lock()
+                        .map_err(|_| reversal_unavailable())?
+                        .take()
+                        .ok_or_else(reversal_unavailable)?;
+                    channel
+                        .deadlines
+                        .begin_exchange(
+                            timeout_duration(policy.read()),
+                            timeout_duration(policy.write()),
+                            total_deadline,
+                            control.clone(),
+                        )
+                        .map_err(|error| io_error(error, control.delivery_state()))?;
+                    channel.control = control;
+                    let response = channel
+                        .exchange(
+                            request_owner.as_slice(),
+                            WireEncoding::Ttlv,
+                            max_response_bytes,
+                            #[cfg(test)]
+                            None,
+                            #[cfg(test)]
+                            None,
+                        )
+                        .await?;
+                    channel.deadlines.finish_exchange();
+                    *connection.lock().map_err(|_| reversal_unavailable())? = Some(channel);
+                    Ok(response)
+                })
+                .map_err(worker_error);
+        }
 
         self.tls
             .refresh_if_changed(&mut self.configuration)
@@ -478,6 +525,9 @@ pub(crate) trait RoleReversedChannel: Send {
     ) -> Result<TransportResponse, TransportError>;
     fn send(&mut self, bytes: &[u8], timeout: Option<Duration>) -> Result<(), TransportError>;
     fn close(&mut self) -> Result<(), TransportError>;
+    fn resume_client(&mut self) -> Option<RawTlsTransport> {
+        None
+    }
 }
 
 /// An established TLS connection operating in role-reversed mode.
@@ -521,6 +571,12 @@ impl RawTlsRoleReversedStream {
         self.channel.send(response_bytes, timeout)
     }
 
+    /// Reactivates an outbound raw TLS transport on this connection.
+    #[must_use]
+    pub fn resume_client(&mut self) -> Option<RawTlsTransport> {
+        self.channel.resume_client()
+    }
+
     /// Closes the role-reversed stream.
     ///
     /// # Errors
@@ -537,6 +593,7 @@ struct ClientRoleReversedChannel {
     worker: Option<ClientWorker>,
     connection: Arc<ReversalSlot>,
     policy: TimeoutPolicy,
+    transport: Option<RawTlsTransport>,
 }
 
 impl ClientRoleReversedChannel {
@@ -620,8 +677,17 @@ impl RoleReversedChannel for ClientRoleReversedChannel {
         self.exchange(timeout, Some(request), 0).map(|_| ())
     }
 
+    fn resume_client(&mut self) -> Option<RawTlsTransport> {
+        let mut transport = self.transport.take()?;
+        transport.worker = self.worker.take();
+        transport.resumed = Some(Arc::clone(&self.connection));
+        Some(transport)
+    }
+
     fn close(&mut self) -> Result<(), TransportError> {
-        self.worker.take();
+        if self.worker.take().is_none() {
+            return Ok(());
+        }
         self.connection
             .lock()
             .map_err(|_| reversal_unavailable())?

@@ -2410,6 +2410,22 @@ class BatchItemResult(_BatchItemResultNativeState):
         """Return Get's typed result and its owned opaque Any Object, when available."""
         return self._get_response
 
+    def ephemeral_unique_identifiers(self) -> tuple[extensions.UniqueIdentifier, ...]:
+        """Return identifiers retained by a KMIP 3.0 Ephemeral response."""
+        item = self._native_response_item
+        if item is None:
+            return ()
+        count = _client_scalar("uint64_t", lib.kmipkit_client_batch_item_response_ephemeral_identifier_count_v1, item)
+        identifiers = []
+        with _NATIVE_CALL_LOCK:
+            for index in range(count):
+                value = _initialize_unique_identifier_output()
+                _raise_abi_status(lib.kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(
+                    item._pointer(), index, value,
+                ))
+                identifiers.append(_read_unique_identifier(value))
+        return tuple(identifiers)
+
     def locate_response(self) -> LocateResponse | None:
         """Return Locate's optional count and identifiers in server order, when available."""
         return self._locate_response

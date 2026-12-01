@@ -12,6 +12,7 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import IntEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,7 @@ from ._handles import (
 )
 from ._protocol_version import ProtocolVersion
 from .client import (
+    Client,
     CredentialEncoding,
     SetEndpointRoleResponse,
     TransportInput,
@@ -429,6 +431,16 @@ class S2cCapabilities:
                     errors.raise_for_status(4)
 
 
+class PutIdentifierType(IntEnum):
+    """Original TTLV type of a replaced identifier."""
+    INTEGER = 2
+    ENUMERATION = 5
+    TEXT_STRING = 7
+    IDENTIFIER = 12
+    REFERENCE = 13
+    NAME_REFERENCE = 14
+
+
 @dataclass(slots=True)
 class PutItemDetails:
     """Details of an incoming S2C Put request item."""
@@ -438,6 +450,7 @@ class PutItemDetails:
     replaced_unique_identifier: bytes | None
     object_item: ttlv.TtlvItem | None = None
     attributes: ttlv.Structure | None = None
+    replaced_identifier_type: PutIdentifierType | None = None
 
     def close(self) -> None:
         if self.object_item is not None:
@@ -1154,9 +1167,31 @@ class ClientListenerConnection(_S2cHandle):
 
 
 class RoleReversedSession(_S2cHandle):
-    """Role-reversed session handle."""
+    """Receive and respond to server requests over a reversed connection.
+
+    Originating S2C operations as a server is outside this session API.
+    """
 
     _release_name = "kmipkit_role_reversed_session_release"
+
+    def resume_client(
+        self, timeout_ms: int | None = None, limits: ttlv.CodecLimits | None = None,
+    ) -> Client:
+        """Acknowledge the return to the client role and reuse this TLS connection."""
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(_client_lib.kmipkit_role_reversed_session_resume_client_v1(
+                    self._pointer(), limits_ptr, raw_timeout, output,
+                ))
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        return _wrap_owned_handle(Client, output[0])
 
     def recv_batch(
         self, timeout_ms: int | None = None, limits: ttlv.CodecLimits | None = None
@@ -1426,12 +1461,18 @@ class IncomingServerBatch(_S2cHandle):
             if attrs[0] != _client_ffi.NULL
             else None
         )
+        kind = _client_ffi.new("uint32_t *")
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
+                self._pointer(), raw_idx, kind,
+            ))
         return PutItemDetails(
             put_function=int(fn[0]),
             unique_identifier=uid,
             replaced_unique_identifier=ruid,
             object_item=item_obj,
             attributes=attrs_obj,
+            replaced_identifier_type=PutIdentifierType(kind[0]) if kind[0] else None,
         )
 
     def query_item(self, index: int) -> int:
@@ -1484,6 +1525,20 @@ class ServerRequestDispatcher(_S2cHandle):
         if output[0] == _client_ffi.NULL:
             errors.raise_for_status(7)
         return _wrap_owned_handle(cls, output[0])
+
+    def set_hashed_password(
+        self, username: str, s1: bytes, s2: bytes, *, algorithm: int = 6, required: bool = True,
+    ) -> None:
+        """Configure the expected S2C Hashed Password credential and response proof."""
+        username_bytes = _utf8_bytes(username)
+        algorithm = _integer_range(algorithm, 0, 0xFFFF_FFFF)
+        if not isinstance(s1, bytes) or not isinstance(s2, bytes) or not isinstance(required, bool):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(_client_lib.kmipkit_server_request_dispatcher_set_hashed_password_v1(
+                self._pointer(), username_bytes, len(username_bytes), algorithm,
+                s1, len(s1), s2, len(s2), int(required),
+            ))
 
     def dispatch_v6(
         self,
@@ -1681,12 +1736,17 @@ class ServerRequestDispatcher(_S2cHandle):
                     except Exception:
                         attrs_struct = None
 
+                view_address = ctypes.cast(item_view_ptr, ctypes.c_void_p).value
+                kind = _client_lib.kmipkit_server_put_item_view_replaced_identifier_type_v1(
+                    _client_ffi.cast("const void *", view_address),
+                )
                 put_details = PutItemDetails(
                     put_function=put_function,
                     unique_identifier=uid,
                     replaced_unique_identifier=ruid,
                     object_item=obj_item,
                     attributes=attrs_struct,
+                    replaced_identifier_type=PutIdentifierType(kind) if kind else None,
                 )
                 try:
                     res = handler.handle_put(iv, put_details)
@@ -2384,6 +2444,7 @@ __all__ = [
     "ListenerOptions",
     "ListenerTransportConfiguration",
     "ListenerTransportConfigurationBuilder",
+    "PutIdentifierType",
     "PutItemDetails",
     "RoleReversedSession",
     "S2cCapabilities",

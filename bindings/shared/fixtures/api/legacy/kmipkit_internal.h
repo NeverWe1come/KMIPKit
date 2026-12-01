@@ -4814,7 +4814,8 @@ int32_t kmipkit_client_reverse_endpoint_role_v1(kmipkit_client_t ** client, kmip
 int32_t kmipkit_client_listener_connection_close(kmipkit_client_listener_connection_t * connection);
 void kmipkit_client_listener_connection_release(kmipkit_client_listener_connection_t * connection);
 
-/* Role-Reversed Session */
+/* Role-reversed sessions receive and respond to server requests.
+ * Originating S2C operations as a server is outside this session API. */
 int32_t kmipkit_role_reversed_session_recv_batch(kmipkit_role_reversed_session_t * session, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_incoming_server_batch_t ** out_batch);
 int32_t kmipkit_role_reversed_session_send_response(kmipkit_role_reversed_session_t * session, kmipkit_response_message_t * response, uint64_t timeout_ms);
 int32_t kmipkit_role_reversed_session_close(kmipkit_role_reversed_session_t * session);
@@ -4995,6 +4996,51 @@ int32_t kmipkit_client_batch_item_response_set_defaults_present(kmipkit_client_b
 int32_t kmipkit_client_batch_item_response_poll_ttlv(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_ttlv_structure_t ** out_response_ttlv);
 int32_t kmipkit_client_batch_item_response_query_async_requests_ttlv(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_ttlv_structure_t ** out_response_ttlv);
 
+
+/* Replaced Unique Identifier type returned by the Put accessors. The values
+ * for present identifiers are the corresponding TTLV item types. */
+typedef enum kmipkit_put_identifier_type {
+    KMIPKIT_PUT_IDENTIFIER_ABSENT = 0,
+    KMIPKIT_PUT_IDENTIFIER_INTEGER = 2,
+    KMIPKIT_PUT_IDENTIFIER_ENUMERATION = 5,
+    KMIPKIT_PUT_IDENTIFIER_TEXT_STRING = 7,
+    KMIPKIT_PUT_IDENTIFIER_IDENTIFIER = 12,
+    KMIPKIT_PUT_IDENTIFIER_REFERENCE = 13,
+    KMIPKIT_PUT_IDENTIFIER_NAME_REFERENCE = 14
+} kmipkit_put_identifier_type_t;
+
+/* Returns a kmipkit_put_identifier_type_t as int32_t. Pass the original Put
+ * callback view on the dispatching thread. Other views return ABSENT. */
+int32_t kmipkit_server_put_item_view_replaced_identifier_type_v1(const kmipkit_server_request_item_view_v1_t *view);
+int32_t kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
+int32_t kmipkit_role_reversed_session_resume_client_v1(kmipkit_role_reversed_session_t *session, kmipkit_codec_limits_t *limits, uint64_t timeout_ms, kmipkit_client_t **out_client);
+int32_t kmipkit_server_request_dispatcher_set_hashed_password_v1(kmipkit_server_request_dispatcher_t *dispatcher, const uint8_t *username, uint64_t username_len, uint32_t algorithm, const uint8_t *s1, uint64_t s1_len, const uint8_t *s2, uint64_t s2_len, uint8_t required);
+int32_t kmipkit_revoke_builder_create_without_reason_v1(kmipkit_revoke_builder_t **out_builder);
+int32_t kmipkit_client_batch_item_response_ephemeral_identifier_count_v1(kmipkit_client_batch_item_response_t *item, uint64_t *out_count);
+int32_t kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(kmipkit_client_batch_item_response_t *item, uint64_t index, kmipkit_unique_identifier_v1_t *out);
+
+int32_t kmipkit_client_configuration_with_strict_endpoint_role_v1(kmipkit_client_configuration_t * configuration, kmipkit_client_configuration_t ** out_configuration);
+int32_t kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(kmipkit_server_request_dispatcher_t ** out_dispatcher);
+int32_t kmipkit_activate_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_archive_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_destroy_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_recover_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_get_attributes_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    const kmipkit_attribute_reference_v1_t *attribute_references,
+    uint64_t attribute_reference_count,
+    kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_get_attribute_list_builder_create_v1(
+    const kmipkit_unique_identifier_v1_t *unique_identifier,
+    kmipkit_fluent_builder_t **out_builder);
 
 #ifdef __cplusplus
 }

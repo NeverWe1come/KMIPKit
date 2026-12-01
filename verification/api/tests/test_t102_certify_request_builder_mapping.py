@@ -176,7 +176,7 @@ KMIPKIT_0096_ATTRIBUTE_POSITION_DECLARATION_IDS = {
 # KMIPKIT-0093 adds 2,077 catalog-backed fluent tag declarations and corrects
 # the generated KMIP 3.0 Object Class Mask paths from enumeration to bitmask.
 # The reviewed C fluent lifecycle additions extend typed object attributes.
-DECLARATIONS_SHA256 = "3b10ee85a8b6c9828700d9e60a553aa2081eac72e2230d967d3e4f7102a6d74d"
+DECLARATIONS_SHA256 = "ace838cd1d652052242066a8d4248b9cd679638613eea2b10e4b10b898df07c9"
 OPERATIONS_SHA256 = "a145dce290f22a34499485f573c73513698d0d2323d45dcd7a64c86b79a0976f"
 
 

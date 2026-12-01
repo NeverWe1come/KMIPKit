@@ -226,6 +226,13 @@ int32_t kmipkit_login_builder_create(uint8_t has_lease_time_interval, uint32_t l
 int32_t kmipkit_logout_builder_create(kmipkit_ttlv_structure_t * ticket, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_modify_attribute_builder_create(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_ttlv_item_t * current_attribute, kmipkit_ttlv_item_t * new_attribute, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_obtain_lease_builder_create(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_fluent_builder_t ** out_builder);
+int32_t kmipkit_pkcs11_builder_create_function_v1(uint32_t function_type, uint32_t function, kmipkit_ttlv_structure_t *interface, const kmipkit_byte_span_v1_t *correlation_value, kmipkit_ttlv_structure_t *input_parameters, kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_set_constraints_builder_add_object_type_v1(kmipkit_fluent_builder_t *builder, uint32_t object_type);
+int32_t kmipkit_delegated_login_builder_add_operation_v1(kmipkit_fluent_builder_t *builder, uint32_t operation);
+
+int32_t kmipkit_set_constraints_builder_add_constraint_v1(kmipkit_fluent_builder_t *builder, const uint32_t *object_types, uint64_t object_type_count, const kmipkit_byte_span_v1_t *object_groups, uint64_t object_group_count, kmipkit_attribute_set_t *attributes);
+int32_t kmipkit_delegated_login_builder_add_right_v1(kmipkit_fluent_builder_t *builder, const uint32_t *operations, uint64_t operation_count, const kmipkit_unique_identifier_v1_t *objects, uint64_t object_count, const kmipkit_byte_span_v1_t *object_groups, uint64_t object_group_count, uint8_t has_usage_limits, int64_t total, int64_t count, uint32_t unit);
+
 int32_t kmipkit_pkcs11_builder_create(kmipkit_ttlv_structure_t * function, kmipkit_ttlv_structure_t * interface_structure, const kmipkit_byte_span_v1_t * correlation_value, kmipkit_ttlv_structure_t * input_parameters, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_poll_builder_create(const kmipkit_byte_span_v1_t * correlation_value, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_process_builder_create(const kmipkit_byte_span_v1_t * correlation_value, kmipkit_fluent_builder_t ** out_builder);
@@ -240,6 +247,8 @@ int32_t kmipkit_rng_retrieve_builder_create(int32_t data_length, kmipkit_fluent_
 int32_t kmipkit_rng_seed_builder_create(const kmipkit_byte_span_v1_t * data, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_set_constraints_builder_create(kmipkit_ttlv_structure_t * constraints, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_set_defaults_builder_create(kmipkit_ttlv_structure_t * defaults_information, kmipkit_fluent_builder_t ** out_builder);
+/* Exchanges the message only. Use kmipkit_client_reverse_endpoint_role_v1
+ * to change the transport role on the existing raw TLS connection. */
 int32_t kmipkit_set_endpoint_role_builder_create(uint32_t endpoint_role, const kmipkit_byte_span_v1_t * vendor_identification, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_validate_builder_create(kmipkit_ttlv_structure_t * const * certificates, uint64_t certificate_count, const kmipkit_unique_identifier_v1_t * unique_identifiers, uint64_t unique_identifier_count, uint8_t has_validity_date, int64_t validity_date, kmipkit_fluent_builder_t ** out_builder);
 

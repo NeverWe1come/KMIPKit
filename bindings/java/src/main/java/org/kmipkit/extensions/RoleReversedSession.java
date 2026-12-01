@@ -8,7 +8,10 @@ import org.kmipkit.internal.NativeHandle;
 import org.kmipkit.message.ResponseMessage;
 import org.kmipkit.ttlv.CodecLimits;
 
-/** Connection that transitioned to Role Reversed state. */
+/**
+ * A reversed connection for receiving and responding to server requests.
+ * Originating S2C operations as a server is outside this session API.
+ */
 public final class RoleReversedSession implements AutoCloseable {
     private final NativeHandle handle;
 
@@ -18,6 +21,17 @@ public final class RoleReversedSession implements AutoCloseable {
 
     public static RoleReversedSession fromNativeHandle(long nativeHandle) {
         return new RoleReversedSession(nativeHandle);
+    }
+
+    /** Acknowledges the return to the client role on the same raw TLS connection. */
+    public Client resumeClient(CodecLimits limits, Duration timeout) {
+        Objects.requireNonNull(limits, "limits");
+        if (timeout == null || timeout.isNegative()) {
+            throw new InvalidInputException("timeout must be non-negative");
+        }
+        long[] nativeLimits = NativeExtensionRegistry.codecLimitValues(limits);
+        return Client.fromNativeHandle(handle.withValue(raw ->
+                NativeExtensionRegistry.roleReversedSessionResumeClient(raw, nativeLimits, timeout.toMillis())));
     }
 
     public IncomingServerBatch recvBatch(CodecLimits limits, Duration timeout) {
