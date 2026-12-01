@@ -81,3 +81,12 @@ add_test(
     NAME kmipkit_named_values_consumer
     COMMAND kmipkit_named_values_consumer
 )
+
+add_executable(kmipkit_fluent_typed_request_consumer tests/fluent_typed_request_consumer.c)
+target_compile_features(kmipkit_fluent_typed_request_consumer PRIVATE c_std_11)
+target_include_directories(kmipkit_fluent_typed_request_consumer PRIVATE include)
+target_link_libraries(kmipkit_fluent_typed_request_consumer PRIVATE "${KMIPKIT_FFI_LIBRARY}")
+set_target_properties(kmipkit_fluent_typed_request_consumer PROPERTIES
+    BUILD_RPATH "${KMIPKIT_TARGET_DIR}"
+)
+add_test(NAME kmipkit_fluent_typed_request_consumer COMMAND kmipkit_fluent_typed_request_consumer)

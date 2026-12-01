@@ -136,6 +136,48 @@ int32_t kmipkit_key_wrapping_specification_builder_build(kmipkit_key_wrapping_sp
 void kmipkit_key_wrapping_specification_builder_release(kmipkit_key_wrapping_specification_builder_t * builder);
 
 /* Fluent builder lifecycle and operation constructors (64/64 parity) */
+/* Selectors for attributes and protection storage masks. */
+#define KMIPKIT_FLUENT_SCOPE_OBJECT UINT32_C(0)
+#define KMIPKIT_FLUENT_SCOPE_COMMON UINT32_C(1)
+#define KMIPKIT_FLUENT_SCOPE_PRIVATE UINT32_C(2)
+#define KMIPKIT_FLUENT_SCOPE_PUBLIC UINT32_C(3)
+
+/* Native inputs for nested request fields. Use KMIPKIT_TTLV_ITEM_TYPE_* for item_type.
+ * Set number for numeric values and booleans (0 or 1), bytes for UTF-8, Byte String
+ * or Big Integer, and children/child_count for Structure. Inputs are borrowed and
+ * copied during the call. Tag is ignored by kmipkit_fluent_value_from_field_v1. */
+#ifndef KMIPKIT_FLUENT_FIELD_V1_DEFINED
+#define KMIPKIT_FLUENT_FIELD_V1_DEFINED
+typedef struct kmipkit_fluent_field_v1_t {
+    uint32_t tag;
+    uint32_t item_type;
+    int64_t number;
+    kmipkit_byte_span_v1_t bytes;
+    const struct kmipkit_fluent_field_v1_t *children;
+    uint64_t child_count;
+} kmipkit_fluent_field_v1_t;
+#endif
+
+int32_t kmipkit_fluent_structure_from_fields_v1(const kmipkit_fluent_field_v1_t *fields, uint64_t count, kmipkit_ttlv_structure_t **out_structure);
+int32_t kmipkit_fluent_item_from_field_v1(const kmipkit_fluent_field_v1_t *field, kmipkit_ttlv_item_t **out_item);
+int32_t kmipkit_fluent_value_from_field_v1(const kmipkit_fluent_field_v1_t *field, kmipkit_ttlv_value_t **out_value);
+/* Both setters copy their input. NULL clears an optional field. */
+int32_t kmipkit_fluent_builder_set_attribute_set_v1(kmipkit_fluent_builder_t *builder, uint32_t scope, kmipkit_attribute_set_t *attributes);
+int32_t kmipkit_fluent_builder_set_protection_storage_masks_v1(kmipkit_fluent_builder_t *builder, uint32_t scope, kmipkit_protection_storage_masks_builder_t *masks);
+int32_t kmipkit_fluent_builder_set_usage_limits_v1(kmipkit_fluent_builder_t *builder, int64_t total, int64_t count, uint32_t unit);
+int32_t kmipkit_logout_builder_create_with_ticket_v1(uint32_t ticket_type, const kmipkit_byte_span_v1_t *ticket_value, kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_validate_builder_add_certificate_v1(kmipkit_fluent_builder_t *builder, uint32_t certificate_type, const kmipkit_byte_span_v1_t *certificate_value);
+int32_t kmipkit_attribute_set_builder_add_field_v1(kmipkit_attribute_set_builder_t *builder, const kmipkit_fluent_field_v1_t *field);
+int32_t kmipkit_key_wrapping_specification_builder_set_key_information_v1(kmipkit_key_wrapping_specification_builder_t *builder, uint8_t mac_signature, const kmipkit_unique_identifier_v1_t *unique_identifier, kmipkit_cryptographic_parameters_t *parameters);
+int32_t kmipkit_fluent_builder_set_key_wrapping_specification_v1(kmipkit_fluent_builder_t *builder, kmipkit_key_wrapping_specification_builder_t *specification);
+int32_t kmipkit_create_builder_set_attribute_set_v1(kmipkit_create_builder_t *builder, kmipkit_attribute_set_t *attributes);
+int32_t kmipkit_create_builder_set_protection_storage_masks_builder_v1(kmipkit_create_builder_t *builder, kmipkit_protection_storage_masks_builder_t *masks);
+int32_t kmipkit_get_builder_create_v1(const kmipkit_unique_identifier_v1_t *unique_identifier, uint8_t has_key_format_type, uint32_t key_format_type, uint8_t has_key_wrap_type, uint32_t key_wrap_type, uint8_t has_key_compression_type, uint32_t key_compression_type, kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_join_split_key_builder_set_reference_threshold_v1(kmipkit_fluent_builder_t *builder, uint64_t index, uint32_t threshold);
+int32_t kmipkit_create_key_pair_builder_set_seed_v1(kmipkit_create_key_pair_builder_t *builder, const uint8_t *seed, uint64_t seed_len);
+int32_t kmipkit_locate_builder_create_with_attribute_set_v1(kmipkit_attribute_set_t *attributes, kmipkit_locate_builder_t **out_builder);
+int32_t kmipkit_locate_builder_set_object_class_mask_v1(kmipkit_locate_builder_t *builder, uint32_t mask);
+
 int32_t kmipkit_fluent_builder_set_asynchronous_indicator(kmipkit_fluent_builder_t * builder, uint32_t indicator);
 int32_t kmipkit_fluent_builder_validate(kmipkit_fluent_builder_t * builder);
 int32_t kmipkit_fluent_builder_build_batch_item(kmipkit_fluent_builder_t * builder, kmipkit_client_batch_item_t ** out_item);

@@ -1526,6 +1526,17 @@ pub struct kmipkit_server_request_handler_v7_t {
     >,
 }
 
+/// An ordered native field for nested structures and attributes in the C fluent API.
+#[repr(C)]
+pub struct kmipkit_fluent_field_v1_t {
+    pub tag: u32,
+    pub item_type: u32,
+    pub number: i64,
+    pub bytes: kmipkit_byte_span_v1_t,
+    pub children: *const Self,
+    pub child_count: u64,
+}
+
 /// S2C v8 handler with optional transaction callbacks for Undo batches.
 #[derive(Clone, Copy)]
 #[repr(C)]

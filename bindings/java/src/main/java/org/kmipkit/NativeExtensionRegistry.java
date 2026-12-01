@@ -904,6 +904,7 @@ public final class NativeExtensionRegistry {
             byte[][] trustCerts, int trustCertsEncoding,
             long readTimeoutMs, long writeTimeoutMs, long maxRequestBytes,
             String targetPath, byte[][] revocationLists, int revocationListsEncoding, int wireEncoding);
+    public static native void clientListenerSetExtensionRegistry(long listener, long registry);
     public static native int clientListenerGetPort(long rawListener);
     public static native long clientListenerAccept(long rawListener, long timeoutMs);
 
@@ -917,6 +918,8 @@ public final class NativeExtensionRegistry {
     public static native void roleReversedSessionClose(long rawSession);
 
     public static native long incomingServerBatchDecode(byte[] data, int encoding, long[] limits);
+    public static native long incomingServerBatchDecodeWithRegistry(
+            byte[] data, int encoding, long[] limits, long registry);
     public static native int[] incomingServerBatchProtocolVersion(long rawBatch);
     public static native int incomingServerBatchItemCount(long rawBatch);
     public static native long incomingServerBatchItemOperation(long rawBatch, int index);

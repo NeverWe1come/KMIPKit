@@ -16268,6 +16268,18 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerB
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerSetExtensionRegistry(
+        JNIEnv* env, jclass, jlong listener, jlong registry) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_client_listener_set_extension_registry_v1(
+                    from_java_handle<kmipkit_client_listener_t>(listener),
+                    from_java_handle<kmipkit_client_extension_registry_t>(registry));
+        });
+        return 0;
+    });
+}
+
 JNIEXPORT jint JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerGetPort(
         JNIEnv* env, jclass, jlong raw_listener) {
     return guarded<jint>(env, 0, [&] {
@@ -16416,19 +16428,26 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSess
     });
 }
 
-JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecode(
-        JNIEnv* env, jclass, jbyteArray data, jint encoding, jlongArray raw_limits) {
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecodeWithRegistry(
+        JNIEnv* env, jclass, jbyteArray data, jint encoding, jlongArray raw_limits, jlong registry) {
     return guarded<jlong>(env, 0, [&] {
         CodecLimits limits;
         if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
         std::vector<uint8_t> bytes;
         if (!read_bytes(env, data, limits.max_message_bytes(), bytes)) return static_cast<jlong>(0);
         return return_handle<kmipkit_incoming_server_batch_t>(env, [&](auto output) {
-            return kmipkit_incoming_server_batch_decode(
+            return kmipkit_incoming_server_batch_decode_with_registry_v1(
                     bytes.data(), static_cast<uint64_t>(bytes.size()),
-                    static_cast<uint32_t>(encoding), limits.get(), output);
+                    static_cast<uint32_t>(encoding), limits.get(),
+                    from_java_handle<kmipkit_client_extension_registry_t>(registry), output);
         });
     });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecode(
+        JNIEnv* env, jclass type, jbyteArray data, jint encoding, jlongArray raw_limits) {
+    return Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecodeWithRegistry(
+            env, type, data, encoding, raw_limits, 0);
 }
 
 JNIEXPORT jintArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchProtocolVersion(

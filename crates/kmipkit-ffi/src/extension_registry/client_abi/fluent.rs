@@ -1504,6 +1504,24 @@ pub extern "C" fn kmipkit_create_key_pair_builder_create(
     })
 }
 
+/// Copies the optional KMIP 3.0 key-pair seed into the builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_seed_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    seed: *const u8,
+    seed_len: u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(copy_transport_span(
+            seed,
+            seed_len,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        try_ffi!(update_key_pair_builder(builder, |state| state.seed(SecretBytes::new(bytes))));
+        SUCCESS
+    })
+}
+
 /// Sets the raw KMIP Cryptographic Algorithm Enumeration.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_create_key_pair_builder_set_algorithm(
@@ -2970,7 +2988,12 @@ fn locate_builder_request(
         return Err(ERROR_INVALID_INPUT);
     };
     let builder = builder.lock().map_err(|_| ERROR_INTERNAL)?;
-    let attributes = copy_attribute_set_from_handle(&builder.attributes)?;
+    let attributes = match &builder.attributes {
+        LocateBuilderAttributes::LegacyStructure(handle) => copy_attribute_set_from_handle(handle)?,
+        LocateBuilderAttributes::Typed(attributes) => {
+            super::fluent_parity::clone_attributes(attributes)?
+        }
+    };
     let mut request = LocateRequest::new(attributes);
     if let Some(value) = builder.maximum_items {
         request = request.with_maximum_items(value);
@@ -2983,6 +3006,9 @@ fn locate_builder_request(
     }
     if let Some(value) = builder.object_group_member {
         request = request.with_object_group_member(value);
+    }
+    if let Some(value) = builder.object_class_mask {
+        request = request.with_object_class_mask(value);
     }
     Ok((
         ClientRequest::Locate(request),
@@ -3027,26 +3053,48 @@ pub extern "C" fn kmipkit_locate_builder_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_builder);
-        let attributes = match reference_handle(attributes, Kind::Structure) {
-            Ok(handle) => handle,
-            Err(status) => return record_ffi_error(status),
-        };
-        if !matches!(attributes.value, HandleValue::Structure(_)) {
+        let handle = try_ffi!(reference_handle(attributes, Kind::Structure));
+        if !matches!(&handle.value, HandleValue::Structure(_)) {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        *out = try_ffi!(try_make_handle(
-            Kind::LocateBuilder,
-            HandleValue::LocateBuilder(Mutex::new(super::super::LocateBuilderState {
-                attributes,
-                maximum_items: None,
-                offset_items: None,
-                storage_status_mask: None,
-                object_group_member: None,
-                asynchronous_indicator: None,
-            })),
+        *out = try_ffi!(make_locate_builder(
+            LocateBuilderAttributes::LegacyStructure(handle)
         ));
         SUCCESS
     })
+}
+
+/// Creates a Locate builder from a typed Attribute Set.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_locate_builder_create_with_attribute_set_v1(
+    attributes: *mut kmipkit_attribute_set_t,
+    out_builder: *mut *mut kmipkit_locate_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_builder);
+        let attributes = try_ffi!(copy_attribute_set_model(attributes));
+        *out = try_ffi!(make_locate_builder(LocateBuilderAttributes::Typed(
+            attributes
+        )));
+        SUCCESS
+    })
+}
+
+fn make_locate_builder(
+    attributes: LocateBuilderAttributes,
+) -> FfiResult<*mut kmipkit_locate_builder_t> {
+    try_make_handle(
+        Kind::LocateBuilder,
+        HandleValue::LocateBuilder(Mutex::new(super::super::LocateBuilderState {
+            attributes,
+            maximum_items: None,
+            offset_items: None,
+            storage_status_mask: None,
+            object_group_member: None,
+            object_class_mask: None,
+            asynchronous_indicator: None,
+        })),
+    )
 }
 
 macro_rules! locate_builder_setter {
@@ -3091,6 +3139,13 @@ locate_builder_setter!(
     object_group_member,
     u32,
     ObjectGroupMember::from_raw
+);
+
+locate_builder_setter!(
+    kmipkit_locate_builder_set_object_class_mask_v1,
+    object_class_mask,
+    u32,
+    kmipkit_protocol::ObjectClassMask::from_raw
 );
 
 /// Sets the Request Header Asynchronous Indicator on a Locate builder.
@@ -3538,6 +3593,50 @@ pub extern "C" fn kmipkit_create_builder_set_protection_storage_masks(
             Err(status) => return record_ffi_error(status),
         };
         let handle = try_ffi!(reference_handle(builder, Kind::CreateBuilder));
+        let HandleValue::CreateBuilder(builder) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut state) = builder.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        state.protection_storage_masks = masks;
+        SUCCESS
+    })
+}
+
+/// Copies a typed Attribute Set into the generic Create builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_builder_set_attribute_set_v1(
+    builder: *mut kmipkit_create_builder_t,
+    attributes: *mut kmipkit_attribute_set_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let attributes = try_ffi!(copy_attribute_set_model(attributes));
+        let handle = read_handle!(builder, CreateBuilder);
+        let HandleValue::CreateBuilder(builder) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut state) = builder.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        state.attributes = attributes;
+        SUCCESS
+    })
+}
+
+/// Copies protection storage masks from the typed builder, or clears them with null.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_builder_set_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let masks = if masks.is_null() {
+            None
+        } else {
+            Some(try_ffi!(super::fluent_parity::masks_from_builder(masks)))
+        };
+        let handle = read_handle!(builder, CreateBuilder);
         let HandleValue::CreateBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };

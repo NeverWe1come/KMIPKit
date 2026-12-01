@@ -7286,7 +7286,8 @@ impl Client {
                 RequestDeliveryState::ResponseStarted,
             )
         })?;
-        Ok(crate::RoleReversedSession::new(stream))
+        Ok(crate::RoleReversedSession::new(stream)
+            .with_extension_registry(Some(self.configuration.shared_extension_registry())))
     }
 
     /// Executes one Derive Key request with caller-selected derivation inputs.

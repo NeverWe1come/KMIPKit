@@ -25,13 +25,20 @@ public final class IncomingServerBatch implements AutoCloseable {
     }
 
     public static IncomingServerBatch decode(byte[] data, WireEncoding encoding, CodecLimits limits) {
+        return decode(data, encoding, limits, null);
+    }
+
+    /** Decodes a batch and retains the registry for subsequent dispatch. */
+    public static IncomingServerBatch decode(byte[] data, WireEncoding encoding, CodecLimits limits,
+            @Nullable ClientExtensionRegistry registry) {
         Objects.requireNonNull(data, "data");
         Objects.requireNonNull(encoding, "encoding");
         Objects.requireNonNull(limits, "limits");
         NativeExtensionRegistry.ensureLoaded();
         long[] nativeLimits = NativeExtensionRegistry.codecLimitValues(limits);
-        long nativeHandle = NativeExtensionRegistry.incomingServerBatchDecode(
-                data, encoding.nativeValue(), nativeLimits);
+        long nativeHandle = NativeHandle.withNativeHandles(() ->
+                NativeExtensionRegistry.incomingServerBatchDecodeWithRegistry(
+                        data, encoding.nativeValue(), nativeLimits, registry == null ? 0 : registry.handle()));
         return new IncomingServerBatch(nativeHandle);
     }
 

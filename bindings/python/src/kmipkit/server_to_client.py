@@ -41,6 +41,7 @@ from .client import (
 )
 from .extensions import (
     AttributeReference,
+    ClientExtensionRegistry,
     ExtensionInformation,
     UNIQUE_IDENTIFIER_TEXT_KINDS,
     UniqueIdentifier,
@@ -974,6 +975,8 @@ class ClientListener(_S2cHandle):
         port: int,
         transport: ListenerTransportConfiguration,
         options: ListenerOptions | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> ClientListener:
         if not isinstance(host, str) or not host:
             errors.raise_for_status(4)
@@ -992,7 +995,14 @@ class ClientListener(_S2cHandle):
             errors.raise_for_status(status)
             if output[0] == _client_ffi.NULL:
                 errors.raise_for_status(7)
-            return _wrap_owned_handle(cls, output[0])
+            listener = _wrap_owned_handle(cls, output[0])
+            if extension_registry is not None:
+                try:
+                    listener.set_extension_registry(extension_registry)
+                except BaseException:
+                    listener.close()
+                    raise
+            return listener
         finally:
             for buf, _ in wipe_buffers:
                 _wipe_staging_buffer(buf)
@@ -1005,6 +1015,8 @@ class ClientListener(_S2cHandle):
         port: int,
         transport: ListenerTransportConfiguration,
         options: ListenerOptions | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> ClientListener:
         if not isinstance(host, str) or not host:
             errors.raise_for_status(4)
@@ -1023,11 +1035,31 @@ class ClientListener(_S2cHandle):
             errors.raise_for_status(status)
             if output[0] == _client_ffi.NULL:
                 errors.raise_for_status(7)
-            return _wrap_owned_handle(cls, output[0])
+            listener = _wrap_owned_handle(cls, output[0])
+            if extension_registry is not None:
+                try:
+                    listener.set_extension_registry(extension_registry)
+                except BaseException:
+                    listener.close()
+                    raise
+            return listener
         finally:
             for buf, _ in wipe_buffers:
                 _wipe_staging_buffer(buf)
             del owners
+
+    def set_extension_registry(self, registry: ClientExtensionRegistry | None) -> None:
+        """Set extension definitions for future accepted connections. None clears them."""
+        if registry is not None and not isinstance(registry, ClientExtensionRegistry):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            native = (
+                _client_ffi.NULL if registry is None else
+                _client_ptr("kmipkit_client_extension_registry_t *", registry._pointer())
+            )
+            errors.raise_for_status(
+                _client_lib.kmipkit_client_listener_set_extension_registry_v1(self._pointer(), native)
+            )
 
     def get_port(self) -> int:
         port = _client_ffi.new("uint16_t *")
@@ -1188,7 +1220,11 @@ class IncomingServerBatch(_S2cHandle):
         data: bytes | bytearray | memoryview,
         encoding: WireEncoding | ttlv.CodecLimits = WireEncoding.TTLV,
         limits: ttlv.CodecLimits | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> IncomingServerBatch:
+        if extension_registry is not None and not isinstance(extension_registry, ClientExtensionRegistry):
+            errors.raise_for_status(4)
         if isinstance(encoding, ttlv.CodecLimits):
             limits = encoding
             encoding = WireEncoding.TTLV
@@ -1199,21 +1235,16 @@ class IncomingServerBatch(_S2cHandle):
             output = _client_ffi.new("kmipkit_incoming_server_batch_t **")
             limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
             with _NATIVE_CALL_LOCK:
-                if encoding == WireEncoding.TTLV:
-                    status = _client_lib.kmipkit_incoming_server_batch_decode_ttlv(
-                        raw, len(raw), limits_ptr, output
-                    )
-                else:
-                    status = _client_lib.kmipkit_incoming_server_batch_decode(
-                        raw, len(raw), int(encoding), limits_ptr, output
-                    )
+                registry = (
+                    _client_ffi.NULL if extension_registry is None else
+                    _client_ptr("kmipkit_client_extension_registry_t *", extension_registry._pointer())
+                )
+                status = _client_lib.kmipkit_incoming_server_batch_decode_with_registry_v1(
+                    raw, len(raw), int(encoding), limits_ptr, registry, output,
+                )
         finally:
             if created_limits is not None:
                 created_limits.close()
-        errors.raise_for_status(status)
-        if output[0] == _client_ffi.NULL:
-            errors.raise_for_status(7)
-        return _wrap_owned_handle(cls, output[0])
         errors.raise_for_status(status)
         if output[0] == _client_ffi.NULL:
             errors.raise_for_status(7)
@@ -1224,8 +1255,12 @@ class IncomingServerBatch(_S2cHandle):
         cls,
         data: bytes | bytearray | memoryview,
         limits: ttlv.CodecLimits | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> IncomingServerBatch:
-        return cls.from_bytes(data, encoding=WireEncoding.TTLV, limits=limits)
+        return cls.from_bytes(
+            data, encoding=WireEncoding.TTLV, limits=limits, extension_registry=extension_registry,
+        )
 
     def protocol_version(self) -> ProtocolVersion:
         major = _client_ffi.new("uint32_t *")

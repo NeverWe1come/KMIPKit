@@ -22,6 +22,8 @@ from _test_support import (
     ttlv_structure as _test_ttlv_structure,
 )
 
+from test_extension_registry import VENDOR_IDENTIFIER, _shared_configuration_definition
+
 from kmipkit import (
     client,
     credentials,
@@ -141,6 +143,71 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
 
     root = request_header + batch_item1 + batch_item2 + batch_item3 + batch_item4 + batch_item5
     return _ttlv_test_item(0x00420078, 0x01, root)
+
+
+def _critical_extension_registry() -> extensions.ClientExtensionRegistry:
+    with _shared_configuration_definition("s2c-fixture", "s2c-fixture", "540092") as definition:
+        return extensions.create_client_extension_registry(
+            (definition,), extensions.default_extension_registry_limits(),
+        )
+
+
+def _critical_s2c_batch(extension_status: str = "registered") -> bytes:
+    version = _test_ttlv_structure(0x420069,
+        _ttlv_test_item(0x42006A, 2, _int_val(2)), _ttlv_test_item(0x42006B, 2, _int_val(1)))
+    header = _test_ttlv_structure(0x420077, version,
+        _test_ttlv_enumeration(0x42000E, 1), _ttlv_test_item(0x42000D, 2, _int_val(2)))
+    vendor_fields = [_ttlv_test_item(0x540092, 7, b"s2c-fixture")]
+    if extension_status == "malformed":
+        vendor_fields.append(_ttlv_test_item(0x540093, 7, b"unexpected"))
+    vendor = "unknown.vendor" if extension_status == "unknown" else VENDOR_IDENTIFIER
+    extension = _test_ttlv_structure(0x420051,
+        _ttlv_test_item(0x42009D, 7, vendor.encode()),
+        _ttlv_test_item(0x420026, 6, struct.pack(">Q", 1)),
+        _test_ttlv_structure(0x42009C, *vendor_fields))
+
+    def notify(item_id: bytes, *extensions: bytes) -> bytes:
+        return _test_ttlv_structure(0x42000F,
+            _test_ttlv_enumeration(0x42005C, 0x1B), _ttlv_test_item(0x420093, 8, item_id),
+            _test_ttlv_structure(0x420079, _ttlv_test_item(0x420094, 7, b"id")), *extensions)
+
+    return _test_ttlv_structure(0x420078, header, notify(b"first"), notify(b"second", extension))
+
+
+class _CriticalExtensionHandler(ServerRequestHandler):
+    def __init__(self):
+        self.calls = 0
+
+    def handle_notify(self, item, uid, attributes, deleted_references):
+        self.calls += 1
+        return S2cOperationResult.success()
+
+    def handle_discover_versions(self, item, versions):
+        raise AssertionError("expected Notify")
+
+    def handle_put(self, item, details):
+        raise AssertionError("expected Notify")
+
+    def handle_query(self, item, flags):
+        raise AssertionError("expected Notify")
+
+
+@pytest.mark.parametrize("extension_status", ["registered", "unknown", "malformed"])
+def test_s2c_critical_extension_preflight_uses_local_registry(extension_status: str) -> None:
+    with _critical_extension_registry() as registry:
+        batch = IncomingServerBatch.decode_ttlv(
+            _critical_s2c_batch(extension_status), extension_registry=registry,
+        )
+    # The batch retains the registry after the original handle is released.
+    with batch, ServerRequestDispatcher.create() as dispatcher:
+        handler = _CriticalExtensionHandler()
+        if extension_status == "registered":
+            with dispatcher.dispatch_v6(batch, handler) as response:
+                assert response.batch_item_count == handler.calls == 2
+        else:
+            with pytest.raises(errors.KmipKitError):
+                dispatcher.dispatch_v6(batch, handler)
+            assert handler.calls == 0
 
 
 def test_ttlv_v3_primitive_types() -> None:
@@ -352,7 +419,10 @@ def test_client_listener_end_to_end_network_exchange() -> None:
         .build()
     )
 
-    listener = ClientListener.bind_raw_tls("127.0.0.1", 0, cfg, ListenerOptions())
+    with _critical_extension_registry() as registry:
+        listener = ClientListener.bind_raw_tls(
+            "127.0.0.1", 0, cfg, ListenerOptions(), extension_registry=registry,
+        )
     port = listener.get_port()
     assert port > 0
 
@@ -382,7 +452,7 @@ def test_client_listener_end_to_end_network_exchange() -> None:
             )
             with socket.create_connection(("127.0.0.1", port)) as sock:
                 with ctx.wrap_socket(sock, server_hostname="localhost") as ssock:
-                    batch_bytes = _build_full_s2c_batch_bytes()
+                    batch_bytes = _critical_s2c_batch()
                     ssock.sendall(batch_bytes)
                     resp_data = bytearray()
                     while True:
@@ -405,22 +475,14 @@ def test_client_listener_end_to_end_network_exchange() -> None:
         # Server side
         conn = accepted_queue.get(timeout=6)
         inbound_batch = conn.recv_batch(timeout_ms=5000)
-        assert inbound_batch.item_count() == 5
+        assert inbound_batch.item_count() == 2
 
         # Dispatch ping
         dispatcher = ServerRequestDispatcher.create()
 
-        class S2cHandler(ServerRequestHandler):
-            def handle_discover_versions(self, item, versions):
-                return [(2, 1)], S2cOperationResult.success()
-
-            def handle_put(self, item, put_details):
-                return S2cOperationResult.success()
-
-            def handle_query(self, item, flags):
-                return S2cCapabilities(operations=[0x1C]), S2cOperationResult.success()
-
-        with dispatcher.dispatch_v6(inbound_batch, S2cHandler()) as response:
+        handler = _CriticalExtensionHandler()
+        with dispatcher.dispatch_v6(inbound_batch, handler) as response:
+            assert handler.calls == 2
             conn.send_response(response, timeout_ms=5000)
 
         # Role reversed session test
@@ -783,10 +845,12 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
     def reverse_peer(stream: ssl.SSLSocket) -> None:
         read_ttlv_frame(stream)
         stream.sendall(_build_set_endpoint_role_response(1, None))
-        stream.sendall(_build_full_s2c_batch_bytes())
+        stream.sendall(_critical_s2c_batch())
 
     port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reverse_peer)
-    with _make_conf() as config, ttlv.codec_limits_defaults() as limits:
+    with (_critical_extension_registry() as registry,
+          extensions.create_client_configuration(registry) as config,
+          ttlv.codec_limits_defaults() as limits):
         with client.Client.create_mtls(
             config, "127.0.0.1", port, [client_cert_der], client_key_der,
             [server_cert_der], tls_server_name="localhost",
@@ -794,8 +858,10 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
             with connection.reverse_endpoint_role(limits) as session:
                 assert connection.closed
                 with session.recv_batch(timeout_ms=3000, limits=limits) as batch:
-                    assert batch.item_count() == 5
-                    assert batch.operation_at(3) == 0x1B
+                    handler = _CriticalExtensionHandler()
+                    with ServerRequestDispatcher.create() as dispatcher:
+                        with dispatcher.dispatch_v6(batch, handler) as response:
+                            assert response.batch_item_count == handler.calls == 2
     peer.join(timeout=3)
     assert not peer.is_alive()
     assert failures.empty()

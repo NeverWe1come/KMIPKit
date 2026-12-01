@@ -29,6 +29,9 @@ use kmipkit_ttlv::{Item, StructureView};
 
 use crate::error::ClientError;
 
+use crate::extension_registry::ClientExtensionRegistry;
+use std::sync::Arc;
+
 const DISCOVER_VERSIONS_OPERATION: u32 = 0x0000_001E;
 const NOTIFY_OPERATION: u32 = 0x0000_001B;
 const PUT_OPERATION: u32 = 0x0000_001C;
@@ -155,7 +158,7 @@ pub struct IncomingServerBatch {
     message: RequestMessage,
     items: Vec<ServerRequestItemPayload>,
     encoding: WireEncoding,
-    extension_registry: Option<std::sync::Arc<crate::extension_registry::ClientExtensionRegistry>>,
+    extension_registry: Option<Arc<ClientExtensionRegistry>>,
 }
 
 impl IncomingServerBatch {
@@ -302,11 +305,16 @@ impl IncomingServerBatch {
 
     /// Associates the receiver's extension definitions with this batch.
     #[must_use]
-    pub fn with_extension_registry(
-        mut self,
-        registry: std::sync::Arc<crate::extension_registry::ClientExtensionRegistry>,
-    ) -> Self {
+    pub fn with_extension_registry(mut self, registry: Arc<ClientExtensionRegistry>) -> Self {
         self.extension_registry = Some(registry);
+        self
+    }
+
+    fn inherit_extension_registry(
+        mut self,
+        registry: Option<&Arc<ClientExtensionRegistry>>,
+    ) -> Self {
+        self.extension_registry = registry.cloned();
         self
     }
 
@@ -752,13 +760,25 @@ fn map_protocol_err(err: ProtocolError) -> ClientError {
 /// An established session operating under role reversal.
 pub struct RoleReversedSession {
     stream: RawTlsRoleReversedStream,
+    extension_registry: Option<Arc<ClientExtensionRegistry>>,
 }
 
 impl RoleReversedSession {
     /// Creates a session wrapping a raw-TLS role-reversed stream.
     #[must_use]
     pub fn new(stream: RawTlsRoleReversedStream) -> Self {
-        Self { stream }
+        Self {
+            stream,
+            extension_registry: None,
+        }
+    }
+
+    pub(crate) fn with_extension_registry(
+        mut self,
+        registry: Option<Arc<ClientExtensionRegistry>>,
+    ) -> Self {
+        self.extension_registry = registry;
+        self
     }
 
     /// Reads and decodes an incoming request batch from the server.
@@ -777,6 +797,7 @@ impl RoleReversedSession {
             .recv_server_request(max_bytes, timeout)
             .map_err(ClientError::transport)?;
         IncomingServerBatch::from_ttlv_bytes(resp.as_bytes(), limits)
+            .map(|batch| batch.inherit_extension_registry(self.extension_registry.as_ref()))
     }
 
     /// Sends a compiled response message to the server.
@@ -816,6 +837,7 @@ enum ListenerInner {
 /// A listener for incoming server-initiated KMIP connections.
 pub struct ClientListener {
     inner: ListenerInner,
+    extension_registry: Option<Arc<ClientExtensionRegistry>>,
 }
 
 impl ClientListener {
@@ -828,6 +850,7 @@ impl ClientListener {
         let listener = RawTlsListener::bind(config).map_err(ClientError::transport)?;
         Ok(Self {
             inner: ListenerInner::RawTls(listener),
+            extension_registry: None,
         })
     }
 
@@ -840,7 +863,13 @@ impl ClientListener {
         let listener = HttpsListener::bind(config).map_err(ClientError::transport)?;
         Ok(Self {
             inner: ListenerInner::Https(listener),
+            extension_registry: None,
         })
+    }
+
+    /// Sets the local extension definitions for subsequently accepted connections.
+    pub fn set_extension_registry(&mut self, registry: Option<Arc<ClientExtensionRegistry>>) {
+        self.extension_registry = registry;
     }
 
     /// Returns the local bound socket address.
@@ -878,12 +907,14 @@ impl ClientListener {
                 let conn = l.accept(timeout).map_err(ClientError::transport)?;
                 Ok(ClientListenerConnection {
                     inner: ConnectionInner::RawTls(conn),
+                    extension_registry: self.extension_registry.clone(),
                 })
             }
             ListenerInner::Https(l) => {
                 let conn = l.accept(timeout).map_err(ClientError::transport)?;
                 Ok(ClientListenerConnection {
                     inner: ConnectionInner::Https(conn, WireEncoding::Ttlv),
+                    extension_registry: self.extension_registry.clone(),
                 })
             }
         }
@@ -898,6 +929,7 @@ enum ConnectionInner {
 /// An established connection accepted by [`ClientListener`].
 pub struct ClientListenerConnection {
     inner: ConnectionInner,
+    extension_registry: Option<Arc<ClientExtensionRegistry>>,
 }
 
 impl ClientListenerConnection {
@@ -936,6 +968,7 @@ impl ClientListenerConnection {
                 IncomingServerBatch::from_encoded_bytes(resp.as_bytes(), enc, limits)
             }
         }
+        .map(|batch| batch.inherit_extension_registry(self.extension_registry.as_ref()))
     }
 
     /// Sends a response message to the server over the connection.
@@ -986,7 +1019,8 @@ impl ClientListenerConnection {
         match self.inner {
             ConnectionInner::RawTls(conn) => {
                 let stream = conn.into_role_reversed();
-                Ok(RoleReversedSession::new(stream))
+                Ok(RoleReversedSession::new(stream)
+                    .with_extension_registry(self.extension_registry))
             }
             ConnectionInner::Https(..) => Err(ClientError::transport(TransportError::new(
                 RequestDeliveryState::NotSent,

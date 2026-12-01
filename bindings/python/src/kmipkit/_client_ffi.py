@@ -31,6 +31,7 @@ else:
 
     int32_t kmipkit_credential_type_from_raw(uint32_t raw, uint32_t *out_raw);
     typedef struct kmipkit_client_configuration_t kmipkit_client_configuration_t;
+    typedef struct kmipkit_client_extension_registry_t kmipkit_client_extension_registry_t;
     typedef struct kmipkit_transport_config_t kmipkit_transport_config_t;
     typedef struct kmipkit_client_t kmipkit_client_t;
     typedef struct kmipkit_symmetric_key_builder_t kmipkit_symmetric_key_builder_t;
@@ -2517,6 +2518,9 @@ else:
         const kmipkit_listener_transport_config_v1_t * config,
         const kmipkit_listener_options_v1_t * options,
         kmipkit_client_listener_t ** out_listener);
+    int32_t kmipkit_client_listener_set_extension_registry_v1(
+        kmipkit_client_listener_t * listener,
+        kmipkit_client_extension_registry_t * registry);
     int32_t kmipkit_client_listener_get_port(
         kmipkit_client_listener_t * listener,
         uint16_t * out_port);
@@ -2563,6 +2567,13 @@ else:
         uint64_t length,
         uint32_t encoding,
         kmipkit_codec_limits_t * limits,
+        kmipkit_incoming_server_batch_t ** out_batch);
+    int32_t kmipkit_incoming_server_batch_decode_with_registry_v1(
+        const uint8_t * data,
+        uint64_t length,
+        uint32_t encoding,
+        kmipkit_codec_limits_t * limits,
+        kmipkit_client_extension_registry_t * registry,
         kmipkit_incoming_server_batch_t ** out_batch);
     int32_t kmipkit_incoming_server_batch_decode_ttlv(
         const uint8_t * data,

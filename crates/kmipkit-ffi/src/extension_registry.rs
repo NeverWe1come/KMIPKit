@@ -669,12 +669,18 @@ struct DeleteAttributeBuilderState {
     asynchronous_indicator: Option<u32>,
 }
 
+enum LocateBuilderAttributes {
+    LegacyStructure(Arc<Handle>),
+    Typed(AttributeSet),
+}
+
 struct LocateBuilderState {
-    attributes: Arc<Handle>,
+    attributes: LocateBuilderAttributes,
     maximum_items: Option<i32>,
     offset_items: Option<i32>,
     storage_status_mask: Option<StorageStatusMask>,
     object_group_member: Option<ObjectGroupMember>,
+    object_class_mask: Option<kmipkit_protocol::ObjectClassMask>,
     asynchronous_indicator: Option<u32>,
 }
 

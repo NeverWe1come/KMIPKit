@@ -9588,6 +9588,30 @@ pub extern "C" fn kmipkit_client_listener_bind_https_with_options_v1(
     })
 }
 
+/// Sets the registry for subsequently accepted connections. A null registry clears it.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_listener_set_extension_registry_v1(
+    listener: *mut kmipkit_client_listener_t,
+    registry: *mut kmipkit_client_extension_registry_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let registry = if registry.is_null() {
+            None
+        } else {
+            Some(try_ffi!(reference_registry(registry)))
+        };
+        let handle = read_handle!(listener, ClientListener);
+        let HandleValue::ClientListener(listener) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut listener) = listener.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        listener.set_extension_registry(registry);
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_listener_get_port(
     listener: *mut kmipkit_client_listener_t,
@@ -9887,7 +9911,34 @@ pub extern "C" fn kmipkit_incoming_server_batch_decode(
     out_batch: *mut *mut kmipkit_incoming_server_batch_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        kmipkit_incoming_server_batch_decode_with_registry_v1(
+            data,
+            length,
+            encoding,
+            limits,
+            ptr::null_mut(),
+            out_batch,
+        )
+    })
+}
+
+/// Decodes an incoming batch and retains the optional registry for dispatch.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_decode_with_registry_v1(
+    data: *const u8,
+    length: u64,
+    encoding: u32,
+    limits: *mut kmipkit_codec_limits_t,
+    registry: *mut kmipkit_client_extension_registry_t,
+    out_batch: *mut *mut kmipkit_incoming_server_batch_t,
+) -> i32 {
+    ffi_entrypoint(|| {
         let out = out_slot!(out_batch);
+        let registry = if registry.is_null() {
+            None
+        } else {
+            Some(try_ffi!(reference_registry(registry)))
+        };
         let span = try_ffi!(input_span(data, length, MAX_FFI_INPUT_BYTES));
         let limits_handle = read_handle!(limits, CodecLimits);
         let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
@@ -9903,7 +9954,10 @@ pub extern "C" fn kmipkit_incoming_server_batch_decode(
             Ok(batch) => {
                 *out = try_ffi!(try_make_handle(
                     Kind::IncomingServerBatch,
-                    HandleValue::IncomingServerBatch(Arc::new(batch)),
+                    HandleValue::IncomingServerBatch(Arc::new(match registry {
+                        Some(registry) => batch.with_extension_registry(registry),
+                        None => batch,
+                    })),
                 ));
                 SUCCESS
             }

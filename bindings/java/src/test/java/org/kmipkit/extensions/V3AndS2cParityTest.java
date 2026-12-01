@@ -594,6 +594,79 @@ class V3AndS2cParityTest {
     }
 
     @Test
+    void s2cCriticalExtensionUsesTheRegistryRetainedByTheBatch() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        byte[] marker = "registered".getBytes(StandardCharsets.UTF_8);
+        byte[] criticality = ByteBuffer.allocate(Long.BYTES).putLong(1).array();
+        ByteArrayOutputStream extension = new ByteArrayOutputStream();
+        extension.writeBytes(ttlvTestItem(0x42009D, 7, "example.vendor".getBytes(StandardCharsets.UTF_8)));
+        extension.writeBytes(ttlvTestItem(0x420026, 6, criticality));
+        extension.writeBytes(ttlvTestItem(0x42009C, 1, ttlvTestItem(0x540092, 7, marker)));
+        byte[] second = buildS2cBatchItem4Bytes();
+        ByteArrayOutputStream secondWithExtension = new ByteArrayOutputStream();
+        secondWithExtension.write(second, 8, second.length - 8);
+        secondWithExtension.writeBytes(ttlvTestItem(0x420051, 1, extension.toByteArray()));
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.writeBytes(buildS2cRequestHeaderBytes(2));
+        body.writeBytes(buildS2cBatchItem3Bytes());
+        body.writeBytes(ttlvTestItem(0x42000F, 1, secondWithExtension.toByteArray()));
+        byte[] message = ttlvTestItem(0x420078, 1, body.toByteArray());
+        AtomicInteger calls = new AtomicInteger();
+        ServerRequestHandler handler = new ServerRequestHandler() {
+            @Override
+            public S2cOperationResult handleDiscoverVersions(ItemView item, List<ProtocolVersion> versions,
+                    List<ProtocolVersion> supported) {
+                calls.incrementAndGet();
+                supported.add(new ProtocolVersion(2, 1));
+                return S2cOperationResult.success();
+            }
+
+            @Override
+            public S2cOperationResult handleNotify(ItemView item, byte[] identifier, byte[] attributes) {
+                calls.incrementAndGet();
+                return S2cOperationResult.success();
+            }
+
+            @Override
+            public S2cOperationResult handlePut(ItemView item, long function, byte[] identifier,
+                    byte[] replaced, byte[] object, byte[] attributes) {
+                throw new AssertionError("unexpected Put");
+            }
+
+            @Override
+            public S2cOperationResult handleQuery(ItemView item, long functions, S2cCapabilities capabilities) {
+                throw new AssertionError("unexpected Query");
+            }
+        };
+        try (ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+            try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(message, limits)) {
+                assertThrows(org.kmipkit.ClientOperationException.class, () -> dispatcher.dispatch(batch, handler));
+                assertEquals(0, calls.get());
+            }
+            IncomingServerBatch decoded;
+            try (RawTag raw = RawTag.fromRaw(0x540092);
+                 Tag tag = raw.checked();
+                 ExtensionIdentity identity = ExtensionIdentity.create("example.vendor", "s2c-fixture", "1");
+                 Compatibility compatibility = Compatibility.create(2, 1, 2, 1, "0.0.0", "99.0.0");
+                 TtlvPath path = TtlvPath.create(tag);
+                 TtlvValue value = TtlvValue.TextString(marker, limits);
+                 Discriminator discriminator = Discriminator.create(path, value);
+                 ExtensionSchema text = ExtensionSchema.scalar(TtlvItemType.TextString);
+                 ExtensionChildRule rule = ExtensionChildRule.required(tag, text);
+                 ExtensionSchema schema = ExtensionSchema.structure(List.of(rule), List.of(), false);
+                 ExtensionDefinition definition = ExtensionDefinition.create(identity, compatibility, discriminator, schema);
+                 ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                         List.of(definition), ExtensionRegistryLimits.defaults())) {
+                decoded = IncomingServerBatch.decode(message, WireEncoding.TTLV, limits, registry);
+            }
+            try (decoded; ResponseMessage reply = dispatcher.dispatch(decoded, handler)) {
+                assertEquals(2, reply.batchItemCount());
+                assertEquals(2, calls.get());
+            }
+        }
+    }
+
+    @Test
     void s2cUndoTransactionRollsBackPreviousOperations() throws Exception {
         ByteArrayOutputStream request = new ByteArrayOutputStream();
         request.writeBytes(buildS2cRequestHeaderBytes(2, 3));

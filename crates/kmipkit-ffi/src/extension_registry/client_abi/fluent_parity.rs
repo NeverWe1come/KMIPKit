@@ -48,7 +48,7 @@ fn clone_structure(structure: &Structure) -> FfiResult<Structure> {
     structure.view().try_clone().map_err(model_status)
 }
 
-fn clone_attributes(source: &AttributeSet) -> FfiResult<AttributeSet> {
+pub(super) fn clone_attributes(source: &AttributeSet) -> FfiResult<AttributeSet> {
     let mut items = Vec::new();
     items
         .try_reserve_exact(source.len())
@@ -310,6 +310,49 @@ pub(in crate::extension_registry) struct KeyWrappingSpecState {
     encoding_option: Option<u32>,
 }
 
+/// Sets either encryption or MAC/signature key information from its typed inputs.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+    mac_signature: u8,
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut crate::kmipkit_cryptographic_parameters_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if mac_signature > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let identifier = try_ffi!(read_required_uid(unique_identifier));
+        let parameters = try_ffi!(copy_optional_cryptographic_parameters_structure(parameters));
+        let mut information = Structure::new();
+        try_ffi!(push_field(
+            &mut information,
+            KmipTag::UniqueIdentifier,
+            identifier.into_value()
+        ));
+        if let Some(parameters) = parameters {
+            try_ffi!(push_field(
+                &mut information,
+                KmipTag::CryptographicParameters,
+                Value::structure(parameters)
+            ));
+        }
+        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
+        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        if mac_signature == 0 {
+            guard.encryption_key_information = Some(information);
+        } else {
+            guard.mac_signature_key_information = Some(information);
+        }
+        SUCCESS
+    })
+}
+
 /// Creates a Key Wrapping Specification builder with the required Wrapping Method enumeration.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_key_wrapping_specification_builder_create(
@@ -420,55 +463,81 @@ pub extern "C" fn kmipkit_key_wrapping_specification_builder_build(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = parity_out_slot!(out_structure);
-        let handle = read_handle!(builder, KeyWrappingSpecificationBuilder);
-        let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        };
-        let Ok(guard) = state.lock() else {
-            return record_ffi_error(ERROR_INTERNAL);
-        };
-        let mut structure = Structure::new();
-        let push_item = |target: &mut Structure, tag: KmipTag, val: Value| -> FfiResult<()> {
-            let item = Item::new(Tag::from(tag), val).map_err(model_status)?;
-            target.try_push(item).map_err(model_status)
-        };
-        try_ffi!(push_item(
-            &mut structure,
-            KmipTag::WrappingMethod,
-            Value::enumeration(guard.wrapping_method)
-        ));
-        if let Some(enc) = &guard.encryption_key_information {
-            try_ffi!(push_item(
-                &mut structure,
-                KmipTag::EncryptionKeyInformation,
-                Value::structure(try_ffi!(clone_structure(enc)))
-            ));
-        }
-        if let Some(mac) = &guard.mac_signature_key_information {
-            try_ffi!(push_item(
-                &mut structure,
-                KmipTag::MACSignatureKeyInformation,
-                Value::structure(try_ffi!(clone_structure(mac)))
-            ));
-        }
-        for name in &guard.attribute_names {
-            try_ffi!(push_item(
-                &mut structure,
-                KmipTag::AttributeName,
-                Value::text_string(name.clone())
-            ));
-        }
-        if let Some(opt) = guard.encoding_option {
-            try_ffi!(push_item(
-                &mut structure,
-                KmipTag::EncodingOption,
-                Value::enumeration(opt)
-            ));
-        }
+        let structure = try_ffi!(wrapping_from_builder(builder));
         *out = try_ffi!(try_make_handle(
             Kind::Structure,
             HandleValue::Structure(structure),
         ));
+        SUCCESS
+    })
+}
+
+fn wrapping_from_builder(
+    builder: *mut kmipkit_key_wrapping_specification_builder_t,
+) -> FfiResult<Structure> {
+    let handle = reference_handle(builder, Kind::KeyWrappingSpecificationBuilder)?;
+    let HandleValue::KeyWrappingSpecificationBuilder(state) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let guard = state.lock().map_err(|_| ERROR_INTERNAL)?;
+    let mut structure = Structure::new();
+    push_field(
+        &mut structure,
+        KmipTag::WrappingMethod,
+        Value::enumeration(guard.wrapping_method),
+    )?;
+    if let Some(enc) = &guard.encryption_key_information {
+        push_field(
+            &mut structure,
+            KmipTag::EncryptionKeyInformation,
+            Value::structure(clone_structure(enc)?),
+        )?;
+    }
+    if let Some(mac) = &guard.mac_signature_key_information {
+        push_field(
+            &mut structure,
+            KmipTag::MACSignatureKeyInformation,
+            Value::structure(clone_structure(mac)?),
+        )?;
+    }
+    for name in &guard.attribute_names {
+        push_field(
+            &mut structure,
+            KmipTag::AttributeName,
+            Value::text_string(name.clone()),
+        )?;
+    }
+    if let Some(opt) = guard.encoding_option {
+        push_field(
+            &mut structure,
+            KmipTag::EncodingOption,
+            Value::enumeration(opt),
+        )?;
+    }
+    Ok(structure)
+}
+
+/// Copies the current Key Wrapping Specification into a Get or Export request.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_key_wrapping_specification_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    specification: *mut kmipkit_key_wrapping_specification_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let specification = if specification.is_null() {
+            None
+        } else {
+            Some(try_ffi!(wrapping_from_builder(specification)))
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            match &mut state.request {
+                FluentSpec::Get { kws, .. } | FluentSpec::Export { kws, .. } => {
+                    *kws = specification;
+                }
+                _ => return Err(ERROR_INVALID_INPUT),
+            }
+            Ok(())
+        }));
         SUCCESS
     })
 }
@@ -537,6 +606,13 @@ enum FluentSpec {
     },
     DiscoverVersions(Option<Vec<ProtocolVersion>>),
     Export {
+        uid: Option<UniqueIdentifier>,
+        key_format_type: Option<u32>,
+        key_wrap_type: Option<u32>,
+        key_compression_type: Option<u32>,
+        kws: Option<Structure>,
+    },
+    Get {
         uid: Option<UniqueIdentifier>,
         key_format_type: Option<u32>,
         key_wrap_type: Option<u32>,
@@ -824,6 +900,31 @@ impl FluentBuilderState {
                     r = r.with_key_wrapping_specification(clone_structure(k)?);
                 }
                 ClientRequest::export(r)
+            }
+            FluentSpec::Get {
+                uid,
+                key_format_type,
+                key_wrap_type,
+                key_compression_type,
+                kws,
+            } => {
+                let mut r = kmipkit_protocol::GetRequest::new();
+                if let Some(u) = uid {
+                    r = r.with_unique_identifier(u.clone());
+                }
+                if let Some(k) = key_format_type {
+                    r = r.with_key_format_type(KeyFormatType::from_raw(*k));
+                }
+                if let Some(k) = key_wrap_type {
+                    r = r.with_key_wrap_type(KeyWrapType::from_raw(*k));
+                }
+                if let Some(k) = key_compression_type {
+                    r = r.with_key_compression_type(KeyCompressionType::from_raw(*k));
+                }
+                if let Some(k) = kws {
+                    r = r.with_key_wrapping_specification(clone_structure(k)?);
+                }
+                ClientRequest::Get(r)
             }
             FluentSpec::GetConstraints => ClientRequest::get_constraints(),
             FluentSpec::GetUsageAllocation { uid, usage_count } => {
@@ -1216,6 +1317,461 @@ pub extern "C" fn kmipkit_fluent_builder_set_asynchronous_indicator(
     })
 }
 
+struct FluentFieldBudget {
+    remaining_fields: usize,
+    remaining_bytes: u64,
+}
+
+impl FluentFieldBudget {
+    fn new() -> Self {
+        Self {
+            remaining_fields: CodecLimits::DEFAULT_MAX_ELEMENTS,
+            remaining_bytes: MAX_FFI_INPUT_BYTES,
+        }
+    }
+
+    fn bytes(&mut self, span: kmipkit_byte_span_v1_t) -> FfiResult<&[u8]> {
+        self.remaining_bytes = self
+            .remaining_bytes
+            .checked_sub(span.length)
+            .ok_or(ERROR_RESOURCE_LIMIT)?;
+        input_span(span.data, span.length, span.length)
+    }
+
+    fn text(&mut self, span: kmipkit_byte_span_v1_t) -> FfiResult<String> {
+        std::str::from_utf8(self.bytes(span)?)
+            .map(str::to_owned)
+            .map_err(|_| ERROR_INVALID_INPUT)
+    }
+}
+
+fn build_fluent_fields(
+    fields: *const crate::kmipkit_fluent_field_v1_t,
+    count: u64,
+    depth: usize,
+    budget: &mut FluentFieldBudget,
+) -> FfiResult<Structure> {
+    let mut result = Structure::new();
+    if count == 0 {
+        return Ok(result);
+    }
+    if depth >= CodecLimits::DEFAULT_MAX_STRUCTURE_DEPTH {
+        return Err(ERROR_RESOURCE_LIMIT);
+    }
+    let count = usize::try_from(count).map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    budget.remaining_fields = budget
+        .remaining_fields
+        .checked_sub(count)
+        .ok_or(ERROR_RESOURCE_LIMIT)?;
+    if fields.is_null() || !fields.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    // SAFETY: a nonempty array supplied to the C API is readable for the call.
+    for field in unsafe { std::slice::from_raw_parts(fields, count) } {
+        result
+            .try_push(fluent_field_item(field, depth, budget)?)
+            .map_err(model_status)?;
+    }
+    Ok(result)
+}
+
+fn fluent_field_value(
+    field: &crate::kmipkit_fluent_field_v1_t,
+    depth: usize,
+    budget: &mut FluentFieldBudget,
+) -> FfiResult<Value> {
+    Ok(match field.item_type {
+        0x01 => Value::structure(build_fluent_fields(
+            field.children,
+            field.child_count,
+            depth + 1,
+            budget,
+        )?),
+        0x02 => Value::integer(i32::try_from(field.number).map_err(|_| ERROR_INVALID_INPUT)?),
+        0x03 => Value::long_integer(field.number),
+        0x04 => Value::big_integer(budget.bytes(field.bytes)?.to_vec()),
+        0x05 => Value::enumeration(u32::try_from(field.number).map_err(|_| ERROR_INVALID_INPUT)?),
+        0x06 => Value::boolean(match field.number {
+            0 => false,
+            1 => true,
+            _ => return Err(ERROR_INVALID_INPUT),
+        }),
+        0x07 => Value::text_string(budget.text(field.bytes)?),
+        0x08 => Value::byte_string(budget.bytes(field.bytes)?.to_vec()),
+        0x09 => Value::date_time(field.number),
+        0x0A => Value::interval(u32::try_from(field.number).map_err(|_| ERROR_INVALID_INPUT)?),
+        0x0B => Value::date_time_extended(field.number),
+        0x0C => Value::identifier(budget.text(field.bytes)?),
+        0x0D => Value::reference(budget.text(field.bytes)?),
+        0x0E => Value::name_reference(budget.text(field.bytes)?),
+        _ => return Err(ERROR_INVALID_INPUT),
+    })
+}
+
+fn fluent_field_item(
+    field: &crate::kmipkit_fluent_field_v1_t,
+    depth: usize,
+    budget: &mut FluentFieldBudget,
+) -> FfiResult<Item> {
+    let tag = RawTag::new(field.tag)
+        .and_then(|raw| raw.try_checked())
+        .map_err(model_status)?;
+    Item::new(tag, fluent_field_value(field, depth, budget)?).map_err(model_status)
+}
+
+/// Copies an ordered list of native fields into a Structure accepted by a request builder.
+///
+/// # Safety
+///
+/// The field records, child arrays and spans must remain aligned and readable
+/// during the call. The output must be a valid writable handle slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_fluent_structure_from_fields_v1(
+    fields: *const crate::kmipkit_fluent_field_v1_t,
+    count: u64,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_structure);
+        let structure = try_ffi!(build_fluent_fields(
+            fields,
+            count,
+            0,
+            &mut FluentFieldBudget::new()
+        ));
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure)
+        ));
+        SUCCESS
+    })
+}
+
+/// Creates a named field for an attribute or managed object from a native field record.
+///
+/// # Safety
+///
+/// The field records, child arrays and spans must remain aligned and readable
+/// during the call. The output must be a valid writable handle slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_fluent_item_from_field_v1(
+    field: *const crate::kmipkit_fluent_field_v1_t,
+    out_item: *mut *mut kmipkit_ttlv_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_item);
+        if field.is_null() || !field.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller keeps the field and its inputs readable during this call.
+        let field = unsafe { &*field };
+        let item = try_ffi!(fluent_field_item(field, 0, &mut FluentFieldBudget::new()));
+        *out = try_ffi!(try_make_handle(Kind::Item, HandleValue::Item(item)));
+        SUCCESS
+    })
+}
+
+/// Copies a native scalar or list of child fields to a value for an attribute builder.
+///
+/// # Safety
+///
+/// The field records, child arrays and spans must remain aligned and readable
+/// during the call. The output must be a valid writable handle slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_fluent_value_from_field_v1(
+    field: *const crate::kmipkit_fluent_field_v1_t,
+    out_value: *mut *mut kmipkit_ttlv_value_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_value);
+        if field.is_null() || !field.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller keeps the field and its inputs readable during this call.
+        let field = unsafe { &*field };
+        let value = try_ffi!(fluent_field_value(field, 0, &mut FluentFieldBudget::new()));
+        *out = try_ffi!(try_make_handle(Kind::Value, HandleValue::Value(value)));
+        SUCCESS
+    })
+}
+
+/// Adds one standard attribute from native fields without an intermediate TTLV handle.
+///
+/// # Safety
+///
+/// The field records, child arrays and spans must remain aligned and readable
+/// during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_attribute_set_builder_add_field_v1(
+    builder: *mut kmipkit_attribute_set_builder_t,
+    field: *const crate::kmipkit_fluent_field_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if field.is_null() || !field.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller keeps the field and its inputs readable during this call.
+        let item = try_ffi!(fluent_field_item(
+            unsafe { &*field },
+            0,
+            &mut FluentFieldBudget::new()
+        ));
+        let handle = read_handle!(builder, AttributeSetBuilder);
+        let HandleValue::AttributeSetBuilder(items) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut items) = items.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        if items.len() >= CodecLimits::DEFAULT_MAX_ELEMENTS {
+            return record_ffi_error(ERROR_RESOURCE_LIMIT);
+        }
+        try_ffi!(items.try_reserve(1).map_err(|_| ERROR_RESOURCE_LIMIT));
+        items.push(item);
+        SUCCESS
+    })
+}
+
+fn push_field(target: &mut Structure, tag: KmipTag, value: Value) -> FfiResult<()> {
+    let item = Item::new(Tag::from(tag), value).map_err(model_status)?;
+    target.try_push(item).map_err(model_status)
+}
+
+fn attributes_structure(attributes: AttributeSet) -> FfiResult<Structure> {
+    let mut result = Structure::new();
+    for item in attributes.into_items() {
+        result.try_push(item).map_err(model_status)?;
+    }
+    Ok(result)
+}
+
+/// Sets a whole attribute set. Scope 0 is the operation's Attributes, and scopes
+/// 1, 2 and 3 are the common, private and public attributes of Re-key Key Pair.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_attribute_set_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    scope: u32,
+    attributes: *mut kmipkit_attribute_set_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let attributes = try_ffi!(copy_opt_attributes(attributes));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            match (scope, &mut state.request) {
+                (
+                    0,
+                    FluentSpec::CreateSplitKey {
+                        attributes: target, ..
+                    }
+                    | FluentSpec::DeriveKey {
+                        attributes: target, ..
+                    }
+                    | FluentSpec::Import {
+                        attributes: target, ..
+                    }
+                    | FluentSpec::Register {
+                        attributes: target, ..
+                    },
+                ) => {
+                    *target = attributes.ok_or(ERROR_INVALID_INPUT)?;
+                }
+                (
+                    0,
+                    FluentSpec::JoinSplitKey {
+                        attributes: target, ..
+                    },
+                ) => *target = attributes,
+                (
+                    0,
+                    FluentSpec::Certify {
+                        attributes: target, ..
+                    }
+                    | FluentSpec::Recertify {
+                        attributes: target, ..
+                    }
+                    | FluentSpec::Rekey {
+                        attributes: target, ..
+                    },
+                )
+                | (
+                    1,
+                    FluentSpec::RekeyKeyPair {
+                        common_attrs: target,
+                        ..
+                    },
+                )
+                | (
+                    2,
+                    FluentSpec::RekeyKeyPair {
+                        private_attrs: target,
+                        ..
+                    },
+                )
+                | (
+                    3,
+                    FluentSpec::RekeyKeyPair {
+                        public_attrs: target,
+                        ..
+                    },
+                ) => {
+                    *target = attributes.map(attributes_structure).transpose()?;
+                }
+                _ => return Err(ERROR_INVALID_INPUT),
+            }
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+pub(super) fn masks_from_builder(
+    builder: *mut kmipkit_protection_storage_masks_builder_t,
+) -> FfiResult<Structure> {
+    let handle = reference_handle(builder, Kind::ProtectionStorageMasksBuilder)?;
+    let HandleValue::ProtectionStorageMasksBuilder(state) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let guard = state.lock().map_err(|_| ERROR_INTERNAL)?;
+    guard.clone().into_ttlv().map_err(|_| ERROR_INVALID_INPUT)
+}
+
+/// Sets protection storage masks on an operation or on one scope of Re-key Key Pair.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_protection_storage_masks_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    scope: u32,
+    masks: *mut kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let masks = if masks.is_null() {
+            None
+        } else {
+            Some(try_ffi!(masks_from_builder(masks)))
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let target = match (scope, &mut state.request) {
+                (
+                    0,
+                    FluentSpec::Certify { psm, .. }
+                    | FluentSpec::CreateSplitKey { psm, .. }
+                    | FluentSpec::JoinSplitKey { psm, .. }
+                    | FluentSpec::Recertify { psm, .. }
+                    | FluentSpec::Register { psm, .. }
+                    | FluentSpec::Rekey { psm, .. },
+                ) => psm,
+                (1, FluentSpec::RekeyKeyPair { common_psm, .. }) => common_psm,
+                (2, FluentSpec::RekeyKeyPair { private_psm, .. }) => private_psm,
+                (3, FluentSpec::RekeyKeyPair { public_psm, .. }) => public_psm,
+                _ => return Err(ERROR_INVALID_INPUT),
+            };
+            *target = masks;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Creates Logout directly from the two fields of a KMIP Ticket.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_logout_builder_create_with_ticket_v1(
+    ticket_type: u32,
+    ticket_value: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let value = try_ffi!(read_required_span_bytes(
+            ticket_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let ticket = try_ffi!(
+            Ticket::new(
+                kmipkit_protocol::TicketType::from_raw(ticket_type),
+                SecretBytes::new(value),
+            )
+            .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Logout(ticket.into_ttlv())));
+        SUCCESS
+    })
+}
+
+/// Sets both counters and the unit for the optional Usage Limits of Login or Delegated Login.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_usage_limits_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    total: i64,
+    count: i64,
+    unit: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let mut structure = Structure::new();
+        try_ffi!(push_field(
+            &mut structure,
+            KmipTag::UsageLimitsTotal,
+            Value::long_integer(total)
+        ));
+        try_ffi!(push_field(
+            &mut structure,
+            KmipTag::UsageLimitsCount,
+            Value::long_integer(count)
+        ));
+        try_ffi!(push_field(
+            &mut structure,
+            KmipTag::UsageLimitsUnit,
+            Value::enumeration(unit)
+        ));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            match &mut state.request {
+                FluentSpec::Login { usage_limits, .. }
+                | FluentSpec::DelegatedLogin { usage_limits, .. } => {
+                    *usage_limits = Some(structure);
+                    Ok(())
+                }
+                _ => Err(ERROR_INVALID_INPUT),
+            }
+        }));
+        SUCCESS
+    })
+}
+
+/// Adds a certificate to a Validate request using its type and encoded value.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_validate_builder_add_certificate_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    certificate_type: u32,
+    certificate_value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let mut certificate = Structure::new();
+        let bytes = try_ffi!(read_required_span_bytes(
+            certificate_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        try_ffi!(push_field(
+            &mut certificate,
+            KmipTag::CertificateType,
+            Value::enumeration(certificate_type)
+        ));
+        try_ffi!(push_field(
+            &mut certificate,
+            KmipTag::CertificateValue,
+            Value::byte_string(bytes)
+        ));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::Validate { certs, .. } = &mut state.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            if certs.len() >= CodecLimits::DEFAULT_MAX_ELEMENTS {
+                return Err(ERROR_RESOURCE_LIMIT);
+            }
+            certs.try_reserve(1).map_err(|_| ERROR_RESOURCE_LIMIT)?;
+            certs.push(certificate);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
 /// Validates a fluent parity builder locally without transport.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_fluent_builder_validate(builder: *mut kmipkit_fluent_builder_t) -> i32 {
@@ -1597,6 +2153,62 @@ pub extern "C" fn kmipkit_export_builder_create(
             key_wrap_type: (has_key_wrap_type != 0).then_some(key_wrap_type),
             key_compression_type: (has_key_compression_type != 0).then_some(key_compression_type),
             kws,
+        }));
+        SUCCESS
+    })
+}
+
+/// Creates a Get builder with its standard optional format and wrapping selectors.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_get_builder_create_v1(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    has_key_format_type: u8,
+    key_format_type: u32,
+    has_key_wrap_type: u8,
+    key_wrap_type: u32,
+    has_key_compression_type: u8,
+    key_compression_type: u32,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        if [
+            has_key_format_type,
+            has_key_wrap_type,
+            has_key_compression_type,
+        ]
+        .into_iter()
+        .any(|flag| flag > 1)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let uid = try_ffi!(copy_optional_identifier(unique_identifier));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Get {
+            uid,
+            key_format_type: (has_key_format_type == 1).then_some(key_format_type),
+            key_wrap_type: (has_key_wrap_type == 1).then_some(key_wrap_type),
+            key_compression_type: (has_key_compression_type == 1).then_some(key_compression_type),
+            kws: None,
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the optional threshold on a particular Join Split Key reference.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_join_split_key_builder_set_reference_threshold_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    index: u64,
+    threshold: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let index = try_ffi!(usize::try_from(index).map_err(|_| ERROR_INVALID_INPUT));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::JoinSplitKey { references, .. } = &mut state.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            references.get_mut(index).ok_or(ERROR_INVALID_INPUT)?.1 = Some(threshold);
+            Ok(())
         }));
         SUCCESS
     })

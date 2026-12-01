@@ -2,6 +2,7 @@ package org.kmipkit.extensions;
 
 import java.time.Duration;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.kmipkit.InvalidInputException;
 import org.kmipkit.NativeExtensionRegistry;
 import org.kmipkit.internal.NativeHandle;
@@ -20,6 +21,40 @@ public final class ClientListener implements AutoCloseable {
 
     public static ClientListener bindHttps(ListenerTransportConfiguration config) {
         return bind(config, true);
+    }
+
+    /** Binds a raw TLS listener with the registry used for incoming batches. */
+    public static ClientListener bindRawTls(ListenerTransportConfiguration config,
+            ClientExtensionRegistry registry) {
+        return bindWithRegistry(config, false, registry);
+    }
+
+    /** Binds an HTTPS listener with the registry used for incoming batches. */
+    public static ClientListener bindHttps(ListenerTransportConfiguration config,
+            ClientExtensionRegistry registry) {
+        return bindWithRegistry(config, true, registry);
+    }
+
+    private static ClientListener bindWithRegistry(ListenerTransportConfiguration config,
+            boolean https, ClientExtensionRegistry registry) {
+        Objects.requireNonNull(registry, "registry");
+        ClientListener listener = bind(config, https);
+        try {
+            listener.setExtensionRegistry(registry);
+            return listener;
+        } catch (RuntimeException | Error failure) {
+            listener.close();
+            throw failure;
+        }
+    }
+
+    /** Sets the registry for future accepted connections. Null clears it. */
+    public void setExtensionRegistry(@Nullable ClientExtensionRegistry registry) {
+        handle.withValue(raw -> {
+            NativeExtensionRegistry.clientListenerSetExtensionRegistry(
+                    raw, registry == null ? 0 : registry.handle());
+            return null;
+        });
     }
 
     private static ClientListener bind(ListenerTransportConfiguration config, boolean https) {

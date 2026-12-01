@@ -4689,6 +4689,8 @@ int32_t kmipkit_client_listener_bind_raw_tls(const kmipkit_listener_transport_co
 int32_t kmipkit_client_listener_bind_raw_tls_with_options_v1(const kmipkit_listener_transport_config_v1_t * config, const kmipkit_listener_options_v1_t * options, kmipkit_client_listener_t ** out_listener);
 int32_t kmipkit_client_listener_bind_https(const kmipkit_listener_transport_config_v1_t * config, kmipkit_client_listener_t ** out_listener);
 int32_t kmipkit_client_listener_bind_https_with_options_v1(const kmipkit_listener_transport_config_v1_t * config, const kmipkit_listener_options_v1_t * options, kmipkit_client_listener_t ** out_listener);
+/* Retains the registry for future accepted connections. NULL clears it. */
+int32_t kmipkit_client_listener_set_extension_registry_v1(kmipkit_client_listener_t * listener, kmipkit_client_extension_registry_t * registry);
 int32_t kmipkit_client_listener_get_port(kmipkit_client_listener_t * listener, uint16_t * out_port);
 int32_t kmipkit_client_listener_accept(kmipkit_client_listener_t * listener, uint64_t timeout_ms, kmipkit_client_listener_connection_t ** out_connection);
 void kmipkit_client_listener_release(kmipkit_client_listener_t * listener);
@@ -4710,6 +4712,8 @@ void kmipkit_role_reversed_session_release(kmipkit_role_reversed_session_t * ses
 
 /* Incoming Server Batch */
 int32_t kmipkit_incoming_server_batch_decode(const uint8_t * data, uint64_t length, uint32_t encoding, kmipkit_codec_limits_t * limits, kmipkit_incoming_server_batch_t ** out_batch);
+/* Retains the optional registry for dispatch. The registry handle is borrowed. */
+int32_t kmipkit_incoming_server_batch_decode_with_registry_v1(const uint8_t * data, uint64_t length, uint32_t encoding, kmipkit_codec_limits_t * limits, kmipkit_client_extension_registry_t * registry, kmipkit_incoming_server_batch_t ** out_batch);
 int32_t kmipkit_incoming_server_batch_decode_ttlv(const uint8_t * data, uint64_t length, kmipkit_codec_limits_t * limits, kmipkit_incoming_server_batch_t ** out_batch);
 int32_t kmipkit_incoming_server_batch_protocol_version(kmipkit_incoming_server_batch_t * batch, uint32_t * out_major, uint32_t * out_minor);
 int32_t kmipkit_incoming_server_batch_item_count(kmipkit_incoming_server_batch_t * batch, uint32_t * out_count);
