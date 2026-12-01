@@ -39,7 +39,9 @@ T102_BLOCKED_CANDIDATES = 0
 # adds or removes declarations.
 # The combined manifest includes all KMIPKIT-0093 tag declarations and
 # KMIPKIT-0126 additions.
-T102_PUBLIC_DECLARATIONS = 15_551
+# The current reviewed API adds C lifecycle fluent and strict endpoint-role
+# declarations to that inventory.
+T102_PUBLIC_DECLARATIONS = 15_734
 T102_KMIP30_DRAFT_ROUTE_DECLARATIONS = 36
 T102_APPROVED_EXCLUSIONS = 18_896
 # The November 1 report remains an immutable historical snapshot.
