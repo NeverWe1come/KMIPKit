@@ -1131,47 +1131,47 @@ fn endpoint_role_reversal_uses_the_same_tls_connection() {
         assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
 
         let version = ttlv_item(
-            0x420069,
+            0x0042_0069,
             1,
             &[
-                ttlv_item(0x42006A, 2, &2_u32.to_be_bytes()),
-                ttlv_item(0x42006B, 2, &1_u32.to_be_bytes()),
+                ttlv_item(0x0042_006A, 2, &2_u32.to_be_bytes()),
+                ttlv_item(0x0042_006B, 2, &1_u32.to_be_bytes()),
             ]
             .concat(),
         );
-        let batch_count = ttlv_item(0x42000D, 2, &1_u32.to_be_bytes());
+        let batch_count = ttlv_item(0x0042_000D, 2, &1_u32.to_be_bytes());
         let response_header = ttlv_item(
-            0x42007A,
+            0x0042_007A,
             1,
             &[
                 version.clone(),
-                ttlv_item(0x420092, 9, &0_i64.to_be_bytes()),
+                ttlv_item(0x0042_0092, 9, &0_i64.to_be_bytes()),
                 batch_count.clone(),
             ]
             .concat(),
         );
         let response_item = ttlv_item(
-            0x42000F,
+            0x0042_000F,
             1,
             &[
-                ttlv_item(0x42005C, 5, &0x32_u32.to_be_bytes()),
-                ttlv_item(0x42007F, 5, &0_u32.to_be_bytes()),
-                ttlv_item(0x42007C, 1, &ttlv_item(0x420151, 5, &1_u32.to_be_bytes())),
+                ttlv_item(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
+                ttlv_item(0x0042_007F, 5, &0_u32.to_be_bytes()),
+                ttlv_item(0x0042_007C, 1, &ttlv_item(0x0042_0151, 5, &1_u32.to_be_bytes())),
             ]
             .concat(),
         );
-        let response = ttlv_item(0x42007B, 1, &[response_header, response_item].concat());
+        let response = ttlv_item(0x0042_007B, 1, &[response_header, response_item].concat());
         let notification = ttlv_item(
-            0x420078,
+            0x0042_0078,
             1,
             &[
-                ttlv_item(0x420077, 1, &[version, batch_count].concat()),
+                ttlv_item(0x0042_0077, 1, &[version, batch_count].concat()),
                 ttlv_item(
-                    0x42000F,
+                    0x0042_000F,
                     1,
                     &[
-                        ttlv_item(0x42005C, 5, &0x1B_u32.to_be_bytes()),
-                        ttlv_item(0x420079, 1, &ttlv_item(0x420094, 7, b"test-object")),
+                        ttlv_item(0x0042_005C, 5, &0x1B_u32.to_be_bytes()),
+                        ttlv_item(0x0042_0079, 1, &ttlv_item(0x0042_0094, 7, b"test-object")),
                     ]
                     .concat(),
                 ),

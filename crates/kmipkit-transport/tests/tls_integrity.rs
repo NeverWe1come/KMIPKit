@@ -22,6 +22,7 @@ mod config;
 #[path = "../src/https.rs"]
 mod https;
 #[path = "../src/raw_tls.rs"]
+#[allow(dead_code)]
 mod raw_tls;
 #[path = "../src/resolver.rs"]
 #[allow(dead_code)]
