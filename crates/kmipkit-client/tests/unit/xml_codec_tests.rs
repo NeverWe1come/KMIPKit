@@ -800,17 +800,17 @@ fn oasis_pkcs11_profile_messages_validate_and_requests_match_flat_serialization(
                         let mut request = None;
                         for member in payload.children() {
                             member.with_value(|value| match (member.tag().raw(), value) {
-                                (0x42015a, ValueView::Enumeration(function)) => {
+                                (0x0042_015a, ValueView::Enumeration(function)) => {
                                     request = Some(Pkcs11Request::with_function_code(*function));
                                 }
-                                (0x42015b, ValueView::ByteString(bytes)) => {
+                                (0x0042_015b, ValueView::ByteString(bytes)) => {
                                     request = request.take().map(|r| {
                                         r.with_input_parameter_bytes(SecretBytes::new(
                                             bytes.to_vec(),
                                         ))
                                     });
                                 }
-                                (0x4200d6, ValueView::ByteString(bytes)) => {
+                                (0x0042_00d6, ValueView::ByteString(bytes)) => {
                                     request = request.take().map(|r| {
                                         r.with_correlation_value(SecretBytes::new(bytes.to_vec()))
                                     });
