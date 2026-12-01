@@ -175,7 +175,8 @@ KMIPKIT_0096_ATTRIBUTE_POSITION_DECLARATION_IDS = {
 # The non-target snapshot includes Create Key Pair declarations and KMIPKIT-0126 additions.
 # KMIPKIT-0093 adds 2,077 catalog-backed fluent tag declarations and corrects
 # the generated KMIP 3.0 Object Class Mask paths from enumeration to bitmask.
-DECLARATIONS_SHA256 = "a986fac6fd9404a1a4e1f4a0e5bbe9f52b1f42ba0292df613e73283369f90b90"
+# The reviewed C fluent lifecycle additions extend typed object attributes.
+DECLARATIONS_SHA256 = "3b10ee85a8b6c9828700d9e60a553aa2081eac72e2230d967d3e4f7102a6d74d"
 OPERATIONS_SHA256 = "a145dce290f22a34499485f573c73513698d0d2323d45dcd7a64c86b79a0976f"
 
 
@@ -459,7 +460,7 @@ class T102CertifyRequestBuilderMappingTests(unittest.TestCase):
         # Final T102 route resolution and predecessor stack additions remain
         # inside this exact non-target fingerprint.
         for capability, count in (
-            ("typed_object_attributes", 544),
+            ("typed_object_attributes", 655),
             ("typed_managed_objects_and_key_material", 762),
         ):
             with self.subTest(stack_capability=capability):
