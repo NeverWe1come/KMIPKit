@@ -1438,10 +1438,13 @@ fn hashed_password_s2c_checks_credentials_and_proves_success_in_all_versions() {
     request_hash.update(&timestamp.to_be_bytes()).unwrap();
     let prefix = request_hash.finish().unwrap();
     let hex = |bytes: &[u8]| {
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02X}"))
-            .collect::<String>()
+        use std::fmt::Write as _;
+
+        let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+        for byte in bytes {
+            write!(&mut encoded, "{byte:02X}").expect("writing to a String cannot fail");
+        }
+        encoded
     };
     let auth = |hash| {
         format!(

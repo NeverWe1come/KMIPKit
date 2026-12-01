@@ -10476,7 +10476,10 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_put_replaced_identifier_typ
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         let items = batch.items();
-        let Some(put) = items.get(index as usize).and_then(|item| item.as_put()) else {
+        let Some(put) = items
+            .get(index as usize)
+            .and_then(kmipkit_client::ServerRequestItemView::as_put)
+        else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         *out = put_replaced_identifier_type(put);

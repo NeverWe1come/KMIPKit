@@ -1118,6 +1118,7 @@ fn ttlv_item(tag: u32, item_type: u8, value: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Keep the complete bidirectional TLS session contract together.
 fn endpoint_role_reversal_uses_the_same_tls_connection() {
     let pki = EphemeralPki::generate().unwrap();
     let listener = LoopbackTcpListener::bind().unwrap().into_inner();
