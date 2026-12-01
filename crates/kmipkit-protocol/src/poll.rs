@@ -126,6 +126,9 @@ impl<'a> PollResponse<'a> {
     }
 
     /// Returns the exact Operation code carried by the response.
+    ///
+    /// # Panics
+    /// Panics only if this validated Poll response no longer contains an Operation.
     #[must_use]
     pub fn received_operation(&self) -> u32 {
         self.item

@@ -41,7 +41,8 @@ pub struct RightUsageLimits {
 
 /// Encodes one Constraint from its Object Types, Object Groups and attributes.
 ///
-/// Returns a protocol error if the entry cannot be encoded.
+/// # Errors
+/// Returns a protocol error if any field cannot be encoded as TTLV.
 pub fn constraint_entry(
     object_types: &[u32],
     groups: &[&str],
@@ -75,7 +76,8 @@ pub fn constraint_entry(
 
 /// Encodes one Right from operations, object identifiers, groups and usage limits.
 ///
-/// Returns a protocol error if the entry cannot be encoded.
+/// # Errors
+/// Returns a protocol error if any field cannot be encoded as TTLV.
 pub fn right_entry(
     operations: &[u32],
     objects: &[UniqueIdentifier],
