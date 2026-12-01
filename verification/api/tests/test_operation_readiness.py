@@ -627,6 +627,9 @@ class OperationReadinessSchemaTests(unittest.TestCase):
                     )
 
     def test_check_rejects_standing_authorization_without_merged_owner_record(self) -> None:
+        if not (ROOT / "specs").is_dir():
+            self.skipTest("the CI contract checkout omits feature specifications")
+
         original_lookup = generate._has_merged_owner_approval_record
 
         def omit_owner_record(root: Path, owner_id: str) -> bool:
