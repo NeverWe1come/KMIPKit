@@ -163,127 +163,67 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
     );
 }
 
+fn batch_identity(operation: u32, id: &[u8]) -> BatchIdentity {
+    BatchIdentity {
+        query_functions: Vec::new(),
+        gcm_iv_bits: None,
+        terminal_response: false,
+        operation,
+        unique_batch_item_id: Some(id.to_vec()),
+        response_context: None,
+        offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
+    }
+}
+
 #[test]
 fn partial_stop_or_undo_responses_keep_request_id_associations() {
     let requests = [
-        BatchIdentity {
-            query_functions: Vec::new(),
-            gcm_iv_bits: None,
-            terminal_response: false,
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-0".to_vec()),
-            response_context: None,
-            offered_versions: None,
-            ephemeral: None,
-            cancel_correlation: None,
-        },
-        BatchIdentity {
-            query_functions: Vec::new(),
-            gcm_iv_bits: None,
-            terminal_response: false,
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-1".to_vec()),
-            response_context: None,
-            offered_versions: None,
-            ephemeral: None,
-            cancel_correlation: None,
-        },
+        batch_identity(0x0000_001E, b"request-0"),
+        batch_identity(0x0000_001E, b"request-1"),
     ];
-    let responses = [BatchIdentity {
-        query_functions: Vec::new(),
-        gcm_iv_bits: None,
-        terminal_response: false,
-        operation: 0x0000_001E,
-        unique_batch_item_id: Some(b"request-0".to_vec()),
-        response_context: None,
-        offered_versions: None,
-        ephemeral: None,
-        cancel_correlation: None,
-    }];
+    let first_response = [batch_identity(0x0000_001E, b"request-0")];
+    let later_response = [batch_identity(0x0000_001E, b"request-1")];
 
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &responses, true),
+        associate_batch_items_allow_missing(&requests, &first_response, true),
         Ok(vec![Some(0), None])
     );
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &responses, false),
+        associate_batch_items_allow_missing(&requests, &first_response, false),
         Err(ResponseAssociationError::ItemCountMismatch)
     );
-
-    let later_response = [BatchIdentity {
-        query_functions: Vec::new(),
-        gcm_iv_bits: None,
-        terminal_response: false,
-        operation: 0x0000_001E,
-        unique_batch_item_id: Some(b"request-1".to_vec()),
-        response_context: None,
-        offered_versions: None,
-        ephemeral: None,
-        cancel_correlation: None,
-    }];
     assert_eq!(
         associate_batch_items_allow_missing(&requests, &later_response, true),
         Ok(vec![None, Some(0)])
     );
+}
 
-    let unknown_response = [BatchIdentity {
-        query_functions: Vec::new(),
-        gcm_iv_bits: None,
-        terminal_response: false,
-        operation: 0x0000_001E,
-        unique_batch_item_id: Some(b"unknown-id".to_vec()),
-        response_context: None,
-        offered_versions: None,
-        ephemeral: None,
-        cancel_correlation: None,
-    }];
+#[test]
+fn partial_association_rejects_unknown_mismatched_and_duplicate_responses() {
+    let requests = [
+        batch_identity(0x0000_001E, b"request-0"),
+        batch_identity(0x0000_001E, b"request-1"),
+    ];
+    let unknown = [batch_identity(0x0000_001E, b"unknown-id")];
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &unknown_response, true),
+        associate_batch_items_allow_missing(&requests, &unknown, true),
         Err(ResponseAssociationError::UnknownId)
     );
 
-    let wrong_operation = [BatchIdentity {
-        query_functions: Vec::new(),
-        gcm_iv_bits: None,
-        terminal_response: false,
-        operation: 0x0000_0020,
-        unique_batch_item_id: Some(b"request-0".to_vec()),
-        response_context: None,
-        offered_versions: None,
-        ephemeral: None,
-        cancel_correlation: None,
-    }];
+    let wrong_operation = [batch_identity(0x0000_0020, b"request-0")];
     assert_eq!(
         associate_batch_items_allow_missing(&requests, &wrong_operation, true),
         Err(ResponseAssociationError::ItemOperationMismatch)
     );
 
-    let duplicate_response = [
-        BatchIdentity {
-            query_functions: Vec::new(),
-            gcm_iv_bits: None,
-            terminal_response: false,
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-0".to_vec()),
-            response_context: None,
-            offered_versions: None,
-            ephemeral: None,
-            cancel_correlation: None,
-        },
-        BatchIdentity {
-            query_functions: Vec::new(),
-            gcm_iv_bits: None,
-            terminal_response: false,
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-0".to_vec()),
-            response_context: None,
-            offered_versions: None,
-            ephemeral: None,
-            cancel_correlation: None,
-        },
+    let duplicate = [
+        batch_identity(0x0000_001E, b"request-0"),
+        batch_identity(0x0000_001E, b"request-0"),
     ];
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &duplicate_response, true),
+        associate_batch_items_allow_missing(&requests, &duplicate, true),
         Err(ResponseAssociationError::DuplicateId)
     );
 }

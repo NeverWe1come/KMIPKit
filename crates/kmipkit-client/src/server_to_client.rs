@@ -493,6 +493,11 @@ impl ServerRequestDispatcher {
     ///
     /// When required, requests without this credential fail before dispatch. The
     /// monotonic timestamp is tracked for the lifetime of the configured dispatcher.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the algorithm is unsupported or either secret does not
+    /// match the digest length required by that algorithm.
     pub fn set_hashed_password(
         &mut self,
         username: String,
@@ -567,9 +572,8 @@ impl ServerRequestDispatcher {
     ) -> Result<ResponseMessage, ClientError> {
         self.validate_envelope(batch)?;
 
-        let proof = match self.authenticate(batch) {
-            Ok(proof) => proof,
-            Err(()) => return Self::failure_response(batch, 3, None),
+        let Ok(proof) = self.authenticate(batch) else {
+            return Self::failure_response(batch, 3, None);
         };
         let undo = batch.effective_batch_error_continuation_option() == 3;
         if undo && !handler.begin_undo_batch() {

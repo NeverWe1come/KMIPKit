@@ -1441,8 +1441,7 @@ fn hashed_password_s2c_checks_credentials_and_proves_success_in_all_versions() {
         bytes
             .iter()
             .map(|byte| format!("{byte:02X}"))
-            .collect::<Vec<_>>()
-            .join("")
+            .collect::<String>()
     };
     let auth = |hash| {
         format!(
