@@ -7,7 +7,7 @@ use std::ptr;
 use kmipkit_ffi::{
     kmipkit_attribute_reference_v1_t, kmipkit_byte_span_v1_t,
     kmipkit_extension_registry_limits_v1_t, kmipkit_fluent_field_v1_t,
-    kmipkit_protocol_version_v1_t, kmipkit_unique_identifier_v1_t,
+    kmipkit_protocol_version_v1_t, kmipkit_request_options_v1_t, kmipkit_unique_identifier_v1_t,
 };
 
 unsafe extern "C" {
@@ -75,6 +75,13 @@ unsafe extern "C" {
     fn kmipkit_fluent_builder_build_batch_item(
         builder: *mut c_void,
         out_item: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_fluent_builder_execute_with_options_v1(
+        builder: *mut c_void,
+        client: *mut c_void,
+        limits: *mut c_void,
+        options: *const kmipkit_request_options_v1_t,
+        out_response: *mut *mut c_void,
     ) -> i32;
     fn kmipkit_fluent_builder_release(builder: *mut c_void);
 
@@ -283,6 +290,53 @@ unsafe extern "C" {
         derivation_method: u32,
         derivation_parameters: *mut c_void,
         attributes: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_create_split_key_builder_create(
+        object_type: u32,
+        unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        split_key_parts: i32,
+        split_key_threshold: i32,
+        split_key_method: u32,
+        prime_field_size: *const kmipkit_byte_span_v1_t,
+        attributes: *mut c_void,
+        protection_storage_masks: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_register_builder_create(
+        object_type: u32,
+        attributes: *mut c_void,
+        any_object: *mut c_void,
+        protection_storage_masks: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_import_builder_create(
+        unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        object_type: u32,
+        has_replace_existing: u8,
+        replace_existing: u8,
+        has_key_wrap_type: u8,
+        key_wrap_type: u32,
+        attributes: *mut c_void,
+        any_object: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_rekey_key_pair_builder_create(
+        private_key_unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        has_offset: u8,
+        offset: u32,
+        common_attributes: *mut c_void,
+        private_key_attributes: *mut c_void,
+        public_key_attributes: *mut c_void,
+        common_protection_storage_masks: *mut c_void,
+        private_protection_storage_masks: *mut c_void,
+        public_protection_storage_masks: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_modify_attribute_builder_create(
+        unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        current_attribute: *mut c_void,
+        new_attribute: *mut c_void,
         out_builder: *mut *mut c_void,
     ) -> i32;
     fn kmipkit_discover_versions_builder_create(
@@ -1496,6 +1550,388 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
         kmipkit_client_batch_item_release(delegated_item);
         kmipkit_fluent_builder_release(delegated);
         kmipkit_ttlv_structure_release(empty);
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn fluent_parity_conformance_review_variants_build_complete_requests() {
+    unsafe {
+        let identifier = text_identifier(b"coverage-key");
+        let second_identifier = text_identifier(b"coverage-split-key");
+        let name = b"Name";
+        let name_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0007,
+            item_type: 0x07,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: name.as_ptr(),
+                length: name.len() as u64,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let mut attribute_structure = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_structure_from_fields_v1(
+                &raw const name_field,
+                1,
+                &raw mut attribute_structure,
+            ),
+            0
+        );
+        let mut attribute_builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_create(&raw mut attribute_builder),
+            0
+        );
+        assert_eq!(
+            kmipkit_attribute_set_builder_add_field_v1(attribute_builder, &raw const name_field,),
+            0
+        );
+        let mut attributes = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_build(attribute_builder, &raw mut attributes),
+            0
+        );
+        kmipkit_attribute_set_builder_release(attribute_builder);
+        let mut wrong_item_builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_create(&raw mut wrong_item_builder),
+            0
+        );
+        assert_ne!(
+            kmipkit_attribute_set_builder_add_item(wrong_item_builder, attribute_structure),
+            0
+        );
+        kmipkit_attribute_set_builder_release(wrong_item_builder);
+
+        let mut masks = ptr::null_mut();
+        assert_eq!(
+            kmipkit_protection_storage_masks_builder_create(&raw mut masks),
+            0
+        );
+        assert_eq!(
+            kmipkit_protection_storage_masks_builder_add_mask(masks, 1),
+            0
+        );
+        let mut masks_structure = ptr::null_mut();
+        assert_eq!(
+            kmipkit_protection_storage_masks_builder_build(masks, &raw mut masks_structure),
+            0
+        );
+
+        let prime_field_size = [1_u8, 2, 3, 4];
+        let prime_span = kmipkit_byte_span_v1_t {
+            data: prime_field_size.as_ptr(),
+            length: prime_field_size.len() as u64,
+        };
+        let mut split = ptr::null_mut();
+        assert_eq!(
+            kmipkit_create_split_key_builder_create(
+                2,
+                &raw const identifier,
+                2,
+                2,
+                1,
+                &raw const prime_span,
+                attributes,
+                masks_structure,
+                &raw mut split,
+            ),
+            0
+        );
+        let mut split_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(split, &raw mut split_item),
+            0
+        );
+        kmipkit_client_batch_item_release(split_item);
+        kmipkit_fluent_builder_release(split);
+
+        let split_identifiers = [identifier, second_identifier];
+        let mut join = ptr::null_mut();
+        assert_eq!(
+            kmipkit_join_split_key_builder_create(
+                2,
+                split_identifiers.as_ptr(),
+                split_identifiers.len() as u64,
+                1,
+                1,
+                attributes,
+                masks_structure,
+                &raw mut join,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_join_split_key_builder_set_reference_threshold_v1(join, 0, 2),
+            0
+        );
+        assert_eq!(
+            kmipkit_join_split_key_builder_set_reference_threshold_v1(join, 1, 2),
+            0
+        );
+        let mut join_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(join, &raw mut join_item),
+            0
+        );
+        kmipkit_client_batch_item_release(join_item);
+        kmipkit_fluent_builder_release(join);
+
+        let mut register = ptr::null_mut();
+        assert_eq!(
+            kmipkit_register_builder_create(
+                2,
+                attributes,
+                attribute_structure,
+                masks_structure,
+                &raw mut register,
+            ),
+            0
+        );
+        let mut register_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(register, &raw mut register_item),
+            0
+        );
+        kmipkit_client_batch_item_release(register_item);
+        kmipkit_fluent_builder_release(register);
+
+        let mut import = ptr::null_mut();
+        assert_eq!(
+            kmipkit_import_builder_create(
+                &raw const identifier,
+                2,
+                1,
+                1,
+                1,
+                1,
+                attributes,
+                attribute_structure,
+                &raw mut import,
+            ),
+            0
+        );
+        let mut import_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(import, &raw mut import_item),
+            0
+        );
+        kmipkit_client_batch_item_release(import_item);
+        kmipkit_fluent_builder_release(import);
+
+        let attribute_reference = kmipkit_attribute_reference_v1_t {
+            struct_size: u32::try_from(size_of::<kmipkit_attribute_reference_v1_t>())
+                .expect("attribute reference size fits ABI field"),
+            abi_version: 1,
+            kind: 2,
+            reserved: 0,
+            tag_value: 0,
+            reserved2: 0,
+            vendor_identification_data: b"ExampleVendor".as_ptr(),
+            vendor_identification_length: 13,
+            attribute_name_data: name.as_ptr(),
+            attribute_name_length: name.len() as u64,
+        };
+        let mut adjust = ptr::null_mut();
+        assert_eq!(
+            kmipkit_adjust_attribute_builder_create(
+                &raw const identifier,
+                &raw const attribute_reference,
+                1,
+                ptr::null_mut(),
+                &raw mut adjust,
+            ),
+            0
+        );
+        let mut adjust_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(adjust, &raw mut adjust_item),
+            0
+        );
+        kmipkit_client_batch_item_release(adjust_item);
+        kmipkit_fluent_builder_release(adjust);
+
+        let invalid_reference = kmipkit_attribute_reference_v1_t {
+            kind: 0,
+            ..attribute_reference
+        };
+        let mut invalid_adjust = ptr::null_mut();
+        assert_ne!(
+            kmipkit_adjust_attribute_builder_create(
+                &raw const identifier,
+                &raw const invalid_reference,
+                1,
+                ptr::null_mut(),
+                &raw mut invalid_adjust,
+            ),
+            0
+        );
+        assert!(invalid_adjust.is_null());
+
+        let mut modify_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_item_from_field_v1(&raw const name_field, &raw mut modify_item),
+            0
+        );
+        let mut modify = ptr::null_mut();
+        assert_eq!(
+            kmipkit_modify_attribute_builder_create(
+                &raw const identifier,
+                ptr::null_mut(),
+                modify_item,
+                &raw mut modify,
+            ),
+            0
+        );
+        let mut modify_batch_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(modify, &raw mut modify_batch_item),
+            0
+        );
+        kmipkit_client_batch_item_release(modify_batch_item);
+        kmipkit_fluent_builder_release(modify);
+        kmipkit_ttlv_item_release(modify_item);
+
+        let mut wrapping = ptr::null_mut();
+        assert_eq!(
+            kmipkit_key_wrapping_specification_builder_create(1, &raw mut wrapping),
+            0
+        );
+        let mut unaligned_storage = [0_u8; size_of::<kmipkit_byte_span_v1_t>() + 1];
+        let unaligned_span = unaligned_storage.as_mut_ptr().add(1).cast();
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_add_attribute_name(wrapping, unaligned_span),
+            0
+        );
+        assert_eq!(
+            kmipkit_key_wrapping_specification_builder_add_attribute_name(
+                wrapping,
+                &raw const kmipkit_byte_span_v1_t {
+                    data: name.as_ptr(),
+                    length: name.len() as u64,
+                },
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_key_wrapping_specification_builder_set_encoding_option(wrapping, 1),
+            0
+        );
+        let mut wrapping_structure = ptr::null_mut();
+        assert_eq!(
+            kmipkit_key_wrapping_specification_builder_build(wrapping, &raw mut wrapping_structure,),
+            0
+        );
+        let mut export = ptr::null_mut();
+        assert_eq!(
+            kmipkit_export_builder_create(
+                &raw const identifier,
+                1,
+                1,
+                1,
+                1,
+                0,
+                0,
+                wrapping_structure,
+                &raw mut export,
+            ),
+            0
+        );
+        let mut export_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(export, &raw mut export_item),
+            0
+        );
+        kmipkit_client_batch_item_release(export_item);
+        kmipkit_fluent_builder_release(export);
+        kmipkit_key_wrapping_specification_builder_release(wrapping);
+        kmipkit_ttlv_structure_release(wrapping_structure);
+
+        let mut invalid_query = ptr::null_mut();
+        assert_ne!(
+            kmipkit_query_builder_create(ptr::null(), 1, ptr::null(), 0, &raw mut invalid_query,),
+            0
+        );
+        assert!(invalid_query.is_null());
+
+        let mut rekey_pair = ptr::null_mut();
+        assert_eq!(
+            kmipkit_rekey_key_pair_builder_create(
+                &raw const identifier,
+                1,
+                1,
+                attribute_structure,
+                attribute_structure,
+                attribute_structure,
+                masks_structure,
+                masks_structure,
+                masks_structure,
+                &raw mut rekey_pair,
+            ),
+            0
+        );
+        for scope in 1..=3 {
+            assert_eq!(
+                kmipkit_fluent_builder_set_attribute_set_v1(rekey_pair, scope, attributes),
+                0
+            );
+            assert_eq!(
+                kmipkit_fluent_builder_set_protection_storage_masks_v1(rekey_pair, scope, masks),
+                0
+            );
+        }
+        let mut rekey_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(rekey_pair, &raw mut rekey_item),
+            0
+        );
+        kmipkit_client_batch_item_release(rekey_item);
+        kmipkit_fluent_builder_release(rekey_pair);
+
+        let mut request_builder = ptr::null_mut();
+        let correlation = b"coverage-correlation";
+        let correlation_span = kmipkit_byte_span_v1_t {
+            data: correlation.as_ptr(),
+            length: correlation.len() as u64,
+        };
+        assert_eq!(
+            kmipkit_cancel_builder_create(&raw const correlation_span, &raw mut request_builder),
+            0
+        );
+        let mut response = ptr::null_mut();
+        assert_ne!(
+            kmipkit_fluent_builder_execute_with_options_v1(
+                request_builder,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+                &raw mut response,
+            ),
+            0
+        );
+        let mut options: kmipkit_request_options_v1_t = std::mem::zeroed();
+        options.struct_size = u32::try_from(size_of::<kmipkit_request_options_v1_t>())
+            .expect("request options size fits ABI field");
+        options.abi_version = 1;
+        assert_ne!(
+            kmipkit_fluent_builder_execute_with_options_v1(
+                request_builder,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &raw const options,
+                &raw mut response,
+            ),
+            0
+        );
+        kmipkit_fluent_builder_release(request_builder);
+
+        kmipkit_attribute_set_release(attributes);
+        kmipkit_ttlv_structure_release(attribute_structure);
+        kmipkit_ttlv_structure_release(masks_structure);
+        kmipkit_protection_storage_masks_builder_release(masks);
     }
 }
 
