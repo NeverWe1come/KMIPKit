@@ -121,10 +121,7 @@ impl ServerRequestHandler for Handler {
         request: &SetEndpointRoleRequest,
     ) -> std::result::Result<SetEndpointRoleResponse, KmipOperationResult> {
         self.received = true;
-        Ok(SetEndpointRoleResponse::success(
-            request.endpoint_role(),
-            None,
-        ))
+        Ok(SetEndpointRoleResponse::success(request.endpoint_role()))
     }
 }
 
