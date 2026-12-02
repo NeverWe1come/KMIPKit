@@ -225,9 +225,13 @@ class RemainingFluentBuildersTest {
              Tag pkcsTag = RawTag.fromRaw(0x0042015A).checked();
              TtlvItem pkcsItem = TtlvItem.create(pkcsTag, TtlvValue.Enumeration(1L), limits);
              TtlvStructure pkcsFuncStruct = TtlvStructure.withItem(TtlvStructure.create(), pkcsItem, limits);
+             TtlvStructure pkcsInterfaceStruct = validPkcs11Interface();
+             TtlvStructure pkcsInputParameters = validPkcs11InputParameters();
              Pkcs11Builder pkcs11 = new Pkcs11Builder(null, pkcsFuncStruct)
-                     .interfaceStructure(emptyStruct).correlationValue(new byte[]{1, 2})
-                     .inputParameters(emptyStruct).extension(descItem.copy());
+                     .interfaceStructure(pkcsInterfaceStruct)
+                     .correlationValue(new byte[]{1, 2})
+                     .inputParameters(pkcsInputParameters)
+                     .extension(descItem.copy());
              PollBuilder poll = new PollBuilder(null, new byte[]{1, 2});
              ProcessBuilder process = new ProcessBuilder(null, new byte[]{1, 2});
              QueryBuilder query = new QueryBuilder(null).function(1).functions(2, 3)
@@ -318,6 +322,25 @@ class RemainingFluentBuildersTest {
             specification = TtlvStructure.withItem(specification, item, limits);
         }
         return specification;
+    }
+
+    private static TtlvStructure validPkcs11Interface() {
+        CodecLimits limits = CodecLimits.defaults();
+        try (Tag tag = RawTag.fromRaw(0x0042_0159).checked();
+                TtlvValue value = TtlvValue.TextString(
+                        "PKCS#11".getBytes(StandardCharsets.UTF_8), limits);
+                TtlvItem item = TtlvItem.create(tag, value, limits)) {
+            return TtlvStructure.withItem(TtlvStructure.create(), item, limits);
+        }
+    }
+
+    private static TtlvStructure validPkcs11InputParameters() {
+        CodecLimits limits = CodecLimits.defaults();
+        try (Tag tag = RawTag.fromRaw(0x0042_015B).checked();
+                TtlvValue value = TtlvValue.ByteString(new byte[]{1, 2}, limits);
+                TtlvItem item = TtlvItem.create(tag, value, limits)) {
+            return TtlvStructure.withItem(TtlvStructure.create(), item, limits);
+        }
     }
 
     private static byte[] testFixture(String filename) throws Exception {
