@@ -146,6 +146,7 @@ class RemainingFluentBuildersTest {
         CodecLimits limits = CodecLimits.defaults();
         ProtectionStorageMasks masks = ProtectionStorageMasks.of(1, 2);
         try (TtlvStructure emptyStruct = TtlvStructure.create();
+             TtlvStructure certificate = validCertificate();
              TtlvStructure usageLimits = validUsageLimits();
              TtlvStructure wrappingSpecification = validKeyWrappingSpecification();
              AttributeSet emptyAttrs = AttributeSet.tryNew(emptyStruct);
@@ -246,7 +247,7 @@ class RemainingFluentBuildersTest {
              SetEndpointRoleBuilder setRole = new SetEndpointRoleBuilder(null, 1)
                      .vendorIdentification("KMIPKit");
              ValidateBuilder validate = new ValidateBuilder(null).uniqueIdentifier(ID)
-                     .certificate(emptyStruct).validityDate(1_700_000_000L).extension(descItem);
+                     .certificate(certificate).validityDate(1_700_000_000L).extension(descItem);
              AdjustAttributeBuilder adjAttr = new AdjustAttributeBuilder(null)
                      .uniqueIdentifier(ID)
                      .attributeReference(AttributeReference.tag(0x0042009CL))
@@ -297,6 +298,22 @@ class RemainingFluentBuildersTest {
                 TtlvValue value = TtlvValue.Enumeration(1L);
                 TtlvItem item = TtlvItem.create(tag, value, limits)) {
             structure = TtlvStructure.withItem(structure, item, limits);
+        }
+        return structure;
+    }
+
+    private static TtlvStructure validCertificate() {
+        CodecLimits limits = CodecLimits.defaults();
+        TtlvStructure structure = TtlvStructure.create();
+        try (Tag typeTag = RawTag.fromRaw(0x0042_001D).checked();
+                TtlvValue typeValue = TtlvValue.Enumeration(1L);
+                TtlvItem typeItem = TtlvItem.create(typeTag, typeValue, limits)) {
+            structure = TtlvStructure.withItem(structure, typeItem, limits);
+        }
+        try (Tag valueTag = RawTag.fromRaw(0x0042_001E).checked();
+                TtlvValue value = TtlvValue.ByteString(new byte[] {1, 2, 3}, limits);
+                TtlvItem valueItem = TtlvItem.create(valueTag, value, limits)) {
+            structure = TtlvStructure.withItem(structure, valueItem, limits);
         }
         return structure;
     }
