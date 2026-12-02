@@ -2002,8 +2002,6 @@ jobs:
       - name: Evaluate ephemeral profile readiness
         id: profile-readiness
         if: always() && steps.checkout.outcome == 'success'
-        env:
-          PROFILE_EVIDENCE_MANIFEST: ${{ steps.write-summary.outputs.profile_evidence_manifest }}
         run: python3 -B verification/conformance/report.py --repo-root . --readiness
 
       - name: Fallback summary when checkout or rendering fails
@@ -2112,7 +2110,8 @@ jobs:
         id: profile-readiness
         if: always() && steps.checkout.outcome == 'success'
         env:
-          PROFILE_EVIDENCE_MANIFEST: ${{ steps.write-summary.outputs.profile_evidence_manifest }}
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+          CI_BRANCH_PROTECTION_JSON: ${{ steps.branch-protection.outputs.policy_json }}
           PROFILE_EVIDENCE_GITHUB_TOKEN: ${{ github.token }}
           PROFILE_EVIDENCE_BRANCH_PROTECTION_TOKEN: ${{ steps.branch-protection-token.outputs.token }}
         run: python3 -B verification/conformance/report.py --repo-root . --readiness

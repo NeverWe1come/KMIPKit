@@ -231,7 +231,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("permission-administration: read", release_job)
         self.assertIn("PROFILE_EVIDENCE_BRANCH: ${{ github.ref_name }}", release_job)
         self.assertIn('branches/${encoded_branch}/protection', release_job)
-        self.assertIn("PROFILE_EVIDENCE_MANIFEST", release_job)
+        self.assertIn("CI_NEEDS_JSON: ${{ toJSON(needs) }}", release_job)
+        self.assertIn(
+            "CI_BRANCH_PROTECTION_JSON: ${{ steps.branch-protection.outputs.policy_json }}",
+            release_job,
+        )
+        self.assertNotIn("PROFILE_EVIDENCE_MANIFEST", release_job)
         self.assertIn("PROFILE_EVIDENCE_GITHUB_TOKEN: ${{ github.token }}", release_job)
         self.assertIn(
             "PROFILE_EVIDENCE_BRANCH_PROTECTION_TOKEN: ${{ steps.branch-protection-token.outputs.token }}",
