@@ -214,17 +214,23 @@ class WorkflowContractTests(unittest.TestCase):
         push = re.search(r"(?ms)^  push:\s*\n(.*?)(?=^  [a-z][\w-]*:|\Z)", trigger.group(1))
         self.assertIsNotNone(push, "The workflow must run on release pushes.")
         self.assertRegex(push.group(1), r"(?m)^\s+- release/1\.0\.0$")
+        self.assertRegex(push.group(1), r"(?m)^\s+- release/1\.0\.0-review$")
 
         for job_id in self.RELEASE_EVIDENCE_JOB_IDS:
             job = self.require_job(contents, job_id)
             self.assertIn("github.event_name == 'push'", job, job_id)
             self.assertIn("github.ref == 'refs/heads/release/1.0.0'", job, job_id)
+            self.assertIn("github.ref == 'refs/heads/release/1.0.0-review'", job, job_id)
 
         release_job = self.require_job(contents, "release-summary")
         self.assertIn("environment: release-evidence", release_job)
         self.assertRegex(release_job, r"(?ms)^    permissions:\n      actions: read\n      contents: read$")
+        self.assertIn("github.ref == 'refs/heads/release/1.0.0'", release_job)
+        self.assertIn("github.ref == 'refs/heads/release/1.0.0-review'", release_job)
+        self.assertIn("github.ref_protected == true", release_job)
         self.assertIn("permission-administration: read", release_job)
-        self.assertIn("branches/release%2F1.0.0/protection", release_job)
+        self.assertIn("PROFILE_EVIDENCE_BRANCH: ${{ github.ref_name }}", release_job)
+        self.assertIn('branches/${encoded_branch}/protection', release_job)
         self.assertIn("PROFILE_EVIDENCE_MANIFEST", release_job)
         self.assertIn("PROFILE_EVIDENCE_GITHUB_TOKEN: ${{ github.token }}", release_job)
         self.assertIn(

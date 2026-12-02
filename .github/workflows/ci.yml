@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - release/1.0.0
+      - release/1.0.0-review
   schedule:
     - cron: '17 3 * * *'
 
@@ -187,7 +188,7 @@ jobs:
       always() &&
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true')) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: Core / ${{ matrix.os }} / Rust ${{ matrix.rust }}
     runs-on: ${{ matrix.os }}
     needs: impact-plan
@@ -284,7 +285,7 @@ jobs:
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true') &&
         needs.fast-preflight.result == 'success') ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0') ||
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')) ||
        github.event_name == 'schedule')
     name: Script contracts / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -1035,7 +1036,7 @@ jobs:
       always() &&
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true')) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: Normative inventory / immutable sources and coverage
     runs-on: ubuntu-latest
     needs: impact-plan
@@ -1175,7 +1176,7 @@ jobs:
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true' ||
          contains(needs.impact-plan.outputs.coverage_scopes, '"rust"'))) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: Coverage / ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     needs: impact-plan
@@ -1314,7 +1315,7 @@ jobs:
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true' ||
          needs.impact-plan.outputs.coverage_scopes != '[]')) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: Coverage gate / selected scopes
     runs-on: ubuntu-latest
     needs:
@@ -1436,7 +1437,7 @@ jobs:
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true' ||
          contains(format(',{0},', needs.impact-plan.outputs.selected_jobs), ',coverage-java,'))) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: Java coverage / ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -1538,7 +1539,7 @@ jobs:
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true' ||
          contains(format(',{0},', needs.impact-plan.outputs.selected_jobs), ',coverage-python,'))) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: Python coverage / Linux
     runs-on: ubuntu-latest
     needs: impact-plan
@@ -1635,7 +1636,7 @@ jobs:
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true' ||
          contains(format(',{0},', needs.impact-plan.outputs.selected_jobs), ',coverage-jni,'))) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     name: JNI coverage / Linux
     runs-on: ubuntu-latest
     needs: impact-plan
@@ -1745,7 +1746,7 @@ jobs:
       always() &&
       ((github.event_name == 'pull_request' &&
         (needs.impact-plan.result != 'success' || needs.impact-plan.outputs.full == 'true')) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0'))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review')))
     needs: impact-plan
     runs-on: ubuntu-latest
     outputs:
@@ -2051,7 +2052,10 @@ jobs:
 
   release-summary:
     name: Profile evidence / protected release aggregate
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/release/1.0.0' && github.ref_protected == true
+    if: >-
+      always() && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/release/1.0.0' || github.ref == 'refs/heads/release/1.0.0-review') &&
+      github.ref_protected == true
     environment: release-evidence
     permissions:
       actions: read
@@ -2087,9 +2091,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.branch-protection-token.outputs.token }}
+          PROFILE_EVIDENCE_BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh api repos/NeverWe1come/KMIPKit/branches/release%2F1.0.0/protection \
+          encoded_branch="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["PROFILE_EVIDENCE_BRANCH"], safe=""))')"
+          gh api "repos/NeverWe1come/KMIPKit/branches/${encoded_branch}/protection" \
             --header 'Accept: application/vnd.github+json' \
             --header 'X-GitHub-Api-Version: 2022-11-28' \
             | python3 -B verification/ci/branch_protection.py >> "$GITHUB_OUTPUT"
