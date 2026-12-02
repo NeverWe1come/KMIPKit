@@ -2019,6 +2019,7 @@ fn test_s2c_notify_v2_preserves_identifier_and_optional_structures() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Keep both textual identifier wire-type cases in one ABI parity scenario.
 fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
     let cases = [
         (
