@@ -85,7 +85,8 @@ Baseline's 16-case list. Runtime selection does not establish official test
 success or a profile-conformance claim.
 
 Readiness may accept test results only from a strict, ephemeral manifest made
-by the final aggregate job during a push to protected `release/1.0.0`. The
+by the final aggregate job during a push to protected `release/1.0.0` or
+`release/1.0.0-review`. The
 manifest must bind the current repository, commit, workflow, run and attempt,
 all required successful job IDs, and a freshly verified branch policy with
 required review, no bypass actors, admin enforcement, and force-push and
