@@ -184,8 +184,7 @@ class RemainingFluentBuildersTest {
              DelegatedLoginBuilder delLogin = new DelegatedLoginBuilder(null, emptyStruct)
                      .addRight(new long[]{1}, List.of(ID), List.of("group"),
                              new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
-                     .leaseTimeInterval(60).leaseTimeDateTime(1_700_000_000L)
-                     .requestCount(2).usageLimits(emptyStruct);
+                     .leaseTimeInterval(60).requestCount(2).usageLimits(emptyStruct);
              DeriveKeyBuilder deriveKey = new DeriveKeyBuilder(null)
                      .objectType(7).uniqueIdentifier(ID).derivationMethod(3)
                      .derivationParameters(derivParams).attributeSet(dkAttrs);
@@ -246,6 +245,10 @@ class RemainingFluentBuildersTest {
                      .uniqueIdentifier(ID)
                      .attributeReference(AttributeReference.tag(0x0042009CL))
                      .adjustmentType(1)) {
+            try (DelegatedLoginBuilder dateTimeLogin = new DelegatedLoginBuilder(null, emptyStruct)
+                    .leaseTimeDateTime(1_700_000_000L)) {
+                dateTimeLogin.validate();
+            }
             List<TypedOperationBuilder<?>> all = List.of(
                     cancel, certify, check, delLogin, deriveKey, disc, export, getCons, getUsage,
                     imp, interop, join, log, login, logout, modAttr, lease, pkcs11, poll, process,
