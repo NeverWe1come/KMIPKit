@@ -2715,7 +2715,7 @@ fn kmip30_client_ephemeral_activate_enforces_single_unique_identifier() {
             assert_eq!(
                 poll_res.is_ok(),
                 should_pass,
-                "returned_op={returned_op:#x}, uid_count={uid_count}"
+                "client Poll result for returned_op={returned_op:#x} did not match expectation"
             );
         }
     }
