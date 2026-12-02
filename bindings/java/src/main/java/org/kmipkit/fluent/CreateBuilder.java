@@ -69,6 +69,14 @@ public final class CreateBuilder implements AutoCloseable {
         return this;
     }
 
+    /** Copies the optional typed Protection Storage Masks Structure. */
+    public CreateBuilder protectionStorageMasks(org.kmipkit.extensions.ProtectionStorageMasks value) {
+        if (value == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return protectionStorageMasks(structure);
+        }
+    }
+
     /** Sets the explicit Request Header Asynchronous Indicator for execution. */
     public CreateBuilder withAsynchronousIndicator(long value) {
         if (value < 0 || value > 0xffff_ffffL) {

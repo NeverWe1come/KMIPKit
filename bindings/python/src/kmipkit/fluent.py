@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Self
 from . import attribute_operations, errors, extensions, ttlv
 from ._client_ffi import ffi, lib
 from ._ffi import ffi as _base_ffi
+from ._fluent_envelope import _FluentEnvelopeMixin
 from ._handles import NativeHandle, _wrap_owned_handle
 from .client import (
     _NATIVE_CALL_LOCK,
@@ -28,7 +29,10 @@ from .fluent_remaining import (
     CancelBuilder,
     CertifyBuilder,
     CheckBuilder,
+    DeactivationReason,
+    DefaultsInformationBuilder,
     DelegatedLoginBuilder,
+    DerivationParametersBuilder,
     DeriveKeyBuilder,
     DiscoverVersionsBuilder,
     ExportBuilder,
@@ -37,6 +41,7 @@ from .fluent_remaining import (
     ImportBuilder,
     InteropBuilder,
     JoinSplitKeyBuilder,
+    KeyWrappingSpecificationBuilder,
     LogBuilder,
     LoginBuilder,
     LogoutBuilder,
@@ -54,6 +59,8 @@ from .fluent_remaining import (
     SetConstraintsBuilder,
     SetDefaultsBuilder,
     SetEndpointRoleBuilder,
+    Ticket,
+    UsageLimits,
     ValidateBuilder,
 )
 from .typed_attributes import StandardAttribute
@@ -319,6 +326,11 @@ class Request:
     def __init__(self, client: Client | None = None) -> None:
         self._client = client
 
+    @classmethod
+    def offline(cls) -> Request:
+        """Return an offline request factory whose builders validate and emit items without a client."""
+        return cls(None)
+
     def create_symmetric_key(self) -> SymmetricKeyBuilder:
         return SymmetricKeyBuilder(client=self._client)
 
@@ -560,8 +572,15 @@ class Request:
     def login(self) -> LoginBuilder:
         return LoginBuilder(self._client)
 
-    def logout(self, ticket: ttlv.Structure) -> LogoutBuilder:
+    def logout(self, ticket: ttlv.Structure | Ticket) -> LogoutBuilder:
         return LogoutBuilder(self._client, ticket)
+
+    def logout_ticket(
+        self, ticket_type: int, ticket_value: bytes | bytearray | memoryview
+    ) -> LogoutBuilder:
+        """Build a Logout request directly from a raw Ticket Type and Ticket Value."""
+        with Ticket(ticket_type, ticket_value) as ticket:
+            return LogoutBuilder(self._client, ticket)
 
     def modify_attribute(self) -> ModifyAttributeBuilder:
         return ModifyAttributeBuilder(self._client)
@@ -616,7 +635,7 @@ class Request:
         return ValidateBuilder(self._client)
 
 
-class LocateBuilder:
+class LocateBuilder(_FluentEnvelopeMixin):
     """Typed KMIP 2.1 Locate request with an explicit validated Attributes filter."""
 
     def __init__(
@@ -674,8 +693,7 @@ class LocateBuilder:
         return self
 
     def validate(self) -> None:
-        with self.build():
-            pass
+        self._validate_envelope_item()
 
     def build(self) -> extensions.ClientBatchItem:
         if not isinstance(self._attributes, ttlv.Structure):
@@ -733,7 +751,7 @@ class LocateBuilder:
             pass
 
 
-class RevokeBuilder:
+class RevokeBuilder(_FluentEnvelopeMixin):
     """Typed KMIP 2.1 / 3.0 Revoke request preserving raw reason and optional fields."""
 
     def __init__(
@@ -788,8 +806,7 @@ class RevokeBuilder:
         return self
 
     def validate(self) -> None:
-        with self.build():
-            pass
+        self._validate_envelope_item()
 
     def build(self) -> extensions.ClientBatchItem:
         if self._reason_code is None:
@@ -844,7 +861,7 @@ class RevokeBuilder:
         return self.execute(limits, options)
 
 
-class PingBuilder:
+class PingBuilder(_FluentEnvelopeMixin):
     """Build and execute the empty client-initiated KMIP 2.1 Ping request."""
 
     def __init__(self, client: Client | None = None) -> None:
@@ -863,8 +880,7 @@ class PingBuilder:
         return self
 
     def validate(self) -> None:
-        with self.build():
-            pass
+        self._validate_envelope_item()
 
     def build(self) -> extensions.ClientBatchItem:
         return extensions.client_batch_item_ping()
@@ -890,7 +906,7 @@ class PingBuilder:
         )
 
 
-class CreateBuilder:
+class CreateBuilder(_FluentEnvelopeMixin):
     """Owns a Rust-backed builder for one typed KMIP Create request."""
 
     def __init__(self, *, client: Client | None = None) -> None:
@@ -927,7 +943,12 @@ class CreateBuilder:
                 ))
         return self
 
-    def protection_storage_masks(self, masks: ttlv.Structure | None) -> CreateBuilder:
+    def protection_storage_masks(
+        self, masks: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> CreateBuilder:
+        if isinstance(masks, ProtectionStorageMasks):
+            with masks.to_ttlv() as structure:
+                return self.protection_storage_masks(structure)
         if masks is not None and not isinstance(masks, ttlv.Structure):
             errors.raise_for_status(4)
         self._ensure_open()
@@ -957,6 +978,8 @@ class CreateBuilder:
             ))
         self._asynchronous_indicator = indicator
         return self
+
+    asynchronous_indicator = with_asynchronous_indicator
 
     def validate(self) -> None:
         self._ensure_open()
@@ -1010,15 +1033,15 @@ class CreateBuilder:
 
 
 def _require_kmip30_client(client: Any) -> None:
-    if not isinstance(client, Client):
+    if client is not None and not isinstance(client, Client):
         errors.raise_for_status(4)
 
 
-class _Kmip30OperationBuilder:
+class _Kmip30OperationBuilder(_FluentEnvelopeMixin):
     """Shared ownership and execution for opt-in KMIP 3.0 typed operations."""
 
-    def __init__(self, client: Client, handle: Any) -> None:
-        if not isinstance(client, Client) or handle == ffi.NULL:
+    def __init__(self, client: Client | None, handle: Any) -> None:
+        if (client is not None and not isinstance(client, Client)) or handle == ffi.NULL:
             errors.raise_for_status(4)
         self._client = client
         self._handle = handle
@@ -1359,8 +1382,37 @@ class DeactivateBuilder(_Kmip30OperationBuilder):
         del owner
         super().__init__(client, handle)
 
-    def deactivation_reason(self, reason: ttlv.Structure) -> Self:
+    def deactivation_reason(
+        self, reason: ttlv.Structure | DeactivationReason
+    ) -> Self:
         self._ensure_open()
+        if isinstance(reason, DeactivationReason):
+            raw_msg = (
+                bytearray(reason.message.encode("utf-8"))
+                if reason.message is not None
+                else None
+            )
+            if raw_msg is not None:
+                buf = ffi.new("uint8_t[]", bytes(raw_msg)) if raw_msg else ffi.NULL
+                span = ffi.new(
+                    "kmipkit_byte_span_v1_t *", {"data": buf, "length": len(raw_msg)}
+                )
+            else:
+                buf = None
+                span = ffi.NULL
+            try:
+                with _NATIVE_CALL_LOCK:
+                    _raise_client_status(
+                        lib.kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
+                            self._handle, reason.code, span
+                        )
+                    )
+            finally:
+                if raw_msg:
+                    raw_msg[:] = b"\x00" * len(raw_msg)
+                if buf is not None and buf != ffi.NULL and raw_msg is not None and len(raw_msg) > 0:
+                    ffi.buffer(buf, len(raw_msg))[:] = b"\x00" * len(raw_msg)
+            return self
         if not isinstance(reason, ttlv.Structure):
             errors.raise_for_status(4)
         pointer = _client_abi_pointer("kmipkit_ttlv_structure_t *", reason._pointer())
@@ -1450,7 +1502,7 @@ class ObliterateBuilder(_Kmip30OperationBuilder):
         super().__init__(client, handle)
 
 
-class SetAttributeBuilder:
+class SetAttributeBuilder(_FluentEnvelopeMixin):
     """Owns a native builder for one typed KMIP Set Attribute request."""
 
     def __init__(self, *, client: Client | None = None) -> None:
@@ -1596,7 +1648,7 @@ class SetAttributeBuilder:
             pass
 
 
-class AddAttributeBuilder:
+class AddAttributeBuilder(_FluentEnvelopeMixin):
     """Owns a native builder for one typed KMIP Add Attribute request."""
 
     def __init__(self, *, client: Client | None = None) -> None:
@@ -1742,7 +1794,7 @@ class AddAttributeBuilder:
             pass
 
 
-class DeleteAttributeBuilder:
+class DeleteAttributeBuilder(_FluentEnvelopeMixin):
     """Owns a native builder for one typed KMIP Delete Attribute request."""
 
     def __init__(self, *, client: Client | None = None) -> None:
@@ -1909,12 +1961,12 @@ class DeleteAttributeBuilder:
             pass
 
 
-class _AttributeReadBuilder:
+class _AttributeReadBuilder(_FluentEnvelopeMixin):
     """Shared one-exchange lifecycle for typed attribute read requests."""
 
     def __init__(
         self,
-        client: Client,
+        client: Client | None,
         unique_identifier: extensions.UniqueIdentifier | None,
     ) -> None:
         if unique_identifier is not None and not isinstance(
@@ -1937,8 +1989,7 @@ class _AttributeReadBuilder:
         return self
 
     def validate(self) -> None:
-        with self.build():
-            pass
+        self._validate_envelope_item()
 
     def to_batch_item(self) -> extensions.ClientBatchItem:
         return self.build()
@@ -1965,7 +2016,7 @@ class GetAttributesBuilder(_AttributeReadBuilder):
 
     def __init__(
         self,
-        client: Client,
+        client: Client | None,
         unique_identifier: extensions.UniqueIdentifier | None,
         attribute_references: Sequence[extensions.AttributeReference],
     ) -> None:
@@ -1997,8 +2048,8 @@ class GetAttributeListBuilder(_AttributeReadBuilder):
         )
 
 
-class Operation:
-    def __init__(self, client: Client, operation: str,
+class Operation(_FluentEnvelopeMixin):
+    def __init__(self, client: Client | None, operation: str,
                  unique_identifier: extensions.UniqueIdentifier | None) -> None:
         if operation != "destroy" or unique_identifier is not None:
             _identifier(unique_identifier)
@@ -2038,9 +2089,11 @@ class Operation:
 
     def validate(self) -> None:
         """Validate locally without sending a request."""
-        self.build().close()
+        self._validate_envelope_item()
 
     def execute(self, limits: ttlv.CodecLimits) -> BatchResult:
+        if not isinstance(self._client, Client) or not isinstance(limits, ttlv.CodecLimits):
+            errors.raise_for_status(4)
         with Batch.create() as batch:
             batch.add_item(self.build())
             if self._asynchronous_indicator is not None:
@@ -2050,7 +2103,7 @@ class Operation:
             return self._client.execute(batch, limits)
 
 
-class SymmetricKeyBuilder:
+class SymmetricKeyBuilder(_FluentEnvelopeMixin):
     """Owns a native fluent builder until explicitly closed or context exit."""
 
     def __init__(self, *, client: Client | None = None) -> None:
@@ -2162,6 +2215,22 @@ class SymmetricKeyBuilder:
             ))
         return self
 
+    def protection_storage_masks(
+        self, masks: ttlv.Structure | ProtectionStorageMasks,
+    ) -> SymmetricKeyBuilder:
+        self._ensure_open()
+        if isinstance(masks, ProtectionStorageMasks):
+            with masks.to_ttlv() as structure:
+                return self.protection_storage_masks(structure)
+        if not isinstance(masks, ttlv.Structure):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(lib.kmipkit_symmetric_key_builder_set_protection_storage_masks(
+                self._handle,
+                _client_abi_pointer("kmipkit_ttlv_structure_t *", masks._pointer()),
+            ))
+        return self
+
     def with_options(self, options: RequestOptions) -> SymmetricKeyBuilder:
         self._ensure_open()
         if not isinstance(options, RequestOptions):
@@ -2176,6 +2245,12 @@ class SymmetricKeyBuilder:
             errors.raise_for_status(4)
         self._asynchronous_indicator = value
         return self
+
+    def validate(self) -> None:
+        self._ensure_open()
+        if self._algorithm is None or self._length is None or self._usage_mask is None:
+            errors.raise_for_status(4)
+        self._validate_envelope_item()
 
     def build(self) -> Any:
         self._ensure_open()
@@ -2220,7 +2295,7 @@ class SymmetricKeyBuilder:
             pass
 
 
-class CreateKeyPairBuilder:
+class CreateKeyPairBuilder(_FluentEnvelopeMixin):
     """Owns a native builder for a typed KMIP Create Key Pair request."""
 
     def __init__(self, *, client: Client | None = None) -> None:
@@ -2510,7 +2585,7 @@ def _stage_crypto_bytes(value: bytes | bytearray | memoryview) -> tuple[bytearra
     return staged, pointer
 
 
-class _CryptoOperationBuilder:
+class _CryptoOperationBuilder(_FluentEnvelopeMixin):
     """Shared Python ownership and execution for Rust-owned crypto builders."""
 
     _creator: Any
@@ -2642,8 +2717,7 @@ class _CryptoOperationBuilder:
 
     def validate(self) -> None:
         """Validate the typed request locally without sending it."""
-        item = self.build()
-        item.close()
+        self._validate_envelope_item()
 
     def execute(self, limits: ttlv.CodecLimits) -> BatchResult:
         self._ensure_open()
@@ -2823,7 +2897,7 @@ class HashBuilder(_CryptoOperationBuilder):
     _creator = staticmethod(lib.kmipkit_hash_builder_create)
 
 
-class _TypedOperationBuilder:
+class _TypedOperationBuilder(_FluentEnvelopeMixin):
     """Common execution and ownership for typed lifecycle builders."""
 
     def __init__(self, client: Client | None = None) -> None:
@@ -2863,6 +2937,16 @@ class _TypedOperationBuilder:
         self._discard(previous)
         return self._own(copy) if copy is not None else None
 
+    def _replace_protection_storage_masks(
+        self,
+        previous: ttlv.Structure | None,
+        value: ttlv.Structure | ProtectionStorageMasks | None,
+    ) -> ttlv.Structure | None:
+        if isinstance(value, ProtectionStorageMasks):
+            with value.to_ttlv() as structure:
+                return self._replace_structure(previous, structure)
+        return self._replace_structure(previous, value)
+
     def with_options(self, options: RequestOptions) -> Self:
         self._ensure_open()
         if not isinstance(options, RequestOptions):
@@ -2876,8 +2960,7 @@ class _TypedOperationBuilder:
         return self
 
     def validate(self) -> None:
-        with self.build():
-            pass
+        self._validate_envelope_item()
 
     def to_batch_item(self) -> extensions.ClientBatchItem:
         return self.build()
@@ -2965,7 +3048,12 @@ class GetBuilder(_TypedOperationBuilder):
         self._compression = _unsigned(value, 32)
         return self
 
-    def key_wrapping_specification(self, value: ttlv.Structure) -> GetBuilder:
+    def key_wrapping_specification(
+        self, value: ttlv.Structure | KeyWrappingSpecificationBuilder | None
+    ) -> GetBuilder:
+        if isinstance(value, KeyWrappingSpecificationBuilder):
+            with value.build() as structure:
+                return self.key_wrapping_specification(structure)
         self._wrapping = self._replace_structure(self._wrapping, value)
         return self
 
@@ -3268,8 +3356,10 @@ class CreateSplitKeyBuilder(_AttributeCollectionBuilder):
             self._prime_field_size = bytearray(value)
         return self
 
-    def protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
-        self._protection_storage_masks = self._replace_structure(
+    def protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        self._protection_storage_masks = self._replace_protection_storage_masks(
             self._protection_storage_masks, value
         )
         return self
@@ -3350,8 +3440,10 @@ class RegisterBuilder(_AttributeCollectionBuilder):
         self._object_type = raw_type
         return self
 
-    def protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
-        self._protection_storage_masks = self._replace_structure(
+    def protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        self._protection_storage_masks = self._replace_protection_storage_masks(
             self._protection_storage_masks, value
         )
         return self
@@ -3523,20 +3615,26 @@ class RekeyKeyPairBuilder(_TypedOperationBuilder):
         self._public_key_attributes = self._own(converted) if converted is not None else None
         return self
 
-    def common_protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
-        self._common_protection_storage_masks = self._replace_structure(
+    def common_protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        self._common_protection_storage_masks = self._replace_protection_storage_masks(
             self._common_protection_storage_masks, value
         )
         return self
 
-    def private_protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
-        self._private_protection_storage_masks = self._replace_structure(
+    def private_protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        self._private_protection_storage_masks = self._replace_protection_storage_masks(
             self._private_protection_storage_masks, value
         )
         return self
 
-    def public_protection_storage_masks(self, value: ttlv.Structure | None) -> Self:
-        self._public_protection_storage_masks = self._replace_structure(
+    def public_protection_storage_masks(
+        self, value: ttlv.Structure | ProtectionStorageMasks | None
+    ) -> Self:
+        self._public_protection_storage_masks = self._replace_protection_storage_masks(
             self._public_protection_storage_masks, value
         )
         return self
@@ -3670,10 +3768,13 @@ __all__ = [
     "CreateSplitKeyBuilder",
     "CreateUserBuilder",
     "DeactivateBuilder",
+    "DeactivationReason",
     "DecapsulateBuilder",
     "DecryptBuilder",
+    "DefaultsInformationBuilder",
     "DelegatedLoginBuilder",
     "DeleteAttributeBuilder",
+    "DerivationParametersBuilder",
     "DeriveKeyBuilder",
     "DiscoverVersionsBuilder",
     "EncapsulateBuilder",
@@ -3688,6 +3789,7 @@ __all__ = [
     "ImportBuilder",
     "InteropBuilder",
     "JoinSplitKeyBuilder",
+    "KeyWrappingSpecificationBuilder",
     "LocateBuilder",
     "LogBuilder",
     "LoginBuilder",
@@ -3722,5 +3824,7 @@ __all__ = [
     "SignBuilder",
     "SignatureVerifyBuilder",
     "SymmetricKeyBuilder",
+    "Ticket",
+    "UsageLimits",
     "ValidateBuilder",
 ]

@@ -1400,53 +1400,7 @@ class AsyncOperationOutcome(_ClientHandle):
         return None if response is None else AsyncQueryAsyncRequestsResponse(self, response)
 
     def _typed_response(self, symbol: str, expected_operation: int):
-        output = ffi.new("kmipkit_client_async_operation_response_v1_t *")
-        present = ffi.new("uint8_t *")
-        with _NATIVE_CALL_LOCK:
-            _raise_abi_status(getattr(lib, symbol)(self._pointer(), present, output))
-        if present[0] == 0:
-            if output.abi_version != 0 or output.struct_size != 0:
-                errors.raise_for_status(4)
-            return None
-        if present[0] != 1:
-            errors.raise_for_status(4)
-        if (
-            output.struct_size != ffi.sizeof("kmipkit_client_async_operation_response_v1_t")
-            or output.abi_version != 1
-            or output.operation != expected_operation
-            or output.is_pending not in (0, 1)
-            or output.has_cancellation_result not in (0, 1)
-            or output.has_asynchronous_correlation_value not in (0, 1)
-            or output.has_response_payload not in (0, 1)
-            or output.reserved != 0
-        ):
-            errors.raise_for_status(4)
-        if (
-            (output.has_cancellation_result == 0 and output.cancellation_result != 0)
-            or (
-                output.has_asynchronous_correlation_value == 0
-                and (
-                    output.asynchronous_correlation_value.data != ffi.NULL
-                    or output.asynchronous_correlation_value.length != 0
-                )
-            )
-            or (
-                output.has_asynchronous_correlation_value == 1
-                and (
-                    output.asynchronous_correlation_value.length > _MAX_INPUT_BYTES
-                    or (
-                        output.asynchronous_correlation_value.length
-                        and output.asynchronous_correlation_value.data == ffi.NULL
-                    )
-                )
-            )
-            or (
-                output.has_response_payload == 0
-                and output.response_payload_member_count != 0
-            )
-        ):
-            errors.raise_for_status(4)
-        return output
+        return _read_async_response_v1(symbol, self._pointer(), expected_operation)
 
     def _with_typed_correlation_value(
         self, symbol: str, callback: Callable[[memoryview], object]
@@ -1545,6 +1499,136 @@ class AsyncOperationOutcome(_ClientHandle):
             except Exception:
                 lib.kmipkit_ttlv_structure_release(output[0])
                 raise
+
+
+def _read_async_response_v1(symbol: str, pointer: Any, expected_operation: int):
+    output = ffi.new("kmipkit_client_async_operation_response_v1_t *")
+    present = ffi.new("uint8_t *")
+    with _NATIVE_CALL_LOCK:
+        _raise_abi_status(getattr(lib, symbol)(pointer, present, output))
+    if present[0] == 0:
+        if output.abi_version != 0 or output.struct_size != 0:
+            errors.raise_for_status(4)
+        return None
+    if present[0] != 1:
+        errors.raise_for_status(4)
+    if (
+        output.struct_size != ffi.sizeof("kmipkit_client_async_operation_response_v1_t")
+        or output.abi_version != 1
+        or output.operation != expected_operation
+        or output.is_pending not in (0, 1)
+        or output.has_cancellation_result not in (0, 1)
+        or output.has_asynchronous_correlation_value not in (0, 1)
+        or output.has_response_payload not in (0, 1)
+        or output.reserved != 0
+    ):
+        errors.raise_for_status(4)
+    if (
+        (output.has_cancellation_result == 0 and output.cancellation_result != 0)
+        or (
+            output.has_asynchronous_correlation_value == 0
+            and (
+                output.asynchronous_correlation_value.data != ffi.NULL
+                or output.asynchronous_correlation_value.length != 0
+            )
+        )
+        or (
+            output.has_asynchronous_correlation_value == 1
+            and (
+                output.asynchronous_correlation_value.length > _MAX_INPUT_BYTES
+                or (
+                    output.asynchronous_correlation_value.length > 0
+                    and output.asynchronous_correlation_value.data == ffi.NULL
+                )
+            )
+        )
+        or (
+            output.has_response_payload == 0
+            and output.response_payload_member_count != 0
+        )
+    ):
+        errors.raise_for_status(4)
+    return output
+
+
+def _read_span_bytes(span: Any, *, max_len: int = _MAX_INPUT_BYTES) -> bytes:
+    length = int(span.length)
+    if length > max_len or (length > 0 and span.data == ffi.NULL):
+        errors.raise_for_status(4)
+    return bytes(ffi.buffer(span.data, length)) if length else b""
+
+
+def _read_query_async_request_entries(
+    item: _ClientBatchItemResponse | None,
+) -> tuple[AsyncRequestEntry, ...]:
+    if item is None:
+        return ()
+    present = ffi.new("uint8_t *")
+    count = ffi.new("uint64_t *")
+    with _NATIVE_CALL_LOCK:
+        _raise_abi_status(
+            lib.kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+                item._pointer(), present, count
+            )
+        )
+    if present[0] == 0:
+        return ()
+    total = int(count[0])
+    if total > sys.maxsize:
+        errors.raise_for_status(6)
+    entries: list[AsyncRequestEntry] = []
+    for index in range(total):
+        entry_present = ffi.new("uint8_t *")
+        entry_ptr = ffi.new("kmipkit_async_request_entry_t **")
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+                    item._pointer(), index, entry_present, entry_ptr
+                )
+            )
+        if entry_present[0] == 0 or entry_ptr[0] == ffi.NULL:
+            continue
+        native_entry = entry_ptr[0]
+        try:
+            meta = ffi.new("kmipkit_async_request_entry_v1_t *")
+            meta.struct_size = ffi.sizeof("kmipkit_async_request_entry_v1_t")
+            meta.abi_version = 1
+            with _NATIVE_CALL_LOCK:
+                _raise_abi_status(lib.kmipkit_async_request_entry_metadata_v1(native_entry, meta))
+            corr = _read_span_bytes(meta.asynchronous_correlation_value)
+            result_msg = (
+                _read_span_bytes(meta.result_message).decode("utf-8")
+                if meta.has_result_message
+                else None
+            )
+            batch_item_struct: ttlv.Structure | None = None
+            has_item = ffi.new("uint8_t *")
+            raw_item = ffi.new("kmipkit_ttlv_structure_t **")
+            with _NATIVE_CALL_LOCK:
+                _raise_abi_status(
+                    lib.kmipkit_async_request_entry_batch_item_ttlv_v1(
+                        native_entry, has_item, raw_item
+                    )
+                )
+            if has_item[0] == 1 and raw_item[0] != ffi.NULL:
+                addr = int(ffi.cast("uintptr_t", raw_item[0]))
+                batch_item_struct = ttlv._structure_from_native_address(addr)
+            entries.append(
+                AsyncRequestEntry(
+                    operation=int(meta.operation),
+                    processing_stage=int(meta.processing_stage),
+                    submission_date=int(meta.submission_date),
+                    result_status=int(meta.result_status) if meta.has_result_status else None,
+                    result_reason=int(meta.result_reason) if meta.has_result_reason else None,
+                    result_message=result_msg,
+                    asynchronous_correlation_value=corr,
+                    batch_item=batch_item_struct,
+                )
+            )
+        finally:
+            with _NATIVE_CALL_LOCK:
+                lib.kmipkit_async_request_entry_release(native_entry)
+    return tuple(entries)
 
 
 class AsyncOperationResponseV1:
@@ -1782,7 +1866,15 @@ class Batch(_ClientHandle):
 
     def set_protocol_version(self, version: Any) -> Self:
         """Override the KMIP protocol version for this batch."""
-        pv = _to_protocol_version(version)
+        if isinstance(version, ProtocolVersion):
+            pv = version
+        elif isinstance(version, tuple) and len(version) == 2:
+            try:
+                pv = ProtocolVersion(version[0], version[1])
+            except (TypeError, ValueError):
+                errors.raise_for_status(4)
+        else:
+            errors.raise_for_status(4)
         with _NATIVE_CALL_LOCK:
             _raise_abi_status(
                 lib.kmipkit_client_batch_set_protocol_version(
@@ -2442,13 +2534,231 @@ class BatchItemResult(_BatchItemResultNativeState):
         """Return an owned copy of the generic TTLV response for a batched Poll item."""
         if self.operation != 0x1A:
             return None
-        return self.response_ttlv()
+        return self.raw()
 
     def query_async_requests_response(self) -> ttlv.Structure | None:
         """Return an owned copy of the generic TTLV response for a batched Query Asynchronous Requests item."""
         if self.operation != 0x39:
             return None
-        return self.response_ttlv()
+        return self.raw()
+
+    def create_response(self) -> CreateResponse | None:
+        """Return the typed Create result when present."""
+        if self.create_object_type is None or self.unique_identifier is None:
+            return None
+        return CreateResponse(self.create_object_type, self.unique_identifier)
+
+    def create_key_pair_response(self) -> CreateKeyPairResponse | None:
+        """Return the typed Create Key Pair result when present."""
+        if self.private_key_unique_identifier is None or self.public_key_unique_identifier is None:
+            return None
+        return CreateKeyPairResponse(
+            self.private_key_unique_identifier, self.public_key_unique_identifier
+        )
+
+    def cancel_response(self) -> CancelResponse | None:
+        """Return typed Cancel fields for a batched Cancel item."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_cancel_v1", item._pointer(), 0x19
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return CancelResponse(
+            result_status=int(raw.result_status),
+            cancellation_result=int(raw.cancellation_result) if raw.has_cancellation_result else None,
+            asynchronous_correlation_value=corr,
+        )
+
+    def process_response(self) -> ProcessResponse | None:
+        """Return typed Process fields for a batched Process item."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_process_v1", item._pointer(), 0x3A
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return ProcessResponse(
+            result_status=int(raw.result_status),
+            is_pending=bool(raw.is_pending),
+            asynchronous_correlation_value=corr,
+            payload_member_count=(
+                int(raw.response_payload_member_count) if raw.has_response_payload else None
+            ),
+        )
+
+    def typed_poll_response(self) -> PollResponse | None:
+        """Return typed Poll fields alongside the optional generic TTLV response payload."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_poll_v1", item._pointer(), 0x1A
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return PollResponse(
+            result_status=int(raw.result_status),
+            is_pending=bool(raw.is_pending),
+            asynchronous_correlation_value=corr,
+            response_ttlv=self.raw() if raw.has_response_payload else None,
+        )
+
+    def query_async_requests_entries(self) -> tuple[AsyncRequestEntry, ...]:
+        """Return typed Query Asynchronous Requests entries when available."""
+        if self.operation != 0x39:
+            return ()
+        return _read_query_async_request_entries(self._native_response_item)
+
+    def typed_query_async_requests_response(self) -> QueryAsyncRequestsResponse | None:
+        """Return typed Query Asynchronous Requests metadata, entries, and optional raw payload."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_query_async_requests_v1", item._pointer(), 0x39
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return QueryAsyncRequestsResponse(
+            result_status=int(raw.result_status),
+            is_pending=bool(raw.is_pending),
+            asynchronous_correlation_value=corr,
+            entries=_read_query_async_request_entries(item),
+            response_ttlv=self.raw() if raw.has_response_payload else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CreateResponse:
+    """Typed Create response fields."""
+
+    object_type: int
+    unique_identifier: extensions.UniqueIdentifier
+
+
+@dataclass(frozen=True, slots=True)
+class CreateKeyPairResponse:
+    """Typed Create Key Pair response identifiers."""
+
+    private_key_unique_identifier: extensions.UniqueIdentifier
+    public_key_unique_identifier: extensions.UniqueIdentifier
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class AsyncRequestEntry:
+    """One Request Entry returned in Query Asynchronous Requests responses."""
+
+    operation: int
+    processing_stage: int
+    submission_date: int
+    result_status: int | None
+    result_reason: int | None
+    result_message: str | None
+    asynchronous_correlation_value: bytes
+    batch_item: ttlv.Structure | None
+
+    def close(self) -> None:
+        if self.batch_item is not None:
+            self.batch_item.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return (
+            f"AsyncRequestEntry(operation={self.operation!r}, "
+            f"processing_stage={self.processing_stage!r}, value=[REDACTED])"
+        )
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CancelResponse:
+    """Typed Cancel batch-item response."""
+
+    result_status: int
+    cancellation_result: int | None
+    asynchronous_correlation_value: bytes | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProcessResponse:
+    """Typed Process batch-item response."""
+
+    result_status: int
+    is_pending: bool
+    asynchronous_correlation_value: bytes | None
+    payload_member_count: int | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PollResponse:
+    """Typed Poll batch-item response."""
+
+    result_status: int
+    is_pending: bool
+    asynchronous_correlation_value: bytes | None
+    response_ttlv: ttlv.Structure | None
+
+    def close(self) -> None:
+        if self.response_ttlv is not None:
+            self.response_ttlv.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class QueryAsyncRequestsResponse:
+    """Typed Query Asynchronous Requests batch-item response."""
+
+    result_status: int
+    is_pending: bool
+    asynchronous_correlation_value: bytes | None
+    entries: tuple[AsyncRequestEntry, ...]
+    response_ttlv: ttlv.Structure | None
+
+    def close(self) -> None:
+        for entry in self.entries:
+            entry.close()
+        if self.response_ttlv is not None:
+            self.response_ttlv.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
 
 @dataclass(slots=True, init=False, eq=False, repr=False)
@@ -7722,16 +8032,23 @@ __all__ = [
     "AsyncPollResponse",
     "AsyncProcessResponse",
     "AsyncQueryAsyncRequestsResponse",
+    "AsyncRequestEntry",
     "Batch",
     "BatchItemMetadataV2",
     "BatchItemResult",
     "BatchOutcome",
     "BatchResult",
+    "CancelResponse",
     "CertifyResponse",
     "CheckResponse",
     "CreateCredentialResponse",
     "CreateGroupResponse",
+    "CreateKeyPairResponse",
+    "CreateResponse",
     "CreateUserResponse",
+    "PollResponse",
+    "ProcessResponse",
+    "QueryAsyncRequestsResponse",
     "DeactivateResponse",
     "DecapsulateResponse",
     "DelegatedLoginResponse",

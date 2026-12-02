@@ -34,6 +34,43 @@ public final class AttributeSet implements AutoCloseable {
                 NativeExtensionRegistry.attributeSetTryNew(items.nativeHandleOwner().get())));
     }
 
+    /** Creates an empty fluent builder for composing an {@link AttributeSet}. */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /** Fluent builder for composing an ordered {@link AttributeSet}. */
+    public static final class Builder implements AutoCloseable {
+        private final AttributeSet set;
+
+        private Builder() {
+            try (TtlvStructure empty = TtlvStructure.create()) {
+                this.set = AttributeSet.tryNew(empty);
+            }
+        }
+
+        public Builder push(TtlvItem item) {
+            set.tryPush(item);
+            return this;
+        }
+
+        public Builder pushTyped(StandardAttribute attribute, TypedAttribute typed) {
+            set.tryPushTyped(attribute, typed);
+            return this;
+        }
+
+        public AttributeSet build() {
+            try (TtlvStructure copy = set.asItems()) {
+                return AttributeSet.tryNew(copy);
+            }
+        }
+
+        @Override
+        public void close() {
+            set.close();
+        }
+    }
+
     /** Copies and validates one Item while leaving its source handle open. */
     public void tryPush(TtlvItem item) {
         if (item == null) {

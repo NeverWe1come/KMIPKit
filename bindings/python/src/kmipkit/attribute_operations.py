@@ -116,6 +116,11 @@ class AttributeSet(NativeHandle):
         handle = ffi.cast("kmipkit_attribute_set_t *", address)
         return _wrap_owned_handle(cls, handle)
 
+    @classmethod
+    def builder(cls) -> _AttributeSetBuilder:
+        """Start an ordered typed/raw AttributeSet builder."""
+        return _AttributeSetBuilder()
+
     @synchronized_native_call
     def try_push(self, item: ttlv.TtlvItem) -> None:
         """Copy and validate one Item; a rejected value leaves this set unchanged."""
@@ -245,6 +250,53 @@ class AttributeSet(NativeHandle):
         structure = ttlv._structure_from_native_address(address)
         self._take()
         return structure
+
+
+class _AttributeSetBuilder:
+    """Ordered builder for validated direct AttributeSet instances."""
+
+    __slots__ = ("_set", "_closed")
+
+    def __init__(self) -> None:
+        with ttlv.ttlv_structure_create() as empty:
+            self._set: AttributeSet | None = AttributeSet.try_new(empty)
+        self._closed = False
+
+    def _active(self) -> AttributeSet:
+        if self._closed or self._set is None:
+            errors.raise_for_status(4)
+        return self._set
+
+    def push(self, item: ttlv.TtlvItem) -> _AttributeSetBuilder:
+        """Append one validated direct TTLV Item in order."""
+        self._active().try_push(item)
+        return self
+
+    def push_typed(self, attribute: Any, typed: Any) -> _AttributeSetBuilder:
+        """Append one validated typed attribute occurrence in order."""
+        self._active().try_push_typed(attribute, typed)
+        return self
+
+    def build(self) -> AttributeSet:
+        """Return the built owned AttributeSet, consuming this builder."""
+        built = self._active()
+        self._set = None
+        self._closed = True
+        return built
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            if self._set is not None:
+                self._set.close()
+                self._set = None
+
+    def __enter__(self) -> _AttributeSetBuilder:
+        self._active()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
 
 class AddAttributeRequest(_AttributeRequest):

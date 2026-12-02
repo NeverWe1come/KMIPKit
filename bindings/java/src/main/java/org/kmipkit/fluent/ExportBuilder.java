@@ -51,6 +51,14 @@ public final class ExportBuilder extends TypedOperationBuilder<ExportBuilder> {
         return this;
     }
 
+    public ExportBuilder keyWrappingSpecificationBuilder(KeyWrappingSpecificationBuilder builder) {
+        ensureOpen();
+        if (builder == null) throw new org.kmipkit.InvalidInputException("key wrapping specification builder cannot be null");
+        try (TtlvStructure built = builder.build()) {
+            return keyWrappingSpecification(built);
+        }
+    }
+
     @Override
     public ClientBatchItem build() {
         ensureOpen();

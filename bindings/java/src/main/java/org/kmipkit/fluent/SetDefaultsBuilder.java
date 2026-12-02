@@ -22,6 +22,14 @@ public final class SetDefaultsBuilder extends TypedOperationBuilder<SetDefaultsB
         return this;
     }
 
+    public SetDefaultsBuilder defaultsInformation(DefaultsInformationBuilder builder) {
+        ensureOpen();
+        if (builder == null) throw new org.kmipkit.InvalidInputException("Defaults Information builder cannot be null");
+        try (TtlvStructure built = builder.build()) {
+            return defaultsInformation(built);
+        }
+    }
+
     @Override
     public ClientBatchItem build() {
         ensureOpen();

@@ -233,6 +233,22 @@ impl RegisteredExtensionValue {
     pub(crate) const fn value(&self) -> &ValidatedExtensionValue {
         &self.value
     }
+
+    /// Deep-clones this sealed registered extension value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Protocol`] when TTLV clone bounds are exceeded.
+    pub fn try_clone(&self) -> Result<Self, ClientError> {
+        let value = self
+            .value
+            .try_clone()
+            .map_err(|error| ClientError::protocol(error, RequestDeliveryState::NotSent))?;
+        Ok(Self {
+            value,
+            registry_identity: Arc::clone(&self.registry_identity),
+        })
+    }
 }
 
 /// Immutable client configuration containing an extension registry and encoding default.
@@ -284,6 +300,18 @@ impl ClientRequestMessageExtension {
             &self.value.registry_identity,
             &configuration.extension_registry.identity,
         )
+    }
+
+    /// Deep-clones this request message extension together with its criticality flag.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Protocol`] when TTLV clone bounds are exceeded.
+    pub fn try_clone(&self) -> Result<Self, ClientError> {
+        Ok(Self {
+            value: self.value.try_clone()?,
+            criticality_indicator: self.criticality_indicator,
+        })
     }
 }
 

@@ -370,6 +370,14 @@ macro_rules! object_wrapper {
             ) -> Result<R, ManagedObjectError> {
                 with_structure(&self.item, callback)
             }
+
+            /// Copies this typed object into its source-ordered TTLV Structure.
+            pub fn to_structure(&self) -> Result<Structure, ManagedObjectError> {
+                self.with_raw(|view| {
+                    view.try_clone()
+                        .map_err(|_| ManagedObjectError::TtlvModelLimit)
+                })?
+            }
         }
 
         impl fmt::Debug for $name {

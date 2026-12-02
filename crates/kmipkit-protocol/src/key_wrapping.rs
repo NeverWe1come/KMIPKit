@@ -8,11 +8,13 @@ use crate::UniqueIdentifier;
 use crate::managed_object::{make_item, make_structure_item, rebuild_ordered_structure};
 
 const KEY_WRAPPING_DATA: u32 = 0x0042_0046;
+const KEY_WRAPPING_SPECIFICATION: u32 = 0x0042_0047;
 const WRAPPING_METHOD: u32 = 0x0042_009E;
 const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
 const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
 const MAC_SIGNATURE: u32 = 0x0042_004D;
 const IV_COUNTER_NONCE: u32 = 0x0042_003D;
+const ATTRIBUTE_NAME: u32 = 0x0042_000A;
 const ENCODING_OPTION: u32 = 0x0042_00A3;
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
@@ -482,4 +484,103 @@ fn with_structure<R>(
         ValueView::Structure(structure) => Ok(callback(structure)),
         _ => Err(ManagedObjectError::InvalidStructure), // COVERAGE-EXCLUDE: callers validate or construct the expected Structure tag and type.
     })
+}
+
+/// Typed KMIP Key Wrapping Specification (§7.18, Table 370).
+///
+/// Requires `Wrapping Method` and at least one of `Encryption Key Information`
+/// or `MAC/Signature Key Information`.
+pub struct KeyWrappingSpecification {
+    wrapping_method: u32,
+    encryption_key_information: Option<EncryptionKeyInformation>,
+    mac_signature_key_information: Option<MacSignatureKeyInformation>,
+    attribute_names: Vec<String>,
+    encoding_option: Option<u32>,
+}
+
+impl KeyWrappingSpecification {
+    /// Begins constructing a Key Wrapping Specification for an open Wrapping Method code.
+    #[must_use]
+    pub const fn new(wrapping_method: u32) -> Self {
+        Self {
+            wrapping_method,
+            encryption_key_information: None,
+            mac_signature_key_information: None,
+            attribute_names: Vec::new(),
+            encoding_option: None,
+        }
+    }
+
+    /// Sets Encryption Key Information (required if MAC/Signature Key Information is absent).
+    #[must_use]
+    pub fn with_encryption_key_information(mut self, value: EncryptionKeyInformation) -> Self {
+        self.encryption_key_information = Some(value);
+        self
+    }
+
+    /// Sets MAC/Signature Key Information (required if Encryption Key Information is absent).
+    #[must_use]
+    pub fn with_mac_signature_key_information(
+        mut self,
+        value: MacSignatureKeyInformation,
+    ) -> Self {
+        self.mac_signature_key_information = Some(value);
+        self
+    }
+
+    /// Appends one Attribute Name to include inside the wrapped key value.
+    #[must_use]
+    pub fn with_attribute_name(mut self, name: impl Into<String>) -> Self {
+        self.attribute_names.push(name.into());
+        self
+    }
+
+    /// Sets the optional Encoding Option enumeration value.
+    #[must_use]
+    pub const fn with_encoding_option(mut self, encoding_option: u32) -> Self {
+        self.encoding_option = Some(encoding_option);
+        self
+    }
+
+    /// Encodes the specification into its ordered TTLV Structure body.
+    pub fn into_ttlv(self) -> Result<Structure, ManagedObjectError> {
+        if self.encryption_key_information.is_none() && self.mac_signature_key_information.is_none()
+        {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
+        let mut fields = Structure::new();
+        fields
+            .try_push(make_item(
+                WRAPPING_METHOD,
+                Value::enumeration(self.wrapping_method),
+            )?)
+            .map_err(ManagedObjectError::from)?;
+        if let Some(info) = self.encryption_key_information {
+            fields
+                .try_push(info.into_item())
+                .map_err(ManagedObjectError::from)?;
+        }
+        if let Some(info) = self.mac_signature_key_information {
+            fields
+                .try_push(info.into_item())
+                .map_err(ManagedObjectError::from)?;
+        }
+        for name in self.attribute_names {
+            fields
+                .try_push(make_item(ATTRIBUTE_NAME, Value::text_string(name))?)
+                .map_err(ManagedObjectError::from)?;
+        }
+        if let Some(option) = self.encoding_option {
+            fields
+                .try_push(make_item(ENCODING_OPTION, Value::enumeration(option))?)
+                .map_err(ManagedObjectError::from)?;
+        }
+        Ok(fields)
+    }
+
+    /// Encodes the specification as a tagged `Key Wrapping Specification` TTLV Item.
+    pub fn into_item(self) -> Result<Item, ManagedObjectError> {
+        let structure = self.into_ttlv()?;
+        make_item(KEY_WRAPPING_SPECIFICATION, Value::structure(structure))
+    }
 }

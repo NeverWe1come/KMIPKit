@@ -481,6 +481,20 @@ class ClientBatchItem(NativeHandle):
 
         return validate_request(self)
 
+    def with_ephemeral(self, mode: int) -> ClientBatchItem:
+        """Return a new request item carrying the Ephemeral field."""
+        return with_ephemeral(self, mode)
+
+    def with_unique_batch_item_id(
+        self, identifier: bytes | bytearray | memoryview
+    ) -> ClientBatchItem:
+        """Return a new request item with the caller-selected opaque identity bytes."""
+        return with_unique_batch_item_id(self, identifier)
+
+    def with_extension(self, extension: ClientRequestMessageExtension) -> ClientBatchItem:
+        """Return a new request item carrying an appended Message Extension."""
+        return with_extension(self, extension)
+
 
 class RevocationReason(NativeHandle):
     """Owned raw-preserving Revocation Reason Code and optional audit message."""

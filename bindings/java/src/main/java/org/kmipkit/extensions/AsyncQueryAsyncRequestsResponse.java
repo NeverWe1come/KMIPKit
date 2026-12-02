@@ -7,7 +7,7 @@ import org.kmipkit.InvalidInputException;
 
 /** Typed Query Asynchronous Requests status with an uninterpreted generic TTLV payload. */
 public final class AsyncQueryAsyncRequestsResponse extends AsyncOperationResponseV1 {
-    AsyncQueryAsyncRequestsResponse(AsyncOperationOutcome owner, long[] values) {
+    AsyncQueryAsyncRequestsResponse(AsyncResponseSource owner, long[] values) {
         super(owner);
     }
 

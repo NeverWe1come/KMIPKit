@@ -303,6 +303,26 @@ class ManagedObject(ManagedTtlvItem):
     def certificate_request(cls, fields: Sequence[ttlv.TtlvItem]) -> Self:
         return _from_fields(cls, _client_lib.kmipkit_certificate_request_from_fields, fields, metadata=10, owner_kind=1, context_raw=10)  # type: ignore[return-value]
 
+    @classmethod
+    @synchronized_native_call
+    def password_credential(cls, fields: Sequence[ttlv.TtlvItem]) -> Self:
+        return _from_fields(cls, _client_lib.kmipkit_password_credential_from_fields, fields, metadata=13, owner_kind=1, context_raw=13)  # type: ignore[return-value]
+
+    @classmethod
+    @synchronized_native_call
+    def device_credential(cls, fields: Sequence[ttlv.TtlvItem]) -> Self:
+        return _from_fields(cls, _client_lib.kmipkit_device_credential_from_fields, fields, metadata=14, owner_kind=1, context_raw=14)  # type: ignore[return-value]
+
+    @classmethod
+    @synchronized_native_call
+    def one_time_password_credential(cls, fields: Sequence[ttlv.TtlvItem]) -> Self:
+        return _from_fields(cls, _client_lib.kmipkit_one_time_password_credential_from_fields, fields, metadata=15, owner_kind=1, context_raw=15)  # type: ignore[return-value]
+
+    @classmethod
+    @synchronized_native_call
+    def hashed_password_credential(cls, fields: Sequence[ttlv.TtlvItem]) -> Self:
+        return _from_fields(cls, _client_lib.kmipkit_hashed_password_credential_from_fields, fields, metadata=16, owner_kind=1, context_raw=16)  # type: ignore[return-value]
+
     @property
     def object_type(self) -> int:
         return self._metadata_value()
@@ -410,6 +430,11 @@ class KeyBlock(ManagedTtlvItem):
         """Return an owned raw Key Wrapping Data Structure when present."""
         return self.field_item(0x0042_0046)
 
+    @classmethod
+    def builder(cls) -> KeyBlockBuilder:
+        """Start an ordered typed Key Block builder."""
+        return KeyBlockBuilder()
+
 
 class KeyValue(ManagedTtlvItem):
     """Validated plaintext KMIP Key Value for one explicit key format."""
@@ -447,6 +472,11 @@ class KeyValue(ManagedTtlvItem):
     def attributes_item(self) -> ttlv.TtlvItem | None:
         """Return an owned raw Attributes Structure when present."""
         return self.field_item(0x0042_0125)
+
+    @classmethod
+    def builder(cls, format_raw: int) -> KeyValueBuilder:
+        """Start an ordered typed Key Value builder for an explicit key format."""
+        return KeyValueBuilder(format_raw)
 
 
 class KeyMaterial(ManagedTtlvItem):
@@ -534,6 +564,11 @@ class KeyMaterial(ManagedTtlvItem):
     def crt_coefficient(self) -> bytes:
         return self.field_bytes(0x0042_0027)
 
+    @classmethod
+    def builder(cls, format_raw: int) -> KeyMaterialBuilder:
+        """Start an ordered typed Key Material builder for an explicit key format."""
+        return KeyMaterialBuilder(format_raw)
+
 
 class KeyWrappingData(ManagedTtlvItem):
     """Validated KMIP Key Wrapping Data with lossless nested TTLV access."""
@@ -580,5 +615,330 @@ class KeyWrappingData(ManagedTtlvItem):
     def encoding_option(self) -> int:
         return self.field_enumeration(0x0042_00A3)
 
+    @classmethod
+    def builder(cls) -> KeyWrappingDataBuilder:
+        """Start an ordered typed Key Wrapping Data builder."""
+        return KeyWrappingDataBuilder()
 
-__all__ = ["KeyBlock", "KeyMaterial", "KeyValue", "KeyWrappingData", "ManagedObject"]
+
+class _TtlvFieldListBuilder:
+    """Shared resource-safe ordered TTLV field list helper for typed key builders."""
+
+    __slots__ = ("_items", "_limits", "_closed")
+
+    def __init__(self) -> None:
+        self._items: list[ttlv.TtlvItem] = []
+        self._limits = ttlv.codec_limits_defaults()
+        self._closed = False
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            errors.raise_for_status(4)
+
+    def _add_value(self, raw_tag: int, value: ttlv.Value) -> None:
+        self._ensure_open()
+        try:
+            with ttlv.raw_tag_from_raw(raw_tag) as raw, ttlv.raw_tag_try_checked(raw) as tag:
+                self._items.append(ttlv.ttlv_item_create(tag, value, self._limits))
+        finally:
+            value.close()
+
+    def add_enumeration(self, raw_tag: int, value: int) -> None:
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xFFFF_FFFF:
+            errors.raise_for_status(4)
+        self._add_value(raw_tag, ttlv.ttlv_value_enumeration(value))
+
+    def add_integer(self, raw_tag: int, value: int) -> None:
+        if not isinstance(value, int) or isinstance(value, bool) or not -(1 << 31) <= value < (1 << 31):
+            errors.raise_for_status(4)
+        self._add_value(raw_tag, ttlv.ttlv_value_integer(value))
+
+    def add_bytes(self, raw_tag: int, data: bytes | bytearray | memoryview) -> None:
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            errors.raise_for_status(4)
+        self._add_value(raw_tag, ttlv.ttlv_value_byte_string(bytes(data), self._limits))
+
+    def add_big_integer(self, raw_tag: int, data: bytes | bytearray | memoryview) -> None:
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            errors.raise_for_status(4)
+        self._add_value(raw_tag, ttlv.ttlv_value_big_integer(bytes(data), self._limits))
+
+    def add_structure(self, raw_tag: int, structure: ttlv.Structure) -> None:
+        if not isinstance(structure, ttlv.Structure):
+            errors.raise_for_status(4)
+        self._add_value(raw_tag, ttlv.ttlv_value_structure(structure.copy(), self._limits))
+
+    def add_item(self, item: ttlv.TtlvItem) -> None:
+        self._ensure_open()
+        if not isinstance(item, ttlv.TtlvItem):
+            errors.raise_for_status(4)
+        self._items.append(ttlv.ttlv_item_copy(item))
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        for item in self._items:
+            try:
+                item.close()
+            except Exception:
+                pass
+        self._items.clear()
+        try:
+            self._limits.close()
+        except Exception:
+            pass
+
+
+class _FieldListBuilderBase:
+    __slots__ = ("_fields",)
+
+    def __init__(self) -> None:
+        self._fields = _TtlvFieldListBuilder()
+
+    def field(self, item: ttlv.TtlvItem) -> Self:
+        self._fields.add_item(item)
+        return self
+
+    def close(self) -> None:
+        self._fields.close()
+
+    def __enter__(self) -> Self:
+        self._fields._ensure_open()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+class KeyBlockBuilder(_FieldListBuilderBase):
+    """Typed ordered builder for KMIP Key Block items."""
+
+    def key_format_type(self, value: int) -> KeyBlockBuilder:
+        self._fields.add_enumeration(0x0042_0042, value)
+        return self
+
+    def key_compression_type(self, value: int) -> KeyBlockBuilder:
+        self._fields.add_enumeration(0x0042_0041, value)
+        return self
+
+    def cryptographic_algorithm(self, value: int) -> KeyBlockBuilder:
+        self._fields.add_enumeration(0x0042_0028, value)
+        return self
+
+    def cryptographic_length(self, bits: int) -> KeyBlockBuilder:
+        self._fields.add_integer(0x0042_002A, bits)
+        return self
+
+    def key_value(self, value: KeyValue) -> KeyBlockBuilder:
+        if not isinstance(value, KeyValue):
+            errors.raise_for_status(4)
+        self._fields.add_item(value)
+        return self
+
+    def key_value_wrapped(self, wrapped_bytes: bytes | bytearray | memoryview) -> KeyBlockBuilder:
+        self._fields.add_bytes(0x0042_0045, wrapped_bytes)
+        return self
+
+    def key_value_item(self, item: ttlv.TtlvItem) -> KeyBlockBuilder:
+        self._fields.add_item(item)
+        return self
+
+    def key_wrapping_data(self, data: KeyWrappingData) -> KeyBlockBuilder:
+        if not isinstance(data, KeyWrappingData):
+            errors.raise_for_status(4)
+        self._fields.add_item(data)
+        return self
+
+    def build(self) -> KeyBlock:
+        self._fields._ensure_open()
+        return KeyBlock.from_fields(self._fields._items)
+
+
+class KeyValueBuilder(_FieldListBuilderBase):
+    """Typed ordered builder for KMIP Key Value items."""
+
+    __slots__ = ("_format_raw",)
+
+    def __init__(self, format_raw: int) -> None:
+        super().__init__()
+        if not isinstance(format_raw, int) or isinstance(format_raw, bool) or not 0 <= format_raw <= 0xFFFF_FFFF:
+            errors.raise_for_status(4)
+        self._format_raw = format_raw
+
+    def key_material(self, material: KeyMaterial) -> KeyValueBuilder:
+        if not isinstance(material, KeyMaterial):
+            errors.raise_for_status(4)
+        self._fields.add_item(material)
+        return self
+
+    def key_material_bytes(self, raw_bytes: bytes | bytearray | memoryview) -> KeyValueBuilder:
+        self._fields.add_bytes(0x0042_0043, raw_bytes)
+        return self
+
+    def key_material_item(self, item: ttlv.TtlvItem) -> KeyValueBuilder:
+        self._fields.add_item(item)
+        return self
+
+    def attributes(self, value: Any) -> KeyValueBuilder:
+        if isinstance(value, ttlv.Structure):
+            self._fields.add_structure(0x0042_0125, value)
+            return self
+        from .attribute_operations import AttributeSet
+
+        if isinstance(value, AttributeSet):
+            with value.as_items() as structure:
+                self._fields.add_structure(0x0042_0125, structure)
+            return self
+        errors.raise_for_status(4)
+
+    def build(self) -> KeyValue:
+        self._fields._ensure_open()
+        return KeyValue.from_fields(self._format_raw, self._fields._items)
+
+
+class KeyMaterialBuilder(_FieldListBuilderBase):
+    """Typed ordered builder for KMIP Key Material items."""
+
+    __slots__ = ("_format_raw",)
+
+    def __init__(self, format_raw: int) -> None:
+        super().__init__()
+        if not isinstance(format_raw, int) or isinstance(format_raw, bool) or not 0 <= format_raw <= 0xFFFF_FFFF:
+            errors.raise_for_status(4)
+        self._format_raw = format_raw
+
+    def modulus(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0052, data)
+        return self
+
+    def public_exponent(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_006C, data)
+        return self
+
+    def key_byte_string(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_bytes(0x0042_003F, data)
+        return self
+
+    def p(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_005E, data)
+        return self
+
+    def q(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0071, data)
+        return self
+
+    def g(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0037, data)
+        return self
+
+    def x(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_009F, data)
+        return self
+
+    def y(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_00A0, data)
+        return self
+
+    def j(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_003E, data)
+        return self
+
+    def d(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_002E, data)
+        return self
+
+    def q_string(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_bytes(0x0042_0072, data)
+        return self
+
+    def recommended_curve(self, value: int) -> KeyMaterialBuilder:
+        self._fields.add_enumeration(0x0042_0075, value)
+        return self
+
+    def private_exponent(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0063, data)
+        return self
+
+    def prime_exponent_p(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0060, data)
+        return self
+
+    def prime_exponent_q(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0061, data)
+        return self
+
+    def crt_coefficient(self, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(0x0042_0027, data)
+        return self
+
+    def field_bytes(self, raw_tag: int, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_bytes(raw_tag, data)
+        return self
+
+    def field_big_integer(self, raw_tag: int, data: bytes | bytearray | memoryview) -> KeyMaterialBuilder:
+        self._fields.add_big_integer(raw_tag, data)
+        return self
+
+    def field_enumeration(self, raw_tag: int, value: int) -> KeyMaterialBuilder:
+        self._fields.add_enumeration(raw_tag, value)
+        return self
+
+    def field_integer(self, raw_tag: int, value: int) -> KeyMaterialBuilder:
+        self._fields.add_integer(raw_tag, value)
+        return self
+
+    def build(self) -> KeyMaterial:
+        self._fields._ensure_open()
+        return KeyMaterial.from_fields(self._format_raw, self._fields._items)
+
+
+class KeyWrappingDataBuilder(_FieldListBuilderBase):
+    """Typed ordered builder for KMIP Key Wrapping Data items."""
+
+    def wrapping_method(self, value: int) -> KeyWrappingDataBuilder:
+        self._fields.add_enumeration(0x0042_009E, value)
+        return self
+
+    def encryption_key_information(self, info: ttlv.Structure) -> KeyWrappingDataBuilder:
+        self._fields.add_structure(0x0042_0036, info)
+        return self
+
+    def mac_signature_key_information(self, info: ttlv.Structure) -> KeyWrappingDataBuilder:
+        self._fields.add_structure(0x0042_004E, info)
+        return self
+
+    def mac_signature(self, data: bytes | bytearray | memoryview) -> KeyWrappingDataBuilder:
+        self._fields.add_bytes(0x0042_004D, data)
+        return self
+
+    def iv_counter_nonce(self, data: bytes | bytearray | memoryview) -> KeyWrappingDataBuilder:
+        self._fields.add_bytes(0x0042_003D, data)
+        return self
+
+    def encoding_option(self, value: int) -> KeyWrappingDataBuilder:
+        self._fields.add_enumeration(0x0042_00A3, value)
+        return self
+
+    def build(self) -> KeyWrappingData:
+        self._fields._ensure_open()
+        return KeyWrappingData.from_fields(self._fields._items)
+
+
+__all__ = [
+    "KeyBlock",
+    "KeyBlockBuilder",
+    "KeyMaterial",
+    "KeyMaterialBuilder",
+    "KeyValue",
+    "KeyValueBuilder",
+    "KeyWrappingData",
+    "KeyWrappingDataBuilder",
+    "ManagedObject",
+]

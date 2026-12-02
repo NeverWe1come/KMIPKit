@@ -56,6 +56,7 @@ mod typed_attributes_catalog_generated;
 use crate::{
     KMIPKIT_TRANSPORT_CONFIG_FLAG_TLS12_COMPAT, kmipkit_add_attribute_builder_t,
     kmipkit_add_attribute_request_t, kmipkit_adjust_attribute_request_t,
+    kmipkit_async_request_entry_t, kmipkit_async_request_entry_v1_t,
     kmipkit_attestation_credential_t, kmipkit_attribute_reference_v1_t, kmipkit_attribute_set_t,
     kmipkit_authentication_t, kmipkit_byte_span_v1_t, kmipkit_cancel_request_t,
     kmipkit_client_async_operation_metadata_v1_t, kmipkit_client_async_operation_outcome_t,
@@ -83,8 +84,8 @@ use crate::{
     kmipkit_listener_transport_config_v1_t, kmipkit_locate_builder_t,
     kmipkit_message_extension_view_t, kmipkit_message_validation_error_t,
     kmipkit_modify_attribute_request_t, kmipkit_mtls_client_config_v1_t, kmipkit_nonce_t,
-    kmipkit_ping_builder_t, kmipkit_poll_request_t, kmipkit_process_request_t,
-    kmipkit_profile_object_state_v1_t, kmipkit_profile_readiness_t,
+    kmipkit_one_time_password_credential_t, kmipkit_ping_builder_t, kmipkit_poll_request_t,
+    kmipkit_process_request_t, kmipkit_profile_object_state_v1_t, kmipkit_profile_readiness_t,
     kmipkit_profile_validation_context_v1_t, kmipkit_profile_validation_error_t,
     kmipkit_profile_validation_error_view_v1_t, kmipkit_profile_validation_result_t,
     kmipkit_profile_validation_selection_v1_t, kmipkit_query_async_requests_request_t,
@@ -141,7 +142,7 @@ use kmipkit_protocol::{
     AttestationCredential, Authentication, Credential, CredentialType, CredentialValidationError,
     CredentialValidationErrorKind, CredentialValue, CryptographicAlgorithm,
     CryptographicParameters, CryptographicParametersBuilder, DeviceCredential,
-    HashedPasswordCredential, HashedPasswordTimestampSequence, Nonce,
+    HashedPasswordCredential, HashedPasswordTimestampSequence, Nonce, OneTimePasswordCredential,
     UsernameAndPasswordCredential,
 };
 use kmipkit_protocol::{MessageValidationError, MessageValidationErrorKind, RequestMessage};
@@ -583,6 +584,7 @@ enum Kind {
     CredentialView,
     AttestationCredential,
     DeviceCredential,
+    OneTimePasswordCredential,
     UsernameAndPasswordCredential,
     HashedPasswordCredential,
     HashedPasswordTimestampSequence,
@@ -613,6 +615,9 @@ enum Kind {
     ProtectionStorageMasksBuilder,
     AttributeSetBuilder,
     KeyWrappingSpecificationBuilder,
+    DerivationParametersBuilder,
+    DefaultsInformationBuilder,
+    AsyncRequestEntry,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -815,6 +820,7 @@ enum HandleValue {
     },
     AttestationCredential(AttestationCredential),
     DeviceCredential(DeviceCredential),
+    OneTimePasswordCredential(OneTimePasswordCredential),
     UsernameAndPasswordCredential(UsernameAndPasswordCredential),
     HashedPasswordCredential(HashedPasswordCredential),
     HashedPasswordTimestampSequence(Mutex<HashedPasswordTimestampSequence>),
@@ -877,6 +883,9 @@ enum HandleValue {
     ProtectionStorageMasksBuilder(Mutex<kmipkit_protocol::ProtectionStorageMasks>),
     AttributeSetBuilder(Mutex<Vec<Item>>),
     KeyWrappingSpecificationBuilder(Mutex<client_abi::fluent_parity::KeyWrappingSpecState>),
+    DerivationParametersBuilder(Mutex<client_abi::fluent_parity::DerivationParametersState>),
+    DefaultsInformationBuilder(Mutex<client_abi::fluent_parity::DefaultsInformationState>),
+    AsyncRequestEntry(client_abi::AsyncRequestEntryState),
 }
 
 struct ValidationReportSnapshot {
@@ -1134,6 +1143,9 @@ impl TtlvView {
                     credential.with_ttlv(|view| resolve_structure_path(&view, steps, callback))
                 }
                 HandleValue::DeviceCredential(credential) => {
+                    credential.with_ttlv(|view| resolve_structure_path(&view, steps, callback))
+                }
+                HandleValue::OneTimePasswordCredential(credential) => {
                     credential.with_ttlv(|view| resolve_structure_path(&view, steps, callback))
                 }
                 HandleValue::UsernameAndPasswordCredential(credential) => {
@@ -11125,6 +11137,86 @@ pub extern "C" fn kmipkit_username_and_password_credential_release(
 ) {
     ffi_entrypoint(|| {
         release(handle, Kind::UsernameAndPasswordCredential);
+    });
+}
+
+/// Consumes and validates a One-Time Password Credential Value, retaining its original TTLV fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_from_ttlv(
+    structure: *mut kmipkit_ttlv_structure_t,
+    out_credential: *mut *mut kmipkit_one_time_password_credential_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_credential);
+        let owner = try_ffi!(consume_unshared_ttlv_source(structure));
+        let payload = try_ffi!(unwrap_payload(owner));
+        let HandleValue::Structure(structure) = payload else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let credential = match OneTimePasswordCredential::try_from_ttlv(structure) {
+            Ok(credential) => credential,
+            Err(error) => return record_credential_validation_error(error),
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::OneTimePasswordCredential,
+            HandleValue::OneTimePasswordCredential(credential)
+        ));
+        SUCCESS
+    })
+}
+
+/// Creates a read-only view over the One-Time Password Credential's original ordered TTLV.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_ttlv_view(
+    credential: *mut kmipkit_one_time_password_credential_t,
+    out_view: *mut *mut kmipkit_ttlv_structure_view_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_view);
+        let owner = try_ffi!(clone_handle_owner(
+            credential,
+            Kind::OneTimePasswordCredential
+        ));
+        let view = TtlvView::new(owner, ViewRoot::Structure, ViewTarget::Structure);
+        *out = try_ffi!(try_make_handle(
+            Kind::StructureView,
+            HandleValue::StructureView(view)
+        ));
+        SUCCESS
+    })
+}
+
+/// Consumes the One-Time Password Credential and returns its exact original TTLV Structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_into_ttlv(
+    credential: *mut kmipkit_one_time_password_credential_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_structure);
+        let owner = try_ffi!(consume_unshared_owner(
+            credential,
+            Kind::OneTimePasswordCredential
+        ));
+        let payload = try_ffi!(unwrap_payload(owner));
+        let HandleValue::OneTimePasswordCredential(credential) = payload else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(credential.into_ttlv())
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases a One-Time Password Credential handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_release(
+    handle: *mut kmipkit_one_time_password_credential_t,
+) {
+    ffi_entrypoint(|| {
+        release(handle, Kind::OneTimePasswordCredential);
     });
 }
 

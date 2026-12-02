@@ -3739,6 +3739,139 @@ fn cancel_response_echo_is_exposed(result_status: u32, has_cancellation_result: 
     result_status == 0 && has_cancellation_result
 }
 
+pub(in crate::extension_registry) struct AsyncRequestEntryState {
+    asynchronous_correlation_value: Vec<u8>,
+    operation: u32,
+    submission_date: i64,
+    processing_stage: u32,
+    result_status: Option<u32>,
+    result_reason: Option<u32>,
+    result_message: Option<Vec<u8>>,
+    batch_item: Option<Structure>,
+}
+
+impl Drop for AsyncRequestEntryState {
+    fn drop(&mut self) {
+        self.asynchronous_correlation_value.zeroize();
+        if let Some(message) = &mut self.result_message {
+            message.zeroize();
+        }
+    }
+}
+
+fn wipe_async_request_entry(entry: &mut kmipkit_protocol::AsynchronousRequestEntry) {
+    entry.asynchronous_correlation_value.zeroize();
+    if let Some(message) = &mut entry.result_message {
+        message.zeroize();
+    }
+}
+
+fn build_cancel_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::CancelResponse<'_>,
+    has_response_payload: bool,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let expose_echo = cancel_response_echo_is_exposed(
+        response.result().status().raw(),
+        response.cancellation_result().is_some(),
+    );
+    let (has_correlation, correlation) = if expose_echo {
+        async_response_correlation_span(
+            response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+        )?
+    } else {
+        (0, kmipkit_byte_span_v1_t::default())
+    };
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: 0,
+        has_cancellation_result: u32::from(response.cancellation_result().is_some()),
+        cancellation_result: response
+            .cancellation_result()
+            .map_or(0, kmipkit_protocol::CancellationResult::raw),
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(has_response_payload),
+        reserved: 0,
+        response_payload_member_count: 0,
+    })
+}
+
+fn build_poll_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::PollResponse<'_>,
+    has_response_payload: bool,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let (has_correlation, correlation) = async_response_correlation_span(
+        response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+    )?;
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: u32::from(response.is_pending()),
+        has_cancellation_result: 0,
+        cancellation_result: 0,
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(has_response_payload),
+        reserved: 0,
+        response_payload_member_count: 0,
+    })
+}
+
+fn build_process_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::ProcessResponse<'_>,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let (has_correlation, correlation) = async_response_correlation_span(
+        response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+    )?;
+    let payload_member_count = response.payload_member_count();
+    let response_payload_member_count = u64::try_from(payload_member_count.unwrap_or(0))
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: u32::from(response.is_pending()),
+        has_cancellation_result: 0,
+        cancellation_result: 0,
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(payload_member_count.is_some()),
+        reserved: 0,
+        response_payload_member_count,
+    })
+}
+
+fn build_query_async_requests_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::QueryAsyncRequestsResponse<'_>,
+    correlation_span: Option<(*const u8, usize)>,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let (has_correlation, correlation) = async_response_correlation_span(correlation_span)?;
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: u32::from(response.result().status().raw() == 2),
+        has_cancellation_result: 0,
+        cancellation_result: 0,
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(response.with_response_payload(|_| ()).is_some()),
+        reserved: 0,
+        response_payload_member_count: 0,
+    })
+}
+
 /// Initializes the two output slots used by the typed asynchronous response exports.
 ///
 /// # Safety
@@ -3792,33 +3925,11 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_cancel_response_
         let Some(response) = outcome.cancel_response() else {
             return SUCCESS;
         };
-        let expose_echo = cancel_response_echo_is_exposed(
-            response.result().status().raw(),
-            response.cancellation_result().is_some(),
-        );
-        let (has_correlation, correlation) = if expose_echo {
-            try_ffi!(async_response_correlation_span(
-                response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
-            ))
-        } else {
-            (0, kmipkit_byte_span_v1_t::default())
-        };
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: 0,
-            has_cancellation_result: u32::from(response.cancellation_result().is_some()),
-            cancellation_result: response
-                .cancellation_result()
-                .map_or(0, kmipkit_protocol::CancellationResult::raw),
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(outcome.raw().is_some()),
-            reserved: 0,
-            response_payload_member_count: 0,
-        };
+        let output = try_ffi!(build_cancel_response_v1(
+            outcome.operation().raw(),
+            &response,
+            outcome.raw().is_some(),
+        ));
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3856,23 +3967,11 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_poll_response_v1
         let Some(response) = outcome.poll_response() else {
             return SUCCESS;
         };
-        let (has_correlation, correlation) = try_ffi!(async_response_correlation_span(
-            response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+        let output = try_ffi!(build_poll_response_v1(
+            outcome.operation().raw(),
+            &response,
+            outcome.raw().is_some(),
         ));
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: u32::from(response.is_pending()),
-            has_cancellation_result: 0,
-            cancellation_result: 0,
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(outcome.raw().is_some()),
-            reserved: 0,
-            response_payload_member_count: 0,
-        };
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3910,28 +4009,7 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_process_response
         let Some(response) = outcome.process_response() else {
             return SUCCESS;
         };
-        let (has_correlation, correlation) = try_ffi!(async_response_correlation_span(
-            response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
-        ));
-        let payload_member_count = response.payload_member_count();
-        let Ok(response_payload_member_count) = u64::try_from(payload_member_count.unwrap_or(0))
-        else {
-            return record_ffi_error(ERROR_RESOURCE_LIMIT);
-        };
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: u32::from(response.is_pending()),
-            has_cancellation_result: 0,
-            cancellation_result: 0,
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(payload_member_count.is_some()),
-            reserved: 0,
-            response_payload_member_count,
-        };
+        let output = try_ffi!(build_process_response_v1(outcome.operation().raw(), &response));
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3969,23 +4047,11 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_query_async_requ
         let Some(response) = outcome.query_async_requests_response() else {
             return SUCCESS;
         };
-        let (has_correlation, correlation) = try_ffi!(async_response_correlation_span(
+        let output = try_ffi!(build_query_async_requests_response_v1(
+            outcome.operation().raw(),
+            &response,
             outcome.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
         ));
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: u32::from(response.result().status().raw() == 2),
-            has_cancellation_result: 0,
-            cancellation_result: 0,
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(response.with_response_payload(|_| ()).is_some()),
-            reserved: 0,
-            response_payload_member_count: 0,
-        };
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3993,6 +4059,368 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_query_async_requ
         }
         SUCCESS
     })
+}
+
+/// Reads a typed Cancel response view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_cancel_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.cancel_response() else {
+            return SUCCESS;
+        };
+        let output = try_ffi!(build_cancel_response_v1(
+            item.outcome().operation().raw(),
+            &response,
+            item.raw().is_some(),
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads a typed Poll response view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_poll_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.poll_response() else {
+            return SUCCESS;
+        };
+        let output = try_ffi!(build_poll_response_v1(
+            item.outcome().operation().raw(),
+            &response,
+            item.raw().is_some(),
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads a typed Process response view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_process_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.process_response() else {
+            return SUCCESS;
+        };
+        let output = try_ffi!(build_process_response_v1(
+            item.outcome().operation().raw(),
+            &response
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads a typed Query Asynchronous Requests view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_query_async_requests_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.query_async_requests_response() else {
+            return SUCCESS;
+        };
+        let correlation = item
+            .outcome()
+            .asynchronous_correlation_value()
+            .map(|bytes| (bytes.as_ptr(), bytes.len()));
+        let output = try_ffi!(build_query_async_requests_response_v1(
+            item.outcome().operation().raw(),
+            &response,
+            correlation,
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Counts typed Asynchronous Request entries in a Query Asynchronous Requests batch item response.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_count: *mut u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || !out_present.is_aligned()
+            || out_count.is_null()
+            || !out_count.is_aligned()
+            || ffi_output_ranges_overlap(out_present, out_count)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let count = scalar_out!(out_count);
+        *present = 0;
+        *count = 0;
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.query_async_requests_response() else {
+            return SUCCESS;
+        };
+        let mut entries = match response.asynchronous_requests() {
+            Ok(entries) => entries,
+            Err(_) => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let entry_count = u64::try_from(entries.len()).map_err(|_| ERROR_RESOURCE_LIMIT);
+        for entry in &mut entries {
+            wipe_async_request_entry(entry);
+        }
+        *count = try_ffi!(entry_count);
+        *present = 1;
+        SUCCESS
+    })
+}
+
+/// Extracts one owned Asynchronous Request entry from a Query Asynchronous Requests response.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    index: u64,
+    out_present: *mut u8,
+    out_entry: *mut *mut kmipkit_async_request_entry_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || !out_present.is_aligned()
+            || out_entry.is_null()
+            || !out_entry.is_aligned()
+            || ffi_output_ranges_overlap(out_present, out_entry)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let entry_out = out_slot!(out_entry);
+        *present = 0;
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.query_async_requests_response() else {
+            return SUCCESS;
+        };
+        let mut entries = match response.asynchronous_requests() {
+            Ok(entries) => entries,
+            Err(_) => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let Ok(index) = usize::try_from(index) else {
+            for entry in &mut entries {
+                wipe_async_request_entry(entry);
+            }
+            return SUCCESS;
+        };
+        if index >= entries.len() {
+            for entry in &mut entries {
+                wipe_async_request_entry(entry);
+            }
+            return SUCCESS;
+        }
+        let chosen = entries.swap_remove(index);
+        for entry in &mut entries {
+            wipe_async_request_entry(entry);
+        }
+        let state = AsyncRequestEntryState {
+            asynchronous_correlation_value: chosen.asynchronous_correlation_value,
+            operation: chosen.operation,
+            submission_date: chosen.submission_date,
+            processing_stage: chosen.processing_stage,
+            result_status: chosen.result_status.map(kmipkit_protocol::ResultStatus::raw),
+            result_reason: chosen.result_reason.map(kmipkit_protocol::ResultReason::raw),
+            result_message: chosen.result_message.map(String::into_bytes),
+            batch_item: chosen.batch_item,
+        };
+        *entry_out = try_ffi!(try_make_handle(
+            Kind::AsyncRequestEntry,
+            HandleValue::AsyncRequestEntry(state),
+        ));
+        *present = 1;
+        SUCCESS
+    })
+}
+
+/// Reads scalar and borrowed span metadata from an Async Request entry handle.
+///
+/// # Safety
+///
+/// `entry` must be null or a live entry handle. `out_entry` must point to aligned,
+/// writable storage that does not overlap the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_async_request_entry_metadata_v1(
+    entry: *mut kmipkit_async_request_entry_t,
+    out_entry: *mut kmipkit_async_request_entry_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_entry.is_null() || !out_entry.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: caller guarantees aligned, writable output slot; initialized before return.
+        unsafe {
+            *out_entry = kmipkit_async_request_entry_v1_t::default();
+        }
+        let handle = read_handle!(entry, AsyncRequestEntry);
+        let HandleValue::AsyncRequestEntry(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let struct_size = try_ffi!(
+            u32::try_from(std::mem::size_of::<kmipkit_async_request_entry_v1_t>())
+                .map_err(|_| ERROR_INTERNAL)
+        );
+        let corr_len = try_ffi!(
+            u64::try_from(state.asynchronous_correlation_value.len())
+                .map_err(|_| ERROR_RESOURCE_LIMIT)
+        );
+        let msg_span = match &state.result_message {
+            Some(bytes) => kmipkit_byte_span_v1_t {
+                data: if bytes.is_empty() {
+                    ptr::null()
+                } else {
+                    bytes.as_ptr()
+                },
+                length: try_ffi!(u64::try_from(bytes.len()).map_err(|_| ERROR_RESOURCE_LIMIT)),
+            },
+            None => kmipkit_byte_span_v1_t::default(),
+        };
+        let output = kmipkit_async_request_entry_v1_t {
+            struct_size,
+            abi_version: 1,
+            operation: state.operation,
+            processing_stage: state.processing_stage,
+            submission_date: state.submission_date,
+            has_result_status: u32::from(state.result_status.is_some()),
+            result_status: state.result_status.unwrap_or(0),
+            has_result_reason: u32::from(state.result_reason.is_some()),
+            result_reason: state.result_reason.unwrap_or(0),
+            has_batch_item: u32::from(state.batch_item.is_some()),
+            has_result_message: u32::from(state.result_message.is_some()),
+            asynchronous_correlation_value: kmipkit_byte_span_v1_t {
+                data: if state.asynchronous_correlation_value.is_empty() {
+                    ptr::null()
+                } else {
+                    state.asynchronous_correlation_value.as_ptr()
+                },
+                length: corr_len,
+            },
+            result_message: msg_span,
+        };
+        // SAFETY: caller guarantees aligned, writable storage.
+        unsafe {
+            *out_entry = output;
+        }
+        SUCCESS
+    })
+}
+
+/// Copies the optional Batch Item TTLV Structure from an Async Request entry.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_async_request_entry_batch_item_ttlv_v1(
+    entry: *mut kmipkit_async_request_entry_t,
+    out_present: *mut u8,
+    out_batch_item: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || !out_present.is_aligned()
+            || out_batch_item.is_null()
+            || !out_batch_item.is_aligned()
+            || ffi_output_ranges_overlap(out_present, out_batch_item)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let batch_item_out = out_slot!(out_batch_item);
+        *present = 0;
+        let handle = read_handle!(entry, AsyncRequestEntry);
+        let HandleValue::AsyncRequestEntry(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(structure) = &state.batch_item else {
+            return SUCCESS;
+        };
+        let cloned = try_ffi!(clone_structure_view(&structure.view()));
+        *batch_item_out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(cloned),
+        ));
+        *present = 1;
+        SUCCESS
+    })
+}
+
+/// Releases an Async Request entry handle and zeroizes sensitive buffers.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_async_request_entry_release(entry: *mut kmipkit_async_request_entry_t) {
+    ffi_entrypoint(|| {
+        release(entry, Kind::AsyncRequestEntry);
+    });
 }
 
 /// Borrows the exact asynchronous correlation bytes while the outcome remains open.

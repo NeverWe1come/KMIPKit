@@ -105,6 +105,10 @@ public final class NativeExtensionRegistry {
     public static final int SERVER_REQUEST_DISPATCHER = 82;
     public static final int KMIP30_OPERATION_BUILDER = 84;
     public static final int CREATE_CREDENTIAL_OBJECT = 85;
+    public static final int ONE_TIME_PASSWORD_CREDENTIAL = 86;
+    public static final int ASYNC_REQUEST_ENTRY = 87;
+    public static final int DERIVATION_PARAMETERS_BUILDER = 88;
+    public static final int DEFAULTS_INFORMATION_BUILDER = 89;
 
     public static final int ATTRIBUTE_OPERATION_ADD = 0;
     public static final int ATTRIBUTE_OPERATION_ADJUST = 1;
@@ -195,6 +199,10 @@ public final class NativeExtensionRegistry {
     public static native int deviceCredentialFromTtlv(long structure, long[] outCredential);
     public static native long deviceCredentialTtlvView(long credential);
     public static native long deviceCredentialIntoTtlv(long credential);
+
+    public static native int oneTimePasswordCredentialFromTtlv(long structure, long[] outCredential);
+    public static native long oneTimePasswordCredentialTtlvView(long credential);
+    public static native long oneTimePasswordCredentialIntoTtlv(long credential);
 
     public static native int usernameAndPasswordCredentialFromTtlv(
             long structure, long[] outCredential);
@@ -300,6 +308,8 @@ public final class NativeExtensionRegistry {
     public static native void kmip30OperationBuilderSetCryptographicParameters(
             long builder, long parameters);
     public static native void kmip30OperationBuilderSetDeactivationReason(long builder, long reason);
+    public static native void kmip30OperationBuilderSetDeactivationReasonTyped(
+            long builder, long code, @Nullable byte[] message);
     public static native void kmip30OperationBuilderSetDeactivationDate(long builder, long unixSeconds);
     public static native void kmip30OperationBuilderSetAsynchronousIndicator(long builder, long value);
     public static native void kmip30OperationBuilderValidate(long builder);
@@ -990,4 +1000,22 @@ public final class NativeExtensionRegistry {
     public static native boolean s2cDiscoverVersionsRequestValidate(long rawItemView);
     public static native long s2cBuildResponseTtlv(
             int major, int minor, long[] rawItemStructures);
+
+    // Phase 2 batch item async response accessors & QueryAsyncRequests entry accessors
+    public static native long[] clientBatchItemResponseCancelV1(long item);
+    public static native long[] clientBatchItemResponsePollV1(long item);
+    public static native long[] clientBatchItemResponseProcessV1(long item);
+    public static native long[] clientBatchItemResponseQueryAsyncRequestsV1(long item);
+    public static native boolean withClientBatchItemResponseCancelCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native boolean withClientBatchItemResponsePollCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native boolean withClientBatchItemResponseProcessCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native boolean withClientBatchItemResponseQueryAsyncRequestsCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native long clientBatchItemResponseQueryAsyncRequestsEntryCountV1(long item);
+    public static native long clientBatchItemResponseQueryAsyncRequestsEntryAtV1(long item, long index);
+    public static native Object[] asyncRequestEntryMetadataV1(long entry);
+    public static native long asyncRequestEntryBatchItemTtlvV1(long entry);
 }

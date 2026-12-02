@@ -47,4 +47,24 @@ public final class KeyWrappingData extends ManagedTtlvValue {
     /** Reads the raw optional Encoding Option. */
     public long encodingOption() { return readEnumerationField(0x004200a3); }
 
+    /** Creates a fluent builder for composing validated {@link KeyWrappingData}. */
+    public static Builder builder() { return new Builder(); }
+
+    /** Fluent builder for composing validated KMIP Key Wrapping Data. */
+    public static final class Builder implements AutoCloseable {
+        private final TtlvFieldListBuilder fields = new TtlvFieldListBuilder();
+
+        private Builder() {}
+
+        public Builder wrappingMethod(long value) { fields.addEnumeration(0x0042009e, value); return this; }
+        public Builder encryptionKeyInformation(TtlvStructure info) { fields.addStructure(0x00420036, info); return this; }
+        public Builder macSignatureKeyInformation(TtlvStructure info) { fields.addStructure(0x0042004e, info); return this; }
+        public Builder macSignature(byte[] bytes) { fields.addBytes(0x0042004d, bytes); return this; }
+        public Builder ivCounterNonce(byte[] bytes) { fields.addBytes(0x0042003d, bytes); return this; }
+        public Builder encodingOption(long value) { fields.addEnumeration(0x004200a3, value); return this; }
+        public Builder field(TtlvItem item) { fields.addItem(item); return this; }
+        public KeyWrappingData build() { return fields.build(KeyWrappingData::fromFields); }
+        @Override public void close() { fields.close(); }
+    }
+
 }

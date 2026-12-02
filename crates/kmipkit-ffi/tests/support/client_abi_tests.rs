@@ -12697,3 +12697,241 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
     assert!(adapter.handle_query(&query).is_err());
     assert!(adapter.handle_set_endpoint_role(&role).is_err());
 }
+
+#[test]
+fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
+    use kmipkit_protocol::{
+        CancelRequest, PollRequest, ProcessRequest, QueryAsyncRequestsRequest,
+    };
+
+    fn response_with_payload(
+        operation: u32,
+        unique_id: &[u8],
+        result_status: u32,
+        extra_item_fields: &[Vec<u8>],
+        payload_fields: Option<Vec<Vec<u8>>>,
+    ) -> Vec<u8> {
+        let protocol_version = ttlv_structure(
+            0x0042_0069,
+            [ttlv_integer(0x0042_006A, 2), ttlv_integer(0x0042_006B, 1)],
+        );
+        let header = ttlv_structure(
+            0x0042_007A,
+            [
+                protocol_version,
+                ttlv_datetime(0x0042_0092, 1),
+                ttlv_integer(0x0042_000D, 1),
+            ],
+        );
+        let mut fields = vec![
+            ttlv_enumeration(0x0042_005C, operation),
+            ttlv_item(0x0042_0093, 0x08, unique_id),
+            ttlv_enumeration(0x0042_007F, result_status),
+        ];
+        fields.extend(extra_item_fields.iter().cloned());
+        if let Some(payload) = payload_fields {
+            fields.push(ttlv_structure_vec(0x0042_007C, payload));
+        }
+        let item = ttlv_structure_vec(0x0042_000F, fields);
+        ttlv_structure(0x0042_007B, [header, item])
+    }
+
+    // 1. Cancel v1
+    let cancel_wire = response_with_payload(
+        0x19,
+        b"cancel-id",
+        0,
+        &[],
+        Some(vec![
+            ttlv_item(0x0042_0006, 0x08, b"corr-cancel"),
+            ttlv_enumeration(0x0042_0012, 1),
+        ]),
+    );
+    let cancel_resp = execute_single_abi_response(
+        ClientRequest::Cancel(CancelRequest::new(b"corr-cancel")),
+        b"cancel-id",
+        cancel_wire,
+    )
+    .expect("Cancel response executes cleanly");
+    let cancel_item = client_batch_item_response_from(cancel_resp);
+    let mut present = 0u8;
+    let mut out_async = crate::kmipkit_client_async_operation_response_v1_t::default();
+    // SAFETY: valid owned response item handle and aligned non-overlapping outputs.
+    assert_eq!(
+        unsafe { kmipkit_client_batch_item_response_cancel_v1(cancel_item, &raw mut present, &raw mut out_async) },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x19);
+    assert_eq!(out_async.has_cancellation_result, 1);
+    assert_eq!(out_async.cancellation_result, 1);
+    assert_eq!(out_async.has_asynchronous_correlation_value, 1);
+    // Calling poll_v1 on a Cancel item leaves out_present = 0
+    assert_eq!(
+        unsafe { kmipkit_client_batch_item_response_poll_v1(cancel_item, &raw mut present, &raw mut out_async) },
+        SUCCESS
+    );
+    assert_eq!(present, 0);
+    assert_eq!(
+        unsafe { kmipkit_client_batch_item_response_cancel_v1(cancel_item, ptr::null_mut(), &raw mut out_async) },
+        ERROR_INVALID_INPUT
+    );
+    kmipkit_client_batch_item_response_release(cancel_item);
+
+    // 2. Poll v1 (Pending + correlation)
+    let poll_wire = response_with_payload(
+        0x1A,
+        b"poll-id",
+        2,
+        &[ttlv_item(0x0042_0006, 0x08, b"corr-poll")],
+        None,
+    );
+    let poll_resp = execute_single_abi_response(
+        ClientRequest::Poll(PollRequest::new(b"corr-poll")),
+        b"poll-id",
+        poll_wire,
+    )
+    .expect("Pending Poll response maps cleanly");
+    let poll_item = client_batch_item_response_from(poll_resp);
+    assert_eq!(
+        unsafe { kmipkit_client_batch_item_response_poll_v1(poll_item, &raw mut present, &raw mut out_async) },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x1A);
+    assert_eq!(out_async.is_pending, 1);
+    assert_eq!(out_async.has_asynchronous_correlation_value, 1);
+    kmipkit_client_batch_item_response_release(poll_item);
+
+    // 3. Process v1 (Completed with empty Response Payload per §6.1.39 Table 279)
+    let process_wire = response_with_payload(0x3A, b"proc-id", 0, &[], Some(vec![]));
+    let process_resp = execute_single_abi_response(
+        ClientRequest::Process(ProcessRequest::new(b"corr-proc")),
+        b"proc-id",
+        process_wire,
+    )
+    .expect("Completed Process response maps cleanly");
+    let process_item = client_batch_item_response_from(process_resp);
+    assert_eq!(
+        unsafe { kmipkit_client_batch_item_response_process_v1(process_item, &raw mut present, &raw mut out_async) },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x3A);
+    assert_eq!(out_async.is_pending, 0);
+    assert_eq!(out_async.has_response_payload, 1);
+    assert_eq!(out_async.response_payload_member_count, 0);
+    kmipkit_client_batch_item_response_release(process_item);
+
+    // 4. Query Asynchronous Requests v1 + entries + entry_metadata_v1 + entry_batch_item_ttlv_v1
+    let entry_corr = kmipkit_ttlv::KmipTag::AsynchronousCorrelationValue.as_u32();
+    let entry_op = kmipkit_ttlv::KmipTag::Operation.as_u32();
+    let entry_sub = kmipkit_ttlv::KmipTag::SubmissionDate.as_u32();
+    let entry_stage = kmipkit_ttlv::KmipTag::ProcessingStage.as_u32();
+    let entry_status = kmipkit_ttlv::KmipTag::ResultStatus.as_u32();
+    let entry_reason = kmipkit_ttlv::KmipTag::ResultReason.as_u32();
+    let entry_msg = kmipkit_ttlv::KmipTag::ResultMessage.as_u32();
+    let async_entry_tag = kmipkit_ttlv::KmipTag::AsynchronousRequest.as_u32();
+
+    let mut sub_bytes = [0u8; 8];
+    sub_bytes.copy_from_slice(&1_700_000_000i64.to_be_bytes());
+    let entry_payload = ttlv_structure(
+        async_entry_tag,
+        [
+            ttlv_item(entry_corr, 0x08, b"job-42"),
+            ttlv_enumeration(entry_op, 0x01),
+            ttlv_item(entry_sub, 0x0B, &sub_bytes),
+            ttlv_enumeration(entry_stage, 2),
+            ttlv_enumeration(entry_status, 0),
+            ttlv_enumeration(entry_reason, 1),
+            ttlv_item(entry_msg, 0x07, b"ready"),
+            ttlv_structure(0x0042_000F, [ttlv_enumeration(entry_op, 0x01), ttlv_enumeration(entry_status, 0)]),
+        ],
+    );
+    let qar_wire = response_with_payload(0x39, b"qar-id", 0, &[], Some(vec![entry_payload]));
+    let qar_resp = execute_single_abi_response(
+        ClientRequest::QueryAsynchronousRequests(QueryAsyncRequestsRequest::new()),
+        b"qar-id",
+        qar_wire,
+    )
+    .expect("QueryAsynchronousRequests response maps cleanly");
+    let qar_item = client_batch_item_response_from(qar_resp);
+
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_query_async_requests_v1(
+                qar_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x39);
+    assert_eq!(out_async.is_pending, 0);
+
+    let mut count = 0u64;
+    assert_eq!(
+        kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+            qar_item,
+            &raw mut present,
+            &raw mut count,
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(count, 1);
+
+    let mut entry = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+            qar_item,
+            0,
+            &raw mut present,
+            &raw mut entry,
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert!(!entry.is_null());
+
+    let mut meta = crate::kmipkit_async_request_entry_v1_t::default();
+    assert_eq!(
+        unsafe { kmipkit_async_request_entry_metadata_v1(entry, &raw mut meta) },
+        SUCCESS
+    );
+    assert_eq!(meta.operation, 0x01);
+    assert_eq!(meta.processing_stage, 2);
+    assert_eq!(meta.submission_date, 1_700_000_000);
+    assert_eq!(meta.has_result_status, 1);
+    assert_eq!(meta.result_status, 0);
+    assert_eq!(meta.has_result_reason, 1);
+    assert_eq!(meta.result_reason, 1);
+    assert_eq!(meta.has_result_message, 1);
+    assert_eq!(meta.has_batch_item, 1);
+    assert_eq!(meta.asynchronous_correlation_value.length, 6);
+
+    let mut bi_struct = ptr::null_mut();
+    assert_eq!(
+        kmipkit_async_request_entry_batch_item_ttlv_v1(entry, &raw mut present, &raw mut bi_struct),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert!(!bi_struct.is_null());
+    kmipkit_ttlv_structure_release(bi_struct);
+    kmipkit_async_request_entry_release(entry);
+
+    // Out-of-bounds entry_at_v1 returns present = 0 with SUCCESS
+    assert_eq!(
+        kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+            qar_item,
+            99,
+            &raw mut present,
+            &raw mut entry,
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 0);
+    kmipkit_client_batch_item_response_release(qar_item);
+}

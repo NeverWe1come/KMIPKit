@@ -15,7 +15,7 @@ public abstract class Kmip30BuilderBase<T extends Kmip30BuilderBase<T>> implemen
     private Long asynchronousIndicator;
 
     Kmip30BuilderBase(KmipClient client, Kmip30OperationHandle handle) {
-        if (client == null || handle == null) {
+        if (handle == null) {
             throw new InvalidInputException("KMIP 3.0 builder inputs are invalid");
         }
         this.client = client;
@@ -23,9 +23,6 @@ public abstract class Kmip30BuilderBase<T extends Kmip30BuilderBase<T>> implemen
     }
 
     static KmipClient requireClient(KmipClient client) {
-        if (client == null) {
-            throw new org.kmipkit.InvalidInputException("KMIP client is required");
-        }
         return client;
     }
 
@@ -61,6 +58,7 @@ public abstract class Kmip30BuilderBase<T extends Kmip30BuilderBase<T>> implemen
     public final ClientBatchResponse execute(CodecLimits limits)
             throws org.kmipkit.ClientOperationException {
         if (limits == null) throw new InvalidInputException("codec limits are invalid");
+        if (client == null) throw new InvalidInputException("client is required to execute");
         return BatchExecution.execute(client, build(), limits, options, asynchronousIndicator);
     }
 

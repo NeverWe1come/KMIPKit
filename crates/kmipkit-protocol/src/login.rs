@@ -17,8 +17,70 @@ const OPERATION: u32 = 0x0000_002D;
 const LEASE_TIME: u32 = 0x0042_0049;
 const REQUEST_COUNT: u32 = 0x0042_014C;
 const USAGE_LIMITS: u32 = 0x0042_0095;
+const USAGE_LIMITS_COUNT: u32 = 0x0042_0096;
+const USAGE_LIMITS_TOTAL: u32 = 0x0042_0097;
+const USAGE_LIMITS_UNIT: u32 = 0x0042_0098;
 const TICKET: u32 = 0x0042_0149;
 const SUCCESS: u32 = 0;
+
+/// Typed KMIP Usage Limits structure (§7.40 / Table 391).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UsageLimits {
+    total: i64,
+    count: i64,
+    unit: u32,
+}
+
+impl UsageLimits {
+    /// Creates Usage Limits from total, remaining count, and unit Enumeration.
+    #[must_use]
+    pub const fn new(total: i64, count: i64, unit: u32) -> Self {
+        Self { total, count, unit }
+    }
+
+    /// Returns Usage Limits Total.
+    #[must_use]
+    pub const fn total(&self) -> i64 {
+        self.total
+    }
+
+    /// Returns Usage Limits Count.
+    #[must_use]
+    pub const fn count(&self) -> i64 {
+        self.count
+    }
+
+    /// Returns Usage Limits Unit raw Enumeration.
+    #[must_use]
+    pub const fn unit(&self) -> u32 {
+        self.unit
+    }
+
+    /// Encodes Usage Limits as a TTLV Structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if TTLV limits are exceeded.
+    pub fn into_ttlv(self) -> Result<Structure, ProtocolError> {
+        let mut structure = Structure::new();
+        cryptographic_operation::push(
+            &mut structure,
+            USAGE_LIMITS_TOTAL,
+            Value::long_integer(self.total),
+        )?;
+        cryptographic_operation::push(
+            &mut structure,
+            USAGE_LIMITS_COUNT,
+            Value::long_integer(self.count),
+        )?;
+        cryptographic_operation::push(
+            &mut structure,
+            USAGE_LIMITS_UNIT,
+            Value::enumeration(self.unit),
+        )?;
+        Ok(structure)
+    }
+}
 
 enum LeaseTime {
     Interval(u32),
@@ -72,6 +134,16 @@ impl LoginRequest {
     pub fn with_usage_limits(mut self, usage_limits: Structure) -> Self {
         self.usage_limits = Some(usage_limits);
         self
+    }
+
+    /// Supplies typed [`UsageLimits`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if encoding fails.
+    pub fn with_usage_limits_typed(mut self, usage_limits: UsageLimits) -> Result<Self, ProtocolError> {
+        self.usage_limits = Some(usage_limits.into_ttlv()?);
+        Ok(self)
     }
 
     pub(crate) const fn usage_limits(&self) -> Option<&Structure> {

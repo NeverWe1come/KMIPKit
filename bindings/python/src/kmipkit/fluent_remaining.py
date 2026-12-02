@@ -5,8 +5,18 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, NoReturn, Self
 
-from . import async_operations, attribute_operations, errors, extensions, ttlv
-from .client import Batch, BatchResult, RequestOptions, _unsigned
+from . import (
+    async_operations,
+    attribute_operations,
+    cryptographic_parameters,
+    errors,
+    extensions,
+    ttlv,
+)
+from ._client_ffi import ffi as _client_ffi, lib as _client_lib
+from ._fluent_envelope import _FluentEnvelopeMixin
+from ._handles import _NATIVE_CALL_LOCK
+from .client import Batch, BatchResult, RequestOptions, _raise_client_status, _unsigned
 
 if TYPE_CHECKING:
     from .client import Client
@@ -109,7 +119,7 @@ def _validated_item(item: extensions.ClientBatchItem) -> extensions.ClientBatchI
         raise
 
 
-class _RemainingBase:
+class _RemainingBase(_FluentEnvelopeMixin):
     """Base lifecycle implementation matching _TypedOperationBuilder."""
 
     def __init__(self, client: Client | None = None) -> None:
@@ -165,8 +175,8 @@ class _RemainingBase:
         raise NotImplementedError
 
     def validate(self) -> None:
-        with self.build():
-            pass
+        self._ensure_open()
+        self._validate_envelope_item()
 
     def to_batch_item(self) -> extensions.ClientBatchItem:
         return self.build()
@@ -256,7 +266,13 @@ class _LoginOptionsBuilder(_RemainingBase):
         self._request_count = count
         return self
 
-    def usage_limits(self, value: ttlv.Structure | None) -> Self:
+    def usage_limits(self, value: ttlv.Structure | UsageLimits | None) -> Self:
+        if isinstance(value, UsageLimits):
+            with value.to_ttlv() as structure:
+                self._usage_limits = self._replace_structure(
+                    self._usage_limits, structure
+                )
+            return self
         self._usage_limits = self._replace_structure(self._usage_limits, value)
         return self
 
@@ -547,7 +563,15 @@ class ExportBuilder(_RemainingBase):
         self._key_compression_type = None if value is None else _unsigned(value, 32)
         return self
 
-    def key_wrapping_specification(self, value: ttlv.Structure | None) -> Self:
+    def key_wrapping_specification(
+        self, value: ttlv.Structure | KeyWrappingSpecificationBuilder | None
+    ) -> Self:
+        if isinstance(value, KeyWrappingSpecificationBuilder):
+            with value.build() as built:
+                self._key_wrapping_specification = self._replace_structure(
+                    self._key_wrapping_specification, built
+                )
+            return self
         self._key_wrapping_specification = self._replace_structure(
             self._key_wrapping_specification, value
         )
@@ -724,8 +748,12 @@ class LoginBuilder(_LoginOptionsBuilder):
 class LogoutBuilder(_RemainingBase):
     """Fluent typed Logout (0x2E) request builder."""
 
-    def __init__(self, client: Client | None, ticket: ttlv.Structure) -> None:
+    def __init__(self, client: Client | None, ticket: ttlv.Structure | Ticket) -> None:
         super().__init__(client)
+        if isinstance(ticket, Ticket):
+            with ticket.to_ttlv() as built:
+                self._ticket = self._own(built.copy())
+            return
         if not isinstance(ticket, ttlv.Structure):
             _raise_invalid()
         self._ticket = self._own(ticket.copy())
@@ -809,13 +837,39 @@ class ReProvisionBuilder(_RemainingBase):
         self._certificate_request: ttlv.Structure | None = None
         self._certificate: ttlv.Structure | None = None
 
-    def certificate_request(self, value: ttlv.Structure | None) -> Self:
+    def certificate_request(
+        self,
+        value: ttlv.Structure | int | None,
+        request_value: bytes | bytearray | memoryview | None = None,
+    ) -> Self:
+        if request_value is not None:
+            if isinstance(value, bool) or not isinstance(value, int):
+                _raise_invalid()
+            with _build_cert_request_structure(_unsigned(value, 32), request_value) as built:
+                self._certificate_request = self._replace_structure(
+                    self._certificate_request, built
+                )
+            return self
+        if value is not None and not isinstance(value, ttlv.Structure):
+            _raise_invalid()
         self._certificate_request = self._replace_structure(
             self._certificate_request, value
         )
         return self
 
-    def certificate(self, value: ttlv.Structure | None) -> Self:
+    def certificate(
+        self,
+        value: ttlv.Structure | int | None,
+        certificate_value: bytes | bytearray | memoryview | None = None,
+    ) -> Self:
+        if certificate_value is not None:
+            if isinstance(value, bool) or not isinstance(value, int):
+                _raise_invalid()
+            with _build_certificate_structure(_unsigned(value, 32), certificate_value) as built:
+                self._certificate = self._replace_structure(self._certificate, built)
+            return self
+        if value is not None and not isinstance(value, ttlv.Structure):
+            _raise_invalid()
         self._certificate = self._replace_structure(self._certificate, value)
         return self
 
@@ -877,7 +931,15 @@ class SetDefaultsBuilder(_RemainingBase):
         super().__init__(client)
         self._defaults_information: ttlv.Structure | None = None
 
-    def defaults_information(self, value: ttlv.Structure | None) -> Self:
+    def defaults_information(
+        self, value: ttlv.Structure | DefaultsInformationBuilder | None
+    ) -> Self:
+        if isinstance(value, DefaultsInformationBuilder):
+            with value.build() as built:
+                self._defaults_information = self._replace_structure(
+                    self._defaults_information, built
+                )
+            return self
         self._defaults_information = self._replace_structure(
             self._defaults_information, value
         )
@@ -1085,7 +1147,15 @@ class DeriveKeyBuilder(_RemainingBase):
         self._derivation_method = _unsigned(value, 32)
         return self
 
-    def derivation_parameters(self, value: ttlv.Structure) -> Self:
+    def derivation_parameters(
+        self, value: ttlv.Structure | DerivationParametersBuilder
+    ) -> Self:
+        if isinstance(value, DerivationParametersBuilder):
+            with value.build() as built:
+                self._derivation_parameters = self._replace_structure(
+                    self._derivation_parameters, built
+                )
+            return self
         self._derivation_parameters = self._replace_structure(
             self._derivation_parameters, value
         )
@@ -1323,3 +1393,552 @@ class RngSeedBuilder(_RemainingBase):
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
         return _validated_item(extensions.client_batch_item_rng_seed(self._data))
+
+
+def _append_enum_and_bytes(
+    enum_tag: int, enum_val: int, bytes_tag: int, raw_bytes: bytes | bytearray | memoryview
+) -> ttlv.Structure:
+    if not isinstance(raw_bytes, (bytes, bytearray, memoryview)) or len(raw_bytes) == 0:
+        _raise_invalid()
+    staged = bytearray(raw_bytes)
+    try:
+        with ttlv.codec_limits_defaults() as limits:
+            struct = ttlv.ttlv_structure_create()
+            try:
+                struct = _append_structure_value(
+                    struct, enum_tag, ttlv.ttlv_value_enumeration(enum_val), limits
+                )
+                struct = _append_structure_value(
+                    struct, bytes_tag, ttlv.ttlv_value_byte_string(bytes(staged), limits), limits
+                )
+                return struct
+            except BaseException:
+                struct.close()
+                raise
+    finally:
+        staged[:] = b"\x00" * len(staged)
+
+
+def _append_structure_value(
+    structure: ttlv.Structure,
+    raw_tag: int,
+    value: ttlv.Value,
+    limits: ttlv.CodecLimits,
+) -> ttlv.Structure:
+    try:
+        with ttlv.raw_tag_from_raw(raw_tag) as rt, ttlv.raw_tag_try_checked(rt) as tag:
+            item = ttlv.ttlv_item_create(tag, value, limits)
+            try:
+                return ttlv.ttlv_structure_with_item(structure, item, limits)
+            except BaseException:
+                item.close()
+                raise
+    finally:
+        value.close()
+
+
+def _build_certificate_structure(
+    certificate_type: int, certificate_value: bytes | bytearray | memoryview
+) -> ttlv.Structure:
+    return _append_enum_and_bytes(0x0042_001D, certificate_type, 0x0042_001E, certificate_value)
+
+
+def _build_cert_request_structure(
+    request_type: int, request_value: bytes | bytearray | memoryview
+) -> ttlv.Structure:
+    return _append_enum_and_bytes(0x0042_0019, request_type, 0x0042_0140, request_value)
+
+
+def _append_unique_id_item(
+    structure: ttlv.Structure,
+    uid: extensions.UniqueIdentifier,
+    limits: ttlv.CodecLimits,
+) -> ttlv.Structure:
+    if not isinstance(uid, extensions.UniqueIdentifier):
+        _raise_invalid()
+    kind = uid.kind
+    if kind == extensions.UniqueIdentifierKind.TEXT_STRING:
+        if uid.text is None:
+            _raise_invalid()
+        val = ttlv.ttlv_value_text_string(uid.text.encode("utf-8"), limits)
+    elif kind == extensions.UniqueIdentifierKind.ENUMERATION:
+        if uid.number is None:
+            _raise_invalid()
+        val = ttlv.ttlv_value_enumeration(uid.number)
+    elif kind == extensions.UniqueIdentifierKind.INTEGER:
+        if uid.number is None:
+            _raise_invalid()
+        val = ttlv.ttlv_value_integer(uid.number)
+    elif kind == extensions.UniqueIdentifierKind.REFERENCE:
+        if uid.text is None:
+            _raise_invalid()
+        val = ttlv.ttlv_value_reference(uid.text.encode("utf-8"), limits)
+    elif kind == extensions.UniqueIdentifierKind.NAME_REFERENCE:
+        if uid.text is None:
+            _raise_invalid()
+        val = ttlv.ttlv_value_name_reference(uid.text.encode("utf-8"), limits)
+    else:
+        _raise_invalid()
+    return _append_structure_value(structure, 0x0042_0094, val, limits)
+
+
+class KeyWrappingSpecificationBuilder:
+    """Typed fluent builder for KMIP Key Wrapping Specification (§7.18)."""
+
+    __slots__ = (
+        "_wrapping_method",
+        "_enc_key_id",
+        "_enc_key_params",
+        "_mac_key_id",
+        "_mac_key_params",
+        "_attribute_names",
+        "_encoding_option",
+        "_closed",
+    )
+
+    def __init__(self, wrapping_method: int) -> None:
+        self._wrapping_method = _unsigned(wrapping_method, 32)
+        self._enc_key_id: extensions.UniqueIdentifier | None = None
+        self._enc_key_params: ttlv.Structure | None = None
+        self._mac_key_id: extensions.UniqueIdentifier | None = None
+        self._mac_key_params: ttlv.Structure | None = None
+        self._attribute_names: list[str] = []
+        self._encoding_option: int | None = None
+        self._closed = False
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            _raise_invalid()
+
+    def encryption_key_information(
+        self,
+        unique_identifier: extensions.UniqueIdentifier | str,
+        cryptographic_parameters: ttlv.Structure | None = None,
+    ) -> Self:
+        self._ensure_open()
+        uid = _normalize_identifier(unique_identifier)
+        if uid is None or uid.kind == extensions.UniqueIdentifierKind.IDENTIFIER:
+            _raise_invalid()
+        if cryptographic_parameters is not None and not isinstance(cryptographic_parameters, ttlv.Structure):
+            _raise_invalid()
+        if self._enc_key_params is not None:
+            self._enc_key_params.close()
+            self._enc_key_params = None
+        self._enc_key_id = uid
+        self._enc_key_params = None if cryptographic_parameters is None else cryptographic_parameters.copy()
+        return self
+
+    def mac_signature_key_information(
+        self,
+        unique_identifier: extensions.UniqueIdentifier | str,
+        cryptographic_parameters: ttlv.Structure | None = None,
+    ) -> Self:
+        self._ensure_open()
+        uid = _normalize_identifier(unique_identifier)
+        if uid is None or uid.kind == extensions.UniqueIdentifierKind.IDENTIFIER:
+            _raise_invalid()
+        if cryptographic_parameters is not None and not isinstance(cryptographic_parameters, ttlv.Structure):
+            _raise_invalid()
+        if self._mac_key_params is not None:
+            self._mac_key_params.close()
+            self._mac_key_params = None
+        self._mac_key_id = uid
+        self._mac_key_params = None if cryptographic_parameters is None else cryptographic_parameters.copy()
+        return self
+
+    def attribute_name(self, name: str) -> Self:
+        self._ensure_open()
+        if not isinstance(name, str):
+            _raise_invalid()
+        self._attribute_names.append(name)
+        return self
+
+    def encoding_option(self, option: int) -> Self:
+        self._ensure_open()
+        self._encoding_option = _unsigned(option, 32)
+        return self
+
+    def build(self) -> ttlv.Structure:
+        self._ensure_open()
+        if self._enc_key_id is None and self._mac_key_id is None:
+            _raise_invalid()
+        with ttlv.codec_limits_defaults() as limits:
+            spec = ttlv.ttlv_structure_create()
+            try:
+                spec = _append_structure_value(
+                    spec, 0x0042_009E, ttlv.ttlv_value_enumeration(self._wrapping_method), limits
+                )
+                for info_tag, uid, params in (
+                    (0x0042_0036, self._enc_key_id, self._enc_key_params),
+                    (0x0042_004E, self._mac_key_id, self._mac_key_params),
+                ):
+                    if uid is not None:
+                        info = ttlv.ttlv_structure_create()
+                        try:
+                            info = _append_unique_id_item(info, uid, limits)
+                            if params is not None:
+                                info = _append_structure(info, 0x0042_002B, params.copy(), limits)
+                            spec = _append_structure(spec, info_tag, info, limits)
+                        except BaseException:
+                            info.close()
+                            raise
+                for name in self._attribute_names:
+                    spec = _append_structure_value(
+                        spec, 0x0042_000A, ttlv.ttlv_value_text_string(name.encode("utf-8"), limits), limits
+                    )
+                if self._encoding_option is not None:
+                    spec = _append_structure_value(
+                        spec, 0x0042_00A3, ttlv.ttlv_value_enumeration(self._encoding_option), limits
+                    )
+                return spec
+            except BaseException:
+                spec.close()
+                raise
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            for res in (self._enc_key_params, self._mac_key_params):
+                if res is not None:
+                    try:
+                        res.close()
+                    except Exception:
+                        pass
+            self._enc_key_params = None
+            self._mac_key_params = None
+
+    def __enter__(self) -> Self:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+class DerivationParametersBuilder:
+    """Rust-backed fluent builder for KMIP Derivation Parameters."""
+
+    __slots__ = ("_handle",)
+
+    def __init__(self) -> None:
+        output = _client_ffi.new("kmipkit_derivation_parameters_builder_t **")
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(_client_lib.kmipkit_derivation_parameters_builder_create(output))
+        if output[0] == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        self._handle = output[0]
+
+    def _ensure_open(self) -> None:
+        if self._handle == _client_ffi.NULL:
+            _raise_invalid()
+
+    def cryptographic_parameters(
+        self, parameters: cryptographic_parameters.CryptographicParameters | ttlv.Structure
+    ) -> Self:
+        self._ensure_open()
+        if isinstance(parameters, ttlv.Structure):
+            with cryptographic_parameters.CryptographicParameters.from_ttlv(parameters) as typed:
+                return self.cryptographic_parameters(typed)
+        if not isinstance(parameters, cryptographic_parameters.CryptographicParameters):
+            _raise_invalid()
+        ptr = _client_ffi.cast(
+            "kmipkit_cryptographic_parameters_t *",
+            int(_client_ffi.cast("uintptr_t", parameters._pointer())),
+        )
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(
+                _client_lib.kmipkit_derivation_parameters_builder_set_cryptographic_parameters(
+                    self._handle, ptr
+                )
+            )
+        return self
+
+    def _set_bytes(self, setter: Any, data: bytes | bytearray | memoryview) -> Self:
+        self._ensure_open()
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            _raise_invalid()
+        raw = bytes(data)
+        buf = _client_ffi.new("uint8_t[]", raw) if raw else _client_ffi.NULL
+        span = _client_ffi.new("kmipkit_byte_span_v1_t *", {"data": buf, "length": len(raw)})
+        try:
+            with _NATIVE_CALL_LOCK:
+                _raise_client_status(setter(self._handle, span))
+        finally:
+            if raw:
+                _client_ffi.buffer(buf, len(raw))[:] = bytes(len(raw))
+        return self
+
+    def initialization_vector(self, iv: bytes | bytearray | memoryview) -> Self:
+        return self._set_bytes(
+            _client_lib.kmipkit_derivation_parameters_builder_set_initialization_vector, iv
+        )
+
+    def derivation_data(self, data: bytes | bytearray | memoryview) -> Self:
+        return self._set_bytes(
+            _client_lib.kmipkit_derivation_parameters_builder_set_derivation_data, data
+        )
+
+    def salt(self, salt: bytes | bytearray | memoryview) -> Self:
+        return self._set_bytes(
+            _client_lib.kmipkit_derivation_parameters_builder_set_salt, salt
+        )
+
+    def iteration_count(self, count: int) -> Self:
+        self._ensure_open()
+        checked = _integer_range(count, -(1 << 31), (1 << 31) - 1)
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(
+                _client_lib.kmipkit_derivation_parameters_builder_set_iteration_count(
+                    self._handle, checked
+                )
+            )
+        return self
+
+    def extension_item(self, item: ttlv.TtlvItem) -> Self:
+        self._ensure_open()
+        if not isinstance(item, ttlv.TtlvItem):
+            _raise_invalid()
+        ptr = _client_ffi.cast(
+            "kmipkit_ttlv_item_t *", int(_client_ffi.cast("uintptr_t", item._pointer()))
+        )
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(
+                _client_lib.kmipkit_derivation_parameters_builder_add_extension_item(
+                    self._handle, ptr
+                )
+            )
+        return self
+
+    def build(self) -> ttlv.Structure:
+        self._ensure_open()
+        output = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(
+                _client_lib.kmipkit_derivation_parameters_builder_build(self._handle, output)
+            )
+        if output[0] == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        return ttlv._structure_from_native_address(int(_client_ffi.cast("uintptr_t", output[0])))
+
+    def close(self) -> None:
+        if self._handle != _client_ffi.NULL:
+            with _NATIVE_CALL_LOCK:
+                _client_lib.kmipkit_derivation_parameters_builder_release(self._handle)
+            self._handle = _client_ffi.NULL
+
+    def __enter__(self) -> Self:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+class DeactivationReason:
+    """Typed KMIP 3.0 Deactivation Reason structure value."""
+
+    __slots__ = ("code", "message")
+
+    def __init__(self, code: int, message: str | None = None) -> None:
+        self.code = _unsigned(code, 32)
+        if message is not None and not isinstance(message, str):
+            _raise_invalid()
+        self.message = message
+
+    def to_ttlv(self) -> ttlv.Structure:
+        with ttlv.codec_limits_defaults() as limits:
+            struct = ttlv.ttlv_structure_create()
+            try:
+                struct = _append_structure_value(
+                    struct, 0x0042_01B9, ttlv.ttlv_value_enumeration(self.code), limits
+                )
+                if self.message is not None:
+                    raw = self.message.encode("utf-8")
+                    struct = _append_structure_value(
+                        struct, 0x0042_01B7, ttlv.ttlv_value_text_string(raw, limits), limits
+                    )
+                return struct
+            except BaseException:
+                struct.close()
+                raise
+
+
+class UsageLimits:
+    """Typed KMIP Usage Limits structure value."""
+
+    __slots__ = ("total", "count", "unit")
+
+    def __init__(self, total: int, count: int, unit: int) -> None:
+        self.total = _integer_range(total, -(1 << 63), (1 << 63) - 1)
+        self.count = _integer_range(count, -(1 << 63), (1 << 63) - 1)
+        self.unit = _unsigned(unit, 32)
+
+    def to_ttlv(self) -> ttlv.Structure:
+        with ttlv.codec_limits_defaults() as limits:
+            struct = ttlv.ttlv_structure_create()
+            try:
+                struct = _append_structure_value(
+                    struct, 0x0042_0097, ttlv.ttlv_value_long_integer(self.total), limits
+                )
+                struct = _append_structure_value(
+                    struct, 0x0042_0096, ttlv.ttlv_value_long_integer(self.count), limits
+                )
+                struct = _append_structure_value(
+                    struct, 0x0042_0098, ttlv.ttlv_value_enumeration(self.unit), limits
+                )
+                return struct
+            except BaseException:
+                struct.close()
+                raise
+
+
+class Ticket:
+    """Typed KMIP Ticket value that zeroizes its buffered bytes on :meth:`close`."""
+
+    __slots__ = ("ticket_type", "_ticket_value", "_closed")
+
+    def __init__(self, ticket_type: int, ticket_value: bytes | bytearray | memoryview) -> None:
+        self.ticket_type = _unsigned(ticket_type, 32)
+        if not isinstance(ticket_value, (bytes, bytearray, memoryview)) or len(ticket_value) == 0:
+            _raise_invalid()
+        self._ticket_value = bytearray(ticket_value)
+        self._closed = False
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            _raise_invalid()
+
+    @property
+    def ticket_value(self) -> bytes:
+        self._ensure_open()
+        return bytes(self._ticket_value)
+
+    def to_ttlv(self) -> ttlv.Structure:
+        self._ensure_open()
+        return _append_enum_and_bytes(0x0042_014A, self.ticket_type, 0x0042_014B, self._ticket_value)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._ticket_value[:] = b"\x00" * len(self._ticket_value)
+
+    def __enter__(self) -> Self:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+class DefaultsInformationBuilder:
+    """Rust-backed fluent builder for KMIP 3.0 Defaults Information payloads."""
+
+    __slots__ = ("_handle",)
+
+    def __init__(self) -> None:
+        output = _client_ffi.new("kmipkit_defaults_information_builder_t **")
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(_client_lib.kmipkit_defaults_information_builder_create(output))
+        if output[0] == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        self._handle = output[0]
+
+    def _ensure_open(self) -> None:
+        if self._handle == _client_ffi.NULL:
+            _raise_invalid()
+
+    def object_defaults(
+        self,
+        object_types: int | Sequence[int],
+        attributes: attribute_operations.AttributeSet,
+        group_links: Sequence[extensions.UniqueIdentifier | str] | None = None,
+    ) -> Self:
+        self._ensure_open()
+        if not isinstance(attributes, attribute_operations.AttributeSet):
+            _raise_invalid()
+        if isinstance(object_types, bool):
+            _raise_invalid()
+        if isinstance(object_types, int):
+            single = 1
+            raw_types = [_unsigned(object_types, 32)]
+        else:
+            single = 0
+            raw_types = [_unsigned(t, 32) for t in object_types]
+        type_arr = (
+            _client_ffi.new("uint32_t[]", raw_types) if raw_types else _client_ffi.NULL
+        )
+        norm_links: list[extensions.UniqueIdentifier] = []
+        if group_links is not None:
+            for item in group_links:
+                uid = _normalize_identifier(item)
+                if uid is None:
+                    _raise_invalid()
+                norm_links.append(uid)
+        attr_ptr = _client_ffi.cast(
+            "kmipkit_attribute_set_t *",
+            int(_client_ffi.cast("uintptr_t", attributes._pointer())),
+        )
+        with extensions._staging_buffer_scope() as staging_buffers:
+            if norm_links:
+                link_arr = _client_ffi.new("kmipkit_unique_identifier_v1_t[]", len(norm_links))
+                for idx, uid in enumerate(norm_links):
+                    link_arr[idx] = extensions._client_native_unique_identifier(
+                        uid, staging_buffers
+                    )[0]
+            else:
+                link_arr = _client_ffi.NULL
+            with _NATIVE_CALL_LOCK:
+                _raise_client_status(
+                    _client_lib.kmipkit_defaults_information_builder_add_object_defaults_v1(
+                        self._handle,
+                        type_arr,
+                        len(raw_types),
+                        single,
+                        attr_ptr,
+                        link_arr,
+                        len(norm_links),
+                    )
+                )
+        return self
+
+    def build(self) -> ttlv.Structure:
+        self._ensure_open()
+        output = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        with _NATIVE_CALL_LOCK:
+            _raise_client_status(
+                _client_lib.kmipkit_defaults_information_builder_build(self._handle, output)
+            )
+        if output[0] == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        return ttlv._structure_from_native_address(int(_client_ffi.cast("uintptr_t", output[0])))
+
+    def close(self) -> None:
+        if self._handle != _client_ffi.NULL:
+            with _NATIVE_CALL_LOCK:
+                _client_lib.kmipkit_defaults_information_builder_release(self._handle)
+            self._handle = _client_ffi.NULL
+
+    def __enter__(self) -> Self:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass

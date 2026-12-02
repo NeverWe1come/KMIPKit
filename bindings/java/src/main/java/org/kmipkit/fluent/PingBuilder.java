@@ -10,7 +10,7 @@ import org.kmipkit.ttlv.CodecLimits;
 import org.jspecify.annotations.Nullable;
 
 /** Builds and executes the empty client-initiated KMIP 2.1 §6.1.36 Ping request. */
-public final class PingBuilder {
+public final class PingBuilder implements AutoCloseable {
     private final KmipClient client;
     private @Nullable RequestOptions options;
     private @Nullable Long asynchronousIndicator;
@@ -78,4 +78,7 @@ public final class PingBuilder {
             throws org.kmipkit.ClientOperationException {
         return execute(limits, value);
     }
+
+    @Override
+    public void close() {}
 }

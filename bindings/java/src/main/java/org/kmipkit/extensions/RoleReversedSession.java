@@ -34,6 +34,11 @@ public final class RoleReversedSession implements AutoCloseable {
                 NativeExtensionRegistry.roleReversedSessionResumeClient(raw, nativeLimits, timeout.toMillis())));
     }
 
+    /** Acknowledges the return to the client role and wraps the resumed handle in {@link org.kmipkit.client.KmipClient}. */
+    public org.kmipkit.client.KmipClient resumeKmipClient(CodecLimits limits, Duration timeout) {
+        return org.kmipkit.client.KmipClient.fromClient(resumeClient(limits, timeout));
+    }
+
     public IncomingServerBatch recvBatch(CodecLimits limits, Duration timeout) {
         Objects.requireNonNull(limits, "limits");
         if (timeout == null || timeout.isNegative()) {

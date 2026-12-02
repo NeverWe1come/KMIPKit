@@ -97,6 +97,23 @@ impl ValidatedExtensionValue {
         let structure = self.generic_value.view();
         with_value_at_tags(&structure, &path.tags, callback)
     }
+
+    /// Deep-clones the validated extension value while enforcing TTLV clone bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized resource-limit error if the structure exceeds clone limits.
+    pub fn try_clone(&self) -> Result<Self, ProtocolError> {
+        let generic_value = self
+            .generic_value
+            .view()
+            .try_clone()
+            .map_err(|_| super::categorized_error(ProtocolErrorKind::ResourceLimit))?;
+        Ok(Self {
+            identity: self.identity.clone(),
+            generic_value,
+        })
+    }
 }
 
 fn with_value_at_tags<R>(

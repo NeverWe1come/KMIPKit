@@ -49,6 +49,14 @@ public final class RegisterBuilder extends AttributeCollectionBuilder<RegisterBu
         return this;
     }
 
+    public RegisterBuilder protectionStorageMasks(org.kmipkit.extensions.ProtectionStorageMasks value) {
+        ensureOpen();
+        if (value == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return protectionStorageMasks(structure);
+        }
+    }
+
     public RegisterBuilder opaqueObjectContext(OpaqueObjectContext value) {
         ensureOpen();
         if (value == null) throw new InvalidInputException("Opaque Object context is required");

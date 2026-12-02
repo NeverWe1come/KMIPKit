@@ -60,6 +60,14 @@ public final class DeriveKeyBuilder extends TypedOperationBuilder<DeriveKeyBuild
         return this;
     }
 
+    public DeriveKeyBuilder derivationParameters(DerivationParametersBuilder builder) {
+        ensureOpen();
+        if (builder == null) throw new InvalidInputException("derivation parameters builder cannot be null");
+        try (TtlvStructure built = builder.build()) {
+            return derivationParameters(built);
+        }
+    }
+
     public DeriveKeyBuilder attributes(TtlvStructure value) {
         this.attributes = replace(this.attributes, value);
         return this;

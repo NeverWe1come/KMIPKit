@@ -10,7 +10,7 @@ import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.CodecLimits;
 
 /** Typed Get Attribute List request preserving an omitted identifier. */
-public final class GetAttributeListBuilder {
+public final class GetAttributeListBuilder implements AutoCloseable {
     private final KmipClient client;
     private final UniqueIdentifier uniqueIdentifier;
     private RequestOptions options;
@@ -66,4 +66,7 @@ public final class GetAttributeListBuilder {
                     : client.executeWithOptions(batch, limits, options);
         }
     }
+
+    @Override
+    public void close() {}
 }

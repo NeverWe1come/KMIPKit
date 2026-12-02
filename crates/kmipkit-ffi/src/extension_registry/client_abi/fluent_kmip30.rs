@@ -9,11 +9,11 @@ use crate::{kmipkit_create_credential_object_t, kmipkit_kmip30_operation_builder
 use kmipkit_client::Kmip30OperationResponse;
 use kmipkit_protocol::{
     Certificate, CreateCredentialObject, CreateCredentialRequest, CreateGroupRequest,
-    CreateUserRequest, DeactivateRequest, DecapsulateRequest, DeviceCredentialObject,
-    DeviceCredentialObjectFields, EncapsulateRequest, HashedPasswordCredentialObject,
-    HashedPasswordCredentialObjectFields, ObliterateRequest, OneTimePasswordCredentialObject,
-    OneTimePasswordCredentialObjectFields, PasswordCredentialObject,
-    PasswordCredentialObjectFields,
+    CreateUserRequest, DeactivateRequest, DeactivationReason, DecapsulateRequest,
+    DeviceCredentialObject, DeviceCredentialObjectFields, EncapsulateRequest, EphemeralMode,
+    HashedPasswordCredentialObject, HashedPasswordCredentialObjectFields, ObliterateRequest,
+    OneTimePasswordCredentialObject, OneTimePasswordCredentialObjectFields,
+    PasswordCredentialObject, PasswordCredentialObjectFields, ProtocolVersion,
 };
 
 // Validate alignment before the shared output-slot helper creates a Rust reference.
@@ -28,7 +28,7 @@ macro_rules! kmip30_out_slot {
 
 pub(in crate::extension_registry) struct Kmip30OperationBuilder {
     request: BuilderRequest,
-    asynchronous_indicator: Option<u32>,
+    envelope: super::fluent_parity::FluentEnvelopeState,
 }
 
 enum BuilderRequest {
@@ -303,7 +303,7 @@ impl Kmip30OperationBuilder {
     fn new(request: BuilderRequest) -> Self {
         Self {
             request,
-            asynchronous_indicator: None,
+            envelope: super::fluent_parity::FluentEnvelopeState::new(),
         }
     }
 
@@ -897,6 +897,50 @@ pub extern "C" fn kmipkit_kmip30_operation_builder_set_deactivation_reason(
     })
 }
 
+/// Sets the typed Deactivation Reason (code plus optional UTF-8 message) on a Deactivate builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    code: u32,
+    message: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        use zeroize::Zeroize;
+        let mut msg = if message.is_null() {
+            None
+        } else {
+            if !message.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            // SAFETY: non-null aligned byte span valid for this call.
+            let span = unsafe { &*message };
+            let bytes = try_ffi!(input_span(
+                span.data,
+                span.length,
+                MAX_TRANSPORT_MATERIAL_BYTES
+            ));
+            let s = try_ffi!(std::str::from_utf8(bytes).map_err(|_| ERROR_INVALID_INPUT));
+            Some(s.to_owned())
+        };
+        let mut reason = DeactivationReason::new(code);
+        if let Some(m) = msg.as_ref() {
+            reason = reason.with_message(m.as_str());
+        }
+        if let Some(m) = &mut msg {
+            m.zeroize();
+        }
+        let structure = try_ffi!(reason.into_ttlv().map_err(|_| ERROR_INVALID_INPUT));
+        try_ffi!(update_builder(builder, |builder| {
+            let BuilderRequest::Deactivate { reason: target, .. } = &mut builder.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *target = Some(structure);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
 /// Sets the optional Deactivation Date in seconds since the Unix epoch.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_kmip30_operation_builder_set_deactivation_date(
@@ -922,11 +966,253 @@ pub extern "C" fn kmipkit_kmip30_operation_builder_set_asynchronous_indicator(
     indicator: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
-        if !(1..=3).contains(&indicator) && !(0x8000_0000..=0x8FFF_FFFF).contains(&indicator) {
+        let indicator = try_ffi!(validate_asynchronous_indicator(indicator));
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.asynchronous_indicator = Some(indicator);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+fn read_kmip30_span_bytes(
+    span: *const kmipkit_byte_span_v1_t,
+    maximum: u64,
+) -> FfiResult<Option<Vec<u8>>> {
+    if span.is_null() {
+        return Ok(None);
+    }
+    if !span.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    // SAFETY: `span` is non-null and aligned for `kmipkit_byte_span_v1_t`.
+    let span = unsafe { &*span };
+    let bytes = input_span(span.data, span.length, maximum)?;
+    let mut owned = Vec::new();
+    owned
+        .try_reserve_exact(bytes.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    owned.extend_from_slice(bytes);
+    Ok(Some(owned))
+}
+
+fn read_kmip30_span_text(span: *const kmipkit_byte_span_v1_t) -> FfiResult<Option<String>> {
+    let Some(bytes) = read_kmip30_span_bytes(span, MAX_TRANSPORT_MATERIAL_BYTES)? else {
+        return Ok(None);
+    };
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| ERROR_INVALID_INPUT)
+}
+
+/// Sets the Batch Item Ephemeral enumeration on a KMIP 3.0 operation builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_ephemeral_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    mode: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(mode) = EphemeralMode::from_u32(mode) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.ephemeral = Some(mode);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) the Batch Item Unique Batch Item ID bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_unique_batch_item_id_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    id: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_kmip30_span_bytes(id, MAX_FFI_INPUT_BYTES));
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.set_unique_batch_item_id(bytes);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one Batch Item Message Extension to a KMIP 3.0 operation builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_add_message_extension_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    extension: *mut kmipkit_client_request_message_extension_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            super::fluent_parity::envelope_add_message_extension(&mut builder.envelope, extension)
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Protocol Version on a KMIP 3.0 operation builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_protocol_version_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    major: i32,
+    minor: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.protocol_version = Some(ProtocolVersion::from_raw(major, minor));
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Copies or clears (with null) Request Header Authentication on a KMIP 3.0 builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_authentication_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    authentication: *mut kmipkit_authentication_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            super::fluent_parity::envelope_set_authentication(&mut builder.envelope, authentication)
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Time Stamp in microseconds since the Unix epoch.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_request_time_stamp_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    time_stamp: i64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.request_time_stamp = Some(time_stamp);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Batch Order Option Boolean (`0` or `1`).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_batch_order_option_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    enabled: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if enabled > 1 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
         try_ffi!(update_builder(builder, |builder| {
-            builder.asynchronous_indicator = Some(indicator);
+            builder.envelope.batch_order_option = Some(enabled != 0);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one Request Header Batch Error Continuation Option enumeration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_add_batch_error_continuation_option_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    value: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            if builder.envelope.batch_error_continuation_values.len()
+                >= CodecLimits::DEFAULT_MAX_ELEMENTS
+            {
+                return Err(ERROR_RESOURCE_LIMIT);
+            }
+            builder.envelope.batch_error_continuation_values.push(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) Request Header Client Correlation Value (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_client_correlation_value_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = try_ffi!(read_kmip30_span_text(value));
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.set_client_correlation_value(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) Request Header Server Correlation Value (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_server_correlation_value_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = try_ffi!(read_kmip30_span_text(value));
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.set_server_correlation_value(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Maximum Response Size.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_maximum_response_size_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    value: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.maximum_response_size = Some(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Attestation Capable Indicator Boolean (`0` or `1`).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_set_attestation_capable_indicator_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    enabled: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if enabled > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        try_ffi!(update_builder(builder, |builder| {
+            builder.envelope.attestation_capable_indicator = Some(enabled != 0);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one Request Header Attestation Type enumeration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_add_attestation_type_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    value: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_builder(builder, |builder| {
+            if builder.envelope.attestation_types.len() >= CodecLimits::DEFAULT_MAX_ELEMENTS {
+                return Err(ERROR_RESOURCE_LIMIT);
+            }
+            builder.envelope.attestation_types.push(value);
             Ok(())
         }));
         SUCCESS
@@ -948,7 +1234,7 @@ pub extern "C" fn kmipkit_kmip30_operation_builder_validate(
 }
 
 /// Copies this builder into one caller-owned typed batch item without consuming it.
-/// Header options, including the Asynchronous Indicator, apply when the builder executes.
+/// Header options stay out of the batch item and apply in `build_batch_v1` / `execute_*`.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_kmip30_operation_builder_build_batch_item(
     builder: *mut kmipkit_kmip30_operation_builder_t,
@@ -957,7 +1243,30 @@ pub extern "C" fn kmipkit_kmip30_operation_builder_build_batch_item(
     ffi_entrypoint(|| {
         let out = kmip30_out_slot!(out_item);
         try_ffi!(update_builder(builder, |builder| {
-            *out = batch_item_handle(builder.build_request()?)?;
+            let item = builder.envelope.apply_to_batch_item(builder.build_request()?)?;
+            *out = try_make_handle(Kind::BatchItem, HandleValue::BatchItem(Box::new(item)))?;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Copies this builder into one caller-owned Client Batch carrying both batch-item and header options.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_kmip30_operation_builder_build_batch_v1(
+    builder: *mut kmipkit_kmip30_operation_builder_t,
+    out_batch: *mut *mut kmipkit_client_batch_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = kmip30_out_slot!(out_batch);
+        try_ffi!(update_builder(builder, |builder| {
+            let batch_builder = builder
+                .envelope
+                .to_client_batch_builder(builder.build_request()?)?;
+            *out = try_make_handle(
+                Kind::ClientBatch,
+                HandleValue::ClientBatch(Arc::new(Mutex::new(Some(batch_builder)))),
+            )?;
             Ok(())
         }));
         SUCCESS
@@ -980,13 +1289,12 @@ fn execute_request(
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
     let builder = Kmip30OperationBuilder::new(request);
-    let request = try_ffi!(builder.build_request());
-    fluent::execute_fluent_item(
+    let batch = try_ffi!(builder.envelope.into_batch(try_ffi!(builder.build_request())));
+    fluent::execute_fluent_batch(
         client,
-        request,
+        batch,
         limits,
         &options.unwrap_or_default(),
-        builder.asynchronous_indicator,
         out_response,
     )
 }
@@ -998,23 +1306,20 @@ fn execute_builder(
     options: Option<RequestOptions>,
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
-    // Copy the request and release the builder lock before the untrusted transport runs.
-    let mut request = None;
-    let mut indicator = None;
+    // Copy the batch and release the builder lock before the untrusted transport runs.
+    let mut batch = None;
     try_ffi!(update_builder(builder, |builder| {
-        request = Some(builder.build_request()?);
-        indicator = builder.asynchronous_indicator;
+        batch = Some(builder.envelope.into_batch(builder.build_request()?)?);
         Ok(())
     }));
-    let Some(request) = request else {
+    let Some(batch) = batch else {
         return record_ffi_error(ERROR_INTERNAL);
     };
-    fluent::execute_fluent_item(
+    fluent::execute_fluent_batch(
         client,
-        request,
+        batch,
         limits,
         &options.unwrap_or_default(),
-        indicator,
         out_response,
     )
 }

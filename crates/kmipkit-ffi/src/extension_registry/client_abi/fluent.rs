@@ -165,12 +165,11 @@ pub unsafe extern "C" fn kmipkit_client_create_mtls_v1(
     })
 }
 
-pub(super) fn execute_fluent_item(
+pub(super) fn execute_fluent_batch(
     client: *mut kmipkit_client_t,
-    request: ClientRequest,
+    batch: ClientBatch,
     limits: *mut kmipkit_codec_limits_t,
     options: &RequestOptions,
-    asynchronous_indicator: Option<u32>,
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
     ffi_entrypoint(|| {
@@ -186,10 +185,6 @@ pub(super) fn execute_fluent_item(
         let Ok(mut client) = client.lock() else {
             return record_ffi_error(ERROR_INTERNAL);
         };
-        let mut batch = ClientBatch::new(ClientBatchItem::new(request));
-        if let Some(indicator) = asynchronous_indicator {
-            batch = batch.with_asynchronous_indicator(indicator);
-        }
         match client.execute_with_options(batch, limits, options) {
             Ok(response) => {
                 *out = try_ffi!(try_make_handle(
@@ -201,6 +196,21 @@ pub(super) fn execute_fluent_item(
             Err(error) => record_client_error(&error),
         }
     })
+}
+
+pub(super) fn execute_fluent_item(
+    client: *mut kmipkit_client_t,
+    request: ClientRequest,
+    limits: *mut kmipkit_codec_limits_t,
+    options: &RequestOptions,
+    asynchronous_indicator: Option<u32>,
+    out_response: *mut *mut kmipkit_client_batch_response_t,
+) -> i32 {
+    let mut batch = ClientBatch::new(ClientBatchItem::new(request));
+    if let Some(indicator) = asynchronous_indicator {
+        batch = batch.with_asynchronous_indicator(indicator);
+    }
+    execute_fluent_batch(client, batch, limits, options, out_response)
 }
 
 fn update_symmetric_builder(
@@ -1835,6 +1845,52 @@ pub extern "C" fn kmipkit_create_key_pair_builder_set_public_protection_storage_
     ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 2, masks))
 }
 
+fn set_key_pair_protection_storage_masks_builder(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    scope: u8,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    let structure = try_ffi!(super::fluent_parity::masks_from_builder(masks));
+    let parsed = try_ffi!(
+        kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+            .map_err(|_| ERROR_INVALID_INPUT)
+    );
+    try_ffi!(match scope {
+        0 => update_key_pair_builder(builder, |b| b.common_protection_storage_masks(parsed)),
+        1 => update_key_pair_builder(builder, |b| b.private_protection_storage_masks(parsed)),
+        2 => update_key_pair_builder(builder, |b| b.public_protection_storage_masks(parsed)),
+        _ => Err(ERROR_INVALID_INPUT),
+    });
+    SUCCESS
+}
+
+/// Copies a typed Protection Storage Masks builder into Common Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_common_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks_builder(builder, 0, masks))
+}
+
+/// Copies a typed Protection Storage Masks builder into Private Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_private_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks_builder(builder, 1, masks))
+}
+
+/// Copies a typed Protection Storage Masks builder into Public Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_public_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks_builder(builder, 2, masks))
+}
+
 /// Sets the Request Header Asynchronous Indicator for the next exchange.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_create_key_pair_builder_set_asynchronous_indicator(
@@ -2786,6 +2842,46 @@ pub extern "C" fn kmipkit_symmetric_key_builder_add_vendor_attribute(
         name_owned.push_str(name);
         try_ffi!(update_symmetric_builder(builder, |builder| {
             builder.vendor_attribute(&vendor_owned, &name_owned, &value)
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the optional Protection Storage Masks Structure on a Symmetric Key builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_symmetric_key_builder_set_protection_storage_masks(
+    builder: *mut kmipkit_symmetric_key_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(structure) = try_ffi!(super::super::copy_structure_handle(masks, false)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let parsed = try_ffi!(
+            kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(update_symmetric_builder(builder, |b| {
+            b.protection_storage_masks_typed(parsed)
+        }));
+        SUCCESS
+    })
+}
+
+/// Copies Protection Storage Masks from a typed builder onto a Symmetric Key builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_symmetric_key_builder_set_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_symmetric_key_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let structure = try_ffi!(super::fluent_parity::masks_from_builder(masks));
+        let parsed = try_ffi!(
+            kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(update_symmetric_builder(builder, |b| {
+            b.protection_storage_masks_typed(parsed)
         }));
         SUCCESS
     })

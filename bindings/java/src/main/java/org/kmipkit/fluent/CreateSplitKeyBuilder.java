@@ -61,6 +61,14 @@ public final class CreateSplitKeyBuilder extends AttributeCollectionBuilder<Crea
         return this;
     }
 
+    public CreateSplitKeyBuilder protectionStorageMasks(org.kmipkit.extensions.ProtectionStorageMasks value) {
+        ensureOpen();
+        if (value == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return protectionStorageMasks(structure);
+        }
+    }
+
     @Override
     public ClientBatchItem build() {
         ensureOpen();

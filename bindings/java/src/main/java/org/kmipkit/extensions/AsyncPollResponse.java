@@ -9,7 +9,7 @@ import org.kmipkit.InvalidInputException;
 public final class AsyncPollResponse extends AsyncOperationResponseV1 {
     private final boolean pending;
 
-    AsyncPollResponse(AsyncOperationOutcome owner, long[] values) {
+    AsyncPollResponse(AsyncResponseSource owner, long[] values) {
         super(owner);
         pending = values[3] != 0;
     }

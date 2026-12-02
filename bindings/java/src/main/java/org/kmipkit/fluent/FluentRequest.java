@@ -8,9 +8,19 @@ import java.util.List;
 /** Entry point for one task-oriented, typed client operation. */
 public final class FluentRequest {
     private final org.kmipkit.client.KmipClient client;
+
+    private FluentRequest() {
+        this.client = null;
+    }
+
     public FluentRequest(org.kmipkit.client.KmipClient client) {
         if (client == null) throw new org.kmipkit.InvalidInputException("client is required");
         this.client = client;
+    }
+
+    /** Returns an offline request factory whose builders produce validated batch items without a client. */
+    public static FluentRequest offline() {
+        return new FluentRequest();
     }
     public PingBuilder ping() { return new PingBuilder(client); }
     public CreateBuilder create() { return new CreateBuilder(client); }
@@ -156,6 +166,19 @@ public final class FluentRequest {
     public LoginBuilder login() { return new LoginBuilder(client); }
     public LogoutBuilder logout(org.kmipkit.ttlv.TtlvStructure ticket) {
         return new LogoutBuilder(client, ticket);
+    }
+
+    public LogoutBuilder logout(Ticket ticket) {
+        if (ticket == null) throw new org.kmipkit.InvalidInputException("ticket cannot be null");
+        try (org.kmipkit.ttlv.TtlvStructure structure = ticket.toTtlv()) {
+            return new LogoutBuilder(client, structure);
+        }
+    }
+
+    public LogoutBuilder logout(long ticketType, byte[] ticketValue) {
+        try (Ticket ticket = Ticket.of(ticketType, ticketValue)) {
+            return logout(ticket);
+        }
     }
     public ModifyAttributeBuilder modifyAttribute() { return new ModifyAttributeBuilder(client); }
     public ObtainLeaseBuilder obtainLease() { return new ObtainLeaseBuilder(client); }

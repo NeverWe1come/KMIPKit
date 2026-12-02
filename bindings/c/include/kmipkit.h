@@ -4813,6 +4813,44 @@ int32_t kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(kmipkit_cl
 int32_t kmipkit_client_configuration_with_strict_endpoint_role_v1(kmipkit_client_configuration_t * configuration, kmipkit_client_configuration_t ** out_configuration);
 int32_t kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(kmipkit_server_request_dispatcher_t ** out_dispatcher);
 
+typedef struct kmipkit_one_time_password_credential_t kmipkit_one_time_password_credential_t;
+typedef struct kmipkit_async_request_entry_t kmipkit_async_request_entry_t;
+typedef struct kmipkit_async_request_entry_v1_t {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t operation;
+    uint32_t processing_stage;
+    int64_t submission_date;
+    uint32_t has_result_status;
+    uint32_t result_status;
+    uint32_t has_result_reason;
+    uint32_t result_reason;
+    uint32_t has_batch_item;
+    uint32_t has_result_message;
+    kmipkit_byte_span_v1_t asynchronous_correlation_value;
+    kmipkit_byte_span_v1_t result_message;
+} kmipkit_async_request_entry_v1_t;
+
+int32_t kmipkit_one_time_password_credential_from_ttlv(kmipkit_ttlv_structure_t * structure, kmipkit_one_time_password_credential_t ** out_credential);
+int32_t kmipkit_one_time_password_credential_ttlv_view(kmipkit_one_time_password_credential_t * credential, kmipkit_ttlv_structure_view_t ** out_view);
+int32_t kmipkit_one_time_password_credential_into_ttlv(kmipkit_one_time_password_credential_t * credential, kmipkit_ttlv_structure_t ** out_structure);
+void kmipkit_one_time_password_credential_release(kmipkit_one_time_password_credential_t * handle);
+
+int32_t kmipkit_password_credential_from_fields(kmipkit_ttlv_item_t ** fields, uint64_t field_count, kmipkit_ttlv_item_t ** out_item);
+int32_t kmipkit_device_credential_from_fields(kmipkit_ttlv_item_t ** fields, uint64_t field_count, kmipkit_ttlv_item_t ** out_item);
+int32_t kmipkit_one_time_password_credential_from_fields(kmipkit_ttlv_item_t ** fields, uint64_t field_count, kmipkit_ttlv_item_t ** out_item);
+int32_t kmipkit_hashed_password_credential_from_fields(kmipkit_ttlv_item_t ** fields, uint64_t field_count, kmipkit_ttlv_item_t ** out_item);
+
+int32_t kmipkit_client_batch_item_response_cancel_v1(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_client_async_operation_response_v1_t * out_response);
+int32_t kmipkit_client_batch_item_response_poll_v1(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_client_async_operation_response_v1_t * out_response);
+int32_t kmipkit_client_batch_item_response_process_v1(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_client_async_operation_response_v1_t * out_response);
+int32_t kmipkit_client_batch_item_response_query_async_requests_v1(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_client_async_operation_response_v1_t * out_response);
+int32_t kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, uint64_t * out_count);
+int32_t kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(kmipkit_client_batch_item_response_t * item, uint64_t index, uint8_t * out_present, kmipkit_async_request_entry_t ** out_entry);
+int32_t kmipkit_async_request_entry_metadata_v1(kmipkit_async_request_entry_t * entry, kmipkit_async_request_entry_v1_t * out_entry);
+int32_t kmipkit_async_request_entry_batch_item_ttlv_v1(kmipkit_async_request_entry_t * entry, uint8_t * out_present, kmipkit_ttlv_structure_t ** out_batch_item);
+void kmipkit_async_request_entry_release(kmipkit_async_request_entry_t * entry);
+
 #ifdef __cplusplus
 }
 #endif

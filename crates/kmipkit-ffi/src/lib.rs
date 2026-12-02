@@ -122,6 +122,22 @@ pub struct kmipkit_attribute_set_builder_t {
 pub struct kmipkit_key_wrapping_specification_builder_t {
     _private: [u8; 0],
 }
+#[repr(C)]
+pub struct kmipkit_one_time_password_credential_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_derivation_parameters_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_defaults_information_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_async_request_entry_t {
+    _private: [u8; 0],
+}
 
 /// Common result fields for one explicit asynchronous follow-up operation.
 #[repr(C)]
@@ -158,6 +174,25 @@ pub struct kmipkit_client_async_operation_response_v1_t {
     pub has_response_payload: u32,
     pub reserved: u32,
     pub response_payload_member_count: u64,
+}
+/// Fixed-width typed view of one Query Asynchronous Requests entry (Table 286).
+/// Borrowed byte spans remain valid only while the entry handle is open.
+#[repr(C)]
+#[derive(Default)]
+pub struct kmipkit_async_request_entry_v1_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub operation: u32,
+    pub processing_stage: u32,
+    pub submission_date: i64,
+    pub has_result_status: u32,
+    pub result_status: u32,
+    pub has_result_reason: u32,
+    pub result_reason: u32,
+    pub has_batch_item: u32,
+    pub has_result_message: u32,
+    pub asynchronous_correlation_value: kmipkit_byte_span_v1_t,
+    pub result_message: kmipkit_byte_span_v1_t,
 }
 #[repr(C)]
 pub struct kmipkit_usage_allocation_context_t {

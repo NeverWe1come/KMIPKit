@@ -169,6 +169,15 @@ impl DerivationParameters {
         })
     }
 
+    /// Encodes these Derivation Parameters into their ordered TTLV Structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if encoding fails.
+    pub fn into_ttlv(self) -> Result<Structure, ProtocolError> {
+        self.into_ttlv_structure()
+    }
+
     fn into_ttlv_structure(self) -> Result<Structure, ProtocolError> {
         let mut parameters = Structure::new();
         if let Some(value) = self.cryptographic_parameters {

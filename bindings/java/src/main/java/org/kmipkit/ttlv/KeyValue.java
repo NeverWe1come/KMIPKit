@@ -48,4 +48,37 @@ public final class KeyValue extends ManagedTtlvValue {
     /** Returns an owned raw Attributes Structure when present. */
     public TtlvItem attributesItem() { return fieldItem(0x00420125); }
 
+    /** Creates a fluent builder for composing a validated {@link KeyValue}. */
+    public static Builder builder(long formatRaw) { return new Builder(formatRaw); }
+
+    /** Fluent builder for composing a validated plaintext KMIP Key Value. */
+    public static final class Builder implements AutoCloseable {
+        private final long formatRaw;
+        private final TtlvFieldListBuilder fields = new TtlvFieldListBuilder();
+
+        private Builder(long formatRaw) {
+            if (formatRaw < 0 || formatRaw > 0xffff_ffffL) {
+                throw new InvalidInputException("Key Value format is invalid");
+            }
+            this.formatRaw = formatRaw;
+        }
+
+        public Builder keyMaterial(KeyMaterial material) {
+            if (material == null) throw new InvalidInputException("Key Material is required");
+            try (TtlvItemView view = material.view(); TtlvItem copy = view.copy()) { fields.addItem(copy); }
+            return this;
+        }
+        public Builder keyMaterialBytes(byte[] rawBytes) { fields.addBytes(0x00420043, rawBytes); return this; }
+        public Builder keyMaterialItem(TtlvItem item) { fields.addItem(item); return this; }
+        public Builder attributes(org.kmipkit.extensions.AttributeSet attributes) {
+            if (attributes == null) throw new InvalidInputException("Attributes are required");
+            try (TtlvStructure structure = attributes.asItems()) { fields.addStructure(0x00420125, structure); }
+            return this;
+        }
+        public Builder attributes(TtlvStructure structure) { fields.addStructure(0x00420125, structure); return this; }
+        public Builder field(TtlvItem item) { fields.addItem(item); return this; }
+        public KeyValue build() { return fields.build(items -> KeyValue.fromFields(formatRaw, items)); }
+        @Override public void close() { fields.close(); }
+    }
+
 }

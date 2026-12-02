@@ -13,7 +13,7 @@ import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.CodecLimits;
 
 /** Typed Get Attributes request preserving the caller's reference order. */
-public final class GetAttributesBuilder {
+public final class GetAttributesBuilder implements AutoCloseable {
     private final KmipClient client;
     private final UniqueIdentifier uniqueIdentifier;
     private final List<AttributeReference> attributeReferences;
@@ -79,4 +79,7 @@ public final class GetAttributesBuilder {
                     : client.executeWithOptions(batch, limits, options);
         }
     }
+
+    @Override
+    public void close() {}
 }

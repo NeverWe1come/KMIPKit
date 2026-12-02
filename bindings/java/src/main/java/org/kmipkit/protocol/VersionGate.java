@@ -13,7 +13,19 @@ public final class VersionGate {
             Optional<ProtocolVersion> deprecated,
             Optional<ProtocolVersion> removed) {}
 
-    public static record ProtocolVersion(int major, int minor) {}
+    public static record ProtocolVersion(int major, int minor) {
+        public static final ProtocolVersion V2_0 = new ProtocolVersion(2, 0);
+        public static final ProtocolVersion V2_1 = new ProtocolVersion(2, 1);
+        public static final ProtocolVersion V3_0 = new ProtocolVersion(3, 0);
+
+        public org.kmipkit.extensions.ProtocolVersion toExtensions() {
+            return new org.kmipkit.extensions.ProtocolVersion(major, minor);
+        }
+
+        public org.kmipkit.message.ProtocolVersion toMessage() {
+            return new org.kmipkit.message.ProtocolVersion(major, minor);
+        }
+    }
 
     public static boolean validateOperation(int major, int minor, long operation) {
         NativeExtensionRegistry.ensureLoaded();

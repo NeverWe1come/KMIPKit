@@ -7,7 +7,7 @@ import org.kmipkit.extensions.AttributeSet;
 /** Typed builder for KMIP 3.0 Create Credential. */
 public final class CreateCredentialBuilder extends Kmip30BuilderBase<CreateCredentialBuilder> {
     CreateCredentialBuilder(KmipClient client, AttributeSet attributes, CreateCredentialObject object) {
-        super(client, create(requireClient(client), attributes, object));
+        super(client, create(client, attributes, object));
     }
 
     private static Kmip30OperationHandle create(KmipClient client, AttributeSet attributes, CreateCredentialObject object) {

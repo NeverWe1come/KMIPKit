@@ -127,6 +127,22 @@ final class Kmip30OperationHandle implements AutoCloseable {
         });
     }
 
+    void setDeactivationReasonTyped(long code, String message) {
+        byte[] messageBytes = message == null
+                ? null : message.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            handle.withValue(builder -> {
+                NativeExtensionRegistry.kmip30OperationBuilderSetDeactivationReasonTyped(
+                        builder, code, messageBytes);
+                return null;
+            });
+        } finally {
+            if (messageBytes != null) {
+                java.util.Arrays.fill(messageBytes, (byte) 0);
+            }
+        }
+    }
+
     void setDeactivationDate(long unixSeconds) {
         handle.withValue(builder -> {
             NativeExtensionRegistry.kmip30OperationBuilderSetDeactivationDate(builder, unixSeconds);

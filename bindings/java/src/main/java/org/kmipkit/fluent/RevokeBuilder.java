@@ -13,7 +13,7 @@ import org.kmipkit.ttlv.CodecLimits;
 import org.jspecify.annotations.Nullable;
 
 /** Typed KMIP 2.1 Revoke request preserving raw reason values and optional fields. */
-public final class RevokeBuilder {
+public final class RevokeBuilder implements AutoCloseable {
     private final KmipClient client;
     private final @Nullable Long reasonCode;
     private @Nullable UniqueIdentifier uniqueIdentifier;
@@ -126,4 +126,7 @@ public final class RevokeBuilder {
             throws org.kmipkit.ClientOperationException {
         return execute(limits, value);
     }
+
+    @Override
+    public void close() {}
 }

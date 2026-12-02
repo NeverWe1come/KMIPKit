@@ -202,8 +202,8 @@ pub use join_split_key::{
     JoinSplitKeyError, JoinSplitKeyRequest, JoinSplitKeyResponse, SplitKeyReference,
 };
 pub use kem::{
-    DeactivateRequest, DeactivateResponse, DecapsulateRequest, DecapsulateResponse,
-    EncapsulateRequest, EncapsulateResponse,
+    DeactivateRequest, DeactivateResponse, DeactivationReason, DecapsulateRequest,
+    DecapsulateResponse, EncapsulateRequest, EncapsulateResponse,
 };
 pub use key_block::{KeyBlock, KeyBlockValue, KeyValue};
 pub use key_material::{
@@ -212,7 +212,9 @@ pub use key_material::{
     TransparentEcPublicKey, TransparentRsaPrivateKey, TransparentRsaPublicKey,
     TransparentSymmetricKey, expected_key_material_item_type,
 };
-pub use key_wrapping::{EncryptionKeyInformation, KeyWrappingData, MacSignatureKeyInformation};
+pub use key_wrapping::{
+    EncryptionKeyInformation, KeyWrappingData, KeyWrappingSpecification, MacSignatureKeyInformation,
+};
 pub use kmip30_operations::{
     CreateCredentialObject, CreateCredentialRequest, CreateCredentialResponse, CreateGroupRequest,
     CreateGroupResponse, CreateUserRequest, CreateUserResponse, Kmip30OperationError,
@@ -226,7 +228,7 @@ pub use locate::{
     StorageStatusMask,
 };
 pub use log::{LogError, LogRequest, LogResponse};
-pub use login::{LoginError, LoginRequest, LoginResponse};
+pub use login::{LoginError, LoginRequest, LoginResponse, UsageLimits};
 pub use logout::{LogoutError, LogoutRequest, LogoutResponse};
 pub use mac::{MacError, MacRequest, MacResponse};
 pub use mac_verify::{MacVerifyError, MacVerifyRequest, MacVerifyResponse};
@@ -280,7 +282,9 @@ pub use server_to_client::{
 };
 pub use set_attribute::{SetAttributeError, SetAttributeRequest, SetAttributeResponse};
 pub use set_constraints::{SetConstraintsError, SetConstraintsRequest, SetConstraintsResponse};
-pub use set_defaults::{SetDefaultsError, SetDefaultsRequest, SetDefaultsResponse};
+pub use set_defaults::{
+    DefaultsInformation, ObjectDefaults, SetDefaultsError, SetDefaultsRequest, SetDefaultsResponse,
+};
 pub use set_endpoint_role::{
     ENDPOINT_ROLE_TAG, EndpointRole, SET_ENDPOINT_ROLE_OPERATION, SetEndpointRoleError,
     SetEndpointRoleRequest, SetEndpointRoleResponse, VENDOR_IDENTIFICATION_TAG,

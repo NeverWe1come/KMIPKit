@@ -11,7 +11,7 @@ import org.kmipkit.internal.NativeHandle;
 import org.kmipkit.ttlv.TtlvStructure;
 
 /** Caller-owned result of exactly one explicit asynchronous KMIP exchange. */
-public final class AsyncOperationOutcome implements AutoCloseable {
+public final class AsyncOperationOutcome implements AutoCloseable, AsyncResponseSource {
     private final NativeHandle handle;
 
     private static native long[] readCancelResponseV1(long outcome);
@@ -26,6 +26,7 @@ public final class AsyncOperationOutcome implements AutoCloseable {
     }
 
     /** Copies common result metadata; result message contents are redacted from formatting. */
+    @Override
     public AsyncOperationMetadataV1 metadataV1() {
         NativeExtensionRegistry.ensureLoaded();
         Object[] result = handle.withValue(NativeExtensionRegistry::clientAsyncOperationOutcomeMetadataV1);
@@ -44,6 +45,7 @@ public final class AsyncOperationOutcome implements AutoCloseable {
      * by application code are outside KMIPKit's zeroization control. Returns {@code false} when
      * no correlation value is present.
      */
+    @Override
     public boolean withAsynchronousCorrelationValue(Consumer<ByteBuffer> callback) {
         if (callback == null) {
             throw new InvalidInputException("asynchronous correlation callback is invalid");
@@ -83,6 +85,7 @@ public final class AsyncOperationOutcome implements AutoCloseable {
     }
 
     /** Returns a caller-owned generic TTLV copy of the response payload when present. */
+    @Override
     public Optional<TtlvStructure> responsePayloadTtlv() {
         NativeExtensionRegistry.ensureLoaded();
         long payload = handle.withValue(
@@ -151,7 +154,8 @@ public final class AsyncOperationOutcome implements AutoCloseable {
         }
     }
 
-    boolean withCancelCorrelationValue(Consumer<ByteBuffer> callback) {
+    @Override
+    public boolean withCancelCorrelationValue(Consumer<ByteBuffer> callback) {
         requireCorrelationCallback(callback);
         NativeExtensionRegistry.ensureLoaded();
         return handle.withValue(value -> withCancelResponseCorrelationValueV1(value, callback));
@@ -163,7 +167,8 @@ public final class AsyncOperationOutcome implements AutoCloseable {
         }
     }
 
-    void ensureOpen() {
+    @Override
+    public void ensureOpen() {
         handle.get();
     }
 

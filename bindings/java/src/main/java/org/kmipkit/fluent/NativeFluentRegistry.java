@@ -175,4 +175,23 @@ final class NativeFluentRegistry {
             @Nullable AttributeReference reference);
 
     static native long deleteAttributeBuilderBuildBatchItem(long builder);
+
+    static native void symmetricKeyBuilderSetProtectionStorageMasks(long builder, long masks);
+
+    static native long derivationParametersBuilderCreate();
+    static native void derivationParametersBuilderSetCryptographicParameters(
+            long builder, long parameters);
+    static native void derivationParametersBuilderSetInitializationVector(long builder, byte[] bytes);
+    static native void derivationParametersBuilderSetDerivationData(long builder, byte[] bytes);
+    static native void derivationParametersBuilderSetSalt(long builder, byte[] bytes);
+    static native void derivationParametersBuilderSetIterationCount(long builder, int iterationCount);
+    static native void derivationParametersBuilderAddExtensionItem(long builder, long item);
+    static native long derivationParametersBuilderBuild(long builder);
+
+    static native long defaultsInformationBuilderCreate();
+    static native void defaultsInformationBuilderAddObjectDefaults(
+            long builder, long[] objectTypes, boolean singleObjectType, long attributes,
+            @Nullable int[] groupLinkKinds, @Nullable byte[][] groupLinkTexts,
+            @Nullable long[] groupLinkNumbers);
+    static native long defaultsInformationBuilderBuild(long builder);
 }

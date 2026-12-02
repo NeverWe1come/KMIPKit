@@ -89,6 +89,14 @@ public final class DelegatedLoginBuilder extends TypedOperationBuilder<Delegated
         return this;
     }
 
+    public DelegatedLoginBuilder usageLimits(UsageLimits value) {
+        ensureOpen();
+        if (value == null) throw new InvalidInputException("usage limits cannot be null");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return usageLimits(structure);
+        }
+    }
+
     @Override
     public ClientBatchItem build() {
         ensureOpen();

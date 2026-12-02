@@ -43,6 +43,14 @@ public final class LoginBuilder extends TypedOperationBuilder<LoginBuilder> {
         return this;
     }
 
+    public LoginBuilder usageLimits(UsageLimits value) {
+        ensureOpen();
+        if (value == null) throw new org.kmipkit.InvalidInputException("usage limits cannot be null");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return usageLimits(structure);
+        }
+    }
+
     @Override
     public ClientBatchItem build() {
         ensureOpen();

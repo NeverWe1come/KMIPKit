@@ -10,7 +10,7 @@ use kmipkit_ttlv::{Structure, Value, ValueView};
 use crate::cryptographic_operation;
 use crate::{
     KmipOperationResult, ProtocolError, ResponseBatchItemView, ResultMessage,
-    ResultValidationError, Ticket,
+    ResultValidationError, Ticket, UsageLimits,
 };
 
 const OPERATION: u32 = 0x0000_002F;
@@ -76,6 +76,19 @@ impl DelegatedLoginRequest {
     pub fn with_usage_limits(mut self, usage_limits: Structure) -> Self {
         self.usage_limits = Some(usage_limits);
         self
+    }
+
+    /// Supplies typed [`UsageLimits`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if encoding fails.
+    pub fn with_usage_limits_typed(
+        mut self,
+        usage_limits: UsageLimits,
+    ) -> Result<Self, ProtocolError> {
+        self.usage_limits = Some(usage_limits.into_ttlv()?);
+        Ok(self)
     }
 
     pub(crate) const fn rights(&self) -> &Structure {

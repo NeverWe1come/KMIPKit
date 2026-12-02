@@ -2486,6 +2486,27 @@ class S2cUtilities:
                 _client_lib.kmipkit_s2c_discover_versions_request_validate(item_view._pointer())
             )
 
+    @staticmethod
+    def validate_set_endpoint_role_request(item_view: RequestBatchItemView) -> None:
+        """Validate Set Endpoint Role Request Payload strictly per OASIS §6.1 (Endpoint Role only)."""
+        if not isinstance(item_view, RequestBatchItemView):
+            errors.raise_for_status(4)
+        if item_view.operation != 0x32:
+            errors.raise_for_status(4)
+        payload = item_view.request_payload
+        if payload is None:
+            errors.raise_for_status(4)
+        with payload:
+            if ttlv.ttlv_structure_view_item_count(payload) != 1:
+                errors.raise_for_status(4)
+            with (
+                ttlv.ttlv_structure_view_item_at(payload, 0) as child,
+                ttlv.ttlv_item_view_tag(child) as tag,
+            ):
+                item_type = ttlv.ttlv_item_view_type(child)
+                if ttlv.tag_value(tag) != 0x0042_0151 or item_type != ttlv.ItemType.Enumeration:
+                    errors.raise_for_status(4)
+
 
 def _parse_attribute_references_from_view(
     view: ttlv.TtlvStructureView,

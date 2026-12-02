@@ -4,18 +4,20 @@
 
 use super::*;
 use crate::{
-    kmipkit_attribute_set_builder_t, kmipkit_fluent_builder_t,
+    kmipkit_attribute_set_builder_t, kmipkit_defaults_information_builder_t,
+    kmipkit_derivation_parameters_builder_t, kmipkit_fluent_builder_t,
     kmipkit_key_wrapping_specification_builder_t, kmipkit_protection_storage_masks_builder_t,
 };
 use kmipkit_client::ClientBatchOutcome;
 use kmipkit_protocol::{
     ActivateRequest, AdjustAttributeRequest, ArchiveRequest, AttributeReference, CancelRequest,
-    CertifyRequest, CheckRequest, CreateSplitKeyRequest, CurrentAttribute, DelegatedLoginRequest,
-    DerivationParameters, DeriveKeyRequest, DestroyRequest, DiscoverVersionsRequest, EndpointRole,
+    Certificate, CertificateRequest, CertifyRequest, CheckRequest, CreateSplitKeyRequest,
+    CurrentAttribute, DefaultsInformation, DelegatedLoginRequest, DerivationParameters,
+    DeriveKeyRequest, DestroyRequest, DiscoverVersionsRequest, EndpointRole, EphemeralMode,
     ExportRequest, GetAttributeListRequest, GetAttributesRequest, GetUsageAllocationRequest,
     ImportRequest, InteropRequest, JoinSplitKeyRequest, KeyCompressionType, KeyFormatType,
     KeyWrapType, LogRequest, LoginRequest, LogoutRequest, ModifyAttributeRequest, NewAttribute,
-    ObjectType, ObtainLeaseRequest, Pkcs11Request, PollRequest, ProcessRequest,
+    ObjectDefaults, ObjectType, ObtainLeaseRequest, Pkcs11Request, PollRequest, ProcessRequest,
     ProtectionStorageMasks, ProtocolVersion, QueryAsyncRequestsRequest, QueryFunction,
     QueryRequest, ReProvisionRequest, RecertifyRequest, RecoverRequest, RegisterRequest,
     RekeyKeyPairRequest, RekeyRequest, RngRetrieveRequest, RngSeedRequest, SecretBytes, SecretText,
@@ -602,13 +604,502 @@ pub extern "C" fn kmipkit_key_wrapping_specification_builder_release(
     ffi_entrypoint(|| release(builder, Kind::KeyWrappingSpecificationBuilder));
 }
 
+pub(in crate::extension_registry) struct DerivationParametersState(pub DerivationParameters);
+
+fn update_derivation_parameters_builder<R>(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    f: impl FnOnce(&mut DerivationParameters) -> FfiResult<R>,
+) -> FfiResult<R> {
+    let handle = reference_handle(builder, Kind::DerivationParametersBuilder)?;
+    let HandleValue::DerivationParametersBuilder(state) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let mut guard = state.lock().map_err(|_| ERROR_INTERNAL)?;
+    f(&mut guard.0)
+}
+
+pub(in crate::extension_registry) fn derivation_parameters_from_builder(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+) -> FfiResult<Structure> {
+    let handle = reference_handle(builder, Kind::DerivationParametersBuilder)?;
+    let HandleValue::DerivationParametersBuilder(state) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let guard = state.lock().map_err(|_| ERROR_INTERNAL)?;
+    let cloned = guard.0.try_clone().map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    cloned.into_ttlv().map_err(|_| ERROR_INVALID_INPUT)
+}
+
+/// Creates an empty typed Derivation Parameters builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_create(
+    out_builder: *mut *mut kmipkit_derivation_parameters_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        *out = try_ffi!(try_make_handle(
+            Kind::DerivationParametersBuilder,
+            HandleValue::DerivationParametersBuilder(Mutex::new(DerivationParametersState(
+                DerivationParameters::new()
+            ))),
+        ));
+        SUCCESS
+    })
+}
+
+/// Sets Cryptographic Parameters on a Derivation Parameters builder (null clears).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_set_cryptographic_parameters(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    parameters: *mut crate::kmipkit_cryptographic_parameters_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let parameters = try_ffi!(copy_optional_cryptographic_parameters_structure(parameters));
+        try_ffi!(update_derivation_parameters_builder(builder, |state| {
+            let mut next = std::mem::replace(state, DerivationParameters::new());
+            if let Some(p) = parameters {
+                next = next.with_cryptographic_parameters(p);
+            }
+            *state = next;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Initialization Vector bytes on a Derivation Parameters builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_set_initialization_vector(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    iv: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_required_span_bytes(iv, MAX_TRANSPORT_MATERIAL_BYTES));
+        let secret = SecretBytes::new(bytes);
+        try_ffi!(update_derivation_parameters_builder(builder, |state| {
+            let next = std::mem::replace(state, DerivationParameters::new());
+            *state = next.with_initialization_vector(secret);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends Derivation Data bytes on a Derivation Parameters builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_set_derivation_data(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    derivation_data: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_required_span_bytes(
+            derivation_data,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let secret = SecretBytes::new(bytes);
+        try_ffi!(update_derivation_parameters_builder(builder, |state| {
+            let next = std::mem::replace(state, DerivationParameters::new());
+            *state = next.with_derivation_data(secret);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets Salt bytes on a Derivation Parameters builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_set_salt(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    salt: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_required_span_bytes(salt, MAX_TRANSPORT_MATERIAL_BYTES));
+        let secret = SecretBytes::new(bytes);
+        try_ffi!(update_derivation_parameters_builder(builder, |state| {
+            let next = std::mem::replace(state, DerivationParameters::new());
+            *state = next.with_salt(secret);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the signed Iteration Count on a Derivation Parameters builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_set_iteration_count(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    iteration_count: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_derivation_parameters_builder(builder, |state| {
+            let next = std::mem::replace(state, DerivationParameters::new());
+            *state = next.with_iteration_count(iteration_count);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends an extension TTLV Item to a Derivation Parameters builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_add_extension_item(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    item: *mut kmipkit_ttlv_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let item = try_ffi!(copy_required_item(item));
+        try_ffi!(update_derivation_parameters_builder(builder, |state| {
+            let next = std::mem::replace(state, DerivationParameters::new());
+            *state = next.with_extension(item).map_err(|_| ERROR_INVALID_INPUT)?;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Encodes the Derivation Parameters builder into a caller-owned TTLV Structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_build(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_structure);
+        let structure = try_ffi!(derivation_parameters_from_builder(builder));
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure),
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases a Derivation Parameters builder; null is accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derivation_parameters_builder_release(
+    builder: *mut kmipkit_derivation_parameters_builder_t,
+) {
+    ffi_entrypoint(|| release(builder, Kind::DerivationParametersBuilder));
+}
+
+struct ObjectDefaultsEntry {
+    object_types: Vec<u32>,
+    single_object_type: bool,
+    attributes: Structure,
+    group_links: Vec<UniqueIdentifier>,
+}
+
+pub(in crate::extension_registry) struct DefaultsInformationState {
+    entries: Vec<ObjectDefaultsEntry>,
+}
+
+pub(in crate::extension_registry) fn defaults_information_from_builder(
+    builder: *mut kmipkit_defaults_information_builder_t,
+) -> FfiResult<Structure> {
+    let handle = reference_handle(builder, Kind::DefaultsInformationBuilder)?;
+    let HandleValue::DefaultsInformationBuilder(state) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let guard = state.lock().map_err(|_| ERROR_INTERNAL)?;
+    let mut info = DefaultsInformation::new();
+    for entry in &guard.entries {
+        let attrs = structure_to_attribute_set(&entry.attributes)?;
+        let mut object_defaults = if entry.single_object_type && entry.object_types.len() == 1 {
+            ObjectDefaults::for_object_type(entry.object_types[0], attrs)
+        } else {
+            ObjectDefaults::for_object_types(entry.object_types.clone(), attrs)
+        };
+        for link in &entry.group_links {
+            object_defaults = object_defaults.with_group_link(link.clone());
+        }
+        info = info.with_object_defaults(object_defaults);
+    }
+    info.into_ttlv().map_err(|_| ERROR_INVALID_INPUT)
+}
+
+/// Creates an empty typed Defaults Information builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_defaults_information_builder_create(
+    out_builder: *mut *mut kmipkit_defaults_information_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        *out = try_ffi!(try_make_handle(
+            Kind::DefaultsInformationBuilder,
+            HandleValue::DefaultsInformationBuilder(Mutex::new(DefaultsInformationState {
+                entries: Vec::new(),
+            })),
+        ));
+        SUCCESS
+    })
+}
+
+/// Appends one Object Defaults entry to a Defaults Information builder.
+///
+/// # Safety
+///
+/// When `object_type_count > 0`, `object_types` must point to an aligned array of `u32` values.
+/// When `group_link_count > 0`, `group_links` must point to an aligned array of
+/// `kmipkit_unique_identifier_v1_t` values. All pointers must remain valid during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_defaults_information_builder_add_object_defaults_v1(
+    builder: *mut kmipkit_defaults_information_builder_t,
+    object_types: *const u32,
+    object_type_count: u64,
+    single_object_type: u8,
+    attributes: *mut kmipkit_attribute_set_t,
+    group_links: *const kmipkit_unique_identifier_v1_t,
+    group_link_count: u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if single_object_type > 1 || object_type_count == 0 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        if object_types.is_null() || !object_types.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let type_count =
+            try_ffi!(usize::try_from(object_type_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+        if type_count > CodecLimits::DEFAULT_MAX_ELEMENTS {
+            return record_ffi_error(ERROR_RESOURCE_LIMIT);
+        }
+        // SAFETY: caller guarantees `type_count` aligned `u32` elements for this call.
+        let types = unsafe { std::slice::from_raw_parts(object_types, type_count) }.to_vec();
+        let mut links = Vec::new();
+        if group_link_count > 0 {
+            if group_links.is_null() || !group_links.is_aligned() {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let link_count =
+                try_ffi!(usize::try_from(group_link_count).map_err(|_| ERROR_RESOURCE_LIMIT));
+            if link_count > CodecLimits::DEFAULT_MAX_ELEMENTS {
+                return record_ffi_error(ERROR_RESOURCE_LIMIT);
+            }
+            // SAFETY: caller guarantees `link_count` aligned identifier entries for this call.
+            let slice = unsafe { std::slice::from_raw_parts(group_links, link_count) };
+            for entry in slice {
+                links.push(try_ffi!(read_required_uid(entry)));
+            }
+        }
+        let attrs = try_ffi!(attributes_structure(try_ffi!(copy_required_attributes(
+            attributes
+        ))));
+        let handle = read_handle!(builder, DefaultsInformationBuilder);
+        let HandleValue::DefaultsInformationBuilder(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut guard) = state.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        if guard.entries.len() >= CodecLimits::DEFAULT_MAX_ELEMENTS {
+            return record_ffi_error(ERROR_RESOURCE_LIMIT);
+        }
+        guard.entries.push(ObjectDefaultsEntry {
+            object_types: types,
+            single_object_type: single_object_type != 0,
+            attributes: attrs,
+            group_links: links,
+        });
+        SUCCESS
+    })
+}
+
+/// Encodes the Defaults Information builder into a caller-owned TTLV Structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_defaults_information_builder_build(
+    builder: *mut kmipkit_defaults_information_builder_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_structure);
+        let structure = try_ffi!(defaults_information_from_builder(builder));
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure),
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases a Defaults Information builder; null is accepted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_defaults_information_builder_release(
+    builder: *mut kmipkit_defaults_information_builder_t,
+) {
+    ffi_entrypoint(|| release(builder, Kind::DefaultsInformationBuilder));
+}
+
 // ---------------------------------------------------------------------------
 // Fluent Builder Parity for all remaining operations (F-01, F-02)
 // ---------------------------------------------------------------------------
 
+pub(in crate::extension_registry) struct FluentEnvelopeState {
+    pub(super) ephemeral: Option<EphemeralMode>,
+    pub(super) unique_batch_item_id: Option<Vec<u8>>,
+    pub(super) message_extensions: Vec<client_extension::ClientRequestMessageExtension>,
+    pub(super) asynchronous_indicator: Option<u32>,
+    pub(super) protocol_version: Option<ProtocolVersion>,
+    pub(super) authentication: Option<Authentication>,
+    pub(super) request_time_stamp: Option<i64>,
+    pub(super) batch_order_option: Option<bool>,
+    pub(super) batch_error_continuation_values: Vec<u32>,
+    pub(super) client_correlation_value: Option<String>,
+    pub(super) server_correlation_value: Option<String>,
+    pub(super) maximum_response_size: Option<i32>,
+    pub(super) attestation_capable_indicator: Option<bool>,
+    pub(super) attestation_types: Vec<u32>,
+}
+
+impl Drop for FluentEnvelopeState {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        if let Some(id) = &mut self.unique_batch_item_id {
+            id.zeroize();
+        }
+        if let Some(corr) = &mut self.client_correlation_value {
+            corr.zeroize();
+        }
+        if let Some(corr) = &mut self.server_correlation_value {
+            corr.zeroize();
+        }
+    }
+}
+
+impl FluentEnvelopeState {
+    pub(super) const fn new() -> Self {
+        Self {
+            ephemeral: None,
+            unique_batch_item_id: None,
+            message_extensions: Vec::new(),
+            asynchronous_indicator: None,
+            protocol_version: None,
+            authentication: None,
+            request_time_stamp: None,
+            batch_order_option: None,
+            batch_error_continuation_values: Vec::new(),
+            client_correlation_value: None,
+            server_correlation_value: None,
+            maximum_response_size: None,
+            attestation_capable_indicator: None,
+            attestation_types: Vec::new(),
+        }
+    }
+
+    pub(super) fn set_unique_batch_item_id(&mut self, bytes: Option<Vec<u8>>) {
+        use zeroize::Zeroize;
+        if let Some(old) = &mut self.unique_batch_item_id {
+            old.zeroize();
+        }
+        self.unique_batch_item_id = bytes;
+    }
+
+    pub(super) fn set_client_correlation_value(&mut self, value: Option<String>) {
+        use zeroize::Zeroize;
+        if let Some(old) = &mut self.client_correlation_value {
+            old.zeroize();
+        }
+        self.client_correlation_value = value;
+    }
+
+    pub(super) fn set_server_correlation_value(&mut self, value: Option<String>) {
+        use zeroize::Zeroize;
+        if let Some(old) = &mut self.server_correlation_value {
+            old.zeroize();
+        }
+        self.server_correlation_value = value;
+    }
+
+    pub(super) fn apply_to_batch_item(&self, request: ClientRequest) -> FfiResult<ClientBatchItem> {
+        let mut item = ClientBatchItem::new(request);
+        if let Some(mode) = self.ephemeral {
+            item = item.with_ephemeral(mode);
+        }
+        if let Some(id) = &self.unique_batch_item_id {
+            item = item.with_unique_batch_item_id(id.clone());
+        }
+        for ext in &self.message_extensions {
+            let cloned = ext.try_clone().map_err(|_| ERROR_RESOURCE_LIMIT)?;
+            item = item.with_extension(cloned);
+        }
+        Ok(item)
+    }
+
+    pub(super) fn into_batch(&self, request: ClientRequest) -> FfiResult<ClientBatch> {
+        let item = self.apply_to_batch_item(request)?;
+        let mut batch = ClientBatch::new(item);
+        if let Some(version) = self.protocol_version {
+            batch = batch.with_protocol_version(version);
+        }
+        if let Some(auth) = &self.authentication {
+            let cloned_tree = auth.with_ttlv(|view| clone_structure_view(&view))?;
+            let cloned_auth =
+                Authentication::try_from_ttlv(cloned_tree).map_err(|_| ERROR_INVALID_INPUT)?;
+            batch = batch.with_authentication(cloned_auth);
+        }
+        if let Some(time_stamp) = self.request_time_stamp {
+            batch = batch.with_request_time_stamp(time_stamp);
+        }
+        if let Some(order) = self.batch_order_option {
+            batch = batch.with_batch_order_option(order);
+        }
+        for value in &self.batch_error_continuation_values {
+            batch = batch.with_batch_error_continuation_option(*value);
+        }
+        if let Some(indicator) = self.asynchronous_indicator {
+            batch = batch.with_asynchronous_indicator(indicator);
+        }
+        if let Some(corr) = &self.client_correlation_value {
+            batch = batch.with_client_correlation_value(corr.clone());
+        }
+        if let Some(max_size) = self.maximum_response_size {
+            batch = batch.with_maximum_response_size(max_size);
+        }
+        if let Some(corr) = &self.server_correlation_value {
+            batch = batch.with_server_correlation_value(corr.clone());
+        }
+        if self.attestation_capable_indicator.is_some() {
+            batch = batch.with_attestation_capable_indicator(self.attestation_capable_indicator);
+        }
+        for value in &self.attestation_types {
+            batch = batch.with_attestation_type(*value);
+        }
+        Ok(batch)
+    }
+
+    pub(super) fn to_client_batch_builder(
+        &self,
+        request: ClientRequest,
+    ) -> FfiResult<super::super::ClientBatchBuilder> {
+        let item = self.apply_to_batch_item(request)?;
+        let auth = match &self.authentication {
+            Some(auth) => {
+                let cloned_tree = auth.with_ttlv(|view| clone_structure_view(&view))?;
+                Some(
+                    Authentication::try_from_ttlv(cloned_tree).map_err(|_| ERROR_INVALID_INPUT)?,
+                )
+            }
+            None => None,
+        };
+        let mut builder = super::super::ClientBatchBuilder::new();
+        builder.items.push(item);
+        builder.protocol_version = self.protocol_version;
+        builder.authentication = auth;
+        builder.request_time_stamp = self.request_time_stamp;
+        builder.batch_order_option = self.batch_order_option;
+        builder.batch_error_continuation_values = self.batch_error_continuation_values.clone();
+        builder.asynchronous_indicator = self.asynchronous_indicator;
+        builder.client_correlation_value = self.client_correlation_value.clone();
+        builder.maximum_response_size = self.maximum_response_size;
+        builder.server_correlation_value = self.server_correlation_value.clone();
+        builder.attestation_capable_indicator = self.attestation_capable_indicator;
+        builder.attestation_types = self.attestation_types.clone();
+        Ok(builder)
+    }
+}
+
 pub(in crate::extension_registry) struct FluentBuilderState {
     request: FluentSpec,
-    asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelopeState,
 }
 
 enum FluentSpec {
@@ -792,7 +1283,7 @@ impl FluentBuilderState {
     fn new(request: FluentSpec) -> Self {
         Self {
             request,
-            asynchronous_indicator: None,
+            envelope: FluentEnvelopeState::new(),
         }
     }
 
@@ -1388,6 +1879,41 @@ fn update_fluent_builder<R>(
     f(inner)
 }
 
+pub(super) fn envelope_set_authentication(
+    envelope: &mut FluentEnvelopeState,
+    authentication: *mut kmipkit_authentication_t,
+) -> FfiResult<()> {
+    if authentication.is_null() {
+        envelope.authentication = None;
+        return Ok(());
+    }
+    let handle = reference_handle(authentication, Kind::Authentication)?;
+    let HandleValue::Authentication(auth) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    let cloned_tree = auth.with_ttlv(|view| clone_structure_view(&view))?;
+    let cloned_auth =
+        Authentication::try_from_ttlv(cloned_tree).map_err(|_| ERROR_INVALID_INPUT)?;
+    envelope.authentication = Some(cloned_auth);
+    Ok(())
+}
+
+pub(super) fn envelope_add_message_extension(
+    envelope: &mut FluentEnvelopeState,
+    extension: *mut kmipkit_client_request_message_extension_t,
+) -> FfiResult<()> {
+    let handle = reference_handle(extension, Kind::MessageExtension)?;
+    let HandleValue::MessageExtension(ext) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    if envelope.message_extensions.len() >= CodecLimits::DEFAULT_MAX_ELEMENTS {
+        return Err(ERROR_RESOURCE_LIMIT);
+    }
+    let cloned = ext.try_clone().map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    envelope.message_extensions.push(cloned);
+    Ok(())
+}
+
 /// Sets the Request Header Asynchronous Indicator on a fluent parity builder.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_fluent_builder_set_asynchronous_indicator(
@@ -1397,7 +1923,229 @@ pub extern "C" fn kmipkit_fluent_builder_set_asynchronous_indicator(
     ffi_entrypoint(|| {
         let indicator = try_ffi!(validate_asynchronous_indicator(indicator));
         try_ffi!(update_fluent_builder(builder, |state| {
-            state.asynchronous_indicator = Some(indicator);
+            state.envelope.asynchronous_indicator = Some(indicator);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Batch Item Ephemeral enumeration on a fluent parity builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_ephemeral_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    mode: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(mode) = EphemeralMode::from_u32(mode) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.ephemeral = Some(mode);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) the Batch Item Unique Batch Item ID bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_unique_batch_item_id_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    id: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_span_bytes(id, MAX_FFI_INPUT_BYTES));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.set_unique_batch_item_id(bytes);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one Batch Item Message Extension to a fluent parity builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_add_message_extension_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    extension: *mut kmipkit_client_request_message_extension_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            envelope_add_message_extension(&mut state.envelope, extension)
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Protocol Version on a fluent parity builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_protocol_version_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    major: i32,
+    minor: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.protocol_version = Some(ProtocolVersion::from_raw(major, minor));
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Copies or clears (with null) the Request Header Authentication on a fluent parity builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_authentication_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    authentication: *mut kmipkit_authentication_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            envelope_set_authentication(&mut state.envelope, authentication)
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Time Stamp in microseconds since the Unix epoch.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_request_time_stamp_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    time_stamp: i64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.request_time_stamp = Some(time_stamp);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Batch Order Option Boolean (`0` or `1`).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_batch_order_option_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    enabled: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if enabled > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.batch_order_option = Some(enabled != 0);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one Request Header Batch Error Continuation Option enumeration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_add_batch_error_continuation_option_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    value: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            if state.envelope.batch_error_continuation_values.len()
+                >= CodecLimits::DEFAULT_MAX_ELEMENTS
+            {
+                return Err(ERROR_RESOURCE_LIMIT);
+            }
+            state.envelope.batch_error_continuation_values.push(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) the Request Header Client Correlation Value (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_client_correlation_value_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = if value.is_null() {
+            None
+        } else {
+            Some(try_ffi!(read_required_span_text(value)))
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.set_client_correlation_value(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) the Request Header Server Correlation Value (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_server_correlation_value_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = if value.is_null() {
+            None
+        } else {
+            Some(try_ffi!(read_required_span_text(value)))
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.set_server_correlation_value(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Maximum Response Size.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_maximum_response_size_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    value: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.maximum_response_size = Some(value);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Attestation Capable Indicator Boolean (`0` or `1`).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_set_attestation_capable_indicator_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    enabled: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if enabled > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.attestation_capable_indicator = Some(enabled != 0);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one Request Header Attestation Type enumeration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_add_attestation_type_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    value: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            if state.envelope.attestation_types.len() >= CodecLimits::DEFAULT_MAX_ELEMENTS {
+                return Err(ERROR_RESOURCE_LIMIT);
+            }
+            state.envelope.attestation_types.push(value);
             Ok(())
         }));
         SUCCESS
@@ -1895,6 +2643,7 @@ pub extern "C" fn kmipkit_fluent_builder_validate(builder: *mut kmipkit_fluent_b
 }
 
 /// Converts a fluent parity builder into a caller-owned `kmipkit_client_batch_item_t`.
+/// Request header options stay out of the batch item and apply in `build_batch_v1` / `execute_*`.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_fluent_builder_build_batch_item(
     builder: *mut kmipkit_fluent_builder_t,
@@ -1902,12 +2651,34 @@ pub extern "C" fn kmipkit_fluent_builder_build_batch_item(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = parity_out_slot!(out_item);
-        let request = try_ffi!(update_fluent_builder(builder, |state| {
-            state.build_client_request()
+        let item = try_ffi!(update_fluent_builder(builder, |state| {
+            let request = state.build_client_request()?;
+            state.envelope.apply_to_batch_item(request)
         }));
         *out = try_ffi!(try_make_handle(
             Kind::BatchItem,
-            HandleValue::BatchItem(Box::new(ClientBatchItem::new(request))),
+            HandleValue::BatchItem(Box::new(item)),
+        ));
+        SUCCESS
+    })
+}
+
+/// Converts a fluent parity builder into a caller-owned `kmipkit_client_batch_t`
+/// carrying both batch-item and request-header options.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_build_batch_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    out_batch: *mut *mut kmipkit_client_batch_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_batch);
+        let batch_builder = try_ffi!(update_fluent_builder(builder, |state| {
+            let request = state.build_client_request()?;
+            state.envelope.to_client_batch_builder(request)
+        }));
+        *out = try_ffi!(try_make_handle(
+            Kind::ClientBatch,
+            HandleValue::ClientBatch(Arc::new(Mutex::new(Some(batch_builder)))),
         ));
         SUCCESS
     })
@@ -1923,24 +2694,11 @@ pub extern "C" fn kmipkit_fluent_builder_execute_v1(
 ) -> i32 {
     ffi_entrypoint(|| {
         let _out = parity_out_slot!(out_response);
-        let mut request = None;
-        let mut indicator = None;
-        try_ffi!(update_fluent_builder(builder, |state| {
-            request = Some(state.build_client_request()?);
-            indicator = state.asynchronous_indicator;
-            Ok(())
+        let batch = try_ffi!(update_fluent_builder(builder, |state| {
+            let request = state.build_client_request()?;
+            state.envelope.into_batch(request)
         }));
-        let Some(request) = request else {
-            return record_ffi_error(ERROR_INTERNAL);
-        };
-        fluent::execute_fluent_item(
-            client,
-            request,
-            limits,
-            &RequestOptions::default(),
-            indicator,
-            out_response,
-        )
+        fluent::execute_fluent_batch(client, batch, limits, &RequestOptions::default(), out_response)
     })
 }
 
@@ -1956,17 +2714,11 @@ pub extern "C" fn kmipkit_fluent_builder_execute_with_options_v1(
     ffi_entrypoint(|| {
         let _out = parity_out_slot!(out_response);
         let options = try_ffi!(options_input(options));
-        let mut request = None;
-        let mut indicator = None;
-        try_ffi!(update_fluent_builder(builder, |state| {
-            request = Some(state.build_client_request()?);
-            indicator = state.asynchronous_indicator;
-            Ok(())
+        let batch = try_ffi!(update_fluent_builder(builder, |state| {
+            let request = state.build_client_request()?;
+            state.envelope.into_batch(request)
         }));
-        let Some(request) = request else {
-            return record_ffi_error(ERROR_INTERNAL);
-        };
-        fluent::execute_fluent_item(client, request, limits, &options, indicator, out_response)
+        fluent::execute_fluent_batch(client, batch, limits, &options, out_response)
     })
 }
 
@@ -2262,6 +3014,25 @@ pub extern "C" fn kmipkit_derive_key_builder_set_id_placeholder_v1(
             } else {
                 *id_placeholder = false;
             }
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Replaces Derivation Parameters on a Derive Key builder from a typed builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derive_key_builder_set_derivation_parameters_builder_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    parameters: *mut kmipkit_derivation_parameters_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let encoded = try_ffi!(derivation_parameters_from_builder(parameters));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::DeriveKey { params, .. } = &mut state.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *params = encoded;
             Ok(())
         }));
         SUCCESS
@@ -3055,6 +3826,68 @@ pub extern "C" fn kmipkit_reprovision_builder_create(
     })
 }
 
+/// Sets or clears (with null `certificate_value`) Certificate on a Re-provision builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_reprovision_builder_set_certificate_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    certificate_type: u32,
+    certificate_value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_span_bytes(
+            certificate_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let structure = match bytes {
+            Some(bytes) => Some(try_ffi!(
+                Certificate::try_new(certificate_type, bytes)
+                    .and_then(|c| c.to_structure())
+                    .map_err(|_| ERROR_INVALID_INPUT)
+            )),
+            None => None,
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::ReProvision { cert, .. } = &mut state.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *cert = structure;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null `certificate_request_value`) Certificate Request on a Re-provision builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_reprovision_builder_set_certificate_request_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    certificate_request_type: u32,
+    certificate_request_value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(read_span_bytes(
+            certificate_request_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let structure = match bytes {
+            Some(bytes) => Some(try_ffi!(
+                CertificateRequest::try_new(certificate_request_type, bytes)
+                    .and_then(|c| c.to_structure())
+                    .map_err(|_| ERROR_INVALID_INPUT)
+            )),
+            None => None,
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::ReProvision { cert_req, .. } = &mut state.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *cert_req = structure;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_rng_retrieve_builder_create(
     data_length: i32,
@@ -3245,6 +4078,31 @@ pub extern "C" fn kmipkit_set_defaults_builder_create(
         let out = parity_out_slot!(out_builder);
         let info = try_ffi!(copy_opt_structure(defaults_information));
         *out = try_ffi!(make_fluent_builder(FluentSpec::SetDefaults(info)));
+        SUCCESS
+    })
+}
+
+/// Sets or clears (with null) Defaults Information on a Set Defaults builder from a typed builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_defaults_builder_set_defaults_information_builder_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    defaults_information: *mut kmipkit_defaults_information_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let info = if defaults_information.is_null() {
+            None
+        } else {
+            Some(try_ffi!(defaults_information_from_builder(
+                defaults_information
+            )))
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::SetDefaults(target) = &mut state.request else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *target = info;
+            Ok(())
+        }));
         SUCCESS
     })
 }

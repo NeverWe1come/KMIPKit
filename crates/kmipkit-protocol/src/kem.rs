@@ -101,6 +101,67 @@ macro_rules! impl_optional_kem_request_builders {
     };
 }
 
+/// Typed KMIP 3.0 Deactivation Reason (§6.1.14 / Table 293).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeactivationReason {
+    code: u32,
+    message: Option<String>,
+}
+
+impl DeactivationReason {
+    /// Creates a Deactivation Reason with its required Deactivation Reason Code.
+    #[must_use]
+    pub const fn new(code: u32) -> Self {
+        Self {
+            code,
+            message: None,
+        }
+    }
+
+    /// Supplies the optional Deactivation Message text.
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<String>) -> Self {
+        self.message = Some(message.into());
+        self
+    }
+
+    /// Returns the exact raw Deactivation Reason Code Enumeration.
+    #[must_use]
+    pub const fn code(&self) -> u32 {
+        self.code
+    }
+
+    /// Returns the optional Deactivation Message text.
+    #[must_use]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// Encodes this reason into a `Deactivation Reason` TTLV Structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized error if TTLV encoding fails.
+    pub fn into_ttlv(self) -> Result<Structure, String> {
+        const DEACTIVATION_REASON_CODE_TAG: u32 = 0x0042_01B9;
+        const DEACTIVATION_MESSAGE_TAG: u32 = 0x0042_01B7;
+        let mut structure = Structure::new();
+        push(
+            &mut structure,
+            DEACTIVATION_REASON_CODE_TAG,
+            Value::enumeration(self.code),
+        )?;
+        if let Some(message) = self.message {
+            push(
+                &mut structure,
+                DEACTIVATION_MESSAGE_TAG,
+                Value::text_string(message),
+            )?;
+        }
+        Ok(structure)
+    }
+}
+
 /// A KMIP 3.0 Deactivate request from §6.1.14, Table 293.
 pub struct DeactivateRequest {
     unique_identifier: UniqueIdentifier,
@@ -130,6 +191,19 @@ impl DeactivateRequest {
     pub fn with_deactivation_reason(mut self, reason: Structure) -> Self {
         self.deactivation_reason = Some(reason);
         self
+    }
+
+    /// Adds a typed [`DeactivationReason`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized error if TTLV encoding fails.
+    pub fn with_deactivation_reason_typed(
+        mut self,
+        reason: DeactivationReason,
+    ) -> Result<Self, String> {
+        self.deactivation_reason = Some(reason.into_ttlv()?);
+        Ok(self)
     }
 
     /// Adds the optional Deactivation Date in KMIP `DateTime` seconds since epoch.

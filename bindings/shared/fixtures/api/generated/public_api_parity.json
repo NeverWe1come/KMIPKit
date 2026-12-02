@@ -273393,6 +273393,9 @@
           "kmipkit_add_attribute_builder_set_unique_identifier",
           "kmipkit_add_attribute_builder_validate",
           "kmipkit_archive_builder_create_v1",
+          "kmipkit_async_request_entry_batch_item_ttlv_v1",
+          "kmipkit_async_request_entry_metadata_v1",
+          "kmipkit_async_request_entry_release",
           "kmipkit_attribute_set_builder_add_field_v1",
           "kmipkit_client_batch_item_cancel_from_request",
           "kmipkit_client_batch_item_create_credential_from_fields",
@@ -273406,6 +273409,7 @@
           "kmipkit_client_batch_item_poll_from_request",
           "kmipkit_client_batch_item_process_from_request",
           "kmipkit_client_batch_item_query_async_requests_from_request",
+          "kmipkit_client_batch_item_response_cancel_v1",
           "kmipkit_client_batch_item_response_create_credential",
           "kmipkit_client_batch_item_response_create_group",
           "kmipkit_client_batch_item_response_create_user",
@@ -273420,7 +273424,12 @@
           "kmipkit_client_batch_item_response_log_present",
           "kmipkit_client_batch_item_response_obliterate",
           "kmipkit_client_batch_item_response_poll_ttlv",
+          "kmipkit_client_batch_item_response_poll_v1",
+          "kmipkit_client_batch_item_response_process_v1",
+          "kmipkit_client_batch_item_response_query_async_requests_entry_at_v1",
+          "kmipkit_client_batch_item_response_query_async_requests_entry_count_v1",
           "kmipkit_client_batch_item_response_query_async_requests_ttlv",
+          "kmipkit_client_batch_item_response_query_async_requests_v1",
           "kmipkit_client_batch_item_response_set_constraints_present",
           "kmipkit_client_batch_item_response_set_defaults_present",
           "kmipkit_client_batch_item_response_set_endpoint_role",
@@ -273521,6 +273530,7 @@
           "kmipkit_delete_attribute_builder_set_vendor_attribute",
           "kmipkit_delete_attribute_builder_validate",
           "kmipkit_destroy_builder_create_v1",
+          "kmipkit_device_credential_from_fields",
           "kmipkit_encrypt_builder_create",
           "kmipkit_fluent_builder_set_attribute_set_v1",
           "kmipkit_fluent_builder_set_key_wrapping_specification_v1",
@@ -273533,6 +273543,7 @@
           "kmipkit_get_attributes_builder_create_v1",
           "kmipkit_get_builder_create_v1",
           "kmipkit_hash_builder_create",
+          "kmipkit_hashed_password_credential_from_fields",
           "kmipkit_incoming_server_batch_decode",
           "kmipkit_incoming_server_batch_decode_ttlv",
           "kmipkit_incoming_server_batch_decode_with_registry_v1",
@@ -273578,6 +273589,12 @@
           "kmipkit_mac_verify_builder_create",
           "kmipkit_nist_key_lifecycle_can_originate",
           "kmipkit_nist_key_lifecycle_can_process",
+          "kmipkit_one_time_password_credential_from_fields",
+          "kmipkit_one_time_password_credential_from_ttlv",
+          "kmipkit_one_time_password_credential_into_ttlv",
+          "kmipkit_one_time_password_credential_release",
+          "kmipkit_one_time_password_credential_ttlv_view",
+          "kmipkit_password_credential_from_fields",
           "kmipkit_pkcs11_builder_create_function_v1",
           "kmipkit_recover_builder_create_v1",
           "kmipkit_request_batch_item_view_ephemeral",
@@ -1034393,6 +1034410,414 @@
       "languageMappings": {
         "c": {
           "name": "kmipkit_server_request_dispatcher_dispatch_v9",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_async_request_entry_batch_item_ttlv_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_async_request_entry_batch_item_ttlv_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_async_request_entry_batch_item_ttlv_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_async_request_entry_metadata_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_async_request_entry_metadata_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_async_request_entry_metadata_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_async_request_entry_release",
+      "declarationState": "declared",
+      "exportName": "kmipkit_async_request_entry_release",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_async_request_entry_release",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_client_batch_item_response_cancel_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_response_cancel_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_response_cancel_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_client_batch_item_response_poll_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_response_poll_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_response_poll_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_client_batch_item_response_process_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_response_process_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_response_process_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_client_batch_item_response_query_async_requests_entry_at_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_response_query_async_requests_entry_at_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_response_query_async_requests_entry_at_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_client_batch_item_response_query_async_requests_entry_count_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_response_query_async_requests_entry_count_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_response_query_async_requests_entry_count_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_client_batch_item_response_query_async_requests_v1",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_response_query_async_requests_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_response_query_async_requests_v1",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_device_credential_from_fields",
+      "declarationState": "declared",
+      "exportName": "kmipkit_device_credential_from_fields",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_device_credential_from_fields",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_hashed_password_credential_from_fields",
+      "declarationState": "declared",
+      "exportName": "kmipkit_hashed_password_credential_from_fields",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_hashed_password_credential_from_fields",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_one_time_password_credential_from_fields",
+      "declarationState": "declared",
+      "exportName": "kmipkit_one_time_password_credential_from_fields",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_one_time_password_credential_from_fields",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_one_time_password_credential_from_ttlv",
+      "declarationState": "declared",
+      "exportName": "kmipkit_one_time_password_credential_from_ttlv",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_one_time_password_credential_from_ttlv",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_one_time_password_credential_into_ttlv",
+      "declarationState": "declared",
+      "exportName": "kmipkit_one_time_password_credential_into_ttlv",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_one_time_password_credential_into_ttlv",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_one_time_password_credential_release",
+      "declarationState": "declared",
+      "exportName": "kmipkit_one_time_password_credential_release",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_one_time_password_credential_release",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_one_time_password_credential_ttlv_view",
+      "declarationState": "declared",
+      "exportName": "kmipkit_one_time_password_credential_ttlv_view",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_one_time_password_credential_ttlv_view",
+          "packageId": "c-kmipkit"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityScope": "c-only",
+      "requirementIds": [
+        "KMIPKIT-0043-FR-001"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests.",
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "c_parity_coverage",
+      "declarationId": "Dynamic:kmipkit_password_credential_from_fields",
+      "declarationState": "declared",
+      "exportName": "kmipkit_password_credential_from_fields",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_password_credential_from_fields",
           "packageId": "c-kmipkit"
         }
       },

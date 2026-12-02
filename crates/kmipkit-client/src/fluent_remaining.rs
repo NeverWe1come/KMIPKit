@@ -5,19 +5,22 @@
 //! enabling 64/64 operation coverage on `client.request()`.
 
 use kmipkit_protocol::{
-    AttributeSet, CancelRequest, CertifyRequest, DelegatedLoginRequest, EndpointRole,
-    ExportRequest, ImportRequest, InteropRequest, JoinSplitKeyRequest, KeyCompressionType,
-    KeyFormatType, KeyWrapType, LogRequest, LoginRequest, LogoutRequest, ObjectType, Pkcs11Request,
-    PollRequest, ProcessRequest, ProtectionStorageMasks, QueryAsyncRequestsRequest,
-    ReProvisionRequest, RightUsageLimits, SecretBytes, SecretText, SetConstraintsRequest,
-    SetDefaultsRequest, SetEndpointRoleRequest, SplitKeyReference, Ticket, UniqueIdentifier,
-    ValidateRequest, constraint_entry, right_entry,
+    AttributeSet, Authentication, CancelRequest, Certificate, CertificateRequest, CertifyRequest,
+    DefaultsInformation, DelegatedLoginRequest, EndpointRole, EphemeralMode, ExportRequest,
+    ImportRequest, InteropRequest, JoinSplitKeyRequest, KeyCompressionType, KeyFormatType,
+    KeyWrapType, KeyWrappingSpecification, LogRequest, LoginRequest, LogoutRequest, ObjectType,
+    Pkcs11Request, PollRequest, ProcessRequest, ProtectionStorageMasks, ProtocolVersion,
+    QueryAsyncRequestsRequest, ReProvisionRequest, RightUsageLimits, SecretBytes, SecretText,
+    SetConstraintsRequest, SetDefaultsRequest, SetEndpointRoleRequest, SplitKeyReference, Ticket,
+    UniqueIdentifier, UsageLimits, ValidateRequest, constraint_entry, right_entry,
 };
 use kmipkit_ttlv::{Item, Structure};
 
+use crate::extension_registry::ClientRequestMessageExtension;
 use crate::fluent::{FluentBuildError, Kmip30BuilderExecution, fluent_client_validation_error};
 use crate::{
-    Client, ClientBatchItem, ClientBatchItemResponse, ClientError, ClientRequest, RequestOptions,
+    Client, ClientBatch, ClientBatchItem, ClientBatchItemResponse, ClientError, ClientRequest,
+    RequestOptions,
 };
 
 fn validate_client_request(request: &ClientRequest) -> Result<(), FluentBuildError> {
@@ -66,6 +69,7 @@ struct LoginBuilderOptions {
     lease_time_date_time: Option<i64>,
     request_count: Option<i32>,
     usage_limits: Option<Structure>,
+    error: Option<FluentBuildError>,
 }
 
 impl LoginBuilderOptions {
@@ -83,6 +87,15 @@ impl LoginBuilderOptions {
 
     fn set_usage_limits(&mut self, value: Structure) {
         self.usage_limits = Some(value);
+    }
+
+    fn set_usage_limits_typed(&mut self, value: UsageLimits) {
+        match value.into_ttlv() {
+            Ok(structure) => self.usage_limits = Some(structure),
+            Err(_) => {
+                self.error.get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
     }
 }
 
@@ -211,11 +224,23 @@ fn validate_fluent_builder<'a, B: FluentRemainingBuilder<'a>>(
 }
 
 fn build_fluent_builder<'a, B: FluentRemainingBuilder<'a>>(
-    builder: &B,
+    builder: B,
 ) -> Result<ClientBatchItem, FluentBuildError> {
     let request = builder.request_from_ref()?;
     validate_client_request(&request)?;
-    Ok(ClientBatchItem::new(request))
+    Ok(builder
+        .into_execution()
+        .into_batch_item(ClientBatchItem::new(request)))
+}
+
+fn build_fluent_batch<'a, B: FluentRemainingBuilder<'a>>(
+    builder: B,
+) -> Result<ClientBatch, FluentBuildError> {
+    let request = builder.request_from_ref()?;
+    validate_client_request(&request)?;
+    Ok(builder
+        .into_execution()
+        .into_batch(ClientBatchItem::new(request)))
 }
 
 fn execute_fluent_builder<'a, B: FluentRemainingBuilder<'a>>(
@@ -254,18 +279,24 @@ fn clone_secret_text(text: &SecretText) -> SecretText {
     text.with_str(|raw| SecretText::new(raw.to_owned()))
 }
 
-/// A fluent builder for Cancel (`0x1B`).
+/// A fluent builder for Cancel (`0x19`).
 pub struct CancelBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     correlation_value: SecretBytes,
 }
 
 impl<'a> CancelBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, correlation_value: SecretBytes) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, correlation_value: SecretBytes) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             correlation_value,
         }
+    }
+
+    /// Creates a detached Cancel builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(correlation_value: SecretBytes) -> Self {
+        Self::new(None, correlation_value)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -290,11 +321,17 @@ pub struct PollBuilder<'a> {
 }
 
 impl<'a> PollBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, correlation_value: SecretBytes) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, correlation_value: SecretBytes) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             correlation_value,
         }
+    }
+
+    /// Creates a detached Poll builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(correlation_value: SecretBytes) -> Self {
+        Self::new(None, correlation_value)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -319,11 +356,17 @@ pub struct ProcessBuilder<'a> {
 }
 
 impl<'a> ProcessBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, correlation_value: SecretBytes) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, correlation_value: SecretBytes) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             correlation_value,
         }
+    }
+
+    /// Creates a detached Process builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(correlation_value: SecretBytes) -> Self {
+        Self::new(None, correlation_value)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -349,12 +392,18 @@ pub struct QueryAsyncRequestsBuilder<'a> {
 }
 
 impl<'a> QueryAsyncRequestsBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             correlation_values: None,
             operations: None,
         }
+    }
+
+    /// Creates a detached Query Asynchronous Requests builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Asynchronous Correlation Values filter.
@@ -401,7 +450,7 @@ impl<'a> QueryAsyncRequestsBuilder<'a> {
     }
 }
 
-/// A fluent builder for Certify (`0x0B`).
+/// A fluent builder for Certify (`0x0C`).
 pub struct CertifyBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     unique_identifier: Option<UniqueIdentifier>,
@@ -417,7 +466,7 @@ impl AttributeBuilderOptionsAccess for CertifyBuilder<'_> {
 }
 
 impl<'a> CertifyBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             unique_identifier: None,
@@ -425,6 +474,12 @@ impl<'a> CertifyBuilder<'a> {
             certificate_request_value: None,
             attribute_options: AttributeBuilderOptions::default(),
         }
+    }
+
+    /// Creates a detached Certify builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Unique Identifier of the public key being certified.
@@ -512,7 +567,7 @@ impl<'a> CertifyBuilder<'a> {
     }
 }
 
-/// A fluent builder for Delegated Login (`0x29`).
+/// A fluent builder for Delegated Login (`0x2F`).
 pub struct DelegatedLoginBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     rights: Structure,
@@ -526,12 +581,18 @@ impl LoginBuilderOptionsAccess for DelegatedLoginBuilder<'_> {
 }
 
 impl<'a> DelegatedLoginBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, rights: Structure) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, rights: Structure) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             rights,
             login_options: LoginBuilderOptions::default(),
         }
+    }
+
+    /// Creates a detached Delegated Login builder with no initial Rights entries.
+    #[must_use]
+    pub fn detached_with_rights() -> Self {
+        Self::new(None, Structure::new())
     }
 
     /// Adds one Right covering the provided operation codes.
@@ -602,6 +663,16 @@ impl<'a> DelegatedLoginBuilder<'a> {
         )
     }
 
+    /// Sets the optional typed [`UsageLimits`].
+    #[must_use]
+    pub fn usage_limits_typed(self, usage_limits: UsageLimits) -> Self {
+        update_delegated_login_builder_options(
+            self,
+            usage_limits,
+            LoginBuilderOptions::set_usage_limits_typed,
+        )
+    }
+
     /// Sets explicit transport and validation options for execution.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -617,6 +688,9 @@ impl<'a> DelegatedLoginBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        if let Some(error) = self.login_options.error {
+            return Err(error);
+        }
         let mut request = DelegatedLoginRequest::new(clone_structure(&self.rights)?);
         if let Some(interval) = self.login_options.lease_time_interval {
             request = request.with_lease_time_interval(interval);
@@ -634,7 +708,7 @@ impl<'a> DelegatedLoginBuilder<'a> {
     }
 }
 
-/// A fluent builder for Export (`0x2E`).
+/// A fluent builder for Export (`0x2B`).
 pub struct ExportBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     unique_identifier: Option<UniqueIdentifier>,
@@ -642,10 +716,11 @@ pub struct ExportBuilder<'a> {
     key_wrap_type: Option<KeyWrapType>,
     key_compression_type: Option<KeyCompressionType>,
     key_wrapping_specification: Option<Structure>,
+    build_error: Option<FluentBuildError>,
 }
 
 impl<'a> ExportBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             unique_identifier: None,
@@ -653,7 +728,14 @@ impl<'a> ExportBuilder<'a> {
             key_wrap_type: None,
             key_compression_type: None,
             key_wrapping_specification: None,
+            build_error: None,
         }
+    }
+
+    /// Creates a detached Export builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the Unique Identifier of the object to export.
@@ -691,6 +773,18 @@ impl<'a> ExportBuilder<'a> {
         self
     }
 
+    /// Sets the optional typed [`KeyWrappingSpecification`].
+    #[must_use]
+    pub fn key_wrapping_specification_typed(mut self, spec: KeyWrappingSpecification) -> Self {
+        match spec.into_ttlv() {
+            Ok(structure) => self.key_wrapping_specification = Some(structure),
+            Err(_) => {
+                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
+        self
+    }
+
     /// Sets explicit transport and validation options for execution.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -706,6 +800,9 @@ impl<'a> ExportBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         let mut request = ExportRequest::new();
         if let Some(uid) = &self.unique_identifier {
             request = request.with_unique_identifier(uid.clone());
@@ -726,7 +823,7 @@ impl<'a> ExportBuilder<'a> {
     }
 }
 
-/// A fluent builder for Import (`0x2D`).
+/// A fluent builder for Import (`0x2A`).
 pub struct ImportBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     unique_identifier: UniqueIdentifier,
@@ -744,7 +841,7 @@ impl ImportBuilderOptionsAccess for ImportBuilder<'_> {
 
 impl<'a> ImportBuilder<'a> {
     pub(super) fn new(
-        client: &'a mut Client,
+        client: Option<&'a mut Client>,
         unique_identifier: UniqueIdentifier,
         object_type: ObjectType,
         attributes: AttributeSet,
@@ -807,7 +904,7 @@ impl<'a> ImportBuilder<'a> {
     }
 }
 
-/// A fluent builder for Import (`0x2D`) from a typed [`kmipkit_protocol::ManagedObject`].
+/// A fluent builder for Import (`0x2A`) from a typed [`kmipkit_protocol::ManagedObject`].
 pub struct ImportManagedObjectBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     unique_identifier: UniqueIdentifier,
@@ -825,7 +922,7 @@ impl ImportBuilderOptionsAccess for ImportManagedObjectBuilder<'_> {
 
 impl<'a> ImportManagedObjectBuilder<'a> {
     pub(super) fn new(
-        client: &'a mut Client,
+        client: Option<&'a mut Client>,
         unique_identifier: UniqueIdentifier,
         object: kmipkit_protocol::ManagedObject,
         attributes: AttributeSet,
@@ -840,6 +937,16 @@ impl<'a> ImportManagedObjectBuilder<'a> {
             attributes,
             import_options: ImportBuilderOptions::default(),
         }
+    }
+
+    /// Creates a detached Import builder from a typed ManagedObject.
+    #[must_use]
+    pub fn detached(
+        unique_identifier: UniqueIdentifier,
+        object: kmipkit_protocol::ManagedObject,
+        attributes: AttributeSet,
+    ) -> Self {
+        Self::new(None, unique_identifier, object, attributes)
     }
 
     /// Sets the optional Replace Existing boolean flag.
@@ -907,7 +1014,7 @@ pub struct InteropBuilder<'a> {
 
 impl<'a> InteropBuilder<'a> {
     pub(super) fn new(
-        client: &'a mut Client,
+        client: Option<&'a mut Client>,
         interop_function: u32,
         interop_identifier: SecretText,
     ) -> Self {
@@ -917,6 +1024,12 @@ impl<'a> InteropBuilder<'a> {
             interop_identifier,
             extensions: Vec::new(),
         }
+    }
+
+    /// Creates a detached Interop builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(interop_function: u32, interop_identifier: SecretText) -> Self {
+        Self::new(None, interop_function, interop_identifier)
     }
 
     /// Appends one caller-supplied extension TTLV Item.
@@ -953,7 +1066,7 @@ impl<'a> InteropBuilder<'a> {
     }
 }
 
-/// A fluent builder for Join Split Key (`0x2F`).
+/// A fluent builder for Join Split Key (`0x29`).
 pub struct JoinSplitKeyBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     object_type: ObjectType,
@@ -970,7 +1083,7 @@ impl AttributeBuilderOptionsAccess for JoinSplitKeyBuilder<'_> {
 
 impl<'a> JoinSplitKeyBuilder<'a> {
     pub(super) fn new(
-        client: &'a mut Client,
+        client: Option<&'a mut Client>,
         object_type: ObjectType,
         references: Vec<SplitKeyReference>,
     ) -> Self {
@@ -981,6 +1094,12 @@ impl<'a> JoinSplitKeyBuilder<'a> {
             secret_data_type: None,
             attribute_options: AttributeBuilderOptions::default(),
         }
+    }
+
+    /// Creates a detached Join Split Key builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(object_type: ObjectType, references: Vec<SplitKeyReference>) -> Self {
+        Self::new(None, object_type, references)
     }
 
     /// Sets the optional Secret Data Type enumeration.
@@ -1054,7 +1173,7 @@ impl<'a> JoinSplitKeyBuilder<'a> {
     }
 }
 
-/// A fluent builder for Log (`0x31`).
+/// A fluent builder for Log (`0x2C`).
 pub struct LogBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     log_message: SecretText,
@@ -1062,12 +1181,18 @@ pub struct LogBuilder<'a> {
 }
 
 impl<'a> LogBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, log_message: SecretText) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, log_message: SecretText) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             log_message,
             extensions: Vec::new(),
         }
+    }
+
+    /// Creates a detached Log builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(log_message: SecretText) -> Self {
+        Self::new(None, log_message)
     }
 
     /// Appends one caller-supplied extension TTLV Item.
@@ -1103,7 +1228,7 @@ impl<'a> LogBuilder<'a> {
     }
 }
 
-/// A fluent builder for Login (`0x2A`).
+/// A fluent builder for Login (`0x2D`).
 pub struct LoginBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     login_options: LoginBuilderOptions,
@@ -1116,11 +1241,17 @@ impl LoginBuilderOptionsAccess for LoginBuilder<'_> {
 }
 
 impl<'a> LoginBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             login_options: LoginBuilderOptions::default(),
         }
+    }
+
+    /// Creates a detached Login builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the Lease Time Interval in seconds.
@@ -1151,6 +1282,16 @@ impl<'a> LoginBuilder<'a> {
         update_login_builder_options(self, usage_limits, LoginBuilderOptions::set_usage_limits)
     }
 
+    /// Sets the optional typed [`UsageLimits`].
+    #[must_use]
+    pub fn usage_limits_typed(self, usage_limits: UsageLimits) -> Self {
+        update_login_builder_options(
+            self,
+            usage_limits,
+            LoginBuilderOptions::set_usage_limits_typed,
+        )
+    }
+
     /// Sets explicit transport and validation options for execution.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -1166,6 +1307,9 @@ impl<'a> LoginBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        if let Some(error) = self.login_options.error {
+            return Err(error);
+        }
         let mut request = LoginRequest::new();
         if let Some(interval) = self.login_options.lease_time_interval {
             request = request.with_lease_time_interval(interval);
@@ -1183,18 +1327,24 @@ impl<'a> LoginBuilder<'a> {
     }
 }
 
-/// A fluent builder for Logout (`0x2B`).
+/// A fluent builder for Logout (`0x2E`).
 pub struct LogoutBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     ticket: Ticket,
 }
 
 impl<'a> LogoutBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, ticket: Ticket) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, ticket: Ticket) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             ticket,
         }
+    }
+
+    /// Creates a detached Logout builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(ticket: Ticket) -> Self {
+        Self::new(None, ticket)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -1231,7 +1381,7 @@ pub struct Pkcs11Builder<'a> {
 }
 
 impl<'a> Pkcs11Builder<'a> {
-    pub(super) fn new(client: &'a mut Client, function: Structure) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, function: Structure) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             function: Pkcs11Function::Structure(function),
@@ -1244,7 +1394,19 @@ impl<'a> Pkcs11Builder<'a> {
         }
     }
 
-    pub(super) fn with_function_code(client: &'a mut Client, function: u32) -> Self {
+    /// Creates a detached PKCS#11 builder for a standard Function code.
+    #[must_use]
+    pub fn detached_code(function: u32) -> Self {
+        Self::with_function_code(None, function)
+    }
+
+    /// Creates a detached PKCS#11 builder for a vendor Function Integer.
+    #[must_use]
+    pub fn detached_vendor(function: i32) -> Self {
+        Self::with_vendor_function(None, function)
+    }
+
+    pub(super) fn with_function_code(client: Option<&'a mut Client>, function: u32) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             function: Pkcs11Function::Code(function),
@@ -1257,7 +1419,7 @@ impl<'a> Pkcs11Builder<'a> {
         }
     }
 
-    pub(super) fn with_vendor_function(client: &'a mut Client, function: i32) -> Self {
+    pub(super) fn with_vendor_function(client: Option<&'a mut Client>, function: i32) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             function: Pkcs11Function::Vendor(function),
@@ -1359,20 +1521,28 @@ impl<'a> Pkcs11Builder<'a> {
     }
 }
 
-/// A fluent builder for Re-Provision (`0x30`).
+/// A fluent builder for Re-Provision (`0x35`).
 pub struct ReProvisionBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     certificate_request: Option<Structure>,
     certificate: Option<Structure>,
+    build_error: Option<FluentBuildError>,
 }
 
 impl<'a> ReProvisionBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             certificate_request: None,
             certificate: None,
+            build_error: None,
         }
+    }
+
+    /// Creates a detached Re-Provision builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Certificate Request structure.
@@ -1382,10 +1552,34 @@ impl<'a> ReProvisionBuilder<'a> {
         self
     }
 
+    /// Sets the optional typed [`CertificateRequest`].
+    #[must_use]
+    pub fn certificate_request_typed(mut self, certificate_request: CertificateRequest) -> Self {
+        match certificate_request.to_structure() {
+            Ok(structure) => self.certificate_request = Some(structure),
+            Err(_) => {
+                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
+        self
+    }
+
     /// Sets the optional Certificate structure.
     #[must_use]
     pub fn certificate(mut self, certificate: Structure) -> Self {
         self.certificate = Some(certificate);
+        self
+    }
+
+    /// Sets the optional typed [`Certificate`].
+    #[must_use]
+    pub fn certificate_typed(mut self, certificate: Certificate) -> Self {
+        match certificate.to_structure() {
+            Ok(structure) => self.certificate = Some(structure),
+            Err(_) => {
+                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
         self
     }
 
@@ -1404,6 +1598,9 @@ impl<'a> ReProvisionBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         let mut request = ReProvisionRequest::new();
         if let Some(cr) = &self.certificate_request {
             request = request.with_certificate_request(clone_structure(cr)?);
@@ -1422,11 +1619,17 @@ pub struct SetConstraintsBuilder<'a> {
 }
 
 impl<'a> SetConstraintsBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, constraints: Structure) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, constraints: Structure) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             constraints,
         }
+    }
+
+    /// Creates a detached Set Constraints builder with no initial Constraint entries.
+    #[must_use]
+    pub fn detached_with_entries() -> Self {
+        Self::new(None, Structure::new())
     }
 
     /// Adds one Constraint covering the provided Object Type codes.
@@ -1480,24 +1683,44 @@ impl<'a> SetConstraintsBuilder<'a> {
     }
 }
 
-/// A fluent builder for Set Defaults (`0x35`).
+/// A fluent builder for Set Defaults (`0x36`).
 pub struct SetDefaultsBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     defaults_information: Option<Structure>,
+    build_error: Option<FluentBuildError>,
 }
 
 impl<'a> SetDefaultsBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             defaults_information: None,
+            build_error: None,
         }
+    }
+
+    /// Creates a detached Set Defaults builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Defaults Information structure.
     #[must_use]
     pub fn defaults_information(mut self, defaults_information: Structure) -> Self {
         self.defaults_information = Some(defaults_information);
+        self
+    }
+
+    /// Sets the optional typed [`DefaultsInformation`].
+    #[must_use]
+    pub fn defaults_information_typed(mut self, defaults_information: DefaultsInformation) -> Self {
+        match defaults_information.into_ttlv() {
+            Ok(structure) => self.defaults_information = Some(structure),
+            Err(_) => {
+                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
         self
     }
 
@@ -1516,6 +1739,9 @@ impl<'a> SetDefaultsBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         let mut request = SetDefaultsRequest::new();
         if let Some(info) = &self.defaults_information {
             request = request.with_defaults_information(clone_structure(info)?);
@@ -1534,11 +1760,17 @@ pub struct SetEndpointRoleBuilder<'a> {
 }
 
 impl<'a> SetEndpointRoleBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client, endpoint_role: EndpointRole) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>, endpoint_role: EndpointRole) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             endpoint_role,
         }
+    }
+
+    /// Creates a detached Set Endpoint Role builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(endpoint_role: EndpointRole) -> Self {
+        Self::new(None, endpoint_role)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -1567,23 +1799,43 @@ pub struct ValidateBuilder<'a> {
     unique_identifiers: Vec<UniqueIdentifier>,
     validity_date: Option<i64>,
     extensions: Vec<Item>,
+    build_error: Option<FluentBuildError>,
 }
 
 impl<'a> ValidateBuilder<'a> {
-    pub(super) fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             certificates: Vec::new(),
             unique_identifiers: Vec::new(),
             validity_date: None,
             extensions: Vec::new(),
+            build_error: None,
         }
+    }
+
+    /// Creates a detached Validate builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Appends one inline Certificate structure to validate.
     #[must_use]
     pub fn certificate(mut self, certificate: Structure) -> Self {
         self.certificates.push(certificate);
+        self
+    }
+
+    /// Appends one inline typed [`Certificate`] to validate.
+    #[must_use]
+    pub fn certificate_typed(mut self, certificate: Certificate) -> Self {
+        match certificate.to_structure() {
+            Ok(structure) => self.certificates.push(structure),
+            Err(_) => {
+                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
         self
     }
 
@@ -1623,6 +1875,9 @@ impl<'a> ValidateBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         let mut request = ValidateRequest::new();
         for certificate in &self.certificates {
             request = request.with_certificate(clone_structure(certificate)?);
@@ -1858,6 +2113,104 @@ impl<'a> FluentRemainingBuilder<'a> for ValidateBuilder<'a> {
 }
 
 impl CancelBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -1866,12 +2219,38 @@ impl CancelBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -1887,6 +2266,104 @@ impl CancelBuilder<'_> {
 }
 
 impl PollBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -1895,12 +2372,38 @@ impl PollBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -1916,6 +2419,104 @@ impl PollBuilder<'_> {
 }
 
 impl ProcessBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -1924,12 +2525,38 @@ impl ProcessBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -1945,6 +2572,104 @@ impl ProcessBuilder<'_> {
 }
 
 impl QueryAsyncRequestsBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -1953,12 +2678,38 @@ impl QueryAsyncRequestsBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -1974,6 +2725,104 @@ impl QueryAsyncRequestsBuilder<'_> {
 }
 
 impl CertifyBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -1982,12 +2831,38 @@ impl CertifyBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2003,6 +2878,104 @@ impl CertifyBuilder<'_> {
 }
 
 impl DelegatedLoginBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2011,12 +2984,38 @@ impl DelegatedLoginBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2032,6 +3031,104 @@ impl DelegatedLoginBuilder<'_> {
 }
 
 impl ExportBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2040,12 +3137,38 @@ impl ExportBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2061,6 +3184,104 @@ impl ExportBuilder<'_> {
 }
 
 impl ImportBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2069,12 +3290,38 @@ impl ImportBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2090,6 +3337,104 @@ impl ImportBuilder<'_> {
 }
 
 impl ImportManagedObjectBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2098,12 +3443,38 @@ impl ImportManagedObjectBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2119,6 +3490,104 @@ impl ImportManagedObjectBuilder<'_> {
 }
 
 impl InteropBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2127,12 +3596,38 @@ impl InteropBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2148,6 +3643,104 @@ impl InteropBuilder<'_> {
 }
 
 impl JoinSplitKeyBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2156,12 +3749,38 @@ impl JoinSplitKeyBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2177,6 +3796,104 @@ impl JoinSplitKeyBuilder<'_> {
 }
 
 impl LogBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2185,12 +3902,38 @@ impl LogBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2206,6 +3949,104 @@ impl LogBuilder<'_> {
 }
 
 impl LoginBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2214,12 +4055,38 @@ impl LoginBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2235,6 +4102,104 @@ impl LoginBuilder<'_> {
 }
 
 impl LogoutBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2243,12 +4208,38 @@ impl LogoutBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2264,6 +4255,104 @@ impl LogoutBuilder<'_> {
 }
 
 impl Pkcs11Builder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2272,12 +4361,38 @@ impl Pkcs11Builder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2293,6 +4408,104 @@ impl Pkcs11Builder<'_> {
 }
 
 impl ReProvisionBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2301,12 +4514,38 @@ impl ReProvisionBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2322,6 +4561,104 @@ impl ReProvisionBuilder<'_> {
 }
 
 impl SetConstraintsBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2330,12 +4667,38 @@ impl SetConstraintsBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2351,6 +4714,104 @@ impl SetConstraintsBuilder<'_> {
 }
 
 impl SetDefaultsBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2359,12 +4820,38 @@ impl SetDefaultsBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2380,6 +4867,104 @@ impl SetDefaultsBuilder<'_> {
 }
 
 impl SetEndpointRoleBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2388,12 +4973,38 @@ impl SetEndpointRoleBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
@@ -2409,6 +5020,104 @@ impl SetEndpointRoleBuilder<'_> {
 }
 
 impl ValidateBuilder<'_> {
+    /// Sets the Request Header Asynchronous Indicator for this exchange.
+    #[must_use]
+    pub fn with_asynchronous_indicator(mut self, value: u32) -> Self {
+        self.execution.asynchronous_indicator = Some(value);
+        self
+    }
+
+    /// Sets the Request Batch Item Ephemeral mode.
+    #[must_use]
+    pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+        self.execution.envelope.set_ephemeral(mode);
+        self
+    }
+
+    /// Sets the Request Batch Item Unique Batch Item ID.
+    #[must_use]
+    pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+        self.execution.envelope.set_unique_batch_item_id(id);
+        self
+    }
+
+    /// Appends one schema-validated Request Batch Item Message Extension.
+    #[must_use]
+    pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+        self.execution.envelope.push_message_extension(extension);
+        self
+    }
+
+    /// Sets the Request Header Authentication for this exchange.
+    #[must_use]
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.execution.envelope.set_authentication(authentication);
+        self
+    }
+
+    /// Sets the Request Header Client Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_client_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_client_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Server Correlation Value for this exchange.
+    #[must_use]
+    pub fn with_server_correlation_value(mut self, value: String) -> Self {
+        self.execution.envelope.set_server_correlation_value(value);
+        self
+    }
+
+    /// Sets the Request Header Maximum Response Size for this exchange.
+    #[must_use]
+    pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+        self.execution.envelope.set_maximum_response_size(size);
+        self
+    }
+
+    /// Sets the Request Header Attestation Capable Indicator for this exchange.
+    #[must_use]
+    pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+        self.execution.envelope.set_attestation_capable_indicator(value);
+        self
+    }
+
+    /// Appends one Request Header Attestation Type Enumeration value.
+    #[must_use]
+    pub fn with_attestation_type(mut self, value: u32) -> Self {
+        self.execution.envelope.push_attestation_type(value);
+        self
+    }
+
+    /// Sets the Request Header Protocol Version override for this exchange.
+    #[must_use]
+    pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+        self.execution.envelope.set_protocol_version(version);
+        self
+    }
+
+    /// Sets the Request Header Time Stamp for this exchange.
+    #[must_use]
+    pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+        self.execution.envelope.set_request_time_stamp(time_stamp);
+        self
+    }
+
+    /// Sets the Request Header Batch Order Option for this exchange.
+    #[must_use]
+    pub fn with_batch_order_option(mut self, value: bool) -> Self {
+        self.execution.envelope.set_batch_order_option(value);
+        self
+    }
+
+    /// Appends one Request Header Batch Error Continuation Option value.
+    #[must_use]
+    pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+        self.execution.envelope.push_batch_error_continuation_option(value);
+        self
+    }
+
     /// Validates this typed request locally without sending bytes.
     ///
     /// # Errors
@@ -2417,12 +5126,38 @@ impl ValidateBuilder<'_> {
         validate_fluent_builder(self)
     }
 
+    /// Builds the typed request without consuming the builder.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn build_request(&self) -> Result<ClientRequest, FluentBuildError> {
+        let request = self.request_from_ref()?;
+        validate_client_request(&request)?;
+        Ok(request)
+    }
+
     /// Converts this fluent builder into a validated batch item.
     ///
     /// # Errors
     /// Returns [`FluentBuildError`] if request construction or validation fails.
     pub fn build(self) -> Result<ClientBatchItem, FluentBuildError> {
-        build_fluent_builder(&self)
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a validated batch item with batch-item metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
+        build_fluent_builder(self)
+    }
+
+    /// Converts this fluent builder into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        build_fluent_batch(self)
     }
 
     /// Executes this request synchronously on the underlying client.
