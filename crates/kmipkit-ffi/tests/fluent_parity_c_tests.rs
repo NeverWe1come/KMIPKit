@@ -1130,10 +1130,43 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
         kmipkit_client_batch_item_release(discover_item);
         kmipkit_fluent_builder_release(discover);
 
+        let certificate_bytes = b"certificate-der";
+        let certificate_type = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_001D,
+            item_type: 0x05,
+            number: 1,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let certificate_value = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_001E,
+            item_type: 0x08,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: certificate_bytes.as_ptr(),
+                length: certificate_bytes.len() as u64,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let certificate_fields = [certificate_type, certificate_value];
+        let mut certificate = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_structure_from_fields_v1(
+                certificate_fields.as_ptr(),
+                certificate_fields.len() as u64,
+                &raw mut certificate,
+            ),
+            0
+        );
         let mut validate = ptr::null_mut();
         assert_eq!(
             kmipkit_validate_builder_create(
-                &raw const empty,
+                &raw const certificate,
                 1,
                 &raw const identifier,
                 1,
@@ -1151,6 +1184,7 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
         );
         kmipkit_client_batch_item_release(validate_item);
         kmipkit_fluent_builder_release(validate);
+        kmipkit_ttlv_structure_release(certificate);
 
         let mut number = ptr::null_mut();
         assert_eq!(kmipkit_ttlv_value_integer(1, &raw mut number), 0);
@@ -1193,12 +1227,81 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
             kmipkit_attribute_set_builder_create(&raw mut attributes_builder),
             0
         );
+        let output_algorithm = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0028,
+            item_type: 0x05,
+            number: 3,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let output_length = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_002A,
+            item_type: 0x02,
+            number: 256,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        assert_eq!(
+            kmipkit_attribute_set_builder_add_field_v1(
+                attributes_builder,
+                &raw const output_algorithm,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_attribute_set_builder_add_field_v1(
+                attributes_builder,
+                &raw const output_length,
+            ),
+            0
+        );
         let mut attributes = ptr::null_mut();
         assert_eq!(
             kmipkit_attribute_set_builder_build(attributes_builder, &raw mut attributes),
             0
         );
         kmipkit_attribute_set_builder_release(attributes_builder);
+        let derivation_salt = b"salt";
+        let salt_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0084,
+            item_type: 0x08,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: derivation_salt.as_ptr(),
+                length: derivation_salt.len() as u64,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let iteration_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_003C,
+            item_type: 0x02,
+            number: 100,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let parameter_fields = [salt_field, iteration_field];
+        let mut parameters = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_structure_from_fields_v1(
+                parameter_fields.as_ptr(),
+                parameter_fields.len() as u64,
+                &raw mut parameters,
+            ),
+            0
+        );
         let mut derive = ptr::null_mut();
         assert_eq!(
             kmipkit_derive_key_builder_create(
@@ -1206,7 +1309,7 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
                 &raw const identifier,
                 1,
                 1,
-                empty,
+                parameters,
                 attributes,
                 &raw mut derive,
             ),
@@ -1221,6 +1324,7 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
         kmipkit_client_batch_item_release(derive_item);
         kmipkit_fluent_builder_release(derive);
         kmipkit_attribute_set_release(attributes);
+        kmipkit_ttlv_structure_release(parameters);
 
         let mut delegated = ptr::null_mut();
         assert_eq!(
