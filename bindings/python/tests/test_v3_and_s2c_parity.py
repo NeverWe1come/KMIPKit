@@ -1311,9 +1311,18 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
     )
     for wire_type, wire_value, expected in fixtures:
         major, minor = (2, 1) if wire_type == 0x07 else (3, 0)
+        deleted_reference = (
+            _ttlv_test_item(
+                0x0042013B,
+                0x01,
+                _ttlv_test_item(0x0042000A, 0x07, b"Name"),
+            )
+            if major == 2
+            else _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+        )
         notify_payload = (
             _ttlv_test_item(0x00420094, wire_type, wire_value)
-            + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+            + deleted_reference
         )
         item = (
             _ttlv_test_item(0x0042005C, 0x05, _int_val(0x1B))

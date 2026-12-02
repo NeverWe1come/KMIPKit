@@ -2055,9 +2055,15 @@ fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
         } else {
             (3, 0)
         };
+        let deleted_reference = if major == 2 {
+            let attribute_name = ttlv_test_item(0x0042_000A, 0x07, b"Name");
+            ttlv_test_item(0x0042_013B, 0x01, &attribute_name)
+        } else {
+            ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes())
+        };
         let notify_payload = [
             ttlv_test_item(0x0042_0094, wire_type, &wire_value),
-            ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes()),
+            deleted_reference,
         ]
         .concat();
         let item = [
