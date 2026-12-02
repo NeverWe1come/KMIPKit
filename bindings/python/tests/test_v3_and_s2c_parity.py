@@ -1265,6 +1265,12 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
         )
 
         class _RichQueryHandler(ServerRequestHandler):
+            def handle_discover_versions(self, item_view, client_versions):
+                raise AssertionError("expected Query")
+
+            def handle_put(self, item_view, put_details):
+                raise AssertionError("expected Query")
+
             def handle_query(self, item_view, query_function_flags):
                 return capabilities, S2cOperationResult.success()
 

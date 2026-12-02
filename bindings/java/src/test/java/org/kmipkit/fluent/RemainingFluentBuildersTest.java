@@ -155,7 +155,7 @@ class RemainingFluentBuildersTest {
              TtlvValue ticketBytesVal = TtlvValue.ByteString(new byte[]{1, 2}, limits);
              TtlvItem descItem = TtlvItem.create(descTag, textVal, limits);
              TtlvStructure unexpectedMasks = TtlvStructure.withItem(
-                     TtlvStructure.create(), descItem, limits);
+                     TtlvStructure.create(), descItem.copy(), limits);
              TtlvItem ttItem = TtlvItem.create(ticketTypeTag, ticketTypeVal, limits);
              TtlvItem tvItem = TtlvItem.create(ticketValTag, ticketBytesVal, limits);
              TtlvStructure ticketStruct = TtlvStructure.withItem(
@@ -219,14 +219,14 @@ class RemainingFluentBuildersTest {
                      .leaseTimeDateTime(1_700_000_000L).requestCount(2).usageLimits(emptyStruct);
              LogoutBuilder logout = new LogoutBuilder(null, ticketStruct);
              ModifyAttributeBuilder modAttr = new ModifyAttributeBuilder(null)
-                     .uniqueIdentifier(ID).newAttribute(descItem);
+                     .uniqueIdentifier(ID).newAttribute(descItem.copy());
              ObtainLeaseBuilder lease = new ObtainLeaseBuilder(null).uniqueIdentifier(ID);
              Tag pkcsTag = RawTag.fromRaw(0x0042015A).checked();
              TtlvItem pkcsItem = TtlvItem.create(pkcsTag, TtlvValue.Enumeration(1L), limits);
              TtlvStructure pkcsFuncStruct = TtlvStructure.withItem(TtlvStructure.create(), pkcsItem, limits);
              Pkcs11Builder pkcs11 = new Pkcs11Builder(null, pkcsFuncStruct)
                      .interfaceStructure(emptyStruct).correlationValue(new byte[]{1, 2})
-                     .inputParameters(emptyStruct).extension(descItem);
+                     .inputParameters(emptyStruct).extension(descItem.copy());
              PollBuilder poll = new PollBuilder(null, new byte[]{1, 2});
              ProcessBuilder process = new ProcessBuilder(null, new byte[]{1, 2});
              QueryBuilder query = new QueryBuilder(null).function(1).functions(2, 3)
