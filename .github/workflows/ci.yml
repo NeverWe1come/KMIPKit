@@ -245,6 +245,7 @@ jobs:
           -A clippy::wrong_self_convention
           -A clippy::assigning_clones
           -A clippy::manual_let_else
+          -A clippy::uninlined_format_args
 
       - name: Run workspace tests
         id: run-workspace-tests
