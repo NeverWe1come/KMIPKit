@@ -1246,7 +1246,6 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
     query_item = _test_ttlv_structure(
         0x42000F,
         _test_ttlv_enumeration(0x42005C, 0x18),
-        _ttlv_test_item(0x420093, 8, b"query-v3"),
         query_payload,
     )
     query_batch_bytes = _test_ttlv_structure(0x420078, header, query_item)
