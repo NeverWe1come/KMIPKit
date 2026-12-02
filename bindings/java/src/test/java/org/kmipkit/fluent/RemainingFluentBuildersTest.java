@@ -147,6 +147,12 @@ class RemainingFluentBuildersTest {
         ProtectionStorageMasks masks = ProtectionStorageMasks.of(1, 2);
         try (TtlvStructure emptyStruct = TtlvStructure.create();
              TtlvStructure usageLimits = validUsageLimits();
+             Tag wrappingMethodTag = RawTag.fromRaw(0x0042009E).checked();
+             TtlvValue wrappingMethodValue = TtlvValue.Enumeration(1L);
+             TtlvItem wrappingMethodItem = TtlvItem.create(
+                     wrappingMethodTag, wrappingMethodValue, limits);
+             TtlvStructure wrappingSpecification = TtlvStructure.withItem(
+                     TtlvStructure.create(), wrappingMethodItem, limits);
              AttributeSet emptyAttrs = AttributeSet.tryNew(emptyStruct);
              Tag descTag = RawTag.fromRaw(0x004200E8).checked();
              Tag ticketTypeTag = RawTag.fromRaw(0x0042014A).checked();
@@ -193,7 +199,7 @@ class RemainingFluentBuildersTest {
                      .protocolVersions(List.of(new ProtocolVersion(2, 1)));
              ExportBuilder export = new ExportBuilder(null).uniqueIdentifier(ID)
                      .keyFormatType(1).keyWrapType(1).keyCompressionType(1)
-                     .keyWrappingSpecification(emptyStruct);
+                     .keyWrappingSpecification(wrappingSpecification);
              GetConstraintsBuilder getCons = new GetConstraintsBuilder(null);
              GetUsageAllocationBuilder getUsage = new GetUsageAllocationBuilder(null)
                      .uniqueIdentifier(ID).usageLimitsCount(5);
