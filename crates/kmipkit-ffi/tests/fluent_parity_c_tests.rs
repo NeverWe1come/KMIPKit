@@ -2526,6 +2526,7 @@ fn fluent_kmip30_group_links_accept_reference_and_name_reference_in_c_abi() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified() {
     use std::io::{Read, Write};
     use std::sync::Arc;
@@ -2630,7 +2631,9 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
         let mut out = Vec::with_capacity(8 + val.len().div_ceil(8) * 8);
         out.extend_from_slice(&tag.to_be_bytes()[1..]);
         out.push(item_type);
-        out.extend_from_slice(&(val.len() as u32).to_be_bytes());
+        out.extend_from_slice(
+            &(u32::try_from(val.len()).expect("encoded TTLV value length fits u32")).to_be_bytes(),
+        );
         out.extend_from_slice(val);
         out.resize(8 + val.len().div_ceil(8) * 8, 0);
         out
@@ -2736,36 +2739,40 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
             let mut tls = StreamOwned::new(ServerConnection::new(server_cfg).unwrap(), sock);
             let _ = read_frame(&mut tls);
             let ver = ttlv_raw(
-                0x420069,
+                0x0042_0069,
                 1,
                 &[
-                    ttlv_raw(0x42006A, 2, &2_i32.to_be_bytes()),
-                    ttlv_raw(0x42006B, 2, &1_i32.to_be_bytes()),
+                    ttlv_raw(0x0042_006A, 2, &2_i32.to_be_bytes()),
+                    ttlv_raw(0x0042_006B, 2, &1_i32.to_be_bytes()),
                 ]
                 .concat(),
             );
-            let cnt = ttlv_raw(0x42000D, 2, &1_i32.to_be_bytes());
+            let cnt = ttlv_raw(0x0042_000D, 2, &1_i32.to_be_bytes());
             let ok_resp = ttlv_raw(
-                0x42007B,
+                0x0042_007B,
                 1,
                 &[
                     ttlv_raw(
-                        0x42007A,
+                        0x0042_007A,
                         1,
                         &[
                             ver.clone(),
-                            ttlv_raw(0x420092, 9, &0_i64.to_be_bytes()),
+                            ttlv_raw(0x0042_0092, 9, &0_i64.to_be_bytes()),
                             cnt.clone(),
                         ]
                         .concat(),
                     ),
                     ttlv_raw(
-                        0x42000F,
+                        0x0042_000F,
                         1,
                         &[
-                            ttlv_raw(0x42005C, 5, &0x32_u32.to_be_bytes()),
-                            ttlv_raw(0x42007F, 5, &0_u32.to_be_bytes()),
-                            ttlv_raw(0x42007C, 1, &ttlv_raw(0x420151, 5, &1_u32.to_be_bytes())),
+                            ttlv_raw(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
+                            ttlv_raw(0x0042_007F, 5, &0_u32.to_be_bytes()),
+                            ttlv_raw(
+                                0x0042_007C,
+                                1,
+                                &ttlv_raw(0x0042_0151, 5, &1_u32.to_be_bytes()),
+                            ),
                         ]
                         .concat(),
                     ),
@@ -2773,16 +2780,16 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
                 .concat(),
             );
             let notify = ttlv_raw(
-                0x420078,
+                0x0042_0078,
                 1,
                 &[
-                    ttlv_raw(0x420077, 1, &[ver.clone(), cnt.clone()].concat()),
+                    ttlv_raw(0x0042_0077, 1, &[ver.clone(), cnt.clone()].concat()),
                     ttlv_raw(
-                        0x42000F,
+                        0x0042_000F,
                         1,
                         &[
-                            ttlv_raw(0x42005C, 5, &0x1B_u32.to_be_bytes()),
-                            ttlv_raw(0x420079, 1, &ttlv_raw(0x420094, 7, b"id")),
+                            ttlv_raw(0x0042_005C, 5, &0x1B_u32.to_be_bytes()),
+                            ttlv_raw(0x0042_0079, 1, &ttlv_raw(0x0042_0094, 7, b"id")),
                         ]
                         .concat(),
                     ),
@@ -2794,20 +2801,20 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
             let _ = read_frame(&mut tls);
 
             let auth = ttlv_raw(
-                0x42000C,
+                0x0042_000C,
                 1,
                 &ttlv_raw(
-                    0x420023,
+                    0x0042_0023,
                     1,
                     &[
-                        ttlv_raw(0x420024, 5, &5_u32.to_be_bytes()),
+                        ttlv_raw(0x0042_0024, 5, &5_u32.to_be_bytes()),
                         ttlv_raw(
-                            0x420025,
+                            0x0042_0025,
                             1,
                             &[
-                                ttlv_raw(0x420099, 7, b"test-peer"),
-                                ttlv_raw(0x420092, 0x0B, &req_ts.to_be_bytes()),
-                                ttlv_raw(0x420157, 8, &hash_bytes),
+                                ttlv_raw(0x0042_0099, 7, b"test-peer"),
+                                ttlv_raw(0x0042_0092, 0x0B, &req_ts.to_be_bytes()),
+                                ttlv_raw(0x0042_0157, 8, &hash_bytes),
                             ]
                             .concat(),
                         ),
@@ -2816,16 +2823,20 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
                 ),
             );
             let ret = ttlv_raw(
-                0x420078,
+                0x0042_0078,
                 1,
                 &[
-                    ttlv_raw(0x420077, 1, &[ver.clone(), auth, cnt.clone()].concat()),
+                    ttlv_raw(0x0042_0077, 1, &[ver.clone(), auth, cnt.clone()].concat()),
                     ttlv_raw(
-                        0x42000F,
+                        0x0042_000F,
                         1,
                         &[
-                            ttlv_raw(0x42005C, 5, &0x32_u32.to_be_bytes()),
-                            ttlv_raw(0x420079, 1, &ttlv_raw(0x420151, 5, &1_u32.to_be_bytes())),
+                            ttlv_raw(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
+                            ttlv_raw(
+                                0x0042_0079,
+                                1,
+                                &ttlv_raw(0x0042_0151, 5, &1_u32.to_be_bytes()),
+                            ),
                         ]
                         .concat(),
                     ),
@@ -2865,21 +2876,21 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
                 );
                 let _ = read_frame(&mut tls);
                 let ping_ok = ttlv_raw(
-                    0x42007B,
+                    0x0042_007B,
                     1,
                     &[
                         ttlv_raw(
-                            0x42007A,
+                            0x0042_007A,
                             1,
-                            &[ver, ttlv_raw(0x420092, 9, &0_i64.to_be_bytes()), cnt].concat(),
+                            &[ver, ttlv_raw(0x0042_0092, 9, &0_i64.to_be_bytes()), cnt].concat(),
                         ),
                         ttlv_raw(
-                            0x42000F,
+                            0x0042_000F,
                             1,
                             &[
-                                ttlv_raw(0x42005C, 5, &0x3B_u32.to_be_bytes()),
-                                ttlv_raw(0x42007F, 5, &0_u32.to_be_bytes()),
-                                ttlv_raw(0x42007C, 1, &[]),
+                                ttlv_raw(0x0042_005C, 5, &0x3B_u32.to_be_bytes()),
+                                ttlv_raw(0x0042_007F, 5, &0_u32.to_be_bytes()),
+                                ttlv_raw(0x0042_007C, 1, &[]),
                             ]
                             .concat(),
                         ),
@@ -2909,7 +2920,10 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
 
         unsafe {
             let mut reg_limits = kmipkit_extension_registry_limits_v1_t {
-                struct_size: std::mem::size_of::<kmipkit_extension_registry_limits_v1_t>() as u32,
+                struct_size: u32::try_from(std::mem::size_of::<
+                    kmipkit_extension_registry_limits_v1_t,
+                >())
+                .expect("extension registry ABI size fits u32"),
                 abi_version: 1,
                 max_definitions: 0,
                 max_schema_nodes: 0,
@@ -2963,8 +2977,10 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
                 length: pki.authority_certificate_der().len() as u64,
             }];
             let mtls_cfg = kmipkit_ffi::kmipkit_mtls_client_config_v1_t {
-                struct_size: std::mem::size_of::<kmipkit_ffi::kmipkit_mtls_client_config_v1_t>()
-                    as u32,
+                struct_size: u32::try_from(std::mem::size_of::<
+                    kmipkit_ffi::kmipkit_mtls_client_config_v1_t,
+                >())
+                .expect("mTLS client ABI size fits u32"),
                 abi_version: 1,
                 endpoint_host: kmipkit_byte_span_v1_t {
                     data: host.as_ptr(),
@@ -3022,7 +3038,8 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
                 0
             );
             let h = ServerRequestHandlerV1 {
-                struct_size: std::mem::size_of::<ServerRequestHandlerV1>() as u32,
+                struct_size: u32::try_from(std::mem::size_of::<ServerRequestHandlerV1>())
+                    .expect("server request handler ABI size fits u32"),
                 abi_version: 1,
                 user_data: ptr::null_mut(),
                 handle_discover_versions: ptr::null(),
