@@ -499,7 +499,13 @@ fn query_response_exposes_all_table_283_members_and_unknown_nested_items() {
             QUERY_RESPONSE_TAGS[4],
             Value::text_string("urn:app:two".to_owned()),
         ),
-        item(QUERY_RESPONSE_TAGS[5], Value::structure(structure([]))),
+        item(
+            QUERY_RESPONSE_TAGS[5],
+            Value::structure(structure([item(
+                0x0042_00a5,
+                Value::text_string("com.example:ext".to_owned()),
+            )])),
+        ),
         item(QUERY_RESPONSE_TAGS[6], Value::enumeration(0x8000_0045)),
         item(
             QUERY_RESPONSE_TAGS[7],

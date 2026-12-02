@@ -126,10 +126,16 @@ fn response(indicator: u32) -> Vec<u8> {
 }
 
 fn multipart_response() -> Vec<u8> {
-    let payload = test_structure([test_item(
-        UNIQUE_IDENTIFIER,
-        Value::text_string("verification-key".to_owned()),
-    )]);
+    let payload = test_structure([
+        test_item(
+            UNIQUE_IDENTIFIER,
+            Value::text_string("verification-key".to_owned()),
+        ),
+        test_item(
+            CORRELATION_VALUE,
+            Value::byte_string(b"verify-corr".to_vec()),
+        ),
+    ]);
     asynchronous_response_bytes(
         SIGNATURE_VERIFY_OPERATION,
         SUCCESS,

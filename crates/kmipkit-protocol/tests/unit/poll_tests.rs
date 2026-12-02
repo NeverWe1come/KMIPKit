@@ -258,3 +258,64 @@ fn poll_terminal_validates_all_kmip30_ephemeral_modes() {
         ));
     }
 }
+
+#[test]
+fn poll_ephemeral_unique_identifier_enforces_exact_cardinality_for_activate_and_lifecycle_ops() {
+    use crate::EphemeralMode;
+    const ACTIVATE_OP: u32 = 0x0000_0012;
+    const REVOKE_OP: u32 = 0x0000_0013;
+    const DESTROY_OP: u32 = 0x0000_0014;
+    const REKEY_OP: u32 = 0x0000_0004;
+
+    for op in [ACTIVATE_OP, REVOKE_OP, DESTROY_OP, REKEY_OP] {
+        for returned_op in [0x0000_001A, op] {
+            let zero_uids = response_message(returned_op, 0, None, None, Some(structure([])));
+            assert!(matches!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                    zero_uids.batch_items().next().expect("item"),
+                    Some(op),
+                    Some(EphemeralMode::UniqueIdentifier),
+                ),
+                Err(AsynchronousOperationError::MalformedResponsePayload)
+            ));
+
+            let two_uids = response_message(
+                returned_op,
+                0,
+                None,
+                None,
+                Some(structure([
+                    item(0x0042_0094, Value::identifier("id-1".to_owned())),
+                    item(0x0042_0094, Value::identifier("id-2".to_owned())),
+                ])),
+            );
+            assert!(matches!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                    two_uids.batch_items().next().expect("item"),
+                    Some(op),
+                    Some(EphemeralMode::UniqueIdentifier),
+                ),
+                Err(AsynchronousOperationError::MalformedResponsePayload)
+            ));
+
+            let one_uid = response_message(
+                returned_op,
+                0,
+                None,
+                None,
+                Some(structure([item(
+                    0x0042_0094,
+                    Value::identifier("id-1".to_owned()),
+                )])),
+            );
+            assert!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                    one_uid.batch_items().next().expect("item"),
+                    Some(op),
+                    Some(EphemeralMode::UniqueIdentifier),
+                )
+                .is_ok()
+            );
+        }
+    }
+}

@@ -520,6 +520,9 @@ impl QueryResponse {
                 QueryFunction::CREDENTIAL_INFORMATION => {
                     self.credential_information().next().is_some()
                 }
+                QueryFunction::EXTENSION_MAP => self.extension_information().all(|item| {
+                    item.with_value(|v| extension_information_is_well_formed(&v, true))
+                }),
                 _ => true,
             };
             if !present {
@@ -748,6 +751,9 @@ fn parse_known_response_field(
         APPLICATION_NAMESPACE => Ok(QueryResponseField::ApplicationNamespace(text()?)),
         EXTENSION_INFORMATION => {
             structure()?;
+            if !extension_information_is_well_formed(&value, false) {
+                return Err(invalid());
+            }
             Ok(QueryResponseField::ExtensionInformation(clone_item(
                 tag, value,
             )?))
@@ -798,6 +804,49 @@ fn parse_known_response_field(
         }
         _ => unreachable!("only assigned response field tags are parsed"),
     }
+}
+
+pub(crate) fn extension_information_is_well_formed(
+    value: &ValueView<'_>,
+    require_map_fields: bool,
+) -> bool {
+    const EXTENSION_NAME: u32 = 0x0042_00A5;
+    const EXTENSION_TAG: u32 = 0x0042_00A6;
+    const EXTENSION_TYPE: u32 = 0x0042_00A7;
+    let ValueView::Structure(ext) = value else {
+        return false;
+    };
+    let mut name_valid = false;
+    let mut tag_valid = false;
+    let mut type_valid = false;
+    for field in ext.children() {
+        match field.tag().raw() {
+            EXTENSION_NAME => {
+                let is_non_empty = field
+                    .with_value(|v| matches!(v, ValueView::TextString(text) if !text.is_empty()));
+                if !is_non_empty {
+                    return false;
+                }
+                name_valid = true;
+            }
+            EXTENSION_TAG => {
+                let is_int = field.with_value(|v| matches!(v, ValueView::Integer(_)));
+                if !is_int {
+                    return false;
+                }
+                tag_valid = true;
+            }
+            EXTENSION_TYPE => {
+                let is_enum = field.with_value(|v| matches!(v, ValueView::Enumeration(_)));
+                if !is_enum {
+                    return false;
+                }
+                type_valid = true;
+            }
+            _ => {}
+        }
+    }
+    name_valid && (!require_map_fields || (tag_valid && type_valid))
 }
 
 pub(crate) fn rng_parameters_is_well_formed(value: &ValueView<'_>) -> bool {

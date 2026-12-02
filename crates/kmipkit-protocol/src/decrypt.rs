@@ -173,6 +173,23 @@ impl DecryptRequest {
         self
     }
 
+    /// Returns whether this request initializes a multipart Decrypt operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        crate::multipart::is_multipart_init(self.init_indicator, self.final_indicator)
+    }
+
+    /// Returns the request-derived response framing context.
+    #[must_use]
+    pub fn response_context(&self) -> crate::CryptographicOperationResponseContext {
+        crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        )
+    }
+
     /// Supplies optional Authenticated Encryption Additional Data (§7.3).
     #[must_use]
     pub fn with_authenticated_encryption_additional_data(mut self, value: SecretBytes) -> Self {

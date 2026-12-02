@@ -2171,3 +2171,553 @@ fn kmip30_delegated_login_and_set_defaults_enforce_group_link_unless_compat() {
         .execute(&limits)
         .expect("Set Defaults accepts Group Link by default in KMIP 3.0");
 }
+
+#[test]
+fn encrypt_gcm_non_final_chunks_reject_authenticated_encryption_tag() {
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let gcm_params = || {
+        test_structure([
+            test_item(0x0042_0011, Value::enumeration(9)),
+            test_item(0x0042_00C5, Value::boolean(true)),
+            test_item(0x0042_00CE, Value::integer(16)),
+        ])
+    };
+    let corr = b"gcm-nonfinal-corr";
+    let async_corr = b"gcm-nonfinal-async";
+
+    for version in VERSIONS {
+        let non_final_with_tag = || {
+            test_structure([
+                test_item(0x0042_0094, encoded_identifier(version)),
+                test_item(0x0042_003D, Value::byte_string(vec![0xAA; 12])),
+                test_item(0x0042_00D6, Value::byte_string(corr.to_vec())),
+                test_item(0x0042_00FF, Value::byte_string(vec![0xBB; 16])),
+            ])
+        };
+
+        // 1. Sync Init with Authenticated Encryption Tag -> rejected
+        let init_req = EncryptRequest::new(
+            Some(identifier(version)),
+            Some(OperationData::ByteString(SecretBytes::new(
+                b"part1".to_vec(),
+            ))),
+        )
+        .with_cryptographic_parameters(gcm_params())
+        .with_init_indicator(true);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x1F,
+            0,
+            None,
+            None,
+            Some(non_final_with_tag()),
+        )));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(init_req)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err(),
+            "{version:?}: GCM Init response must reject Authenticated Encryption Tag"
+        );
+
+        // 2. Sync Update (Correlation Value, Final = false) with Authenticated Encryption Tag -> rejected
+        let update_req = EncryptRequest::new(
+            Some(identifier(version)),
+            Some(OperationData::ByteString(SecretBytes::new(
+                b"part2".to_vec(),
+            ))),
+        )
+        .with_cryptographic_parameters(gcm_params())
+        .with_correlation_value(SecretBytes::new(corr.to_vec()))
+        .with_final_indicator(false);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x1F,
+            0,
+            None,
+            None,
+            Some(non_final_with_tag()),
+        )));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(update_req)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err(),
+            "{version:?}: GCM Update response must reject Authenticated Encryption Tag"
+        );
+
+        // 3. Pending Init completed via Poll with Authenticated Encryption Tag -> rejected
+        let pending_init = response(version, 0x1F, 2, None, Some(async_corr), None);
+        let terminal_with_tag = response(version, 0x1A, 0, None, None, Some(non_final_with_tag()));
+        let transport = MultiExchangeTransport {
+            responses: std::collections::VecDeque::from([pending_init, terminal_with_tag]),
+        };
+        let mut poll_client = Client::for_test(transport);
+        let init_req = EncryptRequest::new(
+            Some(identifier(version)),
+            Some(OperationData::ByteString(SecretBytes::new(
+                b"part1".to_vec(),
+            ))),
+        )
+        .with_cryptographic_parameters(gcm_params())
+        .with_init_indicator(true);
+        poll_client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(init_req)))
+                    .with_protocol_version(version)
+                    .with_asynchronous_indicator(1),
+                &limits,
+            )
+            .unwrap();
+        let poll_req = PollRequest::new(async_corr);
+        assert!(
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::poll(poll_req))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err(),
+            "{version:?}: Poll resolving GCM Init with Authenticated Encryption Tag must fail"
+        );
+    }
+}
+
+#[test]
+fn multipart_crypto_init_requires_correlation_value_across_all_operations() {
+    use kmipkit_protocol::{
+        DecryptRequest, HashRequest, MacRequest, MacVerifyRequest, SignRequest,
+        SignatureVerifyRequest,
+    };
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let async_corr = b"crypto-init-async";
+    let corr = b"crypto-init-corr";
+
+    for version in VERSIONS {
+        let make_cases = || -> [(u32, ClientRequest, Structure); 6] {
+            [
+                (
+                    0x20,
+                    ClientRequest::decrypt(
+                        DecryptRequest::new(
+                            Some(identifier(version)),
+                            Some(OperationData::ByteString(SecretBytes::new(b"c1".to_vec()))),
+                        )
+                        .with_init_indicator(true),
+                    ),
+                    test_structure([test_item(0x0042_0094, encoded_identifier(version))]),
+                ),
+                (
+                    0x27,
+                    ClientRequest::hash(
+                        HashRequest::new(test_structure([test_item(
+                            0x0042_0038,
+                            Value::enumeration(4),
+                        )]))
+                        .with_data(OperationData::ByteString(SecretBytes::new(b"h1".to_vec())))
+                        .with_init_indicator(true),
+                    ),
+                    test_structure([]),
+                ),
+                (
+                    0x21,
+                    ClientRequest::sign(
+                        SignRequest::new()
+                            .with_unique_identifier(identifier(version))
+                            .with_data(OperationData::ByteString(SecretBytes::new(b"s1".to_vec())))
+                            .with_init_indicator(true),
+                    ),
+                    test_structure([test_item(0x0042_0094, encoded_identifier(version))]),
+                ),
+                (
+                    0x22,
+                    ClientRequest::signature_verify(
+                        SignatureVerifyRequest::new()
+                            .with_unique_identifier(identifier(version))
+                            .with_data(OperationData::ByteString(SecretBytes::new(b"v1".to_vec())))
+                            .with_init_indicator(true),
+                    ),
+                    test_structure([test_item(0x0042_0094, encoded_identifier(version))]),
+                ),
+                (
+                    0x23,
+                    ClientRequest::mac(
+                        MacRequest::new()
+                            .with_unique_identifier(identifier(version))
+                            .with_data(OperationData::ByteString(SecretBytes::new(b"m1".to_vec())))
+                            .with_init_indicator(true),
+                    ),
+                    test_structure([test_item(0x0042_0094, encoded_identifier(version))]),
+                ),
+                (
+                    0x24,
+                    ClientRequest::mac_verify(
+                        MacVerifyRequest::new()
+                            .with_unique_identifier(identifier(version))
+                            .with_data(OperationData::ByteString(SecretBytes::new(b"mv1".to_vec())))
+                            .with_init_indicator(true),
+                    ),
+                    test_structure([test_item(0x0042_0094, encoded_identifier(version))]),
+                ),
+            ]
+        };
+
+        // 1. Sync Init without Correlation Value -> rejected; with Correlation Value -> accepted
+        for (op, req, payload_no_cv) in make_cases() {
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                op,
+                0,
+                None,
+                None,
+                Some(payload_no_cv),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(req)).with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err(),
+                "{version:?} op {op:#x}: sync multipart Init without Correlation Value must fail"
+            );
+        }
+
+        for (op, req, mut payload_with_cv) in make_cases() {
+            payload_with_cv
+                .try_push(test_item(0x0042_00D6, Value::byte_string(corr.to_vec())))
+                .unwrap();
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                op,
+                0,
+                None,
+                None,
+                Some(payload_with_cv),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(req)).with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok(),
+                "{version:?} op {op:#x}: sync multipart Init with Correlation Value must pass"
+            );
+        }
+
+        // 2. Pending Init completed via Poll (batch & dedicated) without Correlation Value -> rejected
+        for returned_op in [0x1A_u32, 0x20, 0x27, 0x21, 0x22, 0x23, 0x24] {
+            let _ = returned_op;
+        }
+        for case_idx in 0..6 {
+            for returned_op_kind in [false, true] {
+                let (op, req, payload_no_cv) = make_cases().into_iter().nth(case_idx).unwrap();
+                let returned_op = if returned_op_kind { op } else { 0x1A_u32 };
+                let pending = response(version, op, 2, None, Some(async_corr), None);
+                let terminal = response(version, returned_op, 0, None, None, Some(payload_no_cv));
+                let transport = MultiExchangeTransport {
+                    responses: std::collections::VecDeque::from([pending, terminal]),
+                };
+                let mut client = Client::for_test(transport);
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(req))
+                            .with_protocol_version(version)
+                            .with_asynchronous_indicator(1),
+                        &limits,
+                    )
+                    .unwrap();
+                let poll = PollRequest::new(async_corr);
+                assert!(
+                    client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::poll(poll))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err(),
+                    "{version:?} op {op:#x} ({returned_op:#x}): Poll Init without Correlation Value must fail"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn query_extension_information_validates_name_and_map_fields_in_c2s_and_s2c() {
+    use kmipkit_protocol::extension;
+    use kmipkit_protocol::server_to_client::{
+        ServerCapabilities, ServerQueryRequest, ServerQueryResponse,
+    };
+    use kmipkit_ttlv::ItemType;
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        // C2S: empty Extension Information rejected in Query Extension List and Query Extension Map
+        for func in [QueryFunction::EXTENSION_LIST, QueryFunction::EXTENSION_MAP] {
+            let empty_ext =
+                test_structure([test_item(0x0042_00A4, Value::structure(Structure::new()))]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x18,
+                0,
+                None,
+                None,
+                Some(empty_ext),
+            )));
+            let batch = ClientBatch::new(ClientBatchItem::query(QueryRequest::new([func])))
+                .with_protocol_version(version);
+            assert!(
+                client.execute(batch, &limits).is_err(),
+                "{version:?}: empty Extension Information must be rejected for {func:?}"
+            );
+        }
+
+        // C2S: Query Extension Map rejects missing Extension Tag or Extension Type
+        let name_only = test_structure([test_item(
+            0x0042_00A4,
+            Value::structure(test_structure([test_item(
+                0x0042_00A5,
+                Value::text_string("com.example:only-name".to_owned()),
+            )])),
+        )]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(name_only),
+        )));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                        QueryFunction::EXTENSION_MAP,
+                    ])))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err(),
+            "{version:?}: Query Extension Map must reject missing Extension Tag / Type"
+        );
+
+        // C2S: Query Extension Map accepts complete Extension Information and empty list
+        let complete = test_structure([test_item(
+            0x0042_00A4,
+            Value::structure(test_structure([
+                test_item(
+                    0x0042_00A5,
+                    Value::text_string("com.example:full".to_owned()),
+                ),
+                test_item(0x0042_00A6, Value::integer(0x0054_0001)),
+                test_item(0x0042_00A7, Value::enumeration(2)),
+            ])),
+        )]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(complete),
+        )));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                        QueryFunction::EXTENSION_MAP,
+                    ])))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+        );
+        let (mut empty_client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(Structure::new()),
+        )));
+        assert!(
+            empty_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                        QueryFunction::EXTENSION_MAP,
+                    ])))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+        );
+
+        // S2C: Query Extension Map rejects missing tag/type and accepts complete metadata
+        let mut incomplete_caps = ServerCapabilities::new();
+        incomplete_caps.set_extension_information(vec![
+            extension::extension_information("com.example:incomplete").unwrap(),
+        ]);
+        let map_req = ServerQueryRequest::new(vec![QueryFunction::EXTENSION_MAP]);
+        assert!(ServerQueryResponse::try_respond(&map_req, &incomplete_caps).is_err());
+
+        let full_info = extension::with_type(
+            extension::with_tag(
+                extension::extension_information("com.example:full").unwrap(),
+                0x0054_0001,
+            )
+            .unwrap(),
+            ItemType::TextString,
+        )
+        .unwrap();
+        let mut full_caps = ServerCapabilities::new();
+        full_caps.set_extension_information(vec![full_info]);
+        assert!(
+            ServerQueryResponse::try_respond(&map_req, &full_caps)
+                .unwrap()
+                .to_ttlv_payload_for_version(version)
+                .is_ok()
+        );
+
+        // S2C Query Server Information always emits both Vendor Identification and Server Information
+        let mut vendor_only_caps = ServerCapabilities::new();
+        vendor_only_caps.set_vendor_identification("VendorA");
+        let si_req = ServerQueryRequest::new(vec![QueryFunction::SERVER_INFORMATION]);
+        let s2c_payload = ServerQueryResponse::try_respond(&si_req, &vendor_only_caps)
+            .unwrap()
+            .to_ttlv_payload_for_version(version)
+            .unwrap();
+        let s2c_view = s2c_payload.view();
+        assert!(
+            s2c_view
+                .children()
+                .iter()
+                .any(|item| item.tag().raw() == 0x0042_009D)
+        );
+        assert!(
+            s2c_view
+                .children()
+                .iter()
+                .any(|item| item.tag().raw() == 0x0042_0088)
+        );
+    }
+}
+
+#[test]
+fn kmip30_client_ephemeral_activate_enforces_single_unique_identifier() {
+    use kmipkit_protocol::EphemeralMode;
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let version = ProtocolVersion::V3_0;
+    let limits = CodecLimits::defaults();
+    let async_corr = b"activate-ephemeral-corr";
+
+    for returned_op in [0x1A_u32, 0x12_u32] {
+        // 0 identifiers -> rejected; 2 identifiers -> rejected; 1 identifier -> accepted
+        for (uid_count, should_pass) in [(0, false), (2, false), (1, true)] {
+            let pending = response(version, 0x12, 2, None, Some(async_corr), None);
+            let mut items = Vec::new();
+            for i in 0..uid_count {
+                items.push(test_item(
+                    0x0042_0094,
+                    Value::identifier(format!("activated-id-{i}")),
+                ));
+            }
+            let terminal = response(
+                version,
+                returned_op,
+                0,
+                None,
+                None,
+                Some(test_structure(items)),
+            );
+            let transport = MultiExchangeTransport {
+                responses: std::collections::VecDeque::from([pending, terminal]),
+            };
+            let mut client = Client::for_test_with_configuration(
+                transport,
+                crate::execute::empty_test_configuration().with_protocol_version(version),
+            );
+            client
+                .execute(
+                    ClientBatch::new(
+                        ClientBatchItem::new(ClientRequest::activate(
+                            kmipkit_protocol::ActivateRequest::new(Some(
+                                UniqueIdentifier::Identifier("target-id".to_owned()),
+                            )),
+                        ))
+                        .with_ephemeral(EphemeralMode::UniqueIdentifier),
+                    )
+                    .with_protocol_version(version)
+                    .with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            let poll_res = client.execute(
+                ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                    .with_protocol_version(version),
+                &limits,
+            );
+            assert_eq!(
+                poll_res.is_ok(),
+                should_pass,
+                "returned_op={returned_op:#x}, uid_count={uid_count}"
+            );
+        }
+    }
+}

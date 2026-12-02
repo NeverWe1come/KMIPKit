@@ -145,7 +145,7 @@ impl EncryptRequest {
     /// (`Init Indicator = true` and `Final Indicator` false or omitted).
     #[must_use]
     pub const fn is_multipart_init(&self) -> bool {
-        matches!(self.init_indicator, Some(true)) && !matches!(self.final_indicator, Some(true))
+        crate::multipart::is_multipart_init(self.init_indicator, self.final_indicator)
     }
 
     /// Returns whether this request finalizes a multipart Encrypt operation.
@@ -471,7 +471,8 @@ impl EncryptResponse {
     ) -> Result<Self, EncryptError> {
         let response = Self::try_from_response_item(item)?;
         response.validate_multipart_init_correlation(request.is_multipart_init())?;
-        response.validate_gcm_response(
+        response.validate_gcm_response_for_context(
+            request.response_context(),
             request.expected_gcm_random_iv_bits(),
             request.expected_gcm_iv_bits(),
             request.expected_gcm_tag_bytes(),
@@ -490,16 +491,41 @@ impl EncryptResponse {
         &self,
         requires_correlation: bool,
     ) -> Result<(), EncryptError> {
-        if self.result.status().raw() != SUCCESS || !requires_correlation {
-            return Ok(());
+        crate::cryptographic_operation::validate_multipart_init_correlation_value(
+            self.result.status().raw(),
+            requires_correlation,
+            self.correlation_value.as_ref(),
+        )
+        .map_err(|_| EncryptError::MalformedSuccessPayload)
+    }
+
+    /// Validates GCM IV and Authenticated Encryption Tag presence, absence on
+    /// non-final multipart chunks, and byte lengths for a successful Encrypt response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError::MalformedSuccessPayload`] if a non-final multipart
+    /// response unexpectedly includes `Authenticated Encryption Tag`, or if
+    /// [`Self::validate_gcm_response`] fails.
+    #[doc(hidden)]
+    pub fn validate_gcm_response_for_context(
+        &self,
+        response_context: crate::CryptographicOperationResponseContext,
+        expected_random_iv_bits: Option<i32>,
+        expected_iv_bits: Option<i32>,
+        expected_tag_bytes: Option<usize>,
+    ) -> Result<(), EncryptError> {
+        if self.result.status().raw() == SUCCESS
+            && response_context == crate::CryptographicOperationResponseContext::MultipartNonFinal
+            && self.authenticated_encryption_tag.is_some()
+        {
+            return Err(EncryptError::MalformedSuccessPayload);
         }
-        let valid = self
-            .correlation_value
-            .as_ref()
-            .is_some_and(|bytes| bytes.with_bytes(|raw| !raw.is_empty()));
-        valid
-            .then_some(())
-            .ok_or(EncryptError::MalformedSuccessPayload)
+        self.validate_gcm_response(
+            expected_random_iv_bits,
+            expected_iv_bits,
+            expected_tag_bytes,
+        )
     }
 
     /// Validates GCM IV and Authenticated Encryption Tag presence and byte

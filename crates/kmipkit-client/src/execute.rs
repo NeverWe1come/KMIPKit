@@ -894,12 +894,26 @@ impl ClientRequest {
     fn response_context(&self) -> Option<CryptographicOperationResponseContext> {
         match self {
             Self::Encrypt(request) => Some(request.response_context()),
+            Self::Decrypt(request) => Some(request.response_context()),
             Self::Hash(request) => Some(request.response_context()),
             Self::Mac(request) => Some(request.response_context()),
             Self::MacVerify(request) => Some(request.verification_response_context()),
             Self::Sign(request) => Some(request.response_context()),
             Self::SignatureVerify(request) => Some(request.verification_response_context()),
             _ => None,
+        }
+    }
+
+    const fn is_multipart_init(&self) -> bool {
+        match self {
+            Self::Encrypt(request) => request.is_multipart_init(),
+            Self::Decrypt(request) => request.is_multipart_init(),
+            Self::Hash(request) => request.is_multipart_init(),
+            Self::Mac(request) => request.is_multipart_init(),
+            Self::MacVerify(request) => request.is_multipart_init(),
+            Self::Sign(request) => request.is_multipart_init(),
+            Self::SignatureVerify(request) => request.is_multipart_init(),
+            _ => false,
         }
     }
 
@@ -10165,10 +10179,7 @@ impl BatchIdentity {
                 ClientRequest::Encrypt(request) => request.expected_gcm_tag_bytes(),
                 _ => None,
             },
-            encrypt_multipart_init: match &item.request {
-                ClientRequest::Encrypt(request) => request.is_multipart_init(),
-                _ => false,
-            },
+            encrypt_multipart_init: item.request.is_multipart_init(),
             encrypt_init_gcm_tag_bytes: match &item.request {
                 ClientRequest::Encrypt(request) if request.is_multipart_init() => {
                     request.configured_gcm_tag_bytes()
@@ -11358,23 +11369,31 @@ fn crypto_response_outcome(
     gcm_random_iv_bits: Option<i32>,
     gcm_iv_bits: Option<i32>,
     gcm_tag_bytes: Option<usize>,
-    encrypt_multipart_init: bool,
+    multipart_init: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
-    match operation {
-        ENCRYPT_OPERATION => read_crypto_operation_outcome(
-            ClientOperation::Encrypt,
-            item,
-            EncryptResponse::try_from_pending_response_item,
-            move |item| {
-                let response = EncryptResponse::try_from_response_item(item)?;
-                response.validate_multipart_init_correlation(encrypt_multipart_init)?;
-                response.validate_gcm_response(gcm_random_iv_bits, gcm_iv_bits, gcm_tag_bytes)?;
-                Ok(response)
-            },
-            EncryptResponse::result,
-            PendingResponse::Encrypt,
-            ClientBatchOutcome::Encrypt,
-        ),
+    let outcome = match operation {
+        ENCRYPT_OPERATION => {
+            let context =
+                response_context.unwrap_or(CryptographicOperationResponseContext::SinglePart);
+            read_crypto_operation_outcome(
+                ClientOperation::Encrypt,
+                item,
+                EncryptResponse::try_from_pending_response_item,
+                move |item| {
+                    let response = EncryptResponse::try_from_response_item(item)?;
+                    response.validate_gcm_response_for_context(
+                        context,
+                        gcm_random_iv_bits,
+                        gcm_iv_bits,
+                        gcm_tag_bytes,
+                    )?;
+                    Ok(response)
+                },
+                EncryptResponse::result,
+                PendingResponse::Encrypt,
+                ClientBatchOutcome::Encrypt,
+            )
+        }
         DECRYPT_OPERATION => read_crypto_operation_outcome(
             ClientOperation::Decrypt,
             item,
@@ -11452,7 +11471,26 @@ fn crypto_response_outcome(
             ClientBatchOutcome::SignatureVerify,
         ),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
-    }
+    }?;
+    let (status_raw, correlation_value) = match &outcome {
+        ClientBatchOutcome::Encrypt(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::Decrypt(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::Hash(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::Mac(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::MacVerify(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::Sign(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::SignatureVerify(r) => {
+            (r.result().status().raw(), r.correlation_value())
+        }
+        _ => return Ok(outcome),
+    };
+    kmipkit_protocol::validate_multipart_init_correlation_value(
+        status_raw,
+        multipart_init,
+        correlation_value,
+    )
+    .map_err(invalid_typed_response)?;
+    Ok(outcome)
 }
 
 fn creation_response_outcome(

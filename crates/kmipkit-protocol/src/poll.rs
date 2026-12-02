@@ -220,32 +220,7 @@ impl<'a> PollResponse<'a> {
             Some(received_op)
         };
 
-        if result.status().raw() == 0
-            && matches!(
-                ephemeral,
-                Some(crate::EphemeralMode::Empty | crate::EphemeralMode::UniqueIdentifier)
-            )
-        {
-            let shape_ok = match ephemeral {
-                Some(crate::EphemeralMode::Empty) => item
-                    .with_response_payload(|payload| payload.children().is_empty())
-                    .unwrap_or(false),
-                Some(crate::EphemeralMode::UniqueIdentifier) => item
-                    .with_response_payload(|payload| {
-                        let fields = payload.children();
-                        if target_op == Some(0x0000_000A) {
-                            fields.len() == 1 && fields[0].tag().raw() == 0x0042_0094
-                        } else {
-                            true
-                        }
-                    })
-                    .unwrap_or(false),
-                _ => true,
-            };
-            if !shape_ok {
-                return Err(AsynchronousOperationError::MalformedResponsePayload);
-            }
-        } else if let Some(op) = target_op {
+        if let Some(op) = target_op {
             item.with_retagged_operation(op, |retagged| {
                 validate_terminal_operation_payload_with_context(
                     op,
@@ -263,7 +238,13 @@ impl<'a> PollResponse<'a> {
                     .children()
                     .iter()
                     .all(|field| field.tag().raw() != EPHEMERAL_DATA),
-                Some(EphemeralMode::UniqueIdentifier) | None => true,
+                Some(EphemeralMode::UniqueIdentifier) => payload.children().iter().all(|field| {
+                    matches!(
+                        field.tag().raw(),
+                        EPHEMERAL_UID | EPHEMERAL_PRIVATE_UID | EPHEMERAL_PUBLIC_UID
+                    ) && ephemeral_response_identifier(field).is_some()
+                }),
+                None => true,
             });
             match valid {
                 None => return Err(AsynchronousOperationError::MissingResponsePayload),
@@ -517,7 +498,10 @@ fn validate_terminal_lifecycle_and_crypto(
             crate::DiscoverVersionsResponse::try_from_response_item(item),
         )),
         0x0000_001F => Some(map_terminal_payload(
-            crate::EncryptResponse::try_from_response_item(item),
+            crate::EncryptResponse::try_from_response_item(item).and_then(|response| {
+                response.validate_gcm_response_for_context(context, None, None, None)?;
+                Ok(response)
+            }),
         )),
         0x0000_0020 => Some(map_terminal_payload(
             crate::DecryptResponse::try_from_response_item(item),

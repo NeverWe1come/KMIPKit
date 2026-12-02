@@ -166,6 +166,8 @@ pub use credential::{
     HashedPasswordTimestampSequenceError, Nonce, OneTimePasswordCredential, OpaqueTtlv,
     SecretBytes, SecretText, TicketCredential, UsernameAndPasswordCredential,
 };
+#[doc(hidden)]
+pub use cryptographic_operation::validate_multipart_init_correlation_value;
 pub use cryptographic_operation::{
     CryptographicAlgorithm, CryptographicOperationError, CryptographicOperationErrorKind,
     CryptographicOperationResponseContext, DigitalSignatureAlgorithm, HashingAlgorithm,

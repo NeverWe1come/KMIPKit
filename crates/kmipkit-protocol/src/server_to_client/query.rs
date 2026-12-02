@@ -546,6 +546,23 @@ impl ServerQueryResponse {
                 ));
             }
         }
+        if let Some(query) = self.extension_query {
+            if self.has_legacy_extension_tags {
+                return Err(invalid_extension_information(
+                    "extension names and types must be supplied as metadata",
+                ));
+            }
+            for info in &self.extensions {
+                if info.name().is_empty() {
+                    return Err(invalid_extension_information(
+                        "Extension Information requires non-empty Extension Name",
+                    ));
+                }
+                if matches!(query, ExtensionQuery::Map) {
+                    validate_extension_mapping(info, ProtocolVersion::V3_0)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -588,6 +605,16 @@ impl ServerQueryResponse {
             let cloned_info = info.0.view().try_clone().map_err(protocol_model_error)?;
             structure
                 .try_push(item(SERVER_INFORMATION_TAG, Value::structure(cloned_info))?)
+                .map_err(protocol_model_error)?;
+        } else if self
+            .requested_functions
+            .contains(&QueryFunction::SERVER_INFORMATION)
+        {
+            structure
+                .try_push(item(
+                    SERVER_INFORMATION_TAG,
+                    Value::structure(Structure::new()),
+                )?)
                 .map_err(protocol_model_error)?;
         }
 

@@ -594,13 +594,15 @@ fn successful_single_part_hash_mac_and_sign_responses_require_output_data() {
 #[test]
 fn multipart_hash_mac_and_sign_responses_accept_optional_output_data() {
     let accepted = output_operation_fixtures().map(|fixture| {
-        let response = asynchronous_response_bytes(
-            fixture.code,
-            SUCCESS,
-            None,
-            None,
-            Some(fixture.success_payload_with_output(true)),
-        );
+        let mut payload = fixture.success_payload_with_output(true);
+        payload
+            .try_push(test_item(
+                0x0042_00D6,
+                Value::byte_string(b"init-corr".to_vec()),
+            ))
+            .unwrap();
+        let response =
+            asynchronous_response_bytes(fixture.code, SUCCESS, None, None, Some(payload));
         let (mut client, _) = client([response]);
         let result = client
             .execute(
@@ -628,13 +630,15 @@ fn multipart_hash_mac_and_sign_responses_accept_optional_output_data() {
 #[test]
 fn multipart_hash_mac_and_sign_responses_accept_absent_output_data() {
     for fixture in output_operation_fixtures() {
-        let response = asynchronous_response_bytes(
-            fixture.code,
-            SUCCESS,
-            None,
-            None,
-            Some(fixture.success_payload_with_output(false)),
-        );
+        let mut payload = fixture.success_payload_with_output(false);
+        payload
+            .try_push(test_item(
+                0x0042_00D6,
+                Value::byte_string(b"init-corr".to_vec()),
+            ))
+            .unwrap();
+        let response =
+            asynchronous_response_bytes(fixture.code, SUCCESS, None, None, Some(payload));
         let (mut client, _) = client([response]);
         let result = client
             .execute(
@@ -702,11 +706,16 @@ fn final_multipart_hash_mac_and_sign_responses_accept_optional_output_data() {
 #[test]
 fn reordered_hash_batch_responses_keep_the_original_request_context() {
     let response = operation_batch_response_bytes([
-        (
-            HASH,
-            b"multipart-id".to_vec(),
-            OperationFixture::ALL[0].success_payload_with_output(false),
-        ),
+        (HASH, b"multipart-id".to_vec(), {
+            let mut payload = OperationFixture::ALL[0].success_payload_with_output(false);
+            payload
+                .try_push(test_item(
+                    0x0042_00D6,
+                    Value::byte_string(b"init-corr".to_vec()),
+                ))
+                .unwrap();
+            payload
+        }),
         (
             HASH,
             b"single-id".to_vec(),

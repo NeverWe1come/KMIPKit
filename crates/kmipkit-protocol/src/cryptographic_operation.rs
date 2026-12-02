@@ -105,6 +105,33 @@ pub(crate) fn response_context_from_framing(
     }
 }
 
+/// Validates that a `Success` response to a multipart initialization request
+/// (`Init Indicator = true` and `Final Indicator` false or omitted) carries a
+/// non-empty `Correlation Value`.
+///
+/// # Errors
+///
+/// Returns [`CryptographicOperationErrorKind::MalformedPayload`] when
+/// `requires_correlation` is true on a successful response and `Correlation Value`
+/// is missing or empty.
+#[doc(hidden)]
+pub fn validate_multipart_init_correlation_value(
+    status_raw: u32,
+    requires_correlation: bool,
+    correlation_value: Option<&crate::SecretBytes>,
+) -> Result<(), CryptographicOperationError> {
+    if status_raw != 0 || !requires_correlation {
+        return Ok(());
+    }
+    let valid = correlation_value.is_some_and(|bytes| bytes.with_bytes(|raw| !raw.is_empty()));
+    valid.then_some(()).ok_or_else(|| {
+        CryptographicOperationError::new(
+            "cryptographic operation",
+            CryptographicOperationErrorKind::MalformedPayload,
+        )
+    })
+}
+
 /// A sanitized error while converting a typed cryptographic operation model.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -167,6 +167,13 @@ impl SignRequest {
         )
     }
 
+    /// Returns whether this request initializes a multipart Sign operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        crate::multipart::is_multipart_init(self.init, self.final_part)
+    }
+
     /// Builds a TTLV payload for Table 334.
     ///
     /// # Errors
