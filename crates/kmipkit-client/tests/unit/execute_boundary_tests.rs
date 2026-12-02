@@ -883,6 +883,7 @@ struct BoundaryAudit {
     allowed_call_target: bool,
     logged_sensitive_value: bool,
     approved_kmip30_builder_macro_defined: bool,
+    approved_fluent_remaining_builder_macro_defined: bool,
 }
 
 impl BoundaryAudit {
@@ -891,8 +892,13 @@ impl BoundaryAudit {
         let previous_inline_modules = std::mem::take(&mut self.current_inline_modules);
         let previous_kmip30_macro =
             std::mem::replace(&mut self.approved_kmip30_builder_macro_defined, false);
+        let previous_fluent_remaining_macro = std::mem::replace(
+            &mut self.approved_fluent_remaining_builder_macro_defined,
+            false,
+        );
         visit::visit_file(self, file);
         self.approved_kmip30_builder_macro_defined = previous_kmip30_macro;
+        self.approved_fluent_remaining_builder_macro_defined = previous_fluent_remaining_macro;
         self.current_source_path = previous_source_path;
         self.current_inline_modules = previous_inline_modules;
     }
@@ -1169,6 +1175,18 @@ impl<'ast> Visit<'ast> for BoundaryAudit {
                 return;
             }
             if self.approved_kmip30_builder_macro_defined {
+                return;
+            }
+        }
+        let fluent_remaining_root = self.is_source_root(Path::new("fluent_remaining.rs"))
+            && self.current_impl_type.is_none()
+            && self.current_function.is_none();
+        if fluent_remaining_root && is_approved_fluent_remaining_builder_macro(item) {
+            if item.ident.is_some() {
+                self.approved_fluent_remaining_builder_macro_defined = true;
+                return;
+            }
+            if self.approved_fluent_remaining_builder_macro_defined {
                 return;
             }
         }
@@ -1689,6 +1707,64 @@ fn is_approved_kmip30_builder_macro(item: &syn::ItemMacro) -> bool {
     approved.items.into_iter().any(|approved| {
         matches!(approved,
         Item::Macro(approved) if approved.mac.tokens.to_string() == item.mac.tokens.to_string())
+    })
+}
+
+fn is_approved_fluent_remaining_builder_macro(item: &syn::ItemMacro) -> bool {
+    if !item.attrs.is_empty() {
+        return false;
+    }
+    if item.ident.is_none()
+        && item
+            .mac
+            .path
+            .is_ident("impl_fluent_remaining_builder_methods")
+        && matches!(item.mac.delimiter, syn::MacroDelimiter::Paren(_))
+    {
+        return syn::parse2::<syn::Ident>(item.mac.tokens.clone()).is_ok_and(|builder| {
+            matches!(
+                builder.to_string().as_str(),
+                "CancelBuilder"
+                    | "PollBuilder"
+                    | "ProcessBuilder"
+                    | "QueryAsyncRequestsBuilder"
+                    | "CertifyBuilder"
+                    | "DelegatedLoginBuilder"
+                    | "ExportBuilder"
+                    | "ImportBuilder"
+                    | "ImportManagedObjectBuilder"
+                    | "InteropBuilder"
+                    | "JoinSplitKeyBuilder"
+                    | "LogBuilder"
+                    | "LoginBuilder"
+                    | "LogoutBuilder"
+                    | "Pkcs11Builder"
+                    | "ReProvisionBuilder"
+                    | "SetConstraintsBuilder"
+                    | "SetDefaultsBuilder"
+                    | "SetEndpointRoleBuilder"
+                    | "ValidateBuilder"
+            )
+        });
+    }
+    if item
+        .ident
+        .as_ref()
+        .is_none_or(|name| name != "impl_fluent_remaining_builder_methods")
+        || !item.mac.path.is_ident("macro_rules")
+        || !matches!(item.mac.delimiter, syn::MacroDelimiter::Brace(_))
+    {
+        return false;
+    }
+    let Ok(approved_file) = syn::parse_file(include_str!(
+        "../fixtures/execute_boundary/fluent_remaining_builder_methods_macro.rs"
+    )) else {
+        return false;
+    };
+    approved_file.items.into_iter().any(|approved_item| {
+        matches!(approved_item,
+            Item::Macro(approved_macro)
+                if approved_macro.mac.tokens.to_string() == item.mac.tokens.to_string())
     })
 }
 
@@ -5686,6 +5762,39 @@ fn kmip30_fluent_macro_exception_accepts_only_the_pinned_body_and_seven_root_inv
         audit.is_rejected(),
         "macro exception must be confined to fluent.rs root"
     );
+}
+
+#[test]
+fn fluent_remaining_macro_is_pinned_and_limited_to_known_root_builders() {
+    let safe =
+        include_str!("../fixtures/execute_boundary/fluent_remaining_builder_methods_macro.rs");
+    for builder in ["CancelBuilder", "ValidateBuilder"] {
+        let parsed = syn::parse_file(&format!(
+            "{safe} impl_fluent_remaining_builder_methods!({builder});"
+        ))
+        .unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent_remaining.rs"));
+        assert!(
+            !audit.is_rejected(),
+            "{builder}: {:?}",
+            audit.rejection_reasons
+        );
+    }
+    for source in [
+        safe.replace(
+            "execute_fluent_builder(self, limits)",
+            "self.client.exchange(request)",
+        ),
+        format!("{safe} impl_fluent_remaining_builder_methods!(UnreviewedBuilder);"),
+        format!("{safe} mod nested {{ impl_fluent_remaining_builder_methods!(CancelBuilder); }}"),
+        "macro_rules! impl_fluent_remaining_builder_methods { () => {} }".to_owned(),
+    ] {
+        let parsed = syn::parse_file(&source).unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent_remaining.rs"));
+        assert!(audit.is_rejected(), "unreviewed macro input was accepted");
+    }
 }
 
 #[test]

@@ -512,10 +512,9 @@ def test_client_listener_end_to_end_network_exchange() -> None:
 
     def client_worker() -> None:
         try:
-            ctx = ssl.create_default_context(
-                ssl.Purpose.SERVER_AUTH, cafile=str(_FIXTURES / "server-cert.pem")
-            )
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_verify_locations(cafile=str(_FIXTURES / "server-cert.pem"))
             ctx.load_cert_chain(
                 certfile=str(_FIXTURES / "client-cert.pem"),
                 keyfile=str(_FIXTURES / "client-key.pem"),
