@@ -246,6 +246,8 @@ class RemainingFluentBuildersTest {
                      .attributeReference(AttributeReference.tag(0x0042009CL))
                      .adjustmentType(1)) {
             try (DelegatedLoginBuilder dateTimeLogin = new DelegatedLoginBuilder(null, emptyStruct)
+                    .addRight(new long[]{1}, List.of(ID), List.of("group"),
+                            new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
                     .leaseTimeDateTime(1_700_000_000L)) {
                 dateTimeLogin.validate();
             }
