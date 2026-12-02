@@ -1304,22 +1304,12 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
 
     limits = ttlv.codec_limits_defaults()
     fixtures = (
-        (0x07, b"text-id", UniqueIdentifier.text_string("text-id")),
         (0x0C, b"identifier", UniqueIdentifier.identifier("identifier")),
         (0x0D, b"reference", UniqueIdentifier.reference("reference")),
         (0x0E, b"name-reference", UniqueIdentifier.name_reference("name-reference")),
     )
     for wire_type, wire_value, expected in fixtures:
-        major, minor = (2, 1) if wire_type == 0x07 else (3, 0)
-        deleted_reference = (
-            _ttlv_test_item(
-                0x0042013B,
-                0x01,
-                _ttlv_test_item(0x0042000A, 0x07, b"Name"),
-            )
-            if major == 2
-            else _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
-        )
+        deleted_reference = _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
         notify_payload = (
             _ttlv_test_item(0x00420094, wire_type, wire_value)
             + deleted_reference
@@ -1331,8 +1321,8 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
         header = _ttlv_test_item(
             0x00420069,
             0x01,
-            _ttlv_test_item(0x0042006A, 0x02, _int_val(major))
-            + _ttlv_test_item(0x0042006B, 0x02, _int_val(minor))
+            _ttlv_test_item(0x0042006A, 0x02, _int_val(3))
+            + _ttlv_test_item(0x0042006B, 0x02, _int_val(0))
             + _ttlv_test_item(0x0042000E, 0x05, _int_val(1))
             + _ttlv_test_item(0x0042000D, 0x02, _int_val(1)),
         )
@@ -1351,6 +1341,17 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
                     assert ttlv.ttlv_structure_view_item_count(dview) == 1
             finally:
                 deleted.close()
+
+    with IncomingServerBatch.decode_ttlv(_build_full_s2c_batch_bytes(), limits) as batch:
+        uid, attrs, deleted = batch.notify_item_v2(3)
+        try:
+            assert uid == UniqueIdentifier.text_string("notify-uid")
+            assert attrs is not None
+            with ttlv.ttlv_structure_view(deleted) as dview:
+                assert ttlv.ttlv_structure_view_item_count(dview) == 2
+        finally:
+            deleted.close()
+            attrs.close()
 
 
 
