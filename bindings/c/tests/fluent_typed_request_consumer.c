@@ -124,7 +124,52 @@ int main(void) {
         item = NULL;
     }
 
+    kmipkit_fluent_builder_t *dk_ph = NULL;
+    kmipkit_fluent_builder_t *val_ext = NULL;
+    kmipkit_fluent_builder_t *reg_ctx = NULL;
+    kmipkit_attribute_set_builder_t *dk_attrs_builder = NULL;
+    kmipkit_attribute_set_t *dk_attrs = NULL;
+    kmipkit_ttlv_structure_t *empty_struct = NULL;
+    kmipkit_ttlv_item_t *cert_item = NULL;
+    const kmipkit_fluent_field_v1_t dk_alg = {
+        .tag = UINT32_C(0x00420028),
+        .item_type = KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION,
+        .number = 3,
+    };
+    const kmipkit_fluent_field_v1_t dk_len = {
+        .tag = UINT32_C(0x0042002A),
+        .item_type = KMIPKIT_TTLV_ITEM_TYPE_INTEGER,
+        .number = 128,
+    };
+    CHECK(kmipkit_attribute_set_builder_create(&dk_attrs_builder));
+    CHECK(kmipkit_attribute_set_builder_add_field_v1(dk_attrs_builder, &dk_alg));
+    CHECK(kmipkit_attribute_set_builder_add_field_v1(dk_attrs_builder, &dk_len));
+    CHECK(kmipkit_attribute_set_builder_build(dk_attrs_builder, &dk_attrs));
+    CHECK(kmipkit_ttlv_structure_create(&empty_struct));
+    CHECK(kmipkit_derive_key_builder_with_id_placeholder_v1(
+        UINT32_C(2), UINT32_C(3), empty_struct, dk_attrs, &dk_ph));
+    CHECK(kmipkit_fluent_builder_build_batch_item(dk_ph, &item));
+    kmipkit_client_batch_item_release(item);
+    item = NULL;
+    CHECK(kmipkit_validate_builder_create(NULL, 0, NULL, 0, 0, 0, &val_ext));
+    const kmipkit_fluent_field_v1_t ext_field = {
+        .tag = UINT32_C(0x00540001),
+        .item_type = KMIPKIT_TTLV_ITEM_TYPE_INTEGER,
+        .number = 42,
+    };
+    CHECK(kmipkit_fluent_item_from_field_v1(&ext_field, &cert_item));
+    CHECK(kmipkit_fluent_builder_add_extension_v1(val_ext, cert_item));
+    CHECK(kmipkit_register_builder_create(UINT32_C(1), dk_attrs, empty_struct, NULL, &reg_ctx));
+    CHECK(kmipkit_register_builder_set_opaque_object_context_v1(reg_ctx, 1U, UINT32_C(2)));
+
 cleanup:
+    kmipkit_ttlv_item_release(cert_item);
+    kmipkit_fluent_builder_release(reg_ctx);
+    kmipkit_fluent_builder_release(val_ext);
+    kmipkit_fluent_builder_release(dk_ph);
+    kmipkit_attribute_set_release(dk_attrs);
+    kmipkit_attribute_set_builder_release(dk_attrs_builder);
+    kmipkit_ttlv_structure_release(empty_struct);
     kmipkit_client_batch_item_release(item);
     kmipkit_fluent_builder_release(all_attributes);
     kmipkit_fluent_builder_release(filtered_attributes);

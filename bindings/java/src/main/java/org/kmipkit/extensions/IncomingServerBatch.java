@@ -115,8 +115,19 @@ public final class IncomingServerBatch implements AutoCloseable {
             long putFunction,
             byte[] uniqueIdentifier,
             byte[] replacedUniqueIdentifier,
+            int replacedIdentifierType,
             TtlvItem objectItem,
-            TtlvStructure attributes) {}
+            TtlvStructure attributes) {
+        public PutItemDetails(
+                long putFunction,
+                byte[] uniqueIdentifier,
+                byte[] replacedUniqueIdentifier,
+                TtlvItem objectItem,
+                TtlvStructure attributes) {
+            this(putFunction, uniqueIdentifier, replacedUniqueIdentifier,
+                    replacedUniqueIdentifier == null ? 0 : 7, objectItem, attributes);
+        }
+    }
 
     public PutItemDetails itemPutV2(int index) {
         return handle.withValue(raw -> {
@@ -126,14 +137,20 @@ public final class IncomingServerBatch implements AutoCloseable {
             byte[] repUid = (byte[]) res[2];
             long itemHandle = ((Number) res[3]).longValue();
             long structHandle = ((Number) res[4]).longValue();
+            int repUidType = res.length > 5 && res[5] != null ? ((Number) res[5]).intValue() : (repUid == null ? 0 : 7);
             TtlvItem item = itemHandle != 0 ? TtlvItem.fromNativeHandle(itemHandle) : null;
             TtlvStructure struct = structHandle != 0 ? TtlvStructure.fromNative(structHandle, null) : null;
-            return new PutItemDetails(putFn, uid, repUid, item, struct);
+            return new PutItemDetails(putFn, uid, repUid, repUidType, item, struct);
         });
     }
 
     public long itemQueryFlags(int index) {
         return handle.withValue(raw -> NativeExtensionRegistry.incomingServerBatchItemQuery(raw, index));
+    }
+
+    /** Returns the full raw Query Function codes (including KMIP 3.0 values &gt; 32 and vendor codes). */
+    public long[] itemQueryFunctions(int index) {
+        return handle.withValue(raw -> NativeExtensionRegistry.incomingServerBatchItemQueryFunctions(raw, index));
     }
 
     public long itemSetEndpointRole(int index) {

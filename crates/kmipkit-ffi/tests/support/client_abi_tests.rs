@@ -9675,6 +9675,10 @@ fn client_batch_readback_and_options_cover_valid_and_invalid_states() {
     );
     assert_eq!(
         kmipkit_client_batch_set_asynchronous_indicator(batch, 7),
+        ERROR_INVALID_INPUT
+    );
+    assert_eq!(
+        kmipkit_client_batch_set_asynchronous_indicator(batch, 2),
         SUCCESS
     );
 
@@ -12390,7 +12394,6 @@ fn server_request_handler_adapters_v1_and_v2_cover_all_operations() {
 }
 
 static COVERAGE_SUPPORTED_VERSIONS: [u32; 1] = [0x0002_0001];
-static COVERAGE_VENDOR_IDENTIFICATION: &[u8] = b"KMIPKit";
 
 fn assert_v1_v2_missing_callbacks_are_rejected(
     v1: &mut CServerRequestHandlerAdapterV1,
@@ -12553,8 +12556,8 @@ unsafe extern "C" fn coverage_set_role_v5(
     unsafe {
         output_role.write(target_role);
         output_vendor.write(kmipkit_byte_span_v1_t {
-            data: COVERAGE_VENDOR_IDENTIFICATION.as_ptr(),
-            length: COVERAGE_VENDOR_IDENTIFICATION.len() as u64,
+            data: ptr::null(),
+            length: 0,
         });
     }
     0
@@ -12618,8 +12621,7 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
     );
     let discover = ServerDiscoverVersionsRequest::new(vec![ProtocolVersion::V2_1]);
     let query = ServerQueryRequest::new(vec![QueryFunction::from_raw(1)]);
-    let role = SetEndpointRoleRequest::new(EndpointRole::CLIENT)
-        .with_vendor_identification("request-vendor");
+    let role = SetEndpointRoleRequest::new(EndpointRole::CLIENT);
 
     let v3 = kmipkit_server_request_handler_v3_t {
         struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v3_t>(),
@@ -12658,6 +12660,7 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
         handler_v6: None,
         handler_v7: None,
         handler_v8: None,
+        handler_v9: None,
         current_batch_item_id: None,
     };
 
@@ -12673,7 +12676,6 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
     assert!(adapter.handle_query(&query).is_ok());
     let response = adapter.handle_set_endpoint_role(&role).unwrap();
     assert_eq!(response.endpoint_role(), Some(EndpointRole::CLIENT));
-    assert_eq!(response.vendor_identification(), Some("KMIPKit"));
 
     adapter
         .handler_v4

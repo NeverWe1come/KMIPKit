@@ -13,6 +13,7 @@ import org.kmipkit.ttlv.TtlvStructure;
 public final class DeriveKeyBuilder extends TypedOperationBuilder<DeriveKeyBuilder> {
     private Long objectType;
     private final List<UniqueIdentifier> uniqueIdentifiers = new ArrayList<>();
+    private boolean idPlaceholder;
     private Long derivationMethod;
     private TtlvStructure derivationParameters;
     private TtlvStructure attributes;
@@ -35,7 +36,16 @@ public final class DeriveKeyBuilder extends TypedOperationBuilder<DeriveKeyBuild
     public DeriveKeyBuilder uniqueIdentifier(UniqueIdentifier value) {
         ensureOpen();
         if (value == null) throw new InvalidInputException("unique identifier is null");
+        this.idPlaceholder = false;
         this.uniqueIdentifiers.add(value);
+        return this;
+    }
+
+    /** Selects the KMIP 3.0 ID Placeholder instead of explicit source Unique Identifiers. */
+    public DeriveKeyBuilder withIdPlaceholder() {
+        ensureOpen();
+        this.uniqueIdentifiers.clear();
+        this.idPlaceholder = true;
         return this;
     }
 
@@ -66,8 +76,13 @@ public final class DeriveKeyBuilder extends TypedOperationBuilder<DeriveKeyBuild
     @Override
     public ClientBatchItem build() {
         ensureOpen();
-        if (objectType == null || derivationMethod == null || derivationParameters == null || attributes == null) {
+        if (objectType == null || derivationMethod == null || derivationParameters == null
+                || attributes == null || (!idPlaceholder && uniqueIdentifiers.isEmpty())) {
             throw new InvalidInputException("derive key required fields are missing");
+        }
+        if (idPlaceholder) {
+            return validated(ClientBatchItem.deriveKeyWithIdPlaceholder(
+                    objectType, derivationMethod, derivationParameters, attributes));
         }
         return validated(ClientBatchItem.deriveKey(
                 objectType, uniqueIdentifiers, derivationMethod, derivationParameters, attributes));

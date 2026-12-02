@@ -1,6 +1,6 @@
 //! Stable C adapters for the Rust-owned fluent request builders.
 
-use super::super::{CreateBuilderState, PingBuilderState};
+use super::super::{CreateBuilderState, PingBuilderState, validate_asynchronous_indicator};
 use super::*;
 use kmipkit_protocol::attribute::typed;
 use kmipkit_protocol::{
@@ -1842,6 +1842,7 @@ pub extern "C" fn kmipkit_create_key_pair_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::CreateKeyPairBuilder));
         let HandleValue::CreateKeyPairBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -2042,6 +2043,7 @@ pub extern "C" fn kmipkit_set_attribute_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::SetAttributeBuilder));
         let HandleValue::SetAttributeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -2264,6 +2266,7 @@ pub extern "C" fn kmipkit_add_attribute_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::AddAttributeBuilder));
         let HandleValue::AddAttributeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -2504,6 +2507,7 @@ pub extern "C" fn kmipkit_delete_attribute_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::DeleteAttributeBuilder));
         let HandleValue::DeleteAttributeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3147,6 +3151,7 @@ pub extern "C" fn kmipkit_locate_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::LocateBuilder));
         let HandleValue::LocateBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3375,6 +3380,7 @@ pub extern "C" fn kmipkit_revoke_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::RevokeBuilder));
         let HandleValue::RevokeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3660,6 +3666,7 @@ pub extern "C" fn kmipkit_create_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::CreateBuilder));
         let HandleValue::CreateBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3802,6 +3809,7 @@ pub extern "C" fn kmipkit_ping_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::PingBuilder));
         let HandleValue::PingBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);

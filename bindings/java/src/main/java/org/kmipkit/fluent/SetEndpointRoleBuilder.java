@@ -5,12 +5,9 @@ import org.kmipkit.extensions.ClientBatchItem;
 
 /**
  * Fluent typed Set Endpoint Role ({@code 0x32}) request builder.
- *
- * <p>Note: {@code vendorIdentification} is a non-standard KMIPKit extension field.
  */
 public final class SetEndpointRoleBuilder extends TypedOperationBuilder<SetEndpointRoleBuilder> {
     private final long endpointRole;
-    private String vendorIdentification;
 
     SetEndpointRoleBuilder(KmipClient client, long endpointRole) {
         super(client);
@@ -22,15 +19,9 @@ public final class SetEndpointRoleBuilder extends TypedOperationBuilder<SetEndpo
         return this;
     }
 
-    public SetEndpointRoleBuilder vendorIdentification(String value) {
-        ensureOpen();
-        this.vendorIdentification = value;
-        return this;
-    }
-
     @Override
     public ClientBatchItem build() {
         ensureOpen();
-        return validated(ClientBatchItem.setEndpointRole(endpointRole, vendorIdentification));
+        return validated(ClientBatchItem.setEndpointRole(endpointRole));
     }
 }

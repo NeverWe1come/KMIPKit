@@ -101,6 +101,26 @@ interface SignInput<B extends CryptoOperationBuilder<B>> extends CryptoKeyIdenti
         CryptoBuilderCalls.<B>builder(this).setBytes(CryptoOperationBuilder.DIGESTED_DATA, value);
         return CryptoBuilderCalls.self(this);
     }
+
+    default B deterministic(boolean value) {
+        CryptoBuilderCalls.<B>builder(this).setIndicator(CryptoOperationBuilder.DETERMINISTIC_INDICATOR, value);
+        return CryptoBuilderCalls.self(this);
+    }
+
+    default B contextString(byte[] value) {
+        CryptoBuilderCalls.<B>builder(this).setBytes(CryptoOperationBuilder.CONTEXT_STRING, value);
+        return CryptoBuilderCalls.self(this);
+    }
+
+    default B externalMu(boolean value) {
+        CryptoBuilderCalls.<B>builder(this).setIndicator(CryptoOperationBuilder.EXTERNAL_MU_INDICATOR, value);
+        return CryptoBuilderCalls.self(this);
+    }
+
+    default B random(byte[] value) {
+        CryptoBuilderCalls.<B>builder(this).setBytes(CryptoOperationBuilder.RANDOM, value);
+        return CryptoBuilderCalls.self(this);
+    }
 }
 
 interface SignatureVerifyInput<B extends CryptoOperationBuilder<B>> extends SignInput<B> {

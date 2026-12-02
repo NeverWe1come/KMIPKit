@@ -3646,6 +3646,32 @@ def client_batch_item_derive_key(
         )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
+
+def client_batch_item_derive_key_with_id_placeholder(
+    object_type: int,
+    derivation_method: int,
+    derivation_parameters: ttlv.Structure,
+    attributes: ttlv.Structure,
+) -> ClientBatchItem:
+    """Create one typed KMIP 3.0 §6.1.19 Derive Key item targeting ID_PLACEHOLDER."""
+    raw_object_type = _integer_range(object_type, 0, 0xFFFF_FFFF)
+    raw_method = _integer_range(derivation_method, 0, 0xFFFF_FFFF)
+    if not isinstance(derivation_parameters, ttlv.Structure) or not isinstance(
+        attributes, ttlv.Structure
+    ):
+        errors.raise_for_status(4)
+    handle = _make_handle(
+        "kmipkit_client_batch_item_t",
+        "kmipkit_client_batch_item_derive_key_with_id_placeholder_v1",
+        (
+            raw_object_type,
+            raw_method,
+            _native_structure(derivation_parameters, required=True),
+            _native_structure(attributes, required=True),
+        ),
+    )
+    return _wrap_owned_handle(ClientBatchItem, handle)
+
 def client_batch_item_get_usage_allocation(
     unique_identifier: UniqueIdentifier | None,
     usage_limits_count: int,
@@ -4128,25 +4154,55 @@ def client_batch_item_sign(
     correlation_value: bytes | bytearray | memoryview | None = None,
     init_indicator: bool | None = None,
     final_indicator: bool | None = None,
+    deterministic: bool | None = None,
+    context_string: bytes | bytearray | memoryview | None = None,
+    external_mu: bool | None = None,
+    random: bytes | bytearray | memoryview | None = None,
 ) -> ClientBatchItem:
     """Create a Sign request item; KMIPKit never computes a digest or signature locally."""
     with _staging_buffer_scope() as staging_buffers:
         identifier, _ = _native_unique_identifier(unique_identifier, staging_buffers)
         digest_span, _ = _native_optional_span(digested_data, staging_buffers)
         correlation, _ = _native_optional_span(correlation_value, staging_buffers)
-        handle = _make_handle(
-            "kmipkit_client_batch_item_t",
-            "kmipkit_client_batch_item_sign",
-            (
-                identifier,
-                _native_structure(parameters),
-                _native_value(data),
-                digest_span,
-                correlation,
-                _native_optional_indicator(init_indicator),
-                _native_optional_indicator(final_indicator),
-            ),
-        )
+        if (
+            deterministic is None
+            and context_string is None
+            and external_mu is None
+            and random is None
+        ):
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_sign",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                ),
+            )
+        else:
+            context_span, _ = _native_optional_span(context_string, staging_buffers)
+            random_span, _ = _native_optional_span(random, staging_buffers)
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_sign_v2",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                    _native_optional_indicator(deterministic),
+                    context_span,
+                    _native_optional_indicator(external_mu),
+                    random_span,
+                ),
+            )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
@@ -4160,6 +4216,10 @@ def client_batch_item_signature_verify(
     correlation_value: bytes | bytearray | memoryview | None = None,
     init_indicator: bool | None = None,
     final_indicator: bool | None = None,
+    deterministic: bool | None = None,
+    context_string: bytes | bytearray | memoryview | None = None,
+    external_mu: bool | None = None,
+    random: bytes | bytearray | memoryview | None = None,
 ) -> ClientBatchItem:
     """Create a Signature Verify request item using opaque signature inputs."""
     with _staging_buffer_scope() as staging_buffers:
@@ -4167,20 +4227,47 @@ def client_batch_item_signature_verify(
         digest_span, _ = _native_optional_span(digested_data, staging_buffers)
         signature_span, _ = _native_optional_span(signature_data, staging_buffers)
         correlation, _ = _native_optional_span(correlation_value, staging_buffers)
-        handle = _make_handle(
-            "kmipkit_client_batch_item_t",
-            "kmipkit_client_batch_item_signature_verify",
-            (
-                identifier,
-                _native_structure(parameters),
-                _native_value(data),
-                digest_span,
-                signature_span,
-                correlation,
-                _native_optional_indicator(init_indicator),
-                _native_optional_indicator(final_indicator),
-            ),
-        )
+        if (
+            deterministic is None
+            and context_string is None
+            and external_mu is None
+            and random is None
+        ):
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_signature_verify",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    signature_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                ),
+            )
+        else:
+            context_span, _ = _native_optional_span(context_string, staging_buffers)
+            random_span, _ = _native_optional_span(random, staging_buffers)
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_signature_verify_v2",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    signature_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                    _native_optional_indicator(deterministic),
+                    context_span,
+                    _native_optional_indicator(external_mu),
+                    random_span,
+                ),
+            )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 

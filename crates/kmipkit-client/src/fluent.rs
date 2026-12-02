@@ -131,6 +131,12 @@ impl CryptographicUsageMask {
     }
 }
 
+impl From<i32> for CryptographicUsageMask {
+    fn from(raw: i32) -> Self {
+        Self::from_raw(raw)
+    }
+}
+
 impl BitOr for CryptographicUsageMask {
     type Output = Self;
 
@@ -1059,6 +1065,7 @@ pub struct DeriveKeyBuilder<'a> {
     execution: FluentBuilderExecution<'a>,
     object_type: Option<ObjectType>,
     unique_identifiers: Vec<UniqueIdentifier>,
+    id_placeholder: bool,
     derivation_method: Option<DerivationMethod>,
     derivation_parameters: Option<DerivationParameters>,
     attributes: Option<AttributeSet>,
@@ -1070,6 +1077,7 @@ impl<'a> DeriveKeyBuilder<'a> {
             execution: FluentBuilderExecution::new(client),
             object_type: None,
             unique_identifiers: Vec::new(),
+            id_placeholder: false,
             derivation_method: None,
             derivation_parameters: None,
             attributes: None,
@@ -1084,12 +1092,18 @@ impl<'a> DeriveKeyBuilder<'a> {
     }
 
     /// Appends one explicit source Unique Identifier in request order.
-    ///
-    /// §6.1.14 permits repeated identifiers but prohibits substituting the ID
-    /// Placeholder. The existing typed request validator enforces that rule.
     #[must_use]
     pub fn unique_identifier(mut self, identifier: UniqueIdentifier) -> Self {
+        self.id_placeholder = false;
         self.unique_identifiers.push(identifier);
+        self
+    }
+
+    /// Uses the KMIP 3.0 batch ID Placeholder as the source Unique Identifier (§6.1.19).
+    #[must_use]
+    pub fn with_id_placeholder(mut self) -> Self {
+        self.unique_identifiers.clear();
+        self.id_placeholder = true;
         self
     }
 
@@ -1132,7 +1146,7 @@ impl<'a> DeriveKeyBuilder<'a> {
         if self.object_type.is_none() {
             return Err(FluentBuildError::MissingDeriveKeyObjectType);
         }
-        if self.unique_identifiers.is_empty() {
+        if !self.id_placeholder && self.unique_identifiers.is_empty() {
             return Err(FluentBuildError::MissingDeriveKeyUniqueIdentifier);
         }
         if self.derivation_method.is_none() {
@@ -1147,37 +1161,90 @@ impl<'a> DeriveKeyBuilder<'a> {
         Ok(())
     }
 
+    fn build_validated_request(
+        object_type: ObjectType,
+        unique_identifiers: Vec<UniqueIdentifier>,
+        id_placeholder: bool,
+        derivation_method: DerivationMethod,
+        derivation_parameters: DerivationParameters,
+        attributes: AttributeSet,
+    ) -> Result<DeriveKeyRequest, FluentBuildError> {
+        let request = if id_placeholder {
+            DeriveKeyRequest::with_id_placeholder(
+                object_type,
+                derivation_method,
+                derivation_parameters,
+                attributes,
+            )
+        } else {
+            DeriveKeyRequest::new(
+                object_type,
+                unique_identifiers,
+                derivation_method,
+                derivation_parameters,
+                attributes,
+            )
+        };
+        if !request.validate().is_valid() {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        Ok(request)
+    }
+
     fn into_request_and_execution(
         self,
     ) -> Result<(DeriveKeyRequest, FluentBuilderExecution<'a>), FluentBuildError> {
         self.validate_required_fields()?;
-        let request = DeriveKeyRequest::new(
+        let request = Self::build_validated_request(
             self.object_type
                 .ok_or(FluentBuildError::MissingDeriveKeyObjectType)?,
             self.unique_identifiers,
+            self.id_placeholder,
             self.derivation_method
                 .ok_or(FluentBuildError::MissingDeriveKeyMethod)?,
             self.derivation_parameters
                 .ok_or(FluentBuildError::MissingDeriveKeyParameters)?,
             self.attributes
                 .ok_or(FluentBuildError::MissingDeriveKeyAttributes)?,
-        );
-        if !request.validate().is_valid() {
-            return Err(FluentBuildError::InvalidRequest);
-        }
+        )?;
         Ok((request, self.execution))
     }
 
-    /// Checks that every required Table 205 field has been supplied.
-    ///
-    /// The typed request validation also runs in [`Self::build`],
-    /// [`Self::to_batch_item`], and [`Self::execute`].
+    /// Checks that every required Table 205 field has been supplied and validates the typed request.
     ///
     /// # Errors
-    /// Returns the specific missing-field error for the first absent required
-    /// field.
+    /// Returns the specific missing-field or validation error.
     pub fn validate(&self) -> Result<(), FluentBuildError> {
-        self.validate_required_fields()
+        self.validate_required_fields()?;
+        let attributes_clone = self
+            .attributes
+            .as_ref()
+            .ok_or(FluentBuildError::MissingDeriveKeyAttributes)?
+            .as_items()
+            .iter()
+            .map(Item::try_clone)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| FluentBuildError::InvalidTtlvValue)?;
+        let attributes = AttributeSet::try_new(attributes_clone)
+            .map_err(|_| FluentBuildError::InvalidAttributeValue)?;
+        let derivation_parameters = self
+            .derivation_parameters
+            .as_ref()
+            .ok_or(FluentBuildError::MissingDeriveKeyParameters)?;
+        let cloned_params = derivation_parameters
+            .try_clone()
+            .map_err(|_| FluentBuildError::InvalidTtlvValue)?;
+        Self::build_validated_request(
+            self.object_type
+                .ok_or(FluentBuildError::MissingDeriveKeyObjectType)?,
+            self.unique_identifiers.clone(),
+            self.id_placeholder,
+            self.derivation_method
+                .ok_or(FluentBuildError::MissingDeriveKeyMethod)?,
+            cloned_params,
+            attributes,
+        )?;
+        Ok(())
     }
 
     /// Builds the existing typed Derive Key request without sending it.
@@ -3231,6 +3298,7 @@ pub struct CreateSymmetricKeyBuilder<'a> {
     usage_mask: Option<CryptographicUsageMask>,
     name: Option<String>,
     attributes: AttributeSet,
+    protection_storage_masks: Option<Structure>,
     positioned_attributes: Vec<(usize, Item)>,
     attribute_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
@@ -3246,6 +3314,7 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
             usage_mask: None,
             name: None,
             attributes: AttributeSet::new(),
+            protection_storage_masks: None,
             positioned_attributes: Vec::new(),
             attribute_error: None,
             options: None,
@@ -3387,6 +3456,29 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
         self
     }
 
+    /// Sets the optional Protection Storage Masks Structure.
+    #[must_use]
+    pub fn protection_storage_masks(mut self, value: Structure) -> Self {
+        self.protection_storage_masks = Some(value);
+        self
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
     /// Sets exchange-local options without changing client or batch policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -3516,8 +3608,15 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
 
         let attributes = insert_positioned_attributes(attributes, &self.positioned_attributes)?;
 
-        let request =
+        let mut request =
             CreateRequest::new(ObjectType::from_raw(SYMMETRIC_KEY_OBJECT_TYPE), attributes);
+        if let Some(masks) = &self.protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_protection_storage_masks(cloned);
+        }
         if !request.validate().is_valid() {
             return Err(FluentBuildError::InvalidRequest);
         }
@@ -4109,9 +4208,6 @@ impl<'a> CreateKeyPairBuilder<'a> {
         let algorithm = self
             .algorithm
             .ok_or(FluentBuildError::MissingCreateKeyPairAlgorithm)?;
-        let length = self
-            .length
-            .ok_or(FluentBuildError::MissingCreateKeyPairLength)?;
         let mut common = AttributeSet::new();
         common
             .try_push_typed(
@@ -4119,12 +4215,14 @@ impl<'a> CreateKeyPairBuilder<'a> {
                     .map_err(|_| FluentBuildError::InvalidAttributeValue)?, // COVERAGE-EXCLUDE: static tag and Enumeration are valid.
             )
             .map_err(|_| FluentBuildError::InvalidAttributeValue)?; // COVERAGE-EXCLUDE: typed Item matches its catalog marker.
-        common
-            .try_push_typed(
-                Attribute::<typed::CryptographicLength>::new(length)
-                    .map_err(|_| FluentBuildError::InvalidAttributeValue)?, // COVERAGE-EXCLUDE: static tag and Integer are valid.
-            )
-            .map_err(|_| FluentBuildError::InvalidAttributeValue)?; // COVERAGE-EXCLUDE: typed Item matches its catalog marker.
+        if let Some(length) = self.length {
+            common
+                .try_push_typed(
+                    Attribute::<typed::CryptographicLength>::new(length)
+                        .map_err(|_| FluentBuildError::InvalidAttributeValue)?, // COVERAGE-EXCLUDE: static tag and Integer are valid.
+                )
+                .map_err(|_| FluentBuildError::InvalidAttributeValue)?; // COVERAGE-EXCLUDE: typed Item matches its catalog marker.
+        }
         append_key_pair_attributes(&mut common, &self.common_attributes)?;
         let private = key_pair_attributes(
             self.private_usage_mask,
@@ -4432,7 +4530,7 @@ impl NewAttributeBuilderState {
 
 struct AttributeMutationBuilderState<'a> {
     client: Option<&'a mut Client>,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute: NewAttributeBuilderState,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
@@ -4449,8 +4547,8 @@ impl<'a> AttributeMutationBuilderState<'a> {
         }
     }
 
-    fn set_unique_identifier(&mut self, value: &str) {
-        self.unique_identifier = Some(value.to_owned());
+    fn set_unique_identifier(&mut self, value: UniqueIdentifier) {
+        self.unique_identifier = Some(value);
     }
 
     fn set_catalogued_attribute<D: AttributeDefinition>(&mut self, attribute: Attribute<D>) {
@@ -4484,10 +4582,14 @@ fn build_attribute_mutation_request<T>(
     state: &AttributeMutationBuilderState<'_>,
     missing_attribute_error: FluentBuildError,
     build: impl FnOnce(Option<String>, NewAttribute) -> T,
+    with_uid: impl FnOnce(T, UniqueIdentifier) -> T,
     validate: impl FnOnce(&T) -> Result<(), FluentBuildError>,
 ) -> Result<T, FluentBuildError> {
     let item = state.attribute.build_item(missing_attribute_error)?;
-    let request = build(state.unique_identifier.clone(), NewAttribute::new(item));
+    let mut request = build(None, NewAttribute::new(item));
+    if let Some(uid) = state.unique_identifier.clone() {
+        request = with_uid(request, uid);
+    }
     validate(&request)?;
     Ok(request)
 }
@@ -4533,7 +4635,7 @@ pub struct AddAttributeBuilder<'a> {
 /// require an explicitly typed TTLV Item.
 pub struct DeleteAttributeBuilder<'a> {
     client: Option<&'a mut Client>,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     current_attribute: Option<Item>,
     current_attribute_error: Option<FluentBuildError>,
     attribute_reference: Option<AttributeReference>,
@@ -4562,8 +4664,14 @@ impl<'a> DeleteAttributeBuilder<'a> {
 
     /// Sets the optional exact text Unique Identifier.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets the optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -4639,11 +4747,11 @@ impl<'a> DeleteAttributeBuilder<'a> {
             .transpose()
             .map_err(|_| FluentBuildError::InvalidTtlvValue)?
             .map(CurrentAttribute::new);
-        let request = DeleteAttributeRequest::new(
-            self.unique_identifier.clone(),
-            current_attribute,
-            self.attribute_reference.clone(),
-        );
+        let mut request =
+            DeleteAttributeRequest::new(None, current_attribute, self.attribute_reference.clone());
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -4721,6 +4829,7 @@ impl AddAttributeBuilder<'_> {
             &self.state,
             FluentBuildError::MissingAddAttributeAttribute,
             AddAttributeRequest::new,
+            AddAttributeRequest::with_unique_identifier,
             validate_fluent_request,
         )
     }
@@ -4794,7 +4903,7 @@ pub struct SetAttributeBuilder<'a> {
 trait AttributeMutationBuilderMethods<'client>: Sized {
     fn state_mut(&mut self) -> &mut AttributeMutationBuilderState<'client>;
 
-    fn update_unique_identifier(mut self, value: &str) -> Self {
+    fn update_unique_identifier(mut self, value: UniqueIdentifier) -> Self {
         self.state_mut().set_unique_identifier(value);
         self
     }
@@ -4862,6 +4971,12 @@ impl<'a> AddAttributeBuilder<'a> {
     /// Sets an optional exact text Unique Identifier.
     #[must_use]
     pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets an optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(self, value: UniqueIdentifier) -> Self {
         <AddAttributeBuilder<'a> as AttributeMutationBuilderMethods<'a>>::update_unique_identifier(
             self, value,
         )
@@ -4933,6 +5048,12 @@ impl<'a> SetAttributeBuilder<'a> {
     /// Sets an optional exact text Unique Identifier.
     #[must_use]
     pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets an optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(self, value: UniqueIdentifier) -> Self {
         <SetAttributeBuilder<'a> as AttributeMutationBuilderMethods<'a>>::update_unique_identifier(
             self, value,
         )
@@ -4992,6 +5113,7 @@ impl SetAttributeBuilder<'_> {
             &self.state,
             FluentBuildError::MissingSetAttributeAttribute,
             SetAttributeRequest::new,
+            SetAttributeRequest::with_unique_identifier,
             validate_fluent_request,
         )
     }
@@ -5054,7 +5176,7 @@ impl SetAttributeBuilder<'_> {
 /// A fluent builder for the existing typed Get Attributes request.
 pub struct GetAttributesBuilder<'a> {
     client: &'a mut Client,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_references: Vec<AttributeReference>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
@@ -5074,8 +5196,14 @@ impl<'a> GetAttributesBuilder<'a> {
     /// Selects a text Unique Identifier. Omit this method to preserve the
     /// protocol's optional identifier or batch placeholder behavior.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Selects a KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -5101,11 +5229,12 @@ impl<'a> GetAttributesBuilder<'a> {
     }
 
     fn construct_request(&self) -> Result<GetAttributesRequest, FluentBuildError> {
-        let request = GetAttributesRequest::try_new(
-            self.unique_identifier.clone(),
-            self.attribute_references.iter().cloned(),
-        )
-        .map_err(|_| FluentBuildError::InvalidRequest)?;
+        let mut request =
+            GetAttributesRequest::try_new(None, self.attribute_references.iter().cloned())
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -5171,7 +5300,7 @@ impl<'a> GetAttributesBuilder<'a> {
 /// A fluent builder for the existing typed Get Attribute List request.
 pub struct GetAttributeListBuilder<'a> {
     client: &'a mut Client,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
 }
@@ -5189,8 +5318,14 @@ impl<'a> GetAttributeListBuilder<'a> {
     /// Selects a text Unique Identifier. Omit this method to preserve the
     /// protocol's optional identifier or batch placeholder behavior.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Selects a KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -5209,7 +5344,10 @@ impl<'a> GetAttributeListBuilder<'a> {
     }
 
     fn construct_request(&self) -> Result<GetAttributeListRequest, FluentBuildError> {
-        let request = GetAttributeListRequest::new(self.unique_identifier.clone());
+        let mut request = GetAttributeListRequest::new(None);
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -5994,6 +6132,7 @@ impl ReplacementRequest for RecertifyRequest {
 struct ReplacementBuilderState<'a, R> {
     client: &'a mut Client,
     request: R,
+    build_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
 }
@@ -6003,9 +6142,14 @@ impl<'a, R: ReplacementRequest> ReplacementBuilderState<'a, R> {
         Self {
             client,
             request: R::new(),
+            build_error: None,
             options: None,
             asynchronous_indicator: None,
         }
+    }
+
+    fn record_error(&mut self, error: FluentBuildError) {
+        self.build_error.get_or_insert(error);
     }
 
     fn offset(mut self, value: u32) -> Self {
@@ -6034,10 +6178,16 @@ impl<'a, R: ReplacementRequest> ReplacementBuilderState<'a, R> {
     }
 
     fn validate(&self) -> Result<(), FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         validate_fluent_request(&self.request)
     }
 
     fn build_request(self) -> Result<R, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         validate_fluent_request(&self.request)?;
         Ok(self.request)
     }
@@ -6055,9 +6205,13 @@ impl<'a, R: ReplacementRequest> ReplacementBuilderState<'a, R> {
         let Self {
             client,
             request,
+            build_error,
             options,
             asynchronous_indicator,
         } = self;
+        if let Some(error) = build_error {
+            return Err(fluent_client_validation_error(error));
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,
@@ -6108,6 +6262,7 @@ impl<'a> RekeyBuilder<'a> {
         let mut structure = Structure::new();
         for item in value.into_items() {
             if structure.try_push(item).is_err() {
+                self.state.record_error(FluentBuildError::InvalidAttributeValue);
                 return self;
             }
         }
@@ -6129,9 +6284,14 @@ impl<'a> RekeyBuilder<'a> {
         mut self,
         value: kmipkit_protocol::ProtectionStorageMasks,
     ) -> Self {
-        if let Ok(structure) = value.into_ttlv() {
-            self.state.request =
-                std::mem::take(&mut self.state.request).with_protection_storage_masks(structure);
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.state.request =
+                    std::mem::take(&mut self.state.request).with_protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.state.record_error(FluentBuildError::InvalidAttributeValue);
+            }
         }
         self
     }
@@ -6156,7 +6316,7 @@ impl<'a> RekeyBuilder<'a> {
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if typed validation fails.
     pub fn validate(&self) -> Result<(), FluentBuildError> {
-        validate_fluent_request(&self.state.request)
+        self.state.validate()
     }
 
     /// Builds the existing typed request without sending it.
@@ -6403,6 +6563,7 @@ impl<'a> RecertifyBuilder<'a> {
         let mut structure = Structure::new();
         for item in value.into_items() {
             if structure.try_push(item).is_err() {
+                self.state.record_error(FluentBuildError::InvalidAttributeValue);
                 return self;
             }
         }
@@ -6424,8 +6585,13 @@ impl<'a> RecertifyBuilder<'a> {
         mut self,
         value: kmipkit_protocol::ProtectionStorageMasks,
     ) -> Self {
-        if let Ok(structure) = value.into_ttlv() {
-            self.state = self.state.protection_storage_masks(structure);
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.state = self.state.protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.state.record_error(FluentBuildError::InvalidAttributeValue);
+            }
         }
         self
     }
@@ -6535,6 +6701,9 @@ fn clone_value(value: ValueView<'_>) -> Result<Value, FluentBuildError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier(value.to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference(value.to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference(value.to_owned())),
         _ => Err(FluentBuildError::InvalidTtlvValue),
     }
 }
@@ -6703,10 +6872,24 @@ impl<'a> CheckBuilder<'a> {
         self
     }
 
-    /// Sets the optional raw Cryptographic Usage Mask, preserving unknown bits.
+    /// Sets the optional typed [`CryptographicUsageMask`].
     #[must_use]
-    pub const fn cryptographic_usage_mask(mut self, value: i32) -> Self {
+    pub const fn cryptographic_usage_mask(mut self, value: CryptographicUsageMask) -> Self {
+        self.cryptographic_usage_mask = Some(value.raw());
+        self
+    }
+
+    /// Sets the optional raw Cryptographic Usage Mask bits, preserving unknown bits.
+    #[must_use]
+    pub const fn cryptographic_usage_mask_bits(mut self, value: i32) -> Self {
         self.cryptographic_usage_mask = Some(value);
+        self
+    }
+
+    /// Sets the optional typed [`CryptographicUsageMask`].
+    #[must_use]
+    pub const fn usage_mask(mut self, value: CryptographicUsageMask) -> Self {
+        self.cryptographic_usage_mask = Some(value.raw());
         self
     }
 
@@ -7188,7 +7371,7 @@ fn copy_adjustment_value(
 /// A fluent builder for the existing typed Modify Attribute request.
 pub struct ModifyAttributeBuilder<'a> {
     client: &'a mut Client,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     current_attribute: Option<CurrentAttribute>,
     new_attribute: Option<NewAttribute>,
     options: Option<RequestOptions>,
@@ -7207,10 +7390,16 @@ impl<'a> ModifyAttributeBuilder<'a> {
         }
     }
 
-    /// Sets the optional KMIP Unique Identifier as caller-supplied text.
+    /// Sets the optional exact text Unique Identifier.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets the optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -7252,11 +7441,14 @@ impl<'a> ModifyAttributeBuilder<'a> {
                     .map_err(|_| FluentBuildError::InvalidTtlvValue)
             })
             .transpose()?;
-        let request = ModifyAttributeRequest::new(
-            self.unique_identifier.clone(),
+        let mut request = ModifyAttributeRequest::new(
+            None,
             current_attribute,
             copy_new_attribute(new_attribute)?,
         );
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)
     }
 
@@ -7280,11 +7472,11 @@ impl<'a> ModifyAttributeBuilder<'a> {
         let new_attribute = self
             .new_attribute
             .ok_or(FluentBuildError::MissingModifyAttributeValue)?;
-        let request = ModifyAttributeRequest::new(
-            self.unique_identifier,
-            self.current_attribute,
-            new_attribute,
-        );
+        let mut request =
+            ModifyAttributeRequest::new(None, self.current_attribute, new_attribute);
+        if let Some(uid) = self.unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -7320,8 +7512,10 @@ impl<'a> ModifyAttributeBuilder<'a> {
         let new_attribute = new_attribute
             .ok_or(FluentBuildError::MissingModifyAttributeValue)
             .map_err(fluent_client_validation_error)?;
-        let request =
-            ModifyAttributeRequest::new(unique_identifier, current_attribute, new_attribute);
+        let mut request = ModifyAttributeRequest::new(None, current_attribute, new_attribute);
+        if let Some(uid) = unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,
@@ -7336,7 +7530,7 @@ impl<'a> ModifyAttributeBuilder<'a> {
 /// A fluent builder for the existing typed Adjust Attribute request.
 pub struct AdjustAttributeBuilder<'a> {
     client: &'a mut Client,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_reference: Option<AttributeReference>,
     adjustment_type: Option<AdjustmentType>,
     adjustment_value: Option<AttributeAdjustmentValue>,
@@ -7357,10 +7551,16 @@ impl<'a> AdjustAttributeBuilder<'a> {
         }
     }
 
-    /// Sets the optional KMIP Unique Identifier as caller-supplied text.
+    /// Sets the optional exact text Unique Identifier.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets the optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -7406,12 +7606,15 @@ impl<'a> AdjustAttributeBuilder<'a> {
             .as_ref()
             .map(copy_adjustment_value)
             .transpose()?;
-        let request = AdjustAttributeRequest::new(
-            self.unique_identifier.clone(),
+        let mut request = AdjustAttributeRequest::new(
+            None,
             attribute_reference.clone(),
             adjustment_type,
             adjustment_value.map(AttributeAdjustmentValue::into_value),
         );
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)
     }
 
@@ -7438,13 +7641,16 @@ impl<'a> AdjustAttributeBuilder<'a> {
         let adjustment_type = self
             .adjustment_type
             .ok_or(FluentBuildError::MissingAdjustAttributeType)?;
-        let request = AdjustAttributeRequest::new(
-            self.unique_identifier,
+        let mut request = AdjustAttributeRequest::new(
+            None,
             attribute_reference,
             adjustment_type,
             self.adjustment_value
                 .map(AttributeAdjustmentValue::into_value),
         );
+        if let Some(uid) = self.unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -7484,12 +7690,15 @@ impl<'a> AdjustAttributeBuilder<'a> {
         let adjustment_type = adjustment_type
             .ok_or(FluentBuildError::MissingAdjustAttributeType)
             .map_err(fluent_client_validation_error)?;
-        let request = AdjustAttributeRequest::new(
-            unique_identifier,
+        let mut request = AdjustAttributeRequest::new(
+            None,
             attribute_reference,
             adjustment_type,
             adjustment_value.map(AttributeAdjustmentValue::into_value),
         );
+        if let Some(uid) = unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,

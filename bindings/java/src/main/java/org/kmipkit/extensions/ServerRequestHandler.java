@@ -89,6 +89,22 @@ public interface ServerRequestHandler {
             long queryFunctionFlags,
             S2cCapabilities outCapabilities);
 
+    /** Receives the full list of Query Function enumeration values without 32-bit bitmask truncation. */
+    default S2cOperationResult handleQuery(
+            ItemView item,
+            long[] queryFunctions,
+            S2cCapabilities outCapabilities) {
+        long flags = 0L;
+        if (queryFunctions != null) {
+            for (long fn : queryFunctions) {
+                if (fn >= 1L && fn <= 32L) {
+                    flags |= (1L << (fn - 1L));
+                }
+            }
+        }
+        return handleQuery(item, flags, outCapabilities);
+    }
+
     default S2cOperationResult handleSetEndpointRole(ItemView item, long targetRole) {
         return S2cOperationResult.failure(0x05L);
     }

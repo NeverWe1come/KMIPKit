@@ -443,6 +443,8 @@ public final class NativeExtensionRegistry {
     public static native long clientBatchItemDeriveKey(long objectType, int[] identifierKinds,
             byte[][] identifierTexts, long[] identifierNumbers, long derivationMethod,
             long derivationParameters, long attributes);
+    public static native long clientBatchItemDeriveKeyWithIdPlaceholder(
+            long objectType, long derivationMethod, long derivationParameters, long attributes);
     public static native long clientBatchItemEncrypt(
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
             long parameters, long data, @Nullable byte[] ivCounterNonce,
@@ -469,10 +471,21 @@ public final class NativeExtensionRegistry {
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
             long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] correlationValue,
             int initIndicator, int finalIndicator);
+    public static native long clientBatchItemSignV2(
+            int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
+            long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] correlationValue,
+            int initIndicator, int finalIndicator, int deterministic, @Nullable byte[] contextString,
+            int externalMu, @Nullable byte[] random);
     public static native long clientBatchItemSignatureVerify(
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
             long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] signatureData,
             @Nullable byte[] correlationValue, int initIndicator, int finalIndicator);
+    public static native long clientBatchItemSignatureVerifyV2(
+            int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
+            long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] signatureData,
+            @Nullable byte[] correlationValue, int initIndicator, int finalIndicator,
+            int deterministic, @Nullable byte[] contextString, int externalMu,
+            @Nullable byte[] random);
     public static native long registerRequestCreate(int objectType, long attributes, long object);
     public static native long registerRequestWithOpaqueObjectContext(long request, int context);
     public static native long registerRequestWithProtectionStorageMasks(long request, long masks);
@@ -935,6 +948,7 @@ public final class NativeExtensionRegistry {
     public static native Object[] incomingServerBatchItemNotifyV2(long rawBatch, int index);
     public static native Object[] incomingServerBatchItemPutV2(long rawBatch, int index);
     public static native long incomingServerBatchItemQuery(long rawBatch, int index);
+    public static native long[] incomingServerBatchItemQueryFunctions(long rawBatch, int index);
     public static native long incomingServerBatchItemSetEndpointRole(long rawBatch, int index);
 
     public static native long serverRequestDispatcherCreate();
@@ -958,6 +972,13 @@ public final class NativeExtensionRegistry {
             byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation);
     public static native long s2cQueryRespondWithCapabilitiesV3(
             int major, int minor, long queryFunctionFlags, long[] operations, long[] objectTypes,
+            @Nullable byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation,
+            long serverInformation, String[] applicationNamespaces, long[] attestationTypes,
+            long[] rngParameters, long[] profileInformation, long[] validationInformation,
+            long[] capabilityInformation, long[] clientRegistrationMethods,
+            long defaultsInformation, long protectionStorageMasks, long[] credentialInformation);
+    public static native long s2cQueryRespondWithCapabilitiesV4(
+            int major, int minor, long[] queryFunctions, long[] operations, long[] objectTypes,
             @Nullable byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation,
             long serverInformation, String[] applicationNamespaces, long[] attestationTypes,
             long[] rngParameters, long[] profileInformation, long[] validationInformation,

@@ -121,11 +121,8 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
     )
     batch_item4 = _ttlv_test_item(0x0042000F, 0x01, item4)
 
-    # Item 5: SetEndpointRole
-    role_payload = (
-        _ttlv_test_item(0x00420151, 0x05, _int_val(2))  # EndpointRole = SERVER (2)
-        + _ttlv_test_item(0x42009D, 0x07, "server 🔑".encode("utf-8"))
-    )
+    # Item 5: SetEndpointRole (normative EndpointRole only)
+    role_payload = _ttlv_test_item(0x00420151, 0x05, _int_val(2))  # EndpointRole = SERVER (2)
     item5 = (
         _ttlv_test_item(0x0042005C, 0x05, _int_val(0x00000032))  # SetEndpointRole
         + _ttlv_test_item(0x00420093, 0x08, b"item-role")
@@ -348,8 +345,8 @@ def test_server_request_dispatcher_full_dispatch_and_error_preservation() -> Non
                 ) -> tuple[S2cEndpointRoleResponse | None, S2cOperationResult]:
                     self.role_called = True
                     assert target_role == 2
-                    assert vendor_identification == "server 🔑"
-                    resp = S2cEndpointRoleResponse(1, "ack-vendor")
+                    assert vendor_identification is None
+                    resp = S2cEndpointRoleResponse(1)
                     return resp, S2cOperationResult.success()
 
             h = SuccessHandler()
@@ -778,10 +775,11 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
         reg = extensions.create_client_extension_registry((), extensions.default_extension_registry_limits())
         return extensions.create_client_configuration(reg)
 
-    # Test 1: limits=None
+    # Test 1: normative SetEndpointRole (limits=None, EndpointRole only)
     def handler1(stream: ssl.SSLSocket) -> None:
-        read_ttlv_frame(stream)
-        stream.sendall(_build_set_endpoint_role_response(1, "server-ack"))
+        wire = read_ttlv_frame(stream)
+        assert bytes.fromhex("42009D") not in wire
+        stream.sendall(_build_set_endpoint_role_response(1, None))
 
     port1, failures1, peer1 = start_tls13_mtls_peer(_FIXTURES, handler1)
     with client.Client.create_mtls(
@@ -793,11 +791,11 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
         resp1 = res1.set_endpoint_role_response
         assert resp1 is not None
         assert resp1.endpoint_role == 1
-        assert resp1.vendor_identification == "server-ack"
+        assert resp1.vendor_identification is None
     peer1.join(timeout=3)
     assert failures1.empty()
 
-    # Test 2: vendor_identification string
+    # Test 2: non-normative vendor_identification is rejected on client request and server response
     def handler2(stream: ssl.SSLSocket) -> None:
         read_ttlv_frame(stream)
         stream.sendall(_build_set_endpoint_role_response(2, "my-vendor-ack"))
@@ -806,13 +804,10 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
     with client.Client.create_mtls(
         _make_conf(), "127.0.0.1", port2, [client_cert_der], client_key_der, [server_cert_der], tls_server_name="localhost"
     ) as c2:
-        res2 = c2.set_endpoint_role(2, vendor_identification="custom-vendor")
-        assert res2.result_status == 0
-        assert res2.outcome == client.BatchOutcome.COMPLETED
-        resp2 = res2.set_endpoint_role_response
-        assert resp2 is not None
-        assert resp2.endpoint_role == 2
-        assert resp2.vendor_identification == "my-vendor-ack"
+        with pytest.raises(errors.InvalidInputError):
+            c2.set_endpoint_role(2, vendor_identification="custom-vendor")
+        with pytest.raises(errors.KmipKitError):
+            c2.set_endpoint_role(2)
     peer2.join(timeout=3)
     assert failures2.empty()
 
@@ -930,7 +925,7 @@ def test_s2c_strict_endpoint_role_checks_request_and_emits_only_standard_field()
         class Handler(_CriticalExtensionHandler):
             def handle_set_endpoint_role(self, item, target_role, vendor_identification=None):
                 self.calls += 1
-                return S2cEndpointRoleResponse(target_role, "legacy-ack"), S2cOperationResult.success()
+                return S2cEndpointRoleResponse(target_role), S2cOperationResult.success()
 
         handler = Handler()
         with (IncomingServerBatch.decode_ttlv(

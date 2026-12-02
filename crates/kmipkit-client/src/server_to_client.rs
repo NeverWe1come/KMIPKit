@@ -59,6 +59,11 @@ pub enum ServerRequestItemPayload {
     Query(ServerQueryRequest),
     /// Set Endpoint Role (§6.2.5 / §6.1.54).
     SetEndpointRole(SetEndpointRoleRequest),
+    /// Recognized S2C operation whose Request Payload failed OASIS field validation.
+    Malformed {
+        /// The operation enumeration.
+        operation: u32,
+    },
     /// Unrecognized or raw vendor operation.
     Unknown {
         /// The operation enumeration.
@@ -79,6 +84,10 @@ impl fmt::Debug for ServerRequestItemPayload {
             Self::SetEndpointRole(req) => {
                 formatter.debug_tuple("SetEndpointRole").field(req).finish()
             }
+            Self::Malformed { operation } => formatter
+                .debug_struct("Malformed")
+                .field("operation", operation)
+                .finish(),
             Self::Unknown { operation } => formatter
                 .debug_struct("Unknown")
                 .field("operation", operation)
@@ -234,51 +243,42 @@ impl IncomingServerBatch {
             let op = item_view.operation();
             let parsed = match op {
                 Some(DISCOVER_VERSIONS_OPERATION) => {
-                    let req = ServerDiscoverVersionsRequest::try_from_request_item(item_view)
-                        .map_err(|err| {
-                            ClientError::protocol(
-                                make_protocol_error(err),
-                                RequestDeliveryState::PossiblySent,
-                            )
-                        })?;
-                    ServerRequestItemPayload::DiscoverVersions(req)
+                    ServerDiscoverVersionsRequest::try_from_request_item(item_view).map_or(
+                        ServerRequestItemPayload::Malformed {
+                            operation: DISCOVER_VERSIONS_OPERATION,
+                        },
+                        ServerRequestItemPayload::DiscoverVersions,
+                    )
                 }
-                Some(NOTIFY_OPERATION) => {
-                    let req =
-                        ServerNotifyRequest::try_from_request_item(item_view).map_err(|err| {
-                            ClientError::protocol(
-                                make_protocol_error(err),
-                                RequestDeliveryState::PossiblySent,
-                            )
-                        })?;
-                    ServerRequestItemPayload::Notify(req)
-                }
+                Some(NOTIFY_OPERATION) => ServerNotifyRequest::try_from_request_item(item_view)
+                    .map_or(
+                        ServerRequestItemPayload::Malformed {
+                            operation: NOTIFY_OPERATION,
+                        },
+                        ServerRequestItemPayload::Notify,
+                    ),
                 Some(PUT_OPERATION) => ServerPutRequest::try_from_request_item(item_view).map_or(
-                    ServerRequestItemPayload::Unknown {
+                    ServerRequestItemPayload::Malformed {
                         operation: PUT_OPERATION,
                     },
                     ServerRequestItemPayload::Put,
                 ),
-                Some(QUERY_OPERATION) => {
-                    let req =
-                        ServerQueryRequest::try_from_request_item(item_view).map_err(|err| {
-                            ClientError::protocol(
-                                make_protocol_error(err),
-                                RequestDeliveryState::PossiblySent,
-                            )
-                        })?;
-                    ServerRequestItemPayload::Query(req)
-                }
+                Some(QUERY_OPERATION) => match ServerQueryRequest::try_from_request_item(item_view)
+                {
+                    Ok(req) if !req.query_functions().is_empty() => {
+                        ServerRequestItemPayload::Query(req)
+                    }
+                    _ => ServerRequestItemPayload::Malformed {
+                        operation: QUERY_OPERATION,
+                    },
+                },
                 Some(SET_ENDPOINT_ROLE_OPERATION) => {
-                    let req = SetEndpointRoleRequest::try_from_request_item(item_view).map_err(
-                        |err| {
-                            ClientError::protocol(
-                                make_protocol_error(err),
-                                RequestDeliveryState::PossiblySent,
-                            )
+                    SetEndpointRoleRequest::try_from_request_item(item_view).map_or(
+                        ServerRequestItemPayload::Malformed {
+                            operation: SET_ENDPOINT_ROLE_OPERATION,
                         },
-                    )?;
-                    ServerRequestItemPayload::SetEndpointRole(req)
+                        ServerRequestItemPayload::SetEndpointRole,
+                    )
                 }
                 Some(raw_op) => ServerRequestItemPayload::Unknown { operation: raw_op },
                 None => {
@@ -706,9 +706,7 @@ impl ServerRequestDispatcher {
             let unique_id = item_view.unique_batch_item_id().map(<[u8]>::to_vec);
             if !matches!(
                 item_view.payload,
-                ServerRequestItemPayload::Unknown {
-                    operation: PUT_OPERATION
-                }
+                ServerRequestItemPayload::Malformed { .. }
             ) {
                 handler.set_current_batch_item(&item_view);
             }
@@ -836,6 +834,18 @@ impl ServerRequestDispatcher {
                         }
                     }
                 }
+                ServerRequestItemPayload::Malformed { operation } => {
+                    item_failed = true;
+                    builder
+                        .add_failure_item(
+                            *operation,
+                            unique_id,
+                            ResultStatus::from_raw(1),
+                            Some(ResultReason::from_raw(0x07)),
+                            None,
+                        )
+                        .map_err(map_protocol_err)?;
+                }
                 ServerRequestItemPayload::Unknown { operation } => {
                     item_failed = true;
                     builder
@@ -843,20 +853,15 @@ impl ServerRequestDispatcher {
                             *operation,
                             unique_id,
                             ResultStatus::from_raw(1),
-                            Some(ResultReason::from_raw(if *operation == PUT_OPERATION {
-                                0x07
-                            } else {
-                                0x05
-                            })),
-                            (*operation != PUT_OPERATION)
-                                .then(|| "operation not supported".to_owned()),
+                            Some(ResultReason::from_raw(0x05)),
+                            Some("operation not supported".to_owned()),
                         )
                         .map_err(map_protocol_err)?;
                 }
             }
 
             if undo && item_failed {
-                let mut reverted = ServerResponseBuilder::with_version(batch.protocol_version());
+                let mut reverted = response_builder(batch.protocol_version(), proof);
                 for (operation, id) in completed {
                     reverted
                         .add_undone_item(operation, id)
@@ -1075,7 +1080,7 @@ impl RoleReversedSession {
         {
             return Err(invalid());
         }
-        let payload = SetEndpointRoleResponse::success(role, None)
+        let payload = SetEndpointRoleResponse::success(role)
             .to_ttlv_payload_strict()
             .map_err(map_protocol_err)?;
         let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
@@ -1128,7 +1133,7 @@ impl RoleReversedSession {
         response: &ResponseMessage,
         timeout: Option<Duration>,
     ) -> Result<(), ClientError> {
-        let mut bytes = Vec::new();
+        let mut bytes = zeroize::Zeroizing::new(Vec::new());
         response.with_ttlv(|view| {
             encode_structure_view(RESPONSE_MESSAGE_TAG, &view, &mut bytes);
         });
@@ -1231,7 +1236,11 @@ impl ClientListener {
             ListenerInner::Https(l) => {
                 let conn = l.accept(timeout).map_err(ClientError::transport)?;
                 Ok(ClientListenerConnection {
-                    inner: ConnectionInner::Https(conn, WireEncoding::Ttlv),
+                    inner: ConnectionInner::Https(
+                        conn,
+                        WireEncoding::Ttlv,
+                        CodecLimits::defaults(),
+                    ),
                     extension_registry: self.extension_registry.clone(),
                 })
             }
@@ -1241,7 +1250,7 @@ impl ClientListener {
 
 enum ConnectionInner {
     RawTls(RawTlsServerConnection),
-    Https(HttpsServerConnection, WireEncoding),
+    Https(HttpsServerConnection, WireEncoding, CodecLimits),
 }
 
 /// An established connection accepted by [`ClientListener`].
@@ -1256,7 +1265,7 @@ impl ClientListenerConnection {
     pub fn peer_addr(&self) -> SocketAddr {
         match &self.inner {
             ConnectionInner::RawTls(conn) => conn.peer_addr(),
-            ConnectionInner::Https(conn, _) => conn.peer_addr(),
+            ConnectionInner::Https(conn, _, _) => conn.peer_addr(),
         }
     }
 
@@ -1278,11 +1287,22 @@ impl ClientListenerConnection {
                     .map_err(ClientError::transport)?;
                 IncomingServerBatch::from_encoded_bytes(resp.as_bytes(), WireEncoding::Ttlv, limits)
             }
-            ConnectionInner::Https(conn, encoding) => {
+            ConnectionInner::Https(conn, encoding, cached_limits) => {
                 let (resp, enc) = conn
                     .recv_request(max_bytes, timeout)
                     .map_err(ClientError::transport)?;
                 *encoding = enc;
+                *cached_limits = CodecLimits::new(
+                    limits.max_message_bytes(),
+                    limits.max_structure_depth(),
+                    limits.max_elements(),
+                )
+                .map_err(|error| {
+                    ClientError::protocol(
+                        make_protocol_error(error),
+                        RequestDeliveryState::NotSent,
+                    )
+                })?;
                 IncomingServerBatch::from_encoded_bytes(resp.as_bytes(), enc, limits)
             }
         }
@@ -1310,18 +1330,17 @@ impl ClientListenerConnection {
             ConnectionInner::RawTls(conn) => conn
                 .send_response(&binary_response(), timeout)
                 .map_err(ClientError::transport),
-            ConnectionInner::Https(conn, WireEncoding::Ttlv) => conn
+            ConnectionInner::Https(conn, WireEncoding::Ttlv, _) => conn
                 .send_response(&binary_response(), WireEncoding::Ttlv, timeout)
                 .map_err(ClientError::transport),
-            ConnectionInner::Https(conn, encoding) => {
-                let text = crate::execute::render_response_message(
-                    response,
-                    &CodecLimits::defaults(),
-                    *encoding,
-                )
-                .map_err(|error| {
-                    ClientError::protocol(make_protocol_error(error), RequestDeliveryState::NotSent)
-                })?;
+            ConnectionInner::Https(conn, encoding, limits) => {
+                let text = crate::execute::render_response_message(response, limits, *encoding)
+                    .map_err(|error| {
+                        ClientError::protocol(
+                            make_protocol_error(error),
+                            RequestDeliveryState::NotSent,
+                        )
+                    })?;
                 conn.send_response(text.as_bytes(), *encoding, timeout)
                     .map_err(ClientError::transport)
             }
@@ -1358,7 +1377,7 @@ impl ClientListenerConnection {
     pub fn close(&mut self) -> Result<(), ClientError> {
         match &mut self.inner {
             ConnectionInner::RawTls(conn) => conn.close().map_err(ClientError::transport),
-            ConnectionInner::Https(conn, _) => conn.close().map_err(ClientError::transport),
+            ConnectionInner::Https(conn, _, _) => conn.close().map_err(ClientError::transport),
         }
     }
 }

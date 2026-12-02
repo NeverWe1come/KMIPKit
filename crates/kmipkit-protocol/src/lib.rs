@@ -207,10 +207,10 @@ pub use kem::{
 };
 pub use key_block::{KeyBlock, KeyBlockValue, KeyValue};
 pub use key_material::{
-    KeyMaterial, TransparentDhPrivateKey, TransparentDhPublicKey, TransparentDsaPrivateKey,
-    TransparentDsaPublicKey, TransparentEcPrivateKey, TransparentEcPublicKey,
-    TransparentRsaPrivateKey, TransparentRsaPublicKey, TransparentSymmetricKey,
-    expected_key_material_item_type,
+    KeyMaterial, SeedPrivateKey, TransparentDhPrivateKey, TransparentDhPublicKey,
+    TransparentDsaPrivateKey, TransparentDsaPublicKey, TransparentEcPrivateKey,
+    TransparentEcPublicKey, TransparentRsaPrivateKey, TransparentRsaPublicKey,
+    TransparentSymmetricKey, expected_key_material_item_type,
 };
 pub use key_wrapping::{EncryptionKeyInformation, KeyWrappingData, MacSignatureKeyInformation};
 pub use kmip30_operations::{

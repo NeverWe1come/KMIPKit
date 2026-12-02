@@ -90,7 +90,7 @@ def test_remaining_builders_exercise_builders_options_and_owned_resources() -> N
         .certificate(structure),
         fluent_remaining.SetConstraintsBuilder(None, structure),
         fluent_remaining.SetDefaultsBuilder().defaults_information(structure),
-        fluent_remaining.SetEndpointRoleBuilder(None, 1).vendor_identification("KMIPKit"),
+        fluent_remaining.SetEndpointRoleBuilder(None, 1),
         fluent_remaining.ValidateBuilder()
         .certificate(structure)
         .unique_identifier(identifier)

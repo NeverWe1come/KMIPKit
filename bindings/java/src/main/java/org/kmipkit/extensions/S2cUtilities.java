@@ -195,6 +195,52 @@ public final class S2cUtilities {
                         protectionMasks, credInfo), null));
     }
 
+    /** Builds a Query response using explicit Query Function codes without 32-bit bitmask truncation. */
+    public static TtlvStructure queryRespond(
+            ProtocolVersion version,
+            long[] queryFunctions,
+            S2cCapabilities capabilities) {
+        if (version == null) {
+            throw new InvalidInputException("protocol version is required");
+        }
+        if (queryFunctions == null) {
+            throw new InvalidInputException("queryFunctions must not be null");
+        }
+        if (capabilities == null) {
+            throw new InvalidInputException("capabilities must not be null");
+        }
+        for (long fn : queryFunctions) {
+            if (fn < 0 || fn > MAX_UINT32) {
+                throw new InvalidInputException("query function out of uint32 range: " + fn);
+            }
+        }
+        long[] ops = toLongArray(capabilities.operations());
+        long[] ots = toLongArray(capabilities.objectTypes());
+        long[] exts = toLongArray(capabilities.extensionTags());
+        byte[] vendorBytes = capabilities.vendorIdentification() == null
+                ? null
+                : capabilities.vendorIdentification().getBytes(StandardCharsets.UTF_8);
+        long serverInfo = capabilities.serverInformationHandle();
+        String[] appNamespaces = capabilities.applicationNamespaces().toArray(String[]::new);
+        long[] attTypes = toLongArray(capabilities.attestationTypes());
+        long[] rngParams = S2cCapabilities.structureHandles(capabilities.rngParameters());
+        long[] profInfo = S2cCapabilities.structureHandles(capabilities.profileInformation());
+        long[] valInfo = S2cCapabilities.structureHandles(capabilities.validationInformation());
+        long[] capInfo = S2cCapabilities.structureHandles(capabilities.capabilityInformation());
+        long[] regMethods = toLongArray(capabilities.clientRegistrationMethods());
+        long defaultsInfo = capabilities.defaultsInformationHandle();
+        long protectionMasks = capabilities.protectionStorageMasksHandle();
+        long[] credInfo = S2cCapabilities.structureHandles(capabilities.credentialInformation());
+
+        NativeExtensionRegistry.ensureLoaded();
+        return NativeHandle.withNativeHandles(() -> TtlvStructure.fromNative(
+                NativeExtensionRegistry.s2cQueryRespondWithCapabilitiesV4(
+                        version.major(), version.minor(), queryFunctions, ops, ots, vendorBytes, exts,
+                        capabilities.extensionInformationHandles(), serverInfo, appNamespaces, attTypes,
+                        rngParams, profInfo, valInfo, capInfo, regMethods, defaultsInfo,
+                        protectionMasks, credInfo), null));
+    }
+
     /**
      * Validates whether a request batch item conforms to a KMIP Server-to-Client Notify request.
      *

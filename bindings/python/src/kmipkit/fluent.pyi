@@ -439,6 +439,12 @@ class _DigestInput:
 class _SignatureInput:
     def signature_data(self, value: bytes | bytearray | memoryview) -> Self: ...
 
+class _PqcSignInput:
+    def deterministic(self, value: bool) -> Self: ...
+    def context_string(self, value: bytes | bytearray | memoryview) -> Self: ...
+    def external_mu(self, value: bool) -> Self: ...
+    def random(self, value: bytes | bytearray | memoryview) -> Self: ...
+
 class _MacInput:
     def mac_data(self, value: bytes | bytearray | memoryview) -> Self: ...
 
@@ -446,9 +452,9 @@ class EncryptBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _CipherInput)
     """Rust-backed fluent builder for a typed KMIP Encrypt request."""
 class DecryptBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _CipherInput, _DecryptInput):
     """Rust-backed fluent builder for a typed KMIP Decrypt request."""
-class SignBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput):
+class SignBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput, _PqcSignInput):
     """Rust-backed fluent builder for a typed KMIP Sign request."""
-class SignatureVerifyBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput, _SignatureInput):
+class SignatureVerifyBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput, _SignatureInput, _PqcSignInput):
     """Rust-backed fluent builder for a typed KMIP Signature Verify request."""
 class MacBuilder(_CryptoOperationBuilder, _KeyIdentifierInput):
     """Rust-backed fluent builder for a typed KMIP MAC request."""

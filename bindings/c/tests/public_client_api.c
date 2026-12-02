@@ -771,7 +771,9 @@ int kmipkit_public_locate_revoke_fluent_probe(void) {
         kmipkit_locate_builder_set_offset_items(locate, INT32_C(0)) != INT32_C(0) ||
         kmipkit_locate_builder_set_storage_status_mask(locate, UINT32_C(1)) != INT32_C(0) ||
         kmipkit_locate_builder_set_object_group_member(locate, UINT32_C(1)) != INT32_C(0) ||
-        kmipkit_locate_builder_set_asynchronous_indicator(locate, UINT32_C(4)) != INT32_C(0) ||
+        kmipkit_locate_builder_set_asynchronous_indicator(locate, UINT32_C(4)) !=
+            KMIPKIT_ERROR_INVALID_INPUT ||
+        kmipkit_locate_builder_set_asynchronous_indicator(locate, UINT32_C(2)) != INT32_C(0) ||
         kmipkit_locate_builder_validate(locate) != INT32_C(0) ||
         kmipkit_locate_builder_build_batch_item(locate, &locate_item) != INT32_C(0) ||
         locate_item == NULL ||
@@ -817,7 +819,9 @@ int kmipkit_public_locate_revoke_fluent_probe(void) {
             revoke, invalid_utf8, (uint64_t)sizeof(invalid_utf8)) != KMIPKIT_ERROR_INVALID_INPUT ||
         kmipkit_revoke_builder_set_compromise_occurrence_date(revoke, INT64_C(1700000000)) !=
             INT32_C(0) ||
-        kmipkit_revoke_builder_set_asynchronous_indicator(revoke, UINT32_C(5)) != INT32_C(0) ||
+        kmipkit_revoke_builder_set_asynchronous_indicator(revoke, UINT32_C(5)) !=
+            KMIPKIT_ERROR_INVALID_INPUT ||
+        kmipkit_revoke_builder_set_asynchronous_indicator(revoke, UINT32_C(3)) != INT32_C(0) ||
         kmipkit_revoke_builder_validate(revoke) != INT32_C(0) ||
         kmipkit_revoke_builder_build_batch_item(revoke, &revoke_item) != INT32_C(0) ||
         revoke_item == NULL ||

@@ -646,6 +646,10 @@ struct CryptoOperationBuilder {
     correlation_value: Option<Zeroizing<Vec<u8>>>,
     init_indicator: Option<bool>,
     final_indicator: Option<bool>,
+    deterministic: Option<bool>,
+    context_string: Option<Zeroizing<Vec<u8>>>,
+    external_mu: Option<bool>,
+    random: Option<Zeroizing<Vec<u8>>>,
     asynchronous_indicator: Option<u32>,
 }
 
@@ -743,6 +747,10 @@ impl CryptoOperationBuilder {
             correlation_value: None,
             init_indicator: None,
             final_indicator: None,
+            deterministic: None,
+            context_string: None,
+            external_mu: None,
+            random: None,
             asynchronous_indicator: None,
         }
     }
@@ -5488,6 +5496,42 @@ fn optional_indicator(value: u8) -> FfiResult<Option<bool>> {
     }
 }
 
+pub(in crate::extension_registry) fn validate_asynchronous_indicator(value: u32) -> FfiResult<u32> {
+    const ENUMERATION_EXTENSION_MIN: u32 = 0x8000_0000;
+    const ENUMERATION_EXTENSION_MAX: u32 = 0x8fff_ffff;
+    const ASYNCHRONOUS_INDICATOR_MIN: u32 =
+        kmipkit_protocol::named_values_generated::values::enumeration::asynchronous_indicator::MANDATORY;
+    const ASYNCHRONOUS_INDICATOR_MAX: u32 =
+        kmipkit_protocol::named_values_generated::values::enumeration::asynchronous_indicator::PROHIBITED;
+    if (ASYNCHRONOUS_INDICATOR_MIN..=ASYNCHRONOUS_INDICATOR_MAX).contains(&value)
+        || (ENUMERATION_EXTENSION_MIN..=ENUMERATION_EXTENSION_MAX).contains(&value)
+    {
+        Ok(value)
+    } else {
+        Err(ERROR_INVALID_INPUT)
+    }
+}
+
+fn copy_optional_bytes_vec(
+    span: *const crate::kmipkit_byte_span_v1_t,
+) -> FfiResult<Option<Zeroizing<Vec<u8>>>> {
+    if span.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: the C caller promises a readable aligned byte-span record for this call.
+    if !span.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let span = unsafe { span.read() };
+    let bytes = input_span(span.data, span.length, MAX_FFI_INPUT_BYTES)?;
+    let mut owned = Zeroizing::new(Vec::new());
+    owned
+        .try_reserve_exact(bytes.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    owned.extend_from_slice(bytes);
+    Ok(Some(owned))
+}
+
 fn with_cryptographic_framing<T>(
     mut request: T,
     correlation: Option<SecretBytes>,
@@ -6213,6 +6257,35 @@ pub extern "C" fn kmipkit_client_batch_item_derive_key(
         SUCCESS
     })
 }
+/// Creates a typed KMIP 3.0 Derive Key batch item targeting the batch ID Placeholder (§6.1.19).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_derive_key_with_id_placeholder_v1(
+    object_type: u32,
+    derivation_method: u32,
+    derivation_parameters: *mut kmipkit_ttlv_structure_t,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        let parameters = try_ffi!(derive_key_parameters_from_handle(derivation_parameters));
+        let Some(attributes) = try_ffi!(copy_attribute_set_handle(attributes, true)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let request = DeriveKeyRequest::with_id_placeholder(
+            ObjectType::from_raw(object_type),
+            DerivationMethod::from_raw(derivation_method),
+            parameters,
+            attributes,
+        );
+        *out = match batch_item_handle(ClientRequest::DeriveKey(request)) {
+            Ok(item) => item,
+            Err(status) => return record_ffi_error(status),
+        };
+        SUCCESS
+    })
+}
+
 /// Creates a typed Get Usage Allocation request from KMIP 2.1 §6.1.23, Table 232.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_get_usage_allocation(
@@ -7288,6 +7361,63 @@ pub extern "C" fn kmipkit_client_batch_item_mac_verify(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_sign_batch_item(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    let out = out_slot!(out_item);
+    let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+    let parameters = try_ffi!(copy_structure_handle(parameters, false));
+    let data = try_ffi!(copy_operation_data(data));
+    let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
+    let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
+    let init_indicator = try_ffi!(optional_indicator(init_indicator));
+    let final_indicator = try_ffi!(optional_indicator(final_indicator));
+    let deterministic = try_ffi!(optional_indicator(deterministic));
+    let context_string = try_ffi!(copy_optional_bytes_vec(context_string));
+    let external_mu = try_ffi!(optional_indicator(external_mu));
+    let random = try_ffi!(copy_optional_bytes_vec(random));
+    let mut request = SignRequest::new();
+    if let Some(identifier) = identifier {
+        request = request.with_unique_identifier(identifier);
+    }
+    if let Some(parameters) = parameters {
+        request = request.with_cryptographic_parameters(parameters);
+    }
+    if let Some(data) = data {
+        request = request.with_data(data);
+    }
+    if let Some(digested_data) = digested_data {
+        request = request.with_digested_data(digested_data);
+    }
+    if let Some(deterministic) = deterministic {
+        request = request.with_deterministic(deterministic);
+    }
+    if let Some(context_string) = context_string {
+        request = request.with_context_string(context_string.to_vec());
+    }
+    if let Some(external_mu) = external_mu {
+        request = request.with_external_mu(external_mu);
+    }
+    if let Some(random) = random {
+        request = request.with_random(random.to_vec());
+    }
+    request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
+    *out = try_ffi!(batch_item_handle(ClientRequest::Sign(request)));
+    SUCCESS
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_sign(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
@@ -7300,30 +7430,54 @@ pub extern "C" fn kmipkit_client_batch_item_sign(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        let out = out_slot!(out_item);
-        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
-        let parameters = try_ffi!(copy_structure_handle(parameters, false));
-        let data = try_ffi!(copy_operation_data(data));
-        let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
-        let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
-        let init_indicator = try_ffi!(optional_indicator(init_indicator));
-        let final_indicator = try_ffi!(optional_indicator(final_indicator));
-        let mut request = SignRequest::new();
-        if let Some(identifier) = identifier {
-            request = request.with_unique_identifier(identifier);
-        }
-        if let Some(parameters) = parameters {
-            request = request.with_cryptographic_parameters(parameters);
-        }
-        if let Some(data) = data {
-            request = request.with_data(data);
-        }
-        if let Some(digested_data) = digested_data {
-            request = request.with_digested_data(digested_data);
-        }
-        request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
-        *out = try_ffi!(batch_item_handle(ClientRequest::Sign(request)));
-        SUCCESS
+        build_sign_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            0,
+            ptr::null(),
+            0,
+            ptr::null(),
+            out_item,
+        )
+    })
+}
+
+/// Creates a Sign batch item with optional KMIP 3.0 PQC fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_sign_v2(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        build_sign_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            deterministic,
+            context_string,
+            external_mu,
+            random,
+            out_item,
+        )
     })
 }
 
@@ -7360,6 +7514,68 @@ pub extern "C" fn kmipkit_client_batch_item_rng_seed(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_signature_verify_batch_item(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    signature_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    let out = out_slot!(out_item);
+    let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+    let parameters = try_ffi!(copy_structure_handle(parameters, false));
+    let data = try_ffi!(copy_operation_data(data));
+    let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
+    let signature_data = try_ffi!(copy_optional_secret_span(signature_data));
+    let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
+    let init_indicator = try_ffi!(optional_indicator(init_indicator));
+    let final_indicator = try_ffi!(optional_indicator(final_indicator));
+    let deterministic = try_ffi!(optional_indicator(deterministic));
+    let context_string = try_ffi!(copy_optional_bytes_vec(context_string));
+    let external_mu = try_ffi!(optional_indicator(external_mu));
+    let random = try_ffi!(copy_optional_bytes_vec(random));
+    let mut request = SignatureVerifyRequest::new();
+    if let Some(identifier) = identifier {
+        request = request.with_unique_identifier(identifier);
+    }
+    if let Some(parameters) = parameters {
+        request = request.with_cryptographic_parameters(parameters);
+    }
+    if let Some(data) = data {
+        request = request.with_data(data);
+    }
+    if let Some(digested_data) = digested_data {
+        request = request.with_digested_data(digested_data);
+    }
+    if let Some(signature_data) = signature_data {
+        request = request.with_signature_data(signature_data);
+    }
+    if let Some(deterministic) = deterministic {
+        request = request.with_deterministic(deterministic);
+    }
+    if let Some(context_string) = context_string {
+        request = request.with_context_string(context_string.to_vec());
+    }
+    if let Some(external_mu) = external_mu {
+        request = request.with_external_mu(external_mu);
+    }
+    if let Some(random) = random {
+        request = request.with_random(random.to_vec());
+    }
+    request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
+    *out = try_ffi!(batch_item_handle(ClientRequest::SignatureVerify(request)));
+    SUCCESS
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_signature_verify(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
@@ -7373,34 +7589,57 @@ pub extern "C" fn kmipkit_client_batch_item_signature_verify(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        let out = out_slot!(out_item);
-        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
-        let parameters = try_ffi!(copy_structure_handle(parameters, false));
-        let data = try_ffi!(copy_operation_data(data));
-        let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
-        let signature_data = try_ffi!(copy_optional_secret_span(signature_data));
-        let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
-        let init_indicator = try_ffi!(optional_indicator(init_indicator));
-        let final_indicator = try_ffi!(optional_indicator(final_indicator));
-        let mut request = SignatureVerifyRequest::new();
-        if let Some(identifier) = identifier {
-            request = request.with_unique_identifier(identifier);
-        }
-        if let Some(parameters) = parameters {
-            request = request.with_cryptographic_parameters(parameters);
-        }
-        if let Some(data) = data {
-            request = request.with_data(data);
-        }
-        if let Some(digested_data) = digested_data {
-            request = request.with_digested_data(digested_data);
-        }
-        if let Some(signature_data) = signature_data {
-            request = request.with_signature_data(signature_data);
-        }
-        request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
-        *out = try_ffi!(batch_item_handle(ClientRequest::SignatureVerify(request)));
-        SUCCESS
+        build_signature_verify_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            signature_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            0,
+            ptr::null(),
+            0,
+            ptr::null(),
+            out_item,
+        )
+    })
+}
+
+/// Creates a Signature Verify batch item with optional KMIP 3.0 PQC fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_signature_verify_v2(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    signature_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        build_signature_verify_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            signature_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            deterministic,
+            context_string,
+            external_mu,
+            random,
+            out_item,
+        )
     })
 }
 

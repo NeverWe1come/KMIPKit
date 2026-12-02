@@ -409,6 +409,14 @@ else:
         kmipkit_crypto_operation_builder_t *, uint8_t);
     int32_t kmipkit_crypto_operation_builder_set_final_indicator(
         kmipkit_crypto_operation_builder_t *, uint8_t);
+    int32_t kmipkit_crypto_operation_builder_set_deterministic(
+        kmipkit_crypto_operation_builder_t *, uint8_t);
+    int32_t kmipkit_crypto_operation_builder_set_context_string(
+        kmipkit_crypto_operation_builder_t *, const kmipkit_byte_span_v1_t *);
+    int32_t kmipkit_crypto_operation_builder_set_external_mu(
+        kmipkit_crypto_operation_builder_t *, uint8_t);
+    int32_t kmipkit_crypto_operation_builder_set_random(
+        kmipkit_crypto_operation_builder_t *, const kmipkit_byte_span_v1_t *);
     int32_t kmipkit_crypto_operation_builder_set_asynchronous_indicator(
         kmipkit_crypto_operation_builder_t *, uint32_t);
     int32_t kmipkit_crypto_operation_builder_build_batch_item(
@@ -1364,6 +1372,12 @@ else:
         kmipkit_ttlv_structure_t *derivation_parameters,
         kmipkit_ttlv_structure_t *attributes,
         kmipkit_client_batch_item_t **out_item);
+    int32_t kmipkit_client_batch_item_derive_key_with_id_placeholder_v1(
+        uint32_t object_type,
+        uint32_t derivation_method,
+        kmipkit_ttlv_structure_t *derivation_parameters,
+        kmipkit_ttlv_structure_t *attributes,
+        kmipkit_client_batch_item_t **out_item);
     int32_t kmipkit_client_batch_item_export(
         const kmipkit_unique_identifier_v1_t *unique_identifier,
         uint8_t has_key_format_type,
@@ -1564,6 +1578,19 @@ else:
         uint8_t init_indicator,
         uint8_t final_indicator,
         kmipkit_client_batch_item_t **out_item);
+    int32_t kmipkit_client_batch_item_sign_v2(
+        const kmipkit_unique_identifier_v1_t *unique_identifier,
+        kmipkit_ttlv_structure_t *parameters,
+        kmipkit_ttlv_value_t *data,
+        const kmipkit_byte_span_v1_t *digested_data,
+        const kmipkit_byte_span_v1_t *correlation_value,
+        uint8_t init_indicator,
+        uint8_t final_indicator,
+        uint8_t deterministic,
+        const kmipkit_byte_span_v1_t *context_string,
+        uint8_t external_mu,
+        const kmipkit_byte_span_v1_t *random,
+        kmipkit_client_batch_item_t **out_item);
     int32_t kmipkit_client_batch_item_signature_verify(
         const kmipkit_unique_identifier_v1_t *unique_identifier,
         kmipkit_ttlv_structure_t *parameters,
@@ -1573,6 +1600,20 @@ else:
         const kmipkit_byte_span_v1_t *correlation_value,
         uint8_t init_indicator,
         uint8_t final_indicator,
+        kmipkit_client_batch_item_t **out_item);
+    int32_t kmipkit_client_batch_item_signature_verify_v2(
+        const kmipkit_unique_identifier_v1_t *unique_identifier,
+        kmipkit_ttlv_structure_t *parameters,
+        kmipkit_ttlv_value_t *data,
+        const kmipkit_byte_span_v1_t *digested_data,
+        const kmipkit_byte_span_v1_t *signature_data,
+        const kmipkit_byte_span_v1_t *correlation_value,
+        uint8_t init_indicator,
+        uint8_t final_indicator,
+        uint8_t deterministic,
+        const kmipkit_byte_span_v1_t *context_string,
+        uint8_t external_mu,
+        const kmipkit_byte_span_v1_t *random,
         kmipkit_client_batch_item_t **out_item);
     int32_t kmipkit_client_batch_item_discover_versions(
         kmipkit_client_batch_item_t **out_item);
@@ -2645,6 +2686,12 @@ else:
         kmipkit_incoming_server_batch_t * batch,
         uint32_t item_index,
         uint32_t * out_query_function_flags);
+    int32_t kmipkit_incoming_server_batch_item_query_functions_v1(
+        kmipkit_incoming_server_batch_t * batch,
+        uint32_t item_index,
+        uint32_t * out_query_functions,
+        uint64_t capacity,
+        uint64_t * out_count);
     int32_t kmipkit_incoming_server_batch_item_set_endpoint_role(
         kmipkit_incoming_server_batch_t * batch,
         uint32_t item_index,
@@ -2752,6 +2799,12 @@ else:
         kmipkit_ttlv_structure_t ** out_structure);
     int32_t kmipkit_s2c_query_respond_with_capabilities_v3(
         uint32_t query_function_flags,
+        kmipkit_protocol_version_v1_t version,
+        const kmipkit_s2c_capabilities_v3_t * capabilities,
+        kmipkit_ttlv_structure_t ** out_structure);
+    int32_t kmipkit_s2c_query_respond_with_capabilities_v4(
+        const uint32_t * query_functions,
+        uint64_t query_function_count,
         kmipkit_protocol_version_v1_t version,
         const kmipkit_s2c_capabilities_v3_t * capabilities,
         kmipkit_ttlv_structure_t ** out_structure);

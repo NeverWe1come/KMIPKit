@@ -300,6 +300,26 @@ class _CtypesServerRequestHandlerV8(ctypes.Structure):
     ]
 
 
+_QUERY_V9_CALLBACK = ctypes.CFUNCTYPE(
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.POINTER(_CtypesServerRequestItemViewV1),
+    ctypes.POINTER(ctypes.c_uint32),
+    ctypes.c_uint64,
+    ctypes.POINTER(_CtypesS2cCapabilitiesV3),
+    ctypes.POINTER(_CtypesS2cOperationResultV1),
+)
+
+
+class _CtypesServerRequestHandlerV9(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesServerRequestHandlerV8),
+        ("handle_query_v4", _QUERY_V9_CALLBACK),
+    ]
+
+
 # --- Data models ---
 
 @dataclass(frozen=True, slots=True)
@@ -540,6 +560,18 @@ class ServerRequestHandler(ABC):
     ) -> tuple[S2cCapabilities, S2cOperationResult]:
         """Handle Query. Must be implemented by caller."""
         ...
+
+    def handle_query_functions(
+        self,
+        item_view: ItemView,
+        query_functions: tuple[int, ...],
+    ) -> tuple[S2cCapabilities, S2cOperationResult]:
+        """Handle Query with the full tuple of raw Query Function codes (supports > 32 and vendor codes)."""
+        flags = 0
+        for fn in query_functions:
+            if 1 <= fn <= 32:
+                flags |= 1 << (fn - 1)
+        return self.handle_query(item_view, flags)
 
     def handle_set_endpoint_role(
         self,
@@ -1486,6 +1518,27 @@ class IncomingServerBatch(_S2cHandle):
             )
         return int(flags[0])
 
+    def query_functions_item(self, index: int) -> tuple[int, ...]:
+        """Returns all raw Query Function codes (including > 32 and vendor extensions) without truncation."""
+        raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
+        count = _client_ffi.new("uint64_t *")
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                _client_lib.kmipkit_incoming_server_batch_item_query_functions_v1(
+                    self._pointer(), raw_idx, _client_ffi.NULL, 0, count
+                )
+            )
+            total = int(count[0])
+            if total == 0:
+                return ()
+            buf = _client_ffi.new("uint32_t[]", total)
+            errors.raise_for_status(
+                _client_lib.kmipkit_incoming_server_batch_item_query_functions_v1(
+                    self._pointer(), raw_idx, buf, total, count
+                )
+            )
+            return tuple(int(buf[i]) for i in range(int(count[0])))
+
     def set_endpoint_role_item(self, index: int) -> int:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
         role = _client_ffi.new("uint32_t *")
@@ -1757,10 +1810,10 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
-        def py_query(
-            user_data: Any,
+        def _populate_query_response(
             item_view_ptr: Any,
-            query_flags: int,
+            is_array: bool,
+            query_arg: Any,
             out_caps_ptr: Any,
             out_result_ptr: Any,
         ) -> int:
@@ -1775,7 +1828,10 @@ class ServerRequestDispatcher(_S2cHandle):
                         )
                     )
                 iv = ItemView(op, item_id)
-                caps, res = handler.handle_query(iv, query_flags)
+                if is_array:
+                    caps, res = handler.handle_query_functions(iv, query_arg)
+                else:
+                    caps, res = handler.handle_query(iv, query_arg)
                 set_operation_result(out_result_ptr, res)
 
                 if out_caps_ptr:
@@ -1915,6 +1971,37 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
+        def py_query(
+            user_data: Any,
+            item_view_ptr: Any,
+            query_flags: int,
+            out_caps_ptr: Any,
+            out_result_ptr: Any,
+        ) -> int:
+            return _populate_query_response(
+                item_view_ptr, False, query_flags, out_caps_ptr, out_result_ptr
+            )
+
+        def py_query_v9(
+            user_data: Any,
+            item_view_ptr: Any,
+            query_functions_ptr: Any,
+            query_function_count: int,
+            out_caps_ptr: Any,
+            out_result_ptr: Any,
+        ) -> int:
+            try:
+                fns = (
+                    tuple(int(query_functions_ptr[i]) for i in range(query_function_count))
+                    if query_function_count > 0 and query_functions_ptr
+                    else ()
+                )
+            except Exception:
+                return 5
+            return _populate_query_response(
+                item_view_ptr, True, fns, out_caps_ptr, out_result_ptr
+            )
+
         def py_set_endpoint_role(
             user_data: Any,
             item_view_ptr: Any,
@@ -1965,8 +2052,9 @@ class ServerRequestDispatcher(_S2cHandle):
         cb_ser = _SET_ENDPOINT_ROLE_CALLBACK(py_set_endpoint_role)
         cb_q6 = _QUERY_V6_CALLBACK(lambda *args: 0)
         cb_q7 = _QUERY_V7_CALLBACK(py_query)
+        cb_q9 = _QUERY_V9_CALLBACK(py_query_v9)
 
-        retained.extend([cb_disc, cb_notif, cb_notif_v2, cb_put, cb_q5, cb_ser, cb_q6, cb_q7])
+        retained.extend([cb_disc, cb_notif, cb_notif_v2, cb_put, cb_q5, cb_ser, cb_q6, cb_q7, cb_q9])
 
         h_v5 = _CtypesServerRequestHandlerV5(
             struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV5),
@@ -2022,12 +2110,18 @@ class ServerRequestDispatcher(_S2cHandle):
             commit_undo_batch=_FINISH_UNDO_CALLBACK(commit_undo),
             rollback_undo_batch=_FINISH_UNDO_CALLBACK(rollback_undo),
         )
+        h_v9 = _CtypesServerRequestHandlerV9(
+            struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV9),
+            abi_version=9,
+            base=h_v8,
+            handle_query_v4=cb_q9,
+        )
         lib_c = secret_callback_library()
-        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v8
+        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v9
         dispatch_fn.argtypes = [
             ctypes.c_void_p,
             ctypes.c_void_p,
-            ctypes.POINTER(_CtypesServerRequestHandlerV8),
+            ctypes.POINTER(_CtypesServerRequestHandlerV9),
             ctypes.POINTER(ctypes.c_void_p),
         ]
         dispatch_fn.restype = ctypes.c_int32
@@ -2037,7 +2131,7 @@ class ServerRequestDispatcher(_S2cHandle):
         out_resp = ctypes.c_void_p(0)
 
         with _NATIVE_CALL_LOCK:
-            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v8), ctypes.byref(out_resp))
+            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v9), ctypes.byref(out_resp))
         if transaction_errors:
             if out_resp.value:
                 ResponseMessage._from_native_address(out_resp.value).close()
@@ -2142,13 +2236,22 @@ class S2cUtilities:
 
     @staticmethod
     def build_query_response_ttlv(
-        query_function_flags: int,
+        query_function_flags: int | Sequence[int],
         vendor_identification: str | bytes | None = None,
         capabilities: S2cCapabilities | None = None,
         version: ProtocolVersion | None = None,
     ) -> ttlv.Structure:
-        """Builds a Query response payload TTLV structure."""
-        raw_flags = _integer_range(query_function_flags, 0, 0xFFFF_FFFF)
+        """Builds a Query response payload TTLV structure (accepts a 32-bit bitmask or full function code sequence)."""
+        function_codes: list[int] | None = None
+        if isinstance(query_function_flags, int) and not isinstance(query_function_flags, bool):
+            raw_flags = _integer_range(query_function_flags, 0, 0xFFFF_FFFF)
+        elif not isinstance(query_function_flags, (str, bytes, bytearray)):
+            raw_flags = 0
+            function_codes = [_integer_range(fn, 0, 0xFFFF_FFFF) for fn in query_function_flags]
+            if capabilities is None:
+                capabilities = S2cCapabilities()
+        else:
+            errors.raise_for_status(4)
         output = _client_ffi.new("kmipkit_ttlv_structure_t **")
         if capabilities is None:
             if vendor_identification is not None:
@@ -2289,9 +2392,15 @@ class S2cUtilities:
                     setattr(caps_v3, count_name, len(structs))
 
             with _NATIVE_CALL_LOCK:
-                status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v3(
-                    raw_flags, c_ver, caps_v3, output
-                )
+                if function_codes is not None:
+                    qf_arr = _client_ffi.new("uint32_t[]", function_codes)
+                    status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v4(
+                        qf_arr, len(function_codes), c_ver, caps_v3, output
+                    )
+                else:
+                    status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v3(
+                        raw_flags, c_ver, caps_v3, output
+                    )
             del owners
 
         errors.raise_for_status(status)
@@ -2299,6 +2408,21 @@ class S2cUtilities:
             errors.raise_for_status(7)
         return _wrap_owned_handle(
             ttlv.Structure, _base_ptr("kmipkit_ttlv_structure_t *", output[0])
+        )
+
+    @staticmethod
+    def build_query_response_functions_ttlv(
+        query_functions: Sequence[int],
+        capabilities: S2cCapabilities | None = None,
+        version: ProtocolVersion | None = None,
+        vendor_identification: str | bytes | None = None,
+    ) -> ttlv.Structure:
+        """Builds a Query response payload TTLV structure using full Query Function codes."""
+        return S2cUtilities.build_query_response_ttlv(
+            list(query_functions),
+            vendor_identification=vendor_identification,
+            capabilities=capabilities or S2cCapabilities(),
+            version=version,
         )
 
     @staticmethod

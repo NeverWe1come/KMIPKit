@@ -1566,6 +1566,22 @@ public final class ClientBatchItem implements AutoCloseable {
         }
     }
 
+    /** Creates a KMIP 3.0 Derive Key request referencing ID_PLACEHOLDER instead of explicit source IDs. */
+    public static ClientBatchItem deriveKeyWithIdPlaceholder(
+            long objectType,
+            long derivationMethod,
+            TtlvStructure derivationParameters,
+            TtlvStructure attributes) {
+        requireU32(objectType, "Object Type");
+        requireU32(derivationMethod, "Derivation Method");
+        requireStructure(derivationParameters, "Derivation Parameters");
+        requireStructure(attributes, "Derive Key Attributes");
+        NativeExtensionRegistry.ensureLoaded();
+        long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemDeriveKeyWithIdPlaceholder(
+                objectType, derivationMethod, derivationParameters.handle(), attributes.handle()));
+        return new ClientBatchItem(value, List.of());
+    }
+
     /** Creates an Encrypt request without performing local cryptography. */
     public static ClientBatchItem encrypt(
             @Nullable UniqueIdentifier uniqueIdentifier,
@@ -1696,19 +1712,42 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable byte[] correlationValue,
             @Nullable Boolean initIndicator,
             @Nullable Boolean finalIndicator) {
+        return sign(uniqueIdentifier, parameters, data, digestedData, correlationValue,
+                initIndicator, finalIndicator, null, null, null, null);
+    }
+
+    /** Creates a Sign request including KMIP 3.0 PQC fields. */
+    public static ClientBatchItem sign(
+            @Nullable UniqueIdentifier uniqueIdentifier,
+            @Nullable TtlvStructure parameters,
+            @Nullable TtlvValue data,
+            @Nullable byte[] digestedData,
+            @Nullable byte[] correlationValue,
+            @Nullable Boolean initIndicator,
+            @Nullable Boolean finalIndicator,
+            @Nullable Boolean deterministic,
+            @Nullable byte[] contextString,
+            @Nullable Boolean externalMu,
+            @Nullable byte[] random) {
         requireOperationInputWithinLimit(digestedData);
+        requireOperationInputWithinLimit(contextString);
+        requireOperationInputWithinLimit(random);
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         byte[] digestedCopy = copyForNative(digestedData);
         byte[] correlationCopy = copyForNative(correlationValue);
+        byte[] contextCopy = copyForNative(contextString);
+        byte[] randomCopy = copyForNative(random);
         try {
             NativeExtensionRegistry.ensureLoaded();
-            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSign(
+            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSignV2(
                     identifierKind(uniqueIdentifier), identifierText, identifierNumber(uniqueIdentifier),
                     handleOrNull(parameters), handleOrNull(data), digestedCopy, correlationCopy,
-                    optionalIndicator(initIndicator), optionalIndicator(finalIndicator)));
+                    optionalIndicator(initIndicator), optionalIndicator(finalIndicator),
+                    optionalIndicator(deterministic), contextCopy,
+                    optionalIndicator(externalMu), randomCopy));
             return new ClientBatchItem(value, List.of());
         } finally {
-            clearNativeCopies(identifierText, digestedCopy, correlationCopy);
+            clearNativeCopies(identifierText, digestedCopy, correlationCopy, contextCopy, randomCopy);
         }
     }
 
@@ -1722,21 +1761,45 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable byte[] correlationValue,
             @Nullable Boolean initIndicator,
             @Nullable Boolean finalIndicator) {
+        return signatureVerify(uniqueIdentifier, parameters, data, digestedData, signatureData,
+                correlationValue, initIndicator, finalIndicator, null, null, null, null);
+    }
+
+    /** Creates a Signature Verify request including KMIP 3.0 PQC fields. */
+    public static ClientBatchItem signatureVerify(
+            @Nullable UniqueIdentifier uniqueIdentifier,
+            @Nullable TtlvStructure parameters,
+            @Nullable TtlvValue data,
+            @Nullable byte[] digestedData,
+            @Nullable byte[] signatureData,
+            @Nullable byte[] correlationValue,
+            @Nullable Boolean initIndicator,
+            @Nullable Boolean finalIndicator,
+            @Nullable Boolean deterministic,
+            @Nullable byte[] contextString,
+            @Nullable Boolean externalMu,
+            @Nullable byte[] random) {
         requireOperationInputWithinLimit(digestedData);
         requireOperationInputWithinLimit(signatureData);
+        requireOperationInputWithinLimit(contextString);
+        requireOperationInputWithinLimit(random);
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         byte[] digestedCopy = copyForNative(digestedData);
         byte[] signatureCopy = copyForNative(signatureData);
         byte[] correlationCopy = copyForNative(correlationValue);
+        byte[] contextCopy = copyForNative(contextString);
+        byte[] randomCopy = copyForNative(random);
         try {
             NativeExtensionRegistry.ensureLoaded();
-            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSignatureVerify(
+            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSignatureVerifyV2(
                     identifierKind(uniqueIdentifier), identifierText, identifierNumber(uniqueIdentifier),
                     handleOrNull(parameters), handleOrNull(data), digestedCopy, signatureCopy,
-                    correlationCopy, optionalIndicator(initIndicator), optionalIndicator(finalIndicator)));
+                    correlationCopy, optionalIndicator(initIndicator), optionalIndicator(finalIndicator),
+                    optionalIndicator(deterministic), contextCopy,
+                    optionalIndicator(externalMu), randomCopy));
             return new ClientBatchItem(value, List.of());
         } finally {
-            clearNativeCopies(identifierText, digestedCopy, signatureCopy, correlationCopy);
+            clearNativeCopies(identifierText, digestedCopy, signatureCopy, correlationCopy, contextCopy, randomCopy);
         }
     }
 
@@ -1899,6 +1962,11 @@ public final class ClientBatchItem implements AutoCloseable {
         NativeExtensionRegistry.ensureLoaded();
         return handle.withValue(value -> ValidationReport.fromNativeHandle(
                 NativeExtensionRegistry.validationRequest(value)));
+    }
+
+    /** Creates a normative SetEndpointRole batch item. */
+    public static ClientBatchItem setEndpointRole(long endpointRole) {
+        return setEndpointRole(endpointRole, null);
     }
 
     /** Creates a typed batch item for SetEndpointRole. */

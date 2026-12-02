@@ -1540,7 +1540,7 @@ fn check_builder_builds_typed_policy_request_and_executes_once() {
         .check()
         .unique_identifier(identifier.clone())
         .usage_limits_count(3)
-        .cryptographic_usage_mask(2)
+        .cryptographic_usage_mask(CryptographicUsageMask::from_raw(2))
         .lease_time(60)
         .build_request()
         .expect("explicit Check policy fields build a typed request");
@@ -2903,7 +2903,6 @@ fn remaining_fluent_builders_construct_requests_and_cover_execution_routes() {
         client
             .request()
             .set_endpoint_role(EndpointRole::CLIENT)
-            .vendor_identification("coverage".to_owned())
             .with_options(RequestOptions::default())
             .asynchronous_indicator(1)
     );

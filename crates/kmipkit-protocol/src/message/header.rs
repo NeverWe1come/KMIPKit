@@ -88,6 +88,15 @@ impl<'a> RequestHeaderView<'a> {
             .flatten()
     }
 
+    /// Lends the optional Server Correlation Value as callback-scoped text.
+    pub fn with_server_correlation_value<R>(
+        self,
+        callback: impl for<'b> FnOnce(&'b str) -> R,
+    ) -> Option<R> {
+        self.with_header(|header| text_field(&header, SERVER_CORRELATION_VALUE, callback))
+            .flatten()
+    }
+
     /// Returns the optional raw Asynchronous Indicator Enumeration.
     #[must_use]
     pub fn asynchronous_indicator(self) -> Option<u32> {

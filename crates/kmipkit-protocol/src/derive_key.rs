@@ -134,6 +134,41 @@ impl DerivationParameters {
         Ok(self)
     }
 
+    /// Returns a cloned copy of the derivation parameters.
+    ///
+    /// # Errors
+    /// Returns a protocol error if cloning any underlying TTLV structure fails.
+    pub fn try_clone(&self) -> Result<Self, ProtocolError> {
+        let mut cloned_extensions = Structure::new();
+        for item in self.extensions.view().children() {
+            cloned_extensions
+                .try_push(clone_item(item)?)
+                .map_err(model_error)?;
+        }
+        Ok(Self {
+            cryptographic_parameters: self
+                .cryptographic_parameters
+                .as_ref()
+                .map(|st| st.view().try_clone().map_err(model_error))
+                .transpose()?,
+            initialization_vector: self
+                .initialization_vector
+                .as_ref()
+                .map(|sb| sb.with_bytes(|b| SecretBytes::new(b.to_vec()))),
+            derivation_data: self
+                .derivation_data
+                .iter()
+                .map(|sb| sb.with_bytes(|b| SecretBytes::new(b.to_vec())))
+                .collect(),
+            salt: self
+                .salt
+                .as_ref()
+                .map(|sb| sb.with_bytes(|b| SecretBytes::new(b.to_vec()))),
+            iteration_count: self.iteration_count,
+            extensions: cloned_extensions,
+        })
+    }
+
     fn into_ttlv_structure(self) -> Result<Structure, ProtocolError> {
         let mut parameters = Structure::new();
         if let Some(value) = self.cryptographic_parameters {

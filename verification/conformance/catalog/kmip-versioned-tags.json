@@ -631,102 +631,104 @@
     ],
     "table": 605
   },
-  "v2_1_tags": [
+  "v2_0_tags": [
     {
       "name": "Object Defaults",
       "wire_value": "0x420153",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Ephemeral",
       "wire_value": "0x420154",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Server Hashed Password",
       "wire_value": "0x420155",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "One Time Password",
       "wire_value": "0x420156",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Hashed Password",
       "wire_value": "0x420157",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Adjustment Type",
       "wire_value": "0x420158",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "PKCS#11 Interface",
       "wire_value": "0x420159",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "PKCS#11 Function",
       "wire_value": "0x42015A",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "PKCS#11 Input Parameters",
       "wire_value": "0x42015B",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "PKCS#11 Output Parameters",
       "wire_value": "0x42015C",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "PKCS#11 Return Code",
       "wire_value": "0x42015D",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Protection Storage Mask",
       "wire_value": "0x42015E",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Protection Storage Masks",
       "wire_value": "0x42015F",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Interop Function",
       "wire_value": "0x420160",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Interop Identifier",
       "wire_value": "0x420161",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Adjustment Value",
       "wire_value": "0x420162",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Common Protection Storage Masks",
       "wire_value": "0x420163",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Private Protection Storage Masks",
       "wire_value": "0x420164",
-      "introduced_in": "2.1"
+      "introduced_in": "2.0"
     },
     {
       "name": "Public Protection Storage Masks",
       "wire_value": "0x420165",
-      "introduced_in": "2.1"
-    },
+      "introduced_in": "2.0"
+    }
+  ],
+  "v2_1_tags": [
     {
       "name": "Object Groups",
       "wire_value": "0x420166",

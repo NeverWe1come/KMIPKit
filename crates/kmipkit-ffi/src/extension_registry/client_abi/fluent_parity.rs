@@ -49,6 +49,66 @@ fn clone_structure(structure: &Structure) -> FfiResult<Structure> {
     structure.view().try_clone().map_err(model_status)
 }
 
+const fn managed_object_tag_for_type(object_type: u32) -> Option<u32> {
+    match object_type {
+        1 => Some(0x0042_0013),  // Certificate
+        2 => Some(0x0042_008F),  // SymmetricKey
+        3 => Some(0x0042_006D),  // PublicKey
+        4 => Some(0x0042_0064),  // PrivateKey
+        5 => Some(0x0042_0089),  // SplitKey
+        7 => Some(0x0042_0085),  // SecretData
+        8 => Some(0x0042_005B),  // OpaqueObject
+        9 => Some(0x0042_00BD),  // PGPKey
+        10 => Some(0x0042_0018), // CertificateRequest
+        13 => Some(0x0042_01A1), // PasswordCredential
+        14 => Some(0x0042_01A6), // DeviceCredential
+        15 => Some(0x0042_01A7), // OTPCredential
+        16 => Some(0x0042_01AF), // HashedPasswordCredential
+        _ => None,
+    }
+}
+
+const fn is_known_managed_object_tag(raw_tag: u32) -> bool {
+    matches!(
+        raw_tag,
+        0x0042_0013
+            | 0x0042_008F
+            | 0x0042_006D
+            | 0x0042_0064
+            | 0x0042_0089
+            | 0x0042_0085
+            | 0x0042_005B
+            | 0x0042_00BD
+            | 0x0042_0018
+            | 0x0042_01A1
+            | 0x0042_01A6
+            | 0x0042_01A7
+            | 0x0042_01AF
+    )
+}
+
+fn managed_object_item_from_structure(object_type: u32, any_object: &Structure) -> FfiResult<Item> {
+    let view = any_object.view();
+    let children = view.children();
+    if children.len() == 1 && children[0].item_type() == kmipkit_ttlv::ItemType::Structure {
+        let child_tag = children[0].tag().raw();
+        if is_known_managed_object_tag(child_tag) {
+            return match managed_object_tag_for_type(object_type) {
+                Some(expected) if expected == child_tag => {
+                    children[0].try_clone().map_err(model_status)
+                }
+                _ => Err(ERROR_INVALID_INPUT),
+            };
+        }
+    }
+    let raw_tag = managed_object_tag_for_type(object_type).ok_or(ERROR_INVALID_INPUT)?;
+    let checked_tag = RawTag::new(raw_tag)
+        .and_then(|tag| tag.try_checked())
+        .map_err(|_| ERROR_INVALID_INPUT)?;
+    Item::new(Tag::from(checked_tag), Value::structure(clone_structure(any_object)?))
+        .map_err(model_status)
+}
+
 pub(super) fn clone_attributes(source: &AttributeSet) -> FfiResult<AttributeSet> {
     let mut items = Vec::new();
     items
@@ -99,15 +159,6 @@ fn read_required_span_bytes(
 fn read_required_span_text(span: *const kmipkit_byte_span_v1_t) -> FfiResult<String> {
     let bytes = read_required_span_bytes(span, MAX_TRANSPORT_MATERIAL_BYTES)?;
     String::from_utf8(bytes).map_err(|_| ERROR_INVALID_INPUT)
-}
-
-fn read_opt_span_text(span: *const kmipkit_byte_span_v1_t) -> FfiResult<Option<String>> {
-    match read_span_bytes(span, MAX_TRANSPORT_MATERIAL_BYTES)? {
-        Some(bytes) => String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| ERROR_INVALID_INPUT),
-        None => Ok(None),
-    }
 }
 
 fn read_required_uid(uid: *const kmipkit_unique_identifier_v1_t) -> FfiResult<UniqueIdentifier> {
@@ -607,6 +658,7 @@ enum FluentSpec {
     DeriveKey {
         object_type: u32,
         uids: Vec<UniqueIdentifier>,
+        id_placeholder: bool,
         method: u32,
         params: Structure,
         attributes: AttributeSet,
@@ -642,6 +694,7 @@ enum FluentSpec {
     Interop {
         interop_function: u32,
         interop_identifier: SecretText,
+        extensions: Vec<Item>,
     },
     JoinSplitKey {
         object_type: u32,
@@ -650,7 +703,10 @@ enum FluentSpec {
         attributes: Option<AttributeSet>,
         psm: Option<Structure>,
     },
-    Log(SecretText),
+    Log {
+        message: SecretText,
+        extensions: Vec<Item>,
+    },
     Login {
         lease_interval: Option<u32>,
         lease_date_time: Option<i64>,
@@ -669,6 +725,7 @@ enum FluentSpec {
         interface: Option<Structure>,
         correlation: Option<SecretBytes>,
         input_params: Option<Structure>,
+        extensions: Vec<Item>,
     },
     Poll(Vec<u8>),
     Process(Vec<u8>),
@@ -694,6 +751,7 @@ enum FluentSpec {
         attributes: AttributeSet,
         any_object: Structure,
         psm: Option<Structure>,
+        opaque_object_context: Option<OpaqueObjectContext>,
     },
     Rekey {
         uid: Option<UniqueIdentifier>,
@@ -721,12 +779,12 @@ enum FluentSpec {
     SetDefaults(Option<Structure>),
     SetEndpointRole {
         endpoint_role: u32,
-        vendor_id: Option<String>,
     },
     Validate {
         certs: Vec<Structure>,
         uids: Vec<UniqueIdentifier>,
         validity_date: Option<i64>,
+        extensions: Vec<Item>,
     },
 }
 
@@ -868,19 +926,29 @@ impl FluentBuilderState {
             FluentSpec::DeriveKey {
                 object_type,
                 uids,
+                id_placeholder,
                 method,
                 params,
                 attributes,
             } => {
                 let dm = kmipkit_protocol::DerivationMethod::from_raw(*method);
                 let parsed_params = derivation_params_from_structure(params)?;
-                let r = DeriveKeyRequest::new(
-                    ObjectType::from_raw(*object_type),
-                    uids.clone(),
-                    dm,
-                    parsed_params,
-                    clone_attributes(attributes)?,
-                );
+                let r = if *id_placeholder {
+                    DeriveKeyRequest::with_id_placeholder(
+                        ObjectType::from_raw(*object_type),
+                        dm,
+                        parsed_params,
+                        clone_attributes(attributes)?,
+                    )
+                } else {
+                    DeriveKeyRequest::new(
+                        ObjectType::from_raw(*object_type),
+                        uids.clone(),
+                        dm,
+                        parsed_params,
+                        clone_attributes(attributes)?,
+                    )
+                };
                 ClientRequest::derive_key(r)
             }
             FluentSpec::DiscoverVersions(versions) => {
@@ -957,16 +1025,7 @@ impl FluentBuilderState {
                 attributes,
                 any_object,
             } => {
-                let view = any_object.view();
-                let obj_item = if view.children().len() == 1 {
-                    view.children()[0].try_clone().map_err(model_status)?
-                } else {
-                    Item::new(
-                        Tag::from(KmipTag::SymmetricKey),
-                        Value::structure(clone_structure(any_object)?),
-                    )
-                    .map_err(model_status)?
-                };
+                let obj_item = managed_object_item_from_structure(*object_type, any_object)?;
                 let mut r = ImportRequest::new(
                     uid.clone(),
                     ObjectType::from_raw(*object_type),
@@ -984,10 +1043,17 @@ impl FluentBuilderState {
             FluentSpec::Interop {
                 interop_function,
                 interop_identifier,
-            } => ClientRequest::interop(InteropRequest::new(
-                *interop_function,
-                clone_secret_text(interop_identifier),
-            )),
+                extensions,
+            } => {
+                let mut r = InteropRequest::new(
+                    *interop_function,
+                    clone_secret_text(interop_identifier),
+                );
+                for ext in extensions {
+                    r = r.with_extension(ext.try_clone().map_err(model_status)?);
+                }
+                ClientRequest::interop(r)
+            }
             FluentSpec::JoinSplitKey {
                 object_type,
                 references,
@@ -1017,7 +1083,16 @@ impl FluentBuilderState {
                 }
                 ClientRequest::join_split_key(r)
             }
-            FluentSpec::Log(msg) => ClientRequest::log(LogRequest::new(clone_secret_text(msg))),
+            FluentSpec::Log {
+                message,
+                extensions,
+            } => {
+                let mut r = LogRequest::new(clone_secret_text(message));
+                for ext in extensions {
+                    r = r.with_extension(ext.try_clone().map_err(model_status)?);
+                }
+                ClientRequest::log(r)
+            }
             FluentSpec::Login {
                 lease_interval,
                 lease_date_time,
@@ -1073,6 +1148,7 @@ impl FluentBuilderState {
                 interface,
                 correlation,
                 input_params,
+                extensions,
             } => {
                 let mut r = Pkcs11Request::new(clone_structure(function)?);
                 if let Some(i) = interface {
@@ -1083,6 +1159,9 @@ impl FluentBuilderState {
                 }
                 if let Some(p) = input_params {
                     r = r.with_input_parameters(clone_structure(p)?);
+                }
+                for ext in extensions {
+                    r = r.with_extension(ext.try_clone().map_err(model_status)?);
                 }
                 ClientRequest::pkcs11(r)
             }
@@ -1153,17 +1232,9 @@ impl FluentBuilderState {
                 attributes,
                 any_object,
                 psm,
+                opaque_object_context,
             } => {
-                let view = any_object.view();
-                let obj_item = if view.children().len() == 1 {
-                    view.children()[0].try_clone().map_err(model_status)?
-                } else {
-                    Item::new(
-                        Tag::from(KmipTag::SymmetricKey),
-                        Value::structure(clone_structure(any_object)?),
-                    )
-                    .map_err(model_status)?
-                };
+                let obj_item = managed_object_item_from_structure(*object_type, any_object)?;
                 let mut r = RegisterRequest::new(
                     ObjectType::from_raw(*object_type),
                     clone_attributes(attributes)?,
@@ -1171,6 +1242,9 @@ impl FluentBuilderState {
                 );
                 if let Some(p) = psm {
                     r = r.with_protection_storage_masks(clone_structure(p)?);
+                }
+                if let Some(ctx) = opaque_object_context {
+                    r = r.with_opaque_object_context(*ctx);
                 }
                 ClientRequest::register(r)
             }
@@ -1258,20 +1332,14 @@ impl FluentBuilderState {
                 }
                 ClientRequest::set_defaults(r)
             }
-            FluentSpec::SetEndpointRole {
-                endpoint_role,
-                vendor_id,
-            } => {
-                let mut r = SetEndpointRoleRequest::new(EndpointRole::from_raw(*endpoint_role));
-                if let Some(v) = vendor_id {
-                    r = r.with_vendor_identification(v.clone());
-                }
-                ClientRequest::set_endpoint_role(r)
-            }
+            FluentSpec::SetEndpointRole { endpoint_role } => ClientRequest::set_endpoint_role(
+                SetEndpointRoleRequest::new(EndpointRole::from_raw(*endpoint_role)),
+            ),
             FluentSpec::Validate {
                 certs,
                 uids,
                 validity_date,
+                extensions,
             } => {
                 let mut r = ValidateRequest::new();
                 for c in certs {
@@ -1282,6 +1350,9 @@ impl FluentBuilderState {
                 }
                 if let Some(d) = validity_date {
                     r = r.with_validity_date(*d);
+                }
+                for ext in extensions {
+                    r = r.with_extension(ext.try_clone().map_err(model_status)?);
                 }
                 ClientRequest::validate(r)
             }
@@ -1324,9 +1395,34 @@ pub extern "C" fn kmipkit_fluent_builder_set_asynchronous_indicator(
     indicator: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let indicator = try_ffi!(validate_asynchronous_indicator(indicator));
         try_ffi!(update_fluent_builder(builder, |state| {
             state.asynchronous_indicator = Some(indicator);
             Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Appends one extension item to a fluent `Pkcs11`, `Validate`, `Interop`, or `Log` builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_add_extension_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    extension: *mut kmipkit_ttlv_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let ext = try_ffi!(copy_required_item(extension));
+        try_ffi!(update_fluent_builder(builder, |state| {
+            match &mut state.request {
+                FluentSpec::Interop { extensions, .. }
+                | FluentSpec::Log { extensions, .. }
+                | FluentSpec::Pkcs11 { extensions, .. }
+                | FluentSpec::Validate { extensions, .. } => {
+                    extensions.push(ext);
+                    Ok(())
+                }
+                _ => Err(ERROR_INVALID_INPUT),
+            }
         }));
         SUCCESS
     })
@@ -2106,9 +2202,67 @@ pub unsafe extern "C" fn kmipkit_derive_key_builder_create(
         *out = try_ffi!(make_fluent_builder(FluentSpec::DeriveKey {
             object_type,
             uids,
+            id_placeholder: false,
             method: derivation_method,
             params,
             attributes,
+        }));
+        SUCCESS
+    })
+}
+
+/// Creates a KMIP 3.0 Derive Key builder targeting the batch ID Placeholder (§6.1.19).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derive_key_builder_with_id_placeholder_v1(
+    object_type: u32,
+    derivation_method: u32,
+    derivation_parameters: *mut kmipkit_ttlv_structure_t,
+    attributes: *mut kmipkit_attribute_set_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let params = try_ffi!(copy_required_structure(derivation_parameters));
+        let attributes = try_ffi!(copy_required_attributes(attributes));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::DeriveKey {
+            object_type,
+            uids: vec![UniqueIdentifier::id_placeholder()],
+            id_placeholder: true,
+            method: derivation_method,
+            params,
+            attributes,
+        }));
+        SUCCESS
+    })
+}
+
+/// Switches a Derive Key builder to target the KMIP 3.0 batch ID Placeholder (§6.1.19).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_derive_key_builder_set_id_placeholder_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    enabled: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if enabled > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::DeriveKey {
+                uids,
+                id_placeholder,
+                ..
+            } = &mut state.request
+            else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            if enabled == 1 {
+                uids.clear();
+                uids.push(UniqueIdentifier::id_placeholder());
+                *id_placeholder = true;
+            } else {
+                *id_placeholder = false;
+            }
+            Ok(())
         }));
         SUCCESS
     })
@@ -2375,6 +2529,7 @@ pub extern "C" fn kmipkit_import_builder_create(
         let uid = try_ffi!(read_required_uid(unique_identifier));
         let attributes = try_ffi!(copy_required_attributes(attributes));
         let any_object = try_ffi!(copy_required_structure(any_object));
+        let _ = try_ffi!(managed_object_item_from_structure(object_type, &any_object));
         *out = try_ffi!(make_fluent_builder(FluentSpec::Import {
             uid,
             object_type,
@@ -2399,6 +2554,7 @@ pub extern "C" fn kmipkit_interop_builder_create(
         *out = try_ffi!(make_fluent_builder(FluentSpec::Interop {
             interop_function,
             interop_identifier: SecretText::new(id_str),
+            extensions: Vec::new(),
         }));
         SUCCESS
     })
@@ -2455,7 +2611,10 @@ pub extern "C" fn kmipkit_log_builder_create(
     ffi_entrypoint(|| {
         let out = parity_out_slot!(out_builder);
         let msg = try_ffi!(read_required_span_text(log_message));
-        *out = try_ffi!(make_fluent_builder(FluentSpec::Log(SecretText::new(msg))));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Log {
+            message: SecretText::new(msg),
+            extensions: Vec::new(),
+        }));
         SUCCESS
     })
 }
@@ -2554,6 +2713,7 @@ pub extern "C" fn kmipkit_pkcs11_builder_create(
             interface,
             correlation,
             input_params,
+            extensions: Vec::new(),
         }));
         SUCCESS
     })
@@ -2589,7 +2749,8 @@ pub extern "C" fn kmipkit_pkcs11_builder_create_function_v1(
             function,
             interface,
             correlation,
-            input_params
+            input_params,
+            extensions: Vec::new(),
         }));
         SUCCESS
     })
@@ -2774,12 +2935,43 @@ pub extern "C" fn kmipkit_register_builder_create(
         let out = parity_out_slot!(out_builder);
         let attributes = try_ffi!(copy_required_attributes(attributes));
         let any_object = try_ffi!(copy_required_structure(any_object));
+        let _ = try_ffi!(managed_object_item_from_structure(object_type, &any_object));
         let psm = try_ffi!(copy_opt_structure(protection_storage_masks));
         *out = try_ffi!(make_fluent_builder(FluentSpec::Register {
             object_type,
             attributes,
             any_object,
             psm,
+            opaque_object_context: None,
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets or clears the KMIP 3.0 `OpaqueObjectContext` on a Register fluent builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_register_builder_set_opaque_object_context_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    has_context: u8,
+    context: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let parsed = match (has_context, context) {
+            (0, 0) => None,
+            (1, 1) => Some(OpaqueObjectContext::Generic),
+            (1, 2) => Some(OpaqueObjectContext::ManagedCryptographicObject),
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::Register {
+                opaque_object_context,
+                ..
+            } = &mut state.request
+            else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *opaque_object_context = parsed;
+            Ok(())
         }));
         SUCCESS
     })
@@ -3065,11 +3257,10 @@ pub extern "C" fn kmipkit_set_endpoint_role_builder_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = parity_out_slot!(out_builder);
-        let vendor_id = try_ffi!(read_opt_span_text(vendor_identification));
-        *out = try_ffi!(make_fluent_builder(FluentSpec::SetEndpointRole {
-            endpoint_role,
-            vendor_id,
-        }));
+        if !vendor_identification.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        *out = try_ffi!(make_fluent_builder(FluentSpec::SetEndpointRole { endpoint_role }));
         SUCCESS
     })
 }
@@ -3121,6 +3312,7 @@ pub unsafe extern "C" fn kmipkit_validate_builder_create(
             certs,
             uids,
             validity_date: (has_validity_date != 0).then_some(validity_date),
+            extensions: Vec::new(),
         }));
         SUCCESS
     })

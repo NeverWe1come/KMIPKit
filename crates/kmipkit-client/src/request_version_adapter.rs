@@ -81,7 +81,9 @@ pub(crate) fn adapt_request_payload(
             && raw_tag == OBJECT_GROUPS
             && (version.major(), version.minor()) != (2, 1)
         {
-            return Err(invalid_value());
+            return Err(invalid_value_reason(
+                "Query Object Groups requires KMIP 2.1",
+            ));
         }
         let target_tag = if renames_private_key && raw_tag == PRIVATE_KEY_UNIQUE_IDENTIFIER {
             UNIQUE_IDENTIFIER
@@ -106,7 +108,13 @@ pub(crate) fn adapt_request_payload(
                 UniqueIdentifier::Reference(_) | UniqueIdentifier::NameReference(_)
             ) || (operation == 0x0000_0005 && identifier == UniqueIdentifier::id_placeholder()))
         {
-            return Err(invalid_value());
+            return Err(invalid_value_reason(
+                if operation == 0x0000_0005 && identifier == UniqueIdentifier::id_placeholder() {
+                    "Derive Key does not allow ID Placeholder in KMIP 2.x"
+                } else {
+                    "Reference and Name Reference identifiers require KMIP 3.0"
+                },
+            ));
         }
         has_unique_identifier = true;
         adapted
@@ -125,7 +133,9 @@ pub(crate) fn adapt_request_payload(
             .iter()
             .any(|child| child.tag().raw() == REVOCATION_REASON)
     {
-        return Err(invalid_value());
+        return Err(invalid_value_reason(
+            "Revoke requires Revocation Reason in KMIP 2.x",
+        ));
     }
     if major < 3
         || has_unique_identifier
@@ -220,11 +230,11 @@ fn identifier_item(raw_tag: u32, identifier: UniqueIdentifier) -> Result<Item, P
     Item::new(tag, identifier.into_value()).map_err(model_error)
 }
 
-fn invalid_value() -> ProtocolError {
+fn invalid_value_reason(message: &'static str) -> ProtocolError {
     ProtocolError::new(
         ProtocolErrorKind::InvalidValue,
         ProtocolCauseCategory::InvalidValue,
-        std::io::Error::other("Reference and Name Reference identifiers require KMIP 3.0"),
+        std::io::Error::other(message),
     )
 }
 

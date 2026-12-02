@@ -734,6 +734,7 @@ fn validate_response_batch_item(
     let is_success = status.known_name() == Some("Success");
     let is_failure = status.known_name() == Some("Operation Failed");
     let is_pending = status.known_name() == Some("Operation Pending");
+    let is_undone = status.known_name() == Some("Operation Undone");
     let result_message = view
         .children()
         .iter()
@@ -755,11 +756,6 @@ fn validate_response_batch_item(
     // This operation-specific response payload is the exception to §8.6's
     // general success/failure Response Payload shape.
     let check_denial_with_payload = is_failure && operation == Some(CHECK_OPERATION);
-    // §6.1.38 gives Poll's still-Pending response a specific no-payload shape;
-    // §8.6/Table 399 still requires its Asynchronous Correlation Value.
-    let poll_pending_without_payload =
-        is_pending && operation == Some(0x0000_001A) && !response_payload;
-
     if (is_success || is_pending) && result_message {
         return Err(error(
             MessageValidationErrorKind::InvalidResult,
@@ -767,13 +763,17 @@ fn validate_response_batch_item(
             None,
         ));
     }
-    // Notify and Put acknowledge success without a payload.
+    // Notify (0x1B) and Put (0x1C) acknowledge success without a Response Payload.
     let s2c_acknowledgement = is_success && matches!(operation, Some(0x1B | 0x1C));
-    if (is_failure == response_payload || (!is_failure && !response_payload))
-        && !check_denial_with_payload
-        && !poll_pending_without_payload
-        && !s2c_acknowledgement
-    {
+    // Operation Pending and Operation Undone may omit Response Payload.
+    let valid_payload_presence = if is_failure {
+        !response_payload || check_denial_with_payload
+    } else if is_pending || is_undone {
+        true
+    } else {
+        response_payload || s2c_acknowledgement
+    };
+    if !valid_payload_presence {
         return Err(error(
             MessageValidationErrorKind::InvalidResult,
             Some(top_index),

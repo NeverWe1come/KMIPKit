@@ -529,14 +529,18 @@ fn response_payload_is_required_for_non_failure_and_absent_for_failure() {
     let missing_success_payload = valid_response(Some(1), 0, false);
     let failure_with_payload = valid_response(Some(1), 1, true);
     let valid_failure = valid_response(Some(1), 1, false);
-    let missing_pending_payload = valid_response(Some(1), 2, false);
-    let valid_pending = valid_response(Some(1), 2, true);
+    let valid_pending_without_payload = valid_response(Some(1), 2, false);
+    let valid_pending_with_payload = valid_response(Some(1), 2, true);
+    let valid_undone_without_payload = valid_response(Some(1), 3, false);
+    let valid_undone_with_payload = valid_response(Some(1), 3, true);
 
     assert!(ResponseMessage::try_from_ttlv(missing_success_payload).is_err());
     assert!(ResponseMessage::try_from_ttlv(failure_with_payload).is_err());
     assert!(ResponseMessage::try_from_ttlv(valid_failure).is_ok());
-    assert!(ResponseMessage::try_from_ttlv(missing_pending_payload).is_err());
-    assert!(ResponseMessage::try_from_ttlv(valid_pending).is_ok());
+    assert!(ResponseMessage::try_from_ttlv(valid_pending_without_payload).is_ok());
+    assert!(ResponseMessage::try_from_ttlv(valid_pending_with_payload).is_ok());
+    assert!(ResponseMessage::try_from_ttlv(valid_undone_without_payload).is_ok());
+    assert!(ResponseMessage::try_from_ttlv(valid_undone_with_payload).is_ok());
 }
 
 #[test]

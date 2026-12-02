@@ -597,6 +597,17 @@ fn test_set_endpoint_role_item_ffi() {
             vendor.len() as u64,
             &raw mut item,
         ),
+        ERROR_INVALID_INPUT
+    );
+    assert!(item.is_null());
+
+    assert_eq!(
+        client_abi::kmipkit_client_batch_item_set_endpoint_role(
+            1, // Client
+            ptr::null(),
+            0,
+            &raw mut item,
+        ),
         SUCCESS
     );
     assert!(!item.is_null());

@@ -10,6 +10,7 @@ use crate::{
     kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_capabilities_v2_t, kmipkit_s2c_capabilities_v3_t,
     kmipkit_server_request_handler_v5_t, kmipkit_server_request_handler_v6_t,
     kmipkit_server_request_handler_v7_t, kmipkit_server_request_handler_v8_t,
+    kmipkit_server_request_handler_v9_t,
 };
 use crate::{kmipkit_server_request_handler_v3_t, kmipkit_server_request_handler_v4_t};
 use zeroize::{Zeroize, Zeroizing};
@@ -1548,6 +1549,7 @@ pub extern "C" fn kmipkit_client_batch_set_asynchronous_indicator(
     indicator: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let indicator = try_ffi!(validate_asynchronous_indicator(indicator));
         let batch = read_handle!(batch, ClientBatch);
         let HandleValue::ClientBatch(batch) = &batch.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3286,21 +3288,11 @@ pub extern "C" fn kmipkit_client_batch_item_set_endpoint_role(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
-        let mut request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
-        if !vendor_identification.is_null() && vendor_identification_length > 0 {
-            let span = try_ffi!(input_span(
-                vendor_identification,
-                vendor_identification_length,
-                MAX_FFI_INPUT_BYTES,
-            ));
-            let Ok(text) = std::str::from_utf8(span) else {
-                return record_ffi_error(ERROR_INVALID_INPUT);
-            };
-            request = request.with_vendor_identification(text);
-        } else if !vendor_identification.is_null() || vendor_identification_length != 0 {
+        if !vendor_identification.is_null() || vendor_identification_length != 0 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
+        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
+        let request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
         *out = try_ffi!(batch_item_handle(ClientRequest::set_endpoint_role(request)));
         SUCCESS
     })
@@ -3381,7 +3373,13 @@ pub extern "C" fn kmipkit_client_execute_process(
         if has_asynchronous_indicator > 1 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_process(
                 kmipkit_protocol::ProcessRequest::new(correlation_value),
@@ -3436,7 +3434,13 @@ pub extern "C" fn kmipkit_client_execute_query_async_requests(
         if has_operations == 1 {
             request = request.with_operations(operation_values.iter().copied());
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_query_async_requests(request, indicator, limits)
         })
@@ -3521,7 +3525,13 @@ pub extern "C" fn kmipkit_client_execute_process_with_options_v1(
         if has_asynchronous_indicator > 1 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         let request_options = try_ffi!(request_options_from_pointer_v1(options));
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_process_with_options(
@@ -3579,7 +3589,13 @@ pub extern "C" fn kmipkit_client_execute_query_async_requests_with_options_v1(
         if has_operations == 1 {
             request = request.with_operations(operation_values.iter().copied());
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         let request_options = try_ffi!(request_options_from_pointer_v1(options));
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_query_async_requests_with_options(
@@ -4284,6 +4300,8 @@ pub extern "C" fn kmipkit_client_execute_guarded_protection_item_with_asynchrono
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let asynchronous_indicator =
+            try_ffi!(validate_asynchronous_indicator(asynchronous_indicator));
         execute_guarded_client_item(
             client,
             context,
@@ -5646,10 +5664,6 @@ pub extern "C" fn kmipkit_client_batch_item_response_set_endpoint_role(
             *present = 1;
             if let Some(r) = resp.endpoint_role() {
                 *role = r.raw();
-            }
-            if let Some(vid) = resp.vendor_identification() {
-                vendor_id.data = vid.as_ptr();
-                vendor_id.length = u64::try_from(vid.len()).unwrap_or(u64::MAX);
             }
         }
         SUCCESS
@@ -10714,6 +10728,59 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_query(
     })
 }
 
+/// Returns all raw `QueryFunction` codes from an incoming Server-to-Client Query batch item
+/// without 32-bit bitmask truncation.
+///
+/// # Safety
+/// `batch` must be a live handle; `out_count` must be non-null/aligned; when `capacity > 0`,
+/// `out_query_functions` must point to writable storage for `capacity` `u32` entries.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_incoming_server_batch_item_query_functions_v1(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    item_index: u32,
+    out_query_functions: *mut u32,
+    capacity: u64,
+    out_count: *mut u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let count_out = scalar_out!(out_count);
+        let batch_handle = read_handle!(batch, IncomingServerBatch);
+        let HandleValue::IncomingServerBatch(batch) = &batch_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let items = batch.items();
+        let idx = item_index as usize;
+        if idx >= items.len() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let Some(req) = items[idx].as_query() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let functions = req.query_functions();
+        let total = try_ffi!(u64::try_from(functions.len()).map_err(|_| ERROR_RESOURCE_LIMIT));
+        *count_out = total;
+        if out_query_functions.is_null() {
+            if capacity != 0 {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            return SUCCESS;
+        }
+        if !out_query_functions.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        if capacity < total {
+            return record_ffi_error(ERROR_RESOURCE_LIMIT);
+        }
+        for (i, qf) in functions.iter().enumerate() {
+            // SAFETY: non-null aligned caller buffer has capacity >= total > i.
+            unsafe {
+                *out_query_functions.add(i) = qf.raw();
+            }
+        }
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_incoming_server_batch_item_set_endpoint_role(
     batch: *mut kmipkit_incoming_server_batch_t,
@@ -11244,7 +11311,6 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV1 {
         }
         Ok(kmipkit_protocol::SetEndpointRoleResponse::success(
             request.endpoint_role(),
-            None,
         ))
     }
 }
@@ -11440,7 +11506,6 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV2 {
         }
         Ok(kmipkit_protocol::SetEndpointRoleResponse::success(
             request.endpoint_role(),
-            None,
         ))
     }
 }
@@ -11452,6 +11517,7 @@ struct CServerRequestHandlerAdapterV3 {
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
     handler_v7: Option<kmipkit_server_request_handler_v7_t>,
     handler_v8: Option<kmipkit_server_request_handler_v8_t>,
+    handler_v9: Option<kmipkit_server_request_handler_v9_t>,
     current_batch_item_id: Option<Vec<u8>>,
 }
 
@@ -11860,9 +11926,25 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             credential_information_count: 0,
             reserved2: 0,
         };
+        let v4_query = self.handler_v9.and_then(|handler| handler.handle_query_v4);
         let v3_query = self.handler_v7.and_then(|handler| handler.handle_query_v3);
         let rich_query = self.handler_v6.and_then(|handler| handler.handle_query);
-        let code = if let Some(callback) = v3_query {
+        let raw_functions: Vec<u32> = request.query_functions().iter().map(|q| q.raw()).collect();
+        let code = if let Some(callback) = v4_query {
+            let user_data = self
+                .handler_v9
+                .map_or(self.handler.user_data, |h| h.base.base.base.base.user_data);
+            unsafe {
+                callback(
+                    user_data,
+                    &raw const view,
+                    raw_functions.as_ptr(),
+                    u64::try_from(raw_functions.len()).unwrap_or(u64::MAX),
+                    &raw mut out_caps,
+                    &raw mut out_result,
+                )
+            }
+        } else if let Some(callback) = v3_query {
             let user_data = self
                 .handler_v7
                 .map_or(self.handler.user_data, |h| h.base.base.user_data);
@@ -11905,7 +11987,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             };
             return Err(err_result);
         }
-        let caps = if v3_query.is_some() {
+        let caps = if v4_query.is_some() || v3_query.is_some() {
             parse_s2c_capabilities_v3(&raw const out_caps)
         } else if rich_query.is_some() {
             parse_s2c_capabilities_v2(&raw const out_caps.base)
@@ -11943,14 +12025,13 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             let Some(callback) = handler.handle_set_endpoint_role else {
                 return Err(s2c_failure_result());
             };
-            let vendor = request.vendor_identification();
             unsafe {
                 callback(
                     handler.user_data,
                     &raw const view,
                     request.endpoint_role().raw(),
-                    vendor.map_or(ptr::null(), str::as_ptr),
-                    vendor.map_or(0, |v| v.len() as u64),
+                    ptr::null(),
+                    0,
                     &raw mut response_role,
                     &raw mut response_vendor,
                     &raw mut out_result,
@@ -11976,27 +12057,11 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             };
             return Err(err_result);
         }
-        let vendor = if response_vendor.data.is_null() {
-            if response_vendor.length != 0 {
-                return Err(s2c_failure_result());
-            }
-            None
-        } else {
-            let bytes = input_span(
-                response_vendor.data,
-                response_vendor.length,
-                MAX_FFI_INPUT_BYTES,
-            )
-            .map_err(|_| s2c_failure_result())?;
-            Some(
-                std::str::from_utf8(bytes)
-                    .map_err(|_| s2c_failure_result())?
-                    .to_owned(),
-            )
-        };
+        if !response_vendor.data.is_null() || response_vendor.length != 0 {
+            return Err(s2c_failure_result());
+        }
         Ok(kmipkit_protocol::SetEndpointRoleResponse::success(
             kmipkit_protocol::EndpointRole::from_raw(response_role),
-            vendor,
         ))
     }
 }
@@ -12196,6 +12261,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v3(
             handler_v6: None,
             handler_v7: None,
             handler_v8: None,
+            handler_v9: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -12255,6 +12321,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v4(
             handler_v6: None,
             handler_v7: None,
             handler_v8: None,
+            handler_v9: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -12287,7 +12354,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v5(
         if handler_ref.abi_version != 5 || handler_ref.struct_size != req_size {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, None, None, out)
+        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, None, None, None, out)
     })
 }
 
@@ -12317,6 +12384,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v6(
             batch,
             &handler.base,
             Some(*handler),
+            None,
             None,
             None,
             out,
@@ -12360,6 +12428,7 @@ pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v7(
             &handler.base.base,
             Some(handler.base),
             Some(*handler),
+            None,
             None,
             out,
         )
@@ -12421,6 +12490,71 @@ pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v8(
             Some(v6),
             Some(v7),
             Some(*handler),
+            None,
+            out,
+        )
+    })
+}
+
+/// Dispatches an incoming Server-to-Client batch with a v9 handler delivering the complete
+/// array of raw `QueryFunction` codes (including values `> 32` and `0x8xxxxxxx`).
+///
+/// # Safety
+/// Handler pointers, callbacks, user data and output must remain valid throughout dispatch.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v9(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    batch: *mut kmipkit_incoming_server_batch_t,
+    handler: *const kmipkit_server_request_handler_v9_t,
+    out_response: *mut *mut kmipkit_response_message_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        if handler.is_null() || !handler.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: check the v9 ABI header before reading the full record.
+        let (struct_size, abi_version) = unsafe {
+            (
+                ptr::addr_of!((*handler).struct_size).read(),
+                ptr::addr_of!((*handler).abi_version).read(),
+            )
+        };
+        if abi_version != 9
+            || struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v9_t>()
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let handler = unsafe { &*handler };
+        let v8 = handler.base;
+        let v7 = v8.base;
+        let v6 = v7.base;
+        let v5 = v6.base;
+        let callbacks = [
+            v8.begin_undo_batch.is_some(),
+            v8.commit_undo_batch.is_some(),
+            v8.rollback_undo_batch.is_some(),
+        ];
+        if v8.abi_version != 8
+            || v8.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v8_t>()
+            || v7.abi_version != 7
+            || v7.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v7_t>()
+            || v6.abi_version != 6
+            || v6.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v6_t>()
+            || v5.abi_version != 5
+            || v5.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v5_t>()
+            || callbacks.iter().any(|present| *present != callbacks[0])
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &v5,
+            Some(v6),
+            Some(v7),
+            Some(v8),
+            Some(*handler),
             out,
         )
     })
@@ -12433,6 +12567,7 @@ fn dispatch_server_request_v5(
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
     handler_v7: Option<kmipkit_server_request_handler_v7_t>,
     handler_v8: Option<kmipkit_server_request_handler_v8_t>,
+    handler_v9: Option<kmipkit_server_request_handler_v9_t>,
     out: &mut *mut kmipkit_response_message_t,
 ) -> i32 {
     let disp_handle = read_handle!(dispatcher, ServerRequestDispatcher);
@@ -12471,6 +12606,7 @@ fn dispatch_server_request_v5(
         handler_v6,
         handler_v7,
         handler_v8,
+        handler_v9,
         current_batch_item_id: None,
     };
     match disp.dispatch(batch_val, &mut adapter) {
@@ -12665,6 +12801,33 @@ pub extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v3(
     })
 }
 
+/// Builds a KMIP 2.1/3.0 S2C Query response payload with full capabilities from an array of
+/// raw `QueryFunction` values (supporting `> 32` and vendor extensions `0x8xxxxxxx`).
+///
+/// # Safety
+/// `query_functions` must reference `query_function_count` aligned `u32` values when count > 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v4(
+    query_functions: *const u32,
+    query_function_count: u64,
+    version: kmipkit_protocol_version_v1_t,
+    capabilities: *const kmipkit_s2c_capabilities_v3_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_structure);
+        let raw_functions = try_ffi!(input_array(query_functions, query_function_count, 100_000));
+        let functions: Vec<kmipkit_protocol::QueryFunction> = raw_functions
+            .iter()
+            .copied()
+            .map(kmipkit_protocol::QueryFunction::from_raw)
+            .collect();
+        let version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let caps = try_ffi!(parse_s2c_capabilities_v3(capabilities));
+        build_s2c_query_response_for_functions(functions, version, &caps, out)
+    })
+}
+
 fn build_s2c_query_response(
     query_function_flags: u32,
     version: kmipkit_protocol::ProtocolVersion,
@@ -12675,6 +12838,15 @@ fn build_s2c_query_response(
         .filter(|raw| query_function_flags & (1 << (raw - 1)) != 0)
         .map(kmipkit_protocol::QueryFunction::from_raw)
         .collect();
+    build_s2c_query_response_for_functions(functions, version, caps, out)
+}
+
+fn build_s2c_query_response_for_functions(
+    functions: Vec<kmipkit_protocol::QueryFunction>,
+    version: kmipkit_protocol::ProtocolVersion,
+    caps: &kmipkit_protocol::ServerCapabilities,
+    out: &mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
     let request = kmipkit_protocol::ServerQueryRequest::new(functions);
     let response = kmipkit_protocol::ServerQueryResponse::respond(&request, caps);
     let structure = try_ffi!(
@@ -12768,21 +12940,11 @@ pub extern "C" fn kmipkit_client_set_endpoint_role_with_options_v1(
                 Err(status) => return record_ffi_error(status),
             }
         };
-        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
-        let mut request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
-        if !vendor_identification.is_null() && vendor_identification_length > 0 {
-            let span = try_ffi!(input_span(
-                vendor_identification,
-                vendor_identification_length,
-                MAX_FFI_INPUT_BYTES,
-            ));
-            let Ok(text) = std::str::from_utf8(span) else {
-                return record_ffi_error(ERROR_INVALID_INPUT);
-            };
-            request = request.with_vendor_identification(text);
-        } else if !vendor_identification.is_null() || vendor_identification_length != 0 {
+        if !vendor_identification.is_null() || vendor_identification_length != 0 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
+        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
+        let request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
         let Ok(mut client) = client.lock() else {
             return record_ffi_error(ERROR_INTERNAL);
         };

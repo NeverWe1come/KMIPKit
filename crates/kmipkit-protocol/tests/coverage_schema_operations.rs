@@ -16,10 +16,17 @@ fn versioned_operation_selectors_visit_each_hand_authored_payload_schema() {
         );
     }
 
-    let unsupported = validate_operation_payload_for_version(
+    let unassigned = validate_operation_payload_for_version(
         0xFFFF_FFFF,
         &structure.view(),
         ProtocolVersion::V3_0,
     );
-    assert!(unsupported.is_valid());
+    assert!(!unassigned.is_valid());
+
+    let vendor_ext = validate_operation_payload_for_version(
+        0x8000_0001,
+        &structure.view(),
+        ProtocolVersion::V3_0,
+    );
+    assert!(vendor_ext.is_valid());
 }

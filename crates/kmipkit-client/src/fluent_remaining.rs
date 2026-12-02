@@ -902,6 +902,7 @@ pub struct InteropBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     interop_function: u32,
     interop_identifier: SecretText,
+    extensions: Vec<Item>,
 }
 
 impl<'a> InteropBuilder<'a> {
@@ -914,7 +915,15 @@ impl<'a> InteropBuilder<'a> {
             execution: Kmip30BuilderExecution::new(client),
             interop_function,
             interop_identifier,
+            extensions: Vec::new(),
         }
+    }
+
+    /// Appends one caller-supplied extension TTLV Item.
+    #[must_use]
+    pub fn with_extension(mut self, extension: Item) -> Self {
+        self.extensions.push(extension);
+        self
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -931,11 +940,16 @@ impl<'a> InteropBuilder<'a> {
         self
     }
 
-    fn build_request_from_ref(&self) -> ClientRequest {
-        ClientRequest::interop(InteropRequest::new(
-            self.interop_function,
-            clone_secret_text(&self.interop_identifier),
-        ))
+    fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        let mut request =
+            InteropRequest::new(self.interop_function, clone_secret_text(&self.interop_identifier));
+        for ext in &self.extensions {
+            request = request.with_extension(
+                ext.try_clone()
+                    .map_err(|_| FluentBuildError::InvalidTtlvValue)?,
+            );
+        }
+        Ok(ClientRequest::interop(request))
     }
 }
 
@@ -1044,6 +1058,7 @@ impl<'a> JoinSplitKeyBuilder<'a> {
 pub struct LogBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     log_message: SecretText,
+    extensions: Vec<Item>,
 }
 
 impl<'a> LogBuilder<'a> {
@@ -1051,7 +1066,15 @@ impl<'a> LogBuilder<'a> {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             log_message,
+            extensions: Vec::new(),
         }
+    }
+
+    /// Appends one caller-supplied extension TTLV Item.
+    #[must_use]
+    pub fn with_extension(mut self, extension: Item) -> Self {
+        self.extensions.push(extension);
+        self
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -1068,8 +1091,15 @@ impl<'a> LogBuilder<'a> {
         self
     }
 
-    fn build_request_from_ref(&self) -> ClientRequest {
-        ClientRequest::log(LogRequest::new(clone_secret_text(&self.log_message)))
+    fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
+        let mut request = LogRequest::new(clone_secret_text(&self.log_message));
+        for ext in &self.extensions {
+            request = request.with_extension(
+                ext.try_clone()
+                    .map_err(|_| FluentBuildError::InvalidTtlvValue)?,
+            );
+        }
+        Ok(ClientRequest::log(request))
     }
 }
 
@@ -1193,8 +1223,11 @@ pub struct Pkcs11Builder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     function: Pkcs11Function,
     interface: Option<Structure>,
+    interface_name: Option<String>,
     correlation: Option<SecretBytes>,
     input: Option<Structure>,
+    input_bytes: Option<SecretBytes>,
+    extensions: Vec<Item>,
 }
 
 impl<'a> Pkcs11Builder<'a> {
@@ -1203,8 +1236,11 @@ impl<'a> Pkcs11Builder<'a> {
             execution: Kmip30BuilderExecution::new(client),
             function: Pkcs11Function::Structure(function),
             interface: None,
+            interface_name: None,
             correlation: None,
             input: None,
+            input_bytes: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -1213,8 +1249,11 @@ impl<'a> Pkcs11Builder<'a> {
             execution: Kmip30BuilderExecution::new(client),
             function: Pkcs11Function::Code(function),
             interface: None,
+            interface_name: None,
             correlation: None,
             input: None,
+            input_bytes: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -1223,8 +1262,11 @@ impl<'a> Pkcs11Builder<'a> {
             execution: Kmip30BuilderExecution::new(client),
             function: Pkcs11Function::Vendor(function),
             interface: None,
+            interface_name: None,
             correlation: None,
             input: None,
+            input_bytes: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -1232,6 +1274,15 @@ impl<'a> Pkcs11Builder<'a> {
     #[must_use]
     pub fn interface(mut self, interface: Structure) -> Self {
         self.interface = Some(interface);
+        self.interface_name = None;
+        self
+    }
+
+    /// Sets the PKCS#11 Interface as a Text String name (§6.1.37).
+    #[must_use]
+    pub fn with_interface_name(mut self, interface_name: String) -> Self {
+        self.interface_name = Some(interface_name);
+        self.interface = None;
         self
     }
 
@@ -1246,6 +1297,22 @@ impl<'a> Pkcs11Builder<'a> {
     #[must_use]
     pub fn input_parameters(mut self, input: Structure) -> Self {
         self.input = Some(input);
+        self.input_bytes = None;
+        self
+    }
+
+    /// Sets the PKCS#11 Input Parameters as raw Byte String bytes (§6.1.37).
+    #[must_use]
+    pub fn with_input_parameter_bytes(mut self, input: SecretBytes) -> Self {
+        self.input_bytes = Some(input);
+        self.input = None;
+        self
+    }
+
+    /// Appends one caller-supplied extension TTLV Item.
+    #[must_use]
+    pub fn with_extension(mut self, extension: Item) -> Self {
+        self.extensions.push(extension);
         self
     }
 
@@ -1271,12 +1338,22 @@ impl<'a> Pkcs11Builder<'a> {
         };
         if let Some(interface) = &self.interface {
             request = request.with_interface(clone_structure(interface)?);
+        } else if let Some(interface_name) = &self.interface_name {
+            request = request.with_interface_name(interface_name.clone());
         }
         if let Some(correlation) = &self.correlation {
             request = request.with_correlation_value(clone_secret_bytes(correlation));
         }
         if let Some(input) = &self.input {
             request = request.with_input_parameters(clone_structure(input)?);
+        } else if let Some(input_bytes) = &self.input_bytes {
+            request = request.with_input_parameter_bytes(clone_secret_bytes(input_bytes));
+        }
+        for ext in &self.extensions {
+            request = request.with_extension(
+                ext.try_clone()
+                    .map_err(|_| FluentBuildError::InvalidTtlvValue)?,
+            );
         }
         Ok(ClientRequest::pkcs11(request))
     }
@@ -1449,12 +1526,11 @@ impl<'a> SetDefaultsBuilder<'a> {
 
 /// A fluent builder for Set Endpoint Role (`0x32`).
 ///
-/// Note: KMIP 2.1 §6.1.48 and 3.0 §6.1.57 define `Endpoint Role` only;
-/// `vendor_identification` is a non-standard `KMIPKit` extension field.
+/// OASIS KMIP 2.0 §6.1.48 / 2.1 §6.1.54 / 3.0 §6.1.61 define `Endpoint Role`
+/// as the sole payload field.
 pub struct SetEndpointRoleBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     endpoint_role: EndpointRole,
-    vendor_identification: Option<String>,
 }
 
 impl<'a> SetEndpointRoleBuilder<'a> {
@@ -1462,15 +1538,7 @@ impl<'a> SetEndpointRoleBuilder<'a> {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             endpoint_role,
-            vendor_identification: None,
         }
-    }
-
-    /// Sets the non-standard optional Vendor Identification string.
-    #[must_use]
-    pub fn vendor_identification(mut self, vendor_id: String) -> Self {
-        self.vendor_identification = Some(vendor_id);
-        self
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -1488,11 +1556,7 @@ impl<'a> SetEndpointRoleBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> ClientRequest {
-        let mut request = SetEndpointRoleRequest::new(self.endpoint_role);
-        if let Some(vendor_id) = &self.vendor_identification {
-            request = request.with_vendor_identification(vendor_id.clone());
-        }
-        ClientRequest::set_endpoint_role(request)
+        ClientRequest::set_endpoint_role(SetEndpointRoleRequest::new(self.endpoint_role))
     }
 }
 
@@ -1502,6 +1566,7 @@ pub struct ValidateBuilder<'a> {
     certificates: Vec<Structure>,
     unique_identifiers: Vec<UniqueIdentifier>,
     validity_date: Option<i64>,
+    extensions: Vec<Item>,
 }
 
 impl<'a> ValidateBuilder<'a> {
@@ -1511,6 +1576,7 @@ impl<'a> ValidateBuilder<'a> {
             certificates: Vec::new(),
             unique_identifiers: Vec::new(),
             validity_date: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -1532,6 +1598,13 @@ impl<'a> ValidateBuilder<'a> {
     #[must_use]
     pub fn validity_date(mut self, validity_date: i64) -> Self {
         self.validity_date = Some(validity_date);
+        self
+    }
+
+    /// Appends one caller-supplied extension TTLV Item.
+    #[must_use]
+    pub fn with_extension(mut self, extension: Item) -> Self {
+        self.extensions.push(extension);
         self
     }
 
@@ -1559,6 +1632,12 @@ impl<'a> ValidateBuilder<'a> {
         }
         if let Some(date) = self.validity_date {
             request = request.with_validity_date(date);
+        }
+        for ext in &self.extensions {
+            request = request.with_extension(
+                ext.try_clone()
+                    .map_err(|_| FluentBuildError::InvalidTtlvValue)?,
+            );
         }
         Ok(ClientRequest::validate(request))
     }

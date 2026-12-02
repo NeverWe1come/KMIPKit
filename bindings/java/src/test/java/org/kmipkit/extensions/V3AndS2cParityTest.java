@@ -431,9 +431,6 @@ class V3AndS2cParityTest {
     private static byte[] buildS2cBatchItem5Bytes() throws Exception {
         ByteArrayOutputStream rolePayload = new ByteArrayOutputStream();
         rolePayload.writeBytes(ttlvTestItem(0x00420151, 0x05, intVal(2))); // EndpointRole = SERVER (2)
-
-        rolePayload.writeBytes(ttlvTestItem(0x42009d, 0x07,
-                "server 🔑".getBytes(StandardCharsets.UTF_8)));
         ByteArrayOutputStream item5 = new ByteArrayOutputStream();
         item5.writeBytes(ttlvTestItem(0x0042005C, 0x05, intVal(0x00000032))); // SetEndpointRole
         item5.writeBytes(ttlvTestItem(0x00420093, 0x08, "item-role".getBytes(StandardCharsets.UTF_8)));
@@ -602,13 +599,27 @@ class V3AndS2cParityTest {
                      List.of(), ExtensionRegistryLimits.defaults());
              ClientConfiguration base = ClientConfiguration.create(registry);
              ClientConfiguration strict = base.withStrictEndpointRole();
-             IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), limits);
+             IncomingServerBatch normativeBatch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), limits);
              ServerRequestDispatcher dispatcher = ServerRequestDispatcher.createStrictEndpointRole()) {
             assertEquals(base.protocolVersion(), strict.protocolVersion());
-            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
-                    (proxy, method, args) -> { throw new AssertionError("unexpected callback"); });
-            assertThrows(org.kmipkit.ProtocolException.class, () -> dispatcher.dispatch(batch, handler));
+            // Legacy batch carries non-normative Vendor Identification (0x42009D) on SetEndpointRole.
+            byte[] legacyRolePayload = concat(
+                    ttlvTestItem(0x00420151, 0x05, intVal(2)),
+                    ttlvTestItem(0x0042009D, 0x07, "legacy-vendor".getBytes(StandardCharsets.UTF_8)));
+            byte[] legacyItem5 = ttlvTestItem(0x0042000F, 0x01, concat(
+                    ttlvTestItem(0x0042005C, 0x05, intVal(0x00000032)),
+                    ttlvTestItem(0x00420093, 0x08, "item-role".getBytes(StandardCharsets.UTF_8)),
+                    ttlvTestItem(0x00420079, 0x01, legacyRolePayload)));
+            byte[] legacyBatchBytes = ttlvTestItem(0x00420078, 0x01, concat(
+                    buildS2cRequestHeaderBytes(1),
+                    legacyItem5));
+            try (IncomingServerBatch legacyBatch = IncomingServerBatch.decodeTtlv(legacyBatchBytes, limits)) {
+                ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                        (proxy, method, args) -> { throw new AssertionError("unexpected callback"); });
+                assertThrows(org.kmipkit.ProtocolException.class, () -> dispatcher.dispatch(legacyBatch, handler));
+            }
+            assertNotNull(normativeBatch);
         }
     }
 
@@ -1383,7 +1394,8 @@ class V3AndS2cParityTest {
 
     @Test
     void legacyClientEndpointRoleBridgeRejectsInvalidClientHandles() {
-        try (ClientBatchItem item = ClientBatchItem.setEndpointRole(2, "KMIPKit")) {
+        assertThrows(InvalidInputException.class, () -> ClientBatchItem.setEndpointRole(2, "KMIPKit"));
+        try (ClientBatchItem item = ClientBatchItem.setEndpointRole(2)) {
             assertEquals(0x32, item.operation());
         }
 
@@ -1797,7 +1809,11 @@ class V3AndS2cParityTest {
                     getClass().getClassLoader(), new Class<?>[]{ServerRequestHandler.class},
                     (proxy, method, args) -> {
                         assertEquals("handleQuery", method.getName());
-                        assertEquals(0x30L, args[1]);
+                        if (args[1] instanceof long[] fns) {
+                            assertArrayEquals(new long[]{5L, 6L}, fns);
+                        } else {
+                            assertEquals(0x30L, args[1]);
+                        }
                         ((S2cCapabilities) args[2]).extensionInformation(List.of(info));
                         return S2cOperationResult.success();
                     });
@@ -1955,60 +1971,54 @@ class V3AndS2cParityTest {
 
     @Test
     void richServerCallbacksPreserveDeletedReferencesAndEndpointVendor() throws Exception {
-        for (String responseVendor : List.of("", "response\0🔑")) {
-            AtomicBoolean notifySeen = new AtomicBoolean();
-            AtomicBoolean roleSeen = new AtomicBoolean();
-            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
-                    (proxy, method, args) -> {
-                        if (method.getName().equals("handleNotify")) {
-                            assertEquals(4, args.length);
-                            try (TtlvItem references = TtlvCodec.decode((byte[]) args[3]);
-                                 TtlvItemView item = references.view();
-                                 TtlvValueView value = item.value();
-                                 var children = value.structure()) {
-                                assertEquals(2, children.itemCount());
-                                for (int index = 0; index < 2; index++) {
-                                    try (var reference = children.itemAt(index);
-                                         var referenceValue = reference.value();
-                                         var fields = referenceValue.structure();
-                                         var field = fields.itemAt(0);
-                                         var text = field.value()) {
-                                        assertEquals(index == 0 ? "first" : "second",
-                                                new String(text.bytes(), StandardCharsets.UTF_8));
-                                    }
+        AtomicBoolean notifySeen = new AtomicBoolean();
+        AtomicBoolean roleSeen = new AtomicBoolean();
+        ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("handleNotify")) {
+                        assertEquals(4, args.length);
+                        try (TtlvItem references = TtlvCodec.decode((byte[]) args[3]);
+                             TtlvItemView item = references.view();
+                             TtlvValueView value = item.value();
+                             var children = value.structure()) {
+                            assertEquals(2, children.itemCount());
+                            for (int index = 0; index < 2; index++) {
+                                try (var reference = children.itemAt(index);
+                                     var referenceValue = reference.value();
+                                     var fields = referenceValue.structure();
+                                     var field = fields.itemAt(0);
+                                     var text = field.value()) {
+                                    assertEquals(index == 0 ? "first" : "second",
+                                            new String(text.bytes(), StandardCharsets.UTF_8));
                                 }
                             }
-                            notifySeen.set(true);
                         }
-                        if (method.getName().equals("handleSetEndpointRole")) {
-                            assertEquals(4, args.length);
-                            assertEquals("server 🔑", args[2]);
-                            ((S2cEndpointRoleResponse) args[3]).endpointRole(1).vendorIdentification(responseVendor);
-                            roleSeen.set(true);
-                        }
-                        return S2cOperationResult.success();
-                    });
-            try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), CodecLimits.defaults());
-                 ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
-                 ResponseMessage response = dispatcher.dispatch(batch, handler);
-                 ResponseBatchItemView role = response.batchItemAt(4)) {
-                assertTrue(notifySeen.get());
-                assertTrue(roleSeen.get());
-                assertEquals(0, role.resultStatus().orElseThrow());
-                role.withResponsePayload(payload -> {
-                    for (long index = 0; index < payload.itemCount(); index++) {
-                        try (var field = payload.itemAt(index); var tag = field.tag(); var value = field.value()) {
-                            if (tag.raw() == 0x420151) assertEquals(1, value.enumeration());
-                            if (tag.raw() == 0x42009d) {
-                                assertEquals(responseVendor, new String(value.bytes(), StandardCharsets.UTF_8));
-                            }
-                        }
+                        notifySeen.set(true);
                     }
-                    assertEquals(2, payload.itemCount());
-                    return true;
+                    if (method.getName().equals("handleSetEndpointRole")) {
+                        assertEquals(4, args.length);
+                        assertNull(args[2]);
+                        ((S2cEndpointRoleResponse) args[3]).endpointRole(1);
+                        roleSeen.set(true);
+                    }
+                    return S2cOperationResult.success();
                 });
-            }
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), CodecLimits.defaults());
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+             ResponseMessage response = dispatcher.dispatch(batch, handler);
+             ResponseBatchItemView role = response.batchItemAt(4)) {
+            assertTrue(notifySeen.get());
+            assertTrue(roleSeen.get());
+            assertEquals(0, role.resultStatus().orElseThrow());
+            role.withResponsePayload(payload -> {
+                assertEquals(1, payload.itemCount());
+                try (var field = payload.itemAt(0); var tag = field.tag(); var value = field.value()) {
+                    assertEquals(0x420151, tag.raw());
+                    assertEquals(1, value.enumeration());
+                }
+                return true;
+            });
         }
     }
 
@@ -2124,8 +2134,14 @@ class V3AndS2cParityTest {
                 ttlvTestItem(0x0042_005C, 0x05, intVal(0x1B)),
                 ttlvTestItem(0x0042_0079, 0x01, notifyPayload)
         );
+        byte[] v3Pv = concat(
+                ttlvTestItem(0x0042_006A, 0x02, intVal(3)),
+                ttlvTestItem(0x0042_006B, 0x02, intVal(0))
+        );
+        byte[] v3Header = ttlvTestItem(0x0042_0077, 0x01,
+                ttlvTestItem(0x0042_0069, 0x01, v3Pv));
         byte[] batchBytes = ttlvTestItem(0x0042_0078, 0x01, concat(
-                buildS2cRequestHeaderBytes(1),
+                v3Header,
                 ttlvTestItem(0x0042_000F, 0x01, item)
         ));
         try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(batchBytes, limits)) {

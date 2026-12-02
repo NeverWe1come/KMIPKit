@@ -896,19 +896,11 @@ class SetEndpointRoleBuilder(_RemainingBase):
     def __init__(self, client: Client | None, endpoint_role: int) -> None:
         super().__init__(client)
         self._endpoint_role = _unsigned(endpoint_role, 32)
-        self._vendor_identification: str | None = None
-
-    def vendor_identification(self, value: str | None) -> Self:
-        self._ensure_open()
-        self._vendor_identification = value
-        return self
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
         return _validated_item(
-            extensions.client_batch_item_set_endpoint_role(
-                self._endpoint_role, self._vendor_identification
-            )
+            extensions.client_batch_item_set_endpoint_role(self._endpoint_role)
         )
 
 
@@ -1062,6 +1054,7 @@ class DeriveKeyBuilder(_RemainingBase):
         super().__init__(client)
         self._object_type: int | None = None
         self._unique_identifiers: list[extensions.UniqueIdentifier] = []
+        self._id_placeholder: bool = False
         self._derivation_method: int | None = None
         self._derivation_parameters: ttlv.Structure | None = None
         self._attributes: ttlv.Structure | None = None
@@ -1076,7 +1069,15 @@ class DeriveKeyBuilder(_RemainingBase):
         uid = _normalize_identifier(value)
         if uid is None:
             _raise_invalid()
+        self._id_placeholder = False
         self._unique_identifiers.append(uid)
+        return self
+
+    def with_id_placeholder(self) -> Self:
+        """Select KMIP 3.0 ID Placeholder instead of explicit source Unique Identifiers."""
+        self._ensure_open()
+        self._unique_identifiers.clear()
+        self._id_placeholder = True
         return self
 
     def derivation_method(self, value: int) -> Self:
@@ -1108,8 +1109,18 @@ class DeriveKeyBuilder(_RemainingBase):
             or self._derivation_method is None
             or self._derivation_parameters is None
             or self._attributes is None
+            or (not self._id_placeholder and not self._unique_identifiers)
         ):
             _raise_invalid()
+        if self._id_placeholder:
+            return _validated_item(
+                extensions.client_batch_item_derive_key_with_id_placeholder(
+                    self._object_type,
+                    self._derivation_method,
+                    self._derivation_parameters,
+                    self._attributes,
+                )
+            )
         return _validated_item(
             extensions.client_batch_item_derive_key(
                 self._object_type,

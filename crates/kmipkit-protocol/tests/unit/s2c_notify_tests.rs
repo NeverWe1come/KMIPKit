@@ -1,12 +1,17 @@
 use crate::{RequestMessage, ServerNotifyRequest, ServerNotifyResponse};
 use kmipkit_ttlv::{Item, RawTag, Structure, Value};
 
-fn wrap_request_item(operation: u32, payload: Structure) -> RequestMessage {
+fn wrap_request_item_version(
+    major: i32,
+    minor: i32,
+    operation: u32,
+    payload: Structure,
+) -> RequestMessage {
     let mut pv = Structure::new();
     pv.try_push(
         Item::new(
             RawTag::new(0x0042_006A).unwrap().try_checked().unwrap(),
-            Value::integer(2),
+            Value::integer(major),
         )
         .unwrap(),
     )
@@ -14,7 +19,7 @@ fn wrap_request_item(operation: u32, payload: Structure) -> RequestMessage {
     pv.try_push(
         Item::new(
             RawTag::new(0x0042_006B).unwrap().try_checked().unwrap(),
-            Value::integer(1),
+            Value::integer(minor),
         )
         .unwrap(),
     )
@@ -30,15 +35,17 @@ fn wrap_request_item(operation: u32, payload: Structure) -> RequestMessage {
             .unwrap(),
         )
         .unwrap();
-    header
-        .try_push(
-            Item::new(
-                RawTag::new(0x0042_000D).unwrap().try_checked().unwrap(),
-                Value::integer(1),
+    if major < 3 {
+        header
+            .try_push(
+                Item::new(
+                    RawTag::new(0x0042_000D).unwrap().try_checked().unwrap(),
+                    Value::integer(1),
+                )
+                .unwrap(),
             )
-            .unwrap(),
-        )
-        .unwrap();
+            .unwrap();
+    }
 
     let mut item_structure = Structure::new();
     item_structure
@@ -79,6 +86,10 @@ fn wrap_request_item(operation: u32, payload: Structure) -> RequestMessage {
     .unwrap();
 
     RequestMessage::try_from_ttlv(msg).expect("valid request message fixture")
+}
+
+fn wrap_request_item(operation: u32, payload: Structure) -> RequestMessage {
+    wrap_request_item_version(2, 1, operation, payload)
 }
 
 #[test]
@@ -257,7 +268,7 @@ fn notify_keeps_enumeration_attribute_references_and_identifier_encoding() {
         )
         .unwrap();
 
-    let msg = wrap_request_item(0x0000_001B, payload);
+    let msg = wrap_request_item_version(3, 0, 0x0000_001B, payload);
     let req = ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
         .expect("KMIP 3.0 Identifier and tag-form Attribute Reference are valid");
     assert_eq!(req.unique_identifier(), "key-7");
@@ -267,4 +278,69 @@ fn notify_keeps_enumeration_attribute_references_and_identifier_encoding() {
     );
     assert_eq!(req.attribute_reference_items().len(), 1);
     assert!(req.deleted_attribute_references().is_empty());
+}
+
+#[test]
+fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
+    use crate::server_to_client::notify::ServerNotifyError;
+    let tag = |raw: u32| RawTag::new(raw).unwrap().try_checked().unwrap();
+
+    // Duplicate Unique Identifier
+    let mut dup_uid = Structure::new();
+    dup_uid.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
+    dup_uid.try_push(Item::new(tag(0x0042_0094), Value::text_string("b".to_owned())).unwrap()).unwrap();
+    let msg = wrap_request_item(0x0000_001B, dup_uid);
+    assert_eq!(
+        ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyError::MalformedPayload
+    );
+
+    // Duplicate Attributes
+    let mut dup_attrs = Structure::new();
+    dup_attrs.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
+    dup_attrs.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
+    dup_attrs.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
+    let msg = wrap_request_item(0x0000_001B, dup_attrs);
+    assert_eq!(
+        ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyError::MalformedPayload
+    );
+
+    // Out-of-order Attributes before Unique Identifier
+    let mut wrong_order = Structure::new();
+    wrong_order.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
+    wrong_order.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
+    let msg = wrap_request_item(0x0000_001B, wrong_order);
+    assert_eq!(
+        ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyError::MalformedPayload
+    );
+
+    // Out-of-order Attributes after Attribute Reference
+    let mut wrong_order_attr = Structure::new();
+    wrong_order_attr.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
+    wrong_order_attr.try_push(Item::new(tag(0x0042_013B), Value::enumeration(0x0042_0028)).unwrap()).unwrap();
+    wrong_order_attr.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
+    let msg = wrap_request_item(0x0000_001B, wrong_order_attr);
+    assert_eq!(
+        ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyError::MalformedPayload
+    );
+
+    // KMIP 2.1 Identifier rejected, KMIP 3.0 TextString rejected
+    let mut v2_bad = Structure::new();
+    v2_bad.try_push(Item::new(tag(0x0042_0094), Value::identifier("k".to_owned())).unwrap()).unwrap();
+    let msg_v2 = wrap_request_item_version(2, 1, 0x0000_001B, v2_bad);
+    assert_eq!(
+        ServerNotifyRequest::try_from_request_item(msg_v2.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyError::MalformedPayload
+    );
+
+    let mut v3_bad = Structure::new();
+    v3_bad.try_push(Item::new(tag(0x0042_0094), Value::text_string("k".to_owned())).unwrap()).unwrap();
+    let msg_v3 = wrap_request_item_version(3, 0, 0x0000_001B, v3_bad);
+    assert_eq!(
+        ServerNotifyRequest::try_from_request_item(msg_v3.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyError::MalformedPayload
+    );
 }

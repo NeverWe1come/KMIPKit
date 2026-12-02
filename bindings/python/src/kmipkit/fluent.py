@@ -2742,6 +2742,32 @@ class _SignatureInput:
         )
 
 
+class _PqcSignInput:
+    def deterministic(self, value: bool) -> Self:
+        if not isinstance(value, bool):
+            errors.raise_for_status(4)
+        return self._set_status(
+            lib.kmipkit_crypto_operation_builder_set_deterministic,
+            2 if value else 1,
+        )
+
+    def context_string(self, value: bytes | bytearray | memoryview) -> Self:
+        return self._set_bytes(
+            lib.kmipkit_crypto_operation_builder_set_context_string, value
+        )
+
+    def external_mu(self, value: bool) -> Self:
+        if not isinstance(value, bool):
+            errors.raise_for_status(4)
+        return self._set_status(
+            lib.kmipkit_crypto_operation_builder_set_external_mu,
+            2 if value else 1,
+        )
+
+    def random(self, value: bytes | bytearray | memoryview) -> Self:
+        return self._set_bytes(lib.kmipkit_crypto_operation_builder_set_random, value)
+
+
 class _MacInput:
     def mac_data(self, value: bytes | bytearray | memoryview) -> Self:
         return self._set_bytes(
@@ -2761,14 +2787,18 @@ class DecryptBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _CipherInput,
     _creator = staticmethod(lib.kmipkit_decrypt_builder_create)
 
 
-class SignBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput):
+class SignBuilder(_CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput, _PqcSignInput):
     """Rust-backed fluent builder for a typed KMIP Sign request."""
 
     _creator = staticmethod(lib.kmipkit_sign_builder_create)
 
 
 class SignatureVerifyBuilder(
-    _CryptoOperationBuilder, _KeyIdentifierInput, _DigestInput, _SignatureInput
+    _CryptoOperationBuilder,
+    _KeyIdentifierInput,
+    _DigestInput,
+    _SignatureInput,
+    _PqcSignInput,
 ):
     """Rust-backed fluent builder for a typed KMIP Signature Verify request."""
 

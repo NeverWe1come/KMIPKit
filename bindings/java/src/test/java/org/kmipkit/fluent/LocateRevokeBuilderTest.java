@@ -152,12 +152,15 @@ final class LocateRevokeBuilderTest {
                             () -> locate.executeWithOptions(limits, options));
                 }
                 RevokeBuilder revoke = client.request().revoke(2, "controlled TLS failure")
-                        .asynchronousIndicator(4);
+                        .asynchronousIndicator(2);
                 assertThrows(ClientOperationException.class, () -> revoke.execute(limits));
                 assertThrows(ClientOperationException.class, () -> revoke.execute(limits, options));
                 assertThrows(
                         ClientOperationException.class,
                         () -> revoke.executeWithOptions(limits, options));
+                RevokeBuilder invalidAsync = client.request().revoke(2, "out of spec async")
+                        .asynchronousIndicator(4);
+                assertThrows(InvalidInputException.class, () -> invalidAsync.execute(limits));
             }
             peer.get(15, TimeUnit.SECONDS);
         }

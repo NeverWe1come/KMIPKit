@@ -1,0 +1,183 @@
+package org.kmipkit.extensions;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.kmipkit.InvalidInputException;
+import org.kmipkit.message.ResponseBatchItemView;
+import org.kmipkit.message.ResponseMessage;
+import org.kmipkit.protocol.VersionGate.ProtocolVersion;
+import org.kmipkit.ttlv.CodecLimits;
+import org.kmipkit.ttlv.RawTag;
+import org.kmipkit.ttlv.Tag;
+import org.kmipkit.ttlv.TtlvItem;
+import org.kmipkit.ttlv.TtlvStructure;
+import org.kmipkit.ttlv.TtlvStructureView;
+import org.kmipkit.ttlv.TtlvValue;
+
+final class Phase1ConformanceTest {
+    private static TtlvStructure makeDeriveAttrs(CodecLimits limits) {
+        try (RawTag algRaw = RawTag.fromRaw(0x0042_0028);
+             Tag algTag = algRaw.checked();
+             TtlvValue algVal = TtlvValue.Enumeration(3L);
+             TtlvItem algItem = TtlvItem.create(algTag, algVal, limits);
+             RawTag lenRaw = RawTag.fromRaw(0x0042_002A);
+             Tag lenTag = lenRaw.checked();
+             TtlvValue lenVal = TtlvValue.Integer(128);
+             TtlvItem lenItem = TtlvItem.create(lenTag, lenVal, limits);
+             TtlvStructure s0 = TtlvStructure.create();
+             TtlvStructure s1 = TtlvStructure.withItem(s0, algItem, limits)) {
+            return TtlvStructure.withItem(s1, lenItem, limits);
+        }
+    }
+    private static byte[] ttlvItem(int tag, int type, byte[] value) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write((tag >> 16) & 0xFF);
+        out.write((tag >> 8) & 0xFF);
+        out.write(tag & 0xFF);
+        out.write(type);
+        int len = value.length;
+        out.write((len >> 24) & 0xFF);
+        out.write((len >> 16) & 0xFF);
+        out.write((len >> 8) & 0xFF);
+        out.write(len & 0xFF);
+        out.writeBytes(value);
+        int rem = len % 8;
+        if (rem != 0) {
+            for (int i = 0; i < 8 - rem; i++) {
+                out.write(0);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] intVal(int v) {
+        return ByteBuffer.allocate(4).putInt(v).array();
+    }
+
+    @Test
+    void pqcSignVerifyDeriveIdPlaceholderAndNormativeSetEndpointRoleBatchItems() {
+        CodecLimits limits = CodecLimits.defaults();
+        UniqueIdentifier uid = UniqueIdentifier.textString("pqc-java-1");
+        try (TtlvStructure params = TtlvStructure.create();
+             TtlvValue data = TtlvValue.ByteString("msg".getBytes(StandardCharsets.UTF_8), limits);
+             TtlvStructure attrs = makeDeriveAttrs(limits)) {
+            try (ClientBatchItem directSign = ClientBatchItem.sign(
+                    uid, params, data, null, null, null, null,
+                    true, "ctx".getBytes(StandardCharsets.UTF_8), true, "rnd".getBytes(StandardCharsets.UTF_8));
+                 ClientBatchItem directVerify = ClientBatchItem.signatureVerify(
+                         uid, params, data, null, "sig".getBytes(StandardCharsets.UTF_8), null, null, null,
+                         false, "ctx".getBytes(StandardCharsets.UTF_8), false, "rnd".getBytes(StandardCharsets.UTF_8));
+                 ClientBatchItem directDk = ClientBatchItem.deriveKeyWithIdPlaceholder(2L, 3L, params, attrs);
+                 ClientBatchItem serItem = ClientBatchItem.setEndpointRole(2L)) {
+                assertEquals(0x21L, directSign.operation());
+                assertEquals(0x22L, directVerify.operation());
+                assertEquals(0x05L, directDk.operation());
+                assertEquals(0x32L, serItem.operation());
+            }
+        }
+        assertThrows(InvalidInputException.class, () -> ClientBatchItem.setEndpointRole(2L, "vendor"));
+    }
+
+    @Test
+    void queryFunctionsBeyond32AndPutReplacedIdentifierTypeAreExposed() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        long highFn = 35L;
+        long vendorFn = 0x8000_0001L;
+
+        ByteArrayOutputStream qPayload = new ByteArrayOutputStream();
+        qPayload.writeBytes(ttlvItem(0x0042_0074, 0x05, intVal(1)));
+        qPayload.writeBytes(ttlvItem(0x0042_0074, 0x05, intVal((int) highFn)));
+        qPayload.writeBytes(ttlvItem(0x0042_0074, 0x05, intVal((int) vendorFn)));
+
+        byte[] v3Pv = ttlvItem(0x0042_0069, 0x01, concat(
+                ttlvItem(0x0042_006A, 0x02, intVal(3)),
+                ttlvItem(0x0042_006B, 0x02, intVal(0))));
+        byte[] v3Header = ttlvItem(0x0042_0077, 0x01, v3Pv);
+        byte[] qItem = ttlvItem(0x0042_000F, 0x01, concat(
+                ttlvItem(0x0042_005C, 0x05, intVal(0x18)),
+                ttlvItem(0x0042_0079, 0x01, qPayload.toByteArray())));
+        byte[] wire = ttlvItem(0x0042_0078, 0x01, concat(v3Header, qItem));
+
+        final long[][] seenFns = new long[1][];
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(wire, limits);
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+            assertArrayEquals(new long[] {1L, highFn, vendorFn}, batch.itemQueryFunctions(0));
+            ServerRequestHandler handler = new ServerRequestHandler() {
+                @Override
+                public S2cOperationResult handleDiscoverVersions(
+                        ItemView item, List<ProtocolVersion> clientVersions, List<ProtocolVersion> out) {
+                    return S2cOperationResult.success();
+                }
+
+                @Override
+                public S2cOperationResult handlePut(
+                        ItemView item, long putFunction, byte[] uid, byte[] repUid, byte[] obj, byte[] attrs) {
+                    return S2cOperationResult.success();
+                }
+
+                @Override
+                public S2cOperationResult handleQuery(
+                        ItemView item, long queryFunctionFlags, S2cCapabilities outCapabilities) {
+                    throw new AssertionError("array handleQuery overload expected");
+                }
+
+                @Override
+                public S2cOperationResult handleQuery(
+                        ItemView item, long[] queryFunctions, S2cCapabilities outCapabilities) {
+                    seenFns[0] = queryFunctions;
+                    outCapabilities.operations(List.of(0x18L));
+                    return S2cOperationResult.success();
+                }
+            };
+            try (ResponseMessage resp = dispatcher.dispatch(batch, handler);
+                 ResponseBatchItemView bi = resp.batchItemAt(0)) {
+                assertEquals(0L, bi.resultStatus().orElseThrow());
+            }
+            assertArrayEquals(new long[] {1L, highFn, vendorFn}, seenFns[0]);
+        }
+
+        try (TtlvStructure respPayload = S2cUtilities.queryRespond(
+                new org.kmipkit.extensions.ProtocolVersion(3, 0), new long[] {1L, highFn, vendorFn},
+                new S2cCapabilities().operations(List.of(0x18L)));
+             TtlvStructureView view = respPayload.view()) {
+            assertTrue(view.itemCount() >= 1);
+        }
+
+        // Verify IncomingServerBatch.PutItemDetails.replacedIdentifierType distinguishes TextString (7) vs Identifier (12)
+        byte[] putPayloadV3 = concat(
+                ttlvItem(0x0042_0070, 0x05, intVal(2)),
+                ttlvItem(0x0042_0094, 0x0C, "uid-v3".getBytes(StandardCharsets.UTF_8)),
+                ttlvItem(0x0042_0076, 0x0C, "rep-uid-v3".getBytes(StandardCharsets.UTF_8)),
+                ttlvItem(0x0042_005B, 0x01, concat(
+                        ttlvItem(0x0042_0059, 0x05, intVal(1)),
+                        ttlvItem(0x0042_005A, 0x08, new byte[] {1}))),
+                ttlvItem(0x0042_0125, 0x01, ttlvItem(0x0042_0008, 0x07, "Attr".getBytes(StandardCharsets.UTF_8))));
+        byte[] putWireV3 = ttlvItem(0x0042_0078, 0x01, concat(
+                v3Header,
+                ttlvItem(0x0042_000F, 0x01, concat(
+                        ttlvItem(0x0042_005C, 0x05, intVal(0x1C)),
+                        ttlvItem(0x0042_0079, 0x01, putPayloadV3)))));
+        try (IncomingServerBatch putBatch = IncomingServerBatch.decodeTtlv(putWireV3, limits)) {
+            IncomingServerBatch.PutItemDetails details = putBatch.itemPutV2(0);
+            assertNotNull(details.objectItem());
+            details.objectItem().close();
+            if (details.attributes() != null) details.attributes().close();
+            assertEquals(12, details.replacedIdentifierType());
+        }
+    }
+
+    private static byte[] concat(byte[]... parts) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (byte[] p : parts) out.writeBytes(p);
+        return out.toByteArray();
+    }
+}

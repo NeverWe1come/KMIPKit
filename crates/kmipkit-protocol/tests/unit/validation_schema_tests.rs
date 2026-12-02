@@ -1112,12 +1112,13 @@ fn every_supported_request_payload_has_an_explicit_schema_identity() {
         RequestPayloadSchema::SetAttribute,
         RequestPayloadSchema::SetConstraints,
         RequestPayloadSchema::SetDefaults,
+        RequestPayloadSchema::SetEndpointRole,
         RequestPayloadSchema::Sign,
         RequestPayloadSchema::SignatureVerify,
         RequestPayloadSchema::Validate,
     ];
 
-    assert_eq!(schemas.len(), 56);
+    assert_eq!(schemas.len(), 57);
     for schema in schemas {
         let report = validate_structure(
             &Structure::new().view(),
@@ -1344,15 +1345,38 @@ fn constraints_schema_recurses_through_known_children_and_keeps_extensions() {
 }
 
 #[test]
-fn client_initiated_set_endpoint_role_is_explicit_but_deferred() {
-    let report = validate_structure(
+fn client_initiated_set_endpoint_role_validates_normatively() {
+    let missing_role = validate_structure(
         &Structure::new().view(),
         Some(ValidationSchema::RequestPayload(
             RequestPayloadSchema::SetEndpointRole,
         )),
     );
+    assert!(!missing_role.is_valid());
+    assert_eq!(missing_role.issues()[0].code().as_str(), "PAYLOAD-RULE-R300");
 
-    assert!(!report.is_valid());
-    assert_eq!(report.issues().len(), 1);
-    assert_eq!(report.issues()[0].code().as_str(), "PAYLOAD-POLICY-P002");
+    let valid = structure([item(0x0042_0151, Value::enumeration(2))]);
+    assert!(
+        validate_structure(
+            &valid.view(),
+            Some(ValidationSchema::RequestPayload(
+                RequestPayloadSchema::SetEndpointRole,
+            )),
+        )
+        .is_valid()
+    );
+
+    let with_vendor_id = structure([
+        item(0x0042_0151, Value::enumeration(2)),
+        item(0x0042_009D, Value::text_string("Acme".to_owned())),
+    ]);
+    assert!(
+        !validate_structure(
+            &with_vendor_id.view(),
+            Some(ValidationSchema::RequestPayload(
+                RequestPayloadSchema::SetEndpointRole,
+            )),
+        )
+        .is_valid()
+    );
 }

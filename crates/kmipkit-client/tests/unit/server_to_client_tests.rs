@@ -160,7 +160,7 @@ fn make_test_request_batch_ttlv_with_continuation(continuation: Option<u32>) -> 
         .try_push(Item::new(tag(UNIQUE_BATCH_ITEM_ID_TAG), Value::byte_string(vec![4])).unwrap())
         .unwrap();
     let mut p4 = Structure::new();
-    p4.try_push(Item::new(tag(0x0042_007A), Value::enumeration(0x01)).unwrap())
+    p4.try_push(Item::new(tag(0x0042_0074), Value::enumeration(0x01)).unwrap())
         .unwrap(); // QueryFunction = QueryOperations
     item4
         .try_push(Item::new(tag(REQUEST_PAYLOAD_TAG), Value::structure(p4)).unwrap())
@@ -317,7 +317,7 @@ impl ServerRequestHandler for TestHandler {
         _request: &SetEndpointRoleRequest,
     ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
         self.set_endpoint_role_called = true;
-        Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER, None))
+        Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER))
     }
 }
 
@@ -477,7 +477,7 @@ fn set_endpoint_role_client_batch_item_and_outcome() {
     let batch = ClientBatch::new(item);
     assert_eq!(batch.items().len(), 1);
 
-    let resp = SetEndpointRoleResponse::success(EndpointRole::SERVER, None);
+    let resp = SetEndpointRoleResponse::success(EndpointRole::SERVER);
     let outcome = ClientBatchOutcome::SetEndpointRole(resp);
     assert_eq!(outcome.operation(), ClientOperation::SetEndpointRole);
     assert_eq!(outcome.result().status(), ResultStatus::from_raw(0));
@@ -1188,7 +1188,7 @@ fn incoming_server_batch_item_decoding_error_branches_part1() {
     let batch = IncomingServerBatch::from_ttlv_bytes(&bytes, &limits).unwrap();
     assert_eq!(batch.batch_count(), 1);
 
-    // 1. DiscoverVersions with invalid payload structure
+    // 1. DiscoverVersions with invalid payload structure produces per-item Invalid Field (0x07)
     let bytes_dv = make_custom_batch_with_item(|item| {
         item.try_push(Item::new(tag(OPERATION_TAG), Value::enumeration(0x1E)).unwrap())
             .unwrap();
@@ -1208,9 +1208,10 @@ fn incoming_server_batch_item_decoding_error_branches_part1() {
         item.try_push(Item::new(tag(REQUEST_PAYLOAD_TAG), Value::structure(payload)).unwrap())
             .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_dv, &limits).is_err());
+    let batch_dv = IncomingServerBatch::from_ttlv_bytes(&bytes_dv, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_dv, 0x1E);
 
-    // 2. Notify with empty payload (missing required Unique Identifier)
+    // 2. Notify with empty payload produces per-item Invalid Field (0x07)
     let bytes_notify = make_custom_batch_with_item(|item| {
         item.try_push(Item::new(tag(OPERATION_TAG), Value::enumeration(0x1B)).unwrap())
             .unwrap();
@@ -1219,7 +1220,8 @@ fn incoming_server_batch_item_decoding_error_branches_part1() {
         )
         .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_notify, &limits).is_err());
+    let batch_notify = IncomingServerBatch::from_ttlv_bytes(&bytes_notify, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_notify, 0x1B);
 }
 
 #[test]
@@ -1247,9 +1249,10 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
         )
         .unwrap();
     });
-    let _ = IncomingServerBatch::from_ttlv_bytes(&bytes_query, &limits);
+    let batch_query = IncomingServerBatch::from_ttlv_bytes(&bytes_query, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_query, 0x18);
 
-    // 5. SetEndpointRole with empty payload (missing required Endpoint Role)
+    // 5. SetEndpointRole with empty payload produces per-item Invalid Field (0x07)
     let bytes_role = make_custom_batch_with_item(|item| {
         item.try_push(Item::new(tag(OPERATION_TAG), Value::enumeration(0x32)).unwrap())
             .unwrap();
@@ -1258,7 +1261,8 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
         )
         .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_role, &limits).is_err());
+    let batch_role = IncomingServerBatch::from_ttlv_bytes(&bytes_role, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_role, 0x32);
 
     // 6. Missing operation tag completely
     let bytes = make_custom_batch_with_item(|item| {
@@ -1298,16 +1302,24 @@ fn undo_reverts_prior_handler_effects_and_reports_undone() {
     assert!(!handler.query_called);
 }
 
-fn assert_invalid_put(batch: &IncomingServerBatch) {
+fn assert_malformed_s2c_item(batch: &IncomingServerBatch, expected_op: u32) {
     let mut handler = TestHandler::default();
     let response = ServerRequestDispatcher::new()
         .dispatch(batch, &mut handler)
         .unwrap();
+    assert!(!handler.discover_versions_called);
+    assert!(!handler.notify_called);
     assert!(!handler.put_called);
+    assert!(!handler.query_called);
+    assert!(!handler.set_endpoint_role_called);
     let item = response.batch_items().next().unwrap();
-    assert_eq!(item.operation(), Some(0x1c));
+    assert_eq!(item.operation(), Some(expected_op));
     assert_eq!(item.result_status().unwrap().raw(), 1);
     assert_eq!(item.result_reason().unwrap().raw(), 7);
+}
+
+fn assert_invalid_put(batch: &IncomingServerBatch) {
+    assert_malformed_s2c_item(batch, 0x1c);
 }
 
 #[test]

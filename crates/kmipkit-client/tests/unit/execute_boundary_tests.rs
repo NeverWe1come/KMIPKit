@@ -2646,7 +2646,7 @@ fn is_exact_fluent_builder_explicit_value(
             Some("CreateSplitKeyBuilder"),
             "prime_field_size" | "protection_storage_masks"
         ) | (
-            Some("CreateBuilder" | "RegisterBuilder"),
+            Some("CreateBuilder" | "CreateSymmetricKeyBuilder" | "RegisterBuilder"),
             "protection_storage_masks"
         ) | (Some("DeactivateBuilder"), "deactivation_reason")
     );
@@ -2693,7 +2693,7 @@ fn is_exact_fluent_builder_explicit_value(
         "protection_storage_masks" => {
             matches!(
                 impl_type,
-                Some("CreateBuilder" | "CreateSplitKeyBuilder" | "RegisterBuilder")
+                Some("CreateBuilder" | "CreateSplitKeyBuilder" | "CreateSymmetricKeyBuilder" | "RegisterBuilder")
             ) && is_plain_type_path(&argument.ty, "Structure")
         }
         _ => false,
@@ -2736,6 +2736,10 @@ fn is_exact_fluent_operation_ttlv_value(
         | (Some("ReProvisionBuilder"), "certificate_request" | "certificate")
         | (Some("SetDefaultsBuilder"), "defaults_information")
         | (Some("ValidateBuilder"), "certificate") => "Structure",
+        (
+            Some("InteropBuilder" | "LogBuilder" | "Pkcs11Builder" | "ValidateBuilder"),
+            "with_extension",
+        ) => "Item",
         _ => return false,
     };
     fluent_root_scope

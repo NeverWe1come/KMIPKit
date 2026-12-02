@@ -1548,3 +1548,22 @@ pub struct kmipkit_server_request_handler_v8_t {
     pub commit_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void)>,
     pub rollback_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void)>,
 }
+
+/// S2C v9 handler passing the full list of raw `QueryFunction` codes without 32-bit truncation.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct kmipkit_server_request_handler_v9_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub base: kmipkit_server_request_handler_v8_t,
+    pub handle_query_v4: Option<
+        unsafe extern "C" fn(
+            user_data: *mut core::ffi::c_void,
+            item_view: *const kmipkit_server_request_item_view_v1_t,
+            query_functions: *const u32,
+            query_function_count: u64,
+            out_capabilities: *mut kmipkit_s2c_capabilities_v3_t,
+            out_result: *mut kmipkit_s2c_operation_result_v1_t,
+        ) -> u32,
+    >,
+}

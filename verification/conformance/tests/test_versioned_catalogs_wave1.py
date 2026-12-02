@@ -109,8 +109,12 @@ class VersionedCatalogsWave1Tests(unittest.TestCase):
         versioned_tags = json.loads(
             (REPO_ROOT / "verification/conformance/catalog/kmip-versioned-tags.json").read_text("utf-8")
         )
+        v20_tags = versioned_tags.get("v2_0_tags", [])
+        self.assertEqual(len(v20_tags), 19)
+        self.assertTrue(all(t.get("introduced_in") == "2.0" for t in v20_tags))
         v21_tags = versioned_tags.get("v2_1_tags", [])
-        self.assertEqual(len(v21_tags), 36)
+        self.assertEqual(len(v21_tags), 17)
+        self.assertTrue(all(t.get("introduced_in") == "2.1" for t in v21_tags))
         tag_by_wire = {t["wire_value"].lower(): t for t in v21_tags}
         self.assertEqual(tag_by_wire["0x420166"]["name"], "Object Groups")
         self.assertEqual(tag_by_wire["0x420167"]["name"], "Object Types")

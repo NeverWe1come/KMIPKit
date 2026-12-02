@@ -154,7 +154,7 @@ pub enum RequestPayloadSchema {
     SetConstraints,
     /// The `SetDefaults` Request Payload schema.
     SetDefaults,
-    /// Client-initiated operation deferred from `KMIPKit` 1.0 to 1.1.
+    /// The `SetEndpointRole` Request Payload schema.
     SetEndpointRole,
     /// The `Sign` Request Payload schema.
     Sign,
@@ -219,10 +219,10 @@ pub(super) fn descriptor(schema: RequestPayloadSchema) -> Option<RequestSchemaDe
         | RequestPayloadSchema::SetAttribute
         | RequestPayloadSchema::SetConstraints
         | RequestPayloadSchema::SetDefaults
+        | RequestPayloadSchema::SetEndpointRole
         | RequestPayloadSchema::Sign
         | RequestPayloadSchema::SignatureVerify
         | RequestPayloadSchema::Validate => descriptor_group_4(schema),
-        RequestPayloadSchema::SetEndpointRole => None,
     }
 }
 
@@ -463,6 +463,10 @@ fn descriptor_group_4(schema: RequestPayloadSchema) -> Option<RequestSchemaDescr
         RequestPayloadSchema::SetDefaults => Some(RequestSchemaDescriptor {
             source: "§6.1.53, Table 328",
             fields: SETDEFAULTS_FIELDS,
+        }),
+        RequestPayloadSchema::SetEndpointRole => Some(RequestSchemaDescriptor {
+            source: "§6.1.54, Table 331",
+            fields: super::SET_ENDPOINT_ROLE_FIELDS,
         }),
         RequestPayloadSchema::Sign => Some(RequestSchemaDescriptor {
             source: "§6.1.55, Table 334",

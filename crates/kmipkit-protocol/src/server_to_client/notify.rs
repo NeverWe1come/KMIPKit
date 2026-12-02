@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{Item, KmipTag, Structure, ValueView};
+use kmipkit_ttlv::{Item, ItemType, KmipTag, Structure, ValueView};
 
 use crate::enums::OperationCode;
 use crate::{ProtocolError, RequestBatchItemView, UniqueIdentifier};
@@ -84,12 +84,22 @@ impl ServerNotifyRequest {
     pub fn try_from_request_item(
         item: RequestBatchItemView<'_>,
     ) -> Result<Self, ServerNotifyError> {
+        #[derive(Clone, Copy, Eq, PartialEq)]
+        enum NotifyFieldStage {
+            BeforeUid,
+            AfterUid,
+            AfterAttributes,
+            AfterReference,
+        }
+
         if item.operation() != Some(NOTIFY_OPERATION) {
             return Err(ServerNotifyError::UnexpectedOperation);
         }
+        let version = item.protocol_version();
 
         let parsed = item
             .with_request_payload(|payload| {
+                let mut stage = NotifyFieldStage::BeforeUid;
                 let mut uid = None;
                 let mut attrs = None;
                 let mut deleted_refs = Vec::new();
@@ -99,45 +109,87 @@ impl ServerNotifyRequest {
                 for field in payload.children() {
                     match field.tag().raw() {
                         UNIQUE_IDENTIFIER => {
-                            let value = UniqueIdentifier::from_item(field);
-                            uid = match &value {
-                                Some(
-                                    UniqueIdentifier::TextString(text)
-                                    | UniqueIdentifier::Identifier(text)
-                                    | UniqueIdentifier::Reference(text)
-                                    | UniqueIdentifier::NameReference(text),
-                                ) => Some(text.clone()),
-                                _ => None,
+                            if stage != NotifyFieldStage::BeforeUid {
+                                return Err(ServerNotifyError::MalformedPayload);
+                            }
+                            let value = UniqueIdentifier::from_item(field)
+                                .ok_or(ServerNotifyError::MalformedPayload)?;
+                            let valid_for_version = if version.major() >= 3 {
+                                matches!(
+                                    value,
+                                    UniqueIdentifier::Identifier(_)
+                                        | UniqueIdentifier::Reference(_)
+                                        | UniqueIdentifier::NameReference(_)
+                                )
+                            } else {
+                                matches!(value, UniqueIdentifier::TextString(_))
                             };
-                            uid_value = value;
+                            if !valid_for_version {
+                                return Err(ServerNotifyError::MalformedPayload);
+                            }
+                            let text = match &value {
+                                UniqueIdentifier::TextString(text)
+                                | UniqueIdentifier::Identifier(text)
+                                | UniqueIdentifier::Reference(text)
+                                | UniqueIdentifier::NameReference(text) => text.clone(),
+                                _ => return Err(ServerNotifyError::MalformedPayload),
+                            };
+                            uid = Some(text);
+                            uid_value = Some(value);
+                            stage = NotifyFieldStage::AfterUid;
                         }
                         ATTRIBUTES => {
-                            attrs = field.with_value(|v| match v {
-                                ValueView::Structure(st) => st.try_clone().ok(),
-                                _ => None,
-                            });
+                            if stage != NotifyFieldStage::AfterUid {
+                                return Err(ServerNotifyError::MalformedPayload);
+                            }
+                            let cloned = field
+                                .with_value(|v| match v {
+                                    ValueView::Structure(st) => st.try_clone().ok(),
+                                    _ => None,
+                                })
+                                .ok_or(ServerNotifyError::MalformedPayload)?;
+                            attrs = Some(cloned);
+                            stage = NotifyFieldStage::AfterAttributes;
                         }
                         DELETED_ATTRIBUTE_REFERENCE => {
-                            reference_items.push(field.try_clone().ok()?);
+                            if stage == NotifyFieldStage::BeforeUid {
+                                return Err(ServerNotifyError::MalformedPayload);
+                            }
+                            if !matches!(
+                                field.item_type(),
+                                ItemType::Enumeration | ItemType::Structure
+                            ) {
+                                return Err(ServerNotifyError::MalformedPayload);
+                            }
+                            reference_items.push(
+                                field
+                                    .try_clone()
+                                    .map_err(|_| ServerNotifyError::MalformedPayload)?,
+                            );
                             if let Some(r) = field.with_value(|v| match v {
                                 ValueView::Structure(st) => st.try_clone().ok(),
                                 _ => None,
                             }) {
                                 deleted_refs.push(r);
                             }
+                            stage = NotifyFieldStage::AfterReference;
                         }
-                        _ => {}
+                        _ => return Err(ServerNotifyError::MalformedPayload),
                     }
                 }
-                Some((uid, attrs, deleted_refs, uid_value, reference_items))
+                let unique_identifier = uid.ok_or(ServerNotifyError::MissingUniqueIdentifier)?;
+                Ok((
+                    unique_identifier,
+                    attrs,
+                    deleted_refs,
+                    uid_value,
+                    reference_items,
+                ))
             })
-            .ok_or(ServerNotifyError::MissingPayload)?
-            .ok_or(ServerNotifyError::MalformedPayload)?;
-
-        let unique_identifier = parsed.0.ok_or(ServerNotifyError::MissingUniqueIdentifier)?;
+            .ok_or(ServerNotifyError::MissingPayload)??;
 
         Ok(Self {
-            unique_identifier,
+            unique_identifier: parsed.0,
             attributes: parsed.1,
             deleted_attribute_references: parsed.2,
             unique_identifier_value: parsed.3,
