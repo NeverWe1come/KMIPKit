@@ -394,10 +394,6 @@ unsafe extern "C" {
         vendor_identification: *const kmipkit_byte_span_v1_t,
         out_builder: *mut *mut c_void,
     ) -> i32;
-    fn kmipkit_set_constraints_builder_create(
-        constraints: *mut c_void,
-        out_builder: *mut *mut c_void,
-    ) -> i32;
     fn kmipkit_rng_retrieve_builder_create(data_length: i32, out_builder: *mut *mut c_void) -> i32;
 
     fn kmipkit_client_batch_item_response_get_constraints_structure(

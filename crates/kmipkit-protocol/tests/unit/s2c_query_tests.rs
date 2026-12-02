@@ -373,6 +373,7 @@ fn extension_map_requires_complete_metadata_and_a_versioned_item_type() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Keep all Query capability getters beside their shared response fixture.
 fn query_response_covers_all_capabilities_versions_and_owned_structure_values() {
     fn rich_structure() -> Structure {
         let values = [
