@@ -2068,6 +2068,8 @@ fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
         let pv = [
             ttlv_test_item(0x0042_006A, 0x02, &major.to_be_bytes()),
             ttlv_test_item(0x0042_006B, 0x02, &minor.to_be_bytes()),
+            ttlv_test_item(0x0042_000E, 0x05, &1_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_000D, 0x02, &1_i32.to_be_bytes()),
         ]
         .concat();
         let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
