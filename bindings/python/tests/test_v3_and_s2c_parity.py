@@ -1237,11 +1237,7 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
         _ttlv_test_item(0x42006A, 2, _int_val(3)),
         _ttlv_test_item(0x42006B, 2, _int_val(0)),
     )
-    header = _test_ttlv_structure(
-        0x420077,
-        version,
-        _ttlv_test_item(0x42000D, 2, _int_val(1)),
-    )
+    header = _test_ttlv_structure(0x420077, version)
     query_payload = _test_ttlv_structure(0x420079, _test_ttlv_enumeration(0x420074, 1))
     query_item = _test_ttlv_structure(
         0x42000F,

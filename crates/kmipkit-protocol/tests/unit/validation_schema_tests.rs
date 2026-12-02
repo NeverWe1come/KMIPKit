@@ -95,16 +95,8 @@ fn numeric_operation_dispatch_covers_versions_and_kmip_30_credential_shape() {
         .iter()
         .map(|issue| issue.code().as_str())
         .collect::<Vec<_>>();
-    assert!(
-        credential_rules
-            .iter()
-            .any(|rule| *rule == "PAYLOAD-RULE-R315")
-    );
-    assert!(
-        credential_rules
-            .iter()
-            .any(|rule| *rule == "PAYLOAD-RULE-R317")
-    );
+    assert!(credential_rules.contains(&"PAYLOAD-RULE-R315"));
+    assert!(credential_rules.contains(&"PAYLOAD-RULE-R317"));
 
     let query_with_object_groups = structure([item(0x0042_0166, Value::enumeration(1))]);
     for version in [ProtocolVersion::V2_0, ProtocolVersion::V3_0] {
