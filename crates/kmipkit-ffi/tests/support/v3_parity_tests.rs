@@ -753,6 +753,11 @@ static PUT_V1_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 static QUERY_V1_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static PUT_V3_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static QUERY_V3_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static UNDO_BEGIN_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static UNDO_COMMIT_CALLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static UNDO_ROLLBACK_CALLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 static FAIL_MSG: &[u8] = b"Custom Failure From C Handler";
 
@@ -1604,6 +1609,19 @@ unsafe extern "C" fn query_metadata_callback(
     0
 }
 
+unsafe extern "C" fn undo_begin_callback(_user_data: *mut core::ffi::c_void) -> u8 {
+    UNDO_BEGIN_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
+    1
+}
+
+unsafe extern "C" fn undo_commit_callback(_user_data: *mut core::ffi::c_void) {
+    UNDO_COMMIT_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+unsafe extern "C" fn undo_rollback_callback(_user_data: *mut core::ffi::c_void) {
+    UNDO_ROLLBACK_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // Keep all supported protocol versions in one ABI query parity scenario.
 fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
@@ -1611,6 +1629,8 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
         kmipkit_protocol_version_v1_t as Version, kmipkit_s2c_capabilities_v2_t as Capabilities,
         kmipkit_server_request_handler_v5_t as HandlerV5,
         kmipkit_server_request_handler_v6_t as HandlerV6,
+        kmipkit_server_request_handler_v7_t as HandlerV7,
+        kmipkit_server_request_handler_v8_t as HandlerV8,
     };
     let name = b"TenantLabel";
     let mut named = ptr::null_mut();
@@ -1764,8 +1784,132 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
                 .unwrap();
         }
         kmipkit_response_message_release(reply);
+
+        let handler_v7 = HandlerV7 {
+            struct_size: test_c_abi_struct_size::<HandlerV7>(),
+            abi_version: 7,
+            base: handler,
+            handle_query_v3: None,
+            handle_notify_v2: None,
+        };
+        let mut reply_v7 = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                client_abi::kmipkit_server_request_dispatcher_dispatch_v7(
+                    dispatcher,
+                    batch,
+                    &raw const handler_v7,
+                    &raw mut reply_v7,
+                )
+            },
+            SUCCESS
+        );
+        kmipkit_response_message_release(reply_v7);
+
+        let handler_v8 = HandlerV8 {
+            struct_size: test_c_abi_struct_size::<HandlerV8>(),
+            abi_version: 8,
+            base: handler_v7,
+            begin_undo_batch: None,
+            commit_undo_batch: None,
+            rollback_undo_batch: None,
+        };
+        let mut reply_v8 = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                client_abi::kmipkit_server_request_dispatcher_dispatch_v8(
+                    dispatcher,
+                    batch,
+                    &raw const handler_v8,
+                    &raw mut reply_v8,
+                )
+            },
+            SUCCESS
+        );
+        kmipkit_response_message_release(reply_v8);
         client_abi::kmipkit_incoming_server_batch_release(batch);
     }
+
+    UNDO_BEGIN_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    UNDO_COMMIT_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    UNDO_ROLLBACK_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    let version = Version { major: 2, minor: 1 };
+    let undo_header = [
+        ttlv_test_item(
+            0x0042_0069,
+            0x01,
+            &[
+                ttlv_test_item(0x0042_006A, 0x02, &version.major.to_be_bytes()),
+                ttlv_test_item(0x0042_006B, 0x02, &version.minor.to_be_bytes()),
+            ]
+            .concat(),
+        ),
+        ttlv_test_item(0x0042_000E, 0x05, &3u32.to_be_bytes()),
+    ]
+    .concat();
+    let undo_item = [
+        ttlv_test_item(0x0042_005C, 0x05, &0x18u32.to_be_bytes()),
+        ttlv_test_item(
+            0x0042_0079,
+            0x01,
+            &[
+                ttlv_test_item(0x0042_0074, 0x05, &5u32.to_be_bytes()),
+                ttlv_test_item(0x0042_0074, 0x05, &6u32.to_be_bytes()),
+            ]
+            .concat(),
+        ),
+    ]
+    .concat();
+    let undo_bytes = ttlv_test_item(
+        0x0042_0078,
+        0x01,
+        &[
+            ttlv_test_item(0x0042_0077, 0x01, &undo_header),
+            ttlv_test_item(0x0042_000F, 0x01, &undo_item),
+        ]
+        .concat(),
+    );
+    let mut undo_batch = ptr::null_mut();
+    assert_eq!(
+        client_abi::kmipkit_incoming_server_batch_decode_ttlv(
+            undo_bytes.as_ptr(),
+            undo_bytes.len() as u64,
+            limits,
+            &raw mut undo_batch,
+        ),
+        SUCCESS
+    );
+    let undo_handler = HandlerV8 {
+        struct_size: test_c_abi_struct_size::<HandlerV8>(),
+        abi_version: 8,
+        base: HandlerV7 {
+            struct_size: test_c_abi_struct_size::<HandlerV7>(),
+            abi_version: 7,
+            base: handler,
+            handle_query_v3: None,
+            handle_notify_v2: None,
+        },
+        begin_undo_batch: Some(undo_begin_callback),
+        commit_undo_batch: Some(undo_commit_callback),
+        rollback_undo_batch: Some(undo_rollback_callback),
+    };
+    let mut undo_reply = ptr::null_mut();
+    assert_eq!(
+        unsafe {
+            client_abi::kmipkit_server_request_dispatcher_dispatch_v8(
+                dispatcher,
+                undo_batch,
+                &raw const undo_handler,
+                &raw mut undo_reply,
+            )
+        },
+        SUCCESS
+    );
+    assert!(UNDO_BEGIN_CALLED.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(UNDO_COMMIT_CALLED.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!UNDO_ROLLBACK_CALLED.load(std::sync::atomic::Ordering::SeqCst));
+    kmipkit_response_message_release(undo_reply);
+    client_abi::kmipkit_incoming_server_batch_release(undo_batch);
 
     client_abi::kmipkit_server_request_dispatcher_release(dispatcher);
     kmipkit_codec_limits_release(limits);
@@ -1885,6 +2029,91 @@ fn test_s2c_notify_v2_ffi() {
     if !attrs_out.is_null() {
         kmipkit_ttlv_structure_release(attrs_out);
     }
+    client_abi::kmipkit_incoming_server_batch_release(batch);
+    kmipkit_codec_limits_release(limits);
+}
+
+#[test]
+fn test_s2c_notify_v2_preserves_text_identifier_and_optional_structures() {
+    let mut limits = ptr::null_mut();
+    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+    let payload = [
+        ttlv_test_item(0x0042_0094, 0x07, b"text-uid"),
+        ttlv_test_item(0x0042_0091, 0x01, &[]),
+    ]
+    .concat();
+    let item = [
+        ttlv_test_item(0x0042_005C, 0x05, &0x1Bu32.to_be_bytes()),
+        ttlv_test_item(0x0042_0079, 0x01, &payload),
+    ]
+    .concat();
+    let pv = [
+        ttlv_test_item(0x0042_006A, 0x02, &3i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 0x02, &0i32.to_be_bytes()),
+    ]
+    .concat();
+    let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
+    let bytes = ttlv_test_item(
+        0x0042_0078,
+        0x01,
+        &[
+            ttlv_test_item(0x0042_0077, 0x01, &header),
+            ttlv_test_item(0x0042_000F, 0x01, &item),
+        ]
+        .concat(),
+    );
+    let mut batch = ptr::null_mut();
+    assert_eq!(
+        client_abi::kmipkit_incoming_server_batch_decode_ttlv(
+            bytes.as_ptr(),
+            bytes.len() as u64,
+            limits,
+            &raw mut batch,
+        ),
+        SUCCESS
+    );
+    let mut uid = kmipkit_unique_identifier_v1_t {
+        struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+        abi_version: 1,
+        kind: 0,
+        reserved: 0,
+        text_data: ptr::null(),
+        text_length: 0,
+        enumeration_value: 0,
+        integer_value: 0,
+    };
+    let mut attributes = ptr::null_mut();
+    let mut deleted = ptr::null_mut();
+    // SAFETY: all non-null arguments are live, aligned local values or valid ABI handles.
+    assert_eq!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                0,
+                &raw mut uid,
+                &raw mut attributes,
+                &raw mut deleted,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(uid.kind, KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING);
+    assert!(!uid.text_data.is_null());
+    let uid_length = usize::try_from(uid.text_length).unwrap();
+    assert_eq!(
+        unsafe { std::slice::from_raw_parts(uid.text_data, uid_length) },
+        b"text-uid"
+    );
+    assert!(!attributes.is_null());
+    assert!(!deleted.is_null());
+    assert!(reference_handle(attributes, Kind::Structure).is_ok());
+    let deleted_owner = reference_handle(deleted, Kind::Structure).unwrap();
+    let HandleValue::Structure(deleted_structure) = &deleted_owner.value else {
+        panic!("deleted reference output is a Structure handle");
+    };
+    assert!(deleted_structure.view().children().is_empty());
+    kmipkit_ttlv_structure_release(attributes);
+    kmipkit_ttlv_structure_release(deleted);
     client_abi::kmipkit_incoming_server_batch_release(batch);
     kmipkit_codec_limits_release(limits);
 }

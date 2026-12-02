@@ -267,6 +267,22 @@ def test_s2c_capabilities_validation() -> None:
         S2cCapabilities(operations=[-1])
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(operations=[0x1_0000_0000])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(application_namespaces=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(attestation_types=[-1])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(client_registration_methods=[0x1_0000_0000])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(server_information=object())
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(rng_parameters=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(application_namespaces=["namespace"] * 1025)
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(attestation_types=list(range(1025)))
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(client_registration_methods=list(range(1025)))
 
 
 def test_listener_options_and_timeout_validation() -> None:

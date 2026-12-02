@@ -436,6 +436,27 @@ fn query_response_covers_all_capabilities_versions_and_owned_structure_values() 
     assert_eq!(capabilities.validation_information().count(), 1);
     assert_eq!(capabilities.capability_information().count(), 1);
     assert_eq!(capabilities.credential_information().count(), 1);
+    assert_eq!(capabilities.application_namespaces(), &["example"]);
+    assert_eq!(capabilities.attestation_types(), &[1, 2]);
+    assert_eq!(capabilities.client_registration_methods(), &[1]);
+    assert_eq!(
+        capabilities
+            .defaults_information()
+            .unwrap()
+            .view()
+            .children()
+            .len(),
+        14
+    );
+    assert_eq!(
+        capabilities
+            .protection_storage_masks()
+            .unwrap()
+            .view()
+            .children()
+            .len(),
+        14
+    );
 
     let request = ServerQueryRequest::new(vec![
         QueryFunction::OPERATIONS,

@@ -252,6 +252,92 @@ fn test_set_endpoint_role_response_builders_and_payloads() {
 }
 
 #[test]
+fn strict_endpoint_role_contract_rejects_nonstandard_payloads() {
+    use crate::set_endpoint_role::SetEndpointRoleError;
+
+    let success = SetEndpointRoleResponse::success(EndpointRole::CLIENT, Some("ignored".into()));
+    let strict_payload = success
+        .to_ttlv_payload_strict()
+        .expect("assigned role has a standard payload");
+    assert_eq!(strict_payload.view().children().len(), 1);
+    assert!(
+        SetEndpointRoleResponse::success(EndpointRole::from_raw(0x8000_0001), None)
+            .to_ttlv_payload_strict()
+            .is_err()
+    );
+
+    let response = wrap_response_item(0x32, 0, None, Some(strict_payload));
+    let item = response.batch_items().next().unwrap();
+    let parsed = SetEndpointRoleResponse::try_from_response_item_strict(item).unwrap();
+    assert_eq!(parsed.endpoint_role(), Some(EndpointRole::CLIENT));
+    assert_eq!(parsed.vendor_identification(), None);
+
+    let failed = wrap_response_item(0x32, 1, Some(2), None);
+    assert!(
+        SetEndpointRoleResponse::try_from_response_item_strict(
+            failed.batch_items().next().unwrap()
+        )
+        .unwrap()
+        .endpoint_role()
+        .is_none()
+    );
+
+    let mut payload = Structure::new();
+    payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::integer(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let malformed = wrap_response_item(0x32, 0, None, Some(payload));
+    assert_eq!(
+        SetEndpointRoleResponse::try_from_response_item_strict(
+            malformed.batch_items().next().unwrap()
+        ),
+        Err(SetEndpointRoleError::InvalidPayloadStructure)
+    );
+
+    let mut request_payload = Structure::new();
+    request_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::enumeration(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let request = wrap_request(0x32, Some(request_payload));
+    assert_eq!(
+        SetEndpointRoleRequest::try_from_request_item_strict(request.batch_items().next().unwrap())
+            .unwrap()
+            .endpoint_role(),
+        EndpointRole::CLIENT
+    );
+
+    let mut bad_request_payload = Structure::new();
+    bad_request_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::enumeration(0x8000_0001),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let invalid_request = wrap_request(0x32, Some(bad_request_payload));
+    assert_eq!(
+        SetEndpointRoleRequest::try_from_request_item_strict(
+            invalid_request.batch_items().next().unwrap()
+        ),
+        Err(SetEndpointRoleError::InvalidPayloadStructure)
+    );
+}
+
+#[test]
 fn test_set_endpoint_role_request_try_from_request_item() {
     use crate::RequestMessage;
 
@@ -437,6 +523,46 @@ fn make_test_header() -> Structure {
         )
         .unwrap();
     header
+}
+
+fn wrap_request(operation: u32, payload: Option<Structure>) -> crate::RequestMessage {
+    let mut item = Structure::new();
+    item.try_push(
+        Item::new(
+            RawTag::new(0x0042_005C).unwrap().try_checked().unwrap(),
+            Value::enumeration(operation),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    if let Some(payload) = payload {
+        item.try_push(
+            Item::new(
+                RawTag::new(0x0042_0079).unwrap().try_checked().unwrap(),
+                Value::structure(payload),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let mut root = Structure::new();
+    root.try_push(
+        Item::new(
+            RawTag::new(0x0042_0077).unwrap().try_checked().unwrap(),
+            Value::structure(make_test_header()),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    root.try_push(
+        Item::new(
+            RawTag::new(0x0042_000F).unwrap().try_checked().unwrap(),
+            Value::structure(item),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    crate::RequestMessage::try_from_ttlv(root).unwrap()
 }
 
 #[test]

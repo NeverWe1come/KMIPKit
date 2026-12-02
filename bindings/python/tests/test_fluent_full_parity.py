@@ -181,6 +181,13 @@ def test_parse_notify_attribute_references_decodes_tag_and_name_forms() -> None:
         s = ttlv.ttlv_structure_create()
         try:
             with (
+                ttlv.raw_tag_from_raw(0x0042_009D) as other_rt,
+                ttlv.raw_tag_try_checked(other_rt) as other_tag,
+                ttlv.ttlv_value_text_string(b"ignored", limits) as other_val,
+                ttlv.ttlv_item_create(other_tag, other_val, limits) as other_item,
+            ):
+                s = ttlv.ttlv_structure_with_item(s, other_item, limits)
+            with (
                 ttlv.raw_tag_from_raw(0x0042_013B) as rt,
                 ttlv.raw_tag_try_checked(rt) as ref_tag,
                 ttlv.ttlv_value_enumeration(0x0042_0001) as enum_val,

@@ -161,3 +161,59 @@ def test_remaining_builder_type_checks_and_identifier_normalization() -> None:
     with pytest.raises(errors.KmipKitError):
         fluent_remaining.RngRetrieveBuilder(None, True)
     builder.close()
+
+
+def test_remaining_builder_execute_dispatches_owned_batch_and_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeItem:
+        def __enter__(self) -> FakeItem:
+            return self
+
+        def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+            return None
+
+    class FakeBatch:
+        instance: FakeBatch | None = None
+
+        @classmethod
+        def create(cls) -> FakeBatch:
+            cls.instance = cls()
+            return cls.instance
+
+        def __enter__(self) -> FakeBatch:
+            return self
+
+        def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+            return None
+
+        def add_item(self, item: FakeItem) -> None:
+            assert isinstance(item, FakeItem)
+
+        def set_asynchronous_indicator(self, value: int) -> None:
+            self.asynchronous_indicator = value
+
+    class FakeClient:
+        def execute(self, batch: FakeBatch, limits: ttlv.CodecLimits) -> str:
+            assert batch.asynchronous_indicator == 2
+            return "default-options"
+
+        def execute_with_options(
+            self, batch: FakeBatch, limits: ttlv.CodecLimits, options: RequestOptions
+        ) -> str:
+            assert batch.asynchronous_indicator == 2
+            assert options is selected
+            return "explicit-options"
+
+    monkeypatch.setattr(fluent_remaining, "Batch", FakeBatch)
+    limits = ttlv.codec_limits_defaults()
+    selected = RequestOptions()
+    try:
+        builder = fluent_remaining._RemainingBase(FakeClient())
+        builder.build = lambda: FakeItem()  # type: ignore[method-assign]
+        builder.with_options(selected).asynchronous_indicator(2)
+        assert builder.execute(limits) == "explicit-options"
+        assert builder.execute(limits, selected) == "explicit-options"
+        builder._options = None
+        assert builder.execute(limits) == "default-options"
+        builder.close()
+    finally:
+        limits.close()

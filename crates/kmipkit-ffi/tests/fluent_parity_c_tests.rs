@@ -215,6 +215,17 @@ unsafe extern "C" {
         key_compression_type: u32,
         out_builder: *mut *mut c_void,
     ) -> i32;
+    fn kmipkit_export_builder_create(
+        unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        has_key_format_type: u8,
+        key_format_type: u32,
+        has_key_wrap_type: u8,
+        key_wrap_type: u32,
+        has_key_compression_type: u8,
+        key_compression_type: u32,
+        key_wrapping_specification: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
     fn kmipkit_key_wrapping_specification_builder_set_key_information_v1(
         builder: *mut c_void,
         mac_signature: u8,
@@ -368,6 +379,26 @@ unsafe extern "C" {
         builder: *mut c_void,
         object_type: u32,
     ) -> i32;
+    fn kmipkit_get_constraints_builder_create(out_builder: *mut *mut c_void) -> i32;
+    fn kmipkit_get_usage_allocation_builder_create(
+        unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        usage_limits_count: i64,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_set_defaults_builder_create(
+        defaults_information: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_set_endpoint_role_builder_create(
+        endpoint_role: u32,
+        vendor_identification: *const kmipkit_byte_span_v1_t,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_set_constraints_builder_create(
+        constraints: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_rng_retrieve_builder_create(data_length: i32, out_builder: *mut *mut c_void) -> i32;
 
     fn kmipkit_client_batch_item_response_get_constraints_structure(
         item: *mut c_void,
@@ -625,9 +656,10 @@ fn extended_fluent_setters_cover_typed_builder_paths() {
         );
         let mut get_builder = ptr::null_mut();
         assert_eq!(
-            kmipkit_get_builder_create_v1(&raw const uid, 0, 0, 0, 0, 0, 0, &raw mut get_builder),
+            kmipkit_get_builder_create_v1(&raw const uid, 1, 1, 1, 1, 1, 1, &raw mut get_builder),
             0
         );
+        assert_eq!(kmipkit_fluent_builder_validate(get_builder), 0);
         assert_eq!(
             kmipkit_fluent_builder_set_key_wrapping_specification_v1(get_builder, wrapping),
             0
@@ -665,6 +697,101 @@ fn extended_fluent_setters_cover_typed_builder_paths() {
             0
         );
         kmipkit_fluent_builder_release(validate);
+    }
+}
+
+#[test]
+fn remaining_fluent_builders_convert_optional_request_fields() {
+    unsafe {
+        let uid = text_identifier(b"builder-parity-id");
+        let mut empty = ptr::null_mut();
+        assert_eq!(kmipkit_ttlv_structure_create(&raw mut empty), 0);
+
+        macro_rules! validate_and_release {
+            ($builder:expr) => {{
+                assert_eq!(kmipkit_fluent_builder_validate($builder), 0);
+                let mut item = ptr::null_mut();
+                assert_eq!(
+                    kmipkit_fluent_builder_build_batch_item($builder, &raw mut item),
+                    0
+                );
+                kmipkit_client_batch_item_release(item);
+                kmipkit_fluent_builder_release($builder);
+            }};
+        }
+
+        let mut discover_empty = ptr::null_mut();
+        assert_eq!(
+            kmipkit_discover_versions_builder_create(ptr::null(), 0, &raw mut discover_empty),
+            0
+        );
+        validate_and_release!(discover_empty);
+
+        let mut get_constraints = ptr::null_mut();
+        assert_eq!(
+            kmipkit_get_constraints_builder_create(&raw mut get_constraints),
+            0
+        );
+        validate_and_release!(get_constraints);
+
+        let mut get_usage = ptr::null_mut();
+        assert_eq!(
+            kmipkit_get_usage_allocation_builder_create(&raw const uid, 1, &raw mut get_usage),
+            0
+        );
+        validate_and_release!(get_usage);
+
+        let mut export = ptr::null_mut();
+        assert_eq!(
+            kmipkit_export_builder_create(
+                &raw const uid,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                ptr::null_mut(),
+                &raw mut export,
+            ),
+            0
+        );
+        validate_and_release!(export);
+
+        let mut defaults = ptr::null_mut();
+        assert_eq!(
+            kmipkit_set_defaults_builder_create(empty, &raw mut defaults),
+            0
+        );
+        validate_and_release!(defaults);
+
+        let vendor = b"KMIPKit";
+        let vendor_span = kmipkit_byte_span_v1_t {
+            data: vendor.as_ptr(),
+            length: vendor.len() as u64,
+        };
+        let mut role = ptr::null_mut();
+        assert_eq!(
+            kmipkit_set_endpoint_role_builder_create(1, &raw const vendor_span, &raw mut role),
+            0
+        );
+        validate_and_release!(role);
+
+        let mut constraints = ptr::null_mut();
+        assert_eq!(
+            kmipkit_set_constraints_builder_create(empty, &raw mut constraints),
+            0
+        );
+        assert_eq!(
+            kmipkit_set_constraints_builder_add_object_type_v1(constraints, 2),
+            0
+        );
+        validate_and_release!(constraints);
+
+        let mut rng = ptr::null_mut();
+        assert_eq!(kmipkit_rng_retrieve_builder_create(16, &raw mut rng), 0);
+        validate_and_release!(rng);
+        kmipkit_ttlv_structure_release(empty);
     }
 }
 
