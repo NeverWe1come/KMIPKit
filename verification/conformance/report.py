@@ -2354,6 +2354,32 @@ def evaluate_current_readiness(
         "run_id": environment.get("GITHUB_RUN_ID", ""),
         "run_attempt": environment.get("GITHUB_RUN_ATTEMPT", ""),
     }
+    if manifest is None and context["event_name"] == "push":
+        try:
+            from verification.ci.ci_summary import (
+                build_evidence_manifest,
+                is_protected_release_ref,
+            )
+
+            if context["ref_protected"] and is_protected_release_ref(context["ref"]):
+                needs = json.loads(
+                    environment.get("CI_NEEDS_JSON", "{}"),
+                    object_pairs_hook=_unique_json_object,
+                )
+                branch_protection = json.loads(
+                    environment.get("CI_BRANCH_PROTECTION_JSON", ""),
+                    object_pairs_hook=_unique_json_object,
+                )
+                manifest = build_evidence_manifest(
+                    event_name=context["event_name"],
+                    context=context,
+                    needs=needs,
+                    branch_protection=branch_protection,
+                )
+        except (ImportError, TypeError, ValueError):
+            # Invalid in-memory inputs stay invalid; they never fall back to
+            # an unverified readiness result.
+            manifest = {"invalid_manifest_input": True}
     head = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
         cwd=repository,

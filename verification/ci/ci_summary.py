@@ -751,14 +751,7 @@ def main() -> int:
         Path(summary_path).write_text(markdown, encoding="utf-8", newline="\n")
         _write_console(markdown)
         with Path(output_path).open("a", encoding="utf-8", newline="\n") as output:
-            output_lines = []
-            if manifest is not None and renderer_succeeded and exit_code == 0:
-                output_lines.append(
-                    "profile_evidence_manifest="
-                    + json.dumps(manifest, separators=(",", ":"), sort_keys=True)
-                )
-            output_lines.append(f"summary_written={'true' if renderer_succeeded else 'false'}")
-            output.write("\n".join(output_lines) + "\n")
+            output.write(f"summary_written={'true' if renderer_succeeded else 'false'}\n")
     except OSError as error:
         print(f"CI run summary could not be written: {error}", file=sys.stderr)
         return 1

@@ -833,7 +833,7 @@ class CiSummaryTests(unittest.TestCase):
                         current_head=current_head,
                     )
 
-    def test_main_writes_release_manifest_and_summary_status(self) -> None:
+    def test_main_validates_release_policy_and_writes_summary_status(self) -> None:
         summary_module = self.require_summary()
         context = self.release_context()
         with tempfile.TemporaryDirectory() as directory:
@@ -859,13 +859,8 @@ class CiSummaryTests(unittest.TestCase):
 
             self.assertEqual(0, exit_code)
             output = output_path.read_text(encoding="utf-8")
-            lines = output.splitlines()
-            self.assertEqual(2, len(lines))
-            key, encoded_manifest = lines[0].split("=", 1)
-            self.assertEqual("profile_evidence_manifest", key)
-            self.assertEqual("summary_written=true", lines[1])
-            manifest = json.loads(encoded_manifest)
-            self.assertEqual(len(summary_module.EVIDENCE_REQUIRED_JOB_IDS), len(manifest["checks"]))
+            self.assertEqual("summary_written=true\n", output)
+            self.assertNotIn("profile_evidence_manifest=", output)
             self.assertNotIn("CI_BRANCH_PROTECTION_JSON", output)
             self.assertNotIn("private-key", output.lower())
 

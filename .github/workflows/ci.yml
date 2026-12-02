@@ -2002,8 +2002,6 @@ jobs:
       - name: Evaluate ephemeral profile readiness
         id: profile-readiness
         if: always() && steps.checkout.outcome == 'success'
-        env:
-          PROFILE_EVIDENCE_MANIFEST: ${{ steps.write-summary.outputs.profile_evidence_manifest }}
         run: python3 -B verification/conformance/report.py --repo-root . --readiness
 
       - name: Fallback summary when checkout or rendering fails
@@ -2112,7 +2110,8 @@ jobs:
         id: profile-readiness
         if: always() && steps.checkout.outcome == 'success'
         env:
-          PROFILE_EVIDENCE_MANIFEST: ${{ steps.write-summary.outputs.profile_evidence_manifest }}
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+          CI_BRANCH_PROTECTION_JSON: ${{ steps.branch-protection.outputs.policy_json }}
           PROFILE_EVIDENCE_GITHUB_TOKEN: ${{ github.token }}
           PROFILE_EVIDENCE_BRANCH_PROTECTION_TOKEN: ${{ steps.branch-protection-token.outputs.token }}
         run: python3 -B verification/conformance/report.py --repo-root . --readiness
@@ -2127,3 +2126,112 @@ jobs:
           'Checkout, policy retrieval, or the summary renderer failed. The current run cannot provide eligible verification evidence.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
           Write-Error 'Protected release evidence summary could not be rendered.'
           exit 1
+
+  pull-request-release-summary:
+    name: Profile evidence / protected release aggregate
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.base.repo.full_name == 'NeverWe1come/KMIPKit' &&
+      github.event.pull_request.head.repo.full_name == 'NeverWe1come/KMIPKit' &&
+      (github.event.pull_request.base.ref == 'release/1.0.0' ||
+       github.event.pull_request.base.ref == 'release/1.0.0-review') &&
+      needs.impact-plan.result == 'success' &&
+      needs.fast-preflight.result == 'success' &&
+      needs.impact-plan.outputs.full == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    needs:
+      - impact-plan
+      - fast-preflight
+      - docs-contracts
+      - core
+      - script-contracts
+      - language-c
+      - language-java
+      - language-python
+      - ffi-sanitizer-c
+      - ffi-sanitizer-jni
+      - fuzz-smoke
+      - normative-inventory
+      - coverage
+      - coverage-gate
+      - coverage-java
+      - coverage-python
+      - coverage-jni
+      - dependency-policy
+      - scheduled-dependency-policy
+      - branch-coverage
+    env:
+      CI_PULL_REQUEST_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout pull request merge commit
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Write pull request profile evidence summary
+        id: write-summary
+        env:
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 verification/ci/ci_summary.py
+
+      - name: Record pre-merge release evidence boundary
+        id: record-pre-merge-release-evidence-boundary
+        if: always() && steps.write-summary.outcome == 'success'
+        shell: bash
+        run: |
+          {
+            echo
+            echo '### Pre-merge profile evidence'
+            echo
+            echo 'This check aggregates the successful full CI evidence for a pull request targeting a supported release branch.'
+            echo
+            echo 'Live branch-protection policy is verified by the protected-release aggregate after the commit is pushed to that branch.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fallback summary when checkout or rendering fails
+        id: fallback-summary
+        if: always() && (steps.checkout.outcome != 'success' || steps.write-summary.outputs.summary_written != 'true')
+        shell: pwsh
+        run: |
+          '### ❌ Pull request profile evidence summary could not be rendered' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          '' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          'Checkout or the summary renderer failed. This PR cannot provide pre-merge profile evidence.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          Write-Error 'Pull request profile evidence summary could not be rendered.'
+          exit 1
+
+      - name: Diagnose job result
+        id: ci-diagnostics
+        if: always()
+        shell: pwsh
+        env:
+          CI_JOB_ID: ${{ github.job }}
+          CI_MATRIX_JSON: ${{ toJSON(matrix) }}
+          CI_STEPS_JSON: ${{ toJSON(steps) }}
+        run: |
+          $diagnosticScript = Join-Path $env:GITHUB_WORKSPACE 'verification/ci/ci_diagnostics.py'
+          if (-not (Test-Path -LiteralPath $diagnosticScript -PathType Leaf)) {
+            '### ❌ Job diagnosis could not run' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            'Checkout did not make the diagnostic script available. Open the failed checkout step log for the native error.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            Write-Error 'The CI job diagnostic script is unavailable.'
+            exit 1
+          }
+          $python = Get-Command -Name python -ErrorAction SilentlyContinue
+          if (-not $python) { $python = Get-Command -Name python3 -ErrorAction SilentlyContinue }
+          if (-not $python) {
+            '### ❌ Job diagnosis could not run' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            'Python 3 is unavailable on this runner, so the detailed job diagnosis could not be rendered.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            Write-Error 'Python 3 is required to render CI job diagnostics.'
+            exit 1
+          }
+          & $python.Source $diagnosticScript
+          $diagnosticExitCode = $LASTEXITCODE
+          if ($diagnosticExitCode -ne 0) {
+            '### ❌ Job diagnosis could not be written' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            'The diagnostic renderer failed. Open the preceding job steps and this step log for details.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            Write-Error 'The CI job diagnostic renderer returned a non-zero exit code.'
+            exit 1
+          }

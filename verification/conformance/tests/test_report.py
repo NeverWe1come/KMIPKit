@@ -1682,7 +1682,9 @@ mod unrelated {
                 "GITHUB_WORKFLOW_REF": context["workflow_ref"],
                 "GITHUB_RUN_ID": context["run_id"],
                 "GITHUB_RUN_ATTEMPT": context["run_attempt"],
-                "PROFILE_EVIDENCE_MANIFEST": json.dumps(manifest),
+                "CI_NEEDS_JSON": json.dumps(needs),
+                "CI_BRANCH_PROTECTION_JSON": json.dumps(manifest["branch_protection"]),
+                "PROFILE_EVIDENCE_MANIFEST": "",
                 "PROFILE_EVIDENCE_GITHUB_TOKEN": "actions-read-token",
                 "PROFILE_EVIDENCE_BRANCH_PROTECTION_TOKEN": "administration-read-token",
             }
