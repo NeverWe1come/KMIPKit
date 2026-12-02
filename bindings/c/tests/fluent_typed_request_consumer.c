@@ -5,6 +5,18 @@
 
 #define CHECK(call) do { if ((call) != 0) { result = __LINE__; goto cleanup; } } while (0)
 
+static int exercise_builder(kmipkit_fluent_builder_t **candidate) {
+    kmipkit_fluent_builder_t *builder = *candidate;
+    *candidate = NULL;
+    kmipkit_client_batch_item_t *item = NULL;
+    int32_t status = kmipkit_fluent_builder_build_batch_item(builder, &item);
+    int failed = status != 0 && status != KMIPKIT_ERROR_INVALID_INPUT;
+    if (status == 0 && item == NULL) failed = 1;
+    kmipkit_client_batch_item_release(item);
+    kmipkit_fluent_builder_release(builder);
+    return failed;
+}
+
 int main(void) {
     int result = 0;
     uint32_t operation = 0;
@@ -49,6 +61,7 @@ int main(void) {
         attribute_references[0], attribute_references[0],
     };
     kmipkit_fluent_builder_t *get = NULL;
+    kmipkit_fluent_builder_t *candidate = NULL;
     kmipkit_locate_builder_t *locate = NULL;
     kmipkit_client_batch_item_t *item = NULL;
     kmipkit_key_wrapping_specification_builder_t *wrapping = NULL;
@@ -60,6 +73,30 @@ int main(void) {
         .text_data = wrapping_key,
         .text_length = sizeof(wrapping_key) - 1,
     };
+
+    kmipkit_fluent_builder_t *dk_ph = NULL;
+    kmipkit_fluent_builder_t *val_ext = NULL;
+    kmipkit_fluent_builder_t *reg_ctx = NULL;
+    kmipkit_attribute_set_builder_t *dk_attrs_builder = NULL;
+    kmipkit_attribute_set_t *dk_attrs = NULL;
+    kmipkit_ttlv_structure_t *empty_struct = NULL;
+    kmipkit_ttlv_item_t *cert_item = NULL;
+    kmipkit_derivation_parameters_builder_t *dp_builder = NULL;
+    kmipkit_ttlv_structure_t *dp_struct = NULL;
+    kmipkit_defaults_information_builder_t *di_builder = NULL;
+    kmipkit_fluent_builder_t *sd_builder = NULL;
+    kmipkit_fluent_builder_t *rp_builder = NULL;
+    kmipkit_symmetric_key_builder_t *sym_builder = NULL;
+    kmipkit_create_key_pair_builder_t *kp_builder = NULL;
+    kmipkit_kmip30_operation_builder_t *deact_builder = NULL;
+    kmipkit_client_batch_t *batch_out = NULL;
+    kmipkit_ttlv_item_t *cred_obj_item = NULL;
+    kmipkit_ttlv_structure_t *otp_cred_struct = NULL;
+    kmipkit_ttlv_structure_t *otp_unwrapped = NULL;
+    kmipkit_one_time_password_credential_t *otp_cred = NULL;
+    kmipkit_ttlv_structure_view_t *otp_view = NULL;
+    kmipkit_ttlv_item_t *f0 = NULL;
+    kmipkit_ttlv_item_t *f1 = NULL;
 
     CHECK(kmipkit_attribute_set_builder_create(&attributes_builder));
     CHECK(kmipkit_attribute_set_builder_add_field_v1(attributes_builder, &attribute));
@@ -124,13 +161,6 @@ int main(void) {
         item = NULL;
     }
 
-    kmipkit_fluent_builder_t *dk_ph = NULL;
-    kmipkit_fluent_builder_t *val_ext = NULL;
-    kmipkit_fluent_builder_t *reg_ctx = NULL;
-    kmipkit_attribute_set_builder_t *dk_attrs_builder = NULL;
-    kmipkit_attribute_set_t *dk_attrs = NULL;
-    kmipkit_ttlv_structure_t *empty_struct = NULL;
-    kmipkit_ttlv_item_t *cert_item = NULL;
     const kmipkit_fluent_field_v1_t dk_alg = {
         .tag = UINT32_C(0x00420028),
         .item_type = KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION,
@@ -163,20 +193,6 @@ int main(void) {
     CHECK(kmipkit_register_builder_set_opaque_object_context_v1(reg_ctx, 1U, UINT32_C(2)));
 
     /* Phase 2 C API verification: typed builders, KMIP 3.0 objects, OTP cred, envelope separation */
-    kmipkit_derivation_parameters_builder_t *dp_builder = NULL;
-    kmipkit_ttlv_structure_t *dp_struct = NULL;
-    kmipkit_defaults_information_builder_t *di_builder = NULL;
-    kmipkit_fluent_builder_t *sd_builder = NULL;
-    kmipkit_fluent_builder_t *rp_builder = NULL;
-    kmipkit_symmetric_key_builder_t *sym_builder = NULL;
-    kmipkit_create_key_pair_builder_t *kp_builder = NULL;
-    kmipkit_kmip30_operation_builder_t *deact_builder = NULL;
-    kmipkit_client_batch_t *batch_out = NULL;
-    kmipkit_ttlv_item_t *cred_obj_item = NULL;
-    kmipkit_ttlv_structure_t *otp_cred_struct = NULL;
-    kmipkit_ttlv_structure_t *otp_unwrapped = NULL;
-    kmipkit_one_time_password_credential_t *otp_cred = NULL;
-    kmipkit_ttlv_structure_view_t *otp_view = NULL;
 
     const uint8_t iv_bytes[] = {1, 2, 3, 4};
     const uint8_t salt_bytes[] = {5, 6, 7, 8};
@@ -271,16 +287,55 @@ int main(void) {
         { .tag = UINT32_C(0x004201AB), .item_type = KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING,
           .bytes = { iv_bytes, sizeof(iv_bytes) } },
     };
-    kmipkit_ttlv_item_t *f0 = NULL;
-    kmipkit_ttlv_item_t *f1 = NULL;
     CHECK(kmipkit_fluent_item_from_field_v1(&otp_obj_fields[0], &f0));
     CHECK(kmipkit_fluent_item_from_field_v1(&otp_obj_fields[1], &f1));
     kmipkit_ttlv_item_t *otp_obj_items[2] = { f0, f1 };
     CHECK(kmipkit_one_time_password_credential_from_fields(otp_obj_items, 2, &cred_obj_item));
-    kmipkit_ttlv_item_release(f0);
-    kmipkit_ttlv_item_release(f1);
+
+    /* Exercise the remaining public operation builders through the C ABI. */
+    const uint32_t query_functions[] = {KMIPKIT_ENUMERATION_QUERY_FUNCTION_QUERY_OPERATIONS};
+    const uint8_t text[] = "coverage-request";
+    const kmipkit_byte_span_v1_t text_span = {
+        .data = text,
+        .length = sizeof(text) - 1,
+    };
+    CHECK(kmipkit_cancel_builder_create(&text_span, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_certify_builder_create(NULL, 0, 0, NULL, NULL, NULL, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_check_builder_create(NULL, 0, 0, 0, 0, 0, 0, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_discover_versions_builder_create(NULL, 0, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_get_constraints_builder_create(&candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_get_usage_allocation_builder_create(&identifier, 1, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_interop_builder_create(1, &text_span, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_log_builder_create(&text_span, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_login_builder_create(0, 0, 0, 0, 0, 0, NULL, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_obtain_lease_builder_create(&identifier, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_query_builder_create(query_functions, 1, NULL, 0, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_query_async_requests_builder_create(NULL, 0, NULL, 0, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_rng_retrieve_builder_create(16, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_rng_seed_builder_create(&text_span, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_set_defaults_builder_create(NULL, &candidate));
+    CHECK(exercise_builder(&candidate));
+    CHECK(kmipkit_set_endpoint_role_builder_create(1, NULL, &candidate));
+    CHECK(exercise_builder(&candidate));
 
 cleanup:
+    kmipkit_ttlv_item_release(f0);
+    kmipkit_ttlv_item_release(f1);
+    kmipkit_fluent_builder_release(candidate);
     kmipkit_ttlv_item_release(cred_obj_item);
     kmipkit_ttlv_structure_release(otp_unwrapped);
     kmipkit_ttlv_structure_view_release(otp_view);

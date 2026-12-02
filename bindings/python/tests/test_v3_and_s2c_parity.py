@@ -264,6 +264,67 @@ def test_s2c_capabilities_validation() -> None:
         S2cCapabilities(operations=[-1])
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(operations=[0x1_0000_0000])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(object_types=[-1])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(extension_tags=[0x1_0000_0000])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(extension_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(extension_information=[object()] * 1025)
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(application_namespaces=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(attestation_types=[-1])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(client_registration_methods=[0x1_0000_0000])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(server_information=object())
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(defaults_information=object())
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(protection_storage_masks=object())
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(rng_parameters=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(profile_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(validation_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(capability_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(credential_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(credential_information=[object()] * 1025)
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(application_namespaces=["namespace"] * 1025)
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(attestation_types=list(range(1025)))
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(client_registration_methods=list(range(1025)))
+
+
+def test_server_request_handler_defaults_are_explicit_failures() -> None:
+    class DefaultHandler(ServerRequestHandler):
+        def handle_discover_versions(self, item_view, client_versions):
+            return (), S2cOperationResult.success()
+
+        def handle_put(self, item_view, put_details):
+            return S2cOperationResult.success()
+
+        def handle_query(self, item_view, query_function_flags):
+            return S2cCapabilities(), S2cOperationResult.success()
+
+    handler = DefaultHandler()
+    item = ItemView(0x1B)
+    assert handler.begin_undo_batch() is False
+    handler.commit_undo_batch()
+    handler.rollback_undo_batch()
+    assert handler.handle_notify(item, None, None).result_status == 1
+    assert handler.handle_notify_v2(
+        item, extensions.UniqueIdentifier.identifier("binary-id"), None
+    ).result_status == 1
+    assert ServerRequestHandler.parse_deleted_attribute_references(None) == []
 
 
 def test_listener_options_and_timeout_validation() -> None:
@@ -283,6 +344,17 @@ def test_listener_options_and_timeout_validation() -> None:
         ListenerOptions(target_path="no-leading-slash")
     opts = ListenerOptions(target_path="/kmip")
     assert opts.target_path == "/kmip"
+
+
+def test_listener_and_dispatcher_reject_invalid_setup_before_native_calls() -> None:
+    with pytest.raises(errors.KmipKitError):
+        ClientListener.bind_https("", 0, None)  # type: ignore[arg-type]
+    with pytest.raises(errors.KmipKitError):
+        ClientListener.set_extension_registry(None, object())  # type: ignore[arg-type]
+    with pytest.raises(errors.KmipKitError):
+        ServerRequestDispatcher.set_hashed_password(
+            None, "user", object(), b"secret"
+        )  # type: ignore[arg-type]
 
 
 def test_server_request_dispatcher_full_dispatch_and_error_preservation() -> None:
@@ -1157,6 +1229,14 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
             application_namespaces=["urn:example:py"],
             attestation_types=[1],
             client_registration_methods=[1],
+            extension_information=(),
+            rng_parameters=[server_info],
+            profile_information=[server_info],
+            validation_information=[server_info],
+            capability_information=[server_info],
+            defaults_information=server_info,
+            protection_storage_masks=server_info,
+            credential_information=[server_info],
         )
         with S2cUtilities.build_query_response_ttlv(
             0x7FF,
@@ -1218,6 +1298,111 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
         assert len(seen) == 1
         assert seen[0][0] == UniqueIdentifier.identifier("id-uid-py")
         assert seen[0][1] is not None and len(seen[0][1]) > 0
+
+    version = _test_ttlv_structure(
+        0x420069,
+        _ttlv_test_item(0x42006A, 2, _int_val(3)),
+        _ttlv_test_item(0x42006B, 2, _int_val(0)),
+    )
+    header = _test_ttlv_structure(0x420077, version)
+    query_payload = _test_ttlv_structure(0x420079, _test_ttlv_enumeration(0x420074, 1))
+    query_item = _test_ttlv_structure(
+        0x42000F,
+        _test_ttlv_enumeration(0x42005C, 0x18),
+        query_payload,
+    )
+    query_batch_bytes = _test_ttlv_structure(0x420078, header, query_item)
+
+    with _make_structure_helper([], limits) as rich_structure:
+        capabilities = S2cCapabilities(
+            operations=[0x18, 0x1C],
+            object_types=[1, 2],
+            vendor_identification="python-v3",
+            server_information=rich_structure,
+            application_namespaces=["urn:python:v3"],
+            attestation_types=[1],
+            rng_parameters=[rich_structure],
+            profile_information=[rich_structure],
+            validation_information=[rich_structure],
+            capability_information=[rich_structure],
+            client_registration_methods=[1],
+            defaults_information=rich_structure,
+            protection_storage_masks=rich_structure,
+            credential_information=[rich_structure],
+        )
+
+        class _RichQueryHandler(ServerRequestHandler):
+            def handle_discover_versions(self, item_view, client_versions):
+                raise AssertionError("expected Query")
+
+            def handle_put(self, item_view, put_details):
+                raise AssertionError("expected Query")
+
+            def handle_query(self, item_view, query_function_flags):
+                return capabilities, S2cOperationResult.success()
+
+        with IncomingServerBatch.decode_ttlv(query_batch_bytes, limits) as query_batch:
+            with ServerRequestDispatcher.create() as dispatcher:
+                with dispatcher.dispatch_v6(query_batch, _RichQueryHandler()) as response:
+                    with response.batch_item_at(0) as item:
+                        assert item.result_status == 0
+
+
+def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None:
+    from kmipkit import ttlv
+    from kmipkit.extensions import UniqueIdentifier
+    from kmipkit.server_to_client import IncomingServerBatch
+
+    limits = ttlv.codec_limits_defaults()
+    fixtures = (
+        (0x0C, b"identifier", UniqueIdentifier.identifier("identifier")),
+        (0x0D, b"reference", UniqueIdentifier.reference("reference")),
+        (0x0E, b"name-reference", UniqueIdentifier.name_reference("name-reference")),
+    )
+    for wire_type, wire_value, expected in fixtures:
+        deleted_reference = _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+        notify_payload = (
+            _ttlv_test_item(0x00420094, wire_type, wire_value)
+            + deleted_reference
+        )
+        item = (
+            _ttlv_test_item(0x0042005C, 0x05, _int_val(0x1B))
+            + _ttlv_test_item(0x00420079, 0x01, notify_payload)
+        )
+        header = _ttlv_test_item(
+            0x00420069,
+            0x01,
+            _ttlv_test_item(0x0042006A, 0x02, _int_val(3))
+            + _ttlv_test_item(0x0042006B, 0x02, _int_val(0))
+            + _ttlv_test_item(0x0042000E, 0x05, _int_val(1))
+            + _ttlv_test_item(0x0042000D, 0x02, _int_val(1)),
+        )
+        batch_bytes = _ttlv_test_item(
+            0x00420078,
+            0x01,
+            _ttlv_test_item(0x00420077, 0x01, header)
+            + _ttlv_test_item(0x0042000F, 0x01, item),
+        )
+        with IncomingServerBatch.decode_ttlv(batch_bytes, limits) as batch:
+            uid, attrs, deleted = batch.notify_item_v2(0)
+            try:
+                assert uid == expected
+                assert attrs is None
+                with ttlv.ttlv_structure_view(deleted) as dview:
+                    assert ttlv.ttlv_structure_view_item_count(dview) == 1
+            finally:
+                deleted.close()
+
+    with IncomingServerBatch.decode_ttlv(_build_full_s2c_batch_bytes(), limits) as batch:
+        uid, attrs, deleted = batch.notify_item_v2(3)
+        try:
+            assert uid == UniqueIdentifier.text_string("notify-uid")
+            assert attrs is not None
+            with ttlv.ttlv_structure_view(deleted) as dview:
+                assert ttlv.ttlv_structure_view_item_count(dview) == 2
+        finally:
+            deleted.close()
+            attrs.close()
 
 
 

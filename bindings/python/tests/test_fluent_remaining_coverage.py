@@ -26,6 +26,17 @@ def test_protection_storage_masks_round_trip_and_reject_invalid_values() -> None
         fluent_remaining.ProtectionStorageMasks([True])
     with pytest.raises(errors.KmipKitError):
         fluent_remaining.ProtectionStorageMasks.from_ttlv(object())  # type: ignore[arg-type]
+    with ttlv.codec_limits_defaults() as limits:
+        with (
+            ttlv.raw_tag_from_raw(0x0042_000A) as raw_tag,
+            ttlv.raw_tag_try_checked(raw_tag) as tag,
+            ttlv.ttlv_value_integer(1) as value,
+            ttlv.ttlv_item_create(tag, value, limits) as item,
+            ttlv.ttlv_structure_create() as structure,
+            ttlv.ttlv_structure_with_item(structure, item, limits) as invalid,
+        ):
+            with pytest.raises(errors.KmipKitError):
+                fluent_remaining.ProtectionStorageMasks.from_ttlv(invalid)
 
 
 def test_remaining_builders_exercise_builders_options_and_owned_resources() -> None:
@@ -83,6 +94,7 @@ def test_remaining_builders_exercise_builders_options_and_owned_resources() -> N
         fluent_remaining.Pkcs11Builder(None, structure)
         .interface(structure)
         .correlation_value(b"pkcs-correlation")
+        .correlation_value(b"replacement-correlation")
         .input_parameters(structure)
         .extension(item),
         fluent_remaining.ReProvisionBuilder()
@@ -161,3 +173,132 @@ def test_remaining_builder_type_checks_and_identifier_normalization() -> None:
     with pytest.raises(errors.KmipKitError):
         fluent_remaining.RngRetrieveBuilder(None, True)
     builder.close()
+
+
+def test_remaining_builder_cleanup_and_invalid_required_inputs() -> None:
+    class Unreleasable:
+        def close(self) -> None:
+            raise RuntimeError("fixture release failure")
+
+    base = fluent_remaining._RemainingBase(None)
+    resource = Unreleasable()
+    base._owned.append(resource)
+    base._discard(resource)
+    with pytest.raises(errors.KmipKitError):
+        base._replace_structure(None, object())  # type: ignore[arg-type]
+    base.close()
+
+    identifier = extensions.UniqueIdentifier.text_string("invalid-input-key")
+    limits = ttlv.codec_limits_defaults()
+    structure = ttlv.ttlv_structure_create()
+    attributes = attribute_operations.AttributeSet.try_new(structure)
+    item = _text_item(0x0042_000A, b"Comment", limits)
+    try:
+        structure_attributes = fluent_remaining.ImportBuilder(
+            None, identifier, 2, structure, structure
+        )
+        structure_attributes.close()
+
+        for build in (
+            lambda: fluent_remaining.ImportBuilder(None, None, 2, structure, structure),
+            lambda: fluent_remaining.ImportBuilder(None, identifier, 2, object(), structure),
+            lambda: fluent_remaining.ImportBuilder(None, identifier, 2, structure, object()),
+            lambda: fluent_remaining.LogoutBuilder(None, object()),
+            lambda: fluent_remaining.Pkcs11Builder(None, object()),
+            lambda: fluent_remaining.SetConstraintsBuilder(None, object()),
+        ):
+            with pytest.raises(errors.KmipKitError):
+                build()
+
+        with pytest.raises(errors.KmipKitError):
+            fluent_remaining.Pkcs11Builder(None, structure).extension(object())  # type: ignore[arg-type]
+
+        for build in (
+            fluent_remaining.AdjustAttributeBuilder().build,
+            fluent_remaining.DeriveKeyBuilder().build,
+            fluent_remaining.GetUsageAllocationBuilder().build,
+            fluent_remaining.ModifyAttributeBuilder().build,
+        ):
+            with pytest.raises(errors.KmipKitError):
+                build()
+
+        certify = fluent_remaining.CertifyBuilder().certificate_request_value(b"first")
+        certify.certificate_request_value(b"second")
+        certify.close()
+
+        for identifier_value in (
+            extensions.UniqueIdentifier.enumeration(1),
+            extensions.UniqueIdentifier.integer(7),
+        ):
+            encoded = fluent_remaining._identifier_field(identifier_value, limits)
+            encoded.close()
+    finally:
+        item.close()
+        attributes.close()
+        structure.close()
+        limits.close()
+
+
+def test_invalid_input_fallback_raises_when_status_mapping_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fluent_remaining.errors, "raise_for_status", lambda status: None)
+
+    with pytest.raises(RuntimeError, match="invalid input"):
+        fluent_remaining._raise_invalid()
+
+
+def test_remaining_builder_execute_dispatches_owned_batch_and_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeItem:
+        def __enter__(self) -> FakeItem:
+            return self
+
+        def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+            return None
+
+    class FakeBatch:
+        instance: FakeBatch | None = None
+
+        @classmethod
+        def create(cls) -> FakeBatch:
+            cls.instance = cls()
+            return cls.instance
+
+        def __enter__(self) -> FakeBatch:
+            return self
+
+        def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+            return None
+
+        def add_item(self, item: FakeItem) -> None:
+            assert isinstance(item, FakeItem)
+
+        def set_asynchronous_indicator(self, value: int) -> None:
+            self.asynchronous_indicator = value
+
+    class FakeClient:
+        def execute(self, batch: FakeBatch, limits: ttlv.CodecLimits) -> str:
+            assert batch.asynchronous_indicator == 2
+            return "default-options"
+
+        def execute_with_options(
+            self, batch: FakeBatch, limits: ttlv.CodecLimits, options: RequestOptions
+        ) -> str:
+            assert batch.asynchronous_indicator == 2
+            assert options is selected
+            return "explicit-options"
+
+    monkeypatch.setattr(fluent_remaining, "Batch", FakeBatch)
+    limits = ttlv.codec_limits_defaults()
+    selected = RequestOptions()
+    try:
+        builder = fluent_remaining._RemainingBase(FakeClient())
+        builder.build = lambda: FakeItem()  # type: ignore[method-assign]
+        builder.with_options(selected).asynchronous_indicator(2)
+        assert builder.execute(limits) == "explicit-options"
+        assert builder.execute(limits, selected) == "explicit-options"
+        builder._options = None
+        assert builder.execute(limits) == "default-options"
+        builder.close()
+    finally:
+        limits.close()

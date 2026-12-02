@@ -6475,6 +6475,20 @@ fn ffi_get_constraints_ttlv_copies_success_and_excludes_failure_responses() {
     assert_eq!(present, 1);
     assert!(!response_ttlv.is_null());
     kmipkit_ttlv_structure_release(response_ttlv);
+
+    let mut structure_present = 0;
+    let mut constraints_structure = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_client_batch_item_response_get_constraints_structure(
+            successful_item,
+            &raw mut structure_present,
+            &raw mut constraints_structure,
+        ),
+        SUCCESS
+    );
+    assert_eq!(structure_present, 1);
+    assert!(!constraints_structure.is_null());
+    kmipkit_ttlv_structure_release(constraints_structure);
     kmipkit_client_batch_item_response_release(successful_item);
 
     let failed_item = failed_cryptographic_item(
@@ -12174,6 +12188,18 @@ fn listener_transport_config_v1_parses_default_and_optional_settings() {
         .expect("valid listener v1 settings parse");
     assert_eq!(configured.bind_host(), "127.0.0.1");
 
+    let mut listener = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_listener_bind_raw_tls(&raw const config, &raw mut listener),
+        SUCCESS
+    );
+    assert!(!listener.is_null());
+    assert_eq!(
+        kmipkit_client_listener_set_extension_registry_v1(listener, ptr::null_mut()),
+        SUCCESS
+    );
+    kmipkit_client_listener_release(listener);
+
     let defaults = kmipkit_listener_transport_config_v1_t {
         flags: 0,
         bind_host: byte_span(&[]),
@@ -12185,6 +12211,52 @@ fn listener_transport_config_v1_parses_default_and_optional_settings() {
     let configured = listener_transport_config_from_v1(&raw const defaults, ptr::null())
         .expect("platform trust and default listener settings parse");
     assert_eq!(configured.bind_host(), "127.0.0.1");
+}
+
+#[test]
+fn key_wrapping_information_copies_optional_cryptographic_parameters() {
+    let mut fields: crate::kmipkit_cryptographic_parameters_fields_v1_t =
+        // SAFETY: every field in this versioned record has a valid zero representation.
+        unsafe { std::mem::zeroed() };
+    fields.struct_size = u32::try_from(std::mem::size_of::<
+        crate::kmipkit_cryptographic_parameters_fields_v1_t,
+    >())
+    .expect("cryptographic parameter record size fits the ABI field");
+    fields.abi_version = 1;
+    let mut parameters = ptr::null_mut();
+    // SAFETY: `fields` is an initialized, aligned input record and `parameters` is writable.
+    assert_eq!(
+        unsafe {
+            super::super::cryptographic_parameters::kmipkit_cryptographic_parameters_from_fields_v1(
+                &raw const fields,
+                &raw mut parameters,
+            )
+        },
+        SUCCESS
+    );
+
+    let uid_value = UniqueIdentifier::TextString("wrapping-key".to_owned());
+    let mut uid = empty_unique_identifier_output_v1();
+    assert!(super::write_unique_identifier_v1(&raw mut uid, Some(&uid_value)).is_ok());
+    let mut builder = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_key_wrapping_specification_builder_create(
+            1,
+            &raw mut builder,
+        ),
+        SUCCESS
+    );
+    assert_eq!(
+        super::fluent_parity::kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+            builder,
+            1,
+            &raw const uid,
+            parameters,
+        ),
+        SUCCESS
+    );
+    super::fluent_parity::kmipkit_key_wrapping_specification_builder_release(builder);
+    super::super::cryptographic_parameters::kmipkit_cryptographic_parameters_release(parameters);
 }
 
 unsafe extern "C" fn coverage_discover_versions_v1(
@@ -12934,4 +13006,265 @@ fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
     );
     assert_eq!(present, 0);
     kmipkit_client_batch_item_response_release(qar_item);
+}
+
+unsafe extern "C" fn coverage_query_v7(
+    _user_data: *mut core::ffi::c_void,
+    _item: *const kmipkit_server_request_item_view_v1_t,
+    _flags: u32,
+    output: *mut kmipkit_s2c_capabilities_v3_t,
+    _result: *mut kmipkit_s2c_operation_result_v1_t,
+) -> u32 {
+    u32::from(output.is_null())
+}
+
+unsafe extern "C" fn coverage_notify_v7(
+    _user_data: *mut core::ffi::c_void,
+    _item: *const kmipkit_server_request_item_view_v1_t,
+    uid: *const kmipkit_unique_identifier_v1_t,
+    attributes: *const u8,
+    attributes_length: u64,
+    deleted: *const u8,
+    deleted_length: u64,
+    _result: *mut kmipkit_s2c_operation_result_v1_t,
+) -> u32 {
+    u32::from(
+        uid.is_null()
+            || attributes.is_null()
+            || attributes_length == 0
+            || deleted.is_null()
+            || deleted_length == 0,
+    )
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn s2c_capabilities_v3_copies_every_borrowed_field() {
+    let structure = make_handle(Kind::Structure, HandleValue::Structure(Structure::new()));
+    let structures = [structure];
+    let numbers = [7_u32];
+    let namespace = b"urn:kmipkit:coverage";
+    let namespaces = [kmipkit_byte_span_v1_t {
+        data: namespace.as_ptr(),
+        length: namespace.len() as u64,
+    }];
+    let v1 = kmipkit_s2c_capabilities_v1_t {
+        struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v1_t>(),
+        abi_version: 1,
+        operations: ptr::null(),
+        operations_count: 0,
+        object_types: ptr::null(),
+        object_types_count: 0,
+        vendor_identification_data: ptr::null(),
+        vendor_identification_length: 0,
+        extension_tags: ptr::null(),
+        extension_tags_count: 0,
+        reserved: 0,
+    };
+    let v2 = kmipkit_s2c_capabilities_v2_t {
+        struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v2_t>(),
+        abi_version: 2,
+        base: v1,
+        extension_information: ptr::null(),
+        extension_information_count: 0,
+        reserved: 0,
+    };
+    let v3 = kmipkit_s2c_capabilities_v3_t {
+        struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v3_t>(),
+        abi_version: 3,
+        base: v2,
+        server_information: structure,
+        application_namespaces: namespaces.as_ptr(),
+        application_namespaces_count: 1,
+        attestation_types_count: 1,
+        attestation_types: numbers.as_ptr(),
+        rng_parameters: structures.as_ptr(),
+        rng_parameters_count: 1,
+        profile_information_count: 1,
+        profile_information: structures.as_ptr(),
+        validation_information: structures.as_ptr(),
+        validation_information_count: 1,
+        capability_information_count: 1,
+        capability_information: structures.as_ptr(),
+        client_registration_methods: numbers.as_ptr(),
+        client_registration_methods_count: 1,
+        reserved: 0,
+        defaults_information: structure,
+        protection_storage_masks: structure,
+        credential_information: structures.as_ptr(),
+        credential_information_count: 1,
+        reserved2: 0,
+    };
+
+    let capabilities = parse_s2c_capabilities_v3(&raw const v3).unwrap();
+    assert!(capabilities.server_information().is_some());
+    assert_eq!(
+        capabilities.application_namespaces(),
+        &["urn:kmipkit:coverage"]
+    );
+    assert_eq!(capabilities.attestation_types(), &[7]);
+    assert_eq!(capabilities.rng_parameters().count(), 1);
+    assert_eq!(capabilities.profile_information().count(), 1);
+    assert_eq!(capabilities.validation_information().count(), 1);
+    assert_eq!(capabilities.capability_information().count(), 1);
+    assert_eq!(capabilities.client_registration_methods(), &[7]);
+    assert!(capabilities.defaults_information().is_some());
+    assert!(capabilities.protection_storage_masks().is_some());
+    assert_eq!(capabilities.credential_information().count(), 1);
+
+    assert!(matches!(
+        parse_s2c_capabilities_v3(ptr::null()),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    let mut malformed = v3;
+    malformed.struct_size -= 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.abi_version = 2;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.reserved = 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.reserved2 = 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+
+    malformed = v3;
+    malformed.application_namespaces = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.application_namespaces_count = MAX_S2C_CAPABILITY_ITEMS + 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_RESOURCE_LIMIT)
+    ));
+    let invalid_utf8 = [0xFF_u8];
+    let invalid_span = [kmipkit_byte_span_v1_t {
+        data: invalid_utf8.as_ptr(),
+        length: invalid_utf8.len() as u64,
+    }];
+    malformed = v3;
+    malformed.application_namespaces = invalid_span.as_ptr();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+
+    malformed = v3;
+    malformed.attestation_types = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.rng_parameters = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.profile_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.validation_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.capability_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.client_registration_methods = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.credential_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    release(structure, Kind::Structure);
+}
+
+#[test]
+fn s2c_v7_adapter_forwards_notify_and_query_v3() {
+    use kmipkit_client::ServerRequestHandler;
+    use kmipkit_protocol::{QueryFunction, ServerNotifyRequest, ServerQueryRequest};
+
+    let v3 = kmipkit_server_request_handler_v3_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v3_t>(),
+        abi_version: 3,
+        user_data: ptr::null_mut(),
+        handle_discover_versions: None,
+        handle_notify: None,
+        handle_put: None,
+        handle_query: None,
+        handle_set_endpoint_role: None,
+    };
+    let v5 = kmipkit_server_request_handler_v5_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v5_t>(),
+        abi_version: 5,
+        user_data: ptr::null_mut(),
+        handle_discover_versions: None,
+        handle_notify: None,
+        handle_put: None,
+        handle_query: None,
+        handle_set_endpoint_role: None,
+    };
+    let v6 = kmipkit_server_request_handler_v6_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v6_t>(),
+        abi_version: 6,
+        base: v5,
+        handle_query: None,
+    };
+    let v7 = kmipkit_server_request_handler_v7_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v7_t>(),
+        abi_version: 7,
+        base: v6,
+        handle_query_v3: Some(coverage_query_v7),
+        handle_notify_v2: Some(coverage_notify_v7),
+    };
+    let mut adapter = CServerRequestHandlerAdapterV3 {
+        handler: v3,
+        handler_v4: None,
+        handler_v5: Some(v5),
+        handler_v6: Some(v6),
+        handler_v7: Some(v7),
+        handler_v8: None,
+        handler_v9: None,
+        current_batch_item_id: Some(vec![1, 2, 3]),
+    };
+
+    let query = ServerQueryRequest::new(vec![QueryFunction::from_raw(1)]);
+    assert!(adapter.handle_query(&query).is_ok());
+    let notify = ServerNotifyRequest::new(
+        "coverage-object".into(),
+        Some(Structure::new()),
+        vec![Structure::new()],
+    );
+    assert!(adapter.handle_notify(&notify).is_ok());
 }

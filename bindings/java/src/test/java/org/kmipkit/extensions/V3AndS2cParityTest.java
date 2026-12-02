@@ -1803,23 +1803,40 @@ class V3AndS2cParityTest {
     @Test
     void extensionQueryListAndMapInAllProtocolVersions() throws Exception {
         try (var info = extensionForQuery(TtlvItemType.TextString);
-             var dispatcher = ServerRequestDispatcher.create()) {
+             var dispatcher = ServerRequestDispatcher.create();
+             var richStructure = TtlvStructure.create()) {
             var capabilities = new S2cCapabilities().extensionInformation(List.of(info));
-            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[]{ServerRequestHandler.class},
-                    (proxy, method, args) -> {
-                        assertEquals("handleQuery", method.getName());
-                        if (args[1] instanceof long[] fns) {
-                            assertArrayEquals(new long[]{5L, 6L}, fns);
-                        } else {
-                            assertEquals(0x30L, args[1]);
-                        }
-                        ((S2cCapabilities) args[2]).extensionInformation(List.of(info));
-                        return S2cOperationResult.success();
-                    });
-
             for (var version : List.of(new ProtocolVersion(2, 0), new ProtocolVersion(2, 1),
                     new ProtocolVersion(3, 0))) {
+                ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[]{ServerRequestHandler.class},
+                        (proxy, method, args) -> {
+                            assertEquals("handleQuery", method.getName());
+                            if (args[1] instanceof long[] functions) {
+                                assertArrayEquals(new long[]{5L, 6L}, functions);
+                            } else {
+                                assertEquals(0x30L, args[1]);
+                            }
+                            var out = (S2cCapabilities) args[2];
+                            out.extensionInformation(List.of(info));
+                            if (version.major() == 3) {
+                                out.operations(List.of(0x18L, 0x1CL))
+                                        .objectTypes(List.of(1L, 2L))
+                                        .vendorIdentification("callback-v3")
+                                        .serverInformation(richStructure)
+                                        .applicationNamespaces(List.of("urn:callback"))
+                                        .attestationTypes(List.of(1L))
+                                        .rngParameters(List.of(richStructure))
+                                        .profileInformation(List.of(richStructure))
+                                        .validationInformation(List.of(richStructure))
+                                        .capabilityInformation(List.of(richStructure))
+                                        .clientRegistrationMethods(List.of(1L))
+                                        .defaultsInformation(richStructure)
+                                        .protectionStorageMasks(richStructure)
+                                        .credentialInformation(List.of(richStructure));
+                            }
+                            return S2cOperationResult.success();
+                        });
                 for (long flags : new long[]{0x10, 0x20, 0x30}) {
                     try (var response = S2cUtilities.buildQueryResponseTtlv(version, flags, capabilities);
                          var payload = response.view()) {
@@ -2114,11 +2131,34 @@ class V3AndS2cParityTest {
                 TtlvItem infoItem = TtlvItem.create(vendorTag, val, limits);
                 TtlvStructure serverInfo = TtlvStructure.withItem(empty, infoItem, limits)) {
             S2cCapabilities caps = new S2cCapabilities()
+                    .operations(List.of(0x18L, 0x1CL))
+                    .objectTypes(List.of(1L, 2L))
                     .vendorIdentification("v3-vendor")
                     .serverInformation(serverInfo)
                     .applicationNamespaces(List.of("urn:example:ns"))
                     .attestationTypes(List.of(1L))
-                    .clientRegistrationMethods(List.of(1L));
+                    .rngParameters(List.of(serverInfo))
+                    .profileInformation(List.of(serverInfo))
+                    .validationInformation(List.of(serverInfo))
+                    .capabilityInformation(List.of(serverInfo))
+                    .clientRegistrationMethods(List.of(1L))
+                    .defaultsInformation(serverInfo)
+                    .protectionStorageMasks(serverInfo)
+                    .credentialInformation(List.of(serverInfo));
+            assertEquals(List.of(0x18L, 0x1CL), caps.operations());
+            assertEquals(List.of(1L, 2L), caps.objectTypes());
+            assertEquals("v3-vendor", caps.vendorIdentification());
+            assertSame(serverInfo, caps.serverInformation());
+            assertEquals(List.of("urn:example:ns"), caps.applicationNamespaces());
+            assertEquals(List.of(1L), caps.attestationTypes());
+            assertEquals(List.of(serverInfo), caps.rngParameters());
+            assertEquals(List.of(serverInfo), caps.profileInformation());
+            assertEquals(List.of(serverInfo), caps.validationInformation());
+            assertEquals(List.of(serverInfo), caps.capabilityInformation());
+            assertEquals(List.of(1L), caps.clientRegistrationMethods());
+            assertSame(serverInfo, caps.defaultsInformation());
+            assertSame(serverInfo, caps.protectionStorageMasks());
+            assertEquals(List.of(serverInfo), caps.credentialInformation());
             try (TtlvStructure payload = S2cUtilities.buildQueryResponseTtlv(
                     new VersionGate.ProtocolVersion(3, 0), 0x7FFL, caps);
                     TtlvStructureView view = payload.view()) {
@@ -2154,6 +2194,24 @@ class V3AndS2cParityTest {
             List<AttributeReference> parsedRefs = details.deletedAttributeReferenceList();
             assertEquals(1, parsedRefs.size());
             assertEquals(0x0042_000AL, parsedRefs.get(0).tagValue().orElseThrow());
+            assertEquals(List.of(), AttributeReference.parseFromStructure(null));
+            assertEquals(List.of(), AttributeReference.parseAttributeReferences(null));
+            assertEquals(List.of(), AttributeReference.parseAttributeReferences(new byte[0]));
+            byte[] incompleteReference = ttlvTestItem(
+                    0x0042_0125, 0x01,
+                    ttlvTestItem(0x0042_013B, 0x01,
+                            ttlvTestItem(0x0042_009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8))));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(incompleteReference));
+            byte[] invalidReferenceType = ttlvTestItem(
+                    0x0042_0125, 0x01,
+                    ttlvTestItem(0x0042_013B, 0x07, "invalid".getBytes(StandardCharsets.UTF_8)));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(invalidReferenceType));
+            byte[] notAReferenceStructure = ttlvTestItem(
+                    0x0042_0125, 0x07, "not-structure".getBytes(StandardCharsets.UTF_8));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(notAReferenceStructure));
             details.deletedReferences().close();
             if (details.attributes() != null) details.attributes().close();
 

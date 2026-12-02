@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 
-from kmipkit import attribute_operations, client, extensions, fluent, protocol_values, ttlv
+import pytest
+
+from kmipkit import attribute_operations, client, errors, extensions, fluent, protocol_values, ttlv
 
 
 def test_operation_class_exposes_kmip30_constants() -> None:
@@ -174,8 +176,17 @@ def test_parse_notify_attribute_references_decodes_tag_and_name_forms() -> None:
     from kmipkit.server_to_client import parse_notify_attribute_references
 
     with ttlv.codec_limits_defaults() as limits:
+        assert parse_notify_attribute_references(None) == []
+        assert parse_notify_attribute_references(b"") == []
         s = ttlv.ttlv_structure_create()
         try:
+            with (
+                ttlv.raw_tag_from_raw(0x0042_009D) as other_rt,
+                ttlv.raw_tag_try_checked(other_rt) as other_tag,
+                ttlv.ttlv_value_text_string(b"ignored", limits) as other_val,
+                ttlv.ttlv_item_create(other_tag, other_val, limits) as other_item,
+            ):
+                s = ttlv.ttlv_structure_with_item(s, other_item, limits)
             with (
                 ttlv.raw_tag_from_raw(0x0042_013B) as rt,
                 ttlv.raw_tag_try_checked(rt) as ref_tag,
@@ -228,6 +239,30 @@ def test_parse_notify_attribute_references_decodes_tag_and_name_forms() -> None:
             assert len(refs_from_bytes) == 2
             assert refs_from_bytes[0].tag_value == 0x0042_0001
             assert refs_from_bytes[1].attribute_name == "custom"
+
+            incomplete = _ttlv_wire_item(
+                0x0042_0125,
+                0x01,
+                _ttlv_wire_item(
+                    0x0042_013B,
+                    0x01,
+                    _ttlv_wire_item(0x0042_009D, 0x07, b"acme"),
+                ),
+            )
+            with pytest.raises(errors.KmipKitError):
+                parse_notify_attribute_references(incomplete)
+
+            invalid_type = _ttlv_wire_item(
+                0x0042_0125,
+                0x01,
+                _ttlv_wire_item(0x0042_013B, 0x07, b"not-an-enum-or-structure"),
+            )
+            with pytest.raises(errors.KmipKitError):
+                parse_notify_attribute_references(invalid_type)
+
+            not_a_structure = _ttlv_wire_item(0x0042_0125, 0x07, b"wrong")
+            with pytest.raises(errors.KmipKitError):
+                parse_notify_attribute_references(not_a_structure)
         finally:
             s.close()
 

@@ -12,11 +12,168 @@ use kmipkit_protocol::ProtocolErrorKind;
 use kmipkit_ttlv::{Item, RawTag, Value};
 
 use super::{
-    BatchIdentity, BatchValidationError, OutcomeValidationError, ResponseAssociationError,
-    ResponseLimitExceeded, ResponseValidationFailure, associate_batch_items,
-    associate_batch_items_allow_missing, copy_value, decode_response_message,
-    encode_message_for_test, private_wire_writer,
+    AsyncRequestHeader, BatchIdentity, BatchValidationError, OutcomeValidationError,
+    ResponseAssociationError, ResponseLimitExceeded, ResponseValidationFailure,
+    associate_batch_items, associate_batch_items_allow_missing, build_async_request_message,
+    copy_value, decode_response_message, encode_message_for_test, hashed_password_digest,
+    private_wire_writer, validate_ephemeral_identifiers,
 };
+
+#[test]
+fn hashed_password_digest_maps_the_supported_kmip_names() {
+    for algorithm in [4, 5, 6, 7, 8, 9, 12, 13, 14] {
+        assert!(
+            hashed_password_digest(algorithm).is_some(),
+            "expected hashing algorithm {algorithm} to map to OpenSSL"
+        );
+    }
+    assert!(hashed_password_digest(0).is_none());
+}
+
+#[test]
+fn endpoint_role_reversal_rejects_non_tls_transports_before_io() {
+    struct NoIoTransport;
+    impl kmipkit_transport::Transport for NoIoTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            unreachable!("role reversal rejects the test transport before exchange")
+        }
+    }
+
+    let client = super::Client::for_test(NoIoTransport);
+    let result = client.reverse_endpoint_role(
+        &kmipkit_ttlv::codec::CodecLimits::defaults(),
+        &kmipkit_transport::RequestOptions::default(),
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn async_request_header_debug_and_builder_cover_optional_fields() {
+    let header = AsyncRequestHeader::new()
+        .with_client_correlation_value("client-correlation".to_owned())
+        .with_server_correlation_value("server-correlation".to_owned())
+        .with_maximum_response_size(4096)
+        .with_attestation_capable_indicator(false)
+        .with_attestation_types(vec![1, 2])
+        .with_request_time_stamp(1_700_000_000);
+    let debug = format!("{header:?}");
+    for field in [
+        "has_authentication: false",
+        "client-correlation",
+        "server-correlation",
+        "maximum_response_size: Some(4096)",
+        "attestation_capable_indicator: Some(false)",
+        "attestation_types: [1, 2]",
+        "request_time_stamp: Some(1700000000)",
+    ] {
+        assert!(debug.contains(field), "missing {field:?} in {debug}");
+    }
+
+    let request = build_async_request_message(
+        0x0000_001B,
+        kmipkit_ttlv::Structure::new(),
+        Some(1),
+        kmipkit_protocol::ProtocolVersion::V2_1,
+        header,
+    );
+    assert!(request.is_ok());
+
+    let invalid_size = build_async_request_message(
+        0x0000_001B,
+        kmipkit_ttlv::Structure::new(),
+        None,
+        kmipkit_protocol::ProtocolVersion::V3_0,
+        AsyncRequestHeader::new().with_maximum_response_size(0),
+    );
+    assert_eq!(
+        invalid_size.unwrap_err().kind(),
+        ProtocolErrorKind::InvalidValue
+    );
+}
+
+#[test]
+fn ephemeral_identifier_validation_checks_operation_specific_shapes() {
+    fn identifier(tag: u32, text: &str) -> Item {
+        let tag = RawTag::new(tag)
+            .expect("fixture tag fits the KMIP width")
+            .try_checked()
+            .expect("fixture tag is allocated");
+        Item::new(tag, Value::identifier(text.to_owned())).expect("identifier Item is valid")
+    }
+
+    const CREATE: u32 = 0x0000_0001;
+    const CREATE_KEY_PAIR: u32 = 0x0000_0002;
+    const CREATE_SPLIT_KEY: u32 = 0x0000_0028;
+    const LOCATE: u32 = 0x0000_0008;
+    const REPROVISION: u32 = 0x0000_0035;
+    const KEY_PAIR_PRIVATE: u32 = 0x0042_0066;
+    const KEY_PAIR_PUBLIC: u32 = 0x0042_006F;
+    const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
+
+    assert!(validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[
+            identifier(KEY_PAIR_PRIVATE, "private-id"),
+            identifier(KEY_PAIR_PUBLIC, "public-id")
+        ]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[identifier(KEY_PAIR_PRIVATE, "private-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[
+            identifier(KEY_PAIR_PUBLIC, "public-id"),
+            identifier(KEY_PAIR_PRIVATE, "private-id")
+        ]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[
+            identifier(KEY_PAIR_PRIVATE, ""),
+            identifier(KEY_PAIR_PUBLIC, "public-id")
+        ]
+    ));
+
+    assert!(validate_ephemeral_identifiers(
+        CREATE,
+        &[identifier(UNIQUE_IDENTIFIER, "object-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(CREATE, &[]));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE,
+        &[identifier(KEY_PAIR_PRIVATE, "private-id")]
+    ));
+    assert!(validate_ephemeral_identifiers(LOCATE, &[]));
+    assert!(validate_ephemeral_identifiers(
+        CREATE_SPLIT_KEY,
+        &[identifier(UNIQUE_IDENTIFIER, "object-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(CREATE_SPLIT_KEY, &[]));
+    assert!(validate_ephemeral_identifiers(REPROVISION, &[]));
+    assert!(validate_ephemeral_identifiers(
+        REPROVISION,
+        &[identifier(UNIQUE_IDENTIFIER, "object-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        REPROVISION,
+        &[
+            identifier(UNIQUE_IDENTIFIER, "object-id"),
+            identifier(UNIQUE_IDENTIFIER, "object-id")
+        ]
+    ));
+    assert!(validate_ephemeral_identifiers(0xFFFF_FFFF, &[]));
+    assert!(!validate_ephemeral_identifiers(
+        0xFFFF_FFFF,
+        &[identifier(KEY_PAIR_PUBLIC, "public-id")]
+    ));
+}
 
 #[test]
 fn private_validation_errors_have_safe_display_text() {

@@ -77,11 +77,86 @@ final class NativeBridgeCoverageTest {
 
     private record ResponseGetter(String name, Function<ClientBatchItemResult, Optional<?>> invoke) {}
 
+    private static long rawS2cCapabilitiesV3(
+            long queryFlags, long[] operations, byte[] vendor, long[] rngParameters,
+            String[] applicationNamespaces) {
+        return NativeExtensionRegistry.s2cQueryRespondWithCapabilitiesV3(
+                3, 0, queryFlags, operations, null, vendor, null, null, 0,
+                applicationNamespaces, null, rngParameters, null, null, null,
+                null, 0, 0, null);
+    }
+
     @Test
     void nativeAbiVersionMatchesTheExpectedVersion() {
         NativeExtensionRegistry.ensureLoaded();
 
         assertEquals(1, NativeExtensionRegistry.nativeAbiVersion());
+    }
+
+    @Test
+    void rawS2cCapabilitiesV3RejectsMalformedNativeInputs() {
+        NativeExtensionRegistry.ensureLoaded();
+
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(-1, null, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, new long[1025], null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, new long[] {-1}, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, new byte[16 * 1024 * 1024 + 1], null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, null, new long[] {0}, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, null, null, new String[1025]));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, null, null, new String[] {null}));
+    }
+
+    @Test
+    void rawCryptographicParametersV3RejectsMalformedNativeInputs() {
+        NativeExtensionRegistry.ensureLoaded();
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        null, new long[26], null, null, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        new boolean[25], new long[26], null, null, null, null, null));
+
+        boolean[] invalidPresent = new boolean[26];
+        long[] invalidValues = new long[26];
+        invalidPresent[6] = true;
+        invalidValues[6] = 2;
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        invalidPresent, invalidValues, null, null, null, null, null));
+
+        boolean[] oversizedPresent = new boolean[26];
+        long[] oversizedValues = new long[26];
+        oversizedPresent[16] = true;
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        oversizedPresent, oversizedValues,
+                        new byte[16 * 1024 * 1024 + 1], null, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersReadFieldsV3(
+                        0, new boolean[25], new long[26]));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersReadFieldsV3(
+                        0, new boolean[26], new long[26]));
+    }
+
+    @Test
+    void rawListenerAndHashedPasswordBridgesRejectInvalidHandlesAndValues() {
+        NativeExtensionRegistry.ensureLoaded();
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.clientListenerSetExtensionRegistry(0, 0));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.clientConfigurationWithServerHashedPasswordSecrets(
+                        0, new byte[65], new byte[32]));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.serverRequestDispatcherSetHashedPassword(
+                        0, new byte[] {'p'}, -1, new byte[32], new byte[32], true));
     }
 
     @Test
