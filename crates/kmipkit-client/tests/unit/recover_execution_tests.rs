@@ -474,10 +474,16 @@ fn caller_issues_poll_after_recover_pending_with_the_returned_correlation() {
         SUCCESS,
         None,
         None,
-        Some(test_structure([test_item(
-            0x0054_1234,
-            Value::byte_string(b"completed-recover-response".to_vec()),
-        )])),
+        Some(test_structure([
+            test_item(
+                UNIQUE_IDENTIFIER,
+                Value::text_string("recover-test-object".to_owned()),
+            ),
+            test_item(
+                0x0054_1234,
+                Value::byte_string(b"completed-recover-response".to_vec()),
+            ),
+        ])),
     );
     let requests = Rc::new(RefCell::new(Vec::new()));
     let mut client = Client::for_test(RecoverPollTransport {

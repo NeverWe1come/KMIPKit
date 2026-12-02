@@ -39,6 +39,7 @@ def _response_message() -> bytes:
     )
     server_information = ttlv_structure(
         0x420088,
+        ttlv_item(0x42009D, 7, b"FixtureVendor"),
         ttlv_structure(
             0x540001,
             ttlv_item(0x540002, 2, struct.pack(">i", 0x1234)),

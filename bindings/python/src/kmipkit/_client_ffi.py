@@ -2595,6 +2595,7 @@ else:
 
     int32_t kmipkit_server_put_item_view_replaced_identifier_type_v1(const void *view);
     int32_t kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
+    int32_t kmipkit_role_reversed_session_set_hashed_password_v1(kmipkit_role_reversed_session_t *session, const uint8_t *username, uint64_t username_len, uint32_t algorithm, const uint8_t *s1, uint64_t s1_len, const uint8_t *s2, uint64_t s2_len, uint8_t required);
     int32_t kmipkit_role_reversed_session_resume_client_v1(kmipkit_role_reversed_session_t *session, kmipkit_codec_limits_t *limits, uint64_t timeout_ms, kmipkit_client_t **out_client);
     int32_t kmipkit_role_reversed_session_recv_batch(
         kmipkit_role_reversed_session_t * session,

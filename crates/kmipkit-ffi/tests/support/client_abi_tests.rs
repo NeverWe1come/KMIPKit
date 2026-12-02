@@ -12772,9 +12772,7 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
 
 #[test]
 fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
-    use kmipkit_protocol::{
-        CancelRequest, PollRequest, ProcessRequest, QueryAsyncRequestsRequest,
-    };
+    use kmipkit_protocol::{CancelRequest, PollRequest, ProcessRequest, QueryAsyncRequestsRequest};
 
     fn response_with_payload(
         operation: u32,
@@ -12830,7 +12828,13 @@ fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
     let mut out_async = crate::kmipkit_client_async_operation_response_v1_t::default();
     // SAFETY: valid owned response item handle and aligned non-overlapping outputs.
     assert_eq!(
-        unsafe { kmipkit_client_batch_item_response_cancel_v1(cancel_item, &raw mut present, &raw mut out_async) },
+        unsafe {
+            kmipkit_client_batch_item_response_cancel_v1(
+                cancel_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
         SUCCESS
     );
     assert_eq!(present, 1);
@@ -12840,12 +12844,24 @@ fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
     assert_eq!(out_async.has_asynchronous_correlation_value, 1);
     // Calling poll_v1 on a Cancel item leaves out_present = 0
     assert_eq!(
-        unsafe { kmipkit_client_batch_item_response_poll_v1(cancel_item, &raw mut present, &raw mut out_async) },
+        unsafe {
+            kmipkit_client_batch_item_response_poll_v1(
+                cancel_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
         SUCCESS
     );
     assert_eq!(present, 0);
     assert_eq!(
-        unsafe { kmipkit_client_batch_item_response_cancel_v1(cancel_item, ptr::null_mut(), &raw mut out_async) },
+        unsafe {
+            kmipkit_client_batch_item_response_cancel_v1(
+                cancel_item,
+                ptr::null_mut(),
+                &raw mut out_async,
+            )
+        },
         ERROR_INVALID_INPUT
     );
     kmipkit_client_batch_item_response_release(cancel_item);
@@ -12866,7 +12882,13 @@ fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
     .expect("Pending Poll response maps cleanly");
     let poll_item = client_batch_item_response_from(poll_resp);
     assert_eq!(
-        unsafe { kmipkit_client_batch_item_response_poll_v1(poll_item, &raw mut present, &raw mut out_async) },
+        unsafe {
+            kmipkit_client_batch_item_response_poll_v1(
+                poll_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
         SUCCESS
     );
     assert_eq!(present, 1);
@@ -12885,7 +12907,13 @@ fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
     .expect("Completed Process response maps cleanly");
     let process_item = client_batch_item_response_from(process_resp);
     assert_eq!(
-        unsafe { kmipkit_client_batch_item_response_process_v1(process_item, &raw mut present, &raw mut out_async) },
+        unsafe {
+            kmipkit_client_batch_item_response_process_v1(
+                process_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
         SUCCESS
     );
     assert_eq!(present, 1);
@@ -12917,7 +12945,13 @@ fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
             ttlv_enumeration(entry_status, 0),
             ttlv_enumeration(entry_reason, 1),
             ttlv_item(entry_msg, 0x07, b"ready"),
-            ttlv_structure(0x0042_000F, [ttlv_enumeration(entry_op, 0x01), ttlv_enumeration(entry_status, 0)]),
+            ttlv_structure(
+                0x0042_000F,
+                [
+                    ttlv_enumeration(entry_op, 0x01),
+                    ttlv_enumeration(entry_status, 0),
+                ],
+            ),
         ],
     );
     let qar_wire = response_with_payload(0x39, b"qar-id", 0, &[], Some(vec![entry_payload]));

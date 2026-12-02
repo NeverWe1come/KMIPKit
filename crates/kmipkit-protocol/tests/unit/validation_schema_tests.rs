@@ -1418,7 +1418,10 @@ fn client_initiated_set_endpoint_role_validates_normatively() {
         )),
     );
     assert!(!missing_role.is_valid());
-    assert_eq!(missing_role.issues()[0].code().as_str(), "PAYLOAD-RULE-R300");
+    assert_eq!(
+        missing_role.issues()[0].code().as_str(),
+        "PAYLOAD-RULE-R300"
+    );
 
     let valid = structure([item(0x0042_0151, Value::enumeration(2))]);
     assert!(

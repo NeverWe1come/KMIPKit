@@ -3832,8 +3832,8 @@ fn build_process_response_v1(
         response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
     )?;
     let payload_member_count = response.payload_member_count();
-    let response_payload_member_count = u64::try_from(payload_member_count.unwrap_or(0))
-        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    let response_payload_member_count =
+        u64::try_from(payload_member_count.unwrap_or(0)).map_err(|_| ERROR_RESOURCE_LIMIT)?;
     Ok(kmipkit_client_async_operation_response_v1_t {
         struct_size: async_response_v1_struct_size()?,
         abi_version: 1,
@@ -4009,7 +4009,10 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_process_response
         let Some(response) = outcome.process_response() else {
             return SUCCESS;
         };
-        let output = try_ffi!(build_process_response_v1(outcome.operation().raw(), &response));
+        let output = try_ffi!(build_process_response_v1(
+            outcome.operation().raw(),
+            &response
+        ));
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -4293,8 +4296,12 @@ pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_entry_
             operation: chosen.operation,
             submission_date: chosen.submission_date,
             processing_stage: chosen.processing_stage,
-            result_status: chosen.result_status.map(kmipkit_protocol::ResultStatus::raw),
-            result_reason: chosen.result_reason.map(kmipkit_protocol::ResultReason::raw),
+            result_status: chosen
+                .result_status
+                .map(kmipkit_protocol::ResultStatus::raw),
+            result_reason: chosen
+                .result_reason
+                .map(kmipkit_protocol::ResultReason::raw),
             result_message: chosen.result_message.map(String::into_bytes),
             batch_item: chosen.batch_item,
         };
@@ -12527,6 +12534,38 @@ pub extern "C" fn kmipkit_server_request_dispatcher_create_strict_endpoint_role_
     })
 }
 
+struct ParsedHashedPasswordConfig {
+    username: zeroize::Zeroizing<String>,
+    s1: kmipkit_protocol::SecretBytes,
+    s2: kmipkit_protocol::SecretBytes,
+    required: bool,
+}
+
+fn parse_hashed_password_config(
+    username: *const u8,
+    username_len: u64,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    required: u8,
+) -> FfiResult<ParsedHashedPasswordConfig> {
+    if required > 1 {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let raw_username = zeroize::Zeroizing::new(copy_transport_span(username, username_len, 4096)?);
+    let username = String::from_utf8(raw_username.to_vec()).map_err(|_| ERROR_INVALID_INPUT)?;
+    let username = zeroize::Zeroizing::new(username);
+    let s1 = kmipkit_protocol::SecretBytes::new(copy_transport_span(s1, s1_len, 64)?);
+    let s2 = kmipkit_protocol::SecretBytes::new(copy_transport_span(s2, s2_len, 64)?);
+    Ok(ParsedHashedPasswordConfig {
+        username,
+        s1,
+        s2,
+        required: required != 0,
+    })
+}
+
 /// Copies the username and derived Hashed Password secrets for incoming S2C requests.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_server_request_dispatcher_set_hashed_password_v1(
@@ -12545,19 +12584,70 @@ pub extern "C" fn kmipkit_server_request_dispatcher_set_hashed_password_v1(
         let HandleValue::ServerRequestDispatcher(dispatcher) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        if required > 1 {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
-        let username = try_ffi!(copy_transport_span(username, username_len, 4096));
-        let Ok(username) = String::from_utf8(username) else {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        };
-        let s1 = kmipkit_protocol::SecretBytes::new(try_ffi!(copy_transport_span(s1, s1_len, 64)));
-        let s2 = kmipkit_protocol::SecretBytes::new(try_ffi!(copy_transport_span(s2, s2_len, 64)));
+        let mut parsed = try_ffi!(parse_hashed_password_config(
+            username,
+            username_len,
+            s1,
+            s1_len,
+            s2,
+            s2_len,
+            required,
+        ));
         let Ok(mut dispatcher) = dispatcher.try_lock() else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        match dispatcher.set_hashed_password(username, algorithm, s1, s2, required != 0) {
+        let username = std::mem::take(&mut *parsed.username);
+        match dispatcher.set_hashed_password(
+            username,
+            algorithm,
+            parsed.s1,
+            parsed.s2,
+            parsed.required,
+        ) {
+            Ok(()) => SUCCESS,
+            Err(error) => record_client_error(&error),
+        }
+    })
+}
+
+/// Copies the username and derived Hashed Password secrets verified when resuming client role.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_set_hashed_password_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    username: *const u8,
+    username_len: u64,
+    algorithm: u32,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    required: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let mut parsed = try_ffi!(parse_hashed_password_config(
+            username,
+            username_len,
+            s1,
+            s1_len,
+            s2,
+            s2_len,
+            required,
+        ));
+        let Ok(mut session) = session.try_lock() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let username = std::mem::take(&mut *parsed.username);
+        match session.set_hashed_password(
+            username,
+            algorithm,
+            parsed.s1,
+            parsed.s2,
+            parsed.required,
+        ) {
             Ok(()) => SUCCESS,
             Err(error) => record_client_error(&error),
         }

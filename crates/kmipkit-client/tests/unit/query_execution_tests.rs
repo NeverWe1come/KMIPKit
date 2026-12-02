@@ -152,13 +152,19 @@ fn query_sends_one_request_with_repeated_functions_and_ordered_object_groups() {
 
 #[test]
 fn query_raw_response_navigates_vendor_ttlv_nested_inside_server_information() {
-    let server_information = test_structure([test_item(
-        VENDOR_SERVER_INFO_EXTENSION,
-        kmipkit_ttlv::Value::structure(test_structure([test_item(
-            VENDOR_NESTED_VALUE,
-            kmipkit_ttlv::Value::integer(0x1234),
-        )])),
-    )]);
+    let server_information = test_structure([
+        test_item(
+            0x0042_009d,
+            kmipkit_ttlv::Value::text_string("vendor".to_owned()),
+        ),
+        test_item(
+            VENDOR_SERVER_INFO_EXTENSION,
+            kmipkit_ttlv::Value::structure(test_structure([test_item(
+                VENDOR_NESTED_VALUE,
+                kmipkit_ttlv::Value::integer(0x1234),
+            )])),
+        ),
+    ]);
     let response = asynchronous_response_bytes(
         QUERY,
         0,

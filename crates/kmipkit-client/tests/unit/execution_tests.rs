@@ -162,6 +162,8 @@ fn candidate_associate_response(
         .map(|item| BatchIdentity {
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: false,
             operation: item.operation,
             unique_batch_item_id: item.unique_batch_item_id.clone(),
@@ -169,6 +171,9 @@ fn candidate_associate_response(
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         })
         .collect::<Vec<_>>();
     let response_items = response
@@ -177,6 +182,8 @@ fn candidate_associate_response(
         .map(|item| BatchIdentity {
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: false,
             operation: item.operation,
             unique_batch_item_id: item.unique_batch_item_id.clone(),
@@ -184,6 +191,9 @@ fn candidate_associate_response(
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         })
         .collect::<Vec<_>>();
     associate_batch_items(&request_items, &response_items)

@@ -497,7 +497,10 @@ fn ffi_ping_response_presence_and_query_ttlv_copy_are_typed_and_lossless() {
             ttlv_enumeration(0x0042_0057, 7),
             ttlv_structure(
                 0x0042_0088,
-                [ttlv_item(0x0054_0001, 0x07, b"server-extension")],
+                [
+                    ttlv_item(0x0042_009d, 0x07, b"vendor-a"),
+                    ttlv_item(0x0054_0001, 0x07, b"server-extension"),
+                ],
             ),
             ttlv_item(0x0042_0003, 0x07, b"namespace-b"),
             ttlv_item(0x0042_009d, 0x07, b"vendor-a"),

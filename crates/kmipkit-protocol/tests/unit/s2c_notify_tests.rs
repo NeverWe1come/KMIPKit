@@ -287,8 +287,12 @@ fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
 
     // Duplicate Unique Identifier
     let mut dup_uid = Structure::new();
-    dup_uid.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
-    dup_uid.try_push(Item::new(tag(0x0042_0094), Value::text_string("b".to_owned())).unwrap()).unwrap();
+    dup_uid
+        .try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap())
+        .unwrap();
+    dup_uid
+        .try_push(Item::new(tag(0x0042_0094), Value::text_string("b".to_owned())).unwrap())
+        .unwrap();
     let msg = wrap_request_item(0x0000_001B, dup_uid);
     assert_eq!(
         ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
@@ -297,9 +301,15 @@ fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
 
     // Duplicate Attributes
     let mut dup_attrs = Structure::new();
-    dup_attrs.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
-    dup_attrs.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
-    dup_attrs.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
+    dup_attrs
+        .try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap())
+        .unwrap();
+    dup_attrs
+        .try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap())
+        .unwrap();
+    dup_attrs
+        .try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap())
+        .unwrap();
     let msg = wrap_request_item(0x0000_001B, dup_attrs);
     assert_eq!(
         ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
@@ -308,8 +318,12 @@ fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
 
     // Out-of-order Attributes before Unique Identifier
     let mut wrong_order = Structure::new();
-    wrong_order.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
-    wrong_order.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
+    wrong_order
+        .try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap())
+        .unwrap();
+    wrong_order
+        .try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap())
+        .unwrap();
     let msg = wrap_request_item(0x0000_001B, wrong_order);
     assert_eq!(
         ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
@@ -318,9 +332,15 @@ fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
 
     // Out-of-order Attributes after Attribute Reference
     let mut wrong_order_attr = Structure::new();
-    wrong_order_attr.try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap()).unwrap();
-    wrong_order_attr.try_push(Item::new(tag(0x0042_013B), Value::enumeration(0x0042_0028)).unwrap()).unwrap();
-    wrong_order_attr.try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap()).unwrap();
+    wrong_order_attr
+        .try_push(Item::new(tag(0x0042_0094), Value::text_string("a".to_owned())).unwrap())
+        .unwrap();
+    wrong_order_attr
+        .try_push(Item::new(tag(0x0042_013B), Value::enumeration(0x0042_0028)).unwrap())
+        .unwrap();
+    wrong_order_attr
+        .try_push(Item::new(tag(0x0042_0125), Value::structure(Structure::new())).unwrap())
+        .unwrap();
     let msg = wrap_request_item(0x0000_001B, wrong_order_attr);
     assert_eq!(
         ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
@@ -329,18 +349,24 @@ fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
 
     // KMIP 2.1 Identifier rejected, KMIP 3.0 TextString rejected
     let mut v2_bad = Structure::new();
-    v2_bad.try_push(Item::new(tag(0x0042_0094), Value::identifier("k".to_owned())).unwrap()).unwrap();
+    v2_bad
+        .try_push(Item::new(tag(0x0042_0094), Value::identifier("k".to_owned())).unwrap())
+        .unwrap();
     let msg_v2 = wrap_request_item_version(2, 1, 0x0000_001B, v2_bad);
     assert_eq!(
-        ServerNotifyRequest::try_from_request_item(msg_v2.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyRequest::try_from_request_item(msg_v2.batch_items().next().unwrap())
+            .unwrap_err(),
         ServerNotifyError::MalformedPayload
     );
 
     let mut v3_bad = Structure::new();
-    v3_bad.try_push(Item::new(tag(0x0042_0094), Value::text_string("k".to_owned())).unwrap()).unwrap();
+    v3_bad
+        .try_push(Item::new(tag(0x0042_0094), Value::text_string("k".to_owned())).unwrap())
+        .unwrap();
     let msg_v3 = wrap_request_item_version(3, 0, 0x0000_001B, v3_bad);
     assert_eq!(
-        ServerNotifyRequest::try_from_request_item(msg_v3.batch_items().next().unwrap()).unwrap_err(),
+        ServerNotifyRequest::try_from_request_item(msg_v3.batch_items().next().unwrap())
+            .unwrap_err(),
         ServerNotifyError::MalformedPayload
     );
 }

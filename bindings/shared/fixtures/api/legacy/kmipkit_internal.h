@@ -4834,6 +4834,7 @@ void kmipkit_client_listener_connection_release(kmipkit_client_listener_connecti
  * Originating S2C operations as a server is outside this session API. */
 int32_t kmipkit_role_reversed_session_recv_batch(kmipkit_role_reversed_session_t * session, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_incoming_server_batch_t ** out_batch);
 int32_t kmipkit_role_reversed_session_send_response(kmipkit_role_reversed_session_t * session, kmipkit_response_message_t * response, uint64_t timeout_ms);
+int32_t kmipkit_role_reversed_session_set_hashed_password_v1(kmipkit_role_reversed_session_t * session, const uint8_t * username, uint64_t username_len, uint32_t algorithm, const uint8_t * s1, uint64_t s1_len, const uint8_t * s2, uint64_t s2_len, uint8_t required);
 int32_t kmipkit_role_reversed_session_close(kmipkit_role_reversed_session_t * session);
 void kmipkit_role_reversed_session_release(kmipkit_role_reversed_session_t * session);
 

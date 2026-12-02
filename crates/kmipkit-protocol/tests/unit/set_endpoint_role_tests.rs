@@ -244,13 +244,13 @@ fn test_set_endpoint_role_response_builders_and_payloads() {
 fn strict_endpoint_role_contract_rejects_nonstandard_payloads() {
     use crate::set_endpoint_role::SetEndpointRoleError;
 
-    let success = SetEndpointRoleResponse::success(EndpointRole::CLIENT, Some("ignored".into()));
+    let success = SetEndpointRoleResponse::success(EndpointRole::CLIENT);
     let strict_payload = success
         .to_ttlv_payload_strict()
         .expect("assigned role has a standard payload");
     assert_eq!(strict_payload.view().children().len(), 1);
     assert!(
-        SetEndpointRoleResponse::success(EndpointRole::from_raw(0x8000_0001), None)
+        SetEndpointRoleResponse::success(EndpointRole::from_raw(0x8000_0001))
             .to_ttlv_payload_strict()
             .is_err()
     );
@@ -259,7 +259,6 @@ fn strict_endpoint_role_contract_rejects_nonstandard_payloads() {
     let item = response.batch_items().next().unwrap();
     let parsed = SetEndpointRoleResponse::try_from_response_item_strict(item).unwrap();
     assert_eq!(parsed.endpoint_role(), Some(EndpointRole::CLIENT));
-    assert_eq!(parsed.vendor_identification(), None);
 
     let failed = wrap_response_item(0x32, 1, Some(2), None);
     assert!(

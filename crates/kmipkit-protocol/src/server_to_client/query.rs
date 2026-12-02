@@ -476,6 +476,22 @@ impl ServerQueryResponse {
         }
     }
 
+    /// Builds a response from caller capabilities and validates all requested
+    /// functions immediately.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if any requested capability field required by
+    /// the KMIP specification is missing or incomplete.
+    pub fn try_respond(
+        request: &ServerQueryRequest,
+        capabilities: &ServerCapabilities,
+    ) -> Result<Self, ProtocolError> {
+        let response = Self::respond(request, capabilities);
+        response.validate()?;
+        Ok(response)
+    }
+
     /// Encodes the response payload using KMIP 2.1.
     ///
     /// # Errors
@@ -483,6 +499,60 @@ impl ServerQueryResponse {
     /// Returns a protocol error if response metadata is invalid or encoding fails.
     pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
         self.to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+    }
+
+    /// Validates that all requested Query functions have complete, standard-compliant
+    /// response fields before encoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if `Query Operations` lacks operations,
+    /// `Query Objects` lacks object types, `Query Server Information` lacks
+    /// `Server Information` or `Vendor Identification`, or `RNG Parameters`
+    /// lacks `RNG Algorithm`.
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        if self
+            .requested_functions
+            .contains(&QueryFunction::OPERATIONS)
+            && self.operations.is_empty()
+        {
+            return Err(invalid_extension_information(
+                "Query Operations requires at least one Operation",
+            ));
+        }
+        if self.requested_functions.contains(&QueryFunction::OBJECTS)
+            && self.object_types.is_empty()
+        {
+            return Err(invalid_extension_information(
+                "Query Objects requires at least one Object Type",
+            ));
+        }
+        if self
+            .requested_functions
+            .contains(&QueryFunction::SERVER_INFORMATION)
+            && self.server_information.is_none()
+        {
+            return Err(invalid_extension_information(
+                "Query Server Information requires Server Information",
+            ));
+        }
+        if let Some(ref info) = self.server_information
+            && !crate::query::server_information_is_well_formed(&ValueView::Structure(
+                info.0.view(),
+            ))
+        {
+            return Err(invalid_extension_information(
+                "Server Information requires Vendor Identification",
+            ));
+        }
+        for rng in &self.rng_parameters {
+            if !crate::query::rng_parameters_is_well_formed(&ValueView::Structure(rng.0.view())) {
+                return Err(invalid_extension_information(
+                    "RNG Parameters requires RNG Algorithm",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Encodes a response for the request's protocol version in §6.2.4 order.
@@ -496,15 +566,7 @@ impl ServerQueryResponse {
         &self,
         version: ProtocolVersion,
     ) -> Result<Structure, ProtocolError> {
-        if self
-            .requested_functions
-            .contains(&QueryFunction::SERVER_INFORMATION)
-            && self.server_information.is_none()
-        {
-            return Err(invalid_extension_information(
-                "Query Server Information requires Server Information",
-            ));
-        }
+        self.validate()?;
         let mut structure = Structure::new();
 
         for op in &self.operations {

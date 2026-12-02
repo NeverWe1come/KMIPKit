@@ -915,11 +915,29 @@ class V3AndS2cParityTest {
             });
             var request = client.request();
             if (major == 3) {
+                var groupLinks = List.of(
+                        UniqueIdentifier.reference("group-ref"),
+                        UniqueIdentifier.nameReference("group-name"));
+                try (var badConstraints = request.setConstraints();
+                        var badRights = request.delegatedLogin()) {
+                    assertThrows(org.kmipkit.InvalidInputException.class, () ->
+                            badConstraints.addGroupLinkConstraint(new long[] {2},
+                                    List.of(UniqueIdentifier.textString("bad")), null));
+                    assertThrows(org.kmipkit.InvalidInputException.class, () ->
+                            badRights.addGroupLinkRight(new long[] {0x0A},
+                                    List.of(UniqueIdentifier.reference("object")),
+                                    List.of(UniqueIdentifier.identifier("bad")), null));
+                }
                 try (var locate = request.locate(attributes).objectClassMask(1);
                         var pair = request.createKeyPair().algorithm(3).length(2048).seed(new byte[] {1, 2, 3});
+                        var constraints = request.setConstraints().addGroupLinkConstraint(new long[] {2}, groupLinks, null);
+                        var rights = request.delegatedLogin().addGroupLinkRight(new long[] {0x0A},
+                                List.of(UniqueIdentifier.reference("object")), groupLinks,
+                                new org.kmipkit.fluent.DelegatedLoginBuilder.RightUsageLimits(5, 3, 1));
                         var locateItem = locate.build(); var pairItem = pair.build();
-                        var revokeItem = request.revokeWithoutReason(UniqueIdentifier.reference("object")).build()) {
-                    batch.add(locateItem).add(pairItem).add(revokeItem);
+                        var revokeItem = request.revokeWithoutReason(UniqueIdentifier.reference("object")).build();
+                        var constraintsItem = constraints.build(); var rightsItem = rights.build()) {
+                    batch.add(locateItem).add(pairItem).add(revokeItem).add(constraintsItem).add(rightsItem);
                 }
             } else {
                 try (var create = request.createSymmetricKey().aes256().usageMask(12);
@@ -946,6 +964,9 @@ class V3AndS2cParityTest {
                     ttlvTestItem(0x42019F, 2, intVal(1)), ttlvTestItem(0x4201C6, 8, new byte[] {1, 2, 3}),
                     concat(ttlvTestItem(0x42005C, 5, intVal(0x13)),
                             ttlvTestItem(0x420079, 1, ttlvTestItem(0x420094, 13, "object".getBytes(StandardCharsets.UTF_8)))),
+                    ttlvTestItem(0x420166, 1, concat(
+                            ttlvTestItem(0x4201B3, 13, "group-ref".getBytes(StandardCharsets.UTF_8)),
+                            ttlvTestItem(0x4201B3, 14, "group-name".getBytes(StandardCharsets.UTF_8)))),
                 } : new byte[][] {
                     concat(ttlvTestItem(0x42005C, 5, intVal(0x14)), ttlvTestItem(0x420093, 8, new byte[] {1}),
                             ttlvTestItem(0x420079, 1, new byte[0])),
@@ -1779,12 +1800,10 @@ class V3AndS2cParityTest {
             assertTrue(struct.handle() != 0);
         }
 
-        // Deliberately empty lists in S2cCapabilities
+        // Deliberately empty lists in S2cCapabilities for Query Operations are rejected
         S2cCapabilities emptyCaps = new S2cCapabilities();
-        try (TtlvStructure struct = S2cUtilities.buildQueryResponseTtlv(1L, emptyCaps)) {
-            assertNotNull(struct);
-            assertTrue(struct.handle() != 0);
-        }
+        assertThrows(InvalidExtensionSchemaException.class,
+                () -> S2cUtilities.buildQueryResponseTtlv(1L, emptyCaps));
 
         try (var info = extensionForQuery(TtlvItemType.TextString)) {
             var extensions = new S2cCapabilities().extensionInformation(List.of(info));
@@ -2126,10 +2145,15 @@ class V3AndS2cParityTest {
     void s2cCapabilitiesV3AndNotifyV2AreExposed() throws Exception {
         CodecLimits limits = CodecLimits.defaults();
         try (TtlvStructure empty = TtlvStructure.create();
-                Tag vendorTag = RawTag.fromRaw(0x0054_0001).checked();
-                TtlvValue val = TtlvValue.TextString("info".getBytes(StandardCharsets.UTF_8), limits);
+                Tag vendorTag = RawTag.fromRaw(0x0042_009D).checked();
+                TtlvValue val = TtlvValue.TextString("v3-vendor".getBytes(StandardCharsets.UTF_8), limits);
                 TtlvItem infoItem = TtlvItem.create(vendorTag, val, limits);
-                TtlvStructure serverInfo = TtlvStructure.withItem(empty, infoItem, limits)) {
+                TtlvStructure serverInfo = TtlvStructure.withItem(empty, infoItem, limits);
+                Tag rngTag = RawTag.fromRaw(0x0042_00DA).checked();
+                TtlvValue rngVal = TtlvValue.Enumeration(1);
+                TtlvItem rngItem = TtlvItem.create(rngTag, rngVal, limits);
+                TtlvStructure rngEmpty = TtlvStructure.create();
+                TtlvStructure rngParams = TtlvStructure.withItem(rngEmpty, rngItem, limits)) {
             S2cCapabilities caps = new S2cCapabilities()
                     .operations(List.of(0x18L, 0x1CL))
                     .objectTypes(List.of(1L, 2L))
@@ -2137,7 +2161,7 @@ class V3AndS2cParityTest {
                     .serverInformation(serverInfo)
                     .applicationNamespaces(List.of("urn:example:ns"))
                     .attestationTypes(List.of(1L))
-                    .rngParameters(List.of(serverInfo))
+                    .rngParameters(List.of(rngParams))
                     .profileInformation(List.of(serverInfo))
                     .validationInformation(List.of(serverInfo))
                     .capabilityInformation(List.of(serverInfo))
@@ -2151,7 +2175,7 @@ class V3AndS2cParityTest {
             assertSame(serverInfo, caps.serverInformation());
             assertEquals(List.of("urn:example:ns"), caps.applicationNamespaces());
             assertEquals(List.of(1L), caps.attestationTypes());
-            assertEquals(List.of(serverInfo), caps.rngParameters());
+            assertEquals(List.of(rngParams), caps.rngParameters());
             assertEquals(List.of(serverInfo), caps.profileInformation());
             assertEquals(List.of(serverInfo), caps.validationInformation());
             assertEquals(List.of(serverInfo), caps.capabilityInformation());
@@ -2268,6 +2292,153 @@ class V3AndS2cParityTest {
                 assertNotNull(seenParsedRefs[0]);
                 assertEquals(1, seenParsedRefs[0].size());
                 assertEquals(0x0042_000AL, seenParsedRefs[0].get(0).tagValue().orElseThrow());
+            }
+        }
+    }
+
+    @Test
+    void reverseRoleResumeClientVerifiesHashedPasswordAndEmitsProof() throws Exception {
+        byte[] s1 = new byte[32];
+        byte[] s2 = new byte[32];
+        java.util.Arrays.fill(s1, (byte) 0xA5);
+        java.util.Arrays.fill(s2, (byte) 0x73);
+        long reqTimestamp = 1234L;
+        java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+        sha.update(s1);
+        sha.update(ByteBuffer.allocate(8).putLong(reqTimestamp).array());
+        byte[] prefix = sha.digest();
+        byte[] validHash = concat(prefix, s2);
+        byte[] invalidHash = new byte[64];
+
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+
+        for (boolean accept : new boolean[] {false, true}) {
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            byte[] credHash = accept ? validHash : invalidHash;
+            CodecLimits limits = CodecLimits.defaults();
+            try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                        0, 1, java.net.InetAddress.getLoopbackAddress());
+                    ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                            List.of(), ExtensionRegistryLimits.defaults());
+                    ClientConfiguration config = ClientConfiguration.create(registry);
+                    TransportConfiguration transport = TransportConfiguration.builder()
+                            .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                            .tlsServerName("localhost")
+                            .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                            .trustCertificatesPem(new byte[][] {serverCert}).build();
+                    Client client = Client.create(config, transport)) {
+                server.setNeedClientAuth(true);
+                server.setSoTimeout(10_000);
+                Future<Void> peer = executor.submit(() -> {
+                    try (SSLSocket socket = (SSLSocket) server.accept()) {
+                        socket.setSoTimeout(10_000);
+                        InputStream input = socket.getInputStream();
+                        OutputStream output = socket.getOutputStream();
+                        byte[] firstHead = input.readNBytes(8);
+                        assertEquals(8, firstHead.length);
+                        int firstLen = ByteBuffer.wrap(firstHead, 4, 4).getInt();
+                        assertEquals(firstLen, input.readNBytes(firstLen).length);
+
+                        byte[] ver = concat(ttlvTestItem(0x42006A, 2, intVal(2)), ttlvTestItem(0x42006B, 2, intVal(1)));
+                        byte[] hdr = concat(
+                                ttlvTestItem(0x420069, 1, ver),
+                                ttlvTestItem(0x420092, 9, new byte[8]),
+                                ttlvTestItem(0x42000D, 2, intVal(1)));
+                        byte[] roleOk = ttlvTestItem(0x42007B, 1, concat(
+                                ttlvTestItem(0x42007A, 1, hdr),
+                                ttlvTestItem(0x42000F, 1, concat(
+                                        ttlvTestItem(0x42005C, 5, intVal(0x32)),
+                                        ttlvTestItem(0x42007F, 5, intVal(0)),
+                                        ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420151, 5, intVal(1)))))));
+                        output.write(roleOk);
+                        output.write(ttlvTestItem(0x420078, 1, concat(
+                                buildS2cRequestHeaderBytes(1), buildS2cBatchItem3Bytes())));
+                        output.flush();
+
+                        byte[] ackHead = input.readNBytes(8);
+                        assertEquals(8, ackHead.length);
+                        int ackLen = ByteBuffer.wrap(ackHead, 4, 4).getInt();
+                        assertEquals(ackLen, input.readNBytes(ackLen).length);
+
+                        byte[] auth = ttlvTestItem(0x42000C, 1, ttlvTestItem(0x420023, 1, concat(
+                                ttlvTestItem(0x420024, 5, intVal(5)),
+                                ttlvTestItem(0x420025, 1, concat(
+                                        ttlvTestItem(0x420099, 7, "test-peer".getBytes(StandardCharsets.UTF_8)),
+                                        ttlvTestItem(0x420092, 0x0B, ByteBuffer.allocate(8).putLong(reqTimestamp).array()),
+                                        ttlvTestItem(0x420157, 8, credHash))))));
+                        byte[] reqHdr = ttlvTestItem(0x420077, 1, concat(
+                                ttlvTestItem(0x420069, 1, ver),
+                                auth,
+                                ttlvTestItem(0x42000D, 2, intVal(1))));
+                        byte[] retItem = ttlvTestItem(0x42000F, 1, concat(
+                                ttlvTestItem(0x42005C, 5, intVal(0x32)),
+                                ttlvTestItem(0x420079, 1, ttlvTestItem(0x420151, 5, intVal(1)))));
+                        output.write(ttlvTestItem(0x420078, 1, concat(reqHdr, retItem)));
+                        output.flush();
+
+                        byte[] confHead = input.readNBytes(8);
+                        assertEquals(8, confHead.length);
+                        int confLen = ByteBuffer.wrap(confHead, 4, 4).getInt();
+                        byte[] confFrame = concat(confHead, input.readNBytes(confLen));
+                        String confHex = java.util.HexFormat.of().formatHex(confFrame);
+                        if (accept) {
+                            assertTrue(confHex.contains(java.util.HexFormat.of().formatHex(
+                                    ttlvTestItem(0x42007F, 5, intVal(0)))));
+                            assertTrue(confHex.contains("4201550800000020"));
+                            byte[] pingHead = input.readNBytes(8);
+                            int pingLen = ByteBuffer.wrap(pingHead, 4, 4).getInt();
+                            assertEquals(pingLen, input.readNBytes(pingLen).length);
+                            byte[] pingItem = ttlvTestItem(0x42000F, 1, concat(
+                                    ttlvTestItem(0x42005C, 5, intVal(0x3B)),
+                                    ttlvTestItem(0x42007F, 5, intVal(0)),
+                                    ttlvTestItem(0x42007C, 1, new byte[0])));
+                            output.write(ttlvTestItem(0x42007B, 1, concat(ttlvTestItem(0x42007A, 1, hdr), pingItem)));
+                            output.flush();
+                        } else {
+                            assertTrue(confHex.contains(java.util.HexFormat.of().formatHex(
+                                    ttlvTestItem(0x42007F, 5, intVal(1)))));
+                            assertTrue(confHex.contains(java.util.HexFormat.of().formatHex(
+                                    ttlvTestItem(0x42007E, 5, intVal(3)))));
+                            assertFalse(confHex.contains("42015508"));
+                        }
+                    }
+                    return null;
+                });
+
+                try (RoleReversedSession session = client.reverseEndpointRole(limits, RequestOptions.defaults());
+                        IncomingServerBatch batch = session.recvBatch(limits, Duration.ofSeconds(10));
+                        ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+                    session.setHashedPassword("test-peer", 6L, s1, s2, true);
+                    ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                            getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                            (proxy, method, args) -> {
+                                @SuppressWarnings("unchecked")
+                                List<ProtocolVersion> out = (List<ProtocolVersion>) args[2];
+                                out.add(new ProtocolVersion(2, 1));
+                                return S2cOperationResult.success();
+                            });
+                    try (var resp = dispatcher.dispatch(batch, handler)) {
+                        session.sendResponse(resp, Duration.ofSeconds(10));
+                    }
+                    if (accept) {
+                        try (Client resumed = session.resumeClient(limits, Duration.ofSeconds(10));
+                                ClientBatch req = ClientBatch.create()) {
+                            req.add(ClientBatchItem.ping());
+                            try (ClientBatchResponse res = resumed.execute(req, limits);
+                                    ClientBatchItemResult item = res.itemAt(0)) {
+                                assertEquals(0, item.resultStatus());
+                            }
+                        }
+                    } else {
+                        assertThrows(Exception.class,
+                                () -> session.resumeClient(limits, Duration.ofSeconds(10)));
+                    }
+                }
+                peer.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
             }
         }
     }

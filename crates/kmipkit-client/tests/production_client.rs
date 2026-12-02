@@ -1254,3 +1254,192 @@ fn endpoint_role_reversal_uses_the_same_tls_connection() {
         .unwrap();
     peer.join().unwrap();
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn reverse_role_resume_client_verifies_hashed_password_and_emits_server_proof() {
+    use openssl::hash::{Hasher, MessageDigest};
+
+    let s1 = [0xA5_u8; 32];
+    let s2 = [0x73_u8; 32];
+    let req_timestamp = 1234_i64;
+    let mut prefix_hasher = Hasher::new(MessageDigest::sha256()).unwrap();
+    prefix_hasher.update(&s1).unwrap();
+    prefix_hasher.update(&req_timestamp.to_be_bytes()).unwrap();
+    let req_prefix = prefix_hasher.finish().unwrap();
+    let valid_hash = [req_prefix.as_ref(), &s2].concat();
+    let invalid_hash = vec![0x11_u8; 64];
+
+    for accept in [false, true] {
+        let pki = EphemeralPki::generate().unwrap();
+        let listener = LoopbackTcpListener::bind().unwrap().into_inner();
+        let port = listener.local_addr().unwrap().port();
+        let server = server_configuration(&pki);
+        let cred_hash = if accept {
+            valid_hash.clone()
+        } else {
+            invalid_hash.clone()
+        };
+        let peer = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(PEER_TIMEOUT)).unwrap();
+            socket.set_write_timeout(Some(PEER_TIMEOUT)).unwrap();
+            let mut tls = StreamOwned::new(ServerConnection::new(server).unwrap(), socket);
+            assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
+
+            let version = structure(
+                0x0042_0069,
+                [integer(0x0042_006A, 2), integer(0x0042_006B, 1)],
+            );
+            let batch_count = ttlv_item(0x0042_000D, 2, &1_u32.to_be_bytes());
+            let response_header = structure(
+                0x0042_007A,
+                [
+                    version.clone(),
+                    date_time(0x0042_0092, 0),
+                    batch_count.clone(),
+                ],
+            );
+            let response_item = structure(
+                0x0042_000F,
+                [
+                    enumeration(0x0042_005C, 0x32),
+                    enumeration(0x0042_007F, 0),
+                    structure(0x0042_007C, [enumeration(0x0042_0151, 1)]),
+                ],
+            );
+            let role_ok = structure(0x0042_007B, [response_header, response_item]);
+            let notify = structure(
+                0x0042_0078,
+                [
+                    structure(0x0042_0077, [version.clone(), batch_count.clone()]),
+                    structure(
+                        0x0042_000F,
+                        [
+                            enumeration(0x0042_005C, 0x1B),
+                            structure(0x0042_0079, [ttlv_item(0x0042_0094, 7, b"test-object")]),
+                        ],
+                    ),
+                ],
+            );
+            tls.write_all(&[role_ok, notify].concat()).unwrap();
+            tls.flush().unwrap();
+
+            let ack = kmipkit_ttlv::codec::decode(&read_ttlv_frame(&mut tls)).unwrap();
+            let ack = kmipkit_protocol::ResponseMessage::try_from_ttlv(
+                ack.as_structure().unwrap().try_clone().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(ack.batch_items().next().unwrap().operation(), Some(0x1B));
+
+            let auth = structure(
+                0x0042_000C,
+                [structure(
+                    0x0042_0023,
+                    [
+                        enumeration(0x0042_0024, 5),
+                        structure(
+                            0x0042_0025,
+                            [
+                                ttlv_item(0x0042_0099, 7, b"test-peer"),
+                                ttlv_item(0x0042_0092, 0x0B, &req_timestamp.to_be_bytes()),
+                                ttlv_item(0x0042_0157, 8, &cred_hash),
+                            ],
+                        ),
+                    ],
+                )],
+            );
+            let restore = structure(
+                0x0042_0078,
+                [
+                    ttlv_item(0x0042_0077, 1, &[version, auth, batch_count].concat()),
+                    structure(
+                        0x0042_000F,
+                        [
+                            enumeration(0x0042_005C, 0x32),
+                            structure(0x0042_0079, [enumeration(0x0042_0151, 1)]),
+                        ],
+                    ),
+                ],
+            );
+            tls.write_all(&restore).unwrap();
+            tls.flush().unwrap();
+
+            let confirm_raw = kmipkit_ttlv::codec::decode(&read_ttlv_frame(&mut tls)).unwrap();
+            let confirm = kmipkit_protocol::ResponseMessage::try_from_ttlv(
+                confirm_raw.as_structure().unwrap().try_clone().unwrap(),
+            )
+            .unwrap();
+            let confirm_item = confirm.batch_items().next().unwrap();
+            assert_eq!(confirm_item.operation(), Some(0x32));
+            if accept {
+                assert_eq!(confirm_item.result_status().unwrap().raw(), 0);
+                let header = confirm.header();
+                let ts = header.time_stamp();
+                let mut s2_hash = Hasher::new(MessageDigest::sha256()).unwrap();
+                s2_hash.update(&s2).unwrap();
+                let s2_digest = s2_hash.finish().unwrap();
+                let mut proof_hash = Hasher::new(MessageDigest::sha256()).unwrap();
+                proof_hash.update(&ts.to_be_bytes()).unwrap();
+                proof_hash.update(&s1).unwrap();
+                proof_hash.update(&s2_digest).unwrap();
+                let expected = proof_hash.finish().unwrap();
+                assert_eq!(
+                    header.with_server_hashed_password(|val| val == expected.as_ref()),
+                    Some(true)
+                );
+
+                assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x1E);
+                tls.write_all(&discover_versions_response()).unwrap();
+                tls.flush().unwrap();
+            } else {
+                assert_eq!(confirm_item.result_status().unwrap().raw(), 1);
+                assert_eq!(confirm_item.result_reason().unwrap().raw(), 3);
+                assert_eq!(confirm.header().with_server_hashed_password(|_| true), None);
+            }
+        });
+
+        let client = Client::new(
+            empty_client_configuration(),
+            transport_configuration(
+                &pki,
+                Endpoint::raw_tls("127.0.0.1", port),
+                TimeoutPolicy::default(),
+            ),
+        )
+        .unwrap();
+        let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+        let mut session = client
+            .reverse_endpoint_role(&limits, &RequestOptions::default())
+            .unwrap();
+        session
+            .set_hashed_password(
+                "test-peer".to_owned(),
+                6,
+                kmipkit_protocol::SecretBytes::new(s1.to_vec()),
+                kmipkit_protocol::SecretBytes::new(s2.to_vec()),
+                true,
+            )
+            .unwrap();
+        let notification = session.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+        assert_eq!(notification.items()[0].operation(), 0x1B);
+
+        let mut acknowledgement = kmipkit_protocol::ServerResponseBuilder::new();
+        acknowledgement.add_acknowledgement(0x1B, None).unwrap();
+        session
+            .send_response(&acknowledgement.build().unwrap(), Some(PEER_TIMEOUT))
+            .unwrap();
+        let resumed = session.resume_client(&limits, Some(PEER_TIMEOUT));
+        if accept {
+            let mut client = resumed.unwrap();
+            session.close().unwrap();
+            client
+                .discover_versions(kmipkit_protocol::DiscoverVersionsRequest::new(), &limits)
+                .unwrap();
+        } else {
+            assert!(resumed.is_err());
+            session.close().unwrap();
+        }
+        peer.join().unwrap();
+    }
+}

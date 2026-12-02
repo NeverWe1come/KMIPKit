@@ -3981,6 +3981,7 @@ static bool test_ffi_fluent_parity_builders(void)
 
         /* Query v4 response with QueryFunction > 32 & 0x80000001 vendor function */
         const uint32_t q_fns[3] = {UINT32_C(1), UINT32_C(35), UINT32_C(0x80000001)};
+        const uint32_t q_ops[1] = {UINT32_C(0x0A)};
         kmipkit_s2c_capabilities_v3_t caps;
         memset(&caps, 0, sizeof(caps));
         caps.struct_size = (uint32_t)sizeof(caps);
@@ -3989,6 +3990,8 @@ static bool test_ffi_fluent_parity_builders(void)
         caps.base.abi_version = 2U;
         caps.base.base.struct_size = (uint32_t)sizeof(caps.base.base);
         caps.base.base.abi_version = 1U;
+        caps.base.base.operations = q_ops;
+        caps.base.base.operations_count = 1U;
         kmipkit_ttlv_structure_t *q_resp = NULL;
         REQUIRE_STATUS(
             kmipkit_s2c_query_respond_with_capabilities_v4(

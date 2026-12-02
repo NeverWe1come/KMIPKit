@@ -161,7 +161,17 @@ fn test_server_query_constructors_and_capabilities_coverage() {
 
     let mut caps = ServerCapabilities::new();
     caps.set_vendor_identification("AcmeVendor");
-    caps.set_server_information(Structure::new());
+    let mut server_info = Structure::new();
+    server_info
+        .try_push(
+            Item::new(
+                crate::KmipTag::VendorIdentification.into(),
+                Value::text_string("AcmeVendor".to_owned()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    caps.set_server_information(server_info);
     caps.set_operations(vec![0x18, 0x1E]);
     caps.set_object_types(vec![1, 2]);
     caps.set_extension_information(vec![extension_information("TenantLabel").unwrap()]);
@@ -401,11 +411,26 @@ fn query_response_covers_all_capabilities_versions_and_owned_structure_values() 
         result
     }
 
+    let mut server_info = rich_structure();
+    server_info
+        .try_push(
+            Item::new(
+                crate::KmipTag::VendorIdentification.into(),
+                Value::text_string("KMIPKit".to_owned()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut rng_params = rich_structure();
+    rng_params
+        .try_push(Item::new(crate::KmipTag::RNGAlgorithm.into(), Value::enumeration(1)).unwrap())
+        .unwrap();
+
     let mut capabilities = ServerCapabilities::new();
     capabilities.set_operations(vec![1, 2]);
     capabilities.set_object_types(vec![1]);
     capabilities.set_vendor_identification("KMIPKit".to_owned());
-    capabilities.set_server_information(rich_structure());
+    capabilities.set_server_information(server_info);
     capabilities.set_application_namespaces(vec!["example".to_owned()]);
     capabilities.set_extension_information(vec![mapped_information(
         "TenantLabel",
@@ -413,7 +438,7 @@ fn query_response_covers_all_capabilities_versions_and_owned_structure_values() 
         ItemType::TextString,
     )]);
     capabilities.set_attestation_types(vec![1, 2]);
-    capabilities.set_rng_parameters(vec![rich_structure()]);
+    capabilities.set_rng_parameters(vec![rng_params]);
     capabilities.set_profile_information(vec![rich_structure()]);
     capabilities.set_validation_information(vec![rich_structure()]);
     capabilities.set_capability_information(vec![rich_structure()]);
@@ -430,7 +455,7 @@ fn query_response_covers_all_capabilities_versions_and_owned_structure_values() 
             .view()
             .children()
             .len(),
-        14
+        15
     );
     assert_eq!(capabilities.rng_parameters().count(), 1);
     assert_eq!(capabilities.profile_information().count(), 1);

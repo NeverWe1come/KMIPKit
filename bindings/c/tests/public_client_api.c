@@ -176,6 +176,8 @@ static int kmipkit_public_key_pair_builder_attributes_probe(
         kmipkit_create_key_pair_builder_add_common_attribute_item(builder, NULL) !=
             KMIPKIT_ERROR_INVALID_INPUT ||
         kmipkit_create_key_pair_builder_set_asynchronous_indicator(builder, UINT32_MAX) !=
+            KMIPKIT_ERROR_INVALID_INPUT ||
+        kmipkit_create_key_pair_builder_set_asynchronous_indicator(builder, UINT32_C(2)) !=
             INT32_C(0) ||
         kmipkit_ttlv_structure_create(&nested) != INT32_C(0) ||
         kmipkit_ttlv_value_structure(nested, limits, &nested_value) != INT32_C(0)) {

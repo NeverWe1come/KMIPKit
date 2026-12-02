@@ -1465,10 +1465,24 @@ fn test_s2c_query_deliberately_empty_capabilities() {
     };
 
     let mut st = ptr::null_mut();
-    // Request Operations (0x01) and Objects (0x02)
+    // Operations (0x01), Objects (0x02), and Server Information (0x04) must not emit empty Success
+    for mask in [0x01u32, 0x02, 0x03, 0x04] {
+        st = ptr::null_mut();
+        assert_eq!(
+            client_abi::kmipkit_s2c_query_respond_with_capabilities_v1(
+                mask,
+                &raw const caps,
+                &raw mut st
+            ),
+            ERROR_INVALID_SCHEMA
+        );
+        assert!(st.is_null());
+    }
+
+    // Request Application Namespaces (0x08) with empty capabilities: no injected fallbacks
     assert_eq!(
         client_abi::kmipkit_s2c_query_respond_with_capabilities_v1(
-            0x03,
+            0x08,
             &raw const caps,
             &raw mut st
         ),
@@ -1829,8 +1843,46 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
 
 #[test]
 fn test_s2c_capabilities_v3_ffi() {
+    let mut limits = ptr::null_mut();
+    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+    let mut empty_info = ptr::null_mut();
+    assert_eq!(kmipkit_ttlv_structure_create(&raw mut empty_info), SUCCESS);
+    let mut raw_tag = ptr::null_mut();
+    let mut tag = ptr::null_mut();
+    let mut val = ptr::null_mut();
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        kmipkit_ttlv_raw_tag_create(0x0042_009D, &raw mut raw_tag),
+        SUCCESS
+    );
+    assert_eq!(
+        kmipkit_ttlv_raw_tag_try_checked(raw_tag, &raw mut tag),
+        SUCCESS
+    );
+    kmipkit_raw_tag_release(raw_tag);
+    let vendor_bytes = b"ffi-vendor";
+    assert_eq!(
+        kmipkit_ttlv_value_text_string(
+            limits,
+            vendor_bytes.as_ptr(),
+            vendor_bytes.len() as u64,
+            &raw mut val
+        ),
+        SUCCESS
+    );
+    assert_eq!(
+        kmipkit_ttlv_item_create(tag, val, limits, &raw mut item),
+        SUCCESS
+    );
+    kmipkit_tag_release(tag);
     let mut server_info = ptr::null_mut();
-    assert_eq!(kmipkit_ttlv_structure_create(&raw mut server_info), SUCCESS);
+    assert_eq!(
+        kmipkit_ttlv_structure_with_item(empty_info, item, limits, &raw mut server_info),
+        SUCCESS
+    );
+    kmipkit_ttlv_structure_release(empty_info);
+    kmipkit_ttlv_item_release(item);
+
     let mut caps_v3: crate::kmipkit_s2c_capabilities_v3_t = unsafe { std::mem::zeroed() };
     caps_v3.struct_size = test_c_abi_struct_size::<crate::kmipkit_s2c_capabilities_v3_t>();
     caps_v3.abi_version = 3;
@@ -1839,6 +1891,12 @@ fn test_s2c_capabilities_v3_ffi() {
     caps_v3.base.base.struct_size =
         test_c_abi_struct_size::<crate::kmipkit_s2c_capabilities_v1_t>();
     caps_v3.base.base.abi_version = 1;
+    let ops = [0x18_u32];
+    let obj_types = [1_u32];
+    caps_v3.base.base.operations = ops.as_ptr();
+    caps_v3.base.base.operations_count = 1;
+    caps_v3.base.base.object_types = obj_types.as_ptr();
+    caps_v3.base.base.object_types_count = 1;
     caps_v3.server_information = server_info;
     let ns = b"urn:example:ffi";
     let ns_spans = [kmipkit_byte_span_v1_t {
@@ -1864,6 +1922,7 @@ fn test_s2c_capabilities_v3_ffi() {
     assert!(!query_resp.is_null());
     kmipkit_ttlv_structure_release(query_resp);
     kmipkit_ttlv_structure_release(server_info);
+    kmipkit_codec_limits_release(limits);
 }
 
 fn notify_batch_with_discover_versions_item() -> Vec<u8> {

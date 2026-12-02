@@ -939,6 +939,8 @@ public final class NativeExtensionRegistry {
     public static native long clientListenerConnectionIntoRoleReversed(long rawConnection);
     public static native void clientListenerConnectionClose(long rawConnection);
 
+    public static native void roleReversedSessionSetHashedPassword(
+            long rawSession, byte[] username, long algorithm, byte[] s1, byte[] s2, boolean required);
     public static native long roleReversedSessionResumeClient(long rawSession, long[] limits, long timeoutMs);
     public static native void serverRequestDispatcherSetHashedPassword(
             long dispatcher, byte[] username, long algorithm, byte[] s1, byte[] s2, boolean required);

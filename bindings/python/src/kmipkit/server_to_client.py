@@ -1206,6 +1206,20 @@ class RoleReversedSession(_S2cHandle):
 
     _release_name = "kmipkit_role_reversed_session_release"
 
+    def set_hashed_password(
+        self, username: str, s1: bytes, s2: bytes, *, algorithm: int = 6, required: bool = True,
+    ) -> None:
+        """Configure the expected S2C Hashed Password credential and response proof for resume."""
+        username_bytes = _utf8_bytes(username)
+        algorithm = _integer_range(algorithm, 0, 0xFFFF_FFFF)
+        if not isinstance(s1, bytes) or not isinstance(s2, bytes) or not isinstance(required, bool):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(_client_lib.kmipkit_role_reversed_session_set_hashed_password_v1(
+                self._pointer(), username_bytes, len(username_bytes), algorithm,
+                s1, len(s1), s2, len(s2), int(required),
+            ))
+
     def resume_client(
         self, timeout_ms: int | None = None, limits: ttlv.CodecLimits | None = None,
     ) -> Client:

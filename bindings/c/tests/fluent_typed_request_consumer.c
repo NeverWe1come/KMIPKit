@@ -208,11 +208,20 @@ int main(void) {
     dp_struct = NULL;
 
     const uint32_t obj_type = UINT32_C(2);
+    const uint8_t group_ref_bytes[] = "group-ref-1";
+    const kmipkit_unique_identifier_v1_t group_link_ref = {
+        .struct_size = sizeof(group_link_ref),
+        .abi_version = 1,
+        .kind = KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+        .text_data = group_ref_bytes,
+        .text_length = sizeof(group_ref_bytes) - 1,
+    };
     CHECK(kmipkit_defaults_information_builder_create(&di_builder));
     CHECK(kmipkit_defaults_information_builder_add_object_defaults_v1(
-        di_builder, &obj_type, 1, 1, dk_attrs, &identifier, 1));
+        di_builder, &obj_type, 1, 1, dk_attrs, &group_link_ref, 1));
     CHECK(kmipkit_set_defaults_builder_create(NULL, &sd_builder));
     CHECK(kmipkit_set_defaults_builder_set_defaults_information_builder_v1(sd_builder, di_builder));
+    CHECK(kmipkit_fluent_builder_set_protocol_version_v1(sd_builder, 3, 0));
     CHECK(kmipkit_fluent_builder_validate(sd_builder));
 
     const uint8_t cert_bytes[] = {0x30, 0x82, 0x01, 0x00};
@@ -331,6 +340,36 @@ int main(void) {
     CHECK(exercise_builder(&candidate));
     CHECK(kmipkit_set_endpoint_role_builder_create(1, NULL, &candidate));
     CHECK(exercise_builder(&candidate));
+    {
+        static const uint8_t ref_name[] = "group-ref";
+        static const uint8_t name_ref[] = "group-name";
+        const kmipkit_unique_identifier_v1_t group_links[2] = {
+            {
+                .struct_size = (uint32_t)sizeof(kmipkit_unique_identifier_v1_t),
+                .abi_version = 1,
+                .kind = KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+                .text_data = ref_name,
+                .text_length = sizeof(ref_name) - 1,
+            },
+            {
+                .struct_size = (uint32_t)sizeof(kmipkit_unique_identifier_v1_t),
+                .abi_version = 1,
+                .kind = KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+                .text_data = name_ref,
+                .text_length = sizeof(name_ref) - 1,
+            },
+        };
+        const uint32_t object_types[1] = {2};
+        const uint32_t operations[1] = {0x0A};
+        CHECK(kmipkit_set_constraints_builder_create(NULL, &candidate));
+        CHECK(kmipkit_set_constraints_builder_add_constraint_v2(
+            candidate, object_types, 1, NULL, 0, group_links, 2, NULL));
+        CHECK(exercise_builder(&candidate));
+        CHECK(kmipkit_delegated_login_builder_create(NULL, 0, 0, 0, 0, 0, 0, NULL, &candidate));
+        CHECK(kmipkit_delegated_login_builder_add_right_v2(
+            candidate, operations, 1, &identifier, 1, NULL, 0, group_links, 2, 0, 0, 0, 0));
+        CHECK(exercise_builder(&candidate));
+    }
 
 cleanup:
     kmipkit_ttlv_item_release(f0);

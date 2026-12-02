@@ -445,3 +445,541 @@ fn fluent_conformance_policy_and_pkcs11_payloads_encode_semantically() {
     assert_eq!(entry.children().len(), 4);
     assert_eq!(operations.children().len(), 2);
 }
+
+#[test]
+fn encrypt_gcm_requires_random_iv_and_exact_tag_length_in_all_versions() {
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        let make_request = |random_iv: bool, iv_bits: Option<i32>, explicit_iv: Option<&[u8]>| {
+            let mut fields = vec![
+                test_item(0x0042_0011, Value::enumeration(9)),
+                test_item(0x0042_00C5, Value::boolean(random_iv)),
+            ];
+            if let Some(bits) = iv_bits {
+                fields.push(test_item(0x0042_00CD, Value::integer(bits)));
+            }
+            fields.push(test_item(0x0042_00CE, Value::integer(16)));
+            let mut req = EncryptRequest::new(
+                Some(identifier(version)),
+                Some(OperationData::ByteString(SecretBytes::new(vec![
+                    1, 2, 3, 4,
+                ]))),
+            )
+            .with_cryptographic_parameters(test_structure(fields));
+            if let Some(iv) = explicit_iv {
+                req = req.with_iv_counter_nonce(SecretBytes::new(iv.to_vec()));
+            }
+            req
+        };
+
+        // (a) Random IV = true and IV omitted or empty -> reject in 2.0, 2.1, 3.0
+        for bad_iv in [None, Some(&[][..])] {
+            let mut fields = vec![
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_00C2, Value::byte_string(vec![0; 4])),
+                test_item(0x0042_00FF, Value::byte_string(vec![0; 16])),
+            ];
+            if let Some(iv) = bad_iv {
+                fields.push(test_item(0x0042_003D, Value::byte_string(iv.to_vec())));
+            }
+            let bytes = response(version, 0x1F, 0, None, None, Some(test_structure(fields)));
+            let (mut client, _, _) = client_for(fixture(bytes));
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(
+                make_request(true, None, None),
+            )))
+            .with_protocol_version(version);
+            assert!(
+                client.execute(batch, &limits).is_err(),
+                "{version:?} must reject Random IV = true without valid IV"
+            );
+        }
+
+        // (b) Tag Length = 16 and tag missing -> reject in 2.0, 2.1, 3.0
+        {
+            let payload = test_structure([
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_00C2, Value::byte_string(vec![0; 4])),
+                test_item(0x0042_003D, Value::byte_string(vec![0; 12])),
+            ]);
+            let bytes = response(version, 0x1F, 0, None, None, Some(payload));
+            let (mut client, _, _) = client_for(fixture(bytes));
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(
+                make_request(true, None, None),
+            )))
+            .with_protocol_version(version);
+            assert!(
+                client.execute(batch, &limits).is_err(),
+                "{version:?} must reject GCM Encrypt missing Authenticated Encryption Tag"
+            );
+        }
+
+        // (c) Tag Length = 16 and tag has wrong length (1 byte or 0 bytes) -> reject
+        for tag_len in [0, 1, 15, 17] {
+            let payload = test_structure([
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_00C2, Value::byte_string(vec![0; 4])),
+                test_item(0x0042_003D, Value::byte_string(vec![0; 12])),
+                test_item(0x0042_00FF, Value::byte_string(vec![0xAA; tag_len])),
+            ]);
+            let bytes = response(version, 0x1F, 0, None, None, Some(payload));
+            let (mut client, _, _) = client_for(fixture(bytes));
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(
+                make_request(true, None, None),
+            )))
+            .with_protocol_version(version);
+            assert!(
+                client.execute(batch, &limits).is_err(),
+                "{version:?} must reject GCM tag of length {tag_len} when Tag Length = 16"
+            );
+        }
+
+        // (d) Exact 96-bit Random IV + 16-byte Tag succeeds, and explicit 128-bit IV Length requires 16-byte IV
+        {
+            let payload = test_structure([
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_00C2, Value::byte_string(vec![0; 4])),
+                test_item(0x0042_003D, Value::byte_string(vec![0x11; 12])),
+                test_item(0x0042_00FF, Value::byte_string(vec![0x22; 16])),
+            ]);
+            let bytes = response(version, 0x1F, 0, None, None, Some(payload));
+            let (mut client, _, _) = client_for(fixture(bytes));
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(
+                make_request(true, None, None),
+            )))
+            .with_protocol_version(version);
+            assert!(
+                client.execute(batch, &limits).is_ok(),
+                "{version:?} must accept matching 96-bit GCM IV and 16-byte Tag"
+            );
+
+            // Caller-supplied 12-byte IV with Random IV = false also enforces exact 16-byte tag
+            let payload_explicit = test_structure([
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_00C2, Value::byte_string(vec![0; 4])),
+                test_item(0x0042_00FF, Value::byte_string(vec![0x33; 16])),
+            ]);
+            let bytes = response(version, 0x1F, 0, None, None, Some(payload_explicit));
+            let (mut client, _, _) = client_for(fixture(bytes));
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::encrypt(
+                make_request(false, Some(96), Some(&[0x44; 12])),
+            )))
+            .with_protocol_version(version);
+            assert!(
+                client.execute(batch, &limits).is_ok(),
+                "{version:?} must accept explicit-IV GCM with exact 16-byte Tag"
+            );
+        }
+    }
+}
+
+#[test]
+fn terminal_poll_validates_original_operation_payload_in_all_versions() {
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            let bytes = self.responses.pop_front().expect("response queued");
+            Ok(kmipkit_transport::TransportResponse::new(bytes))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let correlation = b"poll-activate-correlation";
+    for version in VERSIONS {
+        // Activate terminal response without Unique Identifier is rejected under BOTH
+        // Operation = Activate (0x12) and Operation = Poll (0x1A), and accepted when UID is present.
+        for returned_op in [0x12_u32, 0x1A_u32] {
+            let empty_payload = || Structure::new();
+            let valid_payload = || test_structure([test_item(UID, encoded_identifier(version))]);
+
+            // Direct Poll via with_original_operation(0x12) in both batch & execute_poll routes
+            let invalid_bytes =
+                response(version, returned_op, 0, None, None, Some(empty_payload()));
+            let valid_bytes = response(version, returned_op, 0, None, None, Some(valid_payload()));
+
+            let (mut client, _, _) = client_for(fixture(invalid_bytes.clone()));
+            let item =
+                ClientBatchItem::poll(PollRequest::new(correlation).with_original_operation(0x12));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(item).with_protocol_version(version),
+                        &limits
+                    )
+                    .is_err(),
+                "{version:?} op={returned_op:#x}: batch Poll Activate without Unique Identifier must fail"
+            );
+
+            let (mut client, _, _) = client_for(fixture(invalid_bytes));
+            assert!(
+                client
+                    .execute_poll_with_options(
+                        PollRequest::new(correlation).with_original_operation(0x12),
+                        &limits,
+                        &crate::execute::RequestOptions::default().with_protocol_version(version),
+                    )
+                    .is_err(),
+                "{version:?} op={returned_op:#x}: execute_poll Activate without Unique Identifier must fail"
+            );
+
+            let (mut client, _, _) = client_for(fixture(valid_bytes.clone()));
+            let item =
+                ClientBatchItem::poll(PollRequest::new(correlation).with_original_operation(0x12));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(item).with_protocol_version(version),
+                        &limits
+                    )
+                    .is_ok(),
+                "{version:?} op={returned_op:#x}: batch Poll Activate with Unique Identifier must succeed"
+            );
+
+            // Tracked Pending Activate -> Poll (even WITHOUT PollRequest::with_original_operation)
+            let pending_activate = response(version, 0x12, 2, None, Some(correlation), None);
+            let terminal_missing_uid =
+                response(version, returned_op, 0, None, None, Some(empty_payload()));
+            let transport = MultiExchangeTransport {
+                responses: [pending_activate.clone(), terminal_missing_uid.clone()].into(),
+            };
+            let mut client = Client::for_test_with_configuration(
+                transport,
+                crate::execute::empty_test_configuration().with_protocol_version(version),
+            );
+            let activate_req = ClientBatchItem::new(ClientRequest::Activate(
+                kmipkit_protocol::ActivateRequest::new(Some(identifier(version))),
+            ));
+            let pending_resp = client
+                .execute(
+                    ClientBatch::new(activate_req).with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(matches!(
+                pending_resp.get(0).unwrap().outcome(),
+                crate::execute::ClientBatchOutcome::Pending(_)
+            ));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::poll(PollRequest::new(correlation))),
+                        &limits,
+                    )
+                    .is_err(),
+                "{version:?} op={returned_op:#x}: tracked Pending->Poll Activate without UID must fail"
+            );
+
+            let transport = MultiExchangeTransport {
+                responses: [pending_activate.clone(), terminal_missing_uid.clone()].into(),
+            };
+            let mut client = Client::for_test_with_configuration(
+                transport,
+                crate::execute::empty_test_configuration().with_protocol_version(version),
+            );
+            let activate_req = ClientBatchItem::new(ClientRequest::Activate(
+                kmipkit_protocol::ActivateRequest::new(Some(identifier(version))),
+            ));
+            client
+                .execute(
+                    ClientBatch::new(activate_req).with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                client
+                    .execute_poll(PollRequest::new(correlation), &limits)
+                    .is_err(),
+                "{version:?} op={returned_op:#x}: tracked Pending->execute_poll Activate without UID must fail"
+            );
+
+            let transport = MultiExchangeTransport {
+                responses: [pending_activate, valid_bytes].into(),
+            };
+            let mut client = Client::for_test_with_configuration(
+                transport,
+                crate::execute::empty_test_configuration().with_protocol_version(version),
+            );
+            let activate_req = ClientBatchItem::new(ClientRequest::Activate(
+                kmipkit_protocol::ActivateRequest::new(Some(identifier(version))),
+            ));
+            client
+                .execute(
+                    ClientBatch::new(activate_req).with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                client
+                    .execute_poll(PollRequest::new(correlation), &limits)
+                    .is_ok(),
+                "{version:?} op={returned_op:#x}: tracked Pending->execute_poll Activate with UID must succeed"
+            );
+        }
+    }
+}
+
+#[test]
+fn query_c2s_and_s2c_enforce_internal_required_fields_and_non_empty_capabilities() {
+    use kmipkit_protocol::server_to_client::query::{
+        ServerCapabilities, ServerQueryRequest, ServerQueryResponse,
+    };
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        // C2S: Query Server Information rejects ServerInformation without VendorIdentification
+        let bad_server_info = test_structure([test_item(
+            0x0042_0088,
+            Value::structure(test_structure([test_item(
+                0x0042_0012,
+                Value::text_string("build-1".to_owned()),
+            )])),
+        )]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(bad_server_info),
+        )));
+        let batch = ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+            QueryFunction::SERVER_INFORMATION,
+        ])))
+        .with_protocol_version(version);
+        assert!(
+            client.execute(batch, &limits).is_err(),
+            "{version:?}: C2S Query Server Information without VendorIdentification must fail"
+        );
+
+        let good_server_info = test_structure([test_item(
+            0x0042_0088,
+            Value::structure(test_structure([test_item(
+                0x0042_009D,
+                Value::text_string("VendorA".to_owned()),
+            )])),
+        )]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(good_server_info),
+        )));
+        let batch = ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+            QueryFunction::SERVER_INFORMATION,
+        ])))
+        .with_protocol_version(version);
+        assert!(
+            client.execute(batch, &limits).is_ok(),
+            "{version:?}: C2S Query Server Information with VendorIdentification must succeed"
+        );
+
+        // C2S: Query RNGs rejects RNGParameters without RNGAlgorithm
+        let bad_rng = test_structure([test_item(
+            0x0042_00D9,
+            Value::structure(test_structure([test_item(
+                0x0042_0085,
+                Value::integer(128),
+            )])),
+        )]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(bad_rng),
+        )));
+        let batch = ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+            QueryFunction::RNGS,
+        ])))
+        .with_protocol_version(version);
+        assert!(
+            client.execute(batch, &limits).is_err(),
+            "{version:?}: C2S Query RNGs without RNGAlgorithm must fail"
+        );
+
+        let good_rng = test_structure([test_item(
+            0x0042_00D9,
+            Value::structure(test_structure([test_item(
+                0x0042_00DA,
+                Value::enumeration(1),
+            )])),
+        )]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x18,
+            0,
+            None,
+            None,
+            Some(good_rng),
+        )));
+        let batch = ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+            QueryFunction::RNGS,
+        ])))
+        .with_protocol_version(version);
+        assert!(
+            client.execute(batch, &limits).is_ok(),
+            "{version:?}: C2S Query RNGs with RNGAlgorithm must succeed"
+        );
+
+        // S2C: Query Operations / Query Objects / Query Server Information never emit incomplete Success
+        let empty_caps = ServerCapabilities::new();
+        for func in [
+            QueryFunction::OPERATIONS,
+            QueryFunction::OBJECTS,
+            QueryFunction::SERVER_INFORMATION,
+        ] {
+            let req = ServerQueryRequest::new(vec![func]);
+            let resp = ServerQueryResponse::respond(&req, &empty_caps);
+            assert!(
+                resp.to_ttlv_payload_for_version(version).is_err(),
+                "{version:?}: S2C {func:?} with empty capabilities must not encode Success"
+            );
+            assert!(ServerQueryResponse::try_respond(&req, &empty_caps).is_err());
+        }
+
+        // S2C: ServerInformation present without VendorIdentification must fail too
+        let mut partial_caps = ServerCapabilities::new();
+        partial_caps.set_server_information(test_structure([test_item(
+            0x0042_0012,
+            Value::text_string("build-only".to_owned()),
+        )]));
+        let req_si = ServerQueryRequest::new(vec![QueryFunction::SERVER_INFORMATION]);
+        assert!(
+            ServerQueryResponse::respond(&req_si, &partial_caps)
+                .to_ttlv_payload_for_version(version)
+                .is_err(),
+            "{version:?}: S2C Server Information without VendorIdentification must fail"
+        );
+
+        // S2C: Populated capabilities succeed across all 3 versions
+        let mut full_caps = ServerCapabilities::new();
+        full_caps.set_operations(vec![0x18]);
+        full_caps.set_object_types(vec![1]);
+        full_caps.set_server_information(test_structure([test_item(
+            0x0042_009D,
+            Value::text_string("VendorA".to_owned()),
+        )]));
+        let req_all = ServerQueryRequest::new(vec![
+            QueryFunction::OPERATIONS,
+            QueryFunction::OBJECTS,
+            QueryFunction::SERVER_INFORMATION,
+        ]);
+        let resp = ServerQueryResponse::try_respond(&req_all, &full_caps)
+            .expect("populated S2C capabilities pass");
+        assert!(resp.to_ttlv_payload_for_version(version).is_ok());
+    }
+}
+
+#[test]
+fn kmip30_set_constraints_and_delegated_login_encode_group_links_as_reference_and_name_reference() {
+    let (mut client, _, _) = client_for(fixture(Vec::new()));
+    let ref_link = UniqueIdentifier::Reference("group-uid-ref".into());
+    let name_link = UniqueIdentifier::NameReference("group-display-name".into());
+
+    // Invalid (non-Reference / non-NameReference) Group Link is rejected before wire encoding
+    assert!(
+        client
+            .request()
+            .set_constraints_with_entries()
+            .add_group_link_constraint(&[2], &[UniqueIdentifier::TextString("bad".into())], None)
+            .is_err()
+    );
+    assert!(
+        client
+            .request()
+            .delegated_login_with_rights()
+            .add_group_link_right(
+                &[0x0A],
+                &[UniqueIdentifier::Reference("obj-ref".into())],
+                &[UniqueIdentifier::Identifier("bad".into())],
+                None,
+            )
+            .is_err()
+    );
+
+    let constraints_builder = client
+        .request()
+        .set_constraints_with_entries()
+        .add_group_link_constraint(&[2], &[ref_link.clone(), name_link.clone()], None)
+        .unwrap()
+        .with_protocol_version(ProtocolVersion::V3_0);
+    constraints_builder.validate().unwrap();
+    let constraints_item = constraints_builder.build().unwrap();
+    let constraints_payload = constraints_item.request.payload().unwrap();
+    let constraints = constraints_payload
+        .view()
+        .children()
+        .iter()
+        .find(|item| item.tag().raw() == 0x0042_0168)
+        .and_then(kmipkit_ttlv::Item::as_structure)
+        .unwrap();
+    let constraint = constraints.children()[0].as_structure().unwrap();
+    let object_groups = constraint
+        .children()
+        .iter()
+        .find(|item| item.tag().raw() == 0x0042_0166)
+        .and_then(kmipkit_ttlv::Item::as_structure)
+        .unwrap();
+    assert_eq!(object_groups.children().len(), 2);
+    assert_eq!(object_groups.children()[0].tag().raw(), 0x0042_01B3);
+    assert!(object_groups.children()[0].with_value(|v| matches!(
+        v,
+        kmipkit_ttlv::ValueView::Reference(value) if value == "group-uid-ref"
+    )));
+    assert_eq!(object_groups.children()[1].tag().raw(), 0x0042_01B3);
+    assert!(object_groups.children()[1].with_value(|v| matches!(
+        v,
+        kmipkit_ttlv::ValueView::NameReference(value) if value == "group-display-name"
+    )));
+
+    let delegated_builder = client
+        .request()
+        .delegated_login_with_rights()
+        .add_group_link_right(
+            &[0x0A],
+            &[UniqueIdentifier::Reference("obj-ref".into())],
+            &[ref_link, name_link],
+            Some(crate::fluent::RightUsageLimits {
+                total: 5,
+                count: 3,
+                unit: 1,
+            }),
+        )
+        .unwrap()
+        .with_protocol_version(ProtocolVersion::V3_0);
+    delegated_builder.validate().unwrap();
+    let delegated_item = delegated_builder.build().unwrap();
+    let delegated_payload = delegated_item.request.payload().unwrap();
+    let rights = delegated_payload
+        .view()
+        .children()
+        .iter()
+        .find(|item| item.tag().raw() == 0x0042_014D)
+        .and_then(kmipkit_ttlv::Item::as_structure)
+        .unwrap();
+    let right = rights.children()[0].as_structure().unwrap();
+    let object_groups = right
+        .children()
+        .iter()
+        .find(|item| item.tag().raw() == 0x0042_0166)
+        .and_then(kmipkit_ttlv::Item::as_structure)
+        .unwrap();
+    assert_eq!(object_groups.children().len(), 2);
+    assert!(object_groups.children()[0].with_value(|v| matches!(
+        v,
+        kmipkit_ttlv::ValueView::Reference(value) if value == "group-uid-ref"
+    )));
+    assert!(object_groups.children()[1].with_value(|v| matches!(
+        v,
+        kmipkit_ttlv::ValueView::NameReference(value) if value == "group-display-name"
+    )));
+}

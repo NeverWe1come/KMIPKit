@@ -33,6 +33,23 @@ public final class DelegatedLoginBuilder extends TypedOperationBuilder<Delegated
     public DelegatedLoginBuilder addRight(long[] operations,
             java.util.List<org.kmipkit.extensions.UniqueIdentifier> objects,
             java.util.List<String> objectGroups, RightUsageLimits usage) {
+        return addRight(operations, objects, objectGroups, java.util.List.of(), usage);
+    }
+
+    /** Adds one KMIP 3.0 Right using typed Group Link references ({@code Reference} / {@code NameReference}). */
+    public DelegatedLoginBuilder addGroupLinkRight(long[] operations,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> objects,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> groupLinks,
+            RightUsageLimits usage) {
+        return addRight(operations, objects, java.util.List.of(), groupLinks, usage);
+    }
+
+    /** Adds one Right with usage limits, operation codes, object IDs, legacy groups and KMIP 3.0 Group Links. */
+    public DelegatedLoginBuilder addRight(long[] operations,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> objects,
+            java.util.List<String> objectGroups,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> groupLinks,
+            RightUsageLimits usage) {
         ensureOpen();
         TtlvStructure fields = TtlvStructure.create();
         try (TtlvStructure staged = rights.copy()) {
@@ -51,7 +68,7 @@ public final class DelegatedLoginBuilder extends TypedOperationBuilder<Delegated
             }
             fields = FluentPayloadFields.appendEnums(fields, 0x42014F, 0x42005C, operations);
             fields = FluentPayloadFields.appendObjects(fields, objects);
-            fields = FluentPayloadFields.appendGroups(fields, objectGroups);
+            fields = FluentPayloadFields.appendGroupsAndLinks(fields, objectGroups, groupLinks);
             TtlvStructure updated = FluentPayloadFields.appendStructure(staged, 0x420150, fields);
             discard(rights);
             rights = own(updated);

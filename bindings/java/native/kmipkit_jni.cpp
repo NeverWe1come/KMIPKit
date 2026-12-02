@@ -16727,6 +16727,26 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientReverseEn
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSetHashedPassword(
+        JNIEnv* env, jclass, jlong raw_session, jbyteArray raw_username, jlong algorithm,
+        jbyteArray raw_s1, jbyteArray raw_s2, jboolean required) {
+    guarded<int>(env, 0, [&] {
+        if (algorithm < 0 || algorithm > UINT32_MAX) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        std::vector<uint8_t> username, s1, s2;
+        kmipkit::secure::VectorWiper wipe_username(username), wipe_s1(s1), wipe_s2(s2);
+        if (!read_bytes(env, raw_username, 4096, username) ||
+                !read_bytes(env, raw_s1, 64, s1) || !read_bytes(env, raw_s2, 64, s2)) return 0;
+        check_status(env, [&] { return kmipkit_role_reversed_session_set_hashed_password_v1(
+                from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                username.data(), username.size(), static_cast<uint32_t>(algorithm),
+                s1.data(), s1.size(), s2.data(), s2.size(), required != JNI_FALSE); });
+        return 0;
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionResumeClient(
         JNIEnv* env, jclass, jlong raw_session, jlongArray raw_limits, jlong timeout_ms) {
     return guarded<jlong>(env, 0, [&] {

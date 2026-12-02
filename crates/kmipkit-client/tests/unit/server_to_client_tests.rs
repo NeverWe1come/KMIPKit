@@ -1553,3 +1553,64 @@ fn hashed_password_s2c_checks_credentials_and_proves_success_in_all_versions() {
         }
     }
 }
+
+#[test]
+fn s2c_query_dispatcher_never_emits_incomplete_success() {
+    struct IncompleteQueryHandler {
+        caps: kmipkit_protocol::server_to_client::query::ServerCapabilities,
+    }
+    impl ServerRequestHandler for IncompleteQueryHandler {
+        fn handle_discover_versions(
+            &mut self,
+            _request: &ServerDiscoverVersionsRequest,
+        ) -> Result<ServerDiscoverVersionsResponse, KmipOperationResult> {
+            Ok(ServerDiscoverVersionsResponse::new(vec![]))
+        }
+        fn handle_notify(
+            &mut self,
+            _request: &ServerNotifyRequest,
+        ) -> Result<ServerNotifyResponse, KmipOperationResult> {
+            Ok(ServerNotifyResponse::new())
+        }
+        fn handle_put(
+            &mut self,
+            _request: &ServerPutRequest,
+        ) -> Result<ServerPutResponse, KmipOperationResult> {
+            Ok(ServerPutResponse::new())
+        }
+        fn handle_query(
+            &mut self,
+            request: &ServerQueryRequest,
+        ) -> Result<ServerQueryResponse, KmipOperationResult> {
+            Ok(ServerQueryResponse::respond(request, &self.caps))
+        }
+        fn handle_set_endpoint_role(
+            &mut self,
+            _request: &SetEndpointRoleRequest,
+        ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
+            Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER))
+        }
+    }
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        for function in ["QueryOperations", "QueryObjects", "QueryServerInformation"] {
+            let payload = format!(r#"<QueryFunction type="Enumeration" value="{function}"/>"#);
+            let batch = single_incoming_xml(version, "", "Query", &payload);
+            let mut dispatcher = ServerRequestDispatcher::new();
+            let mut handler = IncompleteQueryHandler {
+                caps: ServerCapabilities::new(),
+            };
+            let response = dispatcher.dispatch(&batch, &mut handler).unwrap();
+            let item = response.batch_items().next().unwrap();
+            assert_eq!(
+                item.result_status().unwrap().raw(),
+                1,
+                "{version:?} {function}: empty S2C Query must return OperationFailed, never Success"
+            );
+        }
+    }
+}

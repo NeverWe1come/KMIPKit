@@ -434,6 +434,8 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
         BatchIdentity {
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: false,
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
@@ -441,10 +443,15 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
         BatchIdentity {
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: false,
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
@@ -452,12 +459,17 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
     ];
     let responses = [
         BatchIdentity {
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: false,
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
@@ -465,10 +477,15 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
         BatchIdentity {
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: false,
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
@@ -476,6 +493,9 @@ fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
     ];
 

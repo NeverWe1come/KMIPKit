@@ -740,6 +740,9 @@ fn parse_known_response_field(
         VENDOR_IDENTIFICATION => Ok(QueryResponseField::VendorIdentification(text()?)),
         SERVER_INFORMATION => {
             structure()?;
+            if !server_information_is_well_formed(&value) {
+                return Err(invalid());
+            }
             let server_information = clone_item(tag, value)?;
             Ok(QueryResponseField::ServerInformation(server_information))
         }
@@ -753,6 +756,9 @@ fn parse_known_response_field(
         ATTESTATION_TYPE => Ok(QueryResponseField::AttestationType(enumeration()?)),
         RNG_PARAMETERS => {
             structure()?;
+            if !rng_parameters_is_well_formed(&value) {
+                return Err(invalid());
+            }
             Ok(QueryResponseField::RngParameters(clone_item(tag, value)?))
         }
         PROFILE_INFORMATION => {
@@ -793,6 +799,42 @@ fn parse_known_response_field(
         }
         _ => unreachable!("only assigned response field tags are parsed"),
     }
+}
+
+pub(crate) fn server_information_is_well_formed(value: &ValueView<'_>) -> bool {
+    let ValueView::Structure(server_information) = value else {
+        return false;
+    };
+    let mut vendor_id_count = 0usize;
+    for field in server_information.children() {
+        if field.tag().raw() == VENDOR_IDENTIFICATION {
+            let valid =
+                field.with_value(|v| matches!(v, ValueView::TextString(text) if !text.is_empty()));
+            if !valid {
+                return false;
+            }
+            vendor_id_count += 1;
+        }
+    }
+    vendor_id_count == 1
+}
+
+pub(crate) fn rng_parameters_is_well_formed(value: &ValueView<'_>) -> bool {
+    const RNG_ALGORITHM: u32 = 0x0042_00DA;
+    let ValueView::Structure(rng_parameters) = value else {
+        return false;
+    };
+    let mut rng_algorithm_count = 0usize;
+    for field in rng_parameters.children() {
+        if field.tag().raw() == RNG_ALGORITHM {
+            let valid = field.with_value(|v| matches!(v, ValueView::Enumeration(_)));
+            if !valid {
+                return false;
+            }
+            rng_algorithm_count += 1;
+        }
+    }
+    rng_algorithm_count == 1
 }
 
 pub(crate) fn profile_information_is_well_formed(value: &ValueView<'_>) -> bool {

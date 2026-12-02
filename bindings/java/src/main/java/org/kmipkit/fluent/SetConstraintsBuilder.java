@@ -25,11 +25,28 @@ public final class SetConstraintsBuilder extends TypedOperationBuilder<SetConstr
     /** Adds one Constraint with all its object selectors and optional attributes. */
     public SetConstraintsBuilder addConstraint(long[] objectTypes, java.util.List<String> objectGroups,
             org.kmipkit.extensions.AttributeSet attributes) {
+        return addConstraint(objectTypes, objectGroups, java.util.List.of(), attributes);
+    }
+
+    /** Adds one KMIP 3.0 Constraint using typed Group Link references ({@code Reference} / {@code NameReference}). */
+    public SetConstraintsBuilder addGroupLinkConstraint(
+            long[] objectTypes,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> groupLinks,
+            org.kmipkit.extensions.AttributeSet attributes) {
+        return addConstraint(objectTypes, java.util.List.of(), groupLinks, attributes);
+    }
+
+    /** Adds one Constraint with object types, legacy Object Groups, KMIP 3.0 Group Links and optional attributes. */
+    public SetConstraintsBuilder addConstraint(
+            long[] objectTypes,
+            java.util.List<String> objectGroups,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> groupLinks,
+            org.kmipkit.extensions.AttributeSet attributes) {
         ensureOpen();
         TtlvStructure fields = TtlvStructure.create();
         try (TtlvStructure staged = constraints.copy()) {
             fields = FluentPayloadFields.appendEnums(fields, 0x420167, 0x420057, objectTypes);
-            fields = FluentPayloadFields.appendGroups(fields, objectGroups);
+            fields = FluentPayloadFields.appendGroupsAndLinks(fields, objectGroups, groupLinks);
             if (attributes != null) {
                 try (TtlvStructure items = attributes.asItems()) {
                     fields = FluentPayloadFields.appendStructure(fields, 0x420125, items);

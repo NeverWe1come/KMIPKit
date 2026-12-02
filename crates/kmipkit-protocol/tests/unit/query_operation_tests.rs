@@ -486,10 +486,10 @@ fn query_response_exposes_all_table_283_members_and_unknown_nested_items() {
         ),
         item(
             QUERY_RESPONSE_TAGS[3],
-            Value::structure(structure([item(
-                0x0042_0012,
-                Value::text_string("server build".to_owned()),
-            )])),
+            Value::structure(structure([
+                item(0x0042_009d, Value::text_string("vendor".to_owned())),
+                item(0x0042_0012, Value::text_string("server build".to_owned())),
+            ])),
         ),
         item(
             QUERY_RESPONSE_TAGS[4],
@@ -501,7 +501,10 @@ fn query_response_exposes_all_table_283_members_and_unknown_nested_items() {
         ),
         item(QUERY_RESPONSE_TAGS[5], Value::structure(structure([]))),
         item(QUERY_RESPONSE_TAGS[6], Value::enumeration(0x8000_0045)),
-        item(QUERY_RESPONSE_TAGS[7], Value::structure(structure([]))),
+        item(
+            QUERY_RESPONSE_TAGS[7],
+            Value::structure(structure([item(0x0042_00da, Value::enumeration(1))])),
+        ),
         item(
             QUERY_RESPONSE_TAGS[8],
             Value::structure(structure([

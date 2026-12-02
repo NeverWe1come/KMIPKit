@@ -150,7 +150,10 @@ pub use attribute_reference::AttributeReference;
 pub use cancel::{CancelRequest, CancelResponse, CancellationResult};
 pub use certify::{CertifyError, CertifyRequest, CertifyResponse};
 pub use check::{CheckError, CheckRequest, CheckResponse};
-pub use constraint_right::{RightUsageLimits, constraint_entry, right_entry};
+pub use constraint_right::{
+    RightUsageLimits, constraint_entry, constraint_entry_with_group_links, right_entry,
+    right_entry_with_group_links,
+};
 pub use create::{CreateError, CreateRequest, CreateResponse, ObjectType, UniqueIdentifier};
 pub use create_key_pair::{CreateKeyPairError, CreateKeyPairRequest, CreateKeyPairResponse};
 pub use create_split_key::{

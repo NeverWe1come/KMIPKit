@@ -2114,6 +2114,8 @@ class SymmetricKeyBuilder(_FluentEnvelopeMixin):
         if out[0] == ffi.NULL:
             errors.raise_for_status(7)
         self._handle = out[0]
+        # Resolve release accessor outside __del__ so GC during cffi.cast cannot deadlock ffi._lock.
+        self._release_fn = lib.kmipkit_symmetric_key_builder_release
         self._client = client
         self._algorithm = self._length = self._usage_mask = None
         self._name: str | None = None
@@ -2275,7 +2277,7 @@ class SymmetricKeyBuilder(_FluentEnvelopeMixin):
     def close(self) -> None:
         if self._handle != ffi.NULL:
             with _NATIVE_CALL_LOCK:
-                lib.kmipkit_symmetric_key_builder_release(self._handle)
+                self._release_fn(self._handle)
             self._handle = ffi.NULL
 
     def _ensure_open(self) -> None:

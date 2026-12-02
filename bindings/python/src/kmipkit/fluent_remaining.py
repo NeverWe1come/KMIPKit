@@ -471,6 +471,38 @@ def _identifier_field(identifier: extensions.UniqueIdentifier, limits: ttlv.Code
     return encoder(identifier.text.encode("utf-8"), limits)
 
 
+def _group_link_field(identifier: extensions.UniqueIdentifier, limits: ttlv.CodecLimits) -> ttlv.Value:
+    if not isinstance(identifier, extensions.UniqueIdentifier):
+        _raise_invalid()
+    kind = extensions.UniqueIdentifierKind
+    if identifier.kind is kind.REFERENCE:
+        return ttlv.ttlv_value_reference(identifier.text.encode("utf-8"), limits)
+    if identifier.kind is kind.NAME_REFERENCE:
+        return ttlv.ttlv_value_name_reference(identifier.text.encode("utf-8"), limits)
+    _raise_invalid()
+
+
+def _append_groups_and_links(
+    target: ttlv.Structure,
+    object_groups: Sequence[str],
+    group_links: Sequence[extensions.UniqueIdentifier],
+    limits: ttlv.CodecLimits,
+) -> ttlv.Structure:
+    if not object_groups and not group_links:
+        return target
+    members = ttlv.ttlv_structure_create()
+    try:
+        for group_name in object_groups:
+            with ttlv.ttlv_value_text_string(group_name.encode("utf-8"), limits) as field:
+                members = _append_field(members, 0x420056, field, limits)
+        for group_link in group_links:
+            with _group_link_field(group_link, limits) as field:
+                members = _append_field(members, 0x4201B3, field, limits)
+        return _append_structure(target, 0x420166, members, limits)
+    finally:
+        members.close()
+
+
 class DelegatedLoginBuilder(_LoginOptionsBuilder):
     """Fluent typed Delegated Login (0x2F) request builder."""
 
@@ -482,11 +514,29 @@ class DelegatedLoginBuilder(_LoginOptionsBuilder):
     def add_operation_right(self, *codes: int) -> Self:
         return self.add_right(operations=codes)
 
+    def add_group_link_right(
+        self,
+        *,
+        operations: Sequence[int] = (),
+        objects: Sequence[extensions.UniqueIdentifier] = (),
+        group_links: Sequence[extensions.UniqueIdentifier] = (),
+        usage_limits: tuple[int, int, int] | None = None,
+    ) -> Self:
+        """Add one KMIP 3.0 Right with typed Group Link (Reference/NameReference) selectors."""
+        return self.add_right(
+            operations=operations,
+            objects=objects,
+            group_links=group_links,
+            usage_limits=usage_limits,
+        )
+
     def add_right(
         self, *, operations: Sequence[int] = (), objects: Sequence[extensions.UniqueIdentifier] = (),
-        object_groups: Sequence[str] = (), usage_limits: tuple[int, int, int] | None = None,
+        object_groups: Sequence[str] = (),
+        group_links: Sequence[extensions.UniqueIdentifier] = (),
+        usage_limits: tuple[int, int, int] | None = None,
     ) -> Self:
-        """Add one Right with optional (total, count, unit) and object selectors."""
+        """Add one Right with optional (total, count, unit), object selectors, and group links."""
         self._ensure_open()
         fields = ttlv.ttlv_structure_create()
         try:
@@ -508,8 +558,7 @@ class DelegatedLoginBuilder(_LoginOptionsBuilder):
                 fields = _append_group(fields, 0x42014F, 0x42005C, operations, ttlv.ttlv_value_enumeration, limits)
                 fields = _append_group(fields, 0x42014E, 0x420094, objects,
                                        lambda value: _identifier_field(value, limits), limits)
-                fields = _append_group(fields, 0x420166, 0x420056, object_groups,
-                                       lambda value: ttlv.ttlv_value_text_string(value.encode("utf-8"), limits), limits)
+                fields = _append_groups_and_links(fields, object_groups, group_links, limits)
                 updated = _append_structure(staged, 0x420150, fields, limits)
             self._discard(self._rights)
             self._rights = self._own(updated)
@@ -895,18 +944,32 @@ class SetConstraintsBuilder(_RemainingBase):
     def add_object_type_constraint(self, *codes: int) -> Self:
         return self.add_constraint(object_types=codes)
 
-    def add_constraint(
-        self, *, object_types: Sequence[int] = (), object_groups: Sequence[str] = (),
+    def add_group_link_constraint(
+        self,
+        *,
+        object_types: Sequence[int] = (),
+        group_links: Sequence[extensions.UniqueIdentifier] = (),
         attributes: attribute_operations.AttributeSet | None = None,
     ) -> Self:
-        """Add one Constraint with object types, group names and typed attributes."""
+        """Add one KMIP 3.0 Constraint with typed Group Link (Reference/NameReference) selectors."""
+        return self.add_constraint(
+            object_types=object_types,
+            group_links=group_links,
+            attributes=attributes,
+        )
+
+    def add_constraint(
+        self, *, object_types: Sequence[int] = (), object_groups: Sequence[str] = (),
+        group_links: Sequence[extensions.UniqueIdentifier] = (),
+        attributes: attribute_operations.AttributeSet | None = None,
+    ) -> Self:
+        """Add one Constraint with object types, group names, group links and typed attributes."""
         self._ensure_open()
         fields = ttlv.ttlv_structure_create()
         try:
             with ttlv.codec_limits_defaults() as limits, self._constraints.copy() as staged:
                 fields = _append_group(fields, 0x420167, 0x420057, object_types, ttlv.ttlv_value_enumeration, limits)
-                fields = _append_group(fields, 0x420166, 0x420056, object_groups,
-                                       lambda value: ttlv.ttlv_value_text_string(value.encode("utf-8"), limits), limits)
+                fields = _append_groups_and_links(fields, object_groups, group_links, limits)
                 if attributes is not None:
                     with attributes.as_items() as items:
                         fields = _append_structure(fields, 0x420125, items, limits)

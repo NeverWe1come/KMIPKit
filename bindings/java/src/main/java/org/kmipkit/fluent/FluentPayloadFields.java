@@ -30,8 +30,43 @@ final class FluentPayloadFields {
     }
 
     static TtlvStructure appendGroups(TtlvStructure target, java.util.List<String> groups) {
-        return appendList(target, 0x420166, 0x420056, groups,
-                name -> TtlvValue.TextString(name.getBytes(java.nio.charset.StandardCharsets.UTF_8), CodecLimits.defaults()));
+        return appendGroupsAndLinks(target, groups, java.util.List.of());
+    }
+
+    static TtlvStructure appendGroupsAndLinks(
+            TtlvStructure target,
+            java.util.List<String> groups,
+            java.util.List<org.kmipkit.extensions.UniqueIdentifier> groupLinks) {
+        if (groups.isEmpty() && groupLinks.isEmpty()) {
+            return target;
+        }
+        CodecLimits limits = CodecLimits.defaults();
+        TtlvStructure list = TtlvStructure.create();
+        try {
+            for (String name : groups) {
+                try (TtlvValue value = TtlvValue.TextString(
+                        name.getBytes(java.nio.charset.StandardCharsets.UTF_8), limits)) {
+                    list = append(list, 0x420056, value);
+                }
+            }
+            for (org.kmipkit.extensions.UniqueIdentifier link : groupLinks) {
+                if (link == null) {
+                    throw new org.kmipkit.InvalidInputException("Group Link must not be null");
+                }
+                TtlvValue encoded = switch (link.kind()) {
+                    case REFERENCE -> TtlvValue.Reference(link.text(), limits);
+                    case NAME_REFERENCE -> TtlvValue.NameReference(link.text(), limits);
+                    default -> throw new org.kmipkit.InvalidInputException(
+                            "KMIP 3.0 Group Link requires Reference or NameReference");
+                };
+                try (encoded) {
+                    list = append(list, 0x4201B3, encoded);
+                }
+            }
+            return appendStructure(target, 0x420166, list);
+        } finally {
+            list.close();
+        }
     }
 
     static TtlvStructure appendObjects(

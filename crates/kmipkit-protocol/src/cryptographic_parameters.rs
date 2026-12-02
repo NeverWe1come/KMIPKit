@@ -852,6 +852,45 @@ pub(crate) fn gcm_iv_length(
     })
 }
 
+pub(crate) fn gcm_random_iv_length(parameters: &StructureView<'_>) -> Option<i32> {
+    let gcm = field(parameters, BLOCK_CIPHER_MODE).is_some_and(|item| {
+        item.with_value(|v| matches!(v, ValueView::Enumeration(code) if *code == GCM_MODE))
+    });
+    if !gcm {
+        return None;
+    }
+    let random = field(parameters, RANDOM_IV)
+        .is_some_and(|item| item.with_value(|v| matches!(v, ValueView::Boolean(true))));
+    if !random {
+        return None;
+    }
+    let declared = field(parameters, IV_LENGTH).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Integer(bits) => Some(*bits),
+            _ => None,
+        })
+    });
+    Some(declared.unwrap_or(DEFAULT_GCM_IV_LENGTH_BITS))
+}
+
+pub(crate) fn gcm_tag_length_bytes(parameters: &StructureView<'_>) -> Option<usize> {
+    let mode = field(parameters, BLOCK_CIPHER_MODE).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Enumeration(code) => Some(*code),
+            _ => None,
+        })
+    });
+    if mode.is_some() && mode != Some(GCM_MODE) {
+        return None;
+    }
+    field(parameters, TAG_LENGTH).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Integer(bytes) => usize::try_from(*bytes).ok().filter(|value| *value > 0),
+            _ => None,
+        })
+    })
+}
+
 pub(crate) fn with_gcm_default_iv_length(
     parameters: Structure,
 ) -> Result<Structure, ProtocolError> {

@@ -124,6 +124,41 @@ impl EncryptRequest {
             })
     }
 
+    /// Returns the expected server-generated GCM IV length in bits when this
+    /// request asks for `Random IV = true`.
+    #[must_use]
+    pub fn expected_gcm_random_iv_bits(&self) -> Option<i32> {
+        let initial_or_single =
+            self.correlation_value.is_none() || self.init_indicator == Some(true);
+        if !initial_or_single {
+            return None;
+        }
+        self.cryptographic_parameters
+            .as_ref()
+            .and_then(|parameters| {
+                crate::cryptographic_parameters::gcm_random_iv_length(&parameters.view())
+            })
+    }
+
+    /// Returns the expected GCM Authenticated Encryption Tag length in bytes
+    /// when required for this request.
+    #[must_use]
+    pub fn expected_gcm_tag_bytes(&self) -> Option<usize> {
+        let context = crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        );
+        if context == crate::CryptographicOperationResponseContext::MultipartNonFinal {
+            return None;
+        }
+        self.cryptographic_parameters
+            .as_ref()
+            .and_then(|parameters| {
+                crate::cryptographic_parameters::gcm_tag_length_bytes(&parameters.view())
+            })
+    }
+
     pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {
         self.cryptographic_parameters
             .as_ref()
@@ -363,6 +398,78 @@ impl EncryptResponse {
             correlation_value: parsed.correlation_value,
             authenticated_encryption_tag: parsed.authenticated_encryption_tag,
         })
+    }
+
+    /// Converts one completed Encrypt response batch item and validates GCM
+    /// response invariants derived from the originating [`EncryptRequest`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError`] if standard Encrypt response parsing fails or if
+    /// GCM response IV/Tag requirements from `request` are violated.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &EncryptRequest,
+    ) -> Result<Self, EncryptError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_gcm_response(
+            request.expected_gcm_random_iv_bits(),
+            request.expected_gcm_iv_bits(),
+            request.expected_gcm_tag_bytes(),
+        )?;
+        Ok(response)
+    }
+
+    /// Validates GCM IV and Authenticated Encryption Tag presence and byte
+    /// lengths for a successful Encrypt response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError::MalformedSuccessPayload`] if `Random IV = true`
+    /// requested a generated IV and it is missing/empty/wrong-sized, if a
+    /// returned IV has the wrong bit length, or if a required GCM Tag is
+    /// missing/empty/wrong-sized.
+    pub fn validate_gcm_response(
+        &self,
+        expected_random_iv_bits: Option<i32>,
+        expected_iv_bits: Option<i32>,
+        expected_tag_bytes: Option<usize>,
+    ) -> Result<(), EncryptError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        let check_iv_bits = |expected_bits: i32, iv: &SecretBytes| -> Result<(), EncryptError> {
+            let expected_bits = usize::try_from(expected_bits)
+                .map_err(|_| EncryptError::MalformedSuccessPayload)?;
+            let valid = iv.with_bytes(|bytes| {
+                !bytes.is_empty() && bytes.len().checked_mul(8) == Some(expected_bits)
+            });
+            valid
+                .then_some(())
+                .ok_or(EncryptError::MalformedSuccessPayload)
+        };
+        if let Some(expected_bits) = expected_random_iv_bits {
+            let iv = self
+                .iv_counter_nonce
+                .as_ref()
+                .ok_or(EncryptError::MalformedSuccessPayload)?;
+            check_iv_bits(expected_bits, iv)?;
+        } else if let Some(expected_bits) = expected_iv_bits
+            && let Some(iv) = self.iv_counter_nonce.as_ref()
+        {
+            check_iv_bits(expected_bits, iv)?;
+        }
+        if let Some(expected_bytes) = expected_tag_bytes {
+            let tag = self
+                .authenticated_encryption_tag
+                .as_ref()
+                .ok_or(EncryptError::MalformedSuccessPayload)?;
+            let valid = tag.with_bytes(|bytes| !bytes.is_empty() && bytes.len() == expected_bytes);
+            if !valid {
+                return Err(EncryptError::MalformedSuccessPayload);
+            }
+        }
+        Ok(())
     }
 
     /// Returns the exact KMIP operation result.

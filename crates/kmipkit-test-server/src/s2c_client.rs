@@ -279,7 +279,7 @@ pub fn build_s2c_put(unique_identifier: &str, object_item: Item) -> Item {
 pub fn build_s2c_query(query_functions: &[u32]) -> Item {
     let mut pld = Structure::new();
     for qf in query_functions {
-        pld.try_push(raw_item(0x0042_007A, Value::enumeration(*qf)))
+        pld.try_push(raw_item(0x0042_0074, Value::enumeration(*qf)))
             .unwrap();
     }
     wrap_single_request(QUERY_OPERATION, pld)

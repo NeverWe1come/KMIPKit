@@ -1243,7 +1243,9 @@ pub extern "C" fn kmipkit_kmip30_operation_builder_build_batch_item(
     ffi_entrypoint(|| {
         let out = kmip30_out_slot!(out_item);
         try_ffi!(update_builder(builder, |builder| {
-            let item = builder.envelope.apply_to_batch_item(builder.build_request()?)?;
+            let item = builder
+                .envelope
+                .apply_to_batch_item(builder.build_request()?)?;
             *out = try_make_handle(Kind::BatchItem, HandleValue::BatchItem(Box::new(item)))?;
             Ok(())
         }));
@@ -1289,7 +1291,11 @@ fn execute_request(
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
     let builder = Kmip30OperationBuilder::new(request);
-    let batch = try_ffi!(builder.envelope.into_batch(try_ffi!(builder.build_request())));
+    let batch = try_ffi!(
+        builder
+            .envelope
+            .into_batch(try_ffi!(builder.build_request()))
+    );
     fluent::execute_fluent_batch(
         client,
         batch,

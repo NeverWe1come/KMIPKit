@@ -520,10 +520,7 @@ impl KeyWrappingSpecification {
 
     /// Sets MAC/Signature Key Information (required if Encryption Key Information is absent).
     #[must_use]
-    pub fn with_mac_signature_key_information(
-        mut self,
-        value: MacSignatureKeyInformation,
-    ) -> Self {
+    pub fn with_mac_signature_key_information(mut self, value: MacSignatureKeyInformation) -> Self {
         self.mac_signature_key_information = Some(value);
         self
     }

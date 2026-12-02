@@ -12,7 +12,8 @@ use kmipkit_protocol::{
     Pkcs11Request, PollRequest, ProcessRequest, ProtectionStorageMasks, ProtocolVersion,
     QueryAsyncRequestsRequest, ReProvisionRequest, RightUsageLimits, SecretBytes, SecretText,
     SetConstraintsRequest, SetDefaultsRequest, SetEndpointRoleRequest, SplitKeyReference, Ticket,
-    UniqueIdentifier, UsageLimits, ValidateRequest, constraint_entry, right_entry,
+    UniqueIdentifier, UsageLimits, ValidateRequest, constraint_entry_with_group_links,
+    right_entry_with_group_links,
 };
 use kmipkit_ttlv::{Item, Structure};
 
@@ -608,19 +609,57 @@ impl<'a> DelegatedLoginBuilder<'a> {
     /// # Errors
     /// Returns an error if the Right cannot be represented as TTLV.
     pub fn add_right(
-        mut self,
+        self,
         operations: &[u32],
         objects: &[UniqueIdentifier],
         object_groups: &[&str],
         usage: Option<RightUsageLimits>,
     ) -> Result<Self, FluentBuildError> {
+        self.add_right_with_group_links(operations, objects, object_groups, &[], usage)
+    }
+
+    /// Adds one Right with KMIP 3.0 `Group Link` (`Reference` /
+    /// `NameReference`) selectors in addition to optional KMIP 2.x groups.
+    ///
+    /// # Errors
+    /// Returns an error if any `Group Link` is not `Reference` or
+    /// `NameReference` or if the Right cannot be represented as TTLV.
+    pub fn add_right_with_group_links(
+        mut self,
+        operations: &[u32],
+        objects: &[UniqueIdentifier],
+        object_groups: &[&str],
+        group_links: &[UniqueIdentifier],
+        usage: Option<RightUsageLimits>,
+    ) -> Result<Self, FluentBuildError> {
         self.rights
             .try_push(
-                right_entry(operations, objects, object_groups, usage)
-                    .map_err(|_| FluentBuildError::InvalidRequest)?,
+                right_entry_with_group_links(
+                    operations,
+                    objects,
+                    object_groups,
+                    group_links,
+                    usage,
+                )
+                .map_err(|_| FluentBuildError::InvalidRequest)?,
             )
             .map_err(|_| FluentBuildError::InvalidRequest)?;
         Ok(self)
+    }
+
+    /// Adds one KMIP 3.0 Right using typed `Group Link` references.
+    ///
+    /// # Errors
+    /// Returns an error if any `Group Link` is not `Reference` or
+    /// `NameReference` or if the Right cannot be represented as TTLV.
+    pub fn add_group_link_right(
+        self,
+        operations: &[u32],
+        objects: &[UniqueIdentifier],
+        group_links: &[UniqueIdentifier],
+        usage: Option<RightUsageLimits>,
+    ) -> Result<Self, FluentBuildError> {
+        self.add_right_with_group_links(operations, objects, &[], group_links, usage)
     }
 
     /// Sets the Lease Time Interval in seconds.
@@ -779,7 +818,8 @@ impl<'a> ExportBuilder<'a> {
         match spec.into_ttlv() {
             Ok(structure) => self.key_wrapping_specification = Some(structure),
             Err(_) => {
-                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidRequest);
             }
         }
         self
@@ -1054,8 +1094,10 @@ impl<'a> InteropBuilder<'a> {
     }
 
     fn build_request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
-        let mut request =
-            InteropRequest::new(self.interop_function, clone_secret_text(&self.interop_identifier));
+        let mut request = InteropRequest::new(
+            self.interop_function,
+            clone_secret_text(&self.interop_identifier),
+        );
         for ext in &self.extensions {
             request = request.with_extension(
                 ext.try_clone()
@@ -1558,7 +1600,8 @@ impl<'a> ReProvisionBuilder<'a> {
         match certificate_request.to_structure() {
             Ok(structure) => self.certificate_request = Some(structure),
             Err(_) => {
-                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidRequest);
             }
         }
         self
@@ -1577,7 +1620,8 @@ impl<'a> ReProvisionBuilder<'a> {
         match certificate.to_structure() {
             Ok(structure) => self.certificate = Some(structure),
             Err(_) => {
-                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidRequest);
             }
         }
         self
@@ -1648,18 +1692,53 @@ impl<'a> SetConstraintsBuilder<'a> {
     /// # Errors
     /// Returns an error if the Constraint cannot be represented as TTLV.
     pub fn add_constraint(
-        mut self,
+        self,
         object_types: &[u32],
         object_groups: &[&str],
         attributes: Option<AttributeSet>,
     ) -> Result<Self, FluentBuildError> {
+        self.add_constraint_with_group_links(object_types, object_groups, &[], attributes)
+    }
+
+    /// Adds one Constraint with KMIP 3.0 `Group Link` (`Reference` /
+    /// `NameReference`) selectors in addition to optional KMIP 2.x groups.
+    ///
+    /// # Errors
+    /// Returns an error if any `Group Link` is not `Reference` or
+    /// `NameReference` or if the Constraint cannot be represented as TTLV.
+    pub fn add_constraint_with_group_links(
+        mut self,
+        object_types: &[u32],
+        object_groups: &[&str],
+        group_links: &[UniqueIdentifier],
+        attributes: Option<AttributeSet>,
+    ) -> Result<Self, FluentBuildError> {
         self.constraints
             .try_push(
-                constraint_entry(object_types, object_groups, attributes)
-                    .map_err(|_| FluentBuildError::InvalidRequest)?,
+                constraint_entry_with_group_links(
+                    object_types,
+                    object_groups,
+                    group_links,
+                    attributes,
+                )
+                .map_err(|_| FluentBuildError::InvalidRequest)?,
             )
             .map_err(|_| FluentBuildError::InvalidRequest)?;
         Ok(self)
+    }
+
+    /// Adds one KMIP 3.0 Constraint using typed `Group Link` references.
+    ///
+    /// # Errors
+    /// Returns an error if any `Group Link` is not `Reference` or
+    /// `NameReference` or if the Constraint cannot be represented as TTLV.
+    pub fn add_group_link_constraint(
+        self,
+        object_types: &[u32],
+        group_links: &[UniqueIdentifier],
+        attributes: Option<AttributeSet>,
+    ) -> Result<Self, FluentBuildError> {
+        self.add_constraint_with_group_links(object_types, &[], group_links, attributes)
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -1718,7 +1797,8 @@ impl<'a> SetDefaultsBuilder<'a> {
         match defaults_information.into_ttlv() {
             Ok(structure) => self.defaults_information = Some(structure),
             Err(_) => {
-                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidRequest);
             }
         }
         self
@@ -1833,7 +1913,8 @@ impl<'a> ValidateBuilder<'a> {
         match certificate.to_structure() {
             Ok(structure) => self.certificates.push(structure),
             Err(_) => {
-                self.build_error.get_or_insert(FluentBuildError::InvalidRequest);
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidRequest);
             }
         }
         self
@@ -2172,7 +2253,9 @@ impl CancelBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -2207,7 +2290,9 @@ impl CancelBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -2325,7 +2410,9 @@ impl PollBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -2360,7 +2447,9 @@ impl PollBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -2478,7 +2567,9 @@ impl ProcessBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -2513,7 +2604,9 @@ impl ProcessBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -2631,7 +2724,9 @@ impl QueryAsyncRequestsBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -2666,7 +2761,9 @@ impl QueryAsyncRequestsBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -2784,7 +2881,9 @@ impl CertifyBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -2819,7 +2918,9 @@ impl CertifyBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -2937,7 +3038,9 @@ impl DelegatedLoginBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -2972,7 +3075,9 @@ impl DelegatedLoginBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -3090,7 +3195,9 @@ impl ExportBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -3125,7 +3232,9 @@ impl ExportBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -3243,7 +3352,9 @@ impl ImportBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -3278,7 +3389,9 @@ impl ImportBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -3396,7 +3509,9 @@ impl ImportManagedObjectBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -3431,7 +3546,9 @@ impl ImportManagedObjectBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -3549,7 +3666,9 @@ impl InteropBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -3584,7 +3703,9 @@ impl InteropBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -3702,7 +3823,9 @@ impl JoinSplitKeyBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -3737,7 +3860,9 @@ impl JoinSplitKeyBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -3855,7 +3980,9 @@ impl LogBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -3890,7 +4017,9 @@ impl LogBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4008,7 +4137,9 @@ impl LoginBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4043,7 +4174,9 @@ impl LoginBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4161,7 +4294,9 @@ impl LogoutBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4196,7 +4331,9 @@ impl LogoutBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4314,7 +4451,9 @@ impl Pkcs11Builder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4349,7 +4488,9 @@ impl Pkcs11Builder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4467,7 +4608,9 @@ impl ReProvisionBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4502,7 +4645,9 @@ impl ReProvisionBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4620,7 +4765,9 @@ impl SetConstraintsBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4655,7 +4802,9 @@ impl SetConstraintsBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4773,7 +4922,9 @@ impl SetDefaultsBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4808,7 +4959,9 @@ impl SetDefaultsBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -4926,7 +5079,9 @@ impl SetEndpointRoleBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -4961,7 +5116,9 @@ impl SetEndpointRoleBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 
@@ -5079,7 +5236,9 @@ impl ValidateBuilder<'_> {
     /// Sets the Request Header Attestation Capable Indicator for this exchange.
     #[must_use]
     pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
-        self.execution.envelope.set_attestation_capable_indicator(value);
+        self.execution
+            .envelope
+            .set_attestation_capable_indicator(value);
         self
     }
 
@@ -5114,7 +5273,9 @@ impl ValidateBuilder<'_> {
     /// Appends one Request Header Batch Error Continuation Option value.
     #[must_use]
     pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
-        self.execution.envelope.push_batch_error_continuation_option(value);
+        self.execution
+            .envelope
+            .push_batch_error_continuation_option(value);
         self
     }
 

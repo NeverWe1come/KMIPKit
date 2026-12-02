@@ -493,10 +493,16 @@ impl SeedPrivateKey {
         }
         let mut fields = Vec::with_capacity(2);
         if let Some(mut seed_bytes) = seed.take() {
-            fields.push(make_item(SEED, Value::byte_string(std::mem::take(&mut *seed_bytes)))?);
+            fields.push(make_item(
+                SEED,
+                Value::byte_string(std::mem::take(&mut *seed_bytes)),
+            )?);
         }
         if let Some(mut key_bytes) = key.take() {
-            fields.push(make_item(KEY, Value::byte_string(std::mem::take(&mut *key_bytes)))?);
+            fields.push(make_item(
+                KEY,
+                Value::byte_string(std::mem::take(&mut *key_bytes)),
+            )?);
         }
         Self::try_from_item(key_material_structure(fields)?)
     }

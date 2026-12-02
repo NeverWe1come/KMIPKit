@@ -65,15 +65,26 @@ const OBJECT_TYPES_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
     nested_schema: None,
 }];
 
-const OBJECT_GROUPS_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
-    rule_id: "PAYLOAD-RULE-R196",
-    name: "Object Group",
-    tag: FieldTag::Exact(0x0042_0056),
-    types: TYPE_TEXT_STRING,
-    min_count: 0,
-    max_count: None,
-    nested_schema: None,
-}];
+const OBJECT_GROUPS_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R196",
+        name: "Object Group",
+        tag: FieldTag::Exact(0x0042_0056),
+        types: TYPE_TEXT_STRING,
+        min_count: 0,
+        max_count: None,
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R196B",
+        name: "Group Link",
+        tag: FieldTag::Exact(0x0042_01B3),
+        types: TYPE_REFERENCE | TYPE_NAME_REFERENCE,
+        min_count: 0,
+        max_count: None,
+        nested_schema: None,
+    },
+];
 
 const DEFAULTS_INFORMATION_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
     rule_id: "PAYLOAD-RULE-R197",

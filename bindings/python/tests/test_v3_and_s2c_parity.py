@@ -1038,7 +1038,11 @@ def test_s2c_undo_transaction_callbacks(should_fail: bool) -> None:
         def handle_query(self, item, flags):
             if should_fail:
                 return S2cCapabilities(), S2cOperationResult.failure(1, 7)
-            return S2cCapabilities(vendor_identification="fixture-peer"), S2cOperationResult.success()
+            return S2cCapabilities(
+                operations=[0x18],
+                object_types=[1],
+                vendor_identification="fixture-peer",
+            ), S2cOperationResult.success()
 
         def handle_discover_versions(self, item, versions):
             return [ProtocolVersion(2, 1)], S2cOperationResult.success()
@@ -1222,15 +1226,20 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
     from kmipkit.server_to_client import IncomingServerBatch, S2cCapabilities, S2cUtilities
 
     limits = ttlv.codec_limits_defaults()
-    with _make_structure_helper([(0x00540001, ttlv.ttlv_value_text_string(b"v3-info", limits))], limits) as server_info:
+    with (
+        _make_structure_helper([(0x0042009D, ttlv.ttlv_value_text_string(b"py-v3", limits))], limits) as server_info,
+        _make_structure_helper([(0x004200DA, ttlv.ttlv_value_enumeration(1))], limits) as rng_params,
+    ):
         caps = S2cCapabilities(
+            operations=[0x18, 0x1C],
+            object_types=[1, 2],
             vendor_identification="py-v3",
             server_information=server_info,
             application_namespaces=["urn:example:py"],
             attestation_types=[1],
             client_registration_methods=[1],
             extension_information=(),
-            rng_parameters=[server_info],
+            rng_parameters=[rng_params],
             profile_information=[server_info],
             validation_information=[server_info],
             capability_information=[server_info],
@@ -1416,6 +1425,12 @@ def test_fluent_conformance_payloads_on_wire(major: int, minor: int) -> None:
             assert (_test_ttlv_enumeration(0x42005C, 0x13) + _test_ttlv_structure(
                 0x420079, _test_ttlv_item(0x420094, 13, b"object"),
             )) in request
+            expected_group_links = _test_ttlv_structure(
+                0x420166,
+                _test_ttlv_item(0x4201B3, 13, b"group-ref"),
+                _test_ttlv_item(0x4201B3, 14, b"group-name"),
+            )
+            assert request.count(expected_group_links) == 2
         else:
             assert (_test_ttlv_enumeration(0x42005C, 0x14) + _test_ttlv_item(0x420093, 8, b"\x01")
                     + _test_ttlv_structure(0x420079)) in request
@@ -1447,14 +1462,40 @@ def test_fluent_conformance_payloads_on_wire(major: int, minor: int) -> None:
         attributes = enter(attribute_operations.AttributeSet.try_new(empty))
         request = fluent.Request(connection)
         if major == 3:
+            group_links = (
+                extensions.UniqueIdentifier.reference("group-ref"),
+                extensions.UniqueIdentifier.name_reference("group-name"),
+            )
+            with request.set_constraints() as bad_constraints:
+                with pytest.raises(errors.InvalidInputError):
+                    bad_constraints.add_group_link_constraint(
+                        object_types=(2,),
+                        group_links=(extensions.UniqueIdentifier.text_string("bad"),),
+                    )
+            with request.delegated_login() as bad_rights:
+                with pytest.raises(errors.InvalidInputError):
+                    bad_rights.add_group_link_right(
+                        operations=(0x0A,),
+                        objects=(extensions.UniqueIdentifier.reference("object"),),
+                        group_links=(extensions.UniqueIdentifier.identifier("bad"),),
+                    )
             builders = (
                 enter(request.locate(attributes)).object_class_mask(1),
                 enter(request.create_key_pair()).algorithm(3).length(2048).seed(b"seed"),
                 request.revoke(extensions.UniqueIdentifier.reference("object")),
+                enter(request.set_constraints()).add_group_link_constraint(
+                    object_types=(2,), group_links=group_links,
+                ),
+                enter(request.delegated_login()).add_group_link_right(
+                    operations=(0x0A,),
+                    objects=(extensions.UniqueIdentifier.reference("object"),),
+                    group_links=group_links,
+                    usage_limits=(5, 3, 1),
+                ),
             )
         else:
             builders = (
-                request.create_symmetric_key().aes_256().usage_mask(0x0C),
+                enter(request.create_symmetric_key()).aes_256().usage_mask(0x0C),
                 request.destroy(),
                 enter(request.pkcs11_code(1)),
                 enter(request.pkcs11_vendor(-42)),
@@ -1580,3 +1621,112 @@ def test_s2c_hashed_password_verifies_and_returns_header_proof(major: int, minor
                             ts = struct.pack(">q", header.time_stamp)
                             assert header.server_hashed_password == hashlib.sha256(ts + s1 + hashlib.sha256(s2).digest()).digest()
         assert handler.calls == 1
+
+
+@pytest.mark.parametrize("accept", [False, True])
+def test_reverse_role_resume_client_verifies_hashed_password_and_emits_proof(accept: bool) -> None:
+    s1, s2 = bytes([0xA5]) * 32, bytes([0x73]) * 32
+    req_timestamp = struct.pack(">q", 1234)
+    valid_hash = hashlib.sha256(s1 + req_timestamp).digest() + s2
+    cred_hash = valid_hash if accept else bytes(64)
+    client_cert_der, server_cert_der = (
+        ssl.PEM_cert_to_DER_cert((_FIXTURES / name).read_text())
+        for name in ("client-cert.pem", "server-cert.pem")
+    )
+    private_key_lines = (_FIXTURES / "client-key.pem").read_text().splitlines()
+    client_key_der = bytearray(base64.b64decode("".join(line for line in private_key_lines if not line.startswith("-----"))))
+
+    def reverse_peer(stream: ssl.SSLSocket) -> None:
+        read_ttlv_frame(stream)
+        version = _test_ttlv_structure(
+            0x420069, _ttlv_test_item(0x42006A, 2, _int_val(2)), _ttlv_test_item(0x42006B, 2, _int_val(1))
+        )
+        count = _ttlv_test_item(0x42000D, 2, _int_val(1))
+        role_ok = _test_ttlv_structure(
+            0x42007B,
+            _test_ttlv_structure(0x42007A, version, _ttlv_test_item(0x420092, 9, bytes(8)), count),
+            _test_ttlv_structure(
+                0x42000F,
+                _test_ttlv_enumeration(0x42005C, 0x32),
+                _test_ttlv_enumeration(0x42007F, 0),
+                _test_ttlv_structure(0x42007C, _test_ttlv_enumeration(0x420151, 1)),
+            ),
+        )
+        stream.sendall(role_ok)
+        stream.sendall(_critical_s2c_batch())
+        read_ttlv_frame(stream)
+        auth = _test_ttlv_structure(
+            0x42000C,
+            _test_ttlv_structure(
+                0x420023,
+                _test_ttlv_enumeration(0x420024, 5),
+                _test_ttlv_structure(
+                    0x420025,
+                    _ttlv_test_item(0x420099, 7, b"test-peer"),
+                    _ttlv_test_item(0x420092, 0x0B, req_timestamp),
+                    _ttlv_test_item(0x420157, 8, cred_hash),
+                ),
+            ),
+        )
+        stream.sendall(
+            _test_ttlv_structure(
+                0x420078,
+                _test_ttlv_structure(0x420077, version, auth, count),
+                _test_ttlv_structure(
+                    0x42000F,
+                    _test_ttlv_enumeration(0x42005C, 0x32),
+                    _test_ttlv_structure(0x420079, _test_ttlv_enumeration(0x420151, 1)),
+                ),
+            )
+        )
+        confirm = read_ttlv_frame(stream)
+        if accept:
+            assert _test_ttlv_enumeration(0x42007F, 0) in confirm
+            ts_tag = bytes.fromhex("4200920900000008")
+            ts_idx = confirm.index(ts_tag) + len(ts_tag)
+            ts_bytes = confirm[ts_idx:ts_idx + 8]
+            expected_proof = hashlib.sha256(ts_bytes + s1 + hashlib.sha256(s2).digest()).digest()
+            assert bytes.fromhex("4201550800000020") + expected_proof in confirm
+            read_ttlv_frame(stream)
+            stream.sendall(
+                _test_ttlv_structure(
+                    0x42007B,
+                    _test_ttlv_structure(0x42007A, version, _ttlv_test_item(0x420092, 9, bytes(8)), count),
+                    _test_ttlv_structure(
+                        0x42000F,
+                        _test_ttlv_enumeration(0x42005C, 0x3B),
+                        _test_ttlv_enumeration(0x42007F, 0),
+                        _test_ttlv_structure(0x42007C),
+                    ),
+                )
+            )
+        else:
+            assert _test_ttlv_enumeration(0x42007F, 1) in confirm
+            assert _test_ttlv_enumeration(0x42007E, 3) in confirm
+            assert bytes.fromhex("42015508") not in confirm
+
+    port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reverse_peer)
+    with (_critical_extension_registry() as registry,
+          extensions.create_client_configuration(registry) as config,
+          ttlv.codec_limits_defaults() as limits):
+        with client.Client.create_mtls(
+            config, "127.0.0.1", port, [client_cert_der], client_key_der,
+            [server_cert_der], tls_server_name="localhost",
+        ) as connection:
+            with connection.reverse_endpoint_role(limits) as session:
+                session.set_hashed_password("test-peer", s1, s2)
+                with session.recv_batch(timeout_ms=3000, limits=limits) as batch:
+                    handler = _CriticalExtensionHandler()
+                    with ServerRequestDispatcher.create() as dispatcher:
+                        with dispatcher.dispatch_v6(batch, handler) as response:
+                            session.send_response(response, timeout_ms=3000)
+                if accept:
+                    with session.resume_client(timeout_ms=3000, limits=limits) as resumed, client.Batch.create() as batch:
+                        batch.add_item(extensions.client_batch_item_ping())
+                        with resumed.execute(batch, limits) as result:
+                            assert result.item_at(0).result_status == 0
+                else:
+                    with pytest.raises(errors.KmipKitError):
+                        session.resume_client(timeout_ms=3000, limits=limits)
+    peer.join(timeout=3)
+    assert not peer.is_alive() and failures.empty()

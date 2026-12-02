@@ -5364,9 +5364,12 @@ fn take_single_response(
 ///
 /// See `docs/user-guide/en/client-execution.md` in the repository for current
 /// scope, limits, redaction, and transport boundaries.
+const MAX_TRACKED_PENDING_OPERATIONS: usize = 256;
+
 pub struct Client {
     transport: ClientTransport,
     configuration: ClientConfiguration,
+    pending_operations: Vec<(Zeroizing<Vec<u8>>, BatchIdentity)>,
     #[cfg(test)]
     request_owner_observer: Option<private_wire_writer::ZeroizationObserver>,
     #[cfg(test)]
@@ -5951,6 +5954,7 @@ impl Client {
         Ok(Self {
             transport,
             configuration,
+            pending_operations: Vec::new(),
             #[cfg(test)]
             request_owner_observer: None,
             #[cfg(test)]
@@ -6181,11 +6185,12 @@ impl Client {
         validate_query_batch_limits(&batch, limits)
             .map_err(|error| protocol_failure_at(error, RequestDeliveryState::NotSent))?;
 
-        let request_identities = batch
+        let mut request_identities = batch
             .items
             .iter()
             .map(BatchIdentity::from_request)
             .collect::<Vec<_>>();
+        self.attach_pending_poll_identities(&mut request_identities);
         let maximum_response_size = maximum_response_size_for_batch(&batch, limits);
         let request_message =
             build_and_validate_request_message(batch, &options, maximum_response_size)?;
@@ -6249,6 +6254,7 @@ impl Client {
                 .map_err(|error| ClientError::profile_validation(error, response_delivery_state))?;
         }
 
+        self.update_pending_operations(&request_identities, &validated_response);
         Ok(validated_response)
     }
 
@@ -7306,6 +7312,7 @@ impl Client {
         Self {
             transport: ClientTransport::RawTls(transport),
             configuration,
+            pending_operations: Vec::new(),
             #[cfg(test)]
             request_owner_observer: None,
             #[cfg(test)]
@@ -8298,20 +8305,41 @@ impl Client {
         limits: &CodecLimits,
         request_options: &RequestOptions,
     ) -> Result<ClientOperationOutcome, ClientError> {
+        let correlation = Zeroizing::new(request.asynchronous_correlation_value().to_vec());
+        let tracked_original = self.find_pending_operation(&correlation).cloned();
+        let original_operation = match (
+            request.original_operation(),
+            tracked_original.as_ref().map(|identity| identity.operation),
+        ) {
+            (Some(explicit), Some(tracked)) if explicit != tracked => {
+                return Err(protocol_failure_at(
+                    protocol_error(ProtocolErrorKind::InvalidValue),
+                    RequestDeliveryState::NotSent,
+                ));
+            }
+            (Some(explicit), _) => Some(explicit),
+            (None, tracked) => tracked,
+        };
         let payload = request
             .to_ttlv_payload()
             .map_err(|error| protocol_failure_at(error, RequestDeliveryState::NotSent))?;
         drop(request);
-        self.execute_async_request(
+        let outcome = self.execute_async_request_with_poll_context(
             POLL_OPERATION,
             payload,
             ClientOperation::Poll,
             None,
             None,
+            original_operation,
+            tracked_original.as_ref(),
             header,
             limits,
             request_options,
-        )
+        )?;
+        if outcome.result().status().raw() != RESULT_STATUS_PENDING {
+            self.remove_pending_operation(&correlation);
+        }
+        Ok(outcome)
     }
 
     /// Executes one explicit Cancel request and verifies the successful response
@@ -8542,6 +8570,7 @@ impl Client {
     }
 
     #[allow(clippy::too_many_arguments)] // Keeps each validated async-operation field explicit.
+    #[allow(clippy::too_many_arguments)]
     fn execute_async_request(
         &mut self,
         operation: u32,
@@ -8549,6 +8578,34 @@ impl Client {
         kind: ClientOperation,
         asynchronous_indicator: Option<u32>,
         expected_cancel_correlation: Option<&[u8]>,
+        async_header: AsyncRequestHeader,
+        limits: &CodecLimits,
+        request_options: &RequestOptions,
+    ) -> Result<ClientOperationOutcome, ClientError> {
+        self.execute_async_request_with_poll_context(
+            operation,
+            payload,
+            kind,
+            asynchronous_indicator,
+            expected_cancel_correlation,
+            None,
+            None,
+            async_header,
+            limits,
+            request_options,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_async_request_with_poll_context(
+        &mut self,
+        operation: u32,
+        payload: Structure,
+        kind: ClientOperation,
+        asynchronous_indicator: Option<u32>,
+        expected_cancel_correlation: Option<&[u8]>,
+        poll_original_operation: Option<u32>,
+        poll_tracked_original: Option<&BatchIdentity>,
         async_header: AsyncRequestHeader,
         limits: &CodecLimits,
         request_options: &RequestOptions,
@@ -8584,11 +8641,73 @@ impl Client {
             kind,
             asynchronous_indicator,
             expected_cancel_correlation,
+            poll_original_operation,
+            poll_tracked_original,
             self.configuration.extension_registry(),
             limits,
             effective_version,
         )
         .map_err(|error| protocol_failure_at(error, delivery_state))
+    }
+
+    fn find_pending_operation(&self, correlation: &[u8]) -> Option<&BatchIdentity> {
+        self.pending_operations
+            .iter()
+            .rev()
+            .find(|(stored, _)| stored.as_slice() == correlation)
+            .map(|(_, identity)| identity)
+    }
+
+    fn record_pending_operation(&mut self, correlation: &[u8], identity: BatchIdentity) {
+        self.remove_pending_operation(correlation);
+        if self.pending_operations.len() >= MAX_TRACKED_PENDING_OPERATIONS {
+            self.pending_operations.remove(0);
+        }
+        self.pending_operations
+            .push((Zeroizing::new(correlation.to_vec()), identity));
+    }
+
+    fn remove_pending_operation(&mut self, correlation: &[u8]) {
+        self.pending_operations
+            .retain(|(stored, _)| stored.as_slice() != correlation);
+    }
+
+    fn attach_pending_poll_identities(&self, request_identities: &mut [BatchIdentity]) {
+        for identity in request_identities {
+            if identity.operation != POLL_OPERATION {
+                continue;
+            }
+            let Some(correlation) = identity.poll_correlation.as_deref() else {
+                continue;
+            };
+            if let Some(tracked) = self.find_pending_operation(correlation) {
+                if identity.poll_original_operation.is_none() {
+                    identity.poll_original_operation = Some(tracked.operation);
+                }
+                identity.poll_tracked_original = Some(Box::new(tracked.clone()));
+            }
+        }
+    }
+
+    fn update_pending_operations(
+        &mut self,
+        request_identities: &[BatchIdentity],
+        response: &ClientBatchResponse,
+    ) {
+        for (req_identity, resp_item) in request_identities.iter().zip(response.items.iter()) {
+            if req_identity.operation == POLL_OPERATION {
+                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_))
+                    && let Some(correlation) = req_identity.poll_correlation.as_deref()
+                {
+                    self.remove_pending_operation(correlation);
+                }
+            } else if let ClientBatchOutcome::Pending(pending) = &resp_item.outcome {
+                self.record_pending_operation(
+                    pending.asynchronous_correlation_value.as_slice(),
+                    req_identity.clone(),
+                );
+            }
+        }
     }
 
     #[cfg(test)]
@@ -8607,6 +8726,7 @@ impl Client {
                 observed_options,
             )),
             configuration: empty_test_configuration(),
+            pending_operations: Vec::new(),
             request_owner_observer: None,
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8621,6 +8741,7 @@ impl Client {
         Self {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration,
+            pending_operations: Vec::new(),
             request_owner_observer: None,
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8635,6 +8756,7 @@ impl Client {
         Self {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration: empty_test_configuration(),
+            pending_operations: Vec::new(),
             request_owner_observer: Some(observer),
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8650,6 +8772,7 @@ impl Client {
         Self {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration,
+            pending_operations: Vec::new(),
             request_owner_observer: Some(observer),
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8664,6 +8787,7 @@ impl Client {
         Self {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration: empty_test_configuration(),
+            pending_operations: Vec::new(),
             request_owner_observer: None,
             pending_owner_observer: None,
             limits_identity_observer: Some(observer),
@@ -8679,6 +8803,7 @@ impl Client {
         Self {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration: empty_test_configuration(),
+            pending_operations: Vec::new(),
             request_owner_observer: Some(request_observer),
             pending_owner_observer: Some(pending_observer),
             limits_identity_observer: None,
@@ -9821,16 +9946,22 @@ pub(super) fn protocol_version_is_supported(version: ProtocolVersion) -> bool {
     version.is_catalogued()
 }
 
+#[derive(Clone)]
 pub(super) struct BatchIdentity {
     pub(super) operation: u32,
     pub(super) unique_batch_item_id: Option<Vec<u8>>,
     pub(super) query_functions: Vec<kmipkit_protocol::QueryFunction>,
     pub(super) gcm_iv_bits: Option<i32>,
+    pub(super) gcm_random_iv_bits: Option<i32>,
+    pub(super) gcm_tag_bytes: Option<usize>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
     pub(super) ephemeral: Option<kmipkit_protocol::EphemeralMode>,
     pub(super) cancel_correlation: Option<Zeroizing<Vec<u8>>>,
+    pub(super) poll_correlation: Option<Zeroizing<Vec<u8>>>,
+    pub(super) poll_original_operation: Option<u32>,
+    pub(super) poll_tracked_original: Option<Box<Self>>,
 }
 
 impl BatchIdentity {
@@ -9846,6 +9977,14 @@ impl BatchIdentity {
                 ClientRequest::Encrypt(request) => request.expected_gcm_iv_bits(),
                 _ => None,
             },
+            gcm_random_iv_bits: match &item.request {
+                ClientRequest::Encrypt(request) => request.expected_gcm_random_iv_bits(),
+                _ => None,
+            },
+            gcm_tag_bytes: match &item.request {
+                ClientRequest::Encrypt(request) => request.expected_gcm_tag_bytes(),
+                _ => None,
+            },
             terminal_response: false,
             response_context: item.request.response_context(),
             ephemeral: item.ephemeral,
@@ -9855,6 +9994,17 @@ impl BatchIdentity {
                 )),
                 _ => None,
             },
+            poll_correlation: match &item.request {
+                ClientRequest::Poll(request) => Some(Zeroizing::new(
+                    request.asynchronous_correlation_value().to_vec(),
+                )),
+                _ => None,
+            },
+            poll_original_operation: match &item.request {
+                ClientRequest::Poll(request) => request.original_operation(),
+                _ => None,
+            },
+            poll_tracked_original: None,
             offered_versions: match &item.request {
                 ClientRequest::DiscoverVersions(request) => {
                     Some(request.protocol_versions().to_vec())
@@ -9877,6 +10027,8 @@ impl BatchIdentity {
             unique_batch_item_id: item.with_unique_batch_item_id(<[u8]>::to_vec),
             query_functions: Vec::new(),
             gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
             terminal_response: item
                 .result_status()
                 .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
@@ -9884,6 +10036,9 @@ impl BatchIdentity {
             offered_versions: None,
             ephemeral: None,
             cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         }
     }
 }
@@ -10287,27 +10442,6 @@ fn response_outcome(
     item: ResponseBatchItemView<'_>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     let operation = request.operation;
-    if let Some(expected) = request.gcm_iv_bits
-        && item.result_status().is_some_and(|status| status.raw() == 0)
-        && let Some(false) = item
-            .with_response_payload(|payload| {
-                payload
-                    .children()
-                    .iter()
-                    .find(|field| field.tag().raw() == 0x0042_003D)
-                    .map(|field| {
-                        field.with_value(|value| match value {
-                            ValueView::ByteString(iv) => {
-                                iv.len().checked_mul(8) == usize::try_from(expected).ok()
-                            }
-                            _ => false,
-                        })
-                    })
-            })
-            .flatten()
-    {
-        return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
-    }
     if operation == CANCEL_OPERATION {
         let (result, _) = parse_async_operation_result(
             item,
@@ -10316,6 +10450,8 @@ fn response_outcome(
                 .cancel_correlation
                 .as_ref()
                 .map(|bytes| bytes.as_slice()),
+            None,
+            None,
         )?;
         return Ok(ClientBatchOutcome::Cancel(result));
     }
@@ -10363,7 +10499,14 @@ fn response_outcome(
         } else {
             request.response_context
         };
-        return crypto_response_outcome(operation, item, context);
+        return crypto_response_outcome(
+            operation,
+            item,
+            context,
+            request.gcm_random_iv_bits,
+            request.gcm_iv_bits,
+            request.gcm_tag_bytes,
+        );
     }
     match operation {
         ACTIVATE_OPERATION => read_operation_outcome(
@@ -10420,7 +10563,13 @@ fn response_outcome(
             ClientBatchOutcome::Query,
         ),
         POLL_OPERATION => {
-            let (result, _) = parse_async_operation_result(item, ClientOperation::Poll, None)?;
+            let (result, _) = parse_async_operation_result(
+                item,
+                ClientOperation::Poll,
+                None,
+                request.poll_original_operation,
+                request.poll_tracked_original.as_deref(),
+            )?;
             if result.status().raw() == RESULT_STATUS_PENDING {
                 pending_outcome(
                     ClientOperation::Poll,
@@ -11019,13 +11168,20 @@ fn crypto_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
     response_context: Option<CryptographicOperationResponseContext>,
+    gcm_random_iv_bits: Option<i32>,
+    gcm_iv_bits: Option<i32>,
+    gcm_tag_bytes: Option<usize>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         ENCRYPT_OPERATION => read_crypto_operation_outcome(
             ClientOperation::Encrypt,
             item,
             EncryptResponse::try_from_pending_response_item,
-            EncryptResponse::try_from_response_item,
+            move |item| {
+                let response = EncryptResponse::try_from_response_item(item)?;
+                response.validate_gcm_response(gcm_random_iv_bits, gcm_iv_bits, gcm_tag_bytes)?;
+                Ok(response)
+            },
             EncryptResponse::result,
             PendingResponse::Encrypt,
             ClientBatchOutcome::Encrypt,
@@ -11289,6 +11445,8 @@ fn validate_async_response(
     kind: ClientOperation,
     asynchronous_indicator: Option<u32>,
     expected_cancel_correlation: Option<&[u8]>,
+    poll_original_operation: Option<u32>,
+    poll_tracked_original: Option<&BatchIdentity>,
     registry: &ClientExtensionRegistry,
     limits: &CodecLimits,
     expected_version: ProtocolVersion,
@@ -11302,6 +11460,8 @@ fn validate_async_response(
     let requests = [BatchIdentity {
         query_functions: Vec::new(),
         gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
         terminal_response: false,
         operation,
         unique_batch_item_id: None,
@@ -11309,6 +11469,9 @@ fn validate_async_response(
         offered_versions: None,
         ephemeral: None,
         cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation,
+        poll_tracked_original: None,
     }];
     let response_identities = response_items
         .iter()
@@ -11333,8 +11496,13 @@ fn validate_async_response(
     }
     let extensions = preserve_response_extensions(item, registry, limits)?;
 
-    let (result, cancellation_result) =
-        parse_async_operation_result(item, kind, expected_cancel_correlation)?;
+    let (result, cancellation_result) = parse_async_operation_result(
+        item,
+        kind,
+        expected_cancel_correlation,
+        poll_original_operation,
+        poll_tracked_original,
+    )?;
 
     // Poll Pending reports the original operation's state and is explicitly
     // permitted by §6.1.38 without making Poll itself asynchronous. Cancel's
@@ -11367,11 +11535,28 @@ fn parse_async_operation_result(
     item: ResponseBatchItemView<'_>,
     kind: ClientOperation,
     expected_cancel_correlation: Option<&[u8]>,
+    poll_original_operation: Option<u32>,
+    poll_tracked_original: Option<&BatchIdentity>,
 ) -> Result<(KmipOperationResult, Option<CancellationResult>), ProtocolError> {
     match kind {
         ClientOperation::Poll => {
-            let typed = PollResponse::try_from_polled_operation_item(item)
-                .map_err(asynchronous_operation_error)?;
+            let typed = PollResponse::try_from_polled_operation_item_for_operation(
+                item,
+                poll_original_operation,
+            )
+            .map_err(asynchronous_operation_error)?;
+            if !typed.is_pending()
+                && let Some(tracked) = poll_tracked_original
+            {
+                if let Some(expected) = poll_original_operation
+                    && tracked.operation != expected
+                {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+                item.with_retagged_operation(tracked.operation, |retagged| {
+                    response_outcome(tracked, retagged)
+                })??;
+            }
             Ok((typed.result().clone(), None))
         }
         ClientOperation::Cancel => {

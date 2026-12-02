@@ -107,8 +107,11 @@ fn managed_object_item_from_structure(object_type: u32, any_object: &Structure) 
     let checked_tag = RawTag::new(raw_tag)
         .and_then(|tag| tag.try_checked())
         .map_err(|_| ERROR_INVALID_INPUT)?;
-    Item::new(Tag::from(checked_tag), Value::structure(clone_structure(any_object)?))
-        .map_err(model_status)
+    Item::new(
+        Tag::from(checked_tag),
+        Value::structure(clone_structure(any_object)?),
+    )
+    .map_err(model_status)
 }
 
 pub(super) fn clone_attributes(source: &AttributeSet) -> FfiResult<AttributeSet> {
@@ -1074,9 +1077,7 @@ impl FluentEnvelopeState {
         let auth = match &self.authentication {
             Some(auth) => {
                 let cloned_tree = auth.with_ttlv(|view| clone_structure_view(&view))?;
-                Some(
-                    Authentication::try_from_ttlv(cloned_tree).map_err(|_| ERROR_INVALID_INPUT)?,
-                )
+                Some(Authentication::try_from_ttlv(cloned_tree).map_err(|_| ERROR_INVALID_INPUT)?)
             }
             None => None,
         };
@@ -1536,10 +1537,8 @@ impl FluentBuilderState {
                 interop_identifier,
                 extensions,
             } => {
-                let mut r = InteropRequest::new(
-                    *interop_function,
-                    clone_secret_text(interop_identifier),
-                );
+                let mut r =
+                    InteropRequest::new(*interop_function, clone_secret_text(interop_identifier));
                 for ext in extensions {
                     r = r.with_extension(ext.try_clone().map_err(model_status)?);
                 }
@@ -2698,7 +2697,13 @@ pub extern "C" fn kmipkit_fluent_builder_execute_v1(
             let request = state.build_client_request()?;
             state.envelope.into_batch(request)
         }));
-        fluent::execute_fluent_batch(client, batch, limits, &RequestOptions::default(), out_response)
+        fluent::execute_fluent_batch(
+            client,
+            batch,
+            limits,
+            &RequestOptions::default(),
+            out_response,
+        )
     })
 }
 
@@ -3993,6 +3998,69 @@ fn group_names(group_spans: *const kmipkit_byte_span_v1_t, count: u64) -> FfiRes
         .collect()
 }
 
+fn decode_identifiers(
+    items: *const kmipkit_unique_identifier_v1_t,
+    count: u64,
+    group_links_only: bool,
+) -> FfiResult<Vec<kmipkit_protocol::UniqueIdentifier>> {
+    if !items.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let slice = input_array(items, count, 100_000)?;
+    let mut available = MAX_FFI_INPUT_BYTES;
+    slice
+        .iter()
+        .map(|object| {
+            available = available
+                .checked_sub(object.text_length)
+                .ok_or(ERROR_INVALID_INPUT)?;
+            let id =
+                copy_optional_identifier(object).and_then(|id| id.ok_or(ERROR_INVALID_INPUT))?;
+            if group_links_only
+                && !matches!(
+                    id,
+                    kmipkit_protocol::UniqueIdentifier::Reference(_)
+                        | kmipkit_protocol::UniqueIdentifier::NameReference(_)
+                )
+            {
+                return Err(ERROR_INVALID_INPUT);
+            }
+            Ok(id)
+        })
+        .collect()
+}
+
+fn set_constraints_add_constraint_impl(
+    builder: *mut kmipkit_fluent_builder_t,
+    object_types: *const u32,
+    object_type_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    group_links: *const kmipkit_unique_identifier_v1_t,
+    group_link_count: u64,
+    attributes: *mut kmipkit_attribute_set_t,
+) -> i32 {
+    if !object_types.is_aligned() {
+        return record_ffi_error(ERROR_INVALID_INPUT);
+    }
+    let object_types = try_ffi!(input_array(object_types, object_type_count, 100_000));
+    let groups = try_ffi!(group_names(object_groups, object_group_count));
+    let groups = groups.iter().map(String::as_str).collect::<Vec<_>>();
+    let group_links = try_ffi!(decode_identifiers(group_links, group_link_count, true));
+    let attributes = try_ffi!(copy_opt_attributes(attributes));
+    let entry = try_ffi!(
+        kmipkit_protocol::constraint_entry_with_group_links(
+            object_types,
+            &groups,
+            &group_links,
+            attributes,
+        )
+        .map_err(|_| ERROR_INVALID_INPUT)
+    );
+    try_ffi!(add_constraint_to_builder(builder, entry));
+    SUCCESS
+}
+
 /// Copies Object Type codes, UTF-8 group spans and optional attributes into one Constraint.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_set_constraints_builder_add_constraint_v1(
@@ -4004,20 +4072,87 @@ pub extern "C" fn kmipkit_set_constraints_builder_add_constraint_v1(
     attributes: *mut kmipkit_attribute_set_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        if !object_types.is_aligned() {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
-        let object_types = try_ffi!(input_array(object_types, object_type_count, 100_000));
-        let groups = try_ffi!(group_names(object_groups, object_group_count));
-        let groups = groups.iter().map(String::as_str).collect::<Vec<_>>();
-        let attributes = try_ffi!(copy_opt_attributes(attributes));
-        let entry = try_ffi!(
-            kmipkit_protocol::constraint_entry(object_types, &groups, attributes)
-                .map_err(|_| ERROR_INVALID_INPUT)
-        );
-        try_ffi!(add_constraint_to_builder(builder, entry));
-        SUCCESS
+        set_constraints_add_constraint_impl(
+            builder,
+            object_types,
+            object_type_count,
+            object_groups,
+            object_group_count,
+            std::ptr::null(),
+            0,
+            attributes,
+        )
     })
+}
+
+/// Copies Object Type codes, UTF-8 group spans, KMIP 3.0 `Group Link`
+/// references (`Reference`/`NameReference`), and optional attributes into one Constraint.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_constraints_builder_add_constraint_v2(
+    builder: *mut kmipkit_fluent_builder_t,
+    object_types: *const u32,
+    object_type_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    group_links: *const kmipkit_unique_identifier_v1_t,
+    group_link_count: u64,
+    attributes: *mut kmipkit_attribute_set_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        set_constraints_add_constraint_impl(
+            builder,
+            object_types,
+            object_type_count,
+            object_groups,
+            object_group_count,
+            group_links,
+            group_link_count,
+            attributes,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn delegated_login_add_right_impl(
+    builder: *mut kmipkit_fluent_builder_t,
+    operations: *const u32,
+    operation_count: u64,
+    objects: *const kmipkit_unique_identifier_v1_t,
+    object_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    group_links: *const kmipkit_unique_identifier_v1_t,
+    group_link_count: u64,
+    has_usage_limits: u8,
+    total: i64,
+    count: i64,
+    unit: u32,
+) -> i32 {
+    if !operations.is_aligned() || has_usage_limits > 1 {
+        return record_ffi_error(ERROR_INVALID_INPUT);
+    }
+    let operations = try_ffi!(input_array(operations, operation_count, 100_000));
+    let objects = try_ffi!(decode_identifiers(objects, object_count, false));
+    let groups = try_ffi!(group_names(object_groups, object_group_count));
+    let groups = groups.iter().map(String::as_str).collect::<Vec<_>>();
+    let group_links = try_ffi!(decode_identifiers(group_links, group_link_count, true));
+    let usage = (has_usage_limits == 1).then_some(kmipkit_protocol::RightUsageLimits {
+        total,
+        count,
+        unit,
+    });
+    let entry = try_ffi!(
+        kmipkit_protocol::right_entry_with_group_links(
+            operations,
+            &objects,
+            &groups,
+            &group_links,
+            usage,
+        )
+        .map_err(|_| ERROR_INVALID_INPUT)
+    );
+    try_ffi!(add_right_to_builder(builder, entry));
+    SUCCESS
 }
 
 /// Copies operations, identifiers, groups and optional usage limits into one Right.
@@ -4036,36 +4171,58 @@ pub extern "C" fn kmipkit_delegated_login_builder_add_right_v1(
     unit: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
-        if !operations.is_aligned() || !objects.is_aligned() || has_usage_limits > 1 {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
-        let operations = try_ffi!(input_array(operations, operation_count, 100_000));
-        let objects = try_ffi!(input_array(objects, object_count, 100_000));
-        let mut available = MAX_FFI_INPUT_BYTES;
-        let objects = try_ffi!(
-            objects
-                .iter()
-                .map(|object| {
-                    available = available
-                        .checked_sub(object.text_length)
-                        .ok_or(ERROR_INVALID_INPUT)?;
-                    copy_optional_identifier(object).and_then(|id| id.ok_or(ERROR_INVALID_INPUT))
-                })
-                .collect::<FfiResult<Vec<_>>>()
-        );
-        let groups = try_ffi!(group_names(object_groups, object_group_count));
-        let groups = groups.iter().map(String::as_str).collect::<Vec<_>>();
-        let usage = (has_usage_limits == 1).then_some(kmipkit_protocol::RightUsageLimits {
+        delegated_login_add_right_impl(
+            builder,
+            operations,
+            operation_count,
+            objects,
+            object_count,
+            object_groups,
+            object_group_count,
+            std::ptr::null(),
+            0,
+            has_usage_limits,
             total,
             count,
             unit,
-        });
-        let entry = try_ffi!(
-            kmipkit_protocol::right_entry(operations, &objects, &groups, usage)
-                .map_err(|_| ERROR_INVALID_INPUT)
-        );
-        try_ffi!(add_right_to_builder(builder, entry));
-        SUCCESS
+        )
+    })
+}
+
+/// Copies operations, identifiers, groups, KMIP 3.0 `Group Link` references
+/// (`Reference`/`NameReference`), and optional usage limits into one Right.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_delegated_login_builder_add_right_v2(
+    builder: *mut kmipkit_fluent_builder_t,
+    operations: *const u32,
+    operation_count: u64,
+    objects: *const kmipkit_unique_identifier_v1_t,
+    object_count: u64,
+    object_groups: *const kmipkit_byte_span_v1_t,
+    object_group_count: u64,
+    group_links: *const kmipkit_unique_identifier_v1_t,
+    group_link_count: u64,
+    has_usage_limits: u8,
+    total: i64,
+    count: i64,
+    unit: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        delegated_login_add_right_impl(
+            builder,
+            operations,
+            operation_count,
+            objects,
+            object_count,
+            object_groups,
+            object_group_count,
+            group_links,
+            group_link_count,
+            has_usage_limits,
+            total,
+            count,
+            unit,
+        )
     })
 }
 
@@ -4118,7 +4275,9 @@ pub extern "C" fn kmipkit_set_endpoint_role_builder_create(
         if !vendor_identification.is_null() {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        *out = try_ffi!(make_fluent_builder(FluentSpec::SetEndpointRole { endpoint_role }));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::SetEndpointRole {
+            endpoint_role
+        }));
         SUCCESS
     })
 }

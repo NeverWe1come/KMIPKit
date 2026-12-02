@@ -386,6 +386,21 @@ unsafe extern "C" {
         count: i64,
         unit: u32,
     ) -> i32;
+    fn kmipkit_delegated_login_builder_add_right_v2(
+        builder: *mut c_void,
+        operations: *const u32,
+        operation_count: u64,
+        objects: *const kmipkit_unique_identifier_v1_t,
+        object_count: u64,
+        object_groups: *const kmipkit_byte_span_v1_t,
+        object_group_count: u64,
+        group_links: *const kmipkit_unique_identifier_v1_t,
+        group_link_count: u64,
+        has_usage_limits: u8,
+        total: i64,
+        count: i64,
+        unit: u32,
+    ) -> i32;
     fn kmipkit_validate_builder_add_certificate_v1(
         builder: *mut c_void,
         certificate_type: u32,
@@ -432,6 +447,21 @@ unsafe extern "C" {
     fn kmipkit_set_constraints_builder_add_object_type_v1(
         builder: *mut c_void,
         object_type: u32,
+    ) -> i32;
+    fn kmipkit_set_constraints_builder_add_constraint_v2(
+        builder: *mut c_void,
+        object_types: *const u32,
+        object_type_count: u64,
+        object_groups: *const kmipkit_byte_span_v1_t,
+        object_group_count: u64,
+        group_links: *const kmipkit_unique_identifier_v1_t,
+        group_link_count: u64,
+        attributes: *mut c_void,
+    ) -> i32;
+    fn kmipkit_fluent_builder_set_protocol_version_v1(
+        builder: *mut c_void,
+        major: i32,
+        minor: i32,
     ) -> i32;
     fn kmipkit_get_constraints_builder_create(out_builder: *mut *mut c_void) -> i32;
     fn kmipkit_get_usage_allocation_builder_create(
@@ -839,8 +869,12 @@ fn remaining_fluent_builders_convert_optional_request_fields() {
             length: vendor.len() as u64,
         };
         let mut role = ptr::null_mut();
-        assert_eq!(
+        assert_ne!(
             kmipkit_set_endpoint_role_builder_create(1, &raw const vendor_span, &raw mut role),
+            0
+        );
+        assert_eq!(
+            kmipkit_set_endpoint_role_builder_create(1, ptr::null(), &raw mut role),
             0
         );
         validate_and_release!(role);
@@ -2344,5 +2378,708 @@ fn fluent_c_abi_rejects_null_outputs_and_required_handles() {
             0
         );
         kmipkit_fluent_builder_release(cancel);
+    }
+}
+
+#[test]
+fn fluent_kmip30_group_links_accept_reference_and_name_reference_in_c_abi() {
+    unsafe {
+        let make_uid = |kind: u32, text: &[u8]| kmipkit_unique_identifier_v1_t {
+            struct_size: u32::try_from(size_of::<kmipkit_unique_identifier_v1_t>()).unwrap(),
+            abi_version: 1,
+            kind,
+            reserved: 0,
+            text_data: text.as_ptr(),
+            text_length: text.len() as u64,
+            enumeration_value: 0,
+            integer_value: 0,
+        };
+        let group_links = [
+            make_uid(
+                kmipkit_ffi::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+                b"group-ref",
+            ),
+            make_uid(
+                kmipkit_ffi::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+                b"group-name",
+            ),
+        ];
+        let bad_link = make_uid(
+            kmipkit_ffi::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+            b"bad",
+        );
+
+        let object_types = [2u32];
+        let mut constraints = ptr::null_mut();
+        assert_eq!(
+            kmipkit_set_constraints_builder_create(ptr::null_mut(), &raw mut constraints),
+            0
+        );
+        assert_ne!(
+            kmipkit_set_constraints_builder_add_constraint_v2(
+                constraints,
+                object_types.as_ptr(),
+                1,
+                ptr::null(),
+                0,
+                &raw const bad_link,
+                1,
+                ptr::null_mut(),
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_set_constraints_builder_add_constraint_v2(
+                constraints,
+                object_types.as_ptr(),
+                1,
+                ptr::null(),
+                0,
+                group_links.as_ptr(),
+                2,
+                ptr::null_mut(),
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_fluent_builder_set_protocol_version_v1(constraints, 3, 0),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(constraints), 0);
+        let mut item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(constraints, &raw mut item),
+            0
+        );
+        kmipkit_client_batch_item_release(item);
+        kmipkit_fluent_builder_release(constraints);
+
+        let operations = [0x0Au32];
+        let objects = [make_uid(
+            kmipkit_ffi::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+            b"obj-ref",
+        )];
+        let mut delegated = ptr::null_mut();
+        assert_eq!(
+            kmipkit_delegated_login_builder_create(
+                ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                ptr::null_mut(),
+                &raw mut delegated,
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_delegated_login_builder_add_right_v2(
+                delegated,
+                operations.as_ptr(),
+                1,
+                objects.as_ptr(),
+                1,
+                ptr::null(),
+                0,
+                &raw const bad_link,
+                1,
+                0,
+                0,
+                0,
+                0,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_delegated_login_builder_add_right_v2(
+                delegated,
+                operations.as_ptr(),
+                1,
+                objects.as_ptr(),
+                1,
+                ptr::null(),
+                0,
+                group_links.as_ptr(),
+                2,
+                1,
+                5,
+                3,
+                1,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_fluent_builder_set_protocol_version_v1(delegated, 3, 0),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(delegated), 0);
+        let mut right_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(delegated, &raw mut right_item),
+            0
+        );
+        kmipkit_client_batch_item_release(right_item);
+        kmipkit_fluent_builder_release(delegated);
+    }
+}
+
+#[test]
+fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified() {
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use kmipkit_test_support::{EphemeralPki, LoopbackTcpListener};
+    use openssl::hash::{Hasher, MessageDigest};
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use rustls::server::WebPkiClientVerifier;
+    use rustls::{RootCertStore, ServerConfig, ServerConnection, StreamOwned};
+
+    unsafe extern "C" {
+        fn kmipkit_capability_is_available(
+            capability_id_data: *const u8,
+            capability_id_length: u64,
+            out_available: *mut u8,
+        ) -> i32;
+        fn kmipkit_extension_registry_limits_v1_default_values(
+            out_limits: *mut kmipkit_extension_registry_limits_v1_t,
+        ) -> i32;
+        fn kmipkit_client_create_mtls_v1(
+            config: *mut c_void,
+            input: *const kmipkit_ffi::kmipkit_mtls_client_config_v1_t,
+            out_client: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_client_release(client: *mut c_void);
+        fn kmipkit_client_reverse_endpoint_role_v1(
+            client: *mut *mut c_void,
+            limits: *mut c_void,
+            options: *const c_void,
+            out_session: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_role_reversed_session_set_hashed_password_v1(
+            session: *mut c_void,
+            username: *const u8,
+            username_len: u64,
+            algorithm: u32,
+            s1: *const u8,
+            s1_len: u64,
+            s2: *const u8,
+            s2_len: u64,
+            required: u8,
+        ) -> i32;
+        fn kmipkit_role_reversed_session_recv_batch(
+            session: *mut c_void,
+            limits: *mut c_void,
+            timeout_ms: u64,
+            out_batch: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_incoming_server_batch_release(batch: *mut c_void);
+        fn kmipkit_role_reversed_session_send_response(
+            session: *mut c_void,
+            response: *mut c_void,
+            timeout_ms: u64,
+        ) -> i32;
+        fn kmipkit_response_message_release(response: *mut c_void);
+        fn kmipkit_role_reversed_session_resume_client_v1(
+            session: *mut c_void,
+            limits: *mut c_void,
+            timeout_ms: u64,
+            out_client: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_role_reversed_session_close(session: *mut c_void) -> i32;
+        fn kmipkit_role_reversed_session_release(session: *mut c_void);
+        fn kmipkit_client_batch_create(out_batch: *mut *mut c_void) -> i32;
+        fn kmipkit_client_batch_item_ping(out_item: *mut *mut c_void) -> i32;
+        fn kmipkit_client_batch_add_item(batch: *mut c_void, inout_item: *mut *mut c_void) -> i32;
+        fn kmipkit_client_batch_release(batch: *mut c_void);
+        fn kmipkit_client_execute(
+            client: *mut c_void,
+            batch: *mut *mut c_void,
+            limits: *mut c_void,
+            out_response: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_client_batch_response_release(response: *mut c_void);
+    }
+
+    #[repr(C)]
+    struct ServerRequestHandlerV1 {
+        struct_size: u32,
+        abi_version: u32,
+        user_data: *mut c_void,
+        handle_discover_versions: *const c_void,
+        handle_notify: extern "C" fn(*mut c_void, *const c_void, *const u8, u64) -> u32,
+        handle_put: *const c_void,
+        handle_query: *const c_void,
+        handle_set_endpoint_role: *const c_void,
+    }
+    extern "C" fn notify_ok(_: *mut c_void, _: *const c_void, _: *const u8, _: u64) -> u32 {
+        0
+    }
+    unsafe extern "C" {
+        fn kmipkit_server_request_dispatcher_dispatch_v1(
+            dispatcher: *mut c_void,
+            batch: *mut c_void,
+            handler: *const ServerRequestHandlerV1,
+            out_response: *mut *mut c_void,
+        ) -> i32;
+    }
+
+    fn ttlv_raw(tag: u32, item_type: u8, val: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + val.len().div_ceil(8) * 8);
+        out.extend_from_slice(&tag.to_be_bytes()[1..]);
+        out.push(item_type);
+        out.extend_from_slice(&(val.len() as u32).to_be_bytes());
+        out.extend_from_slice(val);
+        out.resize(8 + val.len().div_ceil(8) * 8, 0);
+        out
+    }
+    fn read_frame(stream: &mut impl Read) -> Vec<u8> {
+        let mut head = [0u8; 8];
+        stream.read_exact(&mut head).unwrap();
+        let len = u32::from_be_bytes(head[4..8].try_into().unwrap()) as usize;
+        let mut out = head.to_vec();
+        let mut body = vec![0u8; len];
+        stream.read_exact(&mut body).unwrap();
+        out.extend_from_slice(&body);
+        out
+    }
+
+    unsafe {
+        for cap in [
+            "client_kmip30_typed_operations",
+            "endpoint_role_inversion",
+            "fluent_add_attribute_parity",
+            "fluent_create_key_pair_parity",
+            "fluent_delete_attribute_parity",
+            "fluent_dx_api",
+            "fluent_locate_revoke_parity",
+            "fluent_named_tag_values",
+            "fluent_set_attribute_parity",
+        ] {
+            let mut avail = 0u8;
+            assert_eq!(
+                kmipkit_capability_is_available(cap.as_ptr(), cap.len() as u64, &raw mut avail),
+                0
+            );
+            assert_eq!(avail, 1, "capability {cap} must be available in C ABI");
+        }
+        assert_ne!(
+            kmipkit_role_reversed_session_set_hashed_password_v1(
+                ptr::null_mut(),
+                b"user".as_ptr(),
+                4,
+                6,
+                [1u8; 32].as_ptr(),
+                32,
+                [2u8; 32].as_ptr(),
+                32,
+                1,
+            ),
+            0
+        );
+    }
+
+    let s1 = [0xA5_u8; 32];
+    let s2 = [0x73_u8; 32];
+    let req_ts = 1234_i64;
+    let mut prefix = Hasher::new(MessageDigest::sha256()).unwrap();
+    prefix.update(&s1).unwrap();
+    prefix.update(&req_ts.to_be_bytes()).unwrap();
+    let valid_cred = [prefix.finish().unwrap().as_ref(), &s2].concat();
+
+    for accept in [false, true] {
+        let pki = EphemeralPki::generate().unwrap();
+        let listener = LoopbackTcpListener::bind().unwrap().into_inner();
+        let port = listener.local_addr().unwrap().port();
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from(
+                pki.authority_certificate_der().to_vec(),
+            ))
+            .unwrap();
+        let verifier = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            Arc::new(rustls_openssl::default_provider()),
+        )
+        .build()
+        .unwrap();
+        let server_cfg = Arc::new(
+            ServerConfig::builder_with_provider(Arc::new(rustls_openssl::default_provider()))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(
+                    pki.server_identity()
+                        .certificate_chain_der()
+                        .into_iter()
+                        .map(|c| CertificateDer::from(c.to_vec()))
+                        .collect(),
+                    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                        pki.server_identity().private_key_der().to_vec(),
+                    )),
+                )
+                .unwrap(),
+        );
+        let hash_bytes = if accept {
+            valid_cred.clone()
+        } else {
+            vec![0u8; 64]
+        };
+        let peer = std::thread::spawn(move || {
+            let (sock, _) = listener.accept().unwrap();
+            sock.set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            sock.set_write_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut tls = StreamOwned::new(ServerConnection::new(server_cfg).unwrap(), sock);
+            let _ = read_frame(&mut tls);
+            let ver = ttlv_raw(
+                0x420069,
+                1,
+                &[
+                    ttlv_raw(0x42006A, 2, &2_i32.to_be_bytes()),
+                    ttlv_raw(0x42006B, 2, &1_i32.to_be_bytes()),
+                ]
+                .concat(),
+            );
+            let cnt = ttlv_raw(0x42000D, 2, &1_i32.to_be_bytes());
+            let ok_resp = ttlv_raw(
+                0x42007B,
+                1,
+                &[
+                    ttlv_raw(
+                        0x42007A,
+                        1,
+                        &[
+                            ver.clone(),
+                            ttlv_raw(0x420092, 9, &0_i64.to_be_bytes()),
+                            cnt.clone(),
+                        ]
+                        .concat(),
+                    ),
+                    ttlv_raw(
+                        0x42000F,
+                        1,
+                        &[
+                            ttlv_raw(0x42005C, 5, &0x32_u32.to_be_bytes()),
+                            ttlv_raw(0x42007F, 5, &0_u32.to_be_bytes()),
+                            ttlv_raw(0x42007C, 1, &ttlv_raw(0x420151, 5, &1_u32.to_be_bytes())),
+                        ]
+                        .concat(),
+                    ),
+                ]
+                .concat(),
+            );
+            let notify = ttlv_raw(
+                0x420078,
+                1,
+                &[
+                    ttlv_raw(0x420077, 1, &[ver.clone(), cnt.clone()].concat()),
+                    ttlv_raw(
+                        0x42000F,
+                        1,
+                        &[
+                            ttlv_raw(0x42005C, 5, &0x1B_u32.to_be_bytes()),
+                            ttlv_raw(0x420079, 1, &ttlv_raw(0x420094, 7, b"id")),
+                        ]
+                        .concat(),
+                    ),
+                ]
+                .concat(),
+            );
+            tls.write_all(&[ok_resp, notify].concat()).unwrap();
+            tls.flush().unwrap();
+            let _ = read_frame(&mut tls);
+
+            let auth = ttlv_raw(
+                0x42000C,
+                1,
+                &ttlv_raw(
+                    0x420023,
+                    1,
+                    &[
+                        ttlv_raw(0x420024, 5, &5_u32.to_be_bytes()),
+                        ttlv_raw(
+                            0x420025,
+                            1,
+                            &[
+                                ttlv_raw(0x420099, 7, b"test-peer"),
+                                ttlv_raw(0x420092, 0x0B, &req_ts.to_be_bytes()),
+                                ttlv_raw(0x420157, 8, &hash_bytes),
+                            ]
+                            .concat(),
+                        ),
+                    ]
+                    .concat(),
+                ),
+            );
+            let ret = ttlv_raw(
+                0x420078,
+                1,
+                &[
+                    ttlv_raw(0x420077, 1, &[ver.clone(), auth, cnt.clone()].concat()),
+                    ttlv_raw(
+                        0x42000F,
+                        1,
+                        &[
+                            ttlv_raw(0x42005C, 5, &0x32_u32.to_be_bytes()),
+                            ttlv_raw(0x420079, 1, &ttlv_raw(0x420151, 5, &1_u32.to_be_bytes())),
+                        ]
+                        .concat(),
+                    ),
+                ]
+                .concat(),
+            );
+            tls.write_all(&ret).unwrap();
+            tls.flush().unwrap();
+            let confirm_frame = read_frame(&mut tls);
+            if accept {
+                assert!(
+                    confirm_frame
+                        .windows(12)
+                        .any(|w| w == [0x42, 0x00, 0x7F, 0x05, 0, 0, 0, 4, 0, 0, 0, 0])
+                );
+                let ts_marker = [0x42_u8, 0x00, 0x92, 0x09, 0, 0, 0, 8];
+                let ts_pos = confirm_frame
+                    .windows(ts_marker.len())
+                    .position(|w| w == ts_marker)
+                    .expect("confirmation header carries timestamp")
+                    + ts_marker.len();
+                let ts_bytes = &confirm_frame[ts_pos..ts_pos + 8];
+                let mut s2h = Hasher::new(MessageDigest::sha256()).unwrap();
+                s2h.update(&s2).unwrap();
+                let s2d = s2h.finish().unwrap();
+                let mut ph = Hasher::new(MessageDigest::sha256()).unwrap();
+                ph.update(ts_bytes).unwrap();
+                ph.update(&s1).unwrap();
+                ph.update(&s2d).unwrap();
+                let exp = ph.finish().unwrap();
+                let proof_hdr = [0x42_u8, 0x01, 0x55, 0x08, 0, 0, 0, 32];
+                let expected_item = [&proof_hdr[..], exp.as_ref()].concat();
+                assert!(
+                    confirm_frame
+                        .windows(expected_item.len())
+                        .any(|w| w == expected_item)
+                );
+                let _ = read_frame(&mut tls);
+                let ping_ok = ttlv_raw(
+                    0x42007B,
+                    1,
+                    &[
+                        ttlv_raw(
+                            0x42007A,
+                            1,
+                            &[ver, ttlv_raw(0x420092, 9, &0_i64.to_be_bytes()), cnt].concat(),
+                        ),
+                        ttlv_raw(
+                            0x42000F,
+                            1,
+                            &[
+                                ttlv_raw(0x42005C, 5, &0x3B_u32.to_be_bytes()),
+                                ttlv_raw(0x42007F, 5, &0_u32.to_be_bytes()),
+                                ttlv_raw(0x42007C, 1, &[]),
+                            ]
+                            .concat(),
+                        ),
+                    ]
+                    .concat(),
+                );
+                tls.write_all(&ping_ok).unwrap();
+                tls.flush().unwrap();
+            } else {
+                assert!(
+                    confirm_frame
+                        .windows(12)
+                        .any(|w| w == [0x42, 0x00, 0x7F, 0x05, 0, 0, 0, 4, 0, 0, 0, 1])
+                );
+                assert!(
+                    confirm_frame
+                        .windows(12)
+                        .any(|w| w == [0x42, 0x00, 0x7E, 0x05, 0, 0, 0, 4, 0, 0, 0, 3])
+                );
+                assert!(
+                    !confirm_frame
+                        .windows(4)
+                        .any(|w| w == [0x42, 0x01, 0x55, 0x08])
+                );
+            }
+        });
+
+        unsafe {
+            let mut reg_limits = kmipkit_extension_registry_limits_v1_t {
+                struct_size: std::mem::size_of::<kmipkit_extension_registry_limits_v1_t>() as u32,
+                abi_version: 1,
+                max_definitions: 0,
+                max_schema_nodes: 0,
+                max_child_rules_per_structure: 0,
+                max_text_bytes_per_field: 0,
+                max_registry_text_bytes: 0,
+                max_discriminator_scalar_bytes: 0,
+                max_total_discriminator_scalar_bytes: 0,
+                max_constraint_members_per_rule: 0,
+                max_total_constraint_members: 0,
+                max_payload_index_records: 0,
+                max_lookup_comparisons: 0,
+                max_depth: 0,
+            };
+            assert_eq!(
+                kmipkit_extension_registry_limits_v1_default_values(&raw mut reg_limits),
+                0
+            );
+            let mut reg = ptr::null_mut();
+            let mut cfg = ptr::null_mut();
+            let mut limits = ptr::null_mut();
+            let mut client = ptr::null_mut();
+            assert_eq!(
+                kmipkit_client_extension_registry_create_v1(
+                    ptr::null_mut(),
+                    0,
+                    &raw const reg_limits,
+                    &raw mut reg
+                ),
+                0
+            );
+            assert_eq!(kmipkit_client_configuration_create(reg, &raw mut cfg), 0);
+            assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+            let host = b"127.0.0.1";
+            let sname = b"server.kmipkit.test";
+            let client_chain = pki.client_identity().certificate_chain_der();
+            let ccert: Vec<kmipkit_byte_span_v1_t> = client_chain
+                .iter()
+                .map(|c| kmipkit_byte_span_v1_t {
+                    data: c.as_ptr(),
+                    length: c.len() as u64,
+                })
+                .collect();
+            let ckey_bytes = pki.client_identity().private_key_der();
+            let ckey = kmipkit_byte_span_v1_t {
+                data: ckey_bytes.as_ptr(),
+                length: ckey_bytes.len() as u64,
+            };
+            let tcert = [kmipkit_byte_span_v1_t {
+                data: pki.authority_certificate_der().as_ptr(),
+                length: pki.authority_certificate_der().len() as u64,
+            }];
+            let mtls_cfg = kmipkit_ffi::kmipkit_mtls_client_config_v1_t {
+                struct_size: std::mem::size_of::<kmipkit_ffi::kmipkit_mtls_client_config_v1_t>()
+                    as u32,
+                abi_version: 1,
+                endpoint_host: kmipkit_byte_span_v1_t {
+                    data: host.as_ptr(),
+                    length: host.len() as u64,
+                },
+                endpoint_port: port,
+                reserved: 0,
+                tls_server_name: kmipkit_byte_span_v1_t {
+                    data: sname.as_ptr(),
+                    length: sname.len() as u64,
+                },
+                client_certificates: ccert.as_ptr(),
+                client_certificate_count: ccert.len() as u64,
+                client_private_key: ckey,
+                trust_certificates: tcert.as_ptr(),
+                trust_certificate_count: 1,
+                max_request_bytes: 0,
+            };
+            assert_eq!(
+                kmipkit_client_create_mtls_v1(cfg, &raw const mtls_cfg, &raw mut client),
+                0
+            );
+            let mut session = ptr::null_mut();
+            assert_eq!(
+                kmipkit_client_reverse_endpoint_role_v1(
+                    &raw mut client,
+                    limits,
+                    ptr::null(),
+                    &raw mut session
+                ),
+                0
+            );
+            assert_eq!(
+                kmipkit_role_reversed_session_set_hashed_password_v1(
+                    session,
+                    b"test-peer".as_ptr(),
+                    9,
+                    6,
+                    s1.as_ptr(),
+                    32,
+                    s2.as_ptr(),
+                    32,
+                    1,
+                ),
+                0
+            );
+            let mut batch = ptr::null_mut();
+            assert_eq!(
+                kmipkit_role_reversed_session_recv_batch(session, limits, 5000, &raw mut batch),
+                0
+            );
+            let mut disp = ptr::null_mut();
+            assert_eq!(
+                kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(&raw mut disp),
+                0
+            );
+            let h = ServerRequestHandlerV1 {
+                struct_size: std::mem::size_of::<ServerRequestHandlerV1>() as u32,
+                abi_version: 1,
+                user_data: ptr::null_mut(),
+                handle_discover_versions: ptr::null(),
+                handle_notify: notify_ok,
+                handle_put: ptr::null(),
+                handle_query: ptr::null(),
+                handle_set_endpoint_role: ptr::null(),
+            };
+            let mut ack = ptr::null_mut();
+            assert_eq!(
+                kmipkit_server_request_dispatcher_dispatch_v1(
+                    disp,
+                    batch,
+                    &raw const h,
+                    &raw mut ack
+                ),
+                0
+            );
+            assert_eq!(
+                kmipkit_role_reversed_session_send_response(session, ack, 5000),
+                0
+            );
+            let mut resumed = ptr::null_mut();
+            let rc = kmipkit_role_reversed_session_resume_client_v1(
+                session,
+                limits,
+                5000,
+                &raw mut resumed,
+            );
+            if accept {
+                assert_eq!(rc, 0);
+                let mut cbatch = ptr::null_mut();
+                let mut citem = ptr::null_mut();
+                let mut cresp = ptr::null_mut();
+                assert_eq!(kmipkit_client_batch_create(&raw mut cbatch), 0);
+                assert_eq!(kmipkit_client_batch_item_ping(&raw mut citem), 0);
+                assert_eq!(kmipkit_client_batch_add_item(cbatch, &raw mut citem), 0);
+                assert_eq!(
+                    kmipkit_client_execute(resumed, &raw mut cbatch, limits, &raw mut cresp),
+                    0
+                );
+                kmipkit_client_batch_response_release(cresp);
+                kmipkit_client_batch_item_release(citem);
+                kmipkit_client_batch_release(cbatch);
+                kmipkit_client_release(resumed);
+            } else {
+                assert_ne!(rc, 0);
+            }
+            let _ = kmipkit_role_reversed_session_close(session);
+            kmipkit_response_message_release(ack);
+            kmipkit_server_request_dispatcher_release(disp);
+            kmipkit_incoming_server_batch_release(batch);
+            kmipkit_role_reversed_session_release(session);
+            kmipkit_codec_limits_release(limits);
+            kmipkit_client_configuration_release(cfg);
+            kmipkit_client_extension_registry_release(reg);
+        }
+        peer.join().unwrap();
     }
 }

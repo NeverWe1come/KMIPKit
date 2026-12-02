@@ -6282,7 +6282,8 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42005c, 0x18),
                 enumeration(0x420057, 2),
                 structure(0x420088,
-                        structure(0x540001, item(0x540002, 2, integer(0x1234)))),
+                        structure(0x540001, item(0x540002, 2, integer(0x1234))),
+                        item(0x42009d, 7, "FixtureVendor".getBytes(StandardCharsets.UTF_8))),
                 structure(0x42015f,
                         structure(0x540001, item(0x540002, 2, integer(0x1234)))));
         byte[] queryItem = structure(0x42000f,
@@ -6338,6 +6339,7 @@ final class ClientFacadeTlsIntegrationTest {
         byte[] header = structure(0x42007a, version, item(0x420092, 9, longInteger(1)),
                 item(0x42000d, 2, integer(1)));
         byte[] serverInformation = structure(0x420088,
+                item(0x42009d, 7, "FixtureVendor".getBytes(StandardCharsets.UTF_8)),
                 item(0x0054_0001, 7, "server-extension".getBytes(StandardCharsets.UTF_8)));
         byte[] payload = structure(0x42007c,
                 enumeration(0x42005c, 0x3b),

@@ -28,6 +28,34 @@ fn append_group(
     Ok(())
 }
 
+fn append_object_groups(
+    target: &mut Structure,
+    groups: &[&str],
+    group_links: &[UniqueIdentifier],
+) -> Result<(), ProtocolError> {
+    let mut fields = Structure::new();
+    for name in groups {
+        push_field(
+            &mut fields,
+            KmipTag::ObjectGroup,
+            Value::text_string((*name).to_owned()),
+        )?;
+    }
+    for link in group_links {
+        if !matches!(
+            link,
+            UniqueIdentifier::Reference(_) | UniqueIdentifier::NameReference(_)
+        ) {
+            return Err(common::request_error());
+        }
+        push_field(&mut fields, KmipTag::GroupLink, link.clone().into_value())?;
+    }
+    if !fields.view().children().is_empty() {
+        push_field(target, KmipTag::ObjectGroups, Value::structure(fields))?;
+    }
+    Ok(())
+}
+
 /// Usage limits for one delegated Right.
 #[derive(Clone, Copy, Debug)]
 pub struct RightUsageLimits {
@@ -48,6 +76,21 @@ pub fn constraint_entry(
     groups: &[&str],
     attributes: Option<AttributeSet>,
 ) -> Result<Item, ProtocolError> {
+    constraint_entry_with_group_links(object_types, groups, &[], attributes)
+}
+
+/// Encodes one Constraint from its Object Types, Object Groups (KMIP 2.x text
+/// and KMIP 3.0 `Group Link` `Reference`/`NameReference` values), and attributes.
+///
+/// # Errors
+/// Returns a protocol error if any `Group Link` is not `Reference` or
+/// `NameReference` or if any field cannot be encoded as TTLV.
+pub fn constraint_entry_with_group_links(
+    object_types: &[u32],
+    groups: &[&str],
+    group_links: &[UniqueIdentifier],
+    attributes: Option<AttributeSet>,
+) -> Result<Item, ProtocolError> {
     let mut fields = Structure::new();
     append_group(
         &mut fields,
@@ -55,14 +98,7 @@ pub fn constraint_entry(
         KmipTag::ObjectType,
         object_types.iter().copied().map(Value::enumeration),
     )?;
-    append_group(
-        &mut fields,
-        KmipTag::ObjectGroups,
-        KmipTag::ObjectGroup,
-        groups
-            .iter()
-            .map(|name| Value::text_string((*name).to_owned())),
-    )?;
+    append_object_groups(&mut fields, groups, group_links)?;
     if let Some(attributes) = attributes {
         let mut values = Structure::new();
         for item in attributes.into_items() {
@@ -82,6 +118,23 @@ pub fn right_entry(
     operations: &[u32],
     objects: &[UniqueIdentifier],
     groups: &[&str],
+    usage: Option<RightUsageLimits>,
+) -> Result<Item, ProtocolError> {
+    right_entry_with_group_links(operations, objects, groups, &[], usage)
+}
+
+/// Encodes one Right from operations, object identifiers, Object Groups
+/// (KMIP 2.x text and KMIP 3.0 `Group Link` `Reference`/`NameReference`
+/// values), and usage limits.
+///
+/// # Errors
+/// Returns a protocol error if any `Group Link` is not `Reference` or
+/// `NameReference` or if any field cannot be encoded as TTLV.
+pub fn right_entry_with_group_links(
+    operations: &[u32],
+    objects: &[UniqueIdentifier],
+    groups: &[&str],
+    group_links: &[UniqueIdentifier],
     usage: Option<RightUsageLimits>,
 ) -> Result<Item, ProtocolError> {
     let mut fields = Structure::new();
@@ -116,14 +169,7 @@ pub fn right_entry(
         KmipTag::UniqueIdentifier,
         objects.iter().cloned().map(UniqueIdentifier::into_value),
     )?;
-    append_group(
-        &mut fields,
-        KmipTag::ObjectGroups,
-        KmipTag::ObjectGroup,
-        groups
-            .iter()
-            .map(|name| Value::text_string((*name).to_owned())),
-    )?;
+    append_object_groups(&mut fields, groups, group_links)?;
     Item::new(Tag::from(KmipTag::Right), Value::structure(fields))
         .map_err(|_| common::request_error())
 }

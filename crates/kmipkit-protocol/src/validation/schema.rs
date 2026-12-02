@@ -245,9 +245,7 @@ fn validate_structure_core(
     if request_schema == RequestPayloadSchema::SetEndpointRole {
         for (index, item) in structure.children().iter().enumerate() {
             let raw = item.tag().raw();
-            if raw != 0x0042_0151
-                && raw != 0x0042_009E
-                && !matches!(raw, 0x0054_0000..=0x0054_FFFF)
+            if raw != 0x0042_0151 && raw != 0x0042_009E && !matches!(raw, 0x0054_0000..=0x0054_FFFF)
             {
                 report.push(ValidationIssue::new(
                     ValidationCode::new("PAYLOAD-RULE-R301"),
@@ -946,8 +944,7 @@ fn validate_identifier_types_for_version(
                 && ((is_root_payload
                     && version.major() < 3
                     && request_schema == Some(RequestPayloadSchema::DeriveKey))
-                    || (!is_root_payload
-                        && request_schema == Some(RequestPayloadSchema::Locate)));
+                    || (!is_root_payload && request_schema == Some(RequestPayloadSchema::Locate)));
             if invalid_wire_type || invalid_placeholder {
                 report.push(ValidationIssue::new(
                     ValidationCode::new("PAYLOAD-POLICY-P005"),

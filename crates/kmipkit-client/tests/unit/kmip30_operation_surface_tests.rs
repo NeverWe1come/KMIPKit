@@ -593,6 +593,8 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
     let identity = |operation: ClientOperation| BatchIdentity {
         query_functions: Vec::new(),
         gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
         terminal_response: false,
         operation: operation.raw(),
         unique_batch_item_id: None,
@@ -600,6 +602,9 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
         offered_versions: None,
         ephemeral: None,
         cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation: None,
+        poll_tracked_original: None,
     };
     let requests = [
         identity(ClientOperation::Ping),

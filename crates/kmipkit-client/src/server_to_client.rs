@@ -506,22 +506,9 @@ impl ServerRequestDispatcher {
         s2: kmipkit_protocol::SecretBytes,
         required: bool,
     ) -> Result<(), ClientError> {
-        let invalid =
-            || map_protocol_err(make_protocol_error("invalid Hashed Password configuration"));
-        let digest = crate::execute::hashed_password_digest(algorithm).ok_or_else(invalid)?;
-        if username.is_empty()
-            || !s1.with_bytes(|value| value.len() == digest.size())
-            || !s2.with_bytes(|value| value.len() == digest.size())
-        {
-            return Err(invalid());
-        }
-        self.hashed_password = Some(ServerHashedPassword {
-            username,
-            algorithm,
-            secrets: (s1, s2),
-            required,
-            last_timestamp: None,
-        });
+        self.hashed_password = Some(ServerHashedPassword::new(
+            username, algorithm, s1, s2, required,
+        )?);
         Ok(())
     }
 
@@ -529,29 +516,7 @@ impl ServerRequestDispatcher {
         &mut self,
         batch: &IncomingServerBatch,
     ) -> Result<Option<VerifiedResponseProof>, ()> {
-        let auth = batch.message.header();
-        let uses_hashed_password = auth
-            .with_authentication(|authentication| {
-                crate::execute::hashed_password_algorithm(&authentication).is_some()
-            })
-            .unwrap_or(false);
-        if !uses_hashed_password {
-            return if self
-                .hashed_password
-                .as_ref()
-                .is_some_and(|config| config.required)
-            {
-                Err(())
-            } else {
-                Ok(None)
-            };
-        }
-        let config = self.hashed_password.as_mut().ok_or(())?;
-        auth.with_authentication(|authentication| {
-            config.verify(&authentication, batch.protocol_version())
-        })
-        .ok_or(())?
-        .map(Some)
+        authenticate_hashed_password(self.hashed_password.as_mut(), batch)
     }
 
     /// Dispatches all items in `batch` to `handler` and compiles the canonical response message.
@@ -902,6 +867,31 @@ fn response_builder(
 }
 
 impl ServerHashedPassword {
+    fn new(
+        username: String,
+        algorithm: u32,
+        s1: kmipkit_protocol::SecretBytes,
+        s2: kmipkit_protocol::SecretBytes,
+        required: bool,
+    ) -> Result<Self, ClientError> {
+        let invalid =
+            || map_protocol_err(make_protocol_error("invalid Hashed Password configuration"));
+        let digest = crate::execute::hashed_password_digest(algorithm).ok_or_else(invalid)?;
+        if username.is_empty()
+            || !s1.with_bytes(|value| value.len() == digest.size())
+            || !s2.with_bytes(|value| value.len() == digest.size())
+        {
+            return Err(invalid());
+        }
+        Ok(Self {
+            username,
+            algorithm,
+            secrets: (s1, s2),
+            required,
+            last_timestamp: None,
+        })
+    }
+
     fn verify(
         &mut self,
         authentication: &kmipkit_ttlv::StructureView<'_>,
@@ -1001,6 +991,31 @@ impl ServerHashedPassword {
     }
 }
 
+fn authenticate_hashed_password(
+    config: Option<&mut ServerHashedPassword>,
+    batch: &IncomingServerBatch,
+) -> Result<Option<VerifiedResponseProof>, ()> {
+    let auth = batch.message.header();
+    let uses_hashed_password = auth
+        .with_authentication(|authentication| {
+            crate::execute::hashed_password_algorithm(&authentication).is_some()
+        })
+        .unwrap_or(false);
+    if !uses_hashed_password {
+        return if config.is_some_and(|c| c.required) {
+            Err(())
+        } else {
+            Ok(None)
+        };
+    }
+    let config = config.ok_or(())?;
+    auth.with_authentication(|authentication| {
+        config.verify(&authentication, batch.protocol_version())
+    })
+    .ok_or(())?
+    .map(Some)
+}
+
 fn map_protocol_err(err: ProtocolError) -> ClientError {
     ClientError::protocol(err, RequestDeliveryState::PossiblySent)
 }
@@ -1010,6 +1025,7 @@ pub struct RoleReversedSession {
     stream: RawTlsRoleReversedStream,
     extension_registry: Option<Arc<ClientExtensionRegistry>>,
     client_configuration: Option<crate::extension_registry::ClientConfiguration>,
+    hashed_password: Option<ServerHashedPassword>,
 }
 
 impl RoleReversedSession {
@@ -1020,7 +1036,29 @@ impl RoleReversedSession {
             stream,
             extension_registry: None,
             client_configuration: None,
+            hashed_password: None,
         }
+    }
+
+    /// Configures the allowed Hashed Password username, algorithm, and derived secrets
+    /// verified when returning to the client role via [`Self::resume_client`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the algorithm is unsupported or either secret does not
+    /// match the digest length required by that algorithm.
+    pub fn set_hashed_password(
+        &mut self,
+        username: String,
+        algorithm: u32,
+        s1: kmipkit_protocol::SecretBytes,
+        s2: kmipkit_protocol::SecretBytes,
+        required: bool,
+    ) -> Result<(), ClientError> {
+        self.hashed_password = Some(ServerHashedPassword::new(
+            username, algorithm, s1, s2, required,
+        )?);
+        Ok(())
     }
 
     pub(crate) fn with_extension_registry(
@@ -1070,20 +1108,19 @@ impl RoleReversedSession {
         if !item
             .as_set_endpoint_role()
             .is_some_and(|request| request.endpoint_role() == role)
-            || batch
-                .message
-                .header()
-                .with_authentication(|auth| {
-                    crate::execute::hashed_password_algorithm(&auth).is_some()
-                })
-                .unwrap_or(false)
         {
             return Err(invalid());
         }
+        let Ok(proof) = authenticate_hashed_password(self.hashed_password.as_mut(), &batch) else {
+            if let Ok(failure) = ServerRequestDispatcher::failure_response(&batch, 3, None) {
+                let _ = self.send_response(&failure, timeout);
+            }
+            return Err(invalid());
+        };
         let payload = SetEndpointRoleResponse::success(role)
             .to_ttlv_payload_strict()
             .map_err(map_protocol_err)?;
-        let mut builder = ServerResponseBuilder::with_version(batch.protocol_version());
+        let mut builder = response_builder(batch.protocol_version(), proof.as_ref());
         builder
             .add_success_item(
                 SET_ENDPOINT_ROLE_OPERATION,
@@ -1298,10 +1335,7 @@ impl ClientListenerConnection {
                     limits.max_elements(),
                 )
                 .map_err(|error| {
-                    ClientError::protocol(
-                        make_protocol_error(error),
-                        RequestDeliveryState::NotSent,
-                    )
+                    ClientError::protocol(make_protocol_error(error), RequestDeliveryState::NotSent)
                 })?;
                 IncomingServerBatch::from_encoded_bytes(resp.as_bytes(), enc, limits)
             }

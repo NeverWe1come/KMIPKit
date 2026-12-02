@@ -141,7 +141,10 @@ impl LoginRequest {
     /// # Errors
     ///
     /// Returns a sanitized protocol error if encoding fails.
-    pub fn with_usage_limits_typed(mut self, usage_limits: UsageLimits) -> Result<Self, ProtocolError> {
+    pub fn with_usage_limits_typed(
+        mut self,
+        usage_limits: UsageLimits,
+    ) -> Result<Self, ProtocolError> {
         self.usage_limits = Some(usage_limits.into_ttlv()?);
         Ok(self)
     }

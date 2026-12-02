@@ -24,6 +24,17 @@ public final class RoleReversedSession implements AutoCloseable {
     }
 
     /** Acknowledges the return to the client role on the same raw TLS connection. */
+    /** Configures the username, derived secrets and policy for Hashed Password auth on resume. */
+    public void setHashedPassword(String username, long algorithm, byte[] s1, byte[] s2, boolean required) {
+        byte[] user = Objects.requireNonNull(username, "username").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        handle.withValue(raw -> {
+            NativeExtensionRegistry.roleReversedSessionSetHashedPassword(
+                    raw, user, algorithm, s1, s2, required);
+            return null;
+        });
+    }
+
+    /** Acknowledges the return to the client role and resumes client execution. */
     public Client resumeClient(CodecLimits limits, Duration timeout) {
         Objects.requireNonNull(limits, "limits");
         if (timeout == null || timeout.isNegative()) {

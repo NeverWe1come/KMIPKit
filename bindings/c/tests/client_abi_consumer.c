@@ -8068,13 +8068,12 @@ static int set_endpoint_role_abi_is_callable_from_c(void) {
     kmipkit_client_batch_item_release(item);
     item = NULL;
 
-    /* Valid constructor call with vendor ID */
+    /* Non-normative Vendor Identification rejection (KMIP 2.0/2.1/3.0 Set Endpoint Role payload is Endpoint Role only) */
     const uint8_t vendor[] = "AcmeCorp";
-    if (kmipkit_client_batch_item_set_endpoint_role(1, vendor, sizeof(vendor) - 1U, &item) != 0 || item == NULL) {
+    if (kmipkit_client_batch_item_set_endpoint_role(1, vendor, sizeof(vendor) - 1U, &item) !=
+            KMIPKIT_ERROR_INVALID_INPUT || item != NULL) {
         return 0;
     }
-    kmipkit_client_batch_item_release(item);
-    item = NULL;
 
     /* Response accessor null checks */
     uint8_t present = 0;

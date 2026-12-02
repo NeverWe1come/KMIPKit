@@ -82,6 +82,7 @@ def _ping_query_response_message() -> bytes:
         _ttlv_item(0x42005C, 5, struct.pack(">I", 0xF1234567)),
         _ttlv_item(0x420003, 7, b"namespace-b"),
         _ttlv_structure(0x420088,
+            _ttlv_item(0x42009D, 7, b"FixtureVendor"),
             _ttlv_item(0x00540001, 7, b"server-extension")),
         _ttlv_structure(0x42015F),
     )

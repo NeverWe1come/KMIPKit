@@ -183,7 +183,7 @@ final class Phase2FluentAndParityTest {
                         .objectDefaults(
                                 2L,
                                 defaultsAttrs,
-                                List.of(UniqueIdentifier.textString("grp-1")));
+                                List.of(UniqueIdentifier.reference("grp-1")));
                 SetDefaultsBuilder setDefaults = offline.setDefaults().defaultsInformation(di);
                 ClientBatchItem item = setDefaults.build()) {
             assertNotNull(item);

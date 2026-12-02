@@ -273,8 +273,9 @@ def test_managed_object_builders_credentials_and_remaining_helpers() -> None:
             )
             ul_struct = stack.enter_context(fluent.UsageLimits(100, 100, 1).to_ttlv())
             ticket = stack.enter_context(fluent.Ticket(1, b"ticket-secret"))
+            grp_ref = extensions.UniqueIdentifier.reference("grp-1")
             defaults_builder = stack.enter_context(
-                fluent.DefaultsInformationBuilder().object_defaults(2, attr_set, [uid])
+                fluent.DefaultsInformationBuilder().object_defaults(2, attr_set, [grp_ref])
             )
             defaults_struct = stack.enter_context(defaults_builder.build())
             assert 0x0042_0097 in _tags_of_structure(ul_struct)
