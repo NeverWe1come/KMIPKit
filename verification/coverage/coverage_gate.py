@@ -75,7 +75,8 @@ class SourceScanResult:
 
 
 # JaCoCo has no executable line records for generated API metadata, package-info
-# declarations, compile-time constant holders, or JNI-only method declarations.
+# declarations, compile-time constant holders, abstract-only interfaces, or
+# JNI-only method declarations.
 # Keep one exact path inventory for source eligibility and JaCoCo parsing so the
 # gate excludes metadata without weakening executable-source coverage.
 _JAVA_METADATA_ONLY_SOURCE_EXCLUSIONS = frozenset(
@@ -86,6 +87,7 @@ _JAVA_METADATA_ONLY_SOURCE_EXCLUSIONS = frozenset(
         # These classes hold compile-time values or only declare native methods.
         "bindings/java/src/main/java/org/kmipkit/credentials/CredentialValidationErrorKind.java",
         "bindings/java/src/main/java/org/kmipkit/extensions/NativeAttributeRequests.java",
+        "bindings/java/src/main/java/org/kmipkit/extensions/AsyncResponseSource.java",
         "bindings/java/src/main/java/org/kmipkit/ttlv/NativeTtlvCodec.java",
         "bindings/java/src/main/java/org/kmipkit/ttlv/TtlvDecodeErrorKind.java",
         # These package declarations apply the NullMarked default only.

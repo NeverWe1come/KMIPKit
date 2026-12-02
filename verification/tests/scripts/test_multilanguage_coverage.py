@@ -384,6 +384,7 @@ class MultiLanguageCoverageTests(unittest.TestCase):
             excluded_paths = (
                 "bindings/java/src/main/java/org/kmipkit/generated/ExtensionRegistryApi.java",
                 "bindings/java/src/main/java/org/kmipkit/generated/PublicApi.java",
+                "bindings/java/src/main/java/org/kmipkit/extensions/AsyncResponseSource.java",
                 "bindings/python/src/kmipkit/_native_ffi/__init__.py",
                 "bindings/python/src/kmipkit/_native_ffi/ffi.py",
                 "bindings/java/src/test/java/org/kmipkit/RegistryTest.java",

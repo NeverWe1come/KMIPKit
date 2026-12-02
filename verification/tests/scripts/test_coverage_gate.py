@@ -668,6 +668,7 @@ pub struct Callbacks {
             "bindings/java/src/main/java/org/kmipkit/message/package-info.java",
             "bindings/java/src/main/java/org/kmipkit/credentials/CredentialValidationErrorKind.java",
             "bindings/java/src/main/java/org/kmipkit/extensions/NativeAttributeRequests.java",
+            "bindings/java/src/main/java/org/kmipkit/extensions/AsyncResponseSource.java",
             "bindings/java/src/main/java/org/kmipkit/ttlv/NativeTtlvCodec.java",
             "bindings/java/src/main/java/org/kmipkit/ttlv/TtlvDecodeErrorKind.java",
         }
