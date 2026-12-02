@@ -1806,13 +1806,14 @@ fn fluent_parity_conformance_review_variants_build_complete_requests() {
             kmipkit_key_wrapping_specification_builder_add_attribute_name(wrapping, unaligned_span),
             0
         );
+        let wrapping_name_span = kmipkit_byte_span_v1_t {
+            data: name.as_ptr(),
+            length: name.len() as u64,
+        };
         assert_eq!(
             kmipkit_key_wrapping_specification_builder_add_attribute_name(
                 wrapping,
-                &raw const kmipkit_byte_span_v1_t {
-                    data: name.as_ptr(),
-                    length: name.len() as u64,
-                },
+                &raw const wrapping_name_span,
             ),
             0
         );
