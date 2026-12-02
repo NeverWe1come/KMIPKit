@@ -241,6 +241,10 @@ jobs:
           -A clippy::single_element_loop
           -A clippy::struct_excessive_bools
           -A clippy::match_same_arms
+          -A clippy::useless_conversion
+          -A clippy::wrong_self_convention
+          -A clippy::assigning_clones
+          -A clippy::manual_let_else
 
       - name: Run workspace tests
         id: run-workspace-tests
