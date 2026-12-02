@@ -3156,46 +3156,50 @@ fn build_revoke_poll_response_frame(with_uid: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(8 + val.len().div_ceil(8) * 8);
         out.extend_from_slice(&tag.to_be_bytes()[1..]);
         out.push(item_type);
-        out.extend_from_slice(&(val.len() as u32).to_be_bytes());
+        out.extend_from_slice(
+            &u32::try_from(val.len())
+                .expect("TTLV test value length fits u32")
+                .to_be_bytes(),
+        );
         out.extend_from_slice(val);
         out.resize(8 + val.len().div_ceil(8) * 8, 0);
         out
     }
     let ver = ttlv_raw(
-        0x420069,
+        0x0042_0069,
         1,
         &[
-            ttlv_raw(0x42006A, 2, &2_i32.to_be_bytes()),
-            ttlv_raw(0x42006B, 2, &1_i32.to_be_bytes()),
+            ttlv_raw(0x0042_006A, 2, &2_i32.to_be_bytes()),
+            ttlv_raw(0x0042_006B, 2, &1_i32.to_be_bytes()),
         ]
         .concat(),
     );
     let payload_children = if with_uid {
-        ttlv_raw(0x420094, 7, b"revoked-obj-id")
+        ttlv_raw(0x0042_0094, 7, b"revoked-obj-id")
     } else {
         Vec::new()
     };
     ttlv_raw(
-        0x42007B,
+        0x0042_007B,
         1,
         &[
             ttlv_raw(
-                0x42007A,
+                0x0042_007A,
                 1,
                 &[
                     ver,
-                    ttlv_raw(0x420092, 9, &0_i64.to_be_bytes()),
-                    ttlv_raw(0x42000D, 2, &1_i32.to_be_bytes()),
+                    ttlv_raw(0x0042_0092, 9, &0_i64.to_be_bytes()),
+                    ttlv_raw(0x0042_000D, 2, &1_i32.to_be_bytes()),
                 ]
                 .concat(),
             ),
             ttlv_raw(
-                0x42000F,
+                0x0042_000F,
                 1,
                 &[
-                    ttlv_raw(0x42005C, 5, &0x1A_u32.to_be_bytes()),
-                    ttlv_raw(0x42007F, 5, &0_u32.to_be_bytes()),
-                    ttlv_raw(0x42007C, 1, &payload_children),
+                    ttlv_raw(0x0042_005C, 5, &0x1A_u32.to_be_bytes()),
+                    ttlv_raw(0x0042_007F, 5, &0_u32.to_be_bytes()),
+                    ttlv_raw(0x0042_007C, 1, &payload_children),
                 ]
                 .concat(),
             ),
@@ -3303,7 +3307,8 @@ unsafe fn execute_single_poll_via_c_abi(
     unsafe {
         let mut reg_limits: kmipkit_extension_registry_limits_v1_t = std::mem::zeroed();
         reg_limits.struct_size =
-            std::mem::size_of::<kmipkit_extension_registry_limits_v1_t>() as u32;
+            u32::try_from(std::mem::size_of::<kmipkit_extension_registry_limits_v1_t>())
+                .expect("FFI structure size fits u32");
         reg_limits.abi_version = 1;
         let (mut reg, mut cfg, mut limits, mut client) = (
             ptr::null_mut(),
@@ -3341,7 +3346,10 @@ unsafe fn execute_single_poll_via_c_abi(
         }];
         let sname = b"server.kmipkit.test";
         let mtls_cfg = kmipkit_ffi::kmipkit_mtls_client_config_v1_t {
-            struct_size: std::mem::size_of::<kmipkit_ffi::kmipkit_mtls_client_config_v1_t>() as u32,
+            struct_size: u32::try_from(std::mem::size_of::<
+                kmipkit_ffi::kmipkit_mtls_client_config_v1_t,
+            >())
+            .expect("FFI structure size fits u32"),
             abi_version: 1,
             endpoint_host: kmipkit_byte_span_v1_t {
                 data: b"127.0.0.1".as_ptr(),
