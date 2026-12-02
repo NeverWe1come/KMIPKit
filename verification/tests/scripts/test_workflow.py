@@ -260,6 +260,23 @@ class WorkflowContractTests(unittest.TestCase):
             release_job,
         )
 
+    def test_protected_release_pull_request_aggregate_uses_ci_only_premerge_evidence(self) -> None:
+        contents = self.require_workflow()
+        job = self.require_job(contents, "pull-request-release-summary")
+        self.assertIn("name: Profile evidence / protected release aggregate", job)
+        self.assertIn("github.event_name == 'pull_request'", job)
+        self.assertIn("github.event.pull_request.base.ref == 'release/1.0.0-review'", job)
+        self.assertIn("github.event.pull_request.base.repo.full_name == 'NeverWe1come/KMIPKit'", job)
+        self.assertIn("github.event.pull_request.head.repo.full_name == 'NeverWe1come/KMIPKit'", job)
+        self.assertIn("needs.impact-plan.outputs.full == 'true'", job)
+        self.assertIn("CI_NEEDS_JSON: ${{ toJSON(needs) }}", job)
+        self.assertIn("Record pre-merge release evidence boundary", job)
+        self.assertIn("Live branch-protection policy is verified", job)
+        self.assertNotIn("environment: release-evidence", job)
+        self.assertNotIn("secrets.", job)
+        self.assertNotIn("actions/create-github-app-token", job)
+        self.assertNotIn("administration:", job)
+
     def test_push_coverage_uses_the_webhook_before_sha(self) -> None:
         contents = self.require_workflow()
         self.assertIn("github.event_name == 'push' && github.event.before", contents)
