@@ -1580,13 +1580,150 @@ fn fluent_parity_conformance_review_variants_build_complete_requests() {
             ),
             0
         );
+        let key_material = [0xA5_u8; 32];
+        let key_material_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0043,
+            item_type: 0x08,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: key_material.as_ptr(),
+                length: key_material.len() as u64,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let key_value_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0045,
+            item_type: 0x01,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: &raw const key_material_field,
+            child_count: 1,
+        };
+        let key_block_fields = [
+            kmipkit_fluent_field_v1_t {
+                tag: 0x0042_0042,
+                item_type: 0x05,
+                number: 1,
+                bytes: kmipkit_byte_span_v1_t {
+                    data: ptr::null(),
+                    length: 0,
+                },
+                children: ptr::null(),
+                child_count: 0,
+            },
+            key_value_field,
+            kmipkit_fluent_field_v1_t {
+                tag: 0x0042_0028,
+                item_type: 0x05,
+                number: 3,
+                bytes: kmipkit_byte_span_v1_t {
+                    data: ptr::null(),
+                    length: 0,
+                },
+                children: ptr::null(),
+                child_count: 0,
+            },
+            kmipkit_fluent_field_v1_t {
+                tag: 0x0042_002A,
+                item_type: 0x02,
+                number: 256,
+                bytes: kmipkit_byte_span_v1_t {
+                    data: ptr::null(),
+                    length: 0,
+                },
+                children: ptr::null(),
+                child_count: 0,
+            },
+        ];
+        let key_block_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0040,
+            item_type: 0x01,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: key_block_fields.as_ptr(),
+            child_count: key_block_fields.len() as u64,
+        };
+        let symmetric_key_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_008F,
+            item_type: 0x01,
+            number: 0,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: &raw const key_block_field,
+            child_count: 1,
+        };
+        let mut register_object = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_structure_from_fields_v1(
+                &raw const symmetric_key_field,
+                1,
+                &raw mut register_object,
+            ),
+            0
+        );
         let mut attribute_builder = ptr::null_mut();
         assert_eq!(
             kmipkit_attribute_set_builder_create(&raw mut attribute_builder),
             0
         );
+        let algorithm_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_0028,
+            item_type: 0x05,
+            number: 3,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let length_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_002A,
+            item_type: 0x02,
+            number: 256,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
+        let usage_mask_field = kmipkit_fluent_field_v1_t {
+            tag: 0x0042_002C,
+            item_type: 0x02,
+            number: 3,
+            bytes: kmipkit_byte_span_v1_t {
+                data: ptr::null(),
+                length: 0,
+            },
+            children: ptr::null(),
+            child_count: 0,
+        };
         assert_eq!(
-            kmipkit_attribute_set_builder_add_field_v1(attribute_builder, &raw const name_field,),
+            kmipkit_attribute_set_builder_add_field_v1(
+                attribute_builder,
+                &raw const algorithm_field,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_attribute_set_builder_add_field_v1(attribute_builder, &raw const length_field,),
+            0
+        );
+        assert_eq!(
+            kmipkit_attribute_set_builder_add_field_v1(
+                attribute_builder,
+                &raw const usage_mask_field,
+            ),
             0
         );
         let mut attributes = ptr::null_mut();
@@ -1685,7 +1822,7 @@ fn fluent_parity_conformance_review_variants_build_complete_requests() {
             kmipkit_register_builder_create(
                 2,
                 attributes,
-                attribute_structure,
+                register_object,
                 masks_structure,
                 &raw mut register,
             ),
@@ -1709,7 +1846,7 @@ fn fluent_parity_conformance_review_variants_build_complete_requests() {
                 1,
                 1,
                 attributes,
-                attribute_structure,
+                register_object,
                 &raw mut import,
             ),
             0
@@ -1798,6 +1935,15 @@ fn fluent_parity_conformance_review_variants_build_complete_requests() {
         let mut wrapping = ptr::null_mut();
         assert_eq!(
             kmipkit_key_wrapping_specification_builder_create(1, &raw mut wrapping),
+            0
+        );
+        assert_eq!(
+            kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+                wrapping,
+                0,
+                &raw const identifier,
+                ptr::null_mut(),
+            ),
             0
         );
         let mut unaligned_storage = [0_u8; size_of::<kmipkit_byte_span_v1_t>() + 1];
@@ -1931,6 +2077,7 @@ fn fluent_parity_conformance_review_variants_build_complete_requests() {
 
         kmipkit_attribute_set_release(attributes);
         kmipkit_ttlv_structure_release(attribute_structure);
+        kmipkit_ttlv_structure_release(register_object);
         kmipkit_ttlv_structure_release(masks_structure);
         kmipkit_protection_storage_masks_builder_release(masks);
     }
