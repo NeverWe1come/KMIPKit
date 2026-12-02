@@ -1258,7 +1258,7 @@ fn kmip30_terminal_poll_propagates_ephemeral_context_for_get() {
             } else {
                 assert!(
                     poll_res.is_err(),
-                    "op={returned_op:#x} uid_count={uid_count}: must fail"
+                    "terminal Poll with invalid UID cardinality must fail"
                 );
             }
         }
