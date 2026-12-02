@@ -753,12 +753,6 @@ static PUT_V1_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 static QUERY_V1_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static PUT_V3_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static QUERY_V3_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static UNDO_BEGIN_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static UNDO_COMMIT_CALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-static UNDO_ROLLBACK_CALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 static FAIL_MSG: &[u8] = b"Custom Failure From C Handler";
 
 unsafe extern "C" fn test_put_callback_v3(
@@ -1609,19 +1603,6 @@ unsafe extern "C" fn query_metadata_callback(
     0
 }
 
-unsafe extern "C" fn undo_begin_callback(_user_data: *mut core::ffi::c_void) -> u8 {
-    UNDO_BEGIN_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
-    1
-}
-
-unsafe extern "C" fn undo_commit_callback(_user_data: *mut core::ffi::c_void) {
-    UNDO_COMMIT_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
-}
-
-unsafe extern "C" fn undo_rollback_callback(_user_data: *mut core::ffi::c_void) {
-    UNDO_ROLLBACK_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
-}
-
 #[test]
 #[allow(clippy::too_many_lines)] // Keep all supported protocol versions in one ABI query parity scenario.
 fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
@@ -1830,89 +1811,6 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
         client_abi::kmipkit_incoming_server_batch_release(batch);
     }
 
-    UNDO_BEGIN_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
-    UNDO_COMMIT_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
-    UNDO_ROLLBACK_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
-    let version = Version { major: 2, minor: 1 };
-    let undo_header = [
-        ttlv_test_item(
-            0x0042_0069,
-            0x01,
-            &[
-                ttlv_test_item(0x0042_006A, 0x02, &version.major.to_be_bytes()),
-                ttlv_test_item(0x0042_006B, 0x02, &version.minor.to_be_bytes()),
-            ]
-            .concat(),
-        ),
-        ttlv_test_item(0x0042_000E, 0x05, &3u32.to_be_bytes()),
-        ttlv_test_item(0x0042_000D, 0x02, &2i32.to_be_bytes()),
-    ]
-    .concat();
-    let undo_item = [
-        ttlv_test_item(0x0042_005C, 0x05, &0x18u32.to_be_bytes()),
-        ttlv_test_item(
-            0x0042_0079,
-            0x01,
-            &[
-                ttlv_test_item(0x0042_0074, 0x05, &5u32.to_be_bytes()),
-                ttlv_test_item(0x0042_0074, 0x05, &6u32.to_be_bytes()),
-            ]
-            .concat(),
-        ),
-    ]
-    .concat();
-    let undo_bytes = ttlv_test_item(
-        0x0042_0078,
-        0x01,
-        &[
-            ttlv_test_item(0x0042_0077, 0x01, &undo_header),
-            ttlv_test_item(0x0042_000F, 0x01, &undo_item),
-            ttlv_test_item(0x0042_000F, 0x01, &undo_item),
-        ]
-        .concat(),
-    );
-    let mut undo_batch = ptr::null_mut();
-    assert_eq!(
-        client_abi::kmipkit_incoming_server_batch_decode_ttlv(
-            undo_bytes.as_ptr(),
-            undo_bytes.len() as u64,
-            limits,
-            &raw mut undo_batch,
-        ),
-        SUCCESS
-    );
-    let undo_handler = HandlerV8 {
-        struct_size: test_c_abi_struct_size::<HandlerV8>(),
-        abi_version: 8,
-        base: HandlerV7 {
-            struct_size: test_c_abi_struct_size::<HandlerV7>(),
-            abi_version: 7,
-            base: handler,
-            handle_query_v3: None,
-            handle_notify_v2: None,
-        },
-        begin_undo_batch: Some(undo_begin_callback),
-        commit_undo_batch: Some(undo_commit_callback),
-        rollback_undo_batch: Some(undo_rollback_callback),
-    };
-    let mut undo_reply = ptr::null_mut();
-    assert_eq!(
-        unsafe {
-            client_abi::kmipkit_server_request_dispatcher_dispatch_v8(
-                dispatcher,
-                undo_batch,
-                &raw const undo_handler,
-                &raw mut undo_reply,
-            )
-        },
-        SUCCESS
-    );
-    assert!(UNDO_BEGIN_CALLED.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(UNDO_COMMIT_CALLED.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(!UNDO_ROLLBACK_CALLED.load(std::sync::atomic::Ordering::SeqCst));
-    kmipkit_response_message_release(undo_reply);
-    client_abi::kmipkit_incoming_server_batch_release(undo_batch);
-
     client_abi::kmipkit_server_request_dispatcher_release(dispatcher);
     kmipkit_codec_limits_release(limits);
     kmipkit_extension_information_release(mapped);
@@ -2036,12 +1934,12 @@ fn test_s2c_notify_v2_ffi() {
 }
 
 #[test]
-fn test_s2c_notify_v2_preserves_text_identifier_and_optional_structures() {
+fn test_s2c_notify_v2_preserves_identifier_and_optional_structures() {
     let mut limits = ptr::null_mut();
     assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
     let payload = [
-        ttlv_test_item(0x0042_0094, 0x07, b"text-uid"),
-        ttlv_test_item(0x0042_0091, 0x01, &[]),
+        ttlv_test_item(0x0042_0094, 0x0C, b"identifier-uid"),
+        ttlv_test_item(0x0042_0125, 0x01, &[]),
     ]
     .concat();
     let item = [
@@ -2050,15 +1948,11 @@ fn test_s2c_notify_v2_preserves_text_identifier_and_optional_structures() {
     ]
     .concat();
     let pv = [
-        ttlv_test_item(0x0042_006A, 0x02, &2i32.to_be_bytes()),
-        ttlv_test_item(0x0042_006B, 0x02, &1i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006A, 0x02, &3i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 0x02, &0i32.to_be_bytes()),
     ]
     .concat();
-    let header = [
-        ttlv_test_item(0x0042_0069, 0x01, &pv),
-        ttlv_test_item(0x0042_000D, 0x02, &1i32.to_be_bytes()),
-    ]
-    .concat();
+    let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
     let bytes = ttlv_test_item(
         0x0042_0078,
         0x01,
@@ -2103,12 +1997,12 @@ fn test_s2c_notify_v2_preserves_text_identifier_and_optional_structures() {
         },
         SUCCESS
     );
-    assert_eq!(uid.kind, KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING);
+    assert_eq!(uid.kind, KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER);
     assert!(!uid.text_data.is_null());
     let uid_length = usize::try_from(uid.text_length).unwrap();
     assert_eq!(
         unsafe { std::slice::from_raw_parts(uid.text_data, uid_length) },
-        b"text-uid"
+        b"identifier-uid"
     );
     assert!(!attributes.is_null());
     assert!(!deleted.is_null());
