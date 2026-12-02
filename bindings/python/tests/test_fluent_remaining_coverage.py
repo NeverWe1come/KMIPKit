@@ -239,6 +239,15 @@ def test_remaining_builder_cleanup_and_invalid_required_inputs() -> None:
         limits.close()
 
 
+def test_invalid_input_fallback_raises_when_status_mapping_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fluent_remaining.errors, "raise_for_status", lambda status: None)
+
+    with pytest.raises(RuntimeError, match="invalid input"):
+        fluent_remaining._raise_invalid()
+
+
 def test_remaining_builder_execute_dispatches_owned_batch_and_options(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeItem:
         def __enter__(self) -> FakeItem:
