@@ -1297,6 +1297,52 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
                         assert item.result_status == 0
 
 
+def test_notify_item_v2_preserves_every_unique_identifier_wire_kind() -> None:
+    from kmipkit import ttlv
+    from kmipkit.extensions import UniqueIdentifier
+    from kmipkit.server_to_client import IncomingServerBatch
+
+    limits = ttlv.codec_limits_defaults()
+    fixtures = (
+        (0x07, b"text-id", UniqueIdentifier.text_string("text-id")),
+        (0x05, _int_val(17), UniqueIdentifier.enumeration(17)),
+        (0x02, _int_val(-9), UniqueIdentifier.integer(-9)),
+        (0x0C, b"identifier", UniqueIdentifier.identifier("identifier")),
+        (0x0D, b"reference", UniqueIdentifier.reference("reference")),
+        (0x0E, b"name-reference", UniqueIdentifier.name_reference("name-reference")),
+    )
+    for wire_type, wire_value, expected in fixtures:
+        notify_payload = (
+            _ttlv_test_item(0x00420094, wire_type, wire_value)
+            + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+        )
+        item = (
+            _ttlv_test_item(0x0042005C, 0x05, _int_val(0x1B))
+            + _ttlv_test_item(0x00420079, 0x01, notify_payload)
+        )
+        header = _ttlv_test_item(
+            0x00420069,
+            0x01,
+            _ttlv_test_item(0x0042006A, 0x02, _int_val(3))
+            + _ttlv_test_item(0x0042006B, 0x02, _int_val(0)),
+        )
+        batch_bytes = _ttlv_test_item(
+            0x00420078,
+            0x01,
+            _ttlv_test_item(0x00420077, 0x01, header)
+            + _ttlv_test_item(0x0042000F, 0x01, item),
+        )
+        with IncomingServerBatch.decode_ttlv(batch_bytes, limits) as batch:
+            uid, attrs, deleted = batch.notify_item_v2(0)
+            try:
+                assert uid == expected
+                assert attrs is None
+                with ttlv.ttlv_structure_view(deleted) as dview:
+                    assert ttlv.ttlv_structure_view_item_count(dview) == 1
+            finally:
+                deleted.close()
+
+
 
 @pytest.mark.parametrize("major,minor", [(2, 1), (3, 0)])
 def test_fluent_conformance_payloads_on_wire(major: int, minor: int) -> None:

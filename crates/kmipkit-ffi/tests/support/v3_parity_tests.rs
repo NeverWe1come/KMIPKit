@@ -1,10 +1,11 @@
 use super::*;
 use crate::{
     KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION, KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
-    KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
-    KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING, kmipkit_s2c_capabilities_v1_t,
-    kmipkit_s2c_operation_result_v1_t, kmipkit_server_request_handler_v1_t,
-    kmipkit_server_request_handler_v2_t, kmipkit_server_request_handler_v3_t,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER, KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE, KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_operation_result_v1_t,
+    kmipkit_server_request_handler_v1_t, kmipkit_server_request_handler_v2_t,
+    kmipkit_server_request_handler_v3_t,
 };
 use std::ptr;
 
@@ -2016,4 +2017,151 @@ fn test_s2c_notify_v2_preserves_identifier_and_optional_structures() {
     kmipkit_ttlv_structure_release(deleted);
     client_abi::kmipkit_incoming_server_batch_release(batch);
     kmipkit_codec_limits_release(limits);
+}
+
+#[test]
+fn test_s2c_notify_v2_preserves_all_unique_identifier_wire_types() {
+    let cases = [
+        (
+            0x07,
+            b"text-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+            Some(b"text-uid".as_slice()),
+            None,
+            None,
+        ),
+        (
+            0x05,
+            23_i32.to_be_bytes().to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION,
+            None,
+            Some(23),
+            None,
+        ),
+        (
+            0x02,
+            (-7_i32).to_be_bytes().to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER,
+            None,
+            None,
+            Some(-7),
+        ),
+        (
+            0x0C,
+            b"identifier-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
+            Some(b"identifier-uid".as_slice()),
+            None,
+            None,
+        ),
+        (
+            0x0D,
+            b"reference-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+            Some(b"reference-uid".as_slice()),
+            None,
+            None,
+        ),
+        (
+            0x0E,
+            b"name-reference-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+            Some(b"name-reference-uid".as_slice()),
+            None,
+            None,
+        ),
+    ];
+
+    for (
+        wire_type,
+        wire_value,
+        expected_kind,
+        expected_text,
+        expected_enumeration,
+        expected_integer,
+    ) in cases
+    {
+        let mut limits = ptr::null_mut();
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+        let notify_payload = [
+            ttlv_test_item(0x0042_0094, wire_type, &wire_value),
+            ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes()),
+        ]
+        .concat();
+        let item = [
+            ttlv_test_item(0x0042_005C, 0x05, &0x1B_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_0079, 0x01, &notify_payload),
+        ]
+        .concat();
+        let pv = [
+            ttlv_test_item(0x0042_006A, 0x02, &3_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_006B, 0x02, &0_i32.to_be_bytes()),
+        ]
+        .concat();
+        let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
+        let bytes = ttlv_test_item(
+            0x0042_0078,
+            0x01,
+            &[
+                ttlv_test_item(0x0042_0077, 0x01, &header),
+                ttlv_test_item(0x0042_000F, 0x01, &item),
+            ]
+            .concat(),
+        );
+        let mut batch = ptr::null_mut();
+        assert_eq!(
+            client_abi::kmipkit_incoming_server_batch_decode_ttlv(
+                bytes.as_ptr(),
+                bytes.len() as u64,
+                limits,
+                &raw mut batch,
+            ),
+            SUCCESS
+        );
+        let mut uid = kmipkit_unique_identifier_v1_t {
+            struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+            abi_version: 1,
+            kind: 0,
+            reserved: 0,
+            text_data: ptr::null(),
+            text_length: 0,
+            enumeration_value: 0,
+            integer_value: 0,
+        };
+        let mut attrs = ptr::null_mut();
+        let mut deleted = ptr::null_mut();
+        // SAFETY: the input bytes and all output handles remain live for the synchronous call.
+        assert_eq!(
+            unsafe {
+                client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                    batch,
+                    0,
+                    &raw mut uid,
+                    &raw mut attrs,
+                    &raw mut deleted,
+                )
+            },
+            SUCCESS
+        );
+        assert_eq!(uid.kind, expected_kind);
+        if let Some(expected) = expected_text {
+            assert_eq!(
+                unsafe { std::slice::from_raw_parts(uid.text_data, uid.text_length as usize) },
+                expected
+            );
+        }
+        if let Some(expected) = expected_enumeration {
+            assert_eq!(uid.enumeration_value, expected);
+        }
+        if let Some(expected) = expected_integer {
+            assert_eq!(uid.integer_value, expected);
+        }
+        assert!(!deleted.is_null());
+        kmipkit_ttlv_structure_release(deleted);
+        if !attrs.is_null() {
+            kmipkit_ttlv_structure_release(attrs);
+        }
+        client_abi::kmipkit_incoming_server_batch_release(batch);
+        kmipkit_codec_limits_release(limits);
+    }
 }
