@@ -1056,7 +1056,7 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
         let mut empty = ptr::null_mut();
         assert_eq!(kmipkit_ttlv_structure_create(&raw mut empty), 0);
 
-        let functions = [0x18, 0x1C];
+        let functions = [1, 2];
         let group = b"SymmetricKey";
         let group_span = kmipkit_byte_span_v1_t {
             data: group.as_ptr(),
