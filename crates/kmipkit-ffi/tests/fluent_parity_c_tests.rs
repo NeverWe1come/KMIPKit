@@ -1338,7 +1338,7 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
                 0,
                 1,
                 2,
-                empty,
+                ptr::null_mut(),
                 &raw mut delegated,
             ),
             0
