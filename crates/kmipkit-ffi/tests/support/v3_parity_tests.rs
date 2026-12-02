@@ -1845,6 +1845,7 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
             .concat(),
         ),
         ttlv_test_item(0x0042_000E, 0x05, &3u32.to_be_bytes()),
+        ttlv_test_item(0x0042_000D, 0x02, &2i32.to_be_bytes()),
     ]
     .concat();
     let undo_item = [
@@ -1865,6 +1866,7 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
         0x01,
         &[
             ttlv_test_item(0x0042_0077, 0x01, &undo_header),
+            ttlv_test_item(0x0042_000F, 0x01, &undo_item),
             ttlv_test_item(0x0042_000F, 0x01, &undo_item),
         ]
         .concat(),
@@ -2048,11 +2050,15 @@ fn test_s2c_notify_v2_preserves_text_identifier_and_optional_structures() {
     ]
     .concat();
     let pv = [
-        ttlv_test_item(0x0042_006A, 0x02, &3i32.to_be_bytes()),
-        ttlv_test_item(0x0042_006B, 0x02, &0i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006A, 0x02, &2i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 0x02, &1i32.to_be_bytes()),
     ]
     .concat();
-    let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
+    let header = [
+        ttlv_test_item(0x0042_0069, 0x01, &pv),
+        ttlv_test_item(0x0042_000D, 0x02, &1i32.to_be_bytes()),
+    ]
+    .concat();
     let bytes = ttlv_test_item(
         0x0042_0078,
         0x01,
