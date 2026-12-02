@@ -2110,7 +2110,13 @@ fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
         assert_eq!(uid.kind, expected_kind);
         if let Some(expected) = expected_text {
             assert_eq!(
-                unsafe { std::slice::from_raw_parts(uid.text_data, uid.text_length as usize) },
+                unsafe {
+                    std::slice::from_raw_parts(
+                        uid.text_data,
+                        usize::try_from(uid.text_length)
+                            .expect("the FFI UID text length fits this target"),
+                    )
+                },
                 expected
             );
         }

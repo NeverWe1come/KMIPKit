@@ -12726,6 +12726,7 @@ unsafe extern "C" fn coverage_notify_v7(
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn s2c_capabilities_v3_copies_every_borrowed_field() {
     let structure = make_handle(Kind::Structure, HandleValue::Structure(Structure::new()));
     let structures = [structure];
