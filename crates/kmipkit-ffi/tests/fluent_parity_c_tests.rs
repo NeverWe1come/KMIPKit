@@ -974,6 +974,37 @@ fn native_field_inputs_copy_nested_values_and_reject_invalid_types() {
         );
         kmipkit_ttlv_value_release(value);
 
+        let native_bytes = b"typed-native-value";
+        for item_type in 0x02..=0x0E {
+            let typed = kmipkit_fluent_field_v1_t {
+                tag: 0x0042_0094,
+                item_type,
+                number: 1,
+                bytes: kmipkit_byte_span_v1_t {
+                    data: native_bytes.as_ptr(),
+                    length: native_bytes.len() as u64,
+                },
+                children: ptr::null(),
+                child_count: 0,
+            };
+            assert_eq!(
+                kmipkit_fluent_value_from_field_v1(&raw const typed, &raw mut value),
+                0,
+                "native TTLV item type {item_type:#x} should be accepted"
+            );
+            kmipkit_ttlv_value_release(value);
+        }
+
+        let invalid_boolean = kmipkit_fluent_field_v1_t {
+            item_type: 0x06,
+            number: 2,
+            ..text_field
+        };
+        assert_ne!(
+            kmipkit_fluent_value_from_field_v1(&raw const invalid_boolean, &raw mut value),
+            0
+        );
+
         let invalid = kmipkit_fluent_field_v1_t {
             item_type: u32::MAX,
             ..text_field

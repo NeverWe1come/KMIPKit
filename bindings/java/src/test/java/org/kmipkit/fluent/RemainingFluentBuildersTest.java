@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.kmipkit.client.KmipClient;
+import org.kmipkit.InvalidInputException;
 import org.kmipkit.extensions.AttributeReference;
 import org.kmipkit.extensions.AttributeSet;
 import org.kmipkit.extensions.ClientConfiguration;
@@ -96,6 +97,16 @@ class RemainingFluentBuildersTest {
         assertEquals(List.of(1, 2), masks.masks());
         try (TtlvStructure encoded = masks.toTtlv()) {
             assertEquals(2, encoded.view().itemCount());
+            assertEquals(masks.masks(), ProtectionStorageMasks.fromTtlv(encoded).masks());
+        }
+        CodecLimits limits = CodecLimits.defaults();
+        try (Tag vendorTag = RawTag.fromRaw(0x0054_0001).checked();
+                TtlvValue vendorValue = TtlvValue.TextString(
+                        "vendor".getBytes(StandardCharsets.UTF_8), limits);
+                TtlvItem vendorItem = TtlvItem.create(vendorTag, vendorValue, limits);
+                TtlvStructure vendorFields = TtlvStructure.withItem(
+                        TtlvStructure.create(), vendorItem, limits)) {
+            assertTrue(ProtectionStorageMasks.fromTtlv(vendorFields).masks().isEmpty());
         }
         try (ClientBatch batch = ClientBatch.create()) {
             batch.protocolVersion(new VersionGate.ProtocolVersion(3, 0));
@@ -143,6 +154,8 @@ class RemainingFluentBuildersTest {
              TtlvValue ticketTypeVal = TtlvValue.Enumeration(1L);
              TtlvValue ticketBytesVal = TtlvValue.ByteString(new byte[]{1, 2}, limits);
              TtlvItem descItem = TtlvItem.create(descTag, textVal, limits);
+             TtlvStructure unexpectedMasks = TtlvStructure.withItem(
+                     TtlvStructure.create(), descItem, limits);
              TtlvItem ttItem = TtlvItem.create(ticketTypeTag, ticketTypeVal, limits);
              TtlvItem tvItem = TtlvItem.create(ticketValTag, ticketBytesVal, limits);
              TtlvStructure ticketStruct = TtlvStructure.withItem(
@@ -238,6 +251,8 @@ class RemainingFluentBuildersTest {
                     imp, interop, join, log, login, logout, modAttr, lease, pkcs11, poll, process,
                     query, qar, reprov, rngRet, rngSeed, setCons, setDef, setRole, validate, adjAttr);
             assertEquals(30, all.size());
+            assertThrows(InvalidInputException.class,
+                    () -> ProtectionStorageMasks.fromTtlv(unexpectedMasks));
             for (TypedOperationBuilder<?> b : all) {
                 b.validate();
                 try (ClientBatchItem item = b.toBatchItem()) {

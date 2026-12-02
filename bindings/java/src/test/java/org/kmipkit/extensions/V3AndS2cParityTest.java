@@ -2178,6 +2178,24 @@ class V3AndS2cParityTest {
             List<AttributeReference> parsedRefs = details.deletedAttributeReferenceList();
             assertEquals(1, parsedRefs.size());
             assertEquals(0x0042_000AL, parsedRefs.get(0).tagValue().orElseThrow());
+            assertEquals(List.of(), AttributeReference.parseFromStructure(null));
+            assertEquals(List.of(), AttributeReference.parseAttributeReferences(null));
+            assertEquals(List.of(), AttributeReference.parseAttributeReferences(new byte[0]));
+            byte[] incompleteReference = ttlvTestItem(
+                    0x0042_0125, 0x01,
+                    ttlvTestItem(0x0042_013B, 0x01,
+                            ttlvTestItem(0x0042_009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8))));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(incompleteReference));
+            byte[] invalidReferenceType = ttlvTestItem(
+                    0x0042_0125, 0x01,
+                    ttlvTestItem(0x0042_013B, 0x07, "invalid".getBytes(StandardCharsets.UTF_8)));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(invalidReferenceType));
+            byte[] notAReferenceStructure = ttlvTestItem(
+                    0x0042_0125, 0x07, "not-structure".getBytes(StandardCharsets.UTF_8));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(notAReferenceStructure));
             details.deletedReferences().close();
             if (details.attributes() != null) details.attributes().close();
 

@@ -1232,6 +1232,53 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
         assert seen[0][0] == UniqueIdentifier.identifier("id-uid-py")
         assert seen[0][1] is not None and len(seen[0][1]) > 0
 
+    version = _test_ttlv_structure(
+        0x420069,
+        _ttlv_test_item(0x42006A, 2, _int_val(3)),
+        _ttlv_test_item(0x42006B, 2, _int_val(0)),
+    )
+    header = _test_ttlv_structure(
+        0x420077,
+        version,
+        _ttlv_test_item(0x42000D, 2, _int_val(1)),
+    )
+    query_payload = _test_ttlv_structure(0x420079, _test_ttlv_enumeration(0x420074, 1))
+    query_item = _test_ttlv_structure(
+        0x42000F,
+        _test_ttlv_enumeration(0x42005C, 0x18),
+        _ttlv_test_item(0x420093, 8, b"query-v3"),
+        query_payload,
+    )
+    query_batch_bytes = _test_ttlv_structure(0x420078, header, query_item)
+
+    with _make_structure_helper([], limits) as rich_structure:
+        capabilities = S2cCapabilities(
+            operations=[0x18, 0x1C],
+            object_types=[1, 2],
+            vendor_identification="python-v3",
+            server_information=rich_structure,
+            application_namespaces=["urn:python:v3"],
+            attestation_types=[1],
+            rng_parameters=[rich_structure],
+            profile_information=[rich_structure],
+            validation_information=[rich_structure],
+            capability_information=[rich_structure],
+            client_registration_methods=[1],
+            defaults_information=rich_structure,
+            protection_storage_masks=rich_structure,
+            credential_information=[rich_structure],
+        )
+
+        class _RichQueryHandler(ServerRequestHandler):
+            def handle_query(self, item_view, query_function_flags):
+                return capabilities, S2cOperationResult.success()
+
+        with IncomingServerBatch.decode_ttlv(query_batch_bytes, limits) as query_batch:
+            with ServerRequestDispatcher.create() as dispatcher:
+                with dispatcher.dispatch_v6(query_batch, _RichQueryHandler()) as response:
+                    with response.batch_item_at(0) as item:
+                        assert item.result_status == 0
+
 
 
 @pytest.mark.parametrize("major,minor", [(2, 1), (3, 0)])
