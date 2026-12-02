@@ -515,6 +515,7 @@ def test_client_listener_end_to_end_network_exchange() -> None:
             ctx = ssl.create_default_context(
                 ssl.Purpose.SERVER_AUTH, cafile=str(_FIXTURES / "server-cert.pem")
             )
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             ctx.load_cert_chain(
                 certfile=str(_FIXTURES / "client-cert.pem"),
                 keyfile=str(_FIXTURES / "client-key.pem"),

@@ -16,15 +16,23 @@ macro_rules! impl_kmip30_builder_methods {
             }
 
             /// Validates the semantic inputs held by the builder without sending.
-            /// The selected protocol version and typed request are checked again before transport.
             ///
             /// # Errors
             ///
             /// Returns [`FluentBuildError::InvalidRequest`] when locally decidable
-            /// KMIP 3.0 payload invariants fail (such as mismatched credential type
-            /// or invalid deactivation reason structure).
+            /// KMIP 3.0 payload invariants fail.
             pub fn validate(&self) -> Result<(), FluentBuildError> {
                 self.validate_request()
+            }
+
+            /// Validates the builder inputs and builds the existing typed request variant.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`FluentBuildError::InvalidRequest`] when validation fails.
+            pub fn build_request(self) -> Result<ClientRequest, FluentBuildError> {
+                self.validate_request()?;
+                Ok(self.into_parts().1)
             }
 
             /// Builds the existing typed request variant.
@@ -36,8 +44,13 @@ macro_rules! impl_kmip30_builder_methods {
             /// Converts the request to one typed batch item for explicit batching.
             #[must_use]
             pub fn to_batch_item(self) -> ClientBatchItem {
-                let (_, request) = self.into_parts();
-                ClientBatchItem::new(request)
+                kmip30_to_batch_item(self)
+            }
+
+            /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+            #[must_use]
+            pub fn to_batch(self) -> ClientBatch {
+                kmip30_to_batch(self)
             }
 
             /// Executes exactly one typed exchange.
@@ -48,8 +61,7 @@ macro_rules! impl_kmip30_builder_methods {
                 self,
                 limits: &kmipkit_ttlv::codec::CodecLimits,
             ) -> Result<ClientBatchItemResponse, ClientError> {
-                let (execution, request) = self.into_parts();
-                execution.execute(request, limits)
+                kmip30_execute(self, limits)
             }
         }
     };

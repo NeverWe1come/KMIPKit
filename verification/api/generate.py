@@ -3143,7 +3143,7 @@ def _append_unmodeled_c_abi(baseline: str, generated: str) -> str:
     """Append generated C declarations absent from the compatibility baseline."""
     symbol_patterns = (
         re.compile(r"^#define\s+(\w+)\b", re.MULTILINE),
-        re.compile(r"^typedef\s+.*?\b(\w+)\s*;\s*$", re.MULTILINE),
+        re.compile(r"^typedef[ \t]+[^;\r\n]*\b(\w+)[ \t]*;[ \t]*$", re.MULTILINE),
         re.compile(r"^struct\s+(\w+)\s*\{", re.MULTILINE),
         re.compile(r"^(?:int32_t|void)\s+(\w+)\s*\(", re.MULTILINE),
     )
@@ -3151,6 +3151,10 @@ def _append_unmodeled_c_abi(baseline: str, generated: str) -> str:
         match.group(1)
         for pattern in symbol_patterns
         for match in pattern.finditer(baseline)
+    }
+    existing_struct_definitions = {
+        match.group(1)
+        for match in re.finditer(r"^struct\s+(\w+)\s*\{", baseline, re.MULTILINE)
     }
     additions: list[str] = []
     generated_lines = generated.splitlines()
@@ -3186,8 +3190,9 @@ def _append_unmodeled_c_abi(baseline: str, generated: str) -> str:
                 if generated_lines[index].strip() == "};":
                     break
                 index += 1
-            if declaration_name and declaration_name not in existing:
+            if declaration_name and declaration_name not in existing_struct_definitions:
                 additions.extend(block)
+                existing_struct_definitions.add(declaration_name)
                 existing.add(declaration_name)
             index += 1
             continue

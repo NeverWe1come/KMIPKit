@@ -898,8 +898,14 @@ pub extern "C" fn kmipkit_kmip30_operation_builder_set_deactivation_reason(
 }
 
 /// Sets the typed Deactivation Reason (code plus optional UTF-8 message) on a Deactivate builder.
+///
+/// # Safety
+///
+/// `builder` must be a valid handle returned by this API. If `message` is non-null,
+/// it must point to a readable `kmipkit_byte_span_v1_t` whose data is valid for
+/// the duration of this call.
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
+pub unsafe extern "C" fn kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
     builder: *mut kmipkit_kmip30_operation_builder_t,
     code: u32,
     message: *const kmipkit_byte_span_v1_t,
