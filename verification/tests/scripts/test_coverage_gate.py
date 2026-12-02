@@ -1475,6 +1475,14 @@ pub struct Callbacks {
                 GATE._FFI_COVERAGE_MINIMUM - 1, 100, GATE._FFI_COVERAGE_MINIMUM
             )
         )
+        self.assertTrue(
+            GATE.meets_threshold(GATE._JNI_COVERAGE_MINIMUM, 100, GATE._JNI_COVERAGE_MINIMUM)
+        )
+        self.assertFalse(
+            GATE.meets_threshold(
+                GATE._JNI_COVERAGE_MINIMUM - 1, 100, GATE._JNI_COVERAGE_MINIMUM
+            )
+        )
         self.assertEqual("not applicable", GATE.changed_code_result(set(), {}))
 
     def test_aggregation_fails_when_an_executable_production_file_is_absent_from_reports(self) -> None:
