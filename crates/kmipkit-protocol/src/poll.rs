@@ -145,6 +145,25 @@ impl<'a> PollResponse<'a> {
         item: ResponseBatchItemView<'a>,
         original_operation: Option<u32>,
     ) -> Result<Self, AsynchronousOperationError> {
+        Self::try_from_polled_operation_item_for_operation_with_ephemeral(
+            item,
+            original_operation,
+            None,
+        )
+    }
+
+    /// Parses a Poll response, validating any terminal payload against the
+    /// synchronous response validator of `original_operation` while respecting
+    /// any `Ephemeral` mode from the originating request.
+    ///
+    /// # Errors
+    /// Rejects malformed result or payload fields, synchronous payload rule
+    /// violations, and Pending under another opcode.
+    pub fn try_from_polled_operation_item_for_operation_with_ephemeral(
+        item: ResponseBatchItemView<'a>,
+        original_operation: Option<u32>,
+        ephemeral: Option<crate::EphemeralMode>,
+    ) -> Result<Self, AsynchronousOperationError> {
         let result = operation_result(item)?;
         let Some(received_op) = item.operation() else {
             return Err(AsynchronousOperationError::UnexpectedOperation);
@@ -174,7 +193,32 @@ impl<'a> PollResponse<'a> {
             Some(received_op)
         };
 
-        if let Some(op) = target_op {
+        if result.status().raw() == 0
+            && matches!(
+                ephemeral,
+                Some(crate::EphemeralMode::Empty | crate::EphemeralMode::UniqueIdentifier)
+            )
+        {
+            let shape_ok = match ephemeral {
+                Some(crate::EphemeralMode::Empty) => item
+                    .with_response_payload(|payload| payload.children().is_empty())
+                    .unwrap_or(false),
+                Some(crate::EphemeralMode::UniqueIdentifier) => item
+                    .with_response_payload(|payload| {
+                        let fields = payload.children();
+                        if target_op == Some(0x0000_000A) {
+                            fields.len() == 1 && fields[0].tag().raw() == 0x0042_0094
+                        } else {
+                            true
+                        }
+                    })
+                    .unwrap_or(false),
+                _ => true,
+            };
+            if !shape_ok {
+                return Err(AsynchronousOperationError::MalformedResponsePayload);
+            }
+        } else if let Some(op) = target_op {
             item.with_retagged_operation(op, |retagged| {
                 validate_terminal_operation_payload(op, retagged)
             })

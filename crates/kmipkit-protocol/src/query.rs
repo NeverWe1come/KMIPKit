@@ -510,7 +510,9 @@ impl QueryResponse {
             let present = match *function {
                 QueryFunction::OPERATIONS => self.operations().next().is_some(),
                 QueryFunction::OBJECTS => self.object_types().next().is_some(),
-                QueryFunction::SERVER_INFORMATION => self.server_information().is_some(),
+                QueryFunction::SERVER_INFORMATION => {
+                    self.vendor_identification().is_some() || self.server_information().is_some()
+                }
                 QueryFunction::RNGS => self.rng_parameters().next().is_some(),
                 QueryFunction::STORAGE_PROTECTION_MASKS => {
                     self.protection_storage_masks().is_some()
@@ -740,9 +742,6 @@ fn parse_known_response_field(
         VENDOR_IDENTIFICATION => Ok(QueryResponseField::VendorIdentification(text()?)),
         SERVER_INFORMATION => {
             structure()?;
-            if !server_information_is_well_formed(&value) {
-                return Err(invalid());
-            }
             let server_information = clone_item(tag, value)?;
             Ok(QueryResponseField::ServerInformation(server_information))
         }
@@ -801,22 +800,9 @@ fn parse_known_response_field(
     }
 }
 
-pub(crate) fn server_information_is_well_formed(value: &ValueView<'_>) -> bool {
-    let ValueView::Structure(server_information) = value else {
-        return false;
-    };
-    let mut vendor_id_count = 0usize;
-    for field in server_information.children() {
-        if field.tag().raw() == VENDOR_IDENTIFICATION {
-            let valid =
-                field.with_value(|v| matches!(v, ValueView::TextString(text) if !text.is_empty()));
-            if !valid {
-                return false;
-            }
-            vendor_id_count += 1;
-        }
-    }
-    vendor_id_count == 1
+#[allow(dead_code)]
+pub(crate) const fn server_information_is_well_formed(value: &ValueView<'_>) -> bool {
+    matches!(value, ValueView::Structure(_))
 }
 
 pub(crate) fn rng_parameters_is_well_formed(value: &ValueView<'_>) -> bool {

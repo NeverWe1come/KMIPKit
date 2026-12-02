@@ -11307,16 +11307,6 @@ fn parse_s2c_capabilities_v1(
         let text = std::str::from_utf8(span).map_err(|_| ERROR_INVALID_INPUT)?;
         if !text.is_empty() {
             caps.set_vendor_identification(text);
-            // The legacy capability ABI only carries the vendor string.
-            // Preserve it as explicit information as well as the top-level field.
-            let mut information = Structure::new();
-            let field = Item::new(
-                Tag::from(kmipkit_ttlv::KmipTag::VendorIdentification),
-                Value::text_string(text.to_owned()),
-            )
-            .map_err(model_status)?;
-            information.try_push(field).map_err(model_status)?;
-            caps.set_server_information(information);
         }
     }
     if cap_ref.extension_tags_count > 0 {

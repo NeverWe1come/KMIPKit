@@ -893,6 +893,7 @@ impl ClientRequest {
 
     fn response_context(&self) -> Option<CryptographicOperationResponseContext> {
         match self {
+            Self::Encrypt(request) => Some(request.response_context()),
             Self::Hash(request) => Some(request.response_context()),
             Self::Mac(request) => Some(request.response_context()),
             Self::MacVerify(request) => Some(request.verification_response_context()),
@@ -5366,10 +5367,17 @@ fn take_single_response(
 /// scope, limits, redaction, and transport boundaries.
 const MAX_TRACKED_PENDING_OPERATIONS: usize = 256;
 
+#[derive(Clone, Copy)]
+struct MultipartEncryptGcmContext {
+    tag_bytes: Option<usize>,
+    iv_bits: Option<i32>,
+}
+
 pub struct Client {
     transport: ClientTransport,
     configuration: ClientConfiguration,
     pending_operations: Vec<(Zeroizing<Vec<u8>>, BatchIdentity)>,
+    multipart_encrypt_contexts: Vec<(Zeroizing<Vec<u8>>, MultipartEncryptGcmContext)>,
     #[cfg(test)]
     request_owner_observer: Option<private_wire_writer::ZeroizationObserver>,
     #[cfg(test)]
@@ -5955,6 +5963,7 @@ impl Client {
             transport,
             configuration,
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             #[cfg(test)]
             request_owner_observer: None,
             #[cfg(test)]
@@ -6191,6 +6200,7 @@ impl Client {
             .map(BatchIdentity::from_request)
             .collect::<Vec<_>>();
         self.attach_pending_poll_identities(&mut request_identities);
+        self.attach_multipart_encrypt_contexts(&mut request_identities);
         let maximum_response_size = maximum_response_size_for_batch(&batch, limits);
         let request_message =
             build_and_validate_request_message(batch, &options, maximum_response_size)?;
@@ -6255,6 +6265,7 @@ impl Client {
         }
 
         self.update_pending_operations(&request_identities, &validated_response);
+        self.update_multipart_encrypt_contexts(&request_identities, &validated_response);
         Ok(validated_response)
     }
 
@@ -7313,6 +7324,7 @@ impl Client {
             transport: ClientTransport::RawTls(transport),
             configuration,
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             #[cfg(test)]
             request_owner_observer: None,
             #[cfg(test)]
@@ -8338,6 +8350,45 @@ impl Client {
         )?;
         if outcome.result().status().raw() != RESULT_STATUS_PENDING {
             self.remove_pending_operation(&correlation);
+            if let Some(tracked) = tracked_original.as_ref()
+                && tracked.operation == ENCRYPT_OPERATION
+            {
+                if tracked.multipart_final {
+                    if let Some(corr) = tracked.multipart_correlation.as_deref() {
+                        self.remove_multipart_encrypt_context(corr);
+                    }
+                } else if tracked.response_context
+                    == Some(CryptographicOperationResponseContext::MultipartNonFinal)
+                    && outcome.result().status().raw() == 0
+                    && (tracked.gcm_declared_tag_bytes.is_some() || tracked.gcm_iv_bits.is_some())
+                {
+                    let maybe_corr = outcome
+                        .with_response_payload(|payload| {
+                            payload
+                                .children()
+                                .iter()
+                                .find(|field| field.tag().raw() == 0x0042_00D6)
+                                .and_then(|field| {
+                                    field.with_value(|value| match value {
+                                        ValueView::ByteString(bytes) => {
+                                            Some(Zeroizing::new(bytes.to_vec()))
+                                        }
+                                        _ => None,
+                                    })
+                                })
+                        })
+                        .flatten();
+                    if let Some(corr) = maybe_corr {
+                        self.record_multipart_encrypt_context(
+                            &corr,
+                            MultipartEncryptGcmContext {
+                                tag_bytes: tracked.gcm_declared_tag_bytes,
+                                iv_bits: tracked.gcm_iv_bits,
+                            },
+                        );
+                    }
+                }
+            }
         }
         Ok(outcome)
     }
@@ -8710,6 +8761,99 @@ impl Client {
         }
     }
 
+    fn find_multipart_encrypt_context(
+        &self,
+        correlation: &[u8],
+    ) -> Option<MultipartEncryptGcmContext> {
+        self.multipart_encrypt_contexts
+            .iter()
+            .rev()
+            .find(|(stored, _)| stored.as_slice() == correlation)
+            .map(|(_, context)| *context)
+    }
+
+    fn record_multipart_encrypt_context(
+        &mut self,
+        correlation: &[u8],
+        context: MultipartEncryptGcmContext,
+    ) {
+        self.remove_multipart_encrypt_context(correlation);
+        if self.multipart_encrypt_contexts.len() >= MAX_TRACKED_PENDING_OPERATIONS {
+            self.multipart_encrypt_contexts.remove(0);
+        }
+        self.multipart_encrypt_contexts
+            .push((Zeroizing::new(correlation.to_vec()), context));
+    }
+
+    fn remove_multipart_encrypt_context(&mut self, correlation: &[u8]) {
+        self.multipart_encrypt_contexts
+            .retain(|(stored, _)| stored.as_slice() != correlation);
+    }
+
+    fn attach_multipart_encrypt_contexts(&self, request_identities: &mut [BatchIdentity]) {
+        for identity in request_identities {
+            if identity.operation != ENCRYPT_OPERATION
+                || identity.response_context
+                    != Some(CryptographicOperationResponseContext::MultipartFinal)
+            {
+                continue;
+            }
+            let Some(correlation) = identity.multipart_correlation.as_deref() else {
+                continue;
+            };
+            if let Some(saved) = self.find_multipart_encrypt_context(correlation) {
+                identity.gcm_tag_bytes = identity.gcm_tag_bytes.or(saved.tag_bytes);
+                identity.gcm_iv_bits = identity.gcm_iv_bits.or(saved.iv_bits);
+            }
+        }
+    }
+
+    fn update_multipart_encrypt_contexts(
+        &mut self,
+        request_identities: &[BatchIdentity],
+        response: &ClientBatchResponse,
+    ) {
+        for (req_identity, resp_item) in request_identities.iter().zip(response.items.iter()) {
+            if req_identity.operation == POLL_OPERATION {
+                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_))
+                    && let Some(tracked) = req_identity.poll_tracked_original.as_deref()
+                    && tracked.operation == ENCRYPT_OPERATION
+                    && tracked.multipart_final
+                    && let Some(corr) = tracked.multipart_correlation.as_deref()
+                {
+                    self.remove_multipart_encrypt_context(corr);
+                }
+                continue;
+            }
+            if req_identity.operation != ENCRYPT_OPERATION {
+                continue;
+            }
+            if req_identity.multipart_final {
+                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_))
+                    && let Some(corr) = req_identity.multipart_correlation.as_deref()
+                {
+                    self.remove_multipart_encrypt_context(corr);
+                }
+            } else if req_identity.response_context
+                == Some(CryptographicOperationResponseContext::MultipartNonFinal)
+                && let ClientBatchOutcome::Encrypt(enc_resp) = &resp_item.outcome
+                && let Some(corr) = enc_resp.correlation_value()
+                && (req_identity.gcm_declared_tag_bytes.is_some()
+                    || req_identity.gcm_iv_bits.is_some())
+            {
+                corr.with_bytes(|bytes| {
+                    self.record_multipart_encrypt_context(
+                        bytes,
+                        MultipartEncryptGcmContext {
+                            tag_bytes: req_identity.gcm_declared_tag_bytes,
+                            iv_bits: req_identity.gcm_iv_bits,
+                        },
+                    );
+                });
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn for_test<T: Transport + 'static>(transport: T) -> Self {
         Self::for_test_with_configuration(transport, empty_test_configuration())
@@ -8727,6 +8871,7 @@ impl Client {
             )),
             configuration: empty_test_configuration(),
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             request_owner_observer: None,
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8742,6 +8887,7 @@ impl Client {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration,
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             request_owner_observer: None,
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8757,6 +8903,7 @@ impl Client {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration: empty_test_configuration(),
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             request_owner_observer: Some(observer),
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8773,6 +8920,7 @@ impl Client {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration,
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             request_owner_observer: Some(observer),
             pending_owner_observer: None,
             limits_identity_observer: None,
@@ -8788,6 +8936,7 @@ impl Client {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration: empty_test_configuration(),
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             request_owner_observer: None,
             pending_owner_observer: None,
             limits_identity_observer: Some(observer),
@@ -8804,6 +8953,7 @@ impl Client {
             transport: ClientTransport::Test(TestTransport::new(transport)),
             configuration: empty_test_configuration(),
             pending_operations: Vec::new(),
+            multipart_encrypt_contexts: Vec::new(),
             request_owner_observer: Some(request_observer),
             pending_owner_observer: Some(pending_observer),
             limits_identity_observer: None,
@@ -9954,6 +10104,9 @@ pub(super) struct BatchIdentity {
     pub(super) gcm_iv_bits: Option<i32>,
     pub(super) gcm_random_iv_bits: Option<i32>,
     pub(super) gcm_tag_bytes: Option<usize>,
+    pub(super) gcm_declared_tag_bytes: Option<usize>,
+    pub(super) multipart_correlation: Option<Zeroizing<Vec<u8>>>,
+    pub(super) multipart_final: bool,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
@@ -9984,6 +10137,20 @@ impl BatchIdentity {
             gcm_tag_bytes: match &item.request {
                 ClientRequest::Encrypt(request) => request.expected_gcm_tag_bytes(),
                 _ => None,
+            },
+            gcm_declared_tag_bytes: match &item.request {
+                ClientRequest::Encrypt(request) => request.declared_gcm_tag_bytes(),
+                _ => None,
+            },
+            multipart_correlation: match &item.request {
+                ClientRequest::Encrypt(request) => request
+                    .correlation_value()
+                    .map(|bytes| Zeroizing::new(bytes.with_bytes(<[u8]>::to_vec))),
+                _ => None,
+            },
+            multipart_final: match &item.request {
+                ClientRequest::Encrypt(request) => request.final_indicator() == Some(true),
+                _ => false,
             },
             terminal_response: false,
             response_context: item.request.response_context(),
@@ -10029,6 +10196,9 @@ impl BatchIdentity {
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
+            gcm_declared_tag_bytes: None,
+            multipart_correlation: None,
+            multipart_final: false,
             terminal_response: item
                 .result_status()
                 .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
@@ -10330,10 +10500,19 @@ fn validate_response_inner(
         {
             observer.expect_initialized_len(pending.asynchronous_correlation_value.len());
         }
-        let ephemeral_unique_identifiers = if request_identity.ephemeral
+        let effective_ephemeral = request_identity.ephemeral.or_else(|| {
+            request_identity
+                .poll_tracked_original
+                .as_deref()
+                .and_then(|tracked| tracked.ephemeral)
+        });
+        let ephemeral_unique_identifiers = if effective_ephemeral
             == Some(kmipkit_protocol::EphemeralMode::UniqueIdentifier)
-            && matches!(outcome, ClientBatchOutcome::Ephemeral { .. })
-        {
+            && item.result_status().is_some_and(|status| status.raw() == 0)
+            && matches!(
+                outcome,
+                ClientBatchOutcome::Ephemeral { .. } | ClientBatchOutcome::Poll(_)
+            ) {
             item.with_response_payload(|payload| {
                 payload
                     .children()
@@ -11462,6 +11641,9 @@ fn validate_async_response(
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
+        gcm_declared_tag_bytes: None,
+        multipart_correlation: None,
+        multipart_final: false,
         terminal_response: false,
         operation,
         unique_batch_item_id: None,
@@ -11540,9 +11722,11 @@ fn parse_async_operation_result(
 ) -> Result<(KmipOperationResult, Option<CancellationResult>), ProtocolError> {
     match kind {
         ClientOperation::Poll => {
-            let typed = PollResponse::try_from_polled_operation_item_for_operation(
+            let poll_ephemeral = poll_tracked_original.and_then(|tracked| tracked.ephemeral);
+            let typed = PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
                 item,
                 poll_original_operation,
+                poll_ephemeral,
             )
             .map_err(asynchronous_operation_error)?;
             if !typed.is_pending()

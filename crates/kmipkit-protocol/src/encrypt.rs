@@ -125,12 +125,13 @@ impl EncryptRequest {
     }
 
     /// Returns the expected server-generated GCM IV length in bits when this
-    /// request asks for `Random IV = true`.
+    /// request asks for `Random IV = true` without supplying an explicit
+    /// `IV/Counter/Nonce`.
     #[must_use]
     pub fn expected_gcm_random_iv_bits(&self) -> Option<i32> {
         let initial_or_single =
             self.correlation_value.is_none() || self.init_indicator == Some(true);
-        if !initial_or_single {
+        if !initial_or_single || self.iv_counter_nonce.is_some() {
             return None;
         }
         self.cryptographic_parameters
@@ -140,23 +141,55 @@ impl EncryptRequest {
             })
     }
 
-    /// Returns the expected GCM Authenticated Encryption Tag length in bytes
-    /// when required for this request.
+    /// Returns the GCM `Tag Length` in bytes declared in `Cryptographic Parameters`,
+    /// regardless of multipart framing.
     #[must_use]
-    pub fn expected_gcm_tag_bytes(&self) -> Option<usize> {
-        let context = crate::cryptographic_operation::response_context_from_framing(
-            self.correlation_value.is_some(),
-            self.init_indicator,
-            self.final_indicator,
-        );
-        if context == crate::CryptographicOperationResponseContext::MultipartNonFinal {
-            return None;
-        }
+    pub fn declared_gcm_tag_bytes(&self) -> Option<usize> {
         self.cryptographic_parameters
             .as_ref()
             .and_then(|parameters| {
                 crate::cryptographic_parameters::gcm_tag_length_bytes(&parameters.view())
             })
+    }
+
+    /// Returns the optional multipart Correlation Value Byte String.
+    #[must_use]
+    pub const fn correlation_value(&self) -> Option<&SecretBytes> {
+        self.correlation_value.as_ref()
+    }
+
+    /// Returns the optional caller-controlled Init Indicator.
+    #[must_use]
+    pub const fn init_indicator(&self) -> Option<bool> {
+        self.init_indicator
+    }
+
+    /// Returns the optional caller-controlled Final Indicator.
+    #[must_use]
+    pub const fn final_indicator(&self) -> Option<bool> {
+        self.final_indicator
+    }
+
+    /// Classifies this Encrypt request's multipart framing context.
+    #[must_use]
+    pub fn response_context(&self) -> crate::CryptographicOperationResponseContext {
+        crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        )
+    }
+
+    /// Returns the expected GCM Authenticated Encryption Tag length in bytes
+    /// when required for this request.
+    #[must_use]
+    pub fn expected_gcm_tag_bytes(&self) -> Option<usize> {
+        if self.response_context()
+            == crate::CryptographicOperationResponseContext::MultipartNonFinal
+        {
+            return None;
+        }
+        self.declared_gcm_tag_bytes()
     }
 
     pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {

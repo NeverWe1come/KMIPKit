@@ -530,19 +530,14 @@ impl ServerQueryResponse {
         if self
             .requested_functions
             .contains(&QueryFunction::SERVER_INFORMATION)
+            && self
+                .vendor_identification
+                .as_deref()
+                .is_none_or(str::is_empty)
             && self.server_information.is_none()
         {
             return Err(invalid_extension_information(
-                "Query Server Information requires Server Information",
-            ));
-        }
-        if let Some(ref info) = self.server_information
-            && !crate::query::server_information_is_well_formed(&ValueView::Structure(
-                info.0.view(),
-            ))
-        {
-            return Err(invalid_extension_information(
-                "Server Information requires Vendor Identification",
+                "Query Server Information requires Vendor Identification or Server Information",
             ));
         }
         for rng in &self.rng_parameters {
