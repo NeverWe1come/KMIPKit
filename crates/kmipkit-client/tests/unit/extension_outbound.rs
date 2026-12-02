@@ -706,6 +706,37 @@ fn every_shared_outbound_fixture_runs_through_the_fake_transport_in_both_orders(
 }
 
 #[test]
+fn fluent_builder_attaches_only_a_registry_validated_message_extension() {
+    let configuration = request_configuration(&[("fluent.example", "typed-extension", "fluent")]);
+    let extension = validated_request_extension(
+        configuration.extension_registry(),
+        "fluent.example",
+        "typed-extension",
+        "fluent",
+        b"fluent-builder-secret",
+        true,
+    );
+    let observer = ZeroizationObserver::new(None);
+    let mut fixture = client_for(
+        ExchangeScript::Success {
+            response: response_success(),
+            request_write_chunks: Vec::new(),
+        },
+        &observer,
+        configuration,
+    );
+
+    let batch = fixture
+        .client
+        .request()
+        .ping()
+        .with_message_extension(extension)
+        .to_batch()
+        .expect("the validated extension remains attached to a valid fluent request");
+    assert_eq!(batch.items()[0].extension_count(), 1);
+}
+
+#[test]
 fn secret_request_owner_lives_through_success_and_zeroizes_before_release() {
     let observer = ZeroizationObserver::new(None);
     let configuration = request_configuration(&[("vendor.secret", "secret", "secret-v1")]);

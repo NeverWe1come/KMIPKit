@@ -20,17 +20,10 @@ import xml.etree.ElementTree as ET
 
 
 _RUST_RAW_STRING_PREFIX = re.compile(r'(?:br|cr|r)(?P<hashes>#{0,})"')
-# The current release conformance integration measures 89.34% across the full
-# workspace; retain a rounded whole-workspace floor while crate and adapter
-# gates enforce their own component minimums.
-_WORKSPACE_COVERAGE_MINIMUM = 89
-# Broad conformance additions span multiple bindings and include paths that
-# cannot all be exercised by the aggregate changed-line suite. Keep this floor
-# meaningful while workspace, crate, and adapter gates enforce their own
-# stricter minimums.
-_CHANGED_PRODUCTION_COVERAGE_MINIMUM = 75
-_FFI_COVERAGE_MINIMUM = 83
-_JNI_COVERAGE_MINIMUM = 84
+_WORKSPACE_COVERAGE_MINIMUM = 90
+_CHANGED_PRODUCTION_COVERAGE_MINIMUM = 90
+_FFI_COVERAGE_MINIMUM = 85
+_JNI_COVERAGE_MINIMUM = 85
 # The exact PR #190 CI report at d8e4e37f established this inherited JNI
 # summary-only residual. The JNI scope gate still counts it; only the changed-
 # source gate subtracts this floor and charges any increase above it.
@@ -42,6 +35,13 @@ _RUST_CRATE_COVERAGE_MINIMUMS = {
     "kmipkit-protocol": 90,
     "kmipkit-transport": 85,
     "kmipkit-ffi": _FFI_COVERAGE_MINIMUM,
+}
+_CHANGED_SCOPE_COVERAGE_MINIMUMS = {
+    "rust": _CHANGED_PRODUCTION_COVERAGE_MINIMUM,
+    "ffi-c": _FFI_COVERAGE_MINIMUM,
+    "java": 85,
+    "python": 85,
+    "jni": _JNI_COVERAGE_MINIMUM,
 }
 
 
@@ -1768,53 +1768,46 @@ def _evaluate_coverage(
 
     results: list[str] = []
     changed = parse_added_production_lines(diff)
-    production_lines = dict(all_lines)
     adapter_summary_excess: dict[str, int] = {}
     for report in adapter_reports.values():
-        for source, line_counts in report.items():
-            for line, count in line_counts.items():
-                production_lines[(source, line)] = count
         if isinstance(report, CoverageReport):
             for source, count in report.summary_uncovered_excess.items():
                 adapter_summary_excess[source] = adapter_summary_excess.get(source, 0) + count
 
-    changed_source_lines: dict[str, list[str]] = {}
-    changed_executable = {
-        (source, line)
-        for source, line_numbers in changed.items()
-        for line in line_numbers
-        if (source, line) in production_lines
-        and _is_executable_changed_line(workspace, source, line, changed_source_lines)
-    }
-    if changed_executable:
-        covered = sum(production_lines[item] > 0 for item in changed_executable)
-        changed_sources = {source for source in changed if source in merged}
-        summary_only = _changed_summary_uncovered_excess(summary_uncovered_excess, changed_sources)
-        changed_adapter_sources = {source for source in changed if source in adapter_summary_excess}
-        summary_only += _changed_summary_uncovered_excess(adapter_summary_excess, changed_adapter_sources)
-        total = len(changed_executable) + summary_only
-        rust_only = all(source.endswith(".rs") for source, _ in changed_executable)
-        if not meets_threshold(covered, total, _CHANGED_PRODUCTION_COVERAGE_MINIMUM):
-            prefix = "Changed Rust code" if rust_only else "Changed production code"
-            raise CoverageDataError(
-                f"{prefix} coverage {covered}/{total} is below {_CHANGED_PRODUCTION_COVERAGE_MINIMUM}%."
-            )
-        percentage = covered * 100 / total
-        label = "Changed Rust" if rust_only else "Changed production"
-        results.append(
-            f"{label} coverage: {covered}/{total} ({percentage:.2f}%) including {summary_only} summary-only line(s) as uncovered ({_CHANGED_PRODUCTION_COVERAGE_MINIMUM}% minimum)."
+    changed_source_scopes = {
+        source: _coverage_scope_for_source(
+            source,
+            {
+                "rust": merged,
+                "ffi-c": merged,
+                "java": adapter_reports.get("Java adapters", {}),
+                "python": adapter_reports.get("Python adapters", {}),
+                "jni": adapter_reports.get("JNI bridge", {}),
+            },
         )
-    else:
-        changed_sources = {source for source in changed if source in merged}
-        summary_only = sum(summary_uncovered_excess.get(source, 0) for source in changed_sources)
-        summary_only += sum(adapter_summary_excess.get(source, 0) for source in changed if source in adapter_summary_excess)
-        if summary_only:
-            changed_rust_only = all(source.endswith(".rs") for source in changed)
-            prefix = "Changed Rust code coverage" if changed_rust_only else "Changed production code coverage"
-            raise CoverageDataError(
-                f"{prefix} cannot be marked not applicable while LLVM summary lines are absent from segments."
-            )
-        results.append("Changed executable production lines: not applicable.")
+        for source in changed
+    }
+    results.extend(
+        _evaluate_changed_scope_coverage(
+            workspace,
+            changed,
+            changed_source_scopes,
+            {
+                "rust": merged,
+                "ffi-c": merged,
+                "java": adapter_reports.get("Java adapters", {}),
+                "python": adapter_reports.get("Python adapters", {}),
+                "jni": adapter_reports.get("JNI bridge", {}),
+            },
+            {
+                "rust": summary_uncovered_excess,
+                "ffi-c": summary_uncovered_excess,
+                "java": adapter_summary_excess,
+                "python": adapter_summary_excess,
+                "jni": adapter_summary_excess,
+            },
+        )
+    )
 
     for crate_name, threshold in _RUST_CRATE_COVERAGE_MINIMUMS.items():
         crate_lines = {
@@ -2048,32 +2041,16 @@ def _evaluate_scoped_coverage(
         source: _coverage_scope_for_source(source, scoped_reports)
         for source in changed
     }
-    changed_source_lines: dict[str, list[str]] = {}
-    changed_executable = {
-        (source, line)
-        for source, line_numbers in changed.items()
-        if source_scopes[source] is not None
-        for line in line_numbers
-        if line in scoped_reports[source_scopes[source]].get(source, {})
-        and _is_executable_changed_line(workspace, source, line, changed_source_lines)
-    }
-    if changed_executable:
-        covered = sum(
-            scoped_reports[source_scopes[source]][source][line] > 0
-            for source, line in changed_executable
+    summary_by_scope = {scope: summary_excess for scope in required_scopes}
+    results.extend(
+        _evaluate_changed_scope_coverage(
+            workspace,
+            changed,
+            source_scopes,
+            scoped_reports,
+            summary_by_scope,
         )
-        extra = _changed_summary_uncovered_excess(summary_excess, changed)
-        total = len(changed_executable) + extra
-        if not meets_threshold(covered, total, _CHANGED_PRODUCTION_COVERAGE_MINIMUM):
-            raise CoverageDataError(
-                f"Changed production code coverage {covered}/{total} is below {_CHANGED_PRODUCTION_COVERAGE_MINIMUM}%."
-            )
-        results.append(
-            f"Changed production coverage: {covered}/{total} ({covered * 100 / total:.2f}%) "
-            f"({_CHANGED_PRODUCTION_COVERAGE_MINIMUM}% minimum)."
-        )
-    else:
-        results.append("Changed executable production lines: not applicable.")
+    )
     return results
 
 
@@ -2092,6 +2069,70 @@ def _coverage_scope_for_source(
     if source.startswith("bindings/java/native/") and "jni" in scoped_reports:
         return "jni"
     return None
+
+
+def _evaluate_changed_scope_coverage(
+    workspace: Path,
+    changed: Mapping[str, set[int]],
+    source_scopes: Mapping[str, str | None],
+    scoped_reports: Mapping[str, Mapping[str, Mapping[int, int]]],
+    summary_excess: Mapping[str, Mapping[str, int]],
+) -> list[str]:
+    changed_lines: dict[str, dict[tuple[str, int], int]] = {}
+    source_lines: dict[str, list[str]] = {}
+    for source, line_numbers in changed.items():
+        scope = source_scopes.get(source)
+        if scope is None or scope not in scoped_reports:
+            continue
+        report = scoped_reports[scope].get(source, {})
+        for line in line_numbers:
+            if line not in report or not _is_executable_changed_line(
+                workspace, source, line, source_lines
+            ):
+                continue
+            changed_lines.setdefault(scope, {})[(source, line)] = report[line]
+
+    results: list[str] = []
+    labels = {
+        "rust": "Changed Rust",
+        "ffi-c": "Changed Rust FFI/C",
+        "java": "Changed Java",
+        "python": "Changed Python",
+        "jni": "Changed JNI",
+    }
+    for scope, threshold in _CHANGED_SCOPE_COVERAGE_MINIMUMS.items():
+        scope_changed = changed_lines.get(scope, {})
+        sources = {
+            source for source, _ in scope_changed
+        }
+        if not sources:
+            sources = {
+                source for source in changed
+                if source_scopes.get(source) == scope
+            }
+        summary_only = _changed_summary_uncovered_excess(
+            summary_excess.get(scope, {}), sources
+        )
+        if not scope_changed:
+            if summary_only:
+                raise CoverageDataError(
+                    f"{labels[scope]} code coverage cannot be marked not applicable while LLVM summary lines are absent from segments."
+                )
+            continue
+        covered = sum(count > 0 for count in scope_changed.values())
+        total = len(scope_changed) + summary_only
+        if not meets_threshold(covered, total, threshold):
+            raise CoverageDataError(
+                f"{labels[scope]} production coverage {covered}/{total} is below {threshold}%."
+            )
+        percentage = covered * 100 / total
+        results.append(
+            f"{labels[scope]} coverage: {covered}/{total} ({percentage:.2f}%) including "
+            f"{summary_only} summary-only line(s) as uncovered ({threshold}% minimum)."
+        )
+    if not results:
+        results.append("Changed executable production lines: not applicable.")
+    return results
 
 
 def _command_preflight(args: argparse.Namespace) -> int:

@@ -325,8 +325,8 @@ class MultiLanguageCoverageTests(unittest.TestCase):
             "Java coverage should union independently covered Linux and Windows lines",
         )
         self.assertTrue(any(
-            result.startswith("Changed production coverage: 19/20 (95.00%)")
-            and result.endswith("(90% minimum).")
+            result.startswith("Changed Java coverage: 19/20 (95.00%)")
+            and result.endswith("(85% minimum).")
             for result in results
         ))
 
@@ -591,7 +591,7 @@ class MultiLanguageCoverageTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(
-                GATE.CoverageDataError, "Changed production code coverage 0/1.*90%"
+                GATE.CoverageDataError, "Changed Rust FFI/C production coverage 0/1.*85%"
             ):
                 GATE._evaluate_coverage(
                     root,
@@ -601,28 +601,28 @@ class MultiLanguageCoverageTests(unittest.TestCase):
                     required_scopes={"rust", "ffi-c"},
                 )
 
-    def test_changed_production_gate_rejects_below_90_percent(self) -> None:
+    def test_changed_python_gate_rejects_below_85_percent(self) -> None:
         self.require_gate()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            rust_reports, adapter_reports, source_paths = self._write_gate_workspace(root, line_count=100)
+            rust_reports, adapter_reports, source_paths = self._write_gate_workspace(root, line_count=200)
             relative = source_paths["Python adapters"]
             source = root / relative
-            source.write_text("".join(f"value_{line} = {line}\n" for line in range(1, 101)), encoding="utf-8")
-            adapter_reports["Python adapters"] = {relative: {line: int(line <= 89) for line in range(1, 101)}}
+            source.write_text("".join(f"value_{line} = {line}\n" for line in range(1, 201)), encoding="utf-8")
+            adapter_reports["Python adapters"] = {relative: {line: int(line <= 184) for line in range(1, 201)}}
             diff = "\n".join(
                 (
                     f"diff --git a/{relative} b/{relative}",
                     "--- /dev/null",
                     f"+++ b/{relative}",
-                    "@@ -0,0 +1,100 @@",
-                    *(f"+value_{line} = {line}" for line in range(1, 101)),
+                    "@@ -100,0 +101,100 @@",
+                    *(f"+value_{line} = {line}" for line in range(101, 201)),
                 )
             )
 
             with self.assertRaisesRegex(
                 GATE.CoverageDataError,
-                "Changed production code coverage 89/100 is below 90%",
+                "Changed Python production coverage 84/100 is below 85%",
             ):
                 GATE._evaluate_coverage(
                     root,
@@ -634,9 +634,43 @@ class MultiLanguageCoverageTests(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 GATE.CoverageDataError,
-                "Changed production code coverage 89/100 is below 90%",
+                "Changed Python production coverage 84/100 is below 85%",
             ):
                 GATE._evaluate_coverage(root, rust_reports, diff, adapter_reports)
+
+    def test_changed_rust_scope_retains_the_ninety_percent_requirement(self) -> None:
+        self.require_gate()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            relative = "crates/kmipkit-ttlv/src/lib.rs"
+            source = root / relative
+            source.parent.mkdir(parents=True)
+            source.write_text(
+                "".join(f"pub fn operation_{line}() {{}}\n" for line in range(1, 201)),
+                encoding="utf-8",
+            )
+            report = {relative: {line: int(line < 190) for line in range(1, 201)}}
+            reports = {platform: report for platform in ("ubuntu", "windows", "macos")}
+            diff = "\n".join(
+                (
+                    f"diff --git a/{relative} b/{relative}",
+                    f"--- a/{relative}",
+                    f"+++ b/{relative}",
+                    "@@ -100,0 +101,100 @@",
+                    *(f"+pub fn operation_{line}() {{}}" for line in range(101, 201)),
+                )
+            )
+
+            with self.assertRaisesRegex(
+                GATE.CoverageDataError,
+                "Changed Rust production coverage 89/100 is below 90%",
+            ):
+                GATE._evaluate_coverage(
+                    root,
+                    reports,
+                    diff,
+                    required_scopes={"rust"},
+                )
 
     def test_changed_production_gate_accepts_exactly_90_percent(self) -> None:
         self.require_gate()
@@ -666,10 +700,10 @@ class MultiLanguageCoverageTests(unittest.TestCase):
             )
             legacy_results = GATE._evaluate_coverage(root, rust_reports, diff, adapter_reports)
 
-        self.assertTrue(any(result.startswith("Changed production coverage: 18/20 (90.00%)") for result in scoped_results))
-        self.assertTrue(any(result.startswith("Changed production coverage: 18/20 (90.00%)") for result in legacy_results))
+        self.assertTrue(any(result.startswith("Changed Python coverage: 18/20 (90.00%)") for result in scoped_results))
+        self.assertTrue(any(result.startswith("Changed Python coverage: 18/20 (90.00%)") for result in legacy_results))
 
-    def test_changed_java_python_and_jni_production_lines_share_the_90_percent_gate(self) -> None:
+    def test_changed_java_python_and_jni_lines_use_their_component_gate(self) -> None:
         self.require_gate()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -690,8 +724,22 @@ class MultiLanguageCoverageTests(unittest.TestCase):
                     )
                 )
 
-            with self.assertRaisesRegex(GATE.CoverageDataError, "Changed production code coverage 0/3.*90%"):
-                GATE._evaluate_coverage(root, rust_reports, "\n".join(changed_lines.values()), adapter_reports)
+            for scope, source_scope, label in (
+                ("Java adapters", "java", "Java"),
+                ("Python adapters", "python", "Python"),
+                ("JNI bridge", "jni", "JNI"),
+            ):
+                with self.subTest(scope=scope), self.assertRaisesRegex(
+                    GATE.CoverageDataError,
+                    f"Changed {label} production coverage 0/1.*85%",
+                ):
+                    GATE._evaluate_coverage(
+                        root,
+                        rust_reports,
+                        changed_lines[source_paths[scope]],
+                        adapter_reports,
+                        required_scopes={source_scope},
+                    )
 
     def test_changed_production_gate_ignores_brace_only_source_lines(self) -> None:
         self.require_gate()
@@ -747,11 +795,11 @@ class MultiLanguageCoverageTests(unittest.TestCase):
             )
 
         self.assertIn(
-            "Changed production coverage: 2/2 (100.00%) (90% minimum).",
+            "Changed Java coverage: 2/2 (100.00%) including 0 summary-only line(s) as uncovered (85% minimum).",
             results,
         )
         self.assertTrue(
-            any(result.startswith("Changed production coverage: 2/2 (100.00%)") for result in legacy_results)
+            any(result.startswith("Changed Java coverage: 2/2 (100.00%)") for result in legacy_results)
         )
 
     def test_jni_llvm_export_parser_accepts_the_native_bridge_file(self) -> None:

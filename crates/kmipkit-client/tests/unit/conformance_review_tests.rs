@@ -373,6 +373,42 @@ fn fluent_conformance_variants_encode_semantic_payloads() {
 }
 
 #[test]
+fn fluent_builder_applies_batch_envelope_and_zeroizes_unconsumed_secrets() {
+    let (mut client, _, _) = client_for(fixture(Vec::new()));
+    let batch = client
+        .request()
+        .ping()
+        .with_ephemeral(EphemeralMode::UniqueIdentifier)
+        .with_unique_batch_item_id(SecretBytes::new(b"fluent-batch-id".to_vec()))
+        .with_authentication(hashed_password_authentication())
+        .with_client_correlation_value("client-correlation".to_owned())
+        .with_server_correlation_value("server-correlation".to_owned())
+        .with_maximum_response_size(4096)
+        .with_attestation_capable_indicator(Some(false))
+        .with_attestation_type(7)
+        .with_protocol_version(ProtocolVersion::V3_0)
+        .with_request_time_stamp(1_700_000_000)
+        .with_batch_order_option(true)
+        .with_batch_error_continuation_option(1)
+        .with_asynchronous_indicator(2)
+        .with_options(kmipkit_transport::RequestOptions::default())
+        .to_batch()
+        .expect("all fluent envelope fields form a valid Ping batch");
+
+    assert_eq!(batch.items().len(), 1);
+    assert_eq!(batch.items()[0].extension_count(), 0);
+    assert_eq!(batch.request_time_stamp(), Some(1_700_000_000));
+
+    let abandoned = client
+        .request()
+        .ping()
+        .with_unique_batch_item_id(SecretBytes::new(b"discarded-id".to_vec()))
+        .with_client_correlation_value("discarded-client".to_owned())
+        .with_server_correlation_value("discarded-server".to_owned());
+    drop(abandoned);
+}
+
+#[test]
 fn fluent_conformance_policy_and_pkcs11_payloads_encode_semantically() {
     let (mut client, _, _) = client_for(fixture(vec![]));
     let function = client
