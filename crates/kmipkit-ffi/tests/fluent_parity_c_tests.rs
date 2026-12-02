@@ -1196,7 +1196,7 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
             abi_version: 1,
             kind: 1,
             reserved: 0,
-            tag_value: 0x0042_002A,
+            tag_value: 0x0042_0095,
             reserved2: 0,
             vendor_identification_data: ptr::null(),
             vendor_identification_length: 0,
