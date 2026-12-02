@@ -217,7 +217,7 @@ class RemainingFluentBuildersTest {
                      .secretDataType(1).attributeSet(emptyAttrs).protectionStorageMasks(masks);
              LogBuilder log = new LogBuilder(null, utf8);
              LoginBuilder login = new LoginBuilder(null).leaseTimeInterval(60)
-                     .leaseTimeDateTime(1_700_000_000L).requestCount(2).usageLimits(usageLimits);
+                     .requestCount(2).usageLimits(usageLimits);
              LogoutBuilder logout = new LogoutBuilder(null, ticketStruct);
              ModifyAttributeBuilder modAttr = new ModifyAttributeBuilder(null)
                      .uniqueIdentifier(ID).newAttribute(descItem.copy());
@@ -251,6 +251,12 @@ class RemainingFluentBuildersTest {
                     .addRight(new long[]{1}, List.of(ID), List.of("group"),
                             new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
                     .leaseTimeDateTime(1_700_000_000L)) {
+                dateTimeLogin.validate();
+            }
+            try (LoginBuilder dateTimeLogin = new LoginBuilder(null)
+                    .leaseTimeDateTime(1_700_000_000L)
+                    .requestCount(2)
+                    .usageLimits(usageLimits)) {
                 dateTimeLogin.validate();
             }
             List<TypedOperationBuilder<?>> all = List.of(
