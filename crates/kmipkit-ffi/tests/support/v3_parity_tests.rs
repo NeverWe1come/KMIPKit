@@ -1855,11 +1855,7 @@ fn test_s2c_capabilities_v3_ffi() {
     kmipkit_ttlv_structure_release(server_info);
 }
 
-#[test]
-fn test_s2c_notify_v2_ffi() {
-    let mut limits = ptr::null_mut();
-    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
-
+fn notify_batch_with_discover_versions_item() -> Vec<u8> {
     let notify_payload = [
         ttlv_test_item(0x0042_0094, 0x0C, b"id-uid-ffi"),
         ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes()),
@@ -1887,7 +1883,7 @@ fn test_s2c_notify_v2_ffi() {
         ttlv_test_item(0x0042_0079, 0x01, &discover_payload),
     ]
     .concat();
-    let bytes = ttlv_test_item(
+    ttlv_test_item(
         0x0042_0078,
         1,
         &[
@@ -1896,7 +1892,14 @@ fn test_s2c_notify_v2_ffi() {
             ttlv_test_item(0x0042_000F, 1, &discover_item),
         ]
         .concat(),
-    );
+    )
+}
+
+#[test]
+fn test_s2c_notify_v2_ffi() {
+    let mut limits = ptr::null_mut();
+    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+    let bytes = notify_batch_with_discover_versions_item();
     let mut batch = ptr::null_mut();
     assert_eq!(
         client_abi::kmipkit_incoming_server_batch_decode_ttlv(
