@@ -2050,6 +2050,11 @@ fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
     for (wire_type, wire_value, expected_kind, expected_text) in cases {
         let mut limits = ptr::null_mut();
         assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+        let (major, minor) = if wire_type == 0x07 {
+            (2_i32, 1_i32)
+        } else {
+            (3, 0)
+        };
         let notify_payload = [
             ttlv_test_item(0x0042_0094, wire_type, &wire_value),
             ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes()),
@@ -2061,8 +2066,8 @@ fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
         ]
         .concat();
         let pv = [
-            ttlv_test_item(0x0042_006A, 0x02, &3_i32.to_be_bytes()),
-            ttlv_test_item(0x0042_006B, 0x02, &0_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_006A, 0x02, &major.to_be_bytes()),
+            ttlv_test_item(0x0042_006B, 0x02, &minor.to_be_bytes()),
         ]
         .concat();
         let header = ttlv_test_item(0x0042_0069, 0x01, &pv);

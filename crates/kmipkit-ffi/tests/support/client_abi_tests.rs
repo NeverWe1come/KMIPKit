@@ -12798,7 +12798,6 @@ fn s2c_capabilities_v3_copies_every_borrowed_field() {
     assert!(capabilities.defaults_information().is_some());
     assert!(capabilities.protection_storage_masks().is_some());
     assert_eq!(capabilities.credential_information().count(), 1);
-    release(structure, Kind::Structure);
 
     assert!(matches!(
         parse_s2c_capabilities_v3(ptr::null()),
@@ -12895,6 +12894,7 @@ fn s2c_capabilities_v3_copies_every_borrowed_field() {
         parse_s2c_capabilities_v3(&raw const malformed),
         Err(ERROR_INVALID_INPUT)
     ));
+    release(structure, Kind::Structure);
 }
 
 #[test]

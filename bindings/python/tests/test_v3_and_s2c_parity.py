@@ -1310,6 +1310,7 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
         (0x0E, b"name-reference", UniqueIdentifier.name_reference("name-reference")),
     )
     for wire_type, wire_value, expected in fixtures:
+        major, minor = (2, 1) if wire_type == 0x07 else (3, 0)
         notify_payload = (
             _ttlv_test_item(0x00420094, wire_type, wire_value)
             + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
@@ -1321,8 +1322,8 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
         header = _ttlv_test_item(
             0x00420069,
             0x01,
-            _ttlv_test_item(0x0042006A, 0x02, _int_val(3))
-            + _ttlv_test_item(0x0042006B, 0x02, _int_val(0)),
+            _ttlv_test_item(0x0042006A, 0x02, _int_val(major))
+            + _ttlv_test_item(0x0042006B, 0x02, _int_val(minor)),
         )
         batch_bytes = _ttlv_test_item(
             0x00420078,
