@@ -1900,6 +1900,32 @@ fn test_s2c_notify_v2_ffi() {
     uid_out.abi_version = 1;
     let mut attrs_out = ptr::null_mut();
     let mut deleted_out = ptr::null_mut();
+    // SAFETY: the batch is live and the null output exercises the documented input check.
+    assert_ne!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                0,
+                ptr::null_mut(),
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
+    // SAFETY: all output slots are writable and the index is deliberately out of bounds.
+    assert_ne!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                u32::MAX,
+                &raw mut uid_out,
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
     // SAFETY: all non-null arguments are live, aligned local values or valid ABI handles.
     assert_eq!(
         unsafe {

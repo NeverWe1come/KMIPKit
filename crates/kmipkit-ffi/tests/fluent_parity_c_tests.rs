@@ -688,6 +688,24 @@ fn extended_fluent_setters_cover_typed_builder_paths() {
             ),
             0
         );
+        assert_eq!(
+            kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+                wrapping,
+                1,
+                &raw const uid,
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+                wrapping,
+                2,
+                &raw const uid,
+                ptr::null_mut()
+            ),
+            0
+        );
         let mut information = ptr::null_mut();
         assert_eq!(kmipkit_ttlv_structure_create(&raw mut information), 0);
         assert_eq!(
@@ -984,6 +1002,16 @@ fn client_batch_and_server_configuration_options_succeed() {
             0
         );
         assert_eq!(kmipkit_client_batch_add_attestation_type(batch, 1), 0);
+        assert_ne!(
+            kmipkit_client_batch_set_server_correlation_value(batch, [0xFF].as_ptr(), 1),
+            0
+        );
+        assert_ne!(
+            kmipkit_client_batch_set_attestation_capable_indicator(batch, 2),
+            0
+        );
+        assert_ne!(kmipkit_client_batch_set_protocol_version(batch, 1, 0), 0);
+        assert_eq!(kmipkit_client_batch_set_protocol_version(batch, 2, 1), 0);
         kmipkit_client_batch_release(batch);
 
         let mut registry_limits = kmipkit_extension_registry_limits_v1_t {
