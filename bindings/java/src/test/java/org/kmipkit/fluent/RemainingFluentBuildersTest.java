@@ -185,8 +185,9 @@ class RemainingFluentBuildersTest {
              CheckBuilder check = new CheckBuilder(null).uniqueIdentifier(ID)
                      .usageLimitsCount(1).cryptographicUsageMask(1).leaseTime(60);
              DelegatedLoginBuilder delLogin = new DelegatedLoginBuilder(null, emptyStruct)
-                     .addRight(new long[]{1}, List.of(ID), List.of("group"),
+                     .addRight(new long[]{1}, List.of(UniqueIdentifier.reference("parity-key")), List.of("group"),
                              new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
+                     .allowLegacyObjectGroups(true)
                      .leaseTimeInterval(60).requestCount(2).usageLimits(usageLimits);
              DeriveKeyBuilder deriveKey = new DeriveKeyBuilder(null)
                      .objectType(7).uniqueIdentifier(ID).derivationMethod(3)
@@ -252,8 +253,9 @@ class RemainingFluentBuildersTest {
                      .attributeReference(AttributeReference.tag(0x0042009CL))
                      .adjustmentType(1)) {
             try (DelegatedLoginBuilder dateTimeLogin = new DelegatedLoginBuilder(null, emptyStruct)
-                    .addRight(new long[]{1}, List.of(ID), List.of("group"),
+                    .addRight(new long[]{1}, List.of(UniqueIdentifier.reference("parity-key")), List.of("group"),
                             new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
+                    .allowLegacyObjectGroups(true)
                     .leaseTimeDateTime(1_700_000_000L)) {
                 dateTimeLogin.validate();
             }

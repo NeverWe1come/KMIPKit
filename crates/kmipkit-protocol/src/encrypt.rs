@@ -141,15 +141,52 @@ impl EncryptRequest {
             })
     }
 
-    /// Returns the GCM `Tag Length` in bytes declared in `Cryptographic Parameters`,
+    /// Returns whether this request initializes a multipart Encrypt operation
+    /// (`Init Indicator = true` and `Final Indicator` false or omitted).
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        matches!(self.init_indicator, Some(true)) && !matches!(self.final_indicator, Some(true))
+    }
+
+    /// Returns whether this request finalizes a multipart Encrypt operation.
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation_value.is_some()
+            && matches!(self.final_indicator, Some(true))
+            && !matches!(self.init_indicator, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation_value
+            .as_ref()
+            .map(|bytes| bytes.with_bytes(f))
+    }
+
+    /// Returns the configured GCM Authenticated Encryption Tag length in bytes
     /// regardless of multipart framing.
     #[must_use]
-    pub fn declared_gcm_tag_bytes(&self) -> Option<usize> {
+    pub fn configured_gcm_tag_bytes(&self) -> Option<usize> {
         self.cryptographic_parameters
             .as_ref()
             .and_then(|parameters| {
                 crate::cryptographic_parameters::gcm_tag_length_bytes(&parameters.view())
             })
+    }
+
+    /// Returns the expected GCM Authenticated Encryption Tag length in bytes
+    /// when required for this request.
+    #[must_use]
+    pub fn expected_gcm_tag_bytes(&self) -> Option<usize> {
+        let context = crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        );
+        if context == crate::CryptographicOperationResponseContext::MultipartNonFinal {
+            return None;
+        }
+        self.configured_gcm_tag_bytes()
     }
 
     /// Returns the optional multipart Correlation Value Byte String.
@@ -178,18 +215,6 @@ impl EncryptRequest {
             self.init_indicator,
             self.final_indicator,
         )
-    }
-
-    /// Returns the expected GCM Authenticated Encryption Tag length in bytes
-    /// when required for this request.
-    #[must_use]
-    pub fn expected_gcm_tag_bytes(&self) -> Option<usize> {
-        if self.response_context()
-            == crate::CryptographicOperationResponseContext::MultipartNonFinal
-        {
-            return None;
-        }
-        self.declared_gcm_tag_bytes()
     }
 
     pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {
@@ -445,12 +470,36 @@ impl EncryptResponse {
         request: &EncryptRequest,
     ) -> Result<Self, EncryptError> {
         let response = Self::try_from_response_item(item)?;
+        response.validate_multipart_init_correlation(request.is_multipart_init())?;
         response.validate_gcm_response(
             request.expected_gcm_random_iv_bits(),
             request.expected_gcm_iv_bits(),
             request.expected_gcm_tag_bytes(),
         )?;
         Ok(response)
+    }
+
+    /// Validates that a successful response to a multipart Encrypt initialization
+    /// request includes a non-empty `Correlation Value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError::MalformedSuccessPayload`] if `requires_correlation`
+    /// is true on a successful response and `Correlation Value` is missing or empty.
+    pub fn validate_multipart_init_correlation(
+        &self,
+        requires_correlation: bool,
+    ) -> Result<(), EncryptError> {
+        if self.result.status().raw() != SUCCESS || !requires_correlation {
+            return Ok(());
+        }
+        let valid = self
+            .correlation_value
+            .as_ref()
+            .is_some_and(|bytes| bytes.with_bytes(|raw| !raw.is_empty()));
+        valid
+            .then_some(())
+            .ok_or(EncryptError::MalformedSuccessPayload)
     }
 
     /// Validates GCM IV and Authenticated Encryption Tag presence and byte

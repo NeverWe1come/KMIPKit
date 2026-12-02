@@ -369,6 +369,47 @@ int main(void) {
         CHECK(kmipkit_delegated_login_builder_add_right_v2(
             candidate, operations, 1, &identifier, 1, NULL, 0, group_links, 2, 0, 0, 0, 0));
         CHECK(exercise_builder(&candidate));
+        {
+            static const uint8_t legacy_group_name[] = "legacy-group";
+            static const uint8_t ext_corr[] = "ext-poll-corr";
+            const kmipkit_byte_span_v1_t legacy_groups[1] = {
+                {
+                    .data = legacy_group_name,
+                    .length = sizeof(legacy_group_name) - 1,
+                },
+            };
+            const kmipkit_byte_span_v1_t poll_corr = {
+                .data = ext_corr,
+                .length = sizeof(ext_corr) - 1,
+            };
+            kmipkit_poll_request_t *poll_req = NULL;
+            CHECK(kmipkit_poll_builder_create(&poll_corr, &candidate));
+            CHECK(kmipkit_poll_builder_set_original_operation_v1(
+                candidate, KMIPKIT_ENUMERATION_OPERATION_REVOKE));
+            CHECK(exercise_builder(&candidate));
+            CHECK(kmipkit_poll_request_create_with_original_operation_v1(
+                ext_corr, sizeof(ext_corr) - 1, 1, KMIPKIT_ENUMERATION_OPERATION_REVOKE, &poll_req));
+            kmipkit_poll_request_release(poll_req);
+
+            /* KMIP 3.0 Set Constraints & Delegated Login reject legacy Object Group by default */
+            CHECK(kmipkit_set_constraints_builder_create(NULL, &candidate));
+            CHECK(kmipkit_set_constraints_builder_add_constraint_v2(
+                candidate, object_types, 1, legacy_groups, 1, NULL, 0, NULL));
+            CHECK(kmipkit_fluent_builder_set_protocol_version_v1(candidate, 3, 0));
+            CHECK(kmipkit_fluent_builder_validate(candidate) != KMIPKIT_ERROR_INVALID_INPUT);
+            CHECK(kmipkit_fluent_builder_allow_legacy_object_groups_v1(candidate, 1));
+            CHECK(kmipkit_fluent_builder_validate(candidate));
+            CHECK(exercise_builder(&candidate));
+
+            CHECK(kmipkit_delegated_login_builder_create(NULL, 0, 0, 0, 0, 0, 0, NULL, &candidate));
+            CHECK(kmipkit_delegated_login_builder_add_right_v2(
+                candidate, operations, 1, &group_links[0], 1, legacy_groups, 1, NULL, 0, 0, 0, 0, 0));
+            CHECK(kmipkit_fluent_builder_set_protocol_version_v1(candidate, 3, 0));
+            CHECK(kmipkit_fluent_builder_validate(candidate) != KMIPKIT_ERROR_INVALID_INPUT);
+            CHECK(kmipkit_fluent_builder_allow_legacy_object_groups_v1(candidate, 1));
+            CHECK(kmipkit_fluent_builder_validate(candidate));
+            CHECK(exercise_builder(&candidate));
+        }
     }
 
 cleanup:

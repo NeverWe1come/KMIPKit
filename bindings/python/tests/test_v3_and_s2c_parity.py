@@ -1499,11 +1499,13 @@ def test_fluent_conformance_payloads_on_wire(major: int, minor: int) -> None:
                 request.destroy(),
                 enter(request.pkcs11_code(1)),
                 enter(request.pkcs11_vendor(-42)),
-                enter(request.set_constraints()).add_constraint(object_types=(2,), object_groups=("group",)),
+                enter(request.set_constraints()).add_constraint(
+                    object_types=(2,), object_groups=("group",)
+                ).allow_legacy_object_groups(True),
                 enter(request.delegated_login()).add_right(
                     operations=(0x0A,), objects=(extensions.UniqueIdentifier.text_string("object"),),
                     object_groups=("group",), usage_limits=(5, 3, 1),
-                ),
+                ).allow_legacy_object_groups(True),
             )
         for index, builder in enumerate(builders):
             with builder.build() as item:
@@ -1730,3 +1732,138 @@ def test_reverse_role_resume_client_verifies_hashed_password_and_emits_proof(acc
                         session.resume_client(timeout_ms=3000, limits=limits)
     peer.join(timeout=3)
     assert not peer.is_alive() and failures.empty()
+
+
+def test_fluent_poll_original_operation_validates_external_correlation() -> None:
+    from kmipkit import fluent
+
+    server_cert_pem = (_FIXTURES / "server-cert.pem").read_text()
+    client_cert_pem = (_FIXTURES / "client-cert.pem").read_text()
+    client_key_pem = (_FIXTURES / "client-key.pem").read_text()
+    client_cert_der = ssl.PEM_cert_to_DER_cert(client_cert_pem)
+    server_cert_der = ssl.PEM_cert_to_DER_cert(server_cert_pem)
+    key_lines = [l for l in client_key_pem.splitlines() if not l.startswith("-----")]
+    client_key_der = bytearray(base64.b64decode("".join(key_lines)))
+
+    for accept in (False, True):
+        def handler(stream: ssl.SSLSocket, with_uid: bool = accept) -> None:
+            read_ttlv_frame(stream)
+            ver = _test_ttlv_structure(
+                0x420069,
+                _test_ttlv_item(0x42006A, 2, struct.pack(">i", 2)),
+                _test_ttlv_item(0x42006B, 2, struct.pack(">i", 1)),
+            )
+            hdr = _test_ttlv_structure(
+                0x42007A,
+                ver,
+                _test_ttlv_item(0x420092, 9, bytes(8)),
+                _test_ttlv_item(0x42000D, 2, struct.pack(">i", 1)),
+            )
+            payload_items = (
+                [_test_ttlv_item(0x420094, 7, b"revoked-obj")] if with_uid else []
+            )
+            resp_item = _test_ttlv_structure(
+                0x42000F,
+                _test_ttlv_enumeration(0x42005C, 0x1A),
+                _test_ttlv_enumeration(0x42007F, 0),
+                _test_ttlv_structure(0x42007C, *payload_items),
+            )
+            stream.sendall(_test_ttlv_structure(0x42007B, hdr, resp_item))
+
+        port, failures, peer = start_tls13_mtls_peer(_FIXTURES, handler)
+        with (extensions.create_client_extension_registry(
+                  (), extensions.default_extension_registry_limits()
+              ) as reg,
+              extensions.create_client_configuration(reg) as cfg,
+              ttlv.codec_limits_defaults() as limits,
+              client.Client.create_mtls(
+                  cfg, "127.0.0.1", port, [client_cert_der], client_key_der,
+                  [server_cert_der], tls_server_name="localhost",
+              ) as conn):
+            with fluent.Request(conn).poll(b"external-py-corr").original_operation(0x12) as poll_builder:
+                if accept:
+                    with poll_builder.execute(limits) as res:
+                        assert res.item_at(0).outcome == client.BatchOutcome.COMPLETED
+                else:
+                    with pytest.raises(errors.ClientExecutionError):
+                        poll_builder.execute(limits)
+        peer.join(timeout=3)
+        assert not peer.is_alive() and failures.empty()
+
+
+def test_kmip30_group_builders_reject_legacy_object_group_by_default() -> None:
+    from kmipkit import fluent
+
+    req = fluent.Request.offline()
+    group_links = (
+        extensions.UniqueIdentifier.reference("ref-group"),
+        extensions.UniqueIdentifier.name_reference("name-group"),
+    )
+
+    with req.set_constraints().add_constraint(
+        object_types=(2,), object_groups=("legacy-group",)
+    ) as bad_constraints:
+        with pytest.raises(errors.InvalidInputError):
+            bad_constraints.validate()
+        with pytest.raises(errors.InvalidInputError):
+            bad_constraints.build()
+        bad_constraints.allow_legacy_object_groups(True)
+        with bad_constraints.build() as item:
+            assert item.operation == 0x37
+
+    with req.set_constraints().add_group_link_constraint(
+        object_types=(2,), group_links=group_links
+    ) as ok_constraints:
+        with ok_constraints.build() as item:
+            assert item.operation == 0x37
+
+    with req.delegated_login().add_right(
+        operations=(0x0A,), object_groups=("legacy-group",)
+    ) as bad_login:
+        with pytest.raises(errors.InvalidInputError):
+            bad_login.validate()
+        bad_login.allow_legacy_object_groups(True)
+        with bad_login.build() as item:
+            assert item.operation == 0x2F
+
+    with req.delegated_login().add_group_link_right(
+        operations=(0x0A,), group_links=group_links
+    ) as ok_login:
+        with ok_login.build() as item:
+            assert item.operation == 0x2F
+
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        enter = stack.enter_context
+
+        def checked_tag(raw: int) -> ttlv.Tag:
+            with ttlv.raw_tag_from_raw(raw) as raw_tag:
+                return enter(ttlv.raw_tag_try_checked(raw_tag))
+
+        limits = enter(ttlv.codec_limits_defaults())
+        s_empty_attrs = enter(ttlv.ttlv_structure_create())
+        attrs_val = enter(ttlv.ttlv_value_structure(s_empty_attrs, limits))
+        attrs_item = enter(ttlv.ttlv_item_create(checked_tag(0x00420125), attrs_val, limits))
+        ot_val = enter(ttlv.ttlv_value_enumeration(2))
+        ot_item = enter(ttlv.ttlv_item_create(checked_tag(0x00420057), ot_val, limits))
+        s_groups = enter(ttlv.ttlv_structure_create())
+        og_val = enter(ttlv.ttlv_value_text_string(b"legacy-group", limits))
+        og_item = enter(ttlv.ttlv_item_create(checked_tag(0x00420056), og_val, limits))
+        groups_struct = enter(ttlv.ttlv_structure_with_item(s_groups, og_item, limits))
+        groups_val = enter(ttlv.ttlv_value_structure(groups_struct, limits))
+        groups_item = enter(ttlv.ttlv_item_create(checked_tag(0x00420166), groups_val, limits))
+        s_od = enter(ttlv.ttlv_structure_create())
+        od_1 = enter(ttlv.ttlv_structure_with_item(s_od, ot_item, limits))
+        od_2 = enter(ttlv.ttlv_structure_with_item(od_1, attrs_item, limits))
+        od_struct = enter(ttlv.ttlv_structure_with_item(od_2, groups_item, limits))
+        od_val = enter(ttlv.ttlv_value_structure(od_struct, limits))
+        od_item = enter(ttlv.ttlv_item_create(checked_tag(0x00420153), od_val, limits))
+        s_di = enter(ttlv.ttlv_structure_create())
+        di_legacy = enter(ttlv.ttlv_structure_with_item(s_di, od_item, limits))
+        defaults_builder = enter(req.set_defaults().defaults_information(di_legacy))
+        with pytest.raises(errors.InvalidInputError):
+            defaults_builder.validate()
+        defaults_builder.allow_legacy_object_groups(True)
+        with defaults_builder.build() as item:
+            assert item.operation == 0x36

@@ -8,6 +8,7 @@ import org.kmipkit.ttlv.TtlvStructure;
 /** Fluent typed Set Constraints ({@code 0x37}) request builder. */
 public final class SetConstraintsBuilder extends TypedOperationBuilder<SetConstraintsBuilder> {
     private TtlvStructure constraints;
+    private boolean allowLegacyObjectGroups;
 
     SetConstraintsBuilder(KmipClient client, TtlvStructure constraints) {
         super(client);
@@ -61,6 +62,18 @@ public final class SetConstraintsBuilder extends TypedOperationBuilder<SetConstr
         return this;
     }
 
+    /** Enables opt-in legacy KMIP 2.x {@code Object Group} compatibility in KMIP 3.0. */
+    public SetConstraintsBuilder allowLegacyObjectGroups(boolean allow) {
+        ensureOpen();
+        this.allowLegacyObjectGroups = allow;
+        return this;
+    }
+
+    /** Enables opt-in legacy KMIP 2.x {@code Object Group} compatibility in KMIP 3.0. */
+    public SetConstraintsBuilder allowLegacyObjectGroups() {
+        return allowLegacyObjectGroups(true);
+    }
+
     @Override
     protected SetConstraintsBuilder self() {
         return this;
@@ -69,6 +82,6 @@ public final class SetConstraintsBuilder extends TypedOperationBuilder<SetConstr
     @Override
     public ClientBatchItem build() {
         ensureOpen();
-        return validated(ClientBatchItem.setConstraints(constraints));
+        return validatedKmip30(ClientBatchItem.setConstraints(constraints), allowLegacyObjectGroups);
     }
 }

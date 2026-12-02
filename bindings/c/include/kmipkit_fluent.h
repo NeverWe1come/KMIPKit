@@ -239,6 +239,8 @@ int32_t kmipkit_delegated_login_builder_add_right_v2(kmipkit_fluent_builder_t *b
 
 int32_t kmipkit_pkcs11_builder_create(kmipkit_ttlv_structure_t * function, kmipkit_ttlv_structure_t * interface_structure, const kmipkit_byte_span_v1_t * correlation_value, kmipkit_ttlv_structure_t * input_parameters, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_poll_builder_create(const kmipkit_byte_span_v1_t * correlation_value, kmipkit_fluent_builder_t ** out_builder);
+int32_t kmipkit_poll_builder_set_original_operation_v1(kmipkit_fluent_builder_t * builder, uint32_t original_operation);
+int32_t kmipkit_poll_request_create_with_original_operation_v1(const uint8_t * correlation_value, uint64_t correlation_value_length, uint8_t has_original_operation, uint32_t original_operation, kmipkit_poll_request_t ** out_request);
 int32_t kmipkit_process_builder_create(const kmipkit_byte_span_v1_t * correlation_value, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_query_builder_create(const uint32_t * functions, uint64_t function_count, const kmipkit_byte_span_v1_t * object_groups, uint64_t object_group_count, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_query_async_requests_builder_create(const kmipkit_byte_span_v1_t * correlation_values, uint64_t correlation_count, const uint32_t * operations, uint64_t operation_count, kmipkit_fluent_builder_t ** out_builder);
@@ -301,6 +303,9 @@ int32_t kmipkit_fluent_builder_set_ephemeral_v1(kmipkit_fluent_builder_t * build
 int32_t kmipkit_fluent_builder_set_unique_batch_item_id_v1(kmipkit_fluent_builder_t * builder, const kmipkit_byte_span_v1_t * id);
 int32_t kmipkit_fluent_builder_add_message_extension_v1(kmipkit_fluent_builder_t * builder, kmipkit_client_request_message_extension_t * extension);
 int32_t kmipkit_fluent_builder_set_protocol_version_v1(kmipkit_fluent_builder_t * builder, int32_t major, int32_t minor);
+int32_t kmipkit_fluent_builder_allow_legacy_object_groups_v1(kmipkit_fluent_builder_t * builder, uint8_t allow);
+int32_t kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(kmipkit_client_batch_item_t * item, uint8_t allow_legacy_object_groups, kmipkit_client_batch_item_t ** out_item);
+int32_t kmipkit_client_batch_item_validation_report_for_version_v1(kmipkit_client_batch_item_t * item, int32_t major, int32_t minor, kmipkit_validation_report_t ** out_report);
 int32_t kmipkit_fluent_builder_set_authentication_v1(kmipkit_fluent_builder_t * builder, kmipkit_authentication_t * authentication);
 int32_t kmipkit_fluent_builder_set_request_time_stamp_v1(kmipkit_fluent_builder_t * builder, int64_t time_stamp);
 int32_t kmipkit_fluent_builder_set_batch_order_option_v1(kmipkit_fluent_builder_t * builder, uint8_t enabled);

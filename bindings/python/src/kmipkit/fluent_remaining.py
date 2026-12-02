@@ -105,9 +105,20 @@ def _normalize_identifier(
     _raise_invalid()
 
 
-def _validated_item(item: extensions.ClientBatchItem) -> extensions.ClientBatchItem:
+def _validated_item(
+    item: extensions.ClientBatchItem,
+    *,
+    allow_legacy_object_groups: bool = False,
+    protocol_version: tuple[int, int] | None = None,
+) -> extensions.ClientBatchItem:
+    if allow_legacy_object_groups:
+        item = item.with_kmip30_group_compatibility(True)
     try:
-        report = item.validation_report()
+        report = (
+            item.validation_report_for_version(protocol_version[0], protocol_version[1])
+            if protocol_version is not None
+            else item.validation_report()
+        )
         try:
             if not report.is_valid:
                 _raise_invalid()
@@ -117,6 +128,35 @@ def _validated_item(item: extensions.ClientBatchItem) -> extensions.ClientBatchI
     except BaseException:
         item.close()
         raise
+
+
+class _Kmip30GroupCompatibilityMixin:
+    """Opt-in KMIP 3.0 legacy ``Object Group`` (0x420056) compatibility control."""
+
+    _allow_legacy_object_groups: bool = False
+
+    def allow_legacy_object_groups(self, allow: bool = True) -> Self:
+        """Allow legacy KMIP 2.x ``Object Group`` text values on KMIP 3.0 group builders."""
+        self._ensure_open()  # type: ignore[attr-defined]
+        if not isinstance(allow, bool):
+            _raise_invalid()
+        self._allow_legacy_object_groups = allow
+        return self  # type: ignore[return-value]
+
+    def _validated_kmip30_group_item(
+        self, item: extensions.ClientBatchItem
+    ) -> extensions.ClientBatchItem:
+        state = getattr(self, "__envelope_state", None)
+        pv = state["protocol_version"] if state is not None else None
+        if pv is None:
+            client_obj = getattr(self, "_client", None)
+            pv = getattr(client_obj, "_protocol_version", None)
+        version = (pv.major, pv.minor) if pv is not None else (3, 0)
+        return _validated_item(
+            item,
+            allow_legacy_object_groups=self._allow_legacy_object_groups,
+            protocol_version=version,
+        )
 
 
 class _RemainingBase(_FluentEnvelopeMixin):
@@ -300,10 +340,25 @@ class PollBuilder(_RemainingBase):
     ) -> None:
         super().__init__(client)
         self._correlation_value = bytes(correlation_value)
+        self._original_operation: int | None = None
+
+    def original_operation(self, operation: int) -> Self:
+        self._ensure_open()
+        if (
+            not isinstance(operation, int)
+            or isinstance(operation, bool)
+            or not (0 <= operation <= 0xFFFF_FFFF)
+        ):
+            errors.raise_for_status(4)
+        self._original_operation = operation
+        return self
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
-        with async_operations.PollRequest.create(self._correlation_value) as req:
+        with async_operations.PollRequest.create(
+            self._correlation_value,
+            original_operation=self._original_operation,
+        ) as req:
             return _validated_item(extensions.client_batch_item_poll_from_request(req))
 
 
@@ -503,7 +558,7 @@ def _append_groups_and_links(
         members.close()
 
 
-class DelegatedLoginBuilder(_LoginOptionsBuilder):
+class DelegatedLoginBuilder(_Kmip30GroupCompatibilityMixin, _LoginOptionsBuilder):
     """Fluent typed Delegated Login (0x2F) request builder."""
 
     def __init__(self, client: Client | None, rights: ttlv.Structure) -> None:
@@ -511,6 +566,7 @@ class DelegatedLoginBuilder(_LoginOptionsBuilder):
         if not isinstance(rights, ttlv.Structure):
             _raise_invalid()
         self._rights = self._own(rights.copy())
+        self._allow_legacy_object_groups = False
     def add_operation_right(self, *codes: int) -> Self:
         return self.add_right(operations=codes)
 
@@ -568,7 +624,7 @@ class DelegatedLoginBuilder(_LoginOptionsBuilder):
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
-        return _validated_item(
+        return self._validated_kmip30_group_item(
             extensions.client_batch_item_delegated_login(
                 self._rights,
                 lease_time_interval=self._lease_time_interval,
@@ -932,7 +988,7 @@ class ReProvisionBuilder(_RemainingBase):
         )
 
 
-class SetConstraintsBuilder(_RemainingBase):
+class SetConstraintsBuilder(_Kmip30GroupCompatibilityMixin, _RemainingBase):
     """Fluent typed Set Constraints (0x37) request builder."""
 
     def __init__(self, client: Client | None, constraints: ttlv.Structure) -> None:
@@ -940,6 +996,7 @@ class SetConstraintsBuilder(_RemainingBase):
         if not isinstance(constraints, ttlv.Structure):
             _raise_invalid()
         self._constraints = self._own(constraints.copy())
+        self._allow_legacy_object_groups = False
 
     def add_object_type_constraint(self, *codes: int) -> Self:
         return self.add_constraint(object_types=codes)
@@ -982,17 +1039,18 @@ class SetConstraintsBuilder(_RemainingBase):
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
-        return _validated_item(
+        return self._validated_kmip30_group_item(
             extensions.client_batch_item_set_constraints(self._constraints)
         )
 
 
-class SetDefaultsBuilder(_RemainingBase):
+class SetDefaultsBuilder(_Kmip30GroupCompatibilityMixin, _RemainingBase):
     """Fluent typed Set Defaults (0x36) request builder."""
 
     def __init__(self, client: Client | None = None) -> None:
         super().__init__(client)
         self._defaults_information: ttlv.Structure | None = None
+        self._allow_legacy_object_groups = False
 
     def defaults_information(
         self, value: ttlv.Structure | DefaultsInformationBuilder | None
@@ -1010,7 +1068,7 @@ class SetDefaultsBuilder(_RemainingBase):
 
     def build(self) -> extensions.ClientBatchItem:
         self._ensure_open()
-        return _validated_item(
+        return self._validated_kmip30_group_item(
             extensions.client_batch_item_set_defaults(self._defaults_information)
         )
 

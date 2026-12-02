@@ -829,7 +829,7 @@ final class ClientFacadeTlsIntegrationTest {
                         TtlvStructureView payloadView = queryPayload.view();
                         TtlvItemView masksItem = payloadView.itemAt(3);
                         Tag masksTag = masksItem.tag()) {
-                    assertEquals(4, payloadView.itemCount());
+                    assertEquals(5, payloadView.itemCount());
                     assertEquals(0x42015f, masksTag.raw());
                     assertEquals(TtlvItemType.Structure, masksItem.itemType());
                     try (TtlvValueView masksValue = masksItem.value();
@@ -868,7 +868,7 @@ final class ClientFacadeTlsIntegrationTest {
                 }
             }
             try (retainedQueryRaw; TtlvStructureView detachedView = retainedQueryRaw.view()) {
-                assertEquals(4, detachedView.itemCount(),
+                assertEquals(5, detachedView.itemCount(),
                         "the copied raw payload survives closing its response owner");
             }
             request = peer.get(15, TimeUnit.SECONDS);
@@ -6282,10 +6282,10 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42005c, 0x18),
                 enumeration(0x420057, 2),
                 structure(0x420088,
-                        structure(0x540001, item(0x540002, 2, integer(0x1234))),
-                        item(0x42009d, 7, "FixtureVendor".getBytes(StandardCharsets.UTF_8))),
+                        structure(0x540001, item(0x540002, 2, integer(0x1234)))),
                 structure(0x42015f,
-                        structure(0x540001, item(0x540002, 2, integer(0x1234)))));
+                        structure(0x540001, item(0x540002, 2, integer(0x1234)))),
+                item(0x42009d, 7, "FixtureVendor".getBytes(StandardCharsets.UTF_8)));
         byte[] queryItem = structure(0x42000f,
                 enumeration(0x42005c, 0x18),
                 item(0x420093, 8, queryId),

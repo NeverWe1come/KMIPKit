@@ -15,13 +15,20 @@ import org.jspecify.annotations.Nullable;
 /** Production KMIP client constructed from validated transport and extension configurations. */
 public final class Client implements AutoCloseable {
     private final NativeHandle handle;
+    private final @Nullable ProtocolVersion protocolVersion;
 
     static Client fromNativeHandle(long nativeHandle) {
-        return new Client(nativeHandle);
+        return new Client(nativeHandle, null);
     }
 
-    private Client(long nativeHandle) {
+    private Client(long nativeHandle, @Nullable ProtocolVersion protocolVersion) {
         handle = NativeHandle.owned(nativeHandle, NativeExtensionRegistry.CLIENT);
+        this.protocolVersion = protocolVersion;
+    }
+
+    /** Returns the configured KMIP protocol version when created via {@link #create}. */
+    public @Nullable ProtocolVersion protocolVersion() {
+        return protocolVersion;
     }
 
     /** Creates a client; construction validates configuration and performs no network exchange. */
@@ -35,7 +42,7 @@ public final class Client implements AutoCloseable {
             long transportConfiguration = transport.nativeHandleOwner().transfer();
             return NativeExtensionRegistry.clientCreate(extensionConfiguration, transportConfiguration);
         });
-        return new Client(nativeClient);
+        return new Client(nativeClient, extensions.protocolVersion());
     }
 
     /** Consumes this client to receive requests on its existing raw TTLV/TLS socket. */

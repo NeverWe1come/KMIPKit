@@ -191,10 +191,37 @@ pub fn validate_structure(
     validate_structure_core(structure, schema, None)
 }
 
+/// Compatibility mode for legacy `Object Group` (`0x0042_0056`) fields
+/// when validating KMIP 3.0 `Object Groups` (`0x0042_0166`) structures.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Kmip30GroupCompatibility {
+    /// Standard KMIP 3.0 behavior: require `Group Link` (`Reference` or
+    /// `NameReference`) and reject legacy `Object Group` (`0x0042_0056`).
+    #[default]
+    Standard,
+    /// Explicit compatibility mode permitting legacy `Object Group`
+    /// (`0x0042_0056`) alongside or instead of `Group Link`.
+    AllowLegacyObjectGroup,
+}
+
 fn validate_structure_core(
     structure: &StructureView<'_>,
     schema: Option<ValidationSchema>,
     version: Option<crate::ProtocolVersion>,
+) -> ValidationReport {
+    validate_structure_core_with_group_compatibility(
+        structure,
+        schema,
+        version,
+        Kmip30GroupCompatibility::Standard,
+    )
+}
+
+fn validate_structure_core_with_group_compatibility(
+    structure: &StructureView<'_>,
+    schema: Option<ValidationSchema>,
+    version: Option<crate::ProtocolVersion>,
+    group_compat: Kmip30GroupCompatibility,
 ) -> ValidationReport {
     let Some(schema) = schema else {
         return ValidationReport::default();
@@ -208,13 +235,24 @@ fn validate_structure_core(
             (request_schema, descriptor)
         }
         ValidationSchema::Nested(nested_schema) => {
-            return super::nested::validate_nested_structure(structure, nested_schema);
+            return super::nested::validate_nested_structure_for_version(
+                structure,
+                nested_schema,
+                version,
+                group_compat,
+            );
         }
         ValidationSchema::Unsupported => return unsupported_schema_report(),
     };
 
     let (request_schema, descriptor) = request_payload_schema;
-    let mut report = validate_structure_with_descriptor(structure, &descriptor);
+    let mut report = validate_structure_with_descriptor_and_prefix_for_version(
+        structure,
+        &descriptor,
+        &ValidationPath::root().field("Request Payload"),
+        version,
+        group_compat,
+    );
     if matches!(
         request_schema,
         RequestPayloadSchema::Encrypt | RequestPayloadSchema::Decrypt
@@ -476,6 +514,23 @@ pub fn validate_structure_for_version(
     schema: Option<ValidationSchema>,
     version: crate::ProtocolVersion,
 ) -> ValidationReport {
+    validate_structure_for_version_with_group_compatibility(
+        structure,
+        schema,
+        version,
+        Kmip30GroupCompatibility::Standard,
+    )
+}
+
+/// Validates a borrowed Structure against an explicitly selected schema,
+/// target KMIP protocol version, and explicit KMIP 3.0 group compatibility mode.
+#[must_use]
+pub fn validate_structure_for_version_with_group_compatibility(
+    structure: &StructureView<'_>,
+    schema: Option<ValidationSchema>,
+    version: crate::ProtocolVersion,
+    group_compat: Kmip30GroupCompatibility,
+) -> ValidationReport {
     let Some(schema) = schema else {
         return ValidationReport::default();
     };
@@ -497,7 +552,13 @@ pub fn validate_structure_for_version(
             source: "§6.1.51",
             fields: REKEY_KEY_PAIR_V30_FIELDS,
         };
-        let mut report = validate_structure_with_descriptor(structure, &descriptor);
+        let mut report = validate_structure_with_descriptor_and_prefix_for_version(
+            structure,
+            &descriptor,
+            &ValidationPath::root().field("Request Payload"),
+            Some(version),
+            group_compat,
+        );
         validate_identifier_types_for_version(
             structure,
             version,
@@ -526,7 +587,12 @@ pub fn validate_structure_for_version(
         return report;
     }
 
-    let mut report = validate_structure_core(structure, Some(schema), Some(version));
+    let mut report = validate_structure_core_with_group_compatibility(
+        structure,
+        Some(schema),
+        Some(version),
+        group_compat,
+    );
     report.append(version_report);
     if let ValidationSchema::RequestPayload(request_schema) = schema {
         apply_version_request_rules(structure, request_schema, version, &mut report);
@@ -541,6 +607,23 @@ pub fn validate_operation_payload_for_version(
     operation: u32,
     structure: &StructureView<'_>,
     version: crate::ProtocolVersion,
+) -> ValidationReport {
+    validate_operation_payload_for_version_with_group_compatibility(
+        operation,
+        structure,
+        version,
+        Kmip30GroupCompatibility::Standard,
+    )
+}
+
+/// Validates a borrowed Request Payload Structure by numeric KMIP operation
+/// code, target KMIP protocol version, and explicit KMIP 3.0 group compatibility.
+#[must_use]
+pub fn validate_operation_payload_for_version_with_group_compatibility(
+    operation: u32,
+    structure: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+    group_compat: Kmip30GroupCompatibility,
 ) -> ValidationReport {
     let mut gate_report = ValidationReport::default();
     if let Err(err) = crate::VersionGate::validate_operation(version, operation) {
@@ -565,10 +648,11 @@ pub fn validate_operation_payload_for_version(
         ));
     }
     if let Some(schema) = request_schema_for_operation_code(operation) {
-        gate_report.append(validate_structure_for_version(
+        gate_report.append(validate_structure_for_version_with_group_compatibility(
             structure,
             Some(ValidationSchema::RequestPayload(schema)),
             version,
+            group_compat,
         ));
         return gate_report;
     }
@@ -1096,6 +1180,22 @@ pub(super) fn validate_structure_with_descriptor_and_prefix(
     descriptor: &RequestSchemaDescriptor,
     prefix: &ValidationPath,
 ) -> ValidationReport {
+    validate_structure_with_descriptor_and_prefix_for_version(
+        structure,
+        descriptor,
+        prefix,
+        None,
+        Kmip30GroupCompatibility::Standard,
+    )
+}
+
+pub(super) fn validate_structure_with_descriptor_and_prefix_for_version(
+    structure: &StructureView<'_>,
+    descriptor: &RequestSchemaDescriptor,
+    prefix: &ValidationPath,
+    version: Option<crate::ProtocolVersion>,
+    group_compat: Kmip30GroupCompatibility,
+) -> ValidationReport {
     let mut report = ValidationReport::default();
     let mut state = FieldCounts::new(descriptor.fields.len());
 
@@ -1128,10 +1228,12 @@ pub(super) fn validate_structure_with_descriptor_and_prefix(
                         super::nested::validate_managed_object(&nested, child_tag, &child_prefix)
                     } else if let Some(nested_schema) = descriptor.fields[field_index].nested_schema
                     {
-                        super::nested::validate_nested_with_prefix(
+                        super::nested::validate_nested_with_prefix_for_version(
                             &nested,
                             nested_schema,
                             &child_prefix,
+                            version,
+                            group_compat,
                         )
                     } else {
                         ValidationReport::default()

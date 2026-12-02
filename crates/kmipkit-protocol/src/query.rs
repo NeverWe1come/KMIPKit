@@ -511,7 +511,7 @@ impl QueryResponse {
                 QueryFunction::OPERATIONS => self.operations().next().is_some(),
                 QueryFunction::OBJECTS => self.object_types().next().is_some(),
                 QueryFunction::SERVER_INFORMATION => {
-                    self.vendor_identification().is_some() || self.server_information().is_some()
+                    self.vendor_identification().is_some_and(|v| !v.is_empty())
                 }
                 QueryFunction::RNGS => self.rng_parameters().next().is_some(),
                 QueryFunction::STORAGE_PROTECTION_MASKS => {
@@ -798,11 +798,6 @@ fn parse_known_response_field(
         }
         _ => unreachable!("only assigned response field tags are parsed"),
     }
-}
-
-#[allow(dead_code)]
-pub(crate) const fn server_information_is_well_formed(value: &ValueView<'_>) -> bool {
-    matches!(value, ValueView::Structure(_))
 }
 
 pub(crate) fn rng_parameters_is_well_formed(value: &ValueView<'_>) -> bool {

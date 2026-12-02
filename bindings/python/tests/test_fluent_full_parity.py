@@ -280,10 +280,16 @@ def test_conformance_fluent_variants_build() -> None:
         constraints = enter(request.set_constraints().add_constraint(
             object_types=(2, 3), object_groups=("group",), attributes=attributes,
         ))
+        with pytest.raises(errors.InvalidInputError):
+            constraints.validate()
+        constraints.allow_legacy_object_groups(True)
         delegated = enter(request.delegated_login().add_right(
-            operations=(0x0A, 0x12), objects=(extensions.UniqueIdentifier.text_string("object"),),
+            operations=(0x0A, 0x12), objects=(extensions.UniqueIdentifier.reference("object"),),
             object_groups=("group",), usage_limits=(5, 3, 1),
         ))
+        with pytest.raises(errors.InvalidInputError):
+            delegated.validate()
+        delegated.allow_legacy_object_groups(True)
         for builder, opcode in (
             (locate.object_class_mask(1), 0x08),
             (pair, 0x02),

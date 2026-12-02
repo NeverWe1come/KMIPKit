@@ -940,6 +940,7 @@ pub(in crate::extension_registry) struct FluentEnvelopeState {
     pub(super) ephemeral: Option<EphemeralMode>,
     pub(super) unique_batch_item_id: Option<Vec<u8>>,
     pub(super) message_extensions: Vec<client_extension::ClientRequestMessageExtension>,
+    pub(super) kmip30_group_compatibility: kmipkit_protocol::Kmip30GroupCompatibility,
     pub(super) asynchronous_indicator: Option<u32>,
     pub(super) protocol_version: Option<ProtocolVersion>,
     pub(super) authentication: Option<Authentication>,
@@ -974,6 +975,7 @@ impl FluentEnvelopeState {
             ephemeral: None,
             unique_batch_item_id: None,
             message_extensions: Vec::new(),
+            kmip30_group_compatibility: kmipkit_protocol::Kmip30GroupCompatibility::Standard,
             asynchronous_indicator: None,
             protocol_version: None,
             authentication: None,
@@ -1014,6 +1016,7 @@ impl FluentEnvelopeState {
 
     pub(super) fn apply_to_batch_item(&self, request: ClientRequest) -> FfiResult<ClientBatchItem> {
         let mut item = ClientBatchItem::new(request);
+        item = item.with_kmip30_group_compatibility(self.kmip30_group_compatibility);
         if let Some(mode) = self.ephemeral {
             item = item.with_ephemeral(mode);
         }
@@ -1219,7 +1222,10 @@ enum FluentSpec {
         input_params: Option<Structure>,
         extensions: Vec<Item>,
     },
-    Poll(Vec<u8>),
+    Poll {
+        correlation: Vec<u8>,
+        original_operation: Option<u32>,
+    },
     Process(Vec<u8>),
     Query {
         functions: Vec<u32>,
@@ -1655,7 +1661,16 @@ impl FluentBuilderState {
                 }
                 ClientRequest::pkcs11(r)
             }
-            FluentSpec::Poll(corr) => ClientRequest::poll(PollRequest::new(corr)),
+            FluentSpec::Poll {
+                correlation,
+                original_operation,
+            } => {
+                let mut request = PollRequest::new(correlation);
+                if let Some(op) = original_operation {
+                    request = request.with_original_operation(*op);
+                }
+                ClientRequest::poll(request)
+            }
             FluentSpec::Process(corr) => ClientRequest::process(ProcessRequest::new(corr)),
             FluentSpec::Query {
                 functions,
@@ -1850,6 +1865,17 @@ impl FluentBuilderState {
         if !req.validation_report().is_valid() {
             return Err(ERROR_INVALID_INPUT);
         }
+        if let Some(version) = self.envelope.protocol_version
+            && version.major() >= 3
+            && !req
+                .validation_report_for_version_with_group_compatibility(
+                    version,
+                    self.envelope.kmip30_group_compatibility,
+                )
+                .is_valid()
+        {
+            return Err(ERROR_INVALID_INPUT);
+        }
         Ok(req)
     }
 }
@@ -1989,6 +2015,98 @@ pub extern "C" fn kmipkit_fluent_builder_set_protocol_version_v1(
             state.envelope.protocol_version = Some(ProtocolVersion::from_raw(major, minor));
             Ok(())
         }));
+        SUCCESS
+    })
+}
+
+/// Explicitly enables or disables legacy KMIP 2.x `Object Group` compatibility
+/// when validating/building KMIP 3.0 group structures on a fluent parity builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_fluent_builder_allow_legacy_object_groups_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    allow: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if allow > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let compatibility = if allow == 1 {
+            kmipkit_protocol::Kmip30GroupCompatibility::AllowLegacyObjectGroup
+        } else {
+            kmipkit_protocol::Kmip30GroupCompatibility::Standard
+        };
+        try_ffi!(update_fluent_builder(builder, |state| {
+            state.envelope.kmip30_group_compatibility = compatibility;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Returns a replacement batch item with explicit KMIP 3.0 legacy `Object Group`
+/// compatibility settings, consuming `item` only on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(
+    item: *mut kmipkit_client_batch_item_t,
+    allow_legacy_object_groups: u8,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        if allow_legacy_object_groups > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let compatibility = if allow_legacy_object_groups == 1 {
+            kmipkit_protocol::Kmip30GroupCompatibility::AllowLegacyObjectGroup
+        } else {
+            kmipkit_protocol::Kmip30GroupCompatibility::Standard
+        };
+        let item_handle = read_handle!(item, BatchItem);
+        if !matches!(&item_handle.value, HandleValue::BatchItem(_)) {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        drop(item_handle);
+        let item = try_ffi!(consume_owner(item, Kind::BatchItem));
+        let item = try_ffi!(unwrap_payload(item));
+        let HandleValue::BatchItem(item) = item else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::BatchItem,
+            HandleValue::BatchItem(Box::new(
+                item.with_kmip30_group_compatibility(compatibility)
+            )),
+        ));
+        SUCCESS
+    })
+}
+
+/// Validates a batch item for the specified KMIP protocol version using its
+/// configured KMIP 3.0 group compatibility mode.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_validation_report_for_version_v1(
+    item: *mut kmipkit_client_batch_item_t,
+    major: i32,
+    minor: i32,
+    out_report: *mut *mut kmipkit_validation_report_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_report);
+        let item_handle = read_handle!(item, BatchItem);
+        let HandleValue::BatchItem(item) = &item_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let version = ProtocolVersion::from_raw(major, minor);
+        let report = item
+            .request()
+            .validation_report_for_version_with_group_compatibility(
+                version,
+                item.kmip30_group_compatibility(),
+            );
+        *out = try_ffi!(try_make_handle(
+            Kind::ValidationReport,
+            HandleValue::ValidationReport(ValidationReportSnapshot::from_report(&report)),
+        ));
         SUCCESS
     })
 }
@@ -3543,7 +3661,63 @@ pub extern "C" fn kmipkit_poll_builder_create(
             correlation_value,
             MAX_TRANSPORT_MATERIAL_BYTES
         ));
-        *out = try_ffi!(make_fluent_builder(FluentSpec::Poll(bytes)));
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Poll {
+            correlation: bytes,
+            original_operation: None,
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets the expected original KMIP Operation code on a fluent Poll builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_poll_builder_set_original_operation_v1(
+    builder: *mut kmipkit_fluent_builder_t,
+    original_operation: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(update_fluent_builder(builder, |state| {
+            let FluentSpec::Poll {
+                original_operation: target,
+                ..
+            } = &mut state.request
+            else {
+                return Err(ERROR_INVALID_INPUT);
+            };
+            *target = Some(original_operation);
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+/// Creates a Poll request handle with an optional expected original KMIP Operation code.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_poll_request_create_with_original_operation_v1(
+    correlation_value: *const u8,
+    correlation_value_length: u64,
+    has_original_operation: u8,
+    original_operation: u32,
+    out_request: *mut *mut kmipkit_poll_request_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_request);
+        if has_original_operation > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let correlation = try_ffi!(input_span(
+            correlation_value,
+            correlation_value_length,
+            MAX_FFI_INPUT_BYTES
+        ));
+        let mut request = PollRequest::new(correlation);
+        if has_original_operation == 1 {
+            request = request.with_original_operation(original_operation);
+        }
+        *out = try_ffi!(try_make_handle(
+            Kind::PollRequest,
+            HandleValue::PollRequest(Box::new(request)),
+        ));
         SUCCESS
     })
 }

@@ -251,7 +251,10 @@ pub use obtain_lease::{ObtainLeaseError, ObtainLeaseRequest, ObtainLeaseResponse
 pub use operation_data::OperationData;
 pub use ping::{PingError, PingRequest, PingResponse};
 pub use pkcs11::{Pkcs11Error, Pkcs11Request, Pkcs11Response};
-pub use poll::{PollRequest, PollResponse};
+pub use poll::{
+    PollRequest, PollResponse, ephemeral_response_identifier,
+    validate_ephemeral_response_identifiers, validate_ephemeral_response_payload,
+};
 pub use process::{ProcessRequest, ProcessResponse};
 pub use profile::{
     ProfileEvidenceReadiness, ProfileEvidenceRecord, ProfileObjectState, ProfileReadiness,
@@ -303,10 +306,12 @@ pub use system_credential_objects::{
 pub use ticket::{Ticket, TicketType, TicketValidationError, TicketValidationErrorKind};
 pub use validate::{ValidateError, ValidateRequest, ValidateResponse};
 pub use validation::{
-    NestedStructureSchema, RequestPayloadSchema, ValidateKmipRequest, ValidationCode,
-    ValidationIssue, ValidationPath, ValidationPathSegment, ValidationReport, ValidationSchema,
-    ValidationSeverity, ValidationSourceRef, validate_operation_payload_for_version,
-    validate_structure, validate_structure_for_version,
+    Kmip30GroupCompatibility, NestedStructureSchema, RequestPayloadSchema, ValidateKmipRequest,
+    ValidationCode, ValidationIssue, ValidationPath, ValidationPathSegment, ValidationReport,
+    ValidationSchema, ValidationSeverity, ValidationSourceRef,
+    validate_operation_payload_for_version,
+    validate_operation_payload_for_version_with_group_compatibility, validate_structure,
+    validate_structure_for_version, validate_structure_for_version_with_group_compatibility,
 };
 pub use version_codec::{CodecContext, VersionedCodec};
 pub use version_gate::{VersionGate, VersionGateError};

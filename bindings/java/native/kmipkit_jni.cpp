@@ -9133,6 +9133,25 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemWithKmip30GroupCompatibility(
+        JNIEnv* env, jclass, jlong raw_item, jboolean allow_legacy_object_groups) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_item == 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        kmipkit_client_batch_item_t* output = nullptr;
+        const int32_t status = kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(
+                from_java_handle<kmipkit_client_batch_item_t>(raw_item),
+                allow_legacy_object_groups == JNI_TRUE ? 1 : 0, &output);
+        if (status != 0) {
+            throw_status(env, status);
+            return static_cast<jlong>(0);
+        }
+        return to_java_handle(output);
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetClientCorrelationValue(
         JNIEnv* env, jclass, jlong raw_batch, jbyteArray raw_value) {
     guarded<int>(env, 0, [&] {
@@ -13592,6 +13611,30 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_pollRequestCrea
     });
 }
 
+JNIEXPORT jlong JNICALL
+Java_org_kmipkit_NativeExtensionRegistry_pollRequestCreateWithOriginalOperation(
+        JNIEnv* env, jclass, jbyteArray raw_correlation, jlong original_operation) {
+    return guarded<jlong>(env, 0, [&] {
+        if (original_operation < 0 || original_operation > UINT32_MAX) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        std::vector<uint8_t> correlation;
+        kmipkit::secure::VectorWiper correlation_wiper(correlation);
+        if (!read_bytes(env, raw_correlation, 16 * 1024 * 1024, correlation)) {
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_poll_request_t>(env, [&](auto output) {
+            return kmipkit_poll_request_create_with_original_operation_v1(
+                    correlation.empty() ? nullptr : correlation.data(),
+                    static_cast<uint64_t>(correlation.size()),
+                    1,
+                    static_cast<uint32_t>(original_operation),
+                    output);
+        });
+    });
+}
+
 JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_withPollRequestCorrelationValue(
         JNIEnv* env, jclass, jlong raw_request, jobject callback) {
     return guarded<jboolean>(env, JNI_FALSE, [&] {
@@ -15512,6 +15555,21 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_validationReque
         }
         return return_handle<kmipkit_validation_report_t>(env, [&](auto output) {
             return kmipkit_client_batch_item_validation_report(item, output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_validationRequestForVersion(
+        JNIEnv* env, jclass, jlong raw_item, jint major, jint minor) {
+    return guarded<jlong>(env, 0, [&] {
+        auto* item = from_java_handle<kmipkit_client_batch_item_t>(raw_item);
+        if (item == nullptr) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_validation_report_t>(env, [&](auto output) {
+            return kmipkit_client_batch_item_validation_report_for_version_v1(
+                    item, static_cast<int32_t>(major), static_cast<int32_t>(minor), output);
         });
     });
 }

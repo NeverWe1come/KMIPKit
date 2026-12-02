@@ -114,10 +114,25 @@ public final class DelegatedLoginBuilder extends TypedOperationBuilder<Delegated
         }
     }
 
+    private boolean allowLegacyObjectGroups;
+
+    /** Enables opt-in legacy KMIP 2.x {@code Object Group} compatibility in KMIP 3.0. */
+    public DelegatedLoginBuilder allowLegacyObjectGroups(boolean allow) {
+        ensureOpen();
+        this.allowLegacyObjectGroups = allow;
+        return this;
+    }
+
+    /** Enables opt-in legacy KMIP 2.x {@code Object Group} compatibility in KMIP 3.0. */
+    public DelegatedLoginBuilder allowLegacyObjectGroups() {
+        return allowLegacyObjectGroups(true);
+    }
+
     @Override
     public ClientBatchItem build() {
         ensureOpen();
-        return validated(ClientBatchItem.delegatedLogin(
-                rights, leaseTimeInterval, leaseTimeDateTime, requestCount, usageLimits));
+        return validatedKmip30(ClientBatchItem.delegatedLogin(
+                rights, leaseTimeInterval, leaseTimeDateTime, requestCount, usageLimits),
+                allowLegacyObjectGroups);
     }
 }

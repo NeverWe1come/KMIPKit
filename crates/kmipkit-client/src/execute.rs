@@ -28,13 +28,13 @@ use kmipkit_protocol::{
     GetAttributeListResponse, GetAttributesRequest, GetAttributesResponse, GetConstraintsRequest,
     GetConstraintsResponse, GetRequest, GetResponse, GetUsageAllocationRequest,
     GetUsageAllocationResponse, HashRequest, HashResponse, ImportRequest, ImportResponse,
-    JoinSplitKeyRequest, JoinSplitKeyResponse, KmipOperationResult, LocateRequest, LocateResponse,
-    LoginRequest, LoginResponse, LogoutRequest, LogoutResponse, MacRequest, MacResponse,
-    MacVerifyRequest, MacVerifyResponse, MessageExtensionView, ModifyAttributeRequest,
-    ModifyAttributeResponse, NewAttribute, ObliterateRequest, ObliterateResponse,
-    ObtainLeaseRequest, ObtainLeaseResponse, PingRequest, PingResponse, Pkcs11Request,
-    Pkcs11Response, PollRequest, PollResponse, ProcessRequest, ProcessResponse, ProfileTransport,
-    ProfileValidationContext, ProfileValidationError, ProfileValidationResult,
+    JoinSplitKeyRequest, JoinSplitKeyResponse, Kmip30GroupCompatibility, KmipOperationResult,
+    LocateRequest, LocateResponse, LoginRequest, LoginResponse, LogoutRequest, LogoutResponse,
+    MacRequest, MacResponse, MacVerifyRequest, MacVerifyResponse, MessageExtensionView,
+    ModifyAttributeRequest, ModifyAttributeResponse, NewAttribute, ObliterateRequest,
+    ObliterateResponse, ObtainLeaseRequest, ObtainLeaseResponse, PingRequest, PingResponse,
+    Pkcs11Request, Pkcs11Response, PollRequest, PollResponse, ProcessRequest, ProcessResponse,
+    ProfileTransport, ProfileValidationContext, ProfileValidationError, ProfileValidationResult,
     ProfileValidationSelection, ProtocolCauseCategory, ProtocolError, ProtocolErrorKind,
     ProtocolVersion, QueryAsyncRequestsRequest, QueryAsyncRequestsResponse, QueryRequest,
     QueryResponse, ReProvisionRequest, ReProvisionResponse, RecertifyRequest, RecertifyResponse,
@@ -912,12 +912,27 @@ impl ClientRequest {
         }
     }
 
-    /// Validates this typed request for a specific KMIP protocol version
-    /// without consuming or encoding it.
+    /// Validates this typed request for a specific KMIP protocol version.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn validation_report_for_version(
         &self,
         version: ProtocolVersion,
+    ) -> ValidationReport {
+        self.validation_report_for_version_with_group_compatibility(
+            version,
+            Kmip30GroupCompatibility::Standard,
+        )
+    }
+
+    /// Validates this typed request for a specific KMIP protocol version and
+    /// explicit KMIP 3.0 legacy `Object Group` compatibility mode.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn validation_report_for_version_with_group_compatibility(
+        &self,
+        version: ProtocolVersion,
+        group_compat: Kmip30GroupCompatibility,
     ) -> ValidationReport {
         let report = self.validation_report();
         if !report.is_valid() {
@@ -929,58 +944,89 @@ impl ClientRequest {
                 if let Some(uid) = request.unique_identifier() {
                     let _ = push(&mut payload, 0x0042_0094, uid.clone().into_value());
                 }
-                kmipkit_protocol::validate_operation_payload_for_version(
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                     self.operation(),
                     &payload.view(),
                     version,
+                    group_compat,
                 )
             }
             Self::Query(request) if version.major() >= 3 && request.object_groups().is_some() => {
                 if let Ok(payload) = request.to_ttlv_payload() {
-                    kmipkit_protocol::validate_operation_payload_for_version(
+                    kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                         self.operation(),
                         &payload.view(),
                         version,
+                        group_compat,
                     )
                 } else {
                     report
                 }
             }
-            Self::Cancel(request) => request.to_ttlv_payload().map_or(report, |payload| {
-                kmipkit_protocol::validate_operation_payload_for_version(
+            Self::SetConstraints(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                     self.operation(),
                     &payload.view(),
                     version,
+                    group_compat,
+                )
+            }),
+            Self::DelegatedLogin(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                    group_compat,
+                )
+            }),
+            Self::SetDefaults(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                    group_compat,
+                )
+            }),
+            Self::Cancel(request) => request.to_ttlv_payload().map_or(report, |payload| {
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
+                    self.operation(),
+                    &payload.view(),
+                    version,
+                    group_compat,
                 )
             }),
             Self::Poll(request) => request.to_ttlv_payload().map_or(report, |payload| {
-                kmipkit_protocol::validate_operation_payload_for_version(
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                     self.operation(),
                     &payload.view(),
                     version,
+                    group_compat,
                 )
             }),
             Self::Process(request) => request.to_ttlv_payload().map_or(report, |payload| {
-                kmipkit_protocol::validate_operation_payload_for_version(
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                     self.operation(),
                     &payload.view(),
                     version,
+                    group_compat,
                 )
             }),
             Self::QueryAsynchronousRequests(request) => {
                 request.to_ttlv_payload().map_or(report, |payload| {
-                    kmipkit_protocol::validate_operation_payload_for_version(
+                    kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                         self.operation(),
                         &payload.view(),
                         version,
+                        group_compat,
                     )
                 })
             }
             Self::SetEndpointRole(request) => request.to_ttlv_payload().map_or(report, |payload| {
-                kmipkit_protocol::validate_operation_payload_for_version(
+                kmipkit_protocol::validate_operation_payload_for_version_with_group_compatibility(
                     self.operation(),
                     &payload.view(),
                     version,
+                    group_compat,
                 )
             }),
             _ => report,
@@ -1406,6 +1452,7 @@ pub struct ClientBatchItem {
     unique_batch_item_id: Option<Vec<u8>>,
     message_extensions: Vec<ClientRequestMessageExtension>,
     ephemeral: Option<kmipkit_protocol::EphemeralMode>,
+    kmip30_group_compatibility: Kmip30GroupCompatibility,
 }
 
 impl ClientBatchItem {
@@ -1644,7 +1691,25 @@ impl ClientBatchItem {
             unique_batch_item_id: None,
             message_extensions: Vec::new(),
             ephemeral: None,
+            kmip30_group_compatibility: Kmip30GroupCompatibility::Standard,
         }
+    }
+
+    /// Configures KMIP 3.0 group compatibility for legacy `Object Group` fields
+    /// in `Object Groups` (`0x0042_0166`) structures.
+    #[must_use]
+    pub const fn with_kmip30_group_compatibility(
+        mut self,
+        compatibility: Kmip30GroupCompatibility,
+    ) -> Self {
+        self.kmip30_group_compatibility = compatibility;
+        self
+    }
+
+    /// Returns the KMIP 3.0 legacy `Object Group` compatibility mode selected for this item.
+    #[must_use]
+    pub const fn kmip30_group_compatibility(&self) -> Kmip30GroupCompatibility {
+        self.kmip30_group_compatibility
     }
 
     /// Sets the Request Batch Item Ephemeral field.
@@ -5007,10 +5072,17 @@ struct PendingClientBatchItemResponse {
     ephemeral_unique_identifiers: Vec<UniqueIdentifier>,
     unique_batch_item_id: Option<Vec<u8>>,
     outcome: ClientBatchOutcome,
+    completed_encrypt_state: Option<CompletedEncryptState>,
     extensions: Vec<ClientMessageExtension>,
     response_index: usize,
     #[cfg(test)]
     pending_owner_observer: Option<ZeroizationObserver>,
+}
+
+#[derive(Clone)]
+struct CompletedEncryptState {
+    init_gcm: Option<(Zeroizing<Vec<u8>>, MultipartEncryptGcmContext)>,
+    finished_correlation: Option<Zeroizing<Vec<u8>>>,
 }
 
 #[cfg(test)]
@@ -5532,6 +5604,10 @@ fn transport_configuration_error(error: TransportConfigError) -> ClientError {
 }
 
 impl Client {
+    pub(crate) const fn configured_protocol_version(&self) -> ProtocolVersion {
+        self.configuration.protocol_version()
+    }
+
     /// Executes one Discover Versions request in one exchange without polling or retrying.
     ///
     /// # Errors
@@ -6199,8 +6275,7 @@ impl Client {
             .iter()
             .map(BatchIdentity::from_request)
             .collect::<Vec<_>>();
-        self.attach_pending_poll_identities(&mut request_identities);
-        self.attach_multipart_encrypt_contexts(&mut request_identities);
+        self.attach_pending_poll_identities(&mut request_identities)?;
         let maximum_response_size = maximum_response_size_for_batch(&batch, limits);
         let request_message =
             build_and_validate_request_message(batch, &options, maximum_response_size)?;
@@ -6233,7 +6308,7 @@ impl Client {
             None
         };
 
-        let validated_response = validate_response(
+        let (validated_response, completed_encrypt_states) = validate_response(
             &request_identities,
             &options,
             response_message,
@@ -6264,8 +6339,11 @@ impl Client {
                 .map_err(|error| ClientError::profile_validation(error, response_delivery_state))?;
         }
 
-        self.update_pending_operations(&request_identities, &validated_response);
-        self.update_multipart_encrypt_contexts(&request_identities, &validated_response);
+        self.update_pending_operations(
+            &request_identities,
+            &validated_response,
+            &completed_encrypt_states,
+        );
         Ok(validated_response)
     }
 
@@ -8350,45 +8428,6 @@ impl Client {
         )?;
         if outcome.result().status().raw() != RESULT_STATUS_PENDING {
             self.remove_pending_operation(&correlation);
-            if let Some(tracked) = tracked_original.as_ref()
-                && tracked.operation == ENCRYPT_OPERATION
-            {
-                if tracked.multipart_final {
-                    if let Some(corr) = tracked.multipart_correlation.as_deref() {
-                        self.remove_multipart_encrypt_context(corr);
-                    }
-                } else if tracked.response_context
-                    == Some(CryptographicOperationResponseContext::MultipartNonFinal)
-                    && outcome.result().status().raw() == 0
-                    && (tracked.gcm_declared_tag_bytes.is_some() || tracked.gcm_iv_bits.is_some())
-                {
-                    let maybe_corr = outcome
-                        .with_response_payload(|payload| {
-                            payload
-                                .children()
-                                .iter()
-                                .find(|field| field.tag().raw() == 0x0042_00D6)
-                                .and_then(|field| {
-                                    field.with_value(|value| match value {
-                                        ValueView::ByteString(bytes) => {
-                                            Some(Zeroizing::new(bytes.to_vec()))
-                                        }
-                                        _ => None,
-                                    })
-                                })
-                        })
-                        .flatten();
-                    if let Some(corr) = maybe_corr {
-                        self.record_multipart_encrypt_context(
-                            &corr,
-                            MultipartEncryptGcmContext {
-                                tag_bytes: tracked.gcm_declared_tag_bytes,
-                                iv_bits: tracked.gcm_iv_bits,
-                            },
-                        );
-                    }
-                }
-            }
         }
         Ok(outcome)
     }
@@ -8685,7 +8724,7 @@ impl Client {
         .map_err(|error| protocol_failure_at(error, RequestDeliveryState::NotSent))?;
         let (response, wire_response, delivery_state) =
             self.exchange_operation(request_message, limits, request_options)?;
-        validate_async_response(
+        let (outcome, completed_encrypt_state) = validate_async_response(
             response,
             wire_response,
             operation,
@@ -8698,7 +8737,11 @@ impl Client {
             limits,
             effective_version,
         )
-        .map_err(|error| protocol_failure_at(error, delivery_state))
+        .map_err(|error| protocol_failure_at(error, delivery_state))?;
+        if let Some(state) = completed_encrypt_state {
+            self.apply_completed_encrypt_state(&state);
+        }
+        Ok(outcome)
     }
 
     fn find_pending_operation(&self, correlation: &[u8]) -> Option<&BatchIdentity> {
@@ -8723,42 +8766,56 @@ impl Client {
             .retain(|(stored, _)| stored.as_slice() != correlation);
     }
 
-    fn attach_pending_poll_identities(&self, request_identities: &mut [BatchIdentity]) {
+    fn attach_pending_poll_identities(
+        &self,
+        request_identities: &mut [BatchIdentity],
+    ) -> Result<(), ClientError> {
         for identity in request_identities {
-            if identity.operation != POLL_OPERATION {
-                continue;
-            }
-            let Some(correlation) = identity.poll_correlation.as_deref() else {
-                continue;
-            };
-            if let Some(tracked) = self.find_pending_operation(correlation) {
-                if identity.poll_original_operation.is_none() {
-                    identity.poll_original_operation = Some(tracked.operation);
+            if identity.operation == POLL_OPERATION {
+                let Some(correlation) = identity.poll_correlation.as_deref() else {
+                    continue;
+                };
+                if let Some(tracked) = self.find_pending_operation(correlation) {
+                    if identity.poll_original_operation.is_none() {
+                        identity.poll_original_operation = Some(tracked.operation);
+                    }
+                    identity.poll_tracked_original = Some(Box::new(tracked.clone()));
                 }
-                identity.poll_tracked_original = Some(Box::new(tracked.clone()));
+            } else if identity.operation == ENCRYPT_OPERATION
+                && identity.encrypt_multipart_final
+                && let Some(correlation) = identity.encrypt_correlation.as_deref()
+                && let Some(saved) = self.find_multipart_encrypt_context(correlation)
+            {
+                if let (Some(explicit_tag_bytes), Some(tracked_tag_bytes)) =
+                    (identity.gcm_tag_bytes, saved.tag_bytes)
+                    && explicit_tag_bytes != tracked_tag_bytes
+                {
+                    return Err(protocol_failure_at(
+                        protocol_error(ProtocolErrorKind::InvalidValue),
+                        RequestDeliveryState::NotSent,
+                    ));
+                }
+                identity.gcm_tag_bytes = identity.gcm_tag_bytes.or(saved.tag_bytes);
+                identity.gcm_iv_bits = identity.gcm_iv_bits.or(saved.iv_bits);
             }
         }
+        Ok(())
     }
 
-    fn update_pending_operations(
+    fn record_multipart_encrypt_context(
         &mut self,
-        request_identities: &[BatchIdentity],
-        response: &ClientBatchResponse,
+        correlation: &[u8],
+        context: MultipartEncryptGcmContext,
     ) {
-        for (req_identity, resp_item) in request_identities.iter().zip(response.items.iter()) {
-            if req_identity.operation == POLL_OPERATION {
-                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_))
-                    && let Some(correlation) = req_identity.poll_correlation.as_deref()
-                {
-                    self.remove_pending_operation(correlation);
-                }
-            } else if let ClientBatchOutcome::Pending(pending) = &resp_item.outcome {
-                self.record_pending_operation(
-                    pending.asynchronous_correlation_value.as_slice(),
-                    req_identity.clone(),
-                );
-            }
+        if correlation.is_empty() {
+            return;
         }
+        self.remove_multipart_encrypt_context(correlation);
+        if self.multipart_encrypt_contexts.len() >= MAX_TRACKED_PENDING_OPERATIONS {
+            self.multipart_encrypt_contexts.remove(0);
+        }
+        self.multipart_encrypt_contexts
+            .push((Zeroizing::new(correlation.to_vec()), context));
     }
 
     fn find_multipart_encrypt_context(
@@ -8772,84 +8829,49 @@ impl Client {
             .map(|(_, context)| *context)
     }
 
-    fn record_multipart_encrypt_context(
-        &mut self,
-        correlation: &[u8],
-        context: MultipartEncryptGcmContext,
-    ) {
-        self.remove_multipart_encrypt_context(correlation);
-        if self.multipart_encrypt_contexts.len() >= MAX_TRACKED_PENDING_OPERATIONS {
-            self.multipart_encrypt_contexts.remove(0);
-        }
-        self.multipart_encrypt_contexts
-            .push((Zeroizing::new(correlation.to_vec()), context));
-    }
-
     fn remove_multipart_encrypt_context(&mut self, correlation: &[u8]) {
         self.multipart_encrypt_contexts
             .retain(|(stored, _)| stored.as_slice() != correlation);
     }
 
-    fn attach_multipart_encrypt_contexts(&self, request_identities: &mut [BatchIdentity]) {
-        for identity in request_identities {
-            if identity.operation != ENCRYPT_OPERATION
-                || identity.response_context
-                    != Some(CryptographicOperationResponseContext::MultipartFinal)
-            {
-                continue;
-            }
-            let Some(correlation) = identity.multipart_correlation.as_deref() else {
-                continue;
-            };
-            if let Some(saved) = self.find_multipart_encrypt_context(correlation) {
-                identity.gcm_tag_bytes = identity.gcm_tag_bytes.or(saved.tag_bytes);
-                identity.gcm_iv_bits = identity.gcm_iv_bits.or(saved.iv_bits);
-            }
+    fn apply_completed_encrypt_state(&mut self, state: &CompletedEncryptState) {
+        if let Some((correlation, context)) = &state.init_gcm {
+            self.record_multipart_encrypt_context(correlation, *context);
+        }
+        if let Some(correlation) = &state.finished_correlation {
+            self.remove_multipart_encrypt_context(correlation);
         }
     }
 
-    fn update_multipart_encrypt_contexts(
+    fn update_pending_operations(
         &mut self,
         request_identities: &[BatchIdentity],
         response: &ClientBatchResponse,
+        completed_encrypt_states: &[Option<CompletedEncryptState>],
     ) {
-        for (req_identity, resp_item) in request_identities.iter().zip(response.items.iter()) {
+        for ((req_identity, resp_item), poll_encrypt_state) in request_identities
+            .iter()
+            .zip(response.items.iter())
+            .zip(completed_encrypt_states.iter())
+        {
             if req_identity.operation == POLL_OPERATION {
-                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_))
-                    && let Some(tracked) = req_identity.poll_tracked_original.as_deref()
-                    && tracked.operation == ENCRYPT_OPERATION
-                    && tracked.multipart_final
-                    && let Some(corr) = tracked.multipart_correlation.as_deref()
-                {
-                    self.remove_multipart_encrypt_context(corr);
+                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_)) {
+                    if let Some(correlation) = req_identity.poll_correlation.as_deref() {
+                        self.remove_pending_operation(correlation);
+                    }
+                    if let Some(state) = poll_encrypt_state {
+                        self.apply_completed_encrypt_state(state);
+                    }
                 }
-                continue;
-            }
-            if req_identity.operation != ENCRYPT_OPERATION {
-                continue;
-            }
-            if req_identity.multipart_final {
-                if !matches!(resp_item.outcome, ClientBatchOutcome::Pending(_))
-                    && let Some(corr) = req_identity.multipart_correlation.as_deref()
-                {
-                    self.remove_multipart_encrypt_context(corr);
-                }
-            } else if req_identity.response_context
-                == Some(CryptographicOperationResponseContext::MultipartNonFinal)
-                && let ClientBatchOutcome::Encrypt(enc_resp) = &resp_item.outcome
-                && let Some(corr) = enc_resp.correlation_value()
-                && (req_identity.gcm_declared_tag_bytes.is_some()
-                    || req_identity.gcm_iv_bits.is_some())
+            } else if let ClientBatchOutcome::Pending(pending) = &resp_item.outcome {
+                self.record_pending_operation(
+                    pending.asynchronous_correlation_value.as_slice(),
+                    req_identity.clone(),
+                );
+            } else if let Some(state) =
+                extract_completed_encrypt_state(req_identity, &resp_item.outcome)
             {
-                corr.with_bytes(|bytes| {
-                    self.record_multipart_encrypt_context(
-                        bytes,
-                        MultipartEncryptGcmContext {
-                            tag_bytes: req_identity.gcm_declared_tag_bytes,
-                            iv_bits: req_identity.gcm_iv_bits,
-                        },
-                    );
-                });
+                self.apply_completed_encrypt_state(&state);
             }
         }
     }
@@ -9153,7 +9175,10 @@ fn validate_typed_request_preflight(
     for item in &batch.items {
         let report = item
             .request
-            .validation_report_for_version(effective_version);
+            .validation_report_for_version_with_group_compatibility(
+                effective_version,
+                item.kmip30_group_compatibility,
+            );
         let only_profile_owned_creation_date_findings = profile_validates_original_creation_date
             && !report.is_valid()
             && report.issues().iter().all(|issue| {
@@ -9748,6 +9773,7 @@ fn build_request_batch_item(
         unique_batch_item_id,
         message_extensions,
         ephemeral,
+        kmip30_group_compatibility: _,
     } = item;
     let operation = request.operation();
     let payload = crate::request_version_adapter::adapt_request_payload(
@@ -10104,9 +10130,10 @@ pub(super) struct BatchIdentity {
     pub(super) gcm_iv_bits: Option<i32>,
     pub(super) gcm_random_iv_bits: Option<i32>,
     pub(super) gcm_tag_bytes: Option<usize>,
-    pub(super) gcm_declared_tag_bytes: Option<usize>,
-    pub(super) multipart_correlation: Option<Zeroizing<Vec<u8>>>,
-    pub(super) multipart_final: bool,
+    pub(super) encrypt_multipart_init: bool,
+    pub(super) encrypt_init_gcm_tag_bytes: Option<usize>,
+    pub(super) encrypt_multipart_final: bool,
+    pub(super) encrypt_correlation: Option<Zeroizing<Vec<u8>>>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
@@ -10138,19 +10165,25 @@ impl BatchIdentity {
                 ClientRequest::Encrypt(request) => request.expected_gcm_tag_bytes(),
                 _ => None,
             },
-            gcm_declared_tag_bytes: match &item.request {
-                ClientRequest::Encrypt(request) => request.declared_gcm_tag_bytes(),
-                _ => None,
-            },
-            multipart_correlation: match &item.request {
-                ClientRequest::Encrypt(request) => request
-                    .correlation_value()
-                    .map(|bytes| Zeroizing::new(bytes.with_bytes(<[u8]>::to_vec))),
-                _ => None,
-            },
-            multipart_final: match &item.request {
-                ClientRequest::Encrypt(request) => request.final_indicator() == Some(true),
+            encrypt_multipart_init: match &item.request {
+                ClientRequest::Encrypt(request) => request.is_multipart_init(),
                 _ => false,
+            },
+            encrypt_init_gcm_tag_bytes: match &item.request {
+                ClientRequest::Encrypt(request) if request.is_multipart_init() => {
+                    request.configured_gcm_tag_bytes()
+                }
+                _ => None,
+            },
+            encrypt_multipart_final: match &item.request {
+                ClientRequest::Encrypt(request) => request.is_multipart_final(),
+                _ => false,
+            },
+            encrypt_correlation: match &item.request {
+                ClientRequest::Encrypt(request) => {
+                    request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
+                }
+                _ => None,
             },
             terminal_response: false,
             response_context: item.request.response_context(),
@@ -10196,9 +10229,10 @@ impl BatchIdentity {
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
-            gcm_declared_tag_bytes: None,
-            multipart_correlation: None,
-            multipart_final: false,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
             terminal_response: item
                 .result_status()
                 .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
@@ -10381,7 +10415,7 @@ fn validate_response(
     registry: &ClientExtensionRegistry,
     limits: &CodecLimits,
     #[cfg(test)] pending_owner_observer: Option<&ZeroizationObserver>,
-) -> Result<ClientBatchResponse, ResponseValidationError> {
+) -> Result<(ClientBatchResponse, Vec<Option<CompletedEncryptState>>), ResponseValidationError> {
     let result = validate_response_inner(
         request_identities,
         options,
@@ -10395,9 +10429,11 @@ fn validate_response(
         Ok(pending_items) => {
             let response = Arc::new(response);
             let wire_response = Arc::new(wire_response);
-            let items = pending_items
-                .into_iter()
-                .map(|item| ClientBatchItemResponse {
+            let mut items = Vec::with_capacity(pending_items.len());
+            let mut completed_encrypt_states = Vec::with_capacity(pending_items.len());
+            for item in pending_items {
+                completed_encrypt_states.push(item.completed_encrypt_state);
+                items.push(ClientBatchItemResponse {
                     ephemeral_unique_identifiers: item.ephemeral_unique_identifiers,
                     unique_batch_item_id: item.unique_batch_item_id,
                     outcome: item.outcome,
@@ -10407,9 +10443,9 @@ fn validate_response(
                     response_index: item.response_index,
                     #[cfg(test)]
                     pending_owner_observer: item.pending_owner_observer,
-                })
-                .collect();
-            Ok(ClientBatchResponse { items })
+                });
+            }
+            Ok((ClientBatchResponse { items }, completed_encrypt_states))
         }
         Err(error) => {
             let response_ttlv = error
@@ -10493,31 +10529,34 @@ fn validate_response_inner(
             )
             .map_err(ProtocolError::from)?;
         }
-        let outcome = response_outcome(request_identity, item)?;
+        let (outcome, completed_encrypt_state) =
+            response_outcome_with_poll_state(request_identity, item)?;
         #[cfg(test)]
         if let (Some(observer), ClientBatchOutcome::Pending(pending)) =
             (pending_owner_observer, &outcome)
         {
             observer.expect_initialized_len(pending.asynchronous_correlation_value.len());
         }
-        let effective_ephemeral = request_identity.ephemeral.or_else(|| {
-            request_identity
-                .poll_tracked_original
-                .as_deref()
-                .and_then(|tracked| tracked.ephemeral)
+        let ephemeral_mode = request_identity.ephemeral.or_else(|| {
+            if request_identity.operation == POLL_OPERATION {
+                request_identity
+                    .poll_tracked_original
+                    .as_deref()
+                    .and_then(|tracked| tracked.ephemeral)
+            } else {
+                None
+            }
         });
-        let ephemeral_unique_identifiers = if effective_ephemeral
+        let ephemeral_unique_identifiers = if ephemeral_mode
             == Some(kmipkit_protocol::EphemeralMode::UniqueIdentifier)
+            && !matches!(outcome, ClientBatchOutcome::Pending(_))
             && item.result_status().is_some_and(|status| status.raw() == 0)
-            && matches!(
-                outcome,
-                ClientBatchOutcome::Ephemeral { .. } | ClientBatchOutcome::Poll(_)
-            ) {
+        {
             item.with_response_payload(|payload| {
                 payload
                     .children()
                     .iter()
-                    .filter_map(ephemeral_identifier)
+                    .filter_map(kmipkit_protocol::ephemeral_response_identifier)
                     .collect()
             })
             .unwrap_or_default()
@@ -10530,6 +10569,7 @@ fn validate_response_inner(
                 .unique_batch_item_id
                 .clone(),
             outcome,
+            completed_encrypt_state,
             extensions,
             response_index,
             #[cfg(test)]
@@ -10539,90 +10579,62 @@ fn validate_response_inner(
     Ok(ordered)
 }
 
-const EPHEMERAL_UID: u32 = 0x0042_0094;
-const EPHEMERAL_PRIVATE_UID: u32 = 0x0042_0066;
-const EPHEMERAL_PUBLIC_UID: u32 = 0x0042_006F;
-
-fn ephemeral_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::Identifier(id) if !id.is_empty() => {
-            Some(UniqueIdentifier::Identifier(id.to_owned()))
-        }
-        _ => None,
-    })
-}
-
-fn validate_ephemeral_identifiers(operation: u32, fields: &[Item]) -> bool {
-    // CSD02 Table 564 retains the operation's identifier fields. Key-pair
-    // operations assign separate tags to the two required identifiers.
-    if matches!(
-        operation,
-        CREATE_KEY_PAIR_OPERATION | REKEY_KEY_PAIR_OPERATION
-    ) {
-        return fields.len() == 2
-            && fields[0].tag().raw() == EPHEMERAL_PRIVATE_UID
-            && fields[1].tag().raw() == EPHEMERAL_PUBLIC_UID
-            && fields
-                .iter()
-                .all(|field| ephemeral_identifier(field).is_some());
-    }
-    let count_valid = match operation {
-        LOCATE_OPERATION => true,
-        CREATE_SPLIT_KEY_OPERATION => !fields.is_empty(),
-        REPROVISION_OPERATION => fields.len() <= 1,
-        ACTIVATE_OPERATION
-        | ADD_ATTRIBUTE_OPERATION
-        | ADJUST_ATTRIBUTE_OPERATION
-        | ARCHIVE_OPERATION
-        | CERTIFY_OPERATION
-        | CHECK_OPERATION
-        | CREATE_OPERATION
-        | CREATE_CREDENTIAL_OPERATION
-        | CREATE_GROUP_OPERATION
-        | CREATE_USER_OPERATION
-        | DEACTIVATE_OPERATION
-        | DECAPSULATE_OPERATION
-        | DECRYPT_OPERATION
-        | DELETE_ATTRIBUTE_OPERATION
-        | DERIVE_KEY_OPERATION
-        | DESTROY_OPERATION
-        | ENCAPSULATE_OPERATION
-        | ENCRYPT_OPERATION
-        | EXPORT_OPERATION
-        | GET_OPERATION
-        | GET_ATTRIBUTES_OPERATION
-        | GET_ATTRIBUTE_LIST_OPERATION
-        | GET_USAGE_ALLOCATION_OPERATION
-        | IMPORT_OPERATION
-        | JOIN_SPLIT_KEY_OPERATION
-        | MAC_OPERATION
-        | MAC_VERIFY_OPERATION
-        | MODIFY_ATTRIBUTE_OPERATION
-        | OBTAIN_LEASE_OPERATION
-        | RECOVER_OPERATION
-        | REGISTER_OPERATION
-        | REVOKE_OPERATION
-        | RECERTIFY_OPERATION
-        | REKEY_OPERATION
-        | SET_ATTRIBUTE_OPERATION
-        | SIGN_OPERATION
-        | SIGNATURE_VERIFY_OPERATION => fields.len() == 1,
-        _ => fields.is_empty(),
-    };
-    count_valid
-        && fields.iter().all(|field| {
-            field.tag().raw() == EPHEMERAL_UID && ephemeral_identifier(field).is_some()
-        })
-}
-
 #[allow(clippy::too_many_lines)]
 fn response_outcome(
     request: &BatchIdentity,
     item: ResponseBatchItemView<'_>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
+    response_outcome_with_poll_state(request, item).map(|(outcome, _)| outcome)
+}
+
+fn extract_completed_encrypt_state(
+    req_identity: &BatchIdentity,
+    outcome: &ClientBatchOutcome,
+) -> Option<CompletedEncryptState> {
+    let ClientBatchOutcome::Encrypt(encrypt_response) = outcome else {
+        return None;
+    };
+    if encrypt_response.result().status().raw() != 0 {
+        return None;
+    }
+    let init_gcm = if req_identity.encrypt_multipart_init
+        && (req_identity.encrypt_init_gcm_tag_bytes.is_some() || req_identity.gcm_iv_bits.is_some())
+    {
+        encrypt_response
+            .correlation_value()
+            .map(|cv| cv.with_bytes(|bytes| Zeroizing::new(bytes.to_vec())))
+            .filter(|bytes| !bytes.is_empty())
+            .map(|correlation| {
+                (
+                    correlation,
+                    MultipartEncryptGcmContext {
+                        tag_bytes: req_identity.encrypt_init_gcm_tag_bytes,
+                        iv_bits: req_identity.gcm_iv_bits,
+                    },
+                )
+            })
+    } else {
+        None
+    };
+    let finished_correlation = if req_identity.encrypt_multipart_final {
+        req_identity.encrypt_correlation.clone()
+    } else {
+        None
+    };
+    (init_gcm.is_some() || finished_correlation.is_some()).then_some(CompletedEncryptState {
+        init_gcm,
+        finished_correlation,
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+fn response_outcome_with_poll_state(
+    request: &BatchIdentity,
+    item: ResponseBatchItemView<'_>,
+) -> Result<(ClientBatchOutcome, Option<CompletedEncryptState>), ProtocolError> {
     let operation = request.operation;
     if operation == CANCEL_OPERATION {
-        let (result, _) = parse_async_operation_result(
+        let (result, _, _) = parse_async_operation_result(
             item,
             ClientOperation::Cancel,
             request
@@ -10631,31 +10643,22 @@ fn response_outcome(
                 .map(|bytes| bytes.as_slice()),
             None,
             None,
+            None,
         )?;
-        return Ok(ClientBatchOutcome::Cancel(result));
+        return Ok((ClientBatchOutcome::Cancel(result), None));
     }
     if let Some(mode) = request.ephemeral
         && item.result_status().is_some_and(|status| status.raw() == 0)
     {
-        use kmipkit_protocol::EphemeralMode;
         let shape_valid = item
             .with_response_payload(|payload| {
-                let fields = payload.children();
-                match mode {
-                    EphemeralMode::Empty => fields.is_empty(),
-                    EphemeralMode::UniqueIdentifier => {
-                        validate_ephemeral_identifiers(operation, fields)
-                    }
-                    EphemeralMode::Data => {
-                        fields.iter().all(|field| field.tag().raw() != 0x0042_00C2)
-                    }
-                }
+                kmipkit_protocol::validate_ephemeral_response_payload(operation, mode, &payload)
             })
             .unwrap_or(false);
         if !shape_valid {
             return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
         }
-        if mode != EphemeralMode::Data {
+        if mode != kmipkit_protocol::EphemeralMode::Data {
             let operation = ClientOperation::from_raw(operation)
                 .ok_or_else(|| protocol_error(ProtocolErrorKind::UnsupportedValue))?;
             let result = KmipOperationResult::new(
@@ -10667,7 +10670,7 @@ fn response_outcome(
                 }),
             )
             .map_err(|_| protocol_error(ProtocolErrorKind::MalformedMessage))?;
-            return Ok(ClientBatchOutcome::Ephemeral { operation, result });
+            return Ok((ClientBatchOutcome::Ephemeral { operation, result }, None));
         }
     }
     let omit_data = request.ephemeral == Some(kmipkit_protocol::EphemeralMode::Data);
@@ -10685,9 +10688,11 @@ fn response_outcome(
             request.gcm_random_iv_bits,
             request.gcm_iv_bits,
             request.gcm_tag_bytes,
-        );
+            request.encrypt_multipart_init,
+        )
+        .map(|outcome| (outcome, None));
     }
-    match operation {
+    let single = match operation {
         ACTIVATE_OPERATION => read_operation_outcome(
             ClientOperation::Activate,
             item,
@@ -10742,24 +10747,26 @@ fn response_outcome(
             ClientBatchOutcome::Query,
         ),
         POLL_OPERATION => {
-            let (result, _) = parse_async_operation_result(
+            let (result, _, completed_encrypt_state) = parse_async_operation_result(
                 item,
                 ClientOperation::Poll,
                 None,
                 request.poll_original_operation,
+                request.ephemeral,
                 request.poll_tracked_original.as_deref(),
             )?;
-            if result.status().raw() == RESULT_STATUS_PENDING {
+            let outcome = if result.status().raw() == RESULT_STATUS_PENDING {
                 pending_outcome(
                     ClientOperation::Poll,
                     result.clone(),
                     PendingResponse::Async(result),
                     item,
                 )
-                .map(ClientBatchOutcome::Pending)
+                .map(ClientBatchOutcome::Pending)?
             } else {
-                Ok(ClientBatchOutcome::Poll(result))
-            }
+                ClientBatchOutcome::Poll(result)
+            };
+            return Ok((outcome, completed_encrypt_state));
         }
         PROCESS_OPERATION => {
             let typed = ProcessResponse::try_from_response_item(item)
@@ -10856,7 +10863,8 @@ fn response_outcome(
         LOCATE_OPERATION => locate_response_outcome(item),
         GET_ATTRIBUTE_LIST_OPERATION => get_attribute_list_response_outcome(item),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
-    }
+    };
+    single.map(|outcome| (outcome, None))
 }
 
 fn kmip30_response_outcome(
@@ -11350,6 +11358,7 @@ fn crypto_response_outcome(
     gcm_random_iv_bits: Option<i32>,
     gcm_iv_bits: Option<i32>,
     gcm_tag_bytes: Option<usize>,
+    encrypt_multipart_init: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         ENCRYPT_OPERATION => read_crypto_operation_outcome(
@@ -11358,6 +11367,7 @@ fn crypto_response_outcome(
             EncryptResponse::try_from_pending_response_item,
             move |item| {
                 let response = EncryptResponse::try_from_response_item(item)?;
+                response.validate_multipart_init_correlation(encrypt_multipart_init)?;
                 response.validate_gcm_response(gcm_random_iv_bits, gcm_iv_bits, gcm_tag_bytes)?;
                 Ok(response)
             },
@@ -11629,7 +11639,7 @@ fn validate_async_response(
     registry: &ClientExtensionRegistry,
     limits: &CodecLimits,
     expected_version: ProtocolVersion,
-) -> Result<ClientOperationOutcome, ProtocolError> {
+) -> Result<(ClientOperationOutcome, Option<CompletedEncryptState>), ProtocolError> {
     let resp_ver = response.header().protocol_version();
     if !protocol_version_is_supported(resp_ver) || resp_ver != expected_version {
         return Err(protocol_error(ProtocolErrorKind::UnsupportedValue));
@@ -11641,9 +11651,10 @@ fn validate_async_response(
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
-        gcm_declared_tag_bytes: None,
-        multipart_correlation: None,
-        multipart_final: false,
+        encrypt_multipart_init: false,
+        encrypt_init_gcm_tag_bytes: None,
+        encrypt_multipart_final: false,
+        encrypt_correlation: None,
         terminal_response: false,
         operation,
         unique_batch_item_id: None,
@@ -11678,11 +11689,12 @@ fn validate_async_response(
     }
     let extensions = preserve_response_extensions(item, registry, limits)?;
 
-    let (result, cancellation_result) = parse_async_operation_result(
+    let (result, cancellation_result, completed_encrypt_state) = parse_async_operation_result(
         item,
         kind,
         expected_cancel_correlation,
         poll_original_operation,
+        None,
         poll_tracked_original,
     )?;
 
@@ -11703,14 +11715,17 @@ fn validate_async_response(
         .map_err(ProtocolError::from)?;
     }
 
-    Ok(ClientOperationOutcome {
-        operation: kind,
-        result,
-        response,
-        wire_response,
-        cancellation_result,
-        extensions,
-    })
+    Ok((
+        ClientOperationOutcome {
+            operation: kind,
+            result,
+            response,
+            wire_response,
+            cancellation_result,
+            extensions,
+        },
+        completed_encrypt_state,
+    ))
 }
 
 fn parse_async_operation_result(
@@ -11718,17 +11733,38 @@ fn parse_async_operation_result(
     kind: ClientOperation,
     expected_cancel_correlation: Option<&[u8]>,
     poll_original_operation: Option<u32>,
+    poll_ephemeral: Option<kmipkit_protocol::EphemeralMode>,
     poll_tracked_original: Option<&BatchIdentity>,
-) -> Result<(KmipOperationResult, Option<CancellationResult>), ProtocolError> {
+) -> Result<
+    (
+        KmipOperationResult,
+        Option<CancellationResult>,
+        Option<CompletedEncryptState>,
+    ),
+    ProtocolError,
+> {
     match kind {
         ClientOperation::Poll => {
-            let poll_ephemeral = poll_tracked_original.and_then(|tracked| tracked.ephemeral);
-            let typed = PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+            if let (Some(explicit), Some(tracked)) = (
+                poll_ephemeral,
+                poll_tracked_original.and_then(|t| t.ephemeral),
+            ) && explicit != tracked
+            {
+                return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+            }
+            let effective_ephemeral = poll_tracked_original
+                .and_then(|tracked| tracked.ephemeral)
+                .or(poll_ephemeral);
+            let tracked_context =
+                poll_tracked_original.and_then(|tracked| tracked.response_context);
+            let typed = PollResponse::try_from_polled_operation_item_for_operation_with_context(
                 item,
                 poll_original_operation,
-                poll_ephemeral,
+                effective_ephemeral,
+                tracked_context,
             )
             .map_err(asynchronous_operation_error)?;
+            let mut completed_encrypt_state = None;
             if !typed.is_pending()
                 && let Some(tracked) = poll_tracked_original
             {
@@ -11737,11 +11773,13 @@ fn parse_async_operation_result(
                 {
                     return Err(protocol_error(ProtocolErrorKind::InvalidValue));
                 }
-                item.with_retagged_operation(tracked.operation, |retagged| {
-                    response_outcome(tracked, retagged)
-                })??;
+                let inner_outcome = item
+                    .with_retagged_operation(tracked.operation, |retagged| {
+                        response_outcome(tracked, retagged)
+                    })??;
+                completed_encrypt_state = extract_completed_encrypt_state(tracked, &inner_outcome);
             }
-            Ok((typed.result().clone(), None))
+            Ok((typed.result().clone(), None, completed_encrypt_state))
         }
         ClientOperation::Cancel => {
             let typed = CancelResponse::try_from_response_item(item)
@@ -11756,17 +11794,17 @@ fn parse_async_operation_result(
                     return Err(protocol_error(ProtocolErrorKind::InvalidValue));
                 }
             }
-            Ok((typed.result().clone(), typed.cancellation_result()))
+            Ok((typed.result().clone(), typed.cancellation_result(), None))
         }
         ClientOperation::Process => {
             let typed = ProcessResponse::try_from_response_item(item)
                 .map_err(asynchronous_operation_error)?;
-            Ok((typed.result().clone(), None))
+            Ok((typed.result().clone(), None, None))
         }
         ClientOperation::QueryAsyncRequests => {
             let typed = QueryAsyncRequestsResponse::try_from_response_item(item)
                 .map_err(asynchronous_operation_error)?;
-            Ok((typed.result().clone(), None))
+            Ok((typed.result().clone(), None, None))
         }
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     }

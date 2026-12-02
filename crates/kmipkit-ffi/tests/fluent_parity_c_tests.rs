@@ -58,6 +58,9 @@ unsafe extern "C" {
         correlation_value: *const kmipkit_byte_span_v1_t,
         out_builder: *mut *mut c_void,
     ) -> i32;
+    fn kmipkit_poll_builder_set_original_operation_v1(builder: *mut c_void, operation: u32) -> i32;
+    fn kmipkit_fluent_builder_allow_legacy_object_groups_v1(builder: *mut c_void, allow: u8)
+    -> i32;
     fn kmipkit_log_builder_create(
         log_message: *const kmipkit_byte_span_v1_t,
         out_builder: *mut *mut c_void,
@@ -3096,6 +3099,329 @@ fn role_reversed_session_hashed_password_and_restored_capabilities_are_verified(
             kmipkit_codec_limits_release(limits);
             kmipkit_client_configuration_release(cfg);
             kmipkit_client_extension_registry_release(reg);
+        }
+        peer.join().unwrap();
+    }
+}
+
+#[test]
+fn kmip30_group_compatibility_via_c_abi() {
+    let legacy_group = b"legacy-group";
+    let legacy_span = kmipkit_byte_span_v1_t {
+        data: legacy_group.as_ptr(),
+        length: legacy_group.len() as u64,
+    };
+    let object_types = [2u32];
+    let mut constraints = ptr::null_mut();
+    unsafe {
+        assert_eq!(
+            kmipkit_set_constraints_builder_create(ptr::null_mut(), &raw mut constraints),
+            0
+        );
+        assert_eq!(
+            kmipkit_set_constraints_builder_add_constraint_v2(
+                constraints,
+                object_types.as_ptr(),
+                1,
+                &raw const legacy_span,
+                1,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_fluent_builder_set_protocol_version_v1(constraints, 3, 0),
+            0
+        );
+        assert_ne!(kmipkit_fluent_builder_validate(constraints), 0);
+        assert_eq!(
+            kmipkit_fluent_builder_allow_legacy_object_groups_v1(constraints, 1),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(constraints), 0);
+        let mut item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(constraints, &raw mut item),
+            0
+        );
+        kmipkit_client_batch_item_release(item);
+        kmipkit_fluent_builder_release(constraints);
+    }
+}
+
+fn build_revoke_poll_response_frame(with_uid: bool) -> Vec<u8> {
+    fn ttlv_raw(tag: u32, item_type: u8, val: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + val.len().div_ceil(8) * 8);
+        out.extend_from_slice(&tag.to_be_bytes()[1..]);
+        out.push(item_type);
+        out.extend_from_slice(&(val.len() as u32).to_be_bytes());
+        out.extend_from_slice(val);
+        out.resize(8 + val.len().div_ceil(8) * 8, 0);
+        out
+    }
+    let ver = ttlv_raw(
+        0x420069,
+        1,
+        &[
+            ttlv_raw(0x42006A, 2, &2_i32.to_be_bytes()),
+            ttlv_raw(0x42006B, 2, &1_i32.to_be_bytes()),
+        ]
+        .concat(),
+    );
+    let payload_children = if with_uid {
+        ttlv_raw(0x420094, 7, b"revoked-obj-id")
+    } else {
+        Vec::new()
+    };
+    ttlv_raw(
+        0x42007B,
+        1,
+        &[
+            ttlv_raw(
+                0x42007A,
+                1,
+                &[
+                    ver,
+                    ttlv_raw(0x420092, 9, &0_i64.to_be_bytes()),
+                    ttlv_raw(0x42000D, 2, &1_i32.to_be_bytes()),
+                ]
+                .concat(),
+            ),
+            ttlv_raw(
+                0x42000F,
+                1,
+                &[
+                    ttlv_raw(0x42005C, 5, &0x1A_u32.to_be_bytes()),
+                    ttlv_raw(0x42007F, 5, &0_u32.to_be_bytes()),
+                    ttlv_raw(0x42007C, 1, &payload_children),
+                ]
+                .concat(),
+            ),
+        ]
+        .concat(),
+    )
+}
+
+fn spawn_single_response_mtls_peer(
+    accept: bool,
+) -> (
+    u16,
+    kmipkit_test_support::EphemeralPki,
+    std::thread::JoinHandle<()>,
+) {
+    use kmipkit_test_support::{EphemeralPki, LoopbackTcpListener};
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use rustls::server::WebPkiClientVerifier;
+    use rustls::{RootCertStore, ServerConfig, ServerConnection, StreamOwned};
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let pki = EphemeralPki::generate().unwrap();
+    let listener = LoopbackTcpListener::bind().unwrap().into_inner();
+    let port = listener.local_addr().unwrap().port();
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(
+            pki.authority_certificate_der().to_vec(),
+        ))
+        .unwrap();
+    let verifier = WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(rustls_openssl::default_provider()),
+    )
+    .build()
+    .unwrap();
+    let server_cfg = Arc::new(
+        ServerConfig::builder_with_provider(Arc::new(rustls_openssl::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(
+                pki.server_identity()
+                    .certificate_chain_der()
+                    .into_iter()
+                    .map(|c| CertificateDer::from(c.to_vec()))
+                    .collect(),
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                    pki.server_identity().private_key_der().to_vec(),
+                )),
+            )
+            .unwrap(),
+    );
+    let peer = std::thread::spawn(move || {
+        let (sock, _) = listener.accept().unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        sock.set_write_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(server_cfg).unwrap(), sock);
+        let mut h = [0u8; 8];
+        tls.read_exact(&mut h).unwrap();
+        let len = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize;
+        tls.read_exact(&mut vec![0u8; len]).unwrap();
+        let resp = build_revoke_poll_response_frame(accept);
+        tls.write_all(&resp).unwrap();
+        tls.flush().unwrap();
+    });
+    (port, pki, peer)
+}
+
+unsafe fn execute_single_poll_via_c_abi(
+    port: u16,
+    pki: &kmipkit_test_support::EphemeralPki,
+    operation: u32,
+) -> (i32, u64) {
+    unsafe extern "C" {
+        fn kmipkit_extension_registry_limits_v1_default_values(
+            out_limits: *mut kmipkit_extension_registry_limits_v1_t,
+        ) -> i32;
+        fn kmipkit_client_create_mtls_v1(
+            config: *mut c_void,
+            input: *const kmipkit_ffi::kmipkit_mtls_client_config_v1_t,
+            out_client: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_client_release(client: *mut c_void);
+        fn kmipkit_client_batch_create(out_batch: *mut *mut c_void) -> i32;
+        fn kmipkit_client_batch_add_item(batch: *mut c_void, inout_item: *mut *mut c_void) -> i32;
+        fn kmipkit_client_batch_release(batch: *mut c_void);
+        fn kmipkit_client_execute(
+            client: *mut c_void,
+            batch: *mut *mut c_void,
+            limits: *mut c_void,
+            out_response: *mut *mut c_void,
+        ) -> i32;
+        fn kmipkit_client_batch_response_release(response: *mut c_void);
+        fn kmipkit_client_batch_response_item_count(
+            response: *mut c_void,
+            out_count: *mut u64,
+        ) -> i32;
+    }
+
+    unsafe {
+        let mut reg_limits: kmipkit_extension_registry_limits_v1_t = std::mem::zeroed();
+        reg_limits.struct_size =
+            std::mem::size_of::<kmipkit_extension_registry_limits_v1_t>() as u32;
+        reg_limits.abi_version = 1;
+        let (mut reg, mut cfg, mut limits, mut client) = (
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        assert_eq!(
+            kmipkit_extension_registry_limits_v1_default_values(&raw mut reg_limits),
+            0
+        );
+        assert_eq!(
+            kmipkit_client_extension_registry_create_v1(
+                ptr::null_mut(),
+                0,
+                &raw const reg_limits,
+                &raw mut reg
+            ),
+            0
+        );
+        assert_eq!(kmipkit_client_configuration_create(reg, &raw mut cfg), 0);
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        let client_chain = pki.client_identity().certificate_chain_der();
+        let ccert: Vec<kmipkit_byte_span_v1_t> = client_chain
+            .iter()
+            .map(|c| kmipkit_byte_span_v1_t {
+                data: c.as_ptr(),
+                length: c.len() as u64,
+            })
+            .collect();
+        let ckey_bytes = pki.client_identity().private_key_der();
+        let tcert = [kmipkit_byte_span_v1_t {
+            data: pki.authority_certificate_der().as_ptr(),
+            length: pki.authority_certificate_der().len() as u64,
+        }];
+        let sname = b"server.kmipkit.test";
+        let mtls_cfg = kmipkit_ffi::kmipkit_mtls_client_config_v1_t {
+            struct_size: std::mem::size_of::<kmipkit_ffi::kmipkit_mtls_client_config_v1_t>() as u32,
+            abi_version: 1,
+            endpoint_host: kmipkit_byte_span_v1_t {
+                data: b"127.0.0.1".as_ptr(),
+                length: 9,
+            },
+            endpoint_port: port,
+            reserved: 0,
+            tls_server_name: kmipkit_byte_span_v1_t {
+                data: sname.as_ptr(),
+                length: sname.len() as u64,
+            },
+            client_certificates: ccert.as_ptr(),
+            client_certificate_count: ccert.len() as u64,
+            client_private_key: kmipkit_byte_span_v1_t {
+                data: ckey_bytes.as_ptr(),
+                length: ckey_bytes.len() as u64,
+            },
+            trust_certificates: tcert.as_ptr(),
+            trust_certificate_count: 1,
+            max_request_bytes: 0,
+        };
+        assert_eq!(
+            kmipkit_client_create_mtls_v1(cfg, &raw const mtls_cfg, &raw mut client),
+            0
+        );
+        let ext_corr = b"external-c-corr";
+        let corr_span = kmipkit_byte_span_v1_t {
+            data: ext_corr.as_ptr(),
+            length: ext_corr.len() as u64,
+        };
+        let (mut poll_builder, mut poll_item, mut batch, mut resp) = (
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        assert_eq!(
+            kmipkit_poll_builder_create(&raw const corr_span, &raw mut poll_builder),
+            0
+        );
+        assert_eq!(
+            kmipkit_poll_builder_set_original_operation_v1(poll_builder, operation),
+            0
+        );
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(poll_builder, &raw mut poll_item),
+            0
+        );
+        assert_eq!(kmipkit_client_batch_create(&raw mut batch), 0);
+        assert_eq!(kmipkit_client_batch_add_item(batch, &raw mut poll_item), 0);
+        let exec_status = kmipkit_client_execute(client, &raw mut batch, limits, &raw mut resp);
+        let mut count = 0u64;
+        if exec_status == 0 {
+            assert_eq!(
+                kmipkit_client_batch_response_item_count(resp, &raw mut count),
+                0
+            );
+        }
+        kmipkit_client_batch_response_release(resp);
+        kmipkit_client_batch_item_release(poll_item);
+        kmipkit_fluent_builder_release(poll_builder);
+        kmipkit_client_batch_release(batch);
+        kmipkit_client_release(client);
+        kmipkit_codec_limits_release(limits);
+        kmipkit_client_configuration_release(cfg);
+        kmipkit_client_extension_registry_release(reg);
+        (exec_status, count)
+    }
+}
+
+#[test]
+fn poll_original_operation_validates_external_correlation_via_c_abi() {
+    for accept in [false, true] {
+        let (port, pki, peer) = spawn_single_response_mtls_peer(accept);
+        let (exec_status, count) = unsafe { execute_single_poll_via_c_abi(port, &pki, 0x12) };
+        if accept {
+            assert_eq!(exec_status, 0);
+            assert_eq!(count, 1);
+        } else {
+            assert_ne!(exec_status, 0);
         }
         peer.join().unwrap();
     }

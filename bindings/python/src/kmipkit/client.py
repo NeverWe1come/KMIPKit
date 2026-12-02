@@ -4029,7 +4029,9 @@ class Client(_ClientHandle):
             _wipe_client_transport_secrets(owners, transport)
         if client_output[0] == ffi.NULL:
             errors.raise_for_status(7)
-        return _wrap_owned_handle(cls, client_output[0])
+        instance = _wrap_owned_handle(cls, client_output[0])
+        instance._protocol_version = configuration.protocol_version
+        return instance
 
     @classmethod
     def create_mtls(
@@ -4146,7 +4148,9 @@ class Client(_ClientHandle):
             _raise_abi_status(status)
             if client_output[0] == ffi.NULL:
                 errors.raise_for_status(7)
-            return _wrap_owned_handle(cls, client_output[0])
+            instance = _wrap_owned_handle(cls, client_output[0])
+            instance._protocol_version = configuration.protocol_version
+            return instance
         finally:
             for buf in wipe_buffers:
                 _wipe_staging_buffer(buf)

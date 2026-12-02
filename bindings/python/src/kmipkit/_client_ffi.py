@@ -34,6 +34,7 @@ else:
     typedef struct kmipkit_client_extension_registry_t kmipkit_client_extension_registry_t;
     typedef struct kmipkit_transport_config_t kmipkit_transport_config_t;
     typedef struct kmipkit_client_t kmipkit_client_t;
+    typedef struct kmipkit_validation_report_t kmipkit_validation_report_t;
     typedef struct kmipkit_symmetric_key_builder_t kmipkit_symmetric_key_builder_t;
     typedef struct kmipkit_create_builder_t kmipkit_create_builder_t;
     typedef struct kmipkit_kmip30_operation_builder_t kmipkit_kmip30_operation_builder_t;
@@ -2036,6 +2037,12 @@ else:
         const uint8_t *correlation_value,
         uint64_t correlation_value_length,
         kmipkit_poll_request_t **out_request);
+    int32_t kmipkit_poll_request_create_with_original_operation_v1(
+        const uint8_t *correlation_value,
+        uint64_t correlation_value_length,
+        uint8_t has_original_operation,
+        uint32_t original_operation,
+        kmipkit_poll_request_t **out_request);
     int32_t kmipkit_poll_request_asynchronous_correlation_value(
         kmipkit_poll_request_t *request,
         kmipkit_byte_span_v1_t *out_value);
@@ -3108,6 +3115,16 @@ else:
         kmipkit_client_request_message_extension_t * extension);
     int32_t kmipkit_fluent_builder_set_protocol_version_v1(
         kmipkit_fluent_builder_t * builder, int32_t major, int32_t minor);
+    int32_t kmipkit_poll_builder_set_original_operation_v1(
+        kmipkit_fluent_builder_t * builder, uint32_t original_operation);
+    int32_t kmipkit_fluent_builder_allow_legacy_object_groups_v1(
+        kmipkit_fluent_builder_t * builder, uint8_t allow);
+    int32_t kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(
+        kmipkit_client_batch_item_t * item, uint8_t allow_legacy_object_groups,
+        kmipkit_client_batch_item_t ** out_item);
+    int32_t kmipkit_client_batch_item_validation_report_for_version_v1(
+        kmipkit_client_batch_item_t * item, int32_t major, int32_t minor,
+        kmipkit_validation_report_t ** out_report);
     int32_t kmipkit_fluent_builder_set_authentication_v1(
         kmipkit_fluent_builder_t * builder, kmipkit_authentication_t * authentication);
     int32_t kmipkit_fluent_builder_set_request_time_stamp_v1(

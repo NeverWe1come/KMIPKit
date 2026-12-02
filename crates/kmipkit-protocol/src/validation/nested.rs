@@ -821,11 +821,19 @@ const CCM_MODE: u32 = 8;
 const GCM_MODE: u32 = 9;
 
 /// Validates a nested KMIP structure without taking ownership of its values.
-pub(super) fn validate_nested_structure(
+pub(super) fn validate_nested_structure_for_version(
     structure: &StructureView<'_>,
     schema: NestedStructureSchema,
+    version: Option<crate::ProtocolVersion>,
+    group_compat: super::schema::Kmip30GroupCompatibility,
 ) -> ValidationReport {
-    validate_nested_with_prefix(structure, schema, &ValidationPath::root())
+    validate_nested_with_prefix_for_version(
+        structure,
+        schema,
+        &ValidationPath::root(),
+        version,
+        group_compat,
+    )
 }
 
 pub(super) fn validate_nested_with_prefix(
@@ -833,12 +841,69 @@ pub(super) fn validate_nested_with_prefix(
     schema: NestedStructureSchema,
     prefix: &ValidationPath,
 ) -> ValidationReport {
+    validate_nested_with_prefix_for_version(
+        structure,
+        schema,
+        prefix,
+        None,
+        super::schema::Kmip30GroupCompatibility::Standard,
+    )
+}
+
+pub(super) fn validate_nested_with_prefix_for_version(
+    structure: &StructureView<'_>,
+    schema: NestedStructureSchema,
+    prefix: &ValidationPath,
+    version: Option<crate::ProtocolVersion>,
+    group_compat: super::schema::Kmip30GroupCompatibility,
+) -> ValidationReport {
     let mut report = if schema == NestedStructureSchema::SplitKey {
         validate_split_key_object(structure, prefix)
     } else {
         let descriptor = descriptor(schema);
-        validate_structure_with_descriptor_and_prefix(structure, &descriptor, prefix)
+        super::schema::validate_structure_with_descriptor_and_prefix_for_version(
+            structure,
+            &descriptor,
+            prefix,
+            version,
+            group_compat,
+        )
     };
+
+    if schema == NestedStructureSchema::ObjectGroups
+        && version.is_some_and(|v| v.major() >= 3)
+        && group_compat == super::schema::Kmip30GroupCompatibility::Standard
+    {
+        let mut has_group_link = false;
+        for (index, child) in structure.children().iter().enumerate() {
+            match child.tag().raw() {
+                0x0042_0056 => {
+                    report.push(ValidationIssue::new(
+                        ValidationCode::new("PAYLOAD-RULE-R196"),
+                        prefix.clone().field("Object Group").index(index),
+                        ValidationSeverity::Error,
+                        ValidationSourceRef::Oasis {
+                            document: "KMIP v3.0",
+                            reference: "§7.23",
+                        },
+                    ));
+                }
+                0x0042_01B3 => has_group_link = true,
+                _ => {}
+            }
+        }
+        if !has_group_link {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R196B"),
+                prefix.clone().field("Group Link"),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v3.0",
+                    reference: "§7.23",
+                },
+            ));
+        }
+    }
 
     if matches!(
         schema,

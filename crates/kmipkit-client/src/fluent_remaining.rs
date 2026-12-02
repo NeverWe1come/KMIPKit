@@ -283,20 +283,23 @@ impl IntoFluentRequest for Result<ClientRequest, FluentBuildError> {
 trait FluentRemainingBuilder<'a>: Sized {
     fn request_from_ref(&self) -> Result<ClientRequest, FluentBuildError>;
     fn into_execution(self) -> Kmip30BuilderExecution<'a>;
+    fn validate_execution(&self, request: &ClientRequest) -> Result<(), FluentBuildError> {
+        validate_client_request(request)
+    }
 }
 
 fn validate_fluent_builder<'a, B: FluentRemainingBuilder<'a>>(
     builder: &B,
 ) -> Result<(), FluentBuildError> {
     let request = builder.request_from_ref()?;
-    validate_client_request(&request)
+    builder.validate_execution(&request)
 }
 
 fn build_fluent_builder<'a, B: FluentRemainingBuilder<'a>>(
     builder: B,
 ) -> Result<ClientBatchItem, FluentBuildError> {
     let request = builder.request_from_ref()?;
-    validate_client_request(&request)?;
+    builder.validate_execution(&request)?;
     Ok(builder
         .into_execution()
         .into_batch_item(ClientBatchItem::new(request)))
@@ -306,7 +309,7 @@ fn build_fluent_batch<'a, B: FluentRemainingBuilder<'a>>(
     builder: B,
 ) -> Result<ClientBatch, FluentBuildError> {
     let request = builder.request_from_ref()?;
-    validate_client_request(&request)?;
+    builder.validate_execution(&request)?;
     Ok(builder
         .into_execution()
         .into_batch(ClientBatchItem::new(request)))
@@ -318,6 +321,9 @@ fn execute_fluent_builder<'a, B: FluentRemainingBuilder<'a>>(
 ) -> Result<ClientBatchItemResponse, ClientError> {
     let request = builder
         .request_from_ref()
+        .map_err(fluent_client_validation_error)?;
+    builder
+        .validate_execution(&request)
         .map_err(fluent_client_validation_error)?;
     builder.into_execution().run(request, limits)
 }
@@ -387,6 +393,7 @@ impl<'a> CancelBuilder<'a> {
 pub struct PollBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     correlation_value: SecretBytes,
+    original_operation: Option<u32>,
 }
 
 impl<'a> PollBuilder<'a> {
@@ -394,6 +401,7 @@ impl<'a> PollBuilder<'a> {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             correlation_value,
+            original_operation: None,
         }
     }
 
@@ -401,6 +409,14 @@ impl<'a> PollBuilder<'a> {
     #[must_use]
     pub fn detached(correlation_value: SecretBytes) -> Self {
         Self::new(None, correlation_value)
+    }
+
+    /// Sets the expected original operation code when polling an asynchronous
+    /// correlation value created outside this client session.
+    #[must_use]
+    pub const fn original_operation(mut self, operation: u32) -> Self {
+        self.original_operation = Some(operation);
+        self
     }
 
     /// Sets explicit transport and validation options for execution.
@@ -728,6 +744,21 @@ impl<'a> DelegatedLoginBuilder<'a> {
         usage: Option<RightUsageLimits>,
     ) -> Result<Self, FluentBuildError> {
         self.add_right_with_group_links(operations, objects, &[], group_links, usage)
+    }
+
+    /// Explicitly allows legacy KMIP 2.x `Object Group` (`0x0042_0056`) members
+    /// when validating or executing under KMIP 3.0.
+    #[must_use]
+    pub const fn allow_legacy_object_groups(mut self, allow: bool) -> Self {
+        let compatibility = if allow {
+            kmipkit_protocol::Kmip30GroupCompatibility::AllowLegacyObjectGroup
+        } else {
+            kmipkit_protocol::Kmip30GroupCompatibility::Standard
+        };
+        self.execution
+            .envelope
+            .set_kmip30_group_compatibility(compatibility);
+        self
     }
 
     /// Sets the Lease Time Interval in seconds.
@@ -1809,6 +1840,21 @@ impl<'a> SetConstraintsBuilder<'a> {
         self.add_constraint_with_group_links(object_types, &[], group_links, attributes)
     }
 
+    /// Explicitly allows legacy KMIP 2.x `Object Group` (`0x0042_0056`) members
+    /// when validating or executing under KMIP 3.0.
+    #[must_use]
+    pub const fn allow_legacy_object_groups(mut self, allow: bool) -> Self {
+        let compatibility = if allow {
+            kmipkit_protocol::Kmip30GroupCompatibility::AllowLegacyObjectGroup
+        } else {
+            kmipkit_protocol::Kmip30GroupCompatibility::Standard
+        };
+        self.execution
+            .envelope
+            .set_kmip30_group_compatibility(compatibility);
+        self
+    }
+
     /// Sets explicit transport and validation options for execution.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -1869,6 +1915,21 @@ impl<'a> SetDefaultsBuilder<'a> {
                     .get_or_insert(FluentBuildError::InvalidRequest);
             }
         }
+        self
+    }
+
+    /// Explicitly allows legacy KMIP 2.x `Object Group` (`0x0042_0056`) members
+    /// when validating or executing `Object Defaults` under KMIP 3.0.
+    #[must_use]
+    pub const fn allow_legacy_object_groups(mut self, allow: bool) -> Self {
+        let compatibility = if allow {
+            kmipkit_protocol::Kmip30GroupCompatibility::AllowLegacyObjectGroup
+        } else {
+            kmipkit_protocol::Kmip30GroupCompatibility::Standard
+        };
+        self.execution
+            .envelope
+            .set_kmip30_group_compatibility(compatibility);
         self
     }
 
@@ -2062,7 +2123,13 @@ impl<'a> FluentRemainingBuilder<'a> for CancelBuilder<'a> {
 impl<'a> FluentRemainingBuilder<'a> for PollBuilder<'a> {
     fn request_from_ref(&self) -> Result<ClientRequest, FluentBuildError> {
         self.correlation_value
-            .with_bytes(|raw| ClientRequest::poll(PollRequest::new(raw)))
+            .with_bytes(|raw| {
+                let mut request = PollRequest::new(raw);
+                if let Some(operation) = self.original_operation {
+                    request = request.with_original_operation(operation);
+                }
+                ClientRequest::poll(request)
+            })
             .into_fluent_request()
     }
 
@@ -2110,6 +2177,10 @@ impl<'a> FluentRemainingBuilder<'a> for DelegatedLoginBuilder<'a> {
 
     fn into_execution(self) -> Kmip30BuilderExecution<'a> {
         self.execution
+    }
+
+    fn validate_execution(&self, request: &ClientRequest) -> Result<(), FluentBuildError> {
+        self.execution.validate_group_compatibility(request)
     }
 }
 
@@ -2229,6 +2300,10 @@ impl<'a> FluentRemainingBuilder<'a> for SetConstraintsBuilder<'a> {
     fn into_execution(self) -> Kmip30BuilderExecution<'a> {
         self.execution
     }
+
+    fn validate_execution(&self, request: &ClientRequest) -> Result<(), FluentBuildError> {
+        self.execution.validate_group_compatibility(request)
+    }
 }
 
 impl<'a> FluentRemainingBuilder<'a> for SetDefaultsBuilder<'a> {
@@ -2238,6 +2313,10 @@ impl<'a> FluentRemainingBuilder<'a> for SetDefaultsBuilder<'a> {
 
     fn into_execution(self) -> Kmip30BuilderExecution<'a> {
         self.execution
+    }
+
+    fn validate_execution(&self, request: &ClientRequest) -> Result<(), FluentBuildError> {
+        self.execution.validate_group_compatibility(request)
     }
 }
 

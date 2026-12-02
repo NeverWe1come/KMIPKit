@@ -508,7 +508,7 @@ impl ServerQueryResponse {
     ///
     /// Returns a protocol error if `Query Operations` lacks operations,
     /// `Query Objects` lacks object types, `Query Server Information` lacks
-    /// `Server Information` or `Vendor Identification`, or `RNG Parameters`
+    /// top-level `Vendor Identification`, or `RNG Parameters`
     /// lacks `RNG Algorithm`.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         if self
@@ -534,10 +534,9 @@ impl ServerQueryResponse {
                 .vendor_identification
                 .as_deref()
                 .is_none_or(str::is_empty)
-            && self.server_information.is_none()
         {
             return Err(invalid_extension_information(
-                "Query Server Information requires Vendor Identification or Server Information",
+                "Query Server Information requires top-level Vendor Identification",
             ));
         }
         for rng in &self.rng_parameters {

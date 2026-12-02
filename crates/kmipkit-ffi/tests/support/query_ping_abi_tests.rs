@@ -873,6 +873,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
         QUERY_OPERATION,
         b"c-server-information",
         vec![
+            ttlv_item(0x0042_009d, 0x07, b"vendor-a"),
             ttlv_structure(
                 0x0042_0088,
                 [ttlv_structure(
@@ -889,7 +890,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
             kmipkit_client_abi_consumer_response_ttlv_handles(
                 server_information,
                 1,
-                2,
+                3,
                 server_information_path.as_ptr(),
                 server_information_path.len() as u64,
                 0x1234,

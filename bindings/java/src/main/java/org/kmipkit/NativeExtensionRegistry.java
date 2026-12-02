@@ -180,6 +180,7 @@ public final class NativeExtensionRegistry {
 
     public static native long validationStructure(long structure, String schema);
     public static native long validationRequest(long batchItem);
+    public static native long validationRequestForVersion(long batchItem, int major, int minor);
     public static native boolean validationReportIsValid(long report);
     public static native long validationReportIssueCount(long report);
     public static native String[] validationReportIssueAt(long report, long index);
@@ -524,6 +525,8 @@ public final class NativeExtensionRegistry {
             long request, Consumer<ByteBuffer> callback);
     public static native long cancelRequestToTtlvPayload(long request);
     public static native long pollRequestCreate(byte[] correlationValue);
+    public static native long pollRequestCreateWithOriginalOperation(
+            byte[] correlationValue, long originalOperation);
     public static native boolean withPollRequestCorrelationValue(
             long request, Consumer<ByteBuffer> callback);
     public static native long pollRequestToTtlvPayload(long request);
@@ -584,6 +587,8 @@ public final class NativeExtensionRegistry {
     public static native long clientBatchItemRevoke(long request);
     public static native long clientBatchItemWithUniqueBatchItemId(long item, byte[] id);
     public static native long clientBatchItemWithEphemeral(long item, long mode);
+    public static native long clientBatchItemWithKmip30GroupCompatibility(
+            long item, boolean allowLegacyObjectGroups);
     public static native @Nullable byte[] clientBatchItemUniqueBatchItemId(long item);
     public static native long clientBatchItemExtensionCount(long item);
     public static native long clientBatchItemExtensionIdentityAt(long item, long index);

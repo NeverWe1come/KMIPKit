@@ -45,7 +45,12 @@ def _response_message() -> bytes:
             ttlv_item(0x540002, 2, struct.pack(">i", 0x1234)),
         ),
     )
-    query_payload = ttlv_structure(0x42007C, server_information, ttlv_structure(0x42015F))
+    query_payload = ttlv_structure(
+        0x42007C,
+        ttlv_item(0x42009D, 7, b"FixtureVendor"),
+        server_information,
+        ttlv_structure(0x42015F),
+    )
     query_item = ttlv_structure(
         0x42000F,
         ttlv_enumeration(0x42005C, 0x18),

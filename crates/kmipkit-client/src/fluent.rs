@@ -183,6 +183,7 @@ pub(super) struct FluentEnvelope {
     ephemeral: Option<EphemeralMode>,
     unique_batch_item_id: Option<Vec<u8>>,
     message_extensions: Vec<ClientRequestMessageExtension>,
+    kmip30_group_compatibility: Option<kmipkit_protocol::Kmip30GroupCompatibility>,
     authentication: Option<Authentication>,
     client_correlation_value: Option<String>,
     server_correlation_value: Option<String>,
@@ -213,6 +214,9 @@ impl FluentEnvelope {
     pub(super) fn apply_to_batch_item(&mut self, mut item: ClientBatchItem) -> ClientBatchItem {
         if let Some(mode) = self.ephemeral.take() {
             item = item.with_ephemeral(mode);
+        }
+        if let Some(compatibility) = self.kmip30_group_compatibility.take() {
+            item = item.with_kmip30_group_compatibility(compatibility);
         }
         if let Some(mut id) = self.unique_batch_item_id.take() {
             let owned = std::mem::take(&mut id);
@@ -304,6 +308,22 @@ impl FluentEnvelope {
 
     pub(super) const fn set_protocol_version(&mut self, version: ProtocolVersion) {
         self.protocol_version = Some(version);
+    }
+
+    pub(super) const fn protocol_version(&self) -> Option<ProtocolVersion> {
+        self.protocol_version
+    }
+
+    pub(super) const fn set_kmip30_group_compatibility(
+        &mut self,
+        compatibility: kmipkit_protocol::Kmip30GroupCompatibility,
+    ) {
+        self.kmip30_group_compatibility = Some(compatibility);
+    }
+
+    pub(super) fn kmip30_group_compatibility(&self) -> kmipkit_protocol::Kmip30GroupCompatibility {
+        self.kmip30_group_compatibility
+            .unwrap_or(kmipkit_protocol::Kmip30GroupCompatibility::Standard)
     }
 
     pub(super) const fn set_request_time_stamp(&mut self, time_stamp: i64) {
@@ -9157,6 +9177,43 @@ impl<'a> Kmip30BuilderExecution<'a> {
 
     pub(super) fn into_batch(self, item: ClientBatchItem) -> ClientBatch {
         self.envelope.into_batch(item, self.asynchronous_indicator)
+    }
+
+    pub(super) fn effective_protocol_version(&self) -> ProtocolVersion {
+        self.envelope
+            .protocol_version()
+            .or_else(|| {
+                self.options
+                    .as_ref()
+                    .and_then(RequestOptions::protocol_version)
+            })
+            .or_else(|| {
+                self.client
+                    .as_ref()
+                    .map(|c| c.configured_protocol_version())
+            })
+            .unwrap_or(ProtocolVersion::V3_0)
+    }
+
+    pub(super) fn validate_group_compatibility(
+        &self,
+        request: &ClientRequest,
+    ) -> Result<(), FluentBuildError> {
+        if !request.validation_report().is_valid() {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        let version = self.effective_protocol_version();
+        if version.major() >= 3
+            && !request
+                .validation_report_for_version_with_group_compatibility(
+                    version,
+                    self.envelope.kmip30_group_compatibility(),
+                )
+                .is_valid()
+        {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        Ok(())
     }
 
     pub(super) fn run(

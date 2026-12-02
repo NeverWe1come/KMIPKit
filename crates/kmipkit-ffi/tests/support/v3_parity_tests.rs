@@ -1897,6 +1897,8 @@ fn test_s2c_capabilities_v3_ffi() {
     caps_v3.base.base.operations_count = 1;
     caps_v3.base.base.object_types = obj_types.as_ptr();
     caps_v3.base.base.object_types_count = 1;
+    caps_v3.base.base.vendor_identification_data = vendor_bytes.as_ptr();
+    caps_v3.base.base.vendor_identification_length = vendor_bytes.len() as u64;
     caps_v3.server_information = server_info;
     let ns = b"urn:example:ffi";
     let ns_spans = [kmipkit_byte_span_v1_t {

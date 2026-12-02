@@ -942,10 +942,12 @@ class V3AndS2cParityTest {
             } else {
                 try (var create = request.createSymmetricKey().aes256().usageMask(12);
                         var function = request.pkcs11Code(1); var vendor = request.pkcs11Vendor(-42);
-                        var constraints = request.setConstraints().addConstraint(new long[] {2}, List.of("group"), null);
+                        var constraints = request.setConstraints().addConstraint(new long[] {2}, List.of("group"), null)
+                                .allowLegacyObjectGroups(true);
                         var rights = request.delegatedLogin().addRight(new long[] {0x0A},
                                 List.of(UniqueIdentifier.textString("object")), List.of("group"),
-                                new org.kmipkit.fluent.DelegatedLoginBuilder.RightUsageLimits(5, 3, 1));
+                                new org.kmipkit.fluent.DelegatedLoginBuilder.RightUsageLimits(5, 3, 1))
+                                .allowLegacyObjectGroups(true);
                         var createItem = create.build(); var destroyItem = request.destroy().build();
                         var functionItem = function.build(); var vendorItem = vendor.build();
                         var constraintsItem = constraints.build(); var rightsItem = rights.build()) {
@@ -2439,6 +2441,148 @@ class V3AndS2cParityTest {
                 peer.get(10, TimeUnit.SECONDS);
             } finally {
                 executor.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void fluentPollOriginalOperationValidatesExternalCorrelation() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        for (boolean accept : new boolean[] {false, true}) {
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                        0, 1, java.net.InetAddress.getLoopbackAddress());
+                    ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                            List.of(), ExtensionRegistryLimits.defaults());
+                    ClientConfiguration config = ClientConfiguration.create(registry);
+                    TransportConfiguration transport = TransportConfiguration.builder()
+                            .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                            .tlsServerName("localhost")
+                            .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                            .trustCertificatesPem(new byte[][] {serverCert}).build();
+                    var client = org.kmipkit.client.KmipClient.create(config, transport)) {
+                server.setNeedClientAuth(true);
+                server.setSoTimeout(10_000);
+                Future<Void> peer = executor.submit(() -> {
+                    try (SSLSocket socket = (SSLSocket) server.accept()) {
+                        socket.setSoTimeout(10_000);
+                        InputStream input = socket.getInputStream();
+                        OutputStream output = socket.getOutputStream();
+                        byte[] prefix = input.readNBytes(8);
+                        assertEquals(8, prefix.length);
+                        int len = ByteBuffer.wrap(prefix, 4, 4).getInt();
+                        assertEquals(len, input.readNBytes(len).length);
+                        byte[] ver = ttlvTestItem(0x420069, 1, concat(
+                                ttlvTestItem(0x42006A, 2, intVal(2)),
+                                ttlvTestItem(0x42006B, 2, intVal(1))));
+                        byte[] hdr = ttlvTestItem(0x42007A, 1, concat(
+                                ver, ttlvTestItem(0x420092, 9, new byte[8]),
+                                ttlvTestItem(0x42000D, 2, intVal(1))));
+                        byte[] payloadBody = accept
+                                ? ttlvTestItem(0x420094, 7, "revoked-obj".getBytes(StandardCharsets.UTF_8))
+                                : new byte[0];
+                        byte[] item = ttlvTestItem(0x42000F, 1, concat(
+                                ttlvTestItem(0x42005C, 5, intVal(0x1A)),
+                                ttlvTestItem(0x42007F, 5, intVal(0)),
+                                ttlvTestItem(0x42007C, 1, payloadBody)));
+                        output.write(ttlvTestItem(0x42007B, 1, concat(hdr, item)));
+                        output.flush();
+                    }
+                    return null;
+                });
+
+                try (var poll = client.request().poll("external-java-corr".getBytes(StandardCharsets.UTF_8))
+                        .originalOperation(0x12)) {
+                    if (accept) {
+                        try (ClientBatchResponse res = poll.execute(limits);
+                                ClientBatchItemResult item = res.itemAt(0)) {
+                            assertEquals(0, item.resultStatus());
+                        }
+                    } else {
+                        assertThrows(Exception.class, () -> poll.execute(limits));
+                    }
+                }
+                peer.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void kmip30GroupBuildersRejectLegacyObjectGroupByDefault() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                        List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration base = ClientConfiguration.create(registry);
+                ClientConfiguration config = base.withProtocolVersion(
+                        new org.kmipkit.extensions.ProtocolVersion(3, 0));
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls("127.0.0.1", 5696)
+                        .tlsServerName("localhost")
+                        .clientIdentityPem(new byte[][] {testFixture("client-cert.pem")},
+                                testFixture("client-key.pem"))
+                        .trustCertificatesPem(new byte[][] {testFixture("server-cert.pem")})
+                        .build();
+                var client = org.kmipkit.client.KmipClient.create(config, transport)) {
+            var request = client.request();
+            var groupLinks = List.of(
+                    UniqueIdentifier.reference("ref-group"),
+                    UniqueIdentifier.nameReference("name-group"));
+
+            try (var badConstraints = request.setConstraints()
+                    .addConstraint(new long[] {2}, List.of("legacy-group"), null)) {
+                assertThrows(InvalidInputException.class, badConstraints::validate);
+                assertThrows(InvalidInputException.class, badConstraints::build);
+                badConstraints.allowLegacyObjectGroups(true);
+                try (var item = badConstraints.build()) {
+                    assertEquals(0x37L, item.operation());
+                }
+            }
+            try (var okConstraints = request.setConstraints()
+                    .addGroupLinkConstraint(new long[] {2}, groupLinks, null);
+                    var item = okConstraints.build()) {
+                assertEquals(0x37L, item.operation());
+            }
+
+            try (var badLogin = request.delegatedLogin()
+                    .addRight(new long[] {0x0A}, List.of(), List.of("legacy-group"), null)) {
+                assertThrows(InvalidInputException.class, badLogin::validate);
+                badLogin.allowLegacyObjectGroups(true);
+                try (var item = badLogin.build()) {
+                    assertEquals(0x2FL, item.operation());
+                }
+            }
+            try (var okLogin = request.delegatedLogin()
+                    .addGroupLinkRight(new long[] {0x0A}, List.of(), groupLinks, null);
+                    var item = okLogin.build()) {
+                assertEquals(0x2FL, item.operation());
+            }
+
+            try (TtlvItem otItem = TtlvItem.create(RawTag.fromRaw(0x0042_0057).checked(),
+                            TtlvValue.Enumeration(2L), limits);
+                    TtlvItem attrsItem = TtlvItem.create(RawTag.fromRaw(0x0042_0125).checked(),
+                            TtlvValue.structure(TtlvStructure.create(), limits), limits);
+                    TtlvItem ogItem = TtlvItem.create(RawTag.fromRaw(0x0042_0056).checked(),
+                            TtlvValue.TextString("legacy-group".getBytes(StandardCharsets.UTF_8), limits), limits);
+                    TtlvStructure groupsStruct = TtlvStructure.withItem(TtlvStructure.create(), ogItem, limits);
+                    TtlvItem groupsItem = TtlvItem.create(RawTag.fromRaw(0x0042_0166).checked(),
+                            TtlvValue.structure(groupsStruct, limits), limits);
+                    TtlvStructure odWithType = TtlvStructure.withItem(TtlvStructure.create(), otItem, limits);
+                    TtlvStructure odWithAttrs = TtlvStructure.withItem(odWithType, attrsItem, limits);
+                    TtlvStructure odStruct = TtlvStructure.withItem(odWithAttrs, groupsItem, limits);
+                    TtlvItem odItem = TtlvItem.create(RawTag.fromRaw(0x0042_0153).checked(),
+                            TtlvValue.structure(odStruct, limits), limits);
+                    TtlvStructure diLegacy = TtlvStructure.withItem(TtlvStructure.create(), odItem, limits);
+                    var defaults = request.setDefaults().defaultsInformation(diLegacy)) {
+                assertThrows(InvalidInputException.class, defaults::validate);
+                defaults.allowLegacyObjectGroups(true);
+                try (var item = defaults.build()) {
+                    assertEquals(0x36L, item.operation());
+                }
             }
         }
     }

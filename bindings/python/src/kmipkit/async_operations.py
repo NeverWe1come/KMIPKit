@@ -193,14 +193,51 @@ class PollRequest(NativeHandle):
     _release_name = "kmipkit_poll_request_release"
 
     @classmethod
-    def create(cls, asynchronous_correlation_value: bytes | bytearray | memoryview) -> PollRequest:
-        """Create a request from the exact opaque correlation bytes."""
-        return _create_request(
-            cls,
-            "kmipkit_poll_request_t",
-            lib.kmipkit_poll_request_create,
-            asynchronous_correlation_value,
+    def create(
+        cls,
+        asynchronous_correlation_value: bytes | bytearray | memoryview,
+        original_operation: int | None = None,
+    ) -> PollRequest:
+        """Create a request from correlation bytes and an optional original operation code."""
+        if original_operation is None:
+            return _create_request(
+                cls,
+                "kmipkit_poll_request_t",
+                lib.kmipkit_poll_request_create,
+                asynchronous_correlation_value,
+            )
+        if (
+            not isinstance(original_operation, int)
+            or isinstance(original_operation, bool)
+            or not (0 <= original_operation <= 0xFFFF_FFFF)
+        ):
+            errors.raise_for_status(4)
+        from ._client_ffi import ffi as client_ffi, lib as client_lib
+
+        correlation = bytes(asynchronous_correlation_value)
+        c_corr = (
+            client_ffi.from_buffer("const uint8_t[]", correlation)
+            if correlation
+            else client_ffi.NULL
         )
+        out = client_ffi.new("kmipkit_poll_request_t **")
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                int(
+                    client_lib.kmipkit_poll_request_create_with_original_operation_v1(
+                        c_corr,
+                        len(correlation),
+                        1,
+                        original_operation,
+                        out,
+                    )
+                )
+            )
+            pub_handle = ffi.cast(
+                "kmipkit_poll_request_t *",
+                int(client_ffi.cast("uintptr_t", out[0])),
+            )
+        return _wrap_owned_handle(cls, pub_handle)
 
     def with_asynchronous_correlation_value(
         self, callback: Callable[[memoryview], _T]

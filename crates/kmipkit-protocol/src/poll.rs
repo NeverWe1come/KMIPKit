@@ -2,15 +2,22 @@
 
 use std::fmt;
 
-use kmipkit_ttlv::Structure;
+use kmipkit_ttlv::{Item, Structure, StructureView, ValueView};
 
 use crate::asynchronous::{
     AsynchronousOperationError, SecretBytes, correlation_tag, is_failure, is_pending, item,
     operation_result, structure,
 };
-use crate::{KmipOperationResult, ProtocolError, ResponseBatchItemView};
+use crate::{
+    CryptographicOperationResponseContext, EphemeralMode, KmipOperationResult, ProtocolError,
+    ResponseBatchItemView, UniqueIdentifier,
+};
 
 const POLL_OPERATION: u32 = 0x0000_001A;
+const EPHEMERAL_UID: u32 = 0x0042_0094;
+const EPHEMERAL_PRIVATE_UID: u32 = 0x0042_0066;
+const EPHEMERAL_PUBLIC_UID: u32 = 0x0042_006F;
+const EPHEMERAL_DATA: u32 = 0x0042_00C2;
 
 /// A typed Poll request for one previously Pending operation.
 ///
@@ -145,24 +152,44 @@ impl<'a> PollResponse<'a> {
         item: ResponseBatchItemView<'a>,
         original_operation: Option<u32>,
     ) -> Result<Self, AsynchronousOperationError> {
-        Self::try_from_polled_operation_item_for_operation_with_ephemeral(
+        Self::try_from_polled_operation_item_for_operation_with_context(
             item,
             original_operation,
+            None,
             None,
         )
     }
 
-    /// Parses a Poll response, validating any terminal payload against the
-    /// synchronous response validator of `original_operation` while respecting
-    /// any `Ephemeral` mode from the originating request.
+    /// Parses a Poll response using explicit KMIP 3.0 Ephemeral semantics on any
+    /// terminal payload, applying the same shape checks as synchronous execution.
     ///
     /// # Errors
-    /// Rejects malformed result or payload fields, synchronous payload rule
-    /// violations, and Pending under another opcode.
+    /// Rejects malformed result or payload fields, Ephemeral shape mismatches,
+    /// synchronous payload rule violations, and Pending under another opcode.
     pub fn try_from_polled_operation_item_for_operation_with_ephemeral(
         item: ResponseBatchItemView<'a>,
         original_operation: Option<u32>,
-        ephemeral: Option<crate::EphemeralMode>,
+        ephemeral: Option<EphemeralMode>,
+    ) -> Result<Self, AsynchronousOperationError> {
+        Self::try_from_polled_operation_item_for_operation_with_context(
+            item,
+            original_operation,
+            ephemeral,
+            None,
+        )
+    }
+
+    /// Parses a Poll response using explicit Ephemeral mode and cryptographic
+    /// multipart framing context for any terminal payload.
+    ///
+    /// # Errors
+    /// Rejects malformed result or payload fields, Ephemeral shape mismatches,
+    /// synchronous payload rule violations, and Pending under another opcode.
+    pub fn try_from_polled_operation_item_for_operation_with_context(
+        item: ResponseBatchItemView<'a>,
+        original_operation: Option<u32>,
+        ephemeral: Option<EphemeralMode>,
+        response_context: Option<CryptographicOperationResponseContext>,
     ) -> Result<Self, AsynchronousOperationError> {
         let result = operation_result(item)?;
         let Some(received_op) = item.operation() else {
@@ -220,11 +247,29 @@ impl<'a> PollResponse<'a> {
             }
         } else if let Some(op) = target_op {
             item.with_retagged_operation(op, |retagged| {
-                validate_terminal_operation_payload(op, retagged)
+                validate_terminal_operation_payload_with_context(
+                    op,
+                    retagged,
+                    is_failure(result.status()),
+                    ephemeral,
+                    response_context,
+                )
             })
             .map_err(|_| AsynchronousOperationError::MalformedResponsePayload)??;
-        } else if !is_failure(result.status()) && item.with_response_payload(|_| ()).is_none() {
-            return Err(AsynchronousOperationError::MissingResponsePayload);
+        } else if !is_failure(result.status()) {
+            let valid = item.with_response_payload(|payload| match ephemeral {
+                Some(EphemeralMode::Empty) => payload.children().is_empty(),
+                Some(EphemeralMode::Data) => payload
+                    .children()
+                    .iter()
+                    .all(|field| field.tag().raw() != EPHEMERAL_DATA),
+                Some(EphemeralMode::UniqueIdentifier) | None => true,
+            });
+            match valid {
+                None => return Err(AsynchronousOperationError::MissingResponsePayload),
+                Some(false) => return Err(AsynchronousOperationError::MalformedResponsePayload),
+                Some(true) => {}
+            }
         }
         Ok(Self { item, result })
     }
@@ -283,96 +328,343 @@ impl fmt::Debug for PollResponse<'_> {
     }
 }
 
-fn validate_terminal_operation_payload(
+/// Extracts a non-empty `Unique Identifier` from an Ephemeral response item field.
+#[must_use]
+pub fn ephemeral_response_identifier(field: &Item) -> Option<UniqueIdentifier> {
+    field.with_value(|value| match value {
+        ValueView::Identifier(id) if !id.is_empty() => {
+            Some(UniqueIdentifier::Identifier(id.to_owned()))
+        }
+        _ => None,
+    })
+}
+
+/// Validates KMIP 3.0 CSD02 Table 564 `Ephemeral = Unique Identifier` response
+/// payload fields for `operation`.
+#[must_use]
+pub fn validate_ephemeral_response_identifiers(operation: u32, fields: &[Item]) -> bool {
+    // CSD02 Table 564 retains the operation's identifier fields. Key-pair
+    // operations assign separate tags to the two required identifiers.
+    if matches!(operation, 0x0000_0002 | 0x0000_001D) {
+        return fields.len() == 2
+            && fields[0].tag().raw() == EPHEMERAL_PRIVATE_UID
+            && fields[1].tag().raw() == EPHEMERAL_PUBLIC_UID
+            && fields
+                .iter()
+                .all(|field| ephemeral_response_identifier(field).is_some());
+    }
+    let count_valid = match operation {
+        0x0000_0008 => true,
+        0x0000_0028 => !fields.is_empty(),
+        0x0000_0035 => fields.len() <= 1,
+        0x0000_0012 | 0x0000_000D | 0x0000_0030 | 0x0000_0015 | 0x0000_0006 | 0x0000_0009
+        | 0x0000_0001 | 0x0000_003F | 0x0000_003C | 0x0000_003E | 0x0000_0040 | 0x0000_0042
+        | 0x0000_0020 | 0x0000_000F | 0x0000_0005 | 0x0000_0014 | 0x0000_0041 | 0x0000_001F
+        | 0x0000_002B | 0x0000_000A | 0x0000_000B | 0x0000_000C | 0x0000_0011 | 0x0000_002A
+        | 0x0000_0029 | 0x0000_0023 | 0x0000_0024 | 0x0000_000E | 0x0000_0010 | 0x0000_0016
+        | 0x0000_0003 | 0x0000_0013 | 0x0000_0007 | 0x0000_0004 | 0x0000_0031 | 0x0000_0021
+        | 0x0000_0022 => fields.len() == 1,
+        _ => fields.is_empty(),
+    };
+    count_valid
+        && fields.iter().all(|field| {
+            field.tag().raw() == EPHEMERAL_UID && ephemeral_response_identifier(field).is_some()
+        })
+}
+
+/// Validates a successful response payload against the KMIP 3.0 CSD02 Table 564
+/// shape rules for `mode`.
+#[must_use]
+pub fn validate_ephemeral_response_payload(
+    operation: u32,
+    mode: EphemeralMode,
+    payload: &StructureView<'_>,
+) -> bool {
+    let fields = payload.children();
+    match mode {
+        EphemeralMode::Empty => fields.is_empty(),
+        EphemeralMode::UniqueIdentifier => {
+            validate_ephemeral_response_identifiers(operation, fields)
+        }
+        EphemeralMode::Data => fields
+            .iter()
+            .all(|field| field.tag().raw() != EPHEMERAL_DATA),
+    }
+}
+
+fn validate_terminal_ephemeral_payload(
     operation: u32,
     item: ResponseBatchItemView<'_>,
-) -> Result<(), AsynchronousOperationError> {
-    fn map<T, E>(result: Result<T, E>) -> Result<(), AsynchronousOperationError> {
-        result
-            .map(|_| ())
-            .map_err(|_| AsynchronousOperationError::MalformedResponsePayload)
+    mode: EphemeralMode,
+) -> Result<Option<Result<(), AsynchronousOperationError>>, AsynchronousOperationError> {
+    let shape_valid = item
+        .with_response_payload(|payload| {
+            validate_ephemeral_response_payload(operation, mode, &payload)
+        })
+        .ok_or(AsynchronousOperationError::MissingResponsePayload)?;
+    if !shape_valid {
+        return Err(AsynchronousOperationError::MalformedResponsePayload);
     }
+    match mode {
+        EphemeralMode::Empty | EphemeralMode::UniqueIdentifier => Ok(Some(Ok(()))),
+        EphemeralMode::Data => match operation {
+            0x0000_0025 => Ok(Some(
+                crate::RngRetrieveResponse::try_from_response_item_without_data(item)
+                    .map(|_| ())
+                    .map_err(|_| AsynchronousOperationError::MalformedResponsePayload),
+            )),
+            0x0000_0041 => Ok(Some(
+                crate::EncapsulateResponse::try_from_response_item_without_data(item)
+                    .map(|_| ())
+                    .map_err(|_| AsynchronousOperationError::MalformedResponsePayload),
+            )),
+            _ => Ok(None),
+        },
+    }
+}
 
+fn map_terminal_payload<T, E>(result: Result<T, E>) -> Result<(), AsynchronousOperationError> {
+    result
+        .map(|_| ())
+        .map_err(|_| AsynchronousOperationError::MalformedResponsePayload)
+}
+
+fn validate_terminal_lifecycle_and_crypto(
+    operation: u32,
+    item: ResponseBatchItemView<'_>,
+    context: CryptographicOperationResponseContext,
+) -> Option<Result<(), AsynchronousOperationError>> {
     match operation {
-        0x0000_0001 => map(crate::CreateResponse::try_from_response_item(item)),
-        0x0000_0002 => map(crate::CreateKeyPairResponse::try_from_response_item(item)),
-        0x0000_0003 => map(crate::RegisterResponse::try_from_response_item(item)),
-        0x0000_0004 => map(crate::RekeyResponse::try_from_response_item(item)),
-        0x0000_0005 => map(crate::DeriveKeyResponse::try_from_response_item(item)),
-        0x0000_0006 => map(crate::CertifyResponse::try_from_response_item(item)),
-        0x0000_0007 => map(crate::RecertifyResponse::try_from_response_item(item)),
-        0x0000_0008 => map(crate::LocateResponse::try_from_response_item(item)),
-        0x0000_0009 => map(crate::CheckResponse::try_from_response_item(item)),
-        0x0000_000A => map(crate::GetResponse::try_from_response_item(item)),
-        0x0000_000B => map(crate::GetAttributesResponse::try_from_response_item(item)),
-        0x0000_000C => map(crate::GetAttributeListResponse::try_from_response_item(
-            item,
+        0x0000_0001 => Some(map_terminal_payload(
+            crate::CreateResponse::try_from_response_item(item),
         )),
-        0x0000_000D => map(crate::AddAttributeResponse::try_from_response_item(item)),
-        0x0000_000E => map(crate::ModifyAttributeResponse::try_from_response_item(item)),
-        0x0000_000F => map(crate::DeleteAttributeResponse::try_from_response_item(item)),
-        0x0000_0010 => map(crate::ObtainLeaseResponse::try_from_response_item(item)),
-        0x0000_0011 => map(crate::GetUsageAllocationResponse::try_from_response_item(
-            item,
+        0x0000_0002 => Some(map_terminal_payload(
+            crate::CreateKeyPairResponse::try_from_response_item(item),
         )),
-        0x0000_0012 => map(crate::ActivateResponse::try_from_response_item(item)),
-        0x0000_0013 => map(crate::RevokeResponse::try_from_response_item(item)),
-        0x0000_0014 => map(crate::DestroyResponse::try_from_response_item(item)),
-        0x0000_0015 => map(crate::ArchiveResponse::try_from_response_item(item)),
-        0x0000_0016 => map(crate::RecoverResponse::try_from_response_item(item)),
-        0x0000_0017 => map(crate::ValidateResponse::try_from_response_item(item)),
-        0x0000_0018 => map(crate::QueryResponse::try_from_response_item(item)),
-        0x0000_0019 => map(crate::CancelResponse::try_from_response_item(item)),
-        0x0000_001D => map(crate::RekeyKeyPairResponse::try_from_response_item(item)),
-        0x0000_001E => map(crate::DiscoverVersionsResponse::try_from_response_item(
-            item,
+        0x0000_0003 => Some(map_terminal_payload(
+            crate::RegisterResponse::try_from_response_item(item),
         )),
-        0x0000_001F => map(crate::EncryptResponse::try_from_response_item(item)),
-        0x0000_0020 => map(crate::DecryptResponse::try_from_response_item(item)),
-        0x0000_0021 => map(crate::SignResponse::try_from_response_item(item)),
-        0x0000_0022 => map(crate::SignatureVerifyResponse::try_from_response_item(item)),
-        0x0000_0023 => map(crate::MacResponse::try_from_response_item(item)),
-        0x0000_0024 => map(crate::MacVerifyResponse::try_from_response_item(item)),
-        0x0000_0025 => map(crate::RngRetrieveResponse::try_from_response_item(item)),
-        0x0000_0026 => map(crate::RngSeedResponse::try_from_response_item(item)),
-        0x0000_0027 => map(crate::HashResponse::try_from_response_item(item)),
-        0x0000_0028 => map(crate::CreateSplitKeyResponse::try_from_response_item(item)),
-        0x0000_0029 => map(crate::JoinSplitKeyResponse::try_from_response_item(item)),
-        0x0000_002A => map(crate::ImportResponse::try_from_response_item(item)),
-        0x0000_002B => map(crate::ExportResponse::try_from_response_item(item)),
-        0x0000_002C => map(crate::LogResponse::try_from_response_item(item)),
-        0x0000_002D => map(crate::LoginResponse::try_from_response_item(item)),
-        0x0000_002E => map(crate::LogoutResponse::try_from_response_item(item)),
-        0x0000_002F => map(crate::DelegatedLoginResponse::try_from_response_item(item)),
-        0x0000_0030 => map(crate::AdjustAttributeResponse::try_from_response_item(item)),
-        0x0000_0031 => map(crate::SetAttributeResponse::try_from_response_item(item)),
-        0x0000_0032 => map(crate::SetEndpointRoleResponse::try_from_response_item(item)),
-        0x0000_0033 => map(crate::Pkcs11Response::try_from_response_item(item)),
-        0x0000_0034 => map(crate::InteropResponse::try_from_response_item(item)),
-        0x0000_0035 => map(crate::ReProvisionResponse::try_from_response_item(item)),
-        0x0000_0036 => map(crate::SetDefaultsResponse::try_from_response_item(item)),
-        0x0000_0037 => map(crate::SetConstraintsResponse::try_from_response_item(item)),
-        0x0000_0038 => map(crate::GetConstraintsResponse::try_from_response_item(item)),
-        0x0000_0039 => map(crate::QueryAsyncRequestsResponse::try_from_response_item(
-            item,
+        0x0000_0004 => Some(map_terminal_payload(
+            crate::RekeyResponse::try_from_response_item(item),
         )),
-        0x0000_003A => map(crate::ProcessResponse::try_from_response_item(item)),
-        0x0000_003B => map(crate::PingResponse::try_from_response_item(item)),
-        0x0000_003C => map(crate::CreateGroupResponse::try_from_response_item(item)),
-        0x0000_003D => map(crate::ObliterateResponse::try_from_response_item(item)),
-        0x0000_003E => map(crate::CreateUserResponse::try_from_response_item(item)),
-        0x0000_003F => map(crate::CreateCredentialResponse::try_from_response_item(
-            item,
+        0x0000_0005 => Some(map_terminal_payload(
+            crate::DeriveKeyResponse::try_from_response_item(item),
         )),
-        0x0000_0040 => map(crate::DeactivateResponse::try_from_response_item(item)),
-        0x0000_0041 => map(crate::EncapsulateResponse::try_from_response_item(item)),
-        0x0000_0042 => map(crate::DecapsulateResponse::try_from_response_item(item)),
-        _ => {
-            let result = operation_result(item)?;
-            if !is_failure(result.status()) && item.with_response_payload(|_| ()).is_none() {
-                return Err(AsynchronousOperationError::MissingResponsePayload);
-            }
-            Ok(())
+        0x0000_0006 => Some(map_terminal_payload(
+            crate::CertifyResponse::try_from_response_item(item),
+        )),
+        0x0000_0007 => Some(map_terminal_payload(
+            crate::RecertifyResponse::try_from_response_item(item),
+        )),
+        0x0000_0008 => Some(map_terminal_payload(
+            crate::LocateResponse::try_from_response_item(item),
+        )),
+        0x0000_0009 => Some(map_terminal_payload(
+            crate::CheckResponse::try_from_response_item(item),
+        )),
+        0x0000_000A => Some(map_terminal_payload(
+            crate::GetResponse::try_from_response_item(item),
+        )),
+        0x0000_000B => Some(map_terminal_payload(
+            crate::GetAttributesResponse::try_from_response_item(item),
+        )),
+        0x0000_000C => Some(map_terminal_payload(
+            crate::GetAttributeListResponse::try_from_response_item(item),
+        )),
+        0x0000_000D => Some(map_terminal_payload(
+            crate::AddAttributeResponse::try_from_response_item(item),
+        )),
+        0x0000_000E => Some(map_terminal_payload(
+            crate::ModifyAttributeResponse::try_from_response_item(item),
+        )),
+        0x0000_000F => Some(map_terminal_payload(
+            crate::DeleteAttributeResponse::try_from_response_item(item),
+        )),
+        0x0000_0010 => Some(map_terminal_payload(
+            crate::ObtainLeaseResponse::try_from_response_item(item),
+        )),
+        0x0000_0011 => Some(map_terminal_payload(
+            crate::GetUsageAllocationResponse::try_from_response_item(item),
+        )),
+        0x0000_0012 => Some(map_terminal_payload(
+            crate::ActivateResponse::try_from_response_item(item),
+        )),
+        0x0000_0013 => Some(map_terminal_payload(
+            crate::RevokeResponse::try_from_response_item(item),
+        )),
+        0x0000_0014 => Some(map_terminal_payload(
+            crate::DestroyResponse::try_from_response_item(item),
+        )),
+        0x0000_0015 => Some(map_terminal_payload(
+            crate::ArchiveResponse::try_from_response_item(item),
+        )),
+        0x0000_0016 => Some(map_terminal_payload(
+            crate::RecoverResponse::try_from_response_item(item),
+        )),
+        0x0000_0017 => Some(map_terminal_payload(
+            crate::ValidateResponse::try_from_response_item(item),
+        )),
+        0x0000_0018 => Some(map_terminal_payload(
+            crate::QueryResponse::try_from_response_item(item),
+        )),
+        0x0000_0019 => Some(map_terminal_payload(
+            crate::CancelResponse::try_from_response_item(item),
+        )),
+        0x0000_001D => Some(map_terminal_payload(
+            crate::RekeyKeyPairResponse::try_from_response_item(item),
+        )),
+        0x0000_001E => Some(map_terminal_payload(
+            crate::DiscoverVersionsResponse::try_from_response_item(item),
+        )),
+        0x0000_001F => Some(map_terminal_payload(
+            crate::EncryptResponse::try_from_response_item(item),
+        )),
+        0x0000_0020 => Some(map_terminal_payload(
+            crate::DecryptResponse::try_from_response_item(item),
+        )),
+        0x0000_0021 => Some(map_terminal_payload(
+            crate::SignResponse::try_from_response_item_with_context(item, context),
+        )),
+        0x0000_0022 => Some(map_terminal_payload(
+            crate::SignatureVerifyResponse::try_from_response_item_with_context(item, context),
+        )),
+        0x0000_0023 => Some(map_terminal_payload(
+            crate::MacResponse::try_from_response_item_with_context(item, context),
+        )),
+        0x0000_0024 => Some(map_terminal_payload(
+            crate::MacVerifyResponse::try_from_response_item_with_context(item, context),
+        )),
+        0x0000_0025 => Some(map_terminal_payload(
+            crate::RngRetrieveResponse::try_from_response_item(item),
+        )),
+        0x0000_0026 => Some(map_terminal_payload(
+            crate::RngSeedResponse::try_from_response_item(item),
+        )),
+        0x0000_0027 => Some(map_terminal_payload(
+            crate::HashResponse::try_from_response_item_with_context(item, context),
+        )),
+        _ => None,
+    }
+}
+
+fn validate_terminal_extended_operation(
+    operation: u32,
+    item: ResponseBatchItemView<'_>,
+) -> Option<Result<(), AsynchronousOperationError>> {
+    match operation {
+        0x0000_0028 => Some(map_terminal_payload(
+            crate::CreateSplitKeyResponse::try_from_response_item(item),
+        )),
+        0x0000_0029 => Some(map_terminal_payload(
+            crate::JoinSplitKeyResponse::try_from_response_item(item),
+        )),
+        0x0000_002A => Some(map_terminal_payload(
+            crate::ImportResponse::try_from_response_item(item),
+        )),
+        0x0000_002B => Some(map_terminal_payload(
+            crate::ExportResponse::try_from_response_item(item),
+        )),
+        0x0000_002C => Some(map_terminal_payload(
+            crate::LogResponse::try_from_response_item(item),
+        )),
+        0x0000_002D => Some(map_terminal_payload(
+            crate::LoginResponse::try_from_response_item(item),
+        )),
+        0x0000_002E => Some(map_terminal_payload(
+            crate::LogoutResponse::try_from_response_item(item),
+        )),
+        0x0000_002F => Some(map_terminal_payload(
+            crate::DelegatedLoginResponse::try_from_response_item(item),
+        )),
+        0x0000_0030 => Some(map_terminal_payload(
+            crate::AdjustAttributeResponse::try_from_response_item(item),
+        )),
+        0x0000_0031 => Some(map_terminal_payload(
+            crate::SetAttributeResponse::try_from_response_item(item),
+        )),
+        0x0000_0032 => Some(map_terminal_payload(
+            crate::SetEndpointRoleResponse::try_from_response_item(item),
+        )),
+        0x0000_0033 => Some(map_terminal_payload(
+            crate::Pkcs11Response::try_from_response_item(item),
+        )),
+        0x0000_0034 => Some(map_terminal_payload(
+            crate::InteropResponse::try_from_response_item(item),
+        )),
+        0x0000_0035 => Some(map_terminal_payload(
+            crate::ReProvisionResponse::try_from_response_item(item),
+        )),
+        0x0000_0036 => Some(map_terminal_payload(
+            crate::SetDefaultsResponse::try_from_response_item(item),
+        )),
+        0x0000_0037 => Some(map_terminal_payload(
+            crate::SetConstraintsResponse::try_from_response_item(item),
+        )),
+        0x0000_0038 => Some(map_terminal_payload(
+            crate::GetConstraintsResponse::try_from_response_item(item),
+        )),
+        0x0000_0039 => Some(map_terminal_payload(
+            crate::QueryAsyncRequestsResponse::try_from_response_item(item),
+        )),
+        0x0000_003A => Some(map_terminal_payload(
+            crate::ProcessResponse::try_from_response_item(item),
+        )),
+        0x0000_003B => Some(map_terminal_payload(
+            crate::PingResponse::try_from_response_item(item),
+        )),
+        0x0000_003C => Some(map_terminal_payload(
+            crate::CreateGroupResponse::try_from_response_item(item),
+        )),
+        0x0000_003D => Some(map_terminal_payload(
+            crate::ObliterateResponse::try_from_response_item(item),
+        )),
+        0x0000_003E => Some(map_terminal_payload(
+            crate::CreateUserResponse::try_from_response_item(item),
+        )),
+        0x0000_003F => Some(map_terminal_payload(
+            crate::CreateCredentialResponse::try_from_response_item(item),
+        )),
+        0x0000_0040 => Some(map_terminal_payload(
+            crate::DeactivateResponse::try_from_response_item(item),
+        )),
+        0x0000_0041 => Some(map_terminal_payload(
+            crate::EncapsulateResponse::try_from_response_item(item),
+        )),
+        0x0000_0042 => Some(map_terminal_payload(
+            crate::DecapsulateResponse::try_from_response_item(item),
+        )),
+        _ => None,
+    }
+}
+
+fn validate_terminal_operation_payload_with_context(
+    operation: u32,
+    item: ResponseBatchItemView<'_>,
+    is_failure_status: bool,
+    ephemeral: Option<EphemeralMode>,
+    response_context: Option<CryptographicOperationResponseContext>,
+) -> Result<(), AsynchronousOperationError> {
+    let mut effective_context = response_context;
+    if !is_failure_status && let Some(mode) = ephemeral {
+        if let Some(early) = validate_terminal_ephemeral_payload(operation, item, mode)? {
+            return early;
+        }
+        if mode == EphemeralMode::Data && operation == 0x0000_0027 {
+            effective_context = Some(CryptographicOperationResponseContext::MultipartNonFinal);
         }
     }
+
+    let context = effective_context.unwrap_or(CryptographicOperationResponseContext::SinglePart);
+    if let Some(res) = validate_terminal_lifecycle_and_crypto(operation, item, context) {
+        return res;
+    }
+    if let Some(res) = validate_terminal_extended_operation(operation, item) {
+        return res;
+    }
+
+    let result = operation_result(item)?;
+    if !is_failure(result.status()) && item.with_response_payload(|_| ()).is_none() {
+        return Err(AsynchronousOperationError::MissingResponsePayload);
+    }
+    Ok(())
 }

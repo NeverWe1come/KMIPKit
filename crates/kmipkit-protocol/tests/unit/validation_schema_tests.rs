@@ -1448,3 +1448,158 @@ fn client_initiated_set_endpoint_role_validates_normatively() {
         .is_valid()
     );
 }
+
+#[test]
+fn kmip30_nested_object_groups_rejects_legacy_object_group_by_default() {
+    use crate::{
+        Kmip30GroupCompatibility, validate_structure_for_version_with_group_compatibility,
+    };
+
+    const GROUP_LINK: u32 = 0x0042_01B3;
+    const OBJECT_GROUP: u32 = 0x0042_0056;
+
+    let legacy_groups = structure([item(
+        OBJECT_GROUP,
+        Value::text_string("legacy-group".to_owned()),
+    )]);
+    let ref_groups = structure([item(GROUP_LINK, Value::reference("group-ref".to_owned()))]);
+    let name_ref_groups = structure([item(
+        GROUP_LINK,
+        Value::name_reference("group-name".to_owned()),
+    )]);
+
+    let default_legacy_report = validate_structure_for_version_with_group_compatibility(
+        &legacy_groups.view(),
+        Some(ValidationSchema::Nested(
+            NestedStructureSchema::ObjectGroups,
+        )),
+        ProtocolVersion::V3_0,
+        Kmip30GroupCompatibility::Standard,
+    );
+    assert!(!default_legacy_report.is_valid());
+    assert!(default_legacy_report.issues().iter().any(|issue| matches!(
+        issue.code().as_str(),
+        "PAYLOAD-RULE-R196" | "PAYLOAD-RULE-R196B"
+    )));
+
+    assert!(
+        validate_structure_for_version_with_group_compatibility(
+            &legacy_groups.view(),
+            Some(ValidationSchema::Nested(
+                NestedStructureSchema::ObjectGroups
+            )),
+            ProtocolVersion::V3_0,
+            Kmip30GroupCompatibility::AllowLegacyObjectGroup,
+        )
+        .is_valid()
+    );
+
+    for link_groups in [&ref_groups, &name_ref_groups] {
+        assert!(
+            validate_structure_for_version_with_group_compatibility(
+                &link_groups.view(),
+                Some(ValidationSchema::Nested(
+                    NestedStructureSchema::ObjectGroups
+                )),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::Standard,
+            )
+            .is_valid()
+        );
+    }
+}
+
+#[test]
+fn kmip30_group_operation_payloads_enforce_group_link_unless_compat_enabled() {
+    use crate::{
+        Kmip30GroupCompatibility, validate_operation_payload_for_version_with_group_compatibility,
+    };
+
+    const GROUP_LINK: u32 = 0x0042_01B3;
+    const OBJECT_GROUP: u32 = 0x0042_0056;
+    const OBJECT_GROUPS: u32 = 0x0042_0166;
+    const CONSTRAINT: u32 = 0x0042_0169;
+    const CONSTRAINTS: u32 = 0x0042_0168;
+    const RIGHTS: u32 = 0x0042_014D;
+    const DEFAULTS_INFORMATION: u32 = 0x0042_0152;
+    const OBJECT_DEFAULTS: u32 = 0x0042_0153;
+
+    let legacy_groups = || {
+        structure([item(
+            OBJECT_GROUP,
+            Value::text_string("legacy-group".to_owned()),
+        )])
+    };
+    let ref_groups = || structure([item(GROUP_LINK, Value::reference("group-ref".to_owned()))]);
+    let name_ref_groups = || {
+        structure([item(
+            GROUP_LINK,
+            Value::name_reference("group-name".to_owned()),
+        )])
+    };
+
+    let wrap_groups = |outer: u32, mid: u32, inner: Structure| {
+        let mut children = Vec::new();
+        if mid == OBJECT_DEFAULTS {
+            children.push(item(OBJECT_TYPE, Value::enumeration(2)));
+            children.push(item(ATTRIBUTES, Value::structure(Structure::new())));
+        }
+        children.push(item(OBJECT_GROUPS, Value::structure(inner)));
+        structure([item(
+            outer,
+            Value::structure(structure([item(
+                mid,
+                Value::structure(structure(children)),
+            )])),
+        )])
+    };
+
+    for (opcode, legacy_payload, link_payload) in [
+        (
+            0x37,
+            wrap_groups(CONSTRAINTS, CONSTRAINT, legacy_groups()),
+            wrap_groups(CONSTRAINTS, CONSTRAINT, ref_groups()),
+        ),
+        (
+            0x2F,
+            wrap_groups(RIGHTS, RIGHT, legacy_groups()),
+            wrap_groups(RIGHTS, RIGHT, name_ref_groups()),
+        ),
+        (
+            0x36,
+            wrap_groups(DEFAULTS_INFORMATION, OBJECT_DEFAULTS, legacy_groups()),
+            wrap_groups(DEFAULTS_INFORMATION, OBJECT_DEFAULTS, ref_groups()),
+        ),
+    ] {
+        assert!(
+            !validate_operation_payload_for_version_with_group_compatibility(
+                opcode,
+                &legacy_payload.view(),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::Standard,
+            )
+            .is_valid(),
+            "op={opcode:#x} must reject legacy Object Group in standard KMIP 3.0 mode"
+        );
+        assert!(
+            validate_operation_payload_for_version_with_group_compatibility(
+                opcode,
+                &legacy_payload.view(),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::AllowLegacyObjectGroup,
+            )
+            .is_valid(),
+            "op={opcode:#x} must allow legacy Object Group when compatibility mode is enabled"
+        );
+        assert!(
+            validate_operation_payload_for_version_with_group_compatibility(
+                opcode,
+                &link_payload.view(),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::Standard,
+            )
+            .is_valid(),
+            "op={opcode:#x} must accept Group Link in standard KMIP 3.0 mode"
+        );
+    }
+}

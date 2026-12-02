@@ -21,6 +21,7 @@ const RIGHTS: u32 = 0x0042_014D;
 const TICKET: u32 = 0x0042_0149;
 const SUCCESS: u32 = 0;
 
+#[derive(Clone, Copy)]
 enum LeaseTime {
     Interval(u32),
     DateTime(i64),
@@ -99,13 +100,13 @@ impl DelegatedLoginRequest {
         self.usage_limits.as_ref()
     }
 
-    /// Encodes the Table 199 Request Payload in protocol field order.
+    /// Encodes the Table 199 Request Payload without consuming `self`.
     ///
     /// # Errors
     ///
     /// Returns a sanitized protocol error if a supplied nested structure
     /// exceeds the generic TTLV model's representable limits.
-    pub fn into_ttlv_payload(self) -> Result<Structure, ProtocolError> {
+    pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
         let mut payload = Structure::new();
         if let Some(lease_time) = self.lease_time {
             let value = match lease_time {
@@ -117,15 +118,30 @@ impl DelegatedLoginRequest {
         if let Some(count) = self.request_count {
             cryptographic_operation::push(&mut payload, REQUEST_COUNT, Value::integer(count))?;
         }
-        if let Some(usage_limits) = self.usage_limits {
-            cryptographic_operation::push(
-                &mut payload,
-                USAGE_LIMITS,
-                Value::structure(usage_limits),
-            )?;
+        if let Some(usage_limits) = &self.usage_limits {
+            let cloned = usage_limits
+                .view()
+                .try_clone()
+                .map_err(|_| cryptographic_operation::request_error())?;
+            cryptographic_operation::push(&mut payload, USAGE_LIMITS, Value::structure(cloned))?;
         }
-        cryptographic_operation::push(&mut payload, RIGHTS, Value::structure(self.rights))?;
+        let cloned_rights = self
+            .rights
+            .view()
+            .try_clone()
+            .map_err(|_| cryptographic_operation::request_error())?;
+        cryptographic_operation::push(&mut payload, RIGHTS, Value::structure(cloned_rights))?;
         Ok(payload)
+    }
+
+    /// Encodes the Table 199 Request Payload in protocol field order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if a supplied nested structure
+    /// exceeds the generic TTLV model's representable limits.
+    pub fn into_ttlv_payload(self) -> Result<Structure, ProtocolError> {
+        self.to_ttlv_payload()
     }
 }
 

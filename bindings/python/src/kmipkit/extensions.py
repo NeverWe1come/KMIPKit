@@ -485,6 +485,16 @@ class ClientBatchItem(NativeHandle):
         """Return a new request item carrying the Ephemeral field."""
         return with_ephemeral(self, mode)
 
+    def with_kmip30_group_compatibility(
+        self, allow_legacy_object_groups: bool = True
+    ) -> ClientBatchItem:
+        """Return a new request item with explicit KMIP 3.0 legacy Object Group compatibility."""
+        return with_kmip30_group_compatibility(self, allow_legacy_object_groups)
+
+    def validation_report_for_version(self, major: int, minor: int) -> ValidationReport:
+        """Return the shared Rust validation report for a specific KMIP protocol version."""
+        return validation_report_for_version(self, major, minor)
+
     def with_unique_batch_item_id(
         self, identifier: bytes | bytearray | memoryview
     ) -> ClientBatchItem:
@@ -1894,6 +1904,75 @@ def with_ephemeral(item: ClientBatchItem, mode: int) -> ClientBatchItem:
         consumed_indices=(0,),
     )
     return _wrap_owned_handle(ClientBatchItem, handle)
+
+
+def with_kmip30_group_compatibility(
+    item: ClientBatchItem, allow_legacy_object_groups: bool = True
+) -> ClientBatchItem:
+    """Return a new request item configuring KMIP 3.0 legacy Object Group compatibility."""
+    if not isinstance(item, ClientBatchItem) or not isinstance(allow_legacy_object_groups, bool):
+        errors.raise_for_status(4)
+    out = _client_ffi.new("kmipkit_client_batch_item_t **")
+    item._acquire_ownership_lock()
+    try:
+        item._require_mutable()
+        item_ptr = _client_ffi.cast(
+            "kmipkit_client_batch_item_t *",
+            int(ffi.cast("uintptr_t", item._pointer())),
+        )
+        with _NATIVE_CALL_LOCK:
+            status = int(
+                _client_lib.kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(
+                    item_ptr,
+                    1 if allow_legacy_object_groups else 0,
+                    out,
+                )
+            )
+        errors.raise_for_status(status)
+        if out[0] == _client_ffi.NULL:
+            errors.raise_for_status(4)
+        item._take()
+    finally:
+        item._release_ownership_lock()
+    pub_handle = ffi.cast(
+        "kmipkit_client_batch_item_t *",
+        int(_client_ffi.cast("uintptr_t", out[0])),
+    )
+    return _wrap_owned_handle(ClientBatchItem, pub_handle)
+
+
+def validation_report_for_version(
+    item: ClientBatchItem, major: int, minor: int
+) -> ValidationReport:
+    """Return the shared Rust validation report for a specific KMIP protocol version."""
+    from .validation import ValidationReport
+
+    if not isinstance(item, ClientBatchItem):
+        errors.raise_for_status(4)
+    major = _integer_range(major, -(1 << 31), (1 << 31) - 1)
+    minor = _integer_range(minor, -(1 << 31), (1 << 31) - 1)
+    item_ptr = _client_ffi.cast(
+        "kmipkit_client_batch_item_t *",
+        int(ffi.cast("uintptr_t", item._pointer())),
+    )
+    out = _client_ffi.new("kmipkit_validation_report_t **")
+    with _NATIVE_CALL_LOCK:
+        status = int(
+            _client_lib.kmipkit_client_batch_item_validation_report_for_version_v1(
+                item_ptr,
+                major,
+                minor,
+                out,
+            )
+        )
+    errors.raise_for_status(status)
+    if out[0] == _client_ffi.NULL:
+        errors.raise_for_status(4)
+    pub_handle = ffi.cast(
+        "kmipkit_validation_report_t *",
+        int(_client_ffi.cast("uintptr_t", out[0])),
+    )
+    return _wrap_owned_handle(ValidationReport, pub_handle)
 
 
 def with_unique_batch_item_id(

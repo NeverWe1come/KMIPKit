@@ -1916,6 +1916,18 @@ public final class ClientBatchItem implements AutoCloseable {
         return new ClientBatchItem(nextHandle, extensions);
     }
 
+    /**
+     * Returns a new item with opt-in legacy KMIP 2.x {@code Object Group} compatibility in KMIP 3.0.
+     */
+    public ClientBatchItem withKmip30GroupCompatibility(boolean allowLegacyObjectGroups) {
+        requireMutable();
+        NativeExtensionRegistry.ensureLoaded();
+        long consumedItem = handle.transfer();
+        long nextHandle = NativeExtensionRegistry.clientBatchItemWithKmip30GroupCompatibility(
+                consumedItem, allowLegacyObjectGroups);
+        return new ClientBatchItem(nextHandle, extensions);
+    }
+
     /** Returns a copy of this request item's Unique Batch Item ID, preserving absence. */
     public Optional<byte[]> uniqueBatchItemId() {
         NativeExtensionRegistry.ensureLoaded();
@@ -1962,6 +1974,13 @@ public final class ClientBatchItem implements AutoCloseable {
         NativeExtensionRegistry.ensureLoaded();
         return handle.withValue(value -> ValidationReport.fromNativeHandle(
                 NativeExtensionRegistry.validationRequest(value)));
+    }
+
+    /** Returns the shared Rust validation report for this typed request at the given protocol version. */
+    public ValidationReport validationReportForVersion(int major, int minor) {
+        NativeExtensionRegistry.ensureLoaded();
+        return handle.withValue(value -> ValidationReport.fromNativeHandle(
+                NativeExtensionRegistry.validationRequestForVersion(value, major, minor)));
     }
 
     /** Creates a normative SetEndpointRole batch item. */
