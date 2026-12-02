@@ -731,8 +731,7 @@ fn fluent_builder_attaches_only_a_registry_validated_message_extension() {
         .request()
         .ping()
         .with_message_extension(extension)
-        .to_batch()
-        .expect("the validated extension remains attached to a valid fluent request");
+        .to_batch();
     assert_eq!(batch.items()[0].extension_count(), 1);
 }
 

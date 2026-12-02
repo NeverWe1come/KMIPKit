@@ -392,8 +392,7 @@ fn fluent_builder_applies_batch_envelope_and_zeroizes_unconsumed_secrets() {
         .with_batch_error_continuation_option(1)
         .with_asynchronous_indicator(2)
         .with_options(kmipkit_transport::RequestOptions::default())
-        .to_batch()
-        .expect("all fluent envelope fields form a valid Ping batch");
+        .to_batch();
 
     assert_eq!(batch.items().len(), 1);
     assert_eq!(batch.items()[0].extension_count(), 0);
