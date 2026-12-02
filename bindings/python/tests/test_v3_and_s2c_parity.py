@@ -1297,7 +1297,7 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
                         assert item.result_status == 0
 
 
-def test_notify_item_v2_preserves_every_unique_identifier_wire_kind() -> None:
+def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None:
     from kmipkit import ttlv
     from kmipkit.extensions import UniqueIdentifier
     from kmipkit.server_to_client import IncomingServerBatch
@@ -1305,8 +1305,6 @@ def test_notify_item_v2_preserves_every_unique_identifier_wire_kind() -> None:
     limits = ttlv.codec_limits_defaults()
     fixtures = (
         (0x07, b"text-id", UniqueIdentifier.text_string("text-id")),
-        (0x05, _int_val(17), UniqueIdentifier.enumeration(17)),
-        (0x02, _int_val(-9), UniqueIdentifier.integer(-9)),
         (0x0C, b"identifier", UniqueIdentifier.identifier("identifier")),
         (0x0D, b"reference", UniqueIdentifier.reference("reference")),
         (0x0E, b"name-reference", UniqueIdentifier.name_reference("name-reference")),

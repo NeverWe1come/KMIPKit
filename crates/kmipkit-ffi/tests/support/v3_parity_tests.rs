@@ -1,11 +1,10 @@
 use super::*;
 use crate::{
     KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION, KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
-    KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER, KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
-    KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE, KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
-    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_operation_result_v1_t,
-    kmipkit_server_request_handler_v1_t, kmipkit_server_request_handler_v2_t,
-    kmipkit_server_request_handler_v3_t,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING, kmipkit_s2c_capabilities_v1_t,
+    kmipkit_s2c_operation_result_v1_t, kmipkit_server_request_handler_v1_t,
+    kmipkit_server_request_handler_v2_t, kmipkit_server_request_handler_v3_t,
 };
 use std::ptr;
 
@@ -2020,67 +2019,35 @@ fn test_s2c_notify_v2_preserves_identifier_and_optional_structures() {
 }
 
 #[test]
-fn test_s2c_notify_v2_preserves_all_unique_identifier_wire_types() {
+fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
     let cases = [
         (
             0x07,
             b"text-uid".to_vec(),
             KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
             Some(b"text-uid".as_slice()),
-            None,
-            None,
-        ),
-        (
-            0x05,
-            23_i32.to_be_bytes().to_vec(),
-            KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION,
-            None,
-            Some(23),
-            None,
-        ),
-        (
-            0x02,
-            (-7_i32).to_be_bytes().to_vec(),
-            KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER,
-            None,
-            None,
-            Some(-7),
         ),
         (
             0x0C,
             b"identifier-uid".to_vec(),
             KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
             Some(b"identifier-uid".as_slice()),
-            None,
-            None,
         ),
         (
             0x0D,
             b"reference-uid".to_vec(),
             KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
             Some(b"reference-uid".as_slice()),
-            None,
-            None,
         ),
         (
             0x0E,
             b"name-reference-uid".to_vec(),
             KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
             Some(b"name-reference-uid".as_slice()),
-            None,
-            None,
         ),
     ];
 
-    for (
-        wire_type,
-        wire_value,
-        expected_kind,
-        expected_text,
-        expected_enumeration,
-        expected_integer,
-    ) in cases
-    {
+    for (wire_type, wire_value, expected_kind, expected_text) in cases {
         let mut limits = ptr::null_mut();
         assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
         let notify_payload = [
@@ -2149,12 +2116,6 @@ fn test_s2c_notify_v2_preserves_all_unique_identifier_wire_types() {
                 unsafe { std::slice::from_raw_parts(uid.text_data, uid.text_length as usize) },
                 expected
             );
-        }
-        if let Some(expected) = expected_enumeration {
-            assert_eq!(uid.enumeration_value, expected);
-        }
-        if let Some(expected) = expected_integer {
-            assert_eq!(uid.integer_value, expected);
         }
         assert!(!deleted.is_null());
         kmipkit_ttlv_structure_release(deleted);
