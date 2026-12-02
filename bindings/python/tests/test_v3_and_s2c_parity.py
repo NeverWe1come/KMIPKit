@@ -349,6 +349,17 @@ def test_listener_options_and_timeout_validation() -> None:
     assert opts.target_path == "/kmip"
 
 
+def test_listener_and_dispatcher_reject_invalid_setup_before_native_calls() -> None:
+    with pytest.raises(errors.KmipKitError):
+        ClientListener.bind_https("", 0, None)  # type: ignore[arg-type]
+    with pytest.raises(errors.KmipKitError):
+        ClientListener.set_extension_registry(None, object())  # type: ignore[arg-type]
+    with pytest.raises(errors.KmipKitError):
+        ServerRequestDispatcher.set_hashed_password(
+            None, "user", object(), b"secret"
+        )  # type: ignore[arg-type]
+
+
 def test_server_request_dispatcher_full_dispatch_and_error_preservation() -> None:
     batch_bytes = _build_full_s2c_batch_bytes()
     with ttlv.codec_limits_defaults() as limits:

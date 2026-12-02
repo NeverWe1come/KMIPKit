@@ -6475,6 +6475,20 @@ fn ffi_get_constraints_ttlv_copies_success_and_excludes_failure_responses() {
     assert_eq!(present, 1);
     assert!(!response_ttlv.is_null());
     kmipkit_ttlv_structure_release(response_ttlv);
+
+    let mut structure_present = 0;
+    let mut constraints_structure = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_client_batch_item_response_get_constraints_structure(
+            successful_item,
+            &raw mut structure_present,
+            &raw mut constraints_structure,
+        ),
+        SUCCESS
+    );
+    assert_eq!(structure_present, 1);
+    assert!(!constraints_structure.is_null());
+    kmipkit_ttlv_structure_release(constraints_structure);
     kmipkit_client_batch_item_response_release(successful_item);
 
     let failed_item = failed_cryptographic_item(
@@ -12170,6 +12184,18 @@ fn listener_transport_config_v1_parses_default_and_optional_settings() {
         .expect("valid listener v1 settings parse");
     assert_eq!(configured.bind_host(), "127.0.0.1");
 
+    let mut listener = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_listener_bind_raw_tls(&raw const config, &raw mut listener),
+        SUCCESS
+    );
+    assert!(!listener.is_null());
+    assert_eq!(
+        kmipkit_client_listener_set_extension_registry_v1(listener, ptr::null_mut()),
+        SUCCESS
+    );
+    kmipkit_client_listener_release(listener);
+
     let defaults = kmipkit_listener_transport_config_v1_t {
         flags: 0,
         bind_host: byte_span(&[]),
@@ -12181,6 +12207,52 @@ fn listener_transport_config_v1_parses_default_and_optional_settings() {
     let configured = listener_transport_config_from_v1(&raw const defaults, ptr::null())
         .expect("platform trust and default listener settings parse");
     assert_eq!(configured.bind_host(), "127.0.0.1");
+}
+
+#[test]
+fn key_wrapping_information_copies_optional_cryptographic_parameters() {
+    let mut fields: crate::kmipkit_cryptographic_parameters_fields_v1_t =
+        // SAFETY: every field in this versioned record has a valid zero representation.
+        unsafe { std::mem::zeroed() };
+    fields.struct_size = u32::try_from(std::mem::size_of::<
+        crate::kmipkit_cryptographic_parameters_fields_v1_t,
+    >())
+    .expect("cryptographic parameter record size fits the ABI field");
+    fields.abi_version = 1;
+    let mut parameters = ptr::null_mut();
+    // SAFETY: `fields` is an initialized, aligned input record and `parameters` is writable.
+    assert_eq!(
+        unsafe {
+            super::super::cryptographic_parameters::kmipkit_cryptographic_parameters_from_fields_v1(
+                &raw const fields,
+                &raw mut parameters,
+            )
+        },
+        SUCCESS
+    );
+
+    let uid_value = UniqueIdentifier::TextString("wrapping-key".to_owned());
+    let mut uid = empty_unique_identifier_output_v1();
+    assert!(super::write_unique_identifier_v1(&raw mut uid, Some(&uid_value)).is_ok());
+    let mut builder = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_key_wrapping_specification_builder_create(
+            1,
+            &raw mut builder,
+        ),
+        SUCCESS
+    );
+    assert_eq!(
+        super::fluent_parity::kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+            builder,
+            1,
+            &raw const uid,
+            parameters,
+        ),
+        SUCCESS
+    );
+    super::fluent_parity::kmipkit_key_wrapping_specification_builder_release(builder);
+    super::super::cryptographic_parameters::kmipkit_cryptographic_parameters_release(parameters);
 }
 
 unsafe extern "C" fn coverage_discover_versions_v1(

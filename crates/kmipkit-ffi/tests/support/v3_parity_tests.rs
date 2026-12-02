@@ -1876,12 +1876,24 @@ fn test_s2c_notify_v2_ffi() {
     ]
     .concat();
     let header = ttlv_test_item(0x0042_0069, 1, &pv);
+    let discover_version = [
+        ttlv_test_item(0x0042_006A, 0x02, &3_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 0x02, &0_i32.to_be_bytes()),
+    ]
+    .concat();
+    let discover_payload = ttlv_test_item(0x0042_0069, 0x01, &discover_version);
+    let discover_item = [
+        ttlv_test_item(0x0042_005C, 0x05, &0x1E_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_0079, 0x01, &discover_payload),
+    ]
+    .concat();
     let bytes = ttlv_test_item(
         0x0042_0078,
         1,
         &[
             ttlv_test_item(0x0042_0077, 1, &header),
             ttlv_test_item(0x0042_000F, 1, &item),
+            ttlv_test_item(0x0042_000F, 1, &discover_item),
         ]
         .concat(),
     );
@@ -1919,6 +1931,19 @@ fn test_s2c_notify_v2_ffi() {
             client_abi::kmipkit_incoming_server_batch_item_notify_v2(
                 batch,
                 u32::MAX,
+                &raw mut uid_out,
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
+    // SAFETY: index 1 is a valid Discover Versions item, not a Notify item.
+    assert_ne!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                1,
                 &raw mut uid_out,
                 &raw mut attrs_out,
                 &raw mut deleted_out,
