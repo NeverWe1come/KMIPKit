@@ -330,6 +330,8 @@ fn incoming_server_batch_decoding_and_dispatch() {
         IncomingServerBatch::from_ttlv_bytes(&ttlv, &limits).expect("batch should decode cleanly");
     assert_eq!(batch.protocol_version(), ProtocolVersion::from_raw(2, 1));
     assert_eq!(batch.batch_count(), 5);
+    assert_eq!(batch.batch_error_continuation_option(), None);
+    assert_eq!(batch.effective_batch_error_continuation_option(), 2);
 
     let items = batch.items();
     assert_eq!(items.len(), 5);
@@ -468,6 +470,37 @@ fn dispatcher_handles_failures() {
     for item in items {
         assert_eq!(item.result_status(), Some(ResultStatus::from_raw(1)));
     }
+}
+
+#[test]
+fn hashed_password_configuration_rejects_unsupported_or_wrong_length_secrets() {
+    let mut dispatcher = ServerRequestDispatcher::new();
+    let unsupported = dispatcher.set_hashed_password(
+        "peer".to_owned(),
+        0xFFFF_FFFF,
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        true,
+    );
+    assert!(unsupported.is_err());
+
+    let wrong_length = dispatcher.set_hashed_password(
+        "peer".to_owned(),
+        6,
+        kmipkit_protocol::SecretBytes::new(vec![0; 31]),
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        true,
+    );
+    assert!(wrong_length.is_err());
+
+    let empty_username = dispatcher.set_hashed_password(
+        String::new(),
+        6,
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        true,
+    );
+    assert!(empty_username.is_err());
 }
 
 #[test]

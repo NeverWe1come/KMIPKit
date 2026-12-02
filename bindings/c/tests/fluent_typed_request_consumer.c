@@ -5,6 +5,16 @@
 
 #define CHECK(call) do { if ((call) != 0) { result = __LINE__; goto cleanup; } } while (0)
 
+static int exercise_builder(kmipkit_fluent_builder_t *builder) {
+    kmipkit_client_batch_item_t *item = NULL;
+    int32_t status = kmipkit_fluent_builder_build_batch_item(builder, &item);
+    int failed = status != 0 && status != KMIPKIT_ERROR_INVALID_INPUT;
+    if (status == 0 && item == NULL) failed = 1;
+    kmipkit_client_batch_item_release(item);
+    kmipkit_fluent_builder_release(builder);
+    return failed;
+}
+
 int main(void) {
     int result = 0;
     uint32_t operation = 0;
@@ -49,6 +59,7 @@ int main(void) {
         attribute_references[0], attribute_references[0],
     };
     kmipkit_fluent_builder_t *get = NULL;
+    kmipkit_fluent_builder_t *candidate = NULL;
     kmipkit_locate_builder_t *locate = NULL;
     kmipkit_client_batch_item_t *item = NULL;
     kmipkit_key_wrapping_specification_builder_t *wrapping = NULL;
@@ -124,7 +135,64 @@ int main(void) {
         item = NULL;
     }
 
+    /* Exercise the remaining public operation builders through the C ABI. */
+    const uint32_t query_functions[] = {KMIPKIT_ENUMERATION_QUERY_FUNCTION_QUERY_OPERATIONS};
+    const uint8_t text[] = "coverage-request";
+    const kmipkit_byte_span_v1_t text_span = {
+        .data = text,
+        .length = sizeof(text) - 1,
+    };
+    CHECK(kmipkit_cancel_builder_create(&text_span, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_certify_builder_create(NULL, 0, 0, NULL, NULL, NULL, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_check_builder_create(NULL, 0, 0, 0, 0, 0, 0, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_discover_versions_builder_create(NULL, 0, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_get_constraints_builder_create(&candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_get_usage_allocation_builder_create(&identifier, 1, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_interop_builder_create(1, &text_span, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_log_builder_create(&text_span, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_login_builder_create(0, 0, 0, 0, 0, 0, NULL, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_obtain_lease_builder_create(&identifier, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_query_builder_create(query_functions, 1, NULL, 0, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_query_async_requests_builder_create(NULL, 0, NULL, 0, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_rng_retrieve_builder_create(16, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_rng_seed_builder_create(&text_span, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_set_defaults_builder_create(NULL, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+    CHECK(kmipkit_set_endpoint_role_builder_create(1, &text_span, &candidate));
+    CHECK(exercise_builder(candidate));
+    candidate = NULL;
+
 cleanup:
+    kmipkit_fluent_builder_release(candidate);
     kmipkit_client_batch_item_release(item);
     kmipkit_fluent_builder_release(all_attributes);
     kmipkit_fluent_builder_release(filtered_attributes);

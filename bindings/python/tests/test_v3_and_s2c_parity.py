@@ -268,6 +268,14 @@ def test_s2c_capabilities_validation() -> None:
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(operations=[0x1_0000_0000])
     with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(object_types=[-1])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(extension_tags=[0x1_0000_0000])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(extension_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(extension_information=[object()] * 1025)
+    with pytest.raises(errors.KmipKitError):
         S2cCapabilities(application_namespaces=[object()])
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(attestation_types=[-1])
@@ -276,13 +284,50 @@ def test_s2c_capabilities_validation() -> None:
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(server_information=object())
     with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(defaults_information=object())
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(protection_storage_masks=object())
+    with pytest.raises(errors.KmipKitError):
         S2cCapabilities(rng_parameters=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(profile_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(validation_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(capability_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(credential_information=[object()])
+    with pytest.raises(errors.KmipKitError):
+        S2cCapabilities(credential_information=[object()] * 1025)
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(application_namespaces=["namespace"] * 1025)
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(attestation_types=list(range(1025)))
     with pytest.raises(errors.KmipKitError):
         S2cCapabilities(client_registration_methods=list(range(1025)))
+
+
+def test_server_request_handler_defaults_are_explicit_failures() -> None:
+    class DefaultHandler(ServerRequestHandler):
+        def handle_discover_versions(self, item_view, client_versions):
+            return (), S2cOperationResult.success()
+
+        def handle_put(self, item_view, put_details):
+            return S2cOperationResult.success()
+
+        def handle_query(self, item_view, query_function_flags):
+            return S2cCapabilities(), S2cOperationResult.success()
+
+    handler = DefaultHandler()
+    item = ItemView(0x1B)
+    assert handler.begin_undo_batch() is False
+    handler.commit_undo_batch()
+    handler.rollback_undo_batch()
+    assert handler.handle_notify(item, None, None).result_status == 1
+    assert handler.handle_notify_v2(
+        item, extensions.UniqueIdentifier.identifier("binary-id"), None
+    ).result_status == 1
+    assert ServerRequestHandler.parse_deleted_attribute_references(None) == []
 
 
 def test_listener_options_and_timeout_validation() -> None:
