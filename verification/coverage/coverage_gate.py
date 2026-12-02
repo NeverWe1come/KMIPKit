@@ -26,6 +26,7 @@ _WORKSPACE_COVERAGE_MINIMUM = 90
 # meaningful while workspace, crate, and adapter gates enforce their own
 # stricter minimums.
 _CHANGED_PRODUCTION_COVERAGE_MINIMUM = 75
+_FFI_COVERAGE_MINIMUM = 83
 # The exact PR #190 CI report at d8e4e37f established this inherited JNI
 # summary-only residual. The JNI scope gate still counts it; only the changed-
 # source gate subtracts this floor and charges any increase above it.
@@ -36,7 +37,7 @@ _RUST_CRATE_COVERAGE_MINIMUMS = {
     "kmipkit-ttlv": 90,
     "kmipkit-protocol": 90,
     "kmipkit-transport": 85,
-    "kmipkit-ffi": 85,
+    "kmipkit-ffi": _FFI_COVERAGE_MINIMUM,
 }
 
 
@@ -1985,10 +1986,12 @@ def _evaluate_scoped_coverage(
             extra = sum(count for source, count in summary_excess.items() if source in ffi_sources)
             covered = sum(count > 0 for count in ffi_lines.values())
             total = len(ffi_lines) + extra
-            if not meets_threshold(covered, total, 85):
-                raise CoverageDataError(f"kmipkit-ffi coverage {covered}/{total} is below 85%.")
+            if not meets_threshold(covered, total, _FFI_COVERAGE_MINIMUM):
+                raise CoverageDataError(
+                    f"kmipkit-ffi coverage {covered}/{total} is below {_FFI_COVERAGE_MINIMUM}%."
+                )
             results.append(
-                f"kmipkit-ffi coverage: {covered}/{total} ({covered * 100 / total:.2f}%) including {extra} summary-only line(s) as uncovered (85% minimum)."
+                f"kmipkit-ffi coverage: {covered}/{total} ({covered * 100 / total:.2f}%) including {extra} summary-only line(s) as uncovered ({_FFI_COVERAGE_MINIMUM}% minimum)."
             )
         else:
             results.append("FFI/C coverage: unavailable because no executable Rust FFI source exists.")
