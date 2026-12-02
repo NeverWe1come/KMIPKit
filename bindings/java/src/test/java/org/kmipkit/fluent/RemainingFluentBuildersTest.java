@@ -147,12 +147,7 @@ class RemainingFluentBuildersTest {
         ProtectionStorageMasks masks = ProtectionStorageMasks.of(1, 2);
         try (TtlvStructure emptyStruct = TtlvStructure.create();
              TtlvStructure usageLimits = validUsageLimits();
-             Tag wrappingMethodTag = RawTag.fromRaw(0x0042009E).checked();
-             TtlvValue wrappingMethodValue = TtlvValue.Enumeration(1L);
-             TtlvItem wrappingMethodItem = TtlvItem.create(
-                     wrappingMethodTag, wrappingMethodValue, limits);
-             TtlvStructure wrappingSpecification = TtlvStructure.withItem(
-                     TtlvStructure.create(), wrappingMethodItem, limits);
+             TtlvStructure wrappingSpecification = validKeyWrappingSpecification();
              AttributeSet emptyAttrs = AttributeSet.tryNew(emptyStruct);
              Tag descTag = RawTag.fromRaw(0x004200E8).checked();
              Tag ticketTypeTag = RawTag.fromRaw(0x0042014A).checked();
@@ -294,6 +289,29 @@ class RemainingFluentBuildersTest {
             structure = TtlvStructure.withItem(structure, item, limits);
         }
         return structure;
+    }
+
+    private static TtlvStructure validKeyWrappingSpecification() {
+        CodecLimits limits = CodecLimits.defaults();
+        TtlvStructure keyInformation = TtlvStructure.create();
+        try (Tag tag = RawTag.fromRaw(0x0042_0094).checked();
+                TtlvValue value = TtlvValue.TextString(
+                        "wrapping-key-id".getBytes(StandardCharsets.UTF_8), limits);
+                TtlvItem item = TtlvItem.create(tag, value, limits)) {
+            keyInformation = TtlvStructure.withItem(keyInformation, item, limits);
+        }
+        TtlvStructure specification = TtlvStructure.create();
+        try (Tag tag = RawTag.fromRaw(0x0042_009E).checked();
+                TtlvValue value = TtlvValue.Enumeration(1L);
+                TtlvItem item = TtlvItem.create(tag, value, limits)) {
+            specification = TtlvStructure.withItem(specification, item, limits);
+        }
+        try (Tag tag = RawTag.fromRaw(0x0042_0036).checked();
+                TtlvValue value = TtlvValue.structure(keyInformation, limits);
+                TtlvItem item = TtlvItem.create(tag, value, limits)) {
+            specification = TtlvStructure.withItem(specification, item, limits);
+        }
+        return specification;
     }
 
     private static byte[] testFixture(String filename) throws Exception {
