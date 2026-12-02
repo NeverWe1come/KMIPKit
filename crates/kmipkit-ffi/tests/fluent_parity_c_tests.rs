@@ -928,6 +928,7 @@ fn dispatcher_password_and_legacy_version_paths_are_checked() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn native_field_inputs_copy_nested_values_and_reject_invalid_types() {
     unsafe {
         let text = b"typed-field";
@@ -1049,6 +1050,7 @@ fn native_field_inputs_copy_nested_values_and_reject_invalid_types() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn remaining_typed_c_builders_copy_complete_request_inputs() {
     unsafe {
         let identifier_bytes = b"typed-request-id";
