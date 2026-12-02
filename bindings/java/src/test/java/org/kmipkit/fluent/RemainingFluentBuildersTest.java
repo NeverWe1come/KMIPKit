@@ -146,6 +146,7 @@ class RemainingFluentBuildersTest {
         CodecLimits limits = CodecLimits.defaults();
         ProtectionStorageMasks masks = ProtectionStorageMasks.of(1, 2);
         try (TtlvStructure emptyStruct = TtlvStructure.create();
+             TtlvStructure usageLimits = validUsageLimits();
              AttributeSet emptyAttrs = AttributeSet.tryNew(emptyStruct);
              Tag descTag = RawTag.fromRaw(0x004200E8).checked();
              Tag ticketTypeTag = RawTag.fromRaw(0x0042014A).checked();
@@ -184,7 +185,7 @@ class RemainingFluentBuildersTest {
              DelegatedLoginBuilder delLogin = new DelegatedLoginBuilder(null, emptyStruct)
                      .addRight(new long[]{1}, List.of(ID), List.of("group"),
                              new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
-                     .leaseTimeInterval(60).requestCount(2).usageLimits(emptyStruct);
+                     .leaseTimeInterval(60).requestCount(2).usageLimits(usageLimits);
              DeriveKeyBuilder deriveKey = new DeriveKeyBuilder(null)
                      .objectType(7).uniqueIdentifier(ID).derivationMethod(3)
                      .derivationParameters(derivParams).attributeSet(dkAttrs);
@@ -215,7 +216,7 @@ class RemainingFluentBuildersTest {
                      .secretDataType(1).attributeSet(emptyAttrs).protectionStorageMasks(masks);
              LogBuilder log = new LogBuilder(null, utf8);
              LoginBuilder login = new LoginBuilder(null).leaseTimeInterval(60)
-                     .leaseTimeDateTime(1_700_000_000L).requestCount(2).usageLimits(emptyStruct);
+                     .leaseTimeDateTime(1_700_000_000L).requestCount(2).usageLimits(usageLimits);
              LogoutBuilder logout = new LogoutBuilder(null, ticketStruct);
              ModifyAttributeBuilder modAttr = new ModifyAttributeBuilder(null)
                      .uniqueIdentifier(ID).newAttribute(descItem.copy());
@@ -265,6 +266,28 @@ class RemainingFluentBuildersTest {
                 }
             }
         }
+    }
+
+    private static TtlvStructure validUsageLimits() {
+        CodecLimits limits = CodecLimits.defaults();
+        TtlvStructure structure = TtlvStructure.create();
+        int[][] fields = {
+            {0x0042_0097, 10},
+            {0x0042_0096, 2},
+        };
+        for (int[] field : fields) {
+            try (Tag tag = RawTag.fromRaw(field[0]).checked();
+                    TtlvValue value = TtlvValue.LongInteger(field[1]);
+                    TtlvItem item = TtlvItem.create(tag, value, limits)) {
+                structure = TtlvStructure.withItem(structure, item, limits);
+            }
+        }
+        try (Tag tag = RawTag.fromRaw(0x0042_0098).checked();
+                TtlvValue value = TtlvValue.Enumeration(1L);
+                TtlvItem item = TtlvItem.create(tag, value, limits)) {
+            structure = TtlvStructure.withItem(structure, item, limits);
+        }
+        return structure;
     }
 
     private static byte[] testFixture(String filename) throws Exception {
