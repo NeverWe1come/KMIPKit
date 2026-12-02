@@ -1,6 +1,9 @@
 use kmipkit_ttlv::{Item, RawTag, Structure, Value};
 
-use crate::{NestedStructureSchema, RequestPayloadSchema, ValidationSchema, validate_structure};
+use crate::{
+    NestedStructureSchema, ProtocolVersion, RequestPayloadSchema, ValidationSchema,
+    validate_operation_payload_for_version, validate_structure,
+};
 
 const OBJECT_TYPE: u32 = 0x0042_0057;
 const ATTRIBUTES: u32 = 0x0042_0125;
@@ -63,6 +66,76 @@ fn structure(items: impl IntoIterator<Item = Item>) -> Structure {
 
 fn create_schema() -> ValidationSchema {
     ValidationSchema::RequestPayload(RequestPayloadSchema::Create)
+}
+
+#[test]
+fn numeric_operation_dispatch_covers_versions_and_kmip_30_credential_shape() {
+    let empty = Structure::new();
+    for operation in 1..=0x42 {
+        let _ =
+            validate_operation_payload_for_version(operation, &empty.view(), ProtocolVersion::V2_1);
+        let _ =
+            validate_operation_payload_for_version(operation, &empty.view(), ProtocolVersion::V3_0);
+    }
+    let _ =
+        validate_operation_payload_for_version(0xffff_ffff, &empty.view(), ProtocolVersion::V3_0);
+
+    let malformed_credential = structure([
+        item(0x0042_0023, Value::text_string("wrong type".to_owned())),
+        item(ATTRIBUTES, Value::structure(Structure::new())),
+        item(0x0042_005B, Value::structure(Structure::new())),
+    ]);
+    let credential_report = validate_operation_payload_for_version(
+        0x0000_003F,
+        &malformed_credential.view(),
+        ProtocolVersion::V3_0,
+    );
+    let credential_rules = credential_report
+        .issues()
+        .iter()
+        .map(|issue| issue.code().as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        credential_rules
+            .iter()
+            .any(|rule| *rule == "PAYLOAD-RULE-R315")
+    );
+    assert!(
+        credential_rules
+            .iter()
+            .any(|rule| *rule == "PAYLOAD-RULE-R317")
+    );
+
+    let query_with_object_groups = structure([item(0x0042_0166, Value::enumeration(1))]);
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V3_0] {
+        let report = validate_operation_payload_for_version(
+            0x0000_0018,
+            &query_with_object_groups.view(),
+            version,
+        );
+        assert!(
+            report
+                .issues()
+                .iter()
+                .any(|issue| issue.code().as_str() == "PAYLOAD-RULE-R134")
+        );
+    }
+
+    let malformed_seed = structure([
+        item(UNIQUE_IDENTIFIER, Value::text_string("seed-key".to_owned())),
+        item(0x0042_01C6, Value::integer(9)),
+    ]);
+    let seed_report = validate_operation_payload_for_version(
+        0x0000_0002,
+        &malformed_seed.view(),
+        ProtocolVersion::V3_0,
+    );
+    assert!(
+        seed_report
+            .issues()
+            .iter()
+            .any(|issue| issue.code().as_str() == "PAYLOAD-RULE-R318")
+    );
 }
 
 #[test]

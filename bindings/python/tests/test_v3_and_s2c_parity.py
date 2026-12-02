@@ -1162,6 +1162,14 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
             application_namespaces=["urn:example:py"],
             attestation_types=[1],
             client_registration_methods=[1],
+            extension_information=(),
+            rng_parameters=[server_info],
+            profile_information=[server_info],
+            validation_information=[server_info],
+            capability_information=[server_info],
+            defaults_information=server_info,
+            protection_storage_masks=server_info,
+            credential_information=[server_info],
         )
         with S2cUtilities.build_query_response_ttlv(
             0x7FF,

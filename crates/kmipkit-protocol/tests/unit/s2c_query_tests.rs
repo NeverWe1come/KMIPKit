@@ -371,3 +371,109 @@ fn extension_map_requires_complete_metadata_and_a_versioned_item_type() {
             .is_ok()
     );
 }
+
+#[test]
+fn query_response_covers_all_capabilities_versions_and_owned_structure_values() {
+    fn rich_structure() -> Structure {
+        let values = [
+            Value::structure(Structure::new()),
+            Value::integer(7),
+            Value::long_integer(8),
+            Value::date_time(9),
+            Value::date_time_extended(10),
+            Value::enumeration(11),
+            Value::interval(12),
+            Value::boolean(true),
+            Value::text_string("text".to_owned()),
+            Value::identifier("identifier".to_owned()),
+            Value::reference("reference".to_owned()),
+            Value::name_reference("name-reference".to_owned()),
+            Value::byte_string(vec![1, 2]),
+            Value::big_integer(vec![3, 4]),
+        ];
+        let mut result = Structure::new();
+        for value in values {
+            result
+                .try_push(Item::new(KmipTag::Operation.into(), value).unwrap())
+                .unwrap();
+        }
+        result
+    }
+
+    let mut capabilities = ServerCapabilities::new();
+    capabilities.set_operations(vec![1, 2]);
+    capabilities.set_object_types(vec![1]);
+    capabilities.set_vendor_identification("KMIPKit".to_owned());
+    capabilities.set_server_information(rich_structure());
+    capabilities.set_application_namespaces(vec!["example".to_owned()]);
+    capabilities.set_extension_information(vec![mapped_information(
+        "TenantLabel",
+        0x54_0001,
+        ItemType::TextString,
+    )]);
+    capabilities.set_attestation_types(vec![1, 2]);
+    capabilities.set_rng_parameters(vec![rich_structure()]);
+    capabilities.set_profile_information(vec![rich_structure()]);
+    capabilities.set_validation_information(vec![rich_structure()]);
+    capabilities.set_capability_information(vec![rich_structure()]);
+    capabilities.set_client_registration_methods(vec![1]);
+    capabilities.set_defaults_information(rich_structure());
+    capabilities.set_protection_storage_masks(rich_structure());
+    capabilities.set_credential_information(vec![rich_structure()]);
+
+    assert_eq!(capabilities, capabilities.clone());
+    assert_eq!(
+        capabilities
+            .server_information()
+            .unwrap()
+            .view()
+            .children()
+            .len(),
+        14
+    );
+    assert_eq!(capabilities.rng_parameters().count(), 1);
+    assert_eq!(capabilities.profile_information().count(), 1);
+    assert_eq!(capabilities.validation_information().count(), 1);
+    assert_eq!(capabilities.capability_information().count(), 1);
+    assert_eq!(capabilities.credential_information().count(), 1);
+
+    let request = ServerQueryRequest::new(vec![
+        QueryFunction::OPERATIONS,
+        QueryFunction::OBJECTS,
+        QueryFunction::SERVER_INFORMATION,
+        QueryFunction::APPLICATION_NAMESPACES,
+        QueryFunction::EXTENSION_MAP,
+        QueryFunction::ATTESTATION_TYPES,
+        QueryFunction::RNGS,
+        QueryFunction::PROFILES,
+        QueryFunction::VALIDATIONS,
+        QueryFunction::CAPABILITIES,
+        QueryFunction::CLIENT_REGISTRATION_METHODS,
+        QueryFunction::DEFAULTS_INFORMATION,
+        QueryFunction::STORAGE_PROTECTION_MASKS,
+        QueryFunction::CREDENTIAL_INFORMATION,
+    ]);
+    let response = ServerQueryResponse::respond(&request, &capabilities);
+    for version in [ProtocolVersion::V2_1, ProtocolVersion::V3_0] {
+        let payload = response.to_ttlv_payload_for_version(version).unwrap();
+        let tags = payload
+            .view()
+            .children()
+            .iter()
+            .map(|field| field.tag().raw())
+            .collect::<Vec<_>>();
+        assert!(tags.contains(&KmipTag::RNGParameters.as_u32()));
+        assert!(tags.contains(&KmipTag::ProfileInformation.as_u32()));
+        assert!(tags.contains(&KmipTag::ValidationInformation.as_u32()));
+        assert!(tags.contains(&KmipTag::CapabilityInformation.as_u32()));
+        assert_eq!(
+            tags.contains(&0x0042_01B2),
+            version == ProtocolVersion::V3_0
+        );
+    }
+
+    let different = Structure::new();
+    let mut unequal = ServerCapabilities::new();
+    unequal.set_server_information(different);
+    assert_ne!(capabilities, unequal);
+}

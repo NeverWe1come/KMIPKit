@@ -3,14 +3,23 @@ package org.kmipkit.fluent;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.kmipkit.client.KmipClient;
 import org.kmipkit.extensions.AttributeReference;
 import org.kmipkit.extensions.AttributeSet;
+import org.kmipkit.extensions.ClientConfiguration;
+import org.kmipkit.extensions.ClientExtensionRegistry;
 import org.kmipkit.extensions.ClientBatch;
 import org.kmipkit.extensions.ClientBatchItem;
+import org.kmipkit.extensions.ExtensionRegistryLimits;
 import org.kmipkit.extensions.ProtectionStorageMasks;
+import org.kmipkit.extensions.ProtocolVersion;
+import org.kmipkit.extensions.RevocationReason;
 import org.kmipkit.extensions.SplitKeyReference;
+import org.kmipkit.extensions.TransportConfiguration;
 import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.protocol.KmipValues;
 import org.kmipkit.protocol.VersionGate;
@@ -23,6 +32,63 @@ import org.kmipkit.ttlv.TtlvValue;
 
 class RemainingFluentBuildersTest {
     private static final UniqueIdentifier ID = UniqueIdentifier.textString("parity-key");
+
+    @Test
+    void fluentRequestFactoryCreatesAllOperationBuilders() throws Exception {
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration configuration = ClientConfiguration.create(registry);
+             TransportConfiguration transport = TransportConfiguration.builder()
+                     .rawTls("127.0.0.1", 5696)
+                     .clientIdentityPem(new byte[][]{testFixture("client-cert.pem")},
+                             testFixture("client-key.pem"))
+                     .trustCertificatesPem(new byte[][]{testFixture("server-cert.pem")})
+                     .build();
+             KmipClient client = KmipClient.create(configuration, transport);
+             TtlvStructure empty = TtlvStructure.create();
+             AttributeSet attributes = AttributeSet.tryNew(empty);
+             RevocationReason reason = RevocationReason.create(1, "audit");
+             CreateCredentialObject credential = CreateCredentialObject.device(
+                     "serial", "identifier", "network", "machine", "media")) {
+            FluentRequest request = client.request();
+            List<Object> builders = List.of(
+                    request.ping(), request.create(), request.createSplitKey(), request.register(),
+                    request.activate(), request.archive(), request.recover(), request.rekey(),
+                    request.rekeyKeyPair(), request.recertify(), request.createSymmetricKey(),
+                    request.createKeyPair(), request.addAttribute(), request.setAttribute(),
+                    request.deleteAttribute(), request.locate(attributes), request.revoke(1),
+                    request.revoke(1, "audit"), request.revoke(ID, reason),
+                    request.revokeWithoutReason(), request.revokeWithoutReason(ID), request.get(ID),
+                    request.get(), request.destroy(ID), request.destroy(), request.activate(ID),
+                    request.archive(ID), request.recover(ID),
+                    request.createCredential(attributes, credential), request.createGroup(attributes),
+                    request.createUser(attributes), request.deactivate(ID), request.decapsulate(ID, new byte[]{1}),
+                    request.encapsulate(ID), request.obliterate(ID),
+                    request.getAttributes(ID, List.of(AttributeReference.tag(0x0042_009C))),
+                    request.getAttributeList(), request.getAttributeList(ID), request.encrypt(),
+                    request.decrypt(), request.sign(), request.signatureVerify(), request.mac(),
+                    request.macVerify(), request.hash(), request.adjustAttribute(), request.cancel(new byte[]{1}),
+                    request.certify(), request.check(), request.delegatedLogin(),
+                    request.delegatedLogin(empty), request.deriveKey(), request.discoverVersions(),
+                    request.export(), request.getConstraints(), request.getUsageAllocation(),
+                    request.importObject(ID, 2, empty, empty), request.importObject(ID, 2, attributes, empty),
+                    request.interop(1, new byte[]{1}),
+                    request.joinSplitKey(2, List.of(new SplitKeyReference(ID, 1))),
+                    request.log(new byte[]{1}), request.log("message"), request.login(),
+                    request.logout(empty), request.modifyAttribute(), request.obtainLease(),
+                    request.pkcs11Code(1), request.pkcs11Vendor(1), request.pkcs11(empty),
+                    request.poll(new byte[]{1}), request.process(new byte[]{1}), request.query(),
+                    request.queryAsyncRequests(), request.reprovision(), request.rngRetrieve(8),
+                    request.rngSeed(new byte[]{1}), request.setConstraints(), request.setConstraints(empty),
+                    request.setDefaults(), request.setEndpointRole(1), request.validate());
+            assertTrue(builders.size() >= 70);
+            for (Object builder : builders) {
+                if (builder instanceof AutoCloseable closeable) {
+                    closeable.close();
+                }
+            }
+        }
+    }
 
     @Test
     void protectionStorageMasksAndProtocolVersionWork() {
@@ -67,6 +133,7 @@ class RemainingFluentBuildersTest {
     void allRemainingThirtyFluentBuildersValidateAndBuild() {
         byte[] utf8 = "msg".getBytes(StandardCharsets.UTF_8);
         CodecLimits limits = CodecLimits.defaults();
+        ProtectionStorageMasks masks = ProtectionStorageMasks.of(1, 2);
         try (TtlvStructure emptyStruct = TtlvStructure.create();
              AttributeSet emptyAttrs = AttributeSet.tryNew(emptyStruct);
              Tag descTag = RawTag.fromRaw(0x004200E8).checked();
@@ -96,14 +163,24 @@ class RemainingFluentBuildersTest {
              CertifyBuilder certify = new CertifyBuilder(null)
                      .uniqueIdentifier(ID)
                      .certificateRequestType(1)
-                     .certificateRequestValue(utf8);
-             CheckBuilder check = new CheckBuilder(null).uniqueIdentifier(ID);
-             DelegatedLoginBuilder delLogin = new DelegatedLoginBuilder(null, emptyStruct);
+                     .certificateRequestValue(utf8)
+                     .attributes(emptyStruct)
+                     .protectionStorageMasks(masks);
+             CheckBuilder check = new CheckBuilder(null).uniqueIdentifier(ID)
+                     .usageLimitsCount(1).cryptographicUsageMask(1).leaseTime(60);
+             DelegatedLoginBuilder delLogin = new DelegatedLoginBuilder(null, emptyStruct)
+                     .addRight(new long[]{1}, List.of(ID), List.of("group"),
+                             new DelegatedLoginBuilder.RightUsageLimits(10, 2, 1))
+                     .leaseTimeInterval(60).leaseTimeDateTime(1_700_000_000L)
+                     .requestCount(2).usageLimits(emptyStruct);
              DeriveKeyBuilder deriveKey = new DeriveKeyBuilder(null)
                      .objectType(7).uniqueIdentifier(ID).derivationMethod(3)
                      .derivationParameters(derivParams).attributeSet(dkAttrs);
-             DiscoverVersionsBuilder disc = new DiscoverVersionsBuilder(null);
-             ExportBuilder export = new ExportBuilder(null).uniqueIdentifier(ID);
+             DiscoverVersionsBuilder disc = new DiscoverVersionsBuilder(null)
+                     .protocolVersions(List.of(new ProtocolVersion(2, 1)));
+             ExportBuilder export = new ExportBuilder(null).uniqueIdentifier(ID)
+                     .keyFormatType(1).keyWrapType(1).keyCompressionType(1)
+                     .keyWrappingSpecification(emptyStruct);
              GetConstraintsBuilder getCons = new GetConstraintsBuilder(null);
              GetUsageAllocationBuilder getUsage = new GetUsageAllocationBuilder(null)
                      .uniqueIdentifier(ID).usageLimitsCount(5);
@@ -119,11 +196,14 @@ class RemainingFluentBuildersTest {
              TtlvStructure keyInnerStruct = TtlvStructure.withItem(TtlvStructure.create(), kbItem, limits);
              TtlvItem objItem = TtlvItem.create(objTag, TtlvValue.structure(keyInnerStruct, limits), limits);
              TtlvStructure anyObjectStruct = TtlvStructure.withItem(TtlvStructure.create(), objItem, limits);
-             ImportBuilder imp = new ImportBuilder(null, ID, 2, emptyAttrs, anyObjectStruct);
+             ImportBuilder imp = new ImportBuilder(null, ID, 2, emptyAttrs, anyObjectStruct)
+                     .replaceExisting(true).keyWrapType(1);
              InteropBuilder interop = new InteropBuilder(null, 1, utf8);
-             JoinSplitKeyBuilder join = new JoinSplitKeyBuilder(null, 2, List.of(splitRef));
+             JoinSplitKeyBuilder join = new JoinSplitKeyBuilder(null, 2, List.of(splitRef))
+                     .secretDataType(1).attributeSet(emptyAttrs).protectionStorageMasks(masks);
              LogBuilder log = new LogBuilder(null, utf8);
-             LoginBuilder login = new LoginBuilder(null);
+             LoginBuilder login = new LoginBuilder(null).leaseTimeInterval(60)
+                     .leaseTimeDateTime(1_700_000_000L).requestCount(2).usageLimits(emptyStruct);
              LogoutBuilder logout = new LogoutBuilder(null, ticketStruct);
              ModifyAttributeBuilder modAttr = new ModifyAttributeBuilder(null)
                      .uniqueIdentifier(ID).newAttribute(descItem);
@@ -131,18 +211,24 @@ class RemainingFluentBuildersTest {
              Tag pkcsTag = RawTag.fromRaw(0x0042015A).checked();
              TtlvItem pkcsItem = TtlvItem.create(pkcsTag, TtlvValue.Enumeration(1L), limits);
              TtlvStructure pkcsFuncStruct = TtlvStructure.withItem(TtlvStructure.create(), pkcsItem, limits);
-             Pkcs11Builder pkcs11 = new Pkcs11Builder(null, pkcsFuncStruct);
+             Pkcs11Builder pkcs11 = new Pkcs11Builder(null, pkcsFuncStruct)
+                     .interfaceStructure(emptyStruct).correlationValue(new byte[]{1, 2})
+                     .inputParameters(emptyStruct).extension(descItem);
              PollBuilder poll = new PollBuilder(null, new byte[]{1, 2});
              ProcessBuilder process = new ProcessBuilder(null, new byte[]{1, 2});
-             QueryBuilder query = new QueryBuilder(null).function(1);
-             QueryAsyncRequestsBuilder qar = new QueryAsyncRequestsBuilder(null);
+             QueryBuilder query = new QueryBuilder(null).function(1).functions(2, 3)
+                     .objectGroup("SymmetricKey");
+             QueryAsyncRequestsBuilder qar = new QueryAsyncRequestsBuilder(null)
+                     .correlationValues(List.of(new byte[]{1, 2})).operations(List.of(1L, 2L));
              ReProvisionBuilder reprov = new ReProvisionBuilder(null);
              RngRetrieveBuilder rngRet = new RngRetrieveBuilder(null, 16);
              RngSeedBuilder rngSeed = new RngSeedBuilder(null, new byte[]{1, 2, 3, 4});
              SetConstraintsBuilder setCons = new SetConstraintsBuilder(null, emptyStruct);
-             SetDefaultsBuilder setDef = new SetDefaultsBuilder(null);
-             SetEndpointRoleBuilder setRole = new SetEndpointRoleBuilder(null, 1);
-             ValidateBuilder validate = new ValidateBuilder(null).uniqueIdentifier(ID);
+             SetDefaultsBuilder setDef = new SetDefaultsBuilder(null).defaultsInformation(emptyStruct);
+             SetEndpointRoleBuilder setRole = new SetEndpointRoleBuilder(null, 1)
+                     .vendorIdentification("KMIPKit");
+             ValidateBuilder validate = new ValidateBuilder(null).uniqueIdentifier(ID)
+                     .certificate(emptyStruct).validityDate(1_700_000_000L).extension(descItem);
              AdjustAttributeBuilder adjAttr = new AdjustAttributeBuilder(null)
                      .uniqueIdentifier(ID)
                      .attributeReference(AttributeReference.tag(0x0042009CL))
@@ -159,5 +245,16 @@ class RemainingFluentBuildersTest {
                 }
             }
         }
+    }
+
+    private static byte[] testFixture(String filename) throws Exception {
+        Path directory = Path.of("").toAbsolutePath();
+        while (directory != null) {
+            Path candidate = directory.resolve(Path.of(
+                    "bindings", "shared", "fixtures", "login-mtls", filename));
+            if (Files.isRegularFile(candidate)) return Files.readAllBytes(candidate);
+            directory = directory.getParent();
+        }
+        throw new IllegalStateException("the shared deterministic mTLS fixture is missing");
     }
 }

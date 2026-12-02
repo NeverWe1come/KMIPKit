@@ -5,8 +5,9 @@ use std::mem::size_of;
 use std::ptr;
 
 use kmipkit_ffi::{
-    kmipkit_byte_span_v1_t, kmipkit_extension_registry_limits_v1_t, kmipkit_fluent_field_v1_t,
-    kmipkit_unique_identifier_v1_t,
+    kmipkit_attribute_reference_v1_t, kmipkit_byte_span_v1_t,
+    kmipkit_extension_registry_limits_v1_t, kmipkit_fluent_field_v1_t,
+    kmipkit_protocol_version_v1_t, kmipkit_unique_identifier_v1_t,
 };
 
 unsafe extern "C" {
@@ -179,6 +180,7 @@ unsafe extern "C" {
         value_length: u64,
         out_value: *mut *mut c_void,
     ) -> i32;
+    fn kmipkit_ttlv_value_integer(value: i32, out_value: *mut *mut c_void) -> i32;
     fn kmipkit_ttlv_value_release(value: *mut c_void);
     fn kmipkit_ttlv_item_create(
         tag: *mut c_void,
@@ -255,6 +257,69 @@ unsafe extern "C" {
         has_validity_date: u8,
         validity_date: i64,
         out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_adjust_attribute_builder_create(
+        unique_identifier: *const kmipkit_unique_identifier_v1_t,
+        attribute_reference: *const kmipkit_attribute_reference_v1_t,
+        adjustment_type: u32,
+        adjustment_value: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_derive_key_builder_create(
+        object_type: u32,
+        unique_identifiers: *const kmipkit_unique_identifier_v1_t,
+        unique_identifier_count: u64,
+        derivation_method: u32,
+        derivation_parameters: *mut c_void,
+        attributes: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_discover_versions_builder_create(
+        versions: *const kmipkit_protocol_version_v1_t,
+        version_count: u64,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_query_builder_create(
+        functions: *const u32,
+        function_count: u64,
+        object_groups: *const kmipkit_byte_span_v1_t,
+        object_group_count: u64,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_query_async_requests_builder_create(
+        correlation_values: *const kmipkit_byte_span_v1_t,
+        correlation_count: u64,
+        operations: *const u32,
+        operation_count: u64,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_delegated_login_builder_create(
+        rights: *mut c_void,
+        has_lease_time_interval: u8,
+        lease_time_interval: u32,
+        has_lease_time_date_time: u8,
+        lease_time_date_time: i64,
+        has_request_count: u8,
+        request_count: i32,
+        usage_limits: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_delegated_login_builder_add_operation_v1(
+        builder: *mut c_void,
+        operation: u32,
+    ) -> i32;
+    fn kmipkit_delegated_login_builder_add_right_v1(
+        builder: *mut c_void,
+        operations: *const u32,
+        operation_count: u64,
+        objects: *const kmipkit_unique_identifier_v1_t,
+        object_count: u64,
+        object_groups: *const kmipkit_byte_span_v1_t,
+        object_group_count: u64,
+        has_usage_limits: u8,
+        total: i64,
+        count: i64,
+        unit: u32,
     ) -> i32;
     fn kmipkit_validate_builder_add_certificate_v1(
         builder: *mut c_void,
@@ -949,5 +1014,227 @@ fn native_field_inputs_copy_nested_values_and_reject_invalid_types() {
         );
         kmipkit_attribute_set_release(attributes);
         kmipkit_attribute_set_builder_release(attributes_builder);
+    }
+}
+
+#[test]
+fn remaining_typed_c_builders_copy_complete_request_inputs() {
+    unsafe {
+        let identifier_bytes = b"typed-request-id";
+        let identifier = text_identifier(identifier_bytes);
+        let mut empty = ptr::null_mut();
+        assert_eq!(kmipkit_ttlv_structure_create(&raw mut empty), 0);
+
+        let functions = [0x18, 0x1C];
+        let group = b"SymmetricKey";
+        let group_span = kmipkit_byte_span_v1_t {
+            data: group.as_ptr(),
+            length: group.len() as u64,
+        };
+        let mut query = ptr::null_mut();
+        assert_eq!(
+            kmipkit_query_builder_create(
+                functions.as_ptr(),
+                functions.len() as u64,
+                &raw const group_span,
+                1,
+                &raw mut query,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(query), 0);
+        let mut query_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(query, &raw mut query_item),
+            0
+        );
+        kmipkit_client_batch_item_release(query_item);
+        kmipkit_fluent_builder_release(query);
+
+        let correlation = b"async-id";
+        let correlation_span = kmipkit_byte_span_v1_t {
+            data: correlation.as_ptr(),
+            length: correlation.len() as u64,
+        };
+        let async_operations = [0x18];
+        let mut async_query = ptr::null_mut();
+        assert_eq!(
+            kmipkit_query_async_requests_builder_create(
+                &raw const correlation_span,
+                1,
+                async_operations.as_ptr(),
+                1,
+                &raw mut async_query,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(async_query), 0);
+        let mut async_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(async_query, &raw mut async_item),
+            0
+        );
+        kmipkit_client_batch_item_release(async_item);
+        kmipkit_fluent_builder_release(async_query);
+
+        let versions = [
+            kmipkit_protocol_version_v1_t { major: 2, minor: 1 },
+            kmipkit_protocol_version_v1_t { major: 3, minor: 0 },
+        ];
+        let mut discover = ptr::null_mut();
+        assert_eq!(
+            kmipkit_discover_versions_builder_create(
+                versions.as_ptr(),
+                versions.len() as u64,
+                &raw mut discover,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(discover), 0);
+        let mut discover_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(discover, &raw mut discover_item),
+            0
+        );
+        kmipkit_client_batch_item_release(discover_item);
+        kmipkit_fluent_builder_release(discover);
+
+        let mut validate = ptr::null_mut();
+        assert_eq!(
+            kmipkit_validate_builder_create(
+                &raw const empty,
+                1,
+                &raw const identifier,
+                1,
+                1,
+                1_700_000_000,
+                &raw mut validate,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(validate), 0);
+        let mut validate_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(validate, &raw mut validate_item),
+            0
+        );
+        kmipkit_client_batch_item_release(validate_item);
+        kmipkit_fluent_builder_release(validate);
+
+        let mut number = ptr::null_mut();
+        assert_eq!(kmipkit_ttlv_value_integer(1, &raw mut number), 0);
+        let attribute_reference = kmipkit_attribute_reference_v1_t {
+            struct_size: u32::try_from(size_of::<kmipkit_attribute_reference_v1_t>())
+                .expect("attribute reference size fits ABI field"),
+            abi_version: 1,
+            kind: 1,
+            reserved: 0,
+            tag_value: 0x0042_002A,
+            reserved2: 0,
+            vendor_identification_data: ptr::null(),
+            vendor_identification_length: 0,
+            attribute_name_data: ptr::null(),
+            attribute_name_length: 0,
+        };
+        let mut adjust = ptr::null_mut();
+        assert_eq!(
+            kmipkit_adjust_attribute_builder_create(
+                &raw const identifier,
+                &raw const attribute_reference,
+                1,
+                number,
+                &raw mut adjust,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(adjust), 0);
+        let mut adjust_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(adjust, &raw mut adjust_item),
+            0
+        );
+        kmipkit_client_batch_item_release(adjust_item);
+        kmipkit_fluent_builder_release(adjust);
+        kmipkit_ttlv_value_release(number);
+
+        let mut attributes_builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_create(&raw mut attributes_builder),
+            0
+        );
+        let mut attributes = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_build(attributes_builder, &raw mut attributes),
+            0
+        );
+        kmipkit_attribute_set_builder_release(attributes_builder);
+        let mut derive = ptr::null_mut();
+        assert_eq!(
+            kmipkit_derive_key_builder_create(
+                2,
+                &raw const identifier,
+                1,
+                1,
+                empty,
+                attributes,
+                &raw mut derive,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(derive), 0);
+        let mut derive_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(derive, &raw mut derive_item),
+            0
+        );
+        kmipkit_client_batch_item_release(derive_item);
+        kmipkit_fluent_builder_release(derive);
+        kmipkit_attribute_set_release(attributes);
+
+        let mut delegated = ptr::null_mut();
+        assert_eq!(
+            kmipkit_delegated_login_builder_create(
+                empty,
+                1,
+                60,
+                1,
+                1_700_000_000,
+                1,
+                2,
+                empty,
+                &raw mut delegated,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_delegated_login_builder_add_operation_v1(delegated, 0x18),
+            0
+        );
+        let right_operations = [0x18];
+        assert_eq!(
+            kmipkit_delegated_login_builder_add_right_v1(
+                delegated,
+                right_operations.as_ptr(),
+                1,
+                &raw const identifier,
+                1,
+                &raw const group_span,
+                1,
+                1,
+                100,
+                10,
+                1,
+            ),
+            0
+        );
+        assert_eq!(kmipkit_fluent_builder_validate(delegated), 0);
+        let mut delegated_item = ptr::null_mut();
+        assert_eq!(
+            kmipkit_fluent_builder_build_batch_item(delegated, &raw mut delegated_item),
+            0
+        );
+        kmipkit_client_batch_item_release(delegated_item);
+        kmipkit_fluent_builder_release(delegated);
+        kmipkit_ttlv_structure_release(empty);
     }
 }
