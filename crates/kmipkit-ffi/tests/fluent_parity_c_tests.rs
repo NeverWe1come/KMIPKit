@@ -1498,3 +1498,239 @@ fn remaining_typed_c_builders_copy_complete_request_inputs() {
         kmipkit_ttlv_structure_release(empty);
     }
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn fluent_c_abi_rejects_null_outputs_and_required_handles() {
+    unsafe {
+        let payload = b"c-abi-validation";
+        let span = kmipkit_byte_span_v1_t {
+            data: payload.as_ptr(),
+            length: payload.len() as u64,
+        };
+        let uid = text_identifier(payload);
+        let mut output = ptr::null_mut();
+
+        // Every constructor must reject a missing output slot before creating
+        // an owned handle.
+        assert_ne!(
+            kmipkit_protection_storage_masks_builder_create(ptr::null_mut()),
+            0
+        );
+        assert_ne!(kmipkit_attribute_set_builder_create(ptr::null_mut()), 0);
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_create(1, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_cancel_builder_create(&raw const span, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_poll_builder_create(&raw const span, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_log_builder_create(&raw const span, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_interop_builder_create(1, &raw const span, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_login_builder_create(0, 0, 0, 0, 0, 0, ptr::null_mut(), ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_validate_builder_create(ptr::null(), 0, ptr::null(), 0, 0, 0, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_adjust_attribute_builder_create(
+                ptr::null(),
+                ptr::null(),
+                1,
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_derive_key_builder_create(
+                2,
+                ptr::null(),
+                0,
+                1,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_discover_versions_builder_create(ptr::null(), 0, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_query_builder_create(ptr::null(), 0, ptr::null(), 0, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_query_async_requests_builder_create(
+                ptr::null(),
+                0,
+                ptr::null(),
+                0,
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_delegated_login_builder_create(
+                ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_certify_builder_create(
+                ptr::null(),
+                0,
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_join_split_key_builder_create(
+                2,
+                ptr::null(),
+                0,
+                0,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(kmipkit_get_constraints_builder_create(ptr::null_mut()), 0);
+        assert_ne!(
+            kmipkit_get_usage_allocation_builder_create(&raw const uid, 1, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_set_constraints_builder_create(ptr::null_mut(), ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_set_defaults_builder_create(ptr::null_mut(), ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_set_endpoint_role_builder_create(1, &raw const span, ptr::null_mut()),
+            0
+        );
+        assert_ne!(kmipkit_rng_retrieve_builder_create(16, ptr::null_mut()), 0);
+
+        // Null handles are rejected consistently by mutators and consumers.
+        assert_ne!(
+            kmipkit_protection_storage_masks_builder_add_mask(ptr::null_mut(), 1),
+            0
+        );
+        assert_ne!(
+            kmipkit_protection_storage_masks_builder_build(ptr::null_mut(), &raw mut output),
+            0
+        );
+        assert_ne!(
+            kmipkit_attribute_set_builder_add_item(ptr::null_mut(), ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_attribute_set_builder_build(ptr::null_mut(), &raw mut output),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+                ptr::null_mut(),
+                0,
+                &raw const uid,
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_set_encryption_key_information(
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_set_mac_signature_key_information(
+                ptr::null_mut(),
+                ptr::null_mut()
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_add_attribute_name(
+                ptr::null_mut(),
+                &raw const span
+            ),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_set_encoding_option(ptr::null_mut(), 1),
+            0
+        );
+        assert_ne!(
+            kmipkit_key_wrapping_specification_builder_build(ptr::null_mut(), &raw mut output),
+            0
+        );
+        assert_ne!(
+            kmipkit_fluent_builder_set_asynchronous_indicator(ptr::null_mut(), 1),
+            0
+        );
+        assert_ne!(kmipkit_fluent_builder_validate(ptr::null_mut()), 0);
+        assert_ne!(
+            kmipkit_fluent_builder_build_batch_item(ptr::null_mut(), &raw mut output),
+            0
+        );
+        assert!(output.is_null());
+
+        let mut cancel = ptr::null_mut();
+        assert_eq!(
+            kmipkit_cancel_builder_create(&raw const span, &raw mut cancel),
+            0
+        );
+        assert_ne!(
+            kmipkit_fluent_builder_set_key_wrapping_specification_v1(cancel, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_fluent_builder_set_attribute_set_v1(cancel, u32::MAX, ptr::null_mut()),
+            0
+        );
+        assert_ne!(
+            kmipkit_fluent_builder_set_protection_storage_masks_v1(
+                cancel,
+                u32::MAX,
+                ptr::null_mut()
+            ),
+            0
+        );
+        kmipkit_fluent_builder_release(cancel);
+    }
+}

@@ -1,17 +1,20 @@
 //! Regression tests for request-conditioned response validation.
 
 use kmipkit_protocol::{
-    AttributeSet, EncryptRequest, EphemeralMode, GetRequest, LocateRequest, OperationData,
-    PollRequest, ProtocolVersion, QueryFunction, QueryRequest, SecretBytes, UniqueIdentifier,
+    AttributeSet, Authentication, EncryptRequest, EphemeralMode, GetRequest, LocateRequest,
+    OperationData, PollRequest, ProtocolVersion, QueryFunction, QueryRequest, SecretBytes,
+    UniqueIdentifier,
 };
 use kmipkit_test_support::{ExchangeScript, ScriptedTransport};
+use kmipkit_transport::RequestDeliveryState;
 use kmipkit_ttlv::codec::CodecLimits;
 use kmipkit_ttlv::{Structure, Value};
 
 use crate::asynchronous_execution_test_support::client_for;
 use crate::execute::{Client, ClientBatch, ClientBatchItem, ClientRequest};
 use crate::execute_test_support::{
-    asynchronous_response_bytes_with_version as response, test_item, test_structure,
+    asynchronous_response_bytes_with_version as response, response_with_server_hashed_password,
+    test_item, test_structure,
 };
 
 const VERSIONS: [ProtocolVersion; 3] = [
@@ -39,6 +42,74 @@ fn fixture(response: Vec<u8>) -> ExchangeScript {
         response,
         request_write_chunks: Vec::new(),
     }
+}
+
+fn hashed_password_authentication() -> Authentication {
+    let credential_value = test_structure([
+        test_item(0x0042_0099, Value::text_string("proof-user".to_owned())),
+        test_item(0x0042_0092, Value::date_time(123)),
+        test_item(0x0042_0038, Value::enumeration(6)),
+        test_item(0x0042_0157, Value::byte_string(vec![0xA5; 32])),
+    ]);
+    let credential = test_structure([
+        test_item(0x0042_0024, Value::enumeration(5)),
+        test_item(0x0042_0025, Value::structure(credential_value)),
+    ]);
+    Authentication::try_from_ttlv(test_structure([test_item(
+        0x0042_0023,
+        Value::structure(credential),
+    )]))
+    .expect("hashed-password Authentication is structurally valid")
+}
+
+#[test]
+fn kmip30_hashed_password_response_proof_is_required_and_verified() {
+    let timestamp = 456_i64;
+    let secrets = (
+        SecretBytes::new(vec![0x21; 32]),
+        SecretBytes::new(vec![0x42; 32]),
+    );
+    let digest = crate::execute::hashed_password_digest(6).expect("SHA-256 is supported");
+    let proof = crate::execute::server_hashed_password(digest, &secrets, timestamp)
+        .expect("proof is computed");
+    let configuration = crate::execute::empty_test_configuration()
+        .with_protocol_version(ProtocolVersion::V3_0)
+        .with_server_hashed_password_secrets(
+            SecretBytes::new(vec![0x21; 32]),
+            SecretBytes::new(vec![0x42; 32]),
+        );
+    let batch = || {
+        ClientBatch::new(ClientBatchItem::new(ClientRequest::discover_versions()))
+            .with_authentication(hashed_password_authentication())
+    };
+
+    let response = response_with_server_hashed_password(timestamp, &proof);
+    let mut client = Client::for_test_with_configuration(
+        ScriptedTransport::new(fixture(response)),
+        configuration.clone(),
+    );
+    assert!(client.execute(batch(), &CodecLimits::defaults()).is_ok());
+
+    let invalid_proof = vec![0; proof.len()];
+    let mut client = Client::for_test_with_configuration(
+        ScriptedTransport::new(fixture(response_with_server_hashed_password(
+            timestamp,
+            &invalid_proof,
+        ))),
+        configuration,
+    );
+    assert!(client.execute(batch(), &CodecLimits::defaults()).is_err());
+
+    let mut client = Client::for_test_with_configuration(
+        ScriptedTransport::new(fixture(response_with_server_hashed_password(
+            timestamp, &proof,
+        ))),
+        crate::execute::empty_test_configuration().with_protocol_version(ProtocolVersion::V3_0),
+    );
+    let error = client
+        .execute(batch(), &CodecLimits::defaults())
+        .unwrap_err();
+    assert_eq!(error.delivery_state(), Some(RequestDeliveryState::NotSent));
 }
 
 #[test]

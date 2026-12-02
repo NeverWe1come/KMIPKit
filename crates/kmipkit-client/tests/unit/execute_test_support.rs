@@ -464,6 +464,32 @@ pub(crate) fn response_bytes(version: (i32, i32), items: &[ResponseItemFixture])
     encode_message_for_test(tree, &limits).expect("test response is encodable")
 }
 
+pub(crate) fn response_with_server_hashed_password(timestamp: i64, proof: &[u8]) -> Vec<u8> {
+    let response_version = structure([
+        item(PROTOCOL_VERSION_MAJOR, Value::integer(3)),
+        item(PROTOCOL_VERSION_MINOR, Value::integer(0)),
+    ]);
+    let header = structure([
+        item(PROTOCOL_VERSION, Value::structure(response_version)),
+        item(TIME_STAMP, Value::date_time(timestamp)),
+        item(0x0042_0155, Value::byte_string(proof.to_vec())),
+    ]);
+    let payload = response_payload(false, &[(2, 1)]);
+    let response = structure([
+        item(RESPONSE_HEADER, Value::structure(header)),
+        item(
+            BATCH_ITEM,
+            Value::structure(structure([
+                item(OPERATION, Value::enumeration(DISCOVER_VERSIONS_OPERATION)),
+                item(RESULT_STATUS, Value::enumeration(0)),
+                item(RESPONSE_PAYLOAD, Value::structure(payload)),
+            ])),
+        ),
+    ]);
+    encode_message_for_test(response, &CodecLimits::defaults())
+        .expect("hashed-password response is encodable")
+}
+
 fn response_item(fixture: &ResponseItemFixture) -> Item {
     let mut fields = vec![item(OPERATION, Value::enumeration(fixture.operation))];
     if let Some(id) = &fixture.unique_batch_item_id {
