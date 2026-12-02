@@ -584,7 +584,11 @@ fn key_pair_validation_is_local_non_consuming_and_matches_construction() {
     assert_grouped_key_pair(&builder.build().unwrap().into_ttlv_payload().unwrap());
     assert_eq!(transport.borrow().exchange_count(), 0);
 
-    for (algorithm, length, expected) in [(None, Some(2048), FluentBuildError::MissingCreateKeyPairAlgorithm)] {
+    for (algorithm, length, expected) in [(
+        None,
+        Some(2048),
+        FluentBuildError::MissingCreateKeyPairAlgorithm,
+    )] {
         let (mut client, transport, _) = client_for(ExchangeScript::FailBeforeWrite);
         let mut builder = client
             .request()

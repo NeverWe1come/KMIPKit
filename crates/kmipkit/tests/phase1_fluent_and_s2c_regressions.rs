@@ -60,47 +60,61 @@ fn attribute_builders_accept_full_unique_identifier_encodings() {
     )
     .unwrap();
 
-    assert!(AddAttributeBuilder::detached()
-        .unique_identifier_value(uid.clone())
-        .attribute_item(sample_attr.try_clone().unwrap())
-        .build_request()
-        .is_ok());
-    assert!(SetAttributeBuilder::detached()
-        .unique_identifier_value(uid.clone())
-        .attribute_item(sample_attr.try_clone().unwrap())
-        .build_request()
-        .is_ok());
-    assert!(DeleteAttributeBuilder::detached()
-        .unique_identifier_value(uid.clone())
-        .current_attribute_item(sample_attr.try_clone().unwrap())
-        .build_request()
-        .is_ok());
-    assert!(GetAttributesRequest::try_new(None, Vec::new())
-        .unwrap()
+    assert!(
+        AddAttributeBuilder::detached()
+            .unique_identifier_value(uid.clone())
+            .attribute_item(sample_attr.try_clone().unwrap())
+            .build_request()
+            .is_ok()
+    );
+    assert!(
+        SetAttributeBuilder::detached()
+            .unique_identifier_value(uid.clone())
+            .attribute_item(sample_attr.try_clone().unwrap())
+            .build_request()
+            .is_ok()
+    );
+    assert!(
+        DeleteAttributeBuilder::detached()
+            .unique_identifier_value(uid.clone())
+            .current_attribute_item(sample_attr.try_clone().unwrap())
+            .build_request()
+            .is_ok()
+    );
+    assert!(
+        GetAttributesRequest::try_new(None, Vec::new())
+            .unwrap()
+            .with_unique_identifier(uid.clone())
+            .to_ttlv_payload()
+            .is_ok()
+    );
+    assert!(
+        GetAttributeListRequest::new(None)
+            .with_unique_identifier(uid.clone())
+            .to_ttlv_payload()
+            .is_ok()
+    );
+    assert!(
+        ModifyAttributeRequest::new(
+            None,
+            None,
+            NewAttribute::new(sample_attr.try_clone().unwrap()),
+        )
         .with_unique_identifier(uid.clone())
         .to_ttlv_payload()
-        .is_ok());
-    assert!(GetAttributeListRequest::new(None)
-        .with_unique_identifier(uid.clone())
+        .is_ok()
+    );
+    assert!(
+        AdjustAttributeRequest::new(
+            None,
+            AttributeReference::tag(0x0042_0022),
+            AdjustmentType::INCREMENT,
+            None,
+        )
+        .with_unique_identifier(uid)
         .to_ttlv_payload()
-        .is_ok());
-    assert!(ModifyAttributeRequest::new(
-        None,
-        None,
-        NewAttribute::new(sample_attr.try_clone().unwrap()),
-    )
-    .with_unique_identifier(uid.clone())
-    .to_ttlv_payload()
-    .is_ok());
-    assert!(AdjustAttributeRequest::new(
-        None,
-        AttributeReference::tag(0x0042_0022),
-        AdjustmentType::INCREMENT,
-        None,
-    )
-    .with_unique_identifier(uid)
-    .to_ttlv_payload()
-    .is_ok());
+        .is_ok()
+    );
     let _ = AttributeSet::new();
     let _ = Structure::new();
 }

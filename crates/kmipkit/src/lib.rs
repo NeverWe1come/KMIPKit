@@ -182,8 +182,8 @@ pub fn capability_is_available(capability_id: &str) -> Result<bool, RuntimeMetad
     ))
 }
 
-pub use kmipkit_client::fluent::*;
 pub use kmipkit_client::extension_registry::ClientRequestMessageExtension;
+pub use kmipkit_client::fluent::*;
 pub use kmipkit_client::{
     AsyncRequestHeader, AttributeAdjustmentValue, Client, ClientBatch, ClientBatchItem,
     ClientBatchItemResponse, ClientBatchOutcome, ClientBatchResponse, ClientCauseCategory,

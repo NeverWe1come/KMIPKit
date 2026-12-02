@@ -1,10 +1,10 @@
 //! Phase 1 OASIS KMIP 2.0 / 2.1 / 3.0 conformance regression tests.
 
 use kmipkit_protocol::{
-    validate_operation_payload_for_version, AttributeSet, KeyBlock, KeyMaterial, OperationCode,
-    ProtocolVersion, RequestBatchItemView, RequestMessage, ResponseMessage, SeedPrivateKey,
-    ServerNotifyError, ServerNotifyRequest, SetEndpointRoleRequest, SplitKey, UniqueIdentifier,
-    VersionGate,
+    AttributeSet, KeyBlock, KeyMaterial, OperationCode, ProtocolVersion, RequestBatchItemView,
+    RequestMessage, ResponseMessage, SeedPrivateKey, ServerNotifyError, ServerNotifyRequest,
+    SetEndpointRoleRequest, SplitKey, UniqueIdentifier, VersionGate,
+    validate_operation_payload_for_version,
 };
 use kmipkit_ttlv::{Item, ItemType, KmipTag, Structure, Value};
 
@@ -118,7 +118,10 @@ fn split_key_polynomial_lives_in_attributes_not_split_key_schema() {
         .try_push(make_tagged_item(0x0042_0125, Value::structure(ok_attrs)))
         .unwrap();
     ok_reg_payload
-        .try_push(make_tagged_item(0x0042_0089, Value::structure(make_split_structure())))
+        .try_push(make_tagged_item(
+            0x0042_0089,
+            Value::structure(make_split_structure()),
+        ))
         .unwrap();
     let ok_reg_item = make_tagged_item(0x0042_0079, Value::structure(ok_reg_payload));
     let v21_report = ok_reg_item
@@ -154,7 +157,10 @@ fn split_key_polynomial_lives_in_attributes_not_split_key_schema() {
 fn server_notify_request_enforces_order_duplicates_and_versioned_uid_types() {
     let mut bad_order = Structure::new();
     bad_order
-        .try_push(make_tagged_item(0x0042_0125, Value::structure(Structure::new())))
+        .try_push(make_tagged_item(
+            0x0042_0125,
+            Value::structure(Structure::new()),
+        ))
         .unwrap();
     bad_order
         .try_push(make_tagged_item(
@@ -249,7 +255,10 @@ fn pending_and_undone_responses_and_server_correlation_accessor_conform() {
         .try_push(make_tagged_item(0x0042_0069, Value::structure(resp_pv)))
         .unwrap();
     resp_hdr
-        .try_push(make_tagged_item(0x0042_0092, Value::date_time(1_700_000_000)))
+        .try_push(make_tagged_item(
+            0x0042_0092,
+            Value::date_time(1_700_000_000),
+        ))
         .unwrap();
     resp_hdr
         .try_push(make_tagged_item(0x0042_000D, Value::integer(2)))
@@ -263,7 +272,10 @@ fn pending_and_undone_responses_and_server_correlation_accessor_conform() {
         .try_push(make_tagged_item(0x0042_007F, Value::enumeration(2)))
         .unwrap();
     pending_item
-        .try_push(make_tagged_item(0x0042_0006, Value::byte_string(vec![1, 2])))
+        .try_push(make_tagged_item(
+            0x0042_0006,
+            Value::byte_string(vec![1, 2]),
+        ))
         .unwrap();
 
     let mut undone_item = Structure::new();
@@ -279,7 +291,10 @@ fn pending_and_undone_responses_and_server_correlation_accessor_conform() {
         .try_push(make_tagged_item(0x0042_007A, Value::structure(resp_hdr)))
         .unwrap();
     resp_root
-        .try_push(make_tagged_item(0x0042_000F, Value::structure(pending_item)))
+        .try_push(make_tagged_item(
+            0x0042_000F,
+            Value::structure(pending_item),
+        ))
         .unwrap();
     resp_root
         .try_push(make_tagged_item(0x0042_000F, Value::structure(undone_item)))
