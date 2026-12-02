@@ -204,17 +204,24 @@ int32_t kmipkit_client_abi_consumer_query_typed_fields(
             field_ok = query_ttlv_text_matches(field, expected_tags[index], "vendor-extension");
         } else if (index == 5) {
             kmipkit_ttlv_structure_view_t *nested = NULL;
-            kmipkit_ttlv_item_view_t *nested_field = NULL;
+            kmipkit_ttlv_item_view_t *nested_vendor_field = NULL;
+            kmipkit_ttlv_item_view_t *nested_server_field = NULL;
             uint64_t nested_count = 0;
             if (item_type == KMIPKIT_TTLV_ITEM_TYPE_STRUCTURE &&
                     kmipkit_ttlv_value_view_structure(value, &nested) == 0 && nested != NULL &&
                     kmipkit_ttlv_structure_view_item_count(nested, &nested_count) == 0 &&
-                    nested_count == 1 && kmipkit_ttlv_structure_view_item_at(
-                            nested, UINT64_C(0), &nested_field) == 0 && nested_field != NULL) {
+                    nested_count == 2 && kmipkit_ttlv_structure_view_item_at(
+                            nested, UINT64_C(0), &nested_vendor_field) == 0 &&
+                    nested_vendor_field != NULL && kmipkit_ttlv_structure_view_item_at(
+                            nested, UINT64_C(1), &nested_server_field) == 0 &&
+                    nested_server_field != NULL) {
                 field_ok = query_ttlv_text_matches(
-                        nested_field, UINT32_C(0x00540001), "server-extension");
+                        nested_vendor_field, UINT32_C(0x0042009d), "vendor-a") &&
+                        query_ttlv_text_matches(
+                                nested_server_field, UINT32_C(0x00540001), "server-extension");
             }
-            kmipkit_ttlv_item_view_release(nested_field);
+            kmipkit_ttlv_item_view_release(nested_vendor_field);
+            kmipkit_ttlv_item_view_release(nested_server_field);
             kmipkit_ttlv_structure_view_release(nested);
         } else if (index == 6) {
             field_ok = query_ttlv_text_matches(field, expected_tags[index], "namespace-b");
