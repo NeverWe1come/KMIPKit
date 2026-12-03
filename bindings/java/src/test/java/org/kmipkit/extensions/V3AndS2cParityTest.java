@@ -2600,4 +2600,107 @@ class V3AndS2cParityTest {
             }
         }
     }
+
+    @Test
+    void fluentPkcs11DirectBytesFullFlowAcrossKmipVersions() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        int[][] versions = new int[][] {{2, 0}, {2, 1}, {3, 0}};
+        for (int[] ver : versions) {
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                        0, 1, java.net.InetAddress.getLoopbackAddress());
+                    ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                            List.of(), ExtensionRegistryLimits.defaults());
+                    ClientConfiguration base = ClientConfiguration.create(registry);
+                    ClientConfiguration config = base.withProtocolVersion(
+                            new org.kmipkit.extensions.ProtocolVersion(ver[0], ver[1]));
+                    TransportConfiguration transport = TransportConfiguration.builder()
+                            .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                            .tlsServerName("localhost")
+                            .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                            .trustCertificatesPem(new byte[][] {serverCert}).build();
+                    var client = org.kmipkit.client.KmipClient.create(config, transport)) {
+                server.setNeedClientAuth(true);
+                server.setSoTimeout(10_000);
+                Future<Void> peer = executor.submit(() -> {
+                    for (int step = 0; step < 3; step++) {
+                        try (SSLSocket socket = (SSLSocket) server.accept()) {
+                            socket.setSoTimeout(10_000);
+                            InputStream input = socket.getInputStream();
+                            OutputStream output = socket.getOutputStream();
+                            byte[] prefix = input.readNBytes(8);
+                            assertEquals(8, prefix.length);
+                            int len = ByteBuffer.wrap(prefix, 4, 4).getInt();
+                            byte[] body = input.readNBytes(len);
+                            assertEquals(len, body.length);
+                            byte[] reqBytes = concat(prefix, body);
+                            if (step == 0) {
+                                // Verify 0x42015B (PKCS#11 Input Parameters) is encoded as ByteString (0x08), len 1, [0x01]
+                                byte[] expectedField = ttlvTestItem(0x42015B, 8, new byte[] {0x01});
+                                boolean found = false;
+                                for (int i = 0; i <= reqBytes.length - expectedField.length; i++) {
+                                    if (Arrays.equals(reqBytes, i, i + expectedField.length, expectedField, 0, expectedField.length)) {
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                                assertTrue(found, "0x42015B must be encoded as ByteString (0x08)");
+                            }
+                            byte[] verItem = ttlvTestItem(0x420069, 1, concat(
+                                    ttlvTestItem(0x42006A, 2, intVal(ver[0])),
+                                    ttlvTestItem(0x42006B, 2, intVal(ver[1]))));
+                            byte[] hdr = ver[0] >= 3
+                                    ? ttlvTestItem(0x42007A, 1, concat(
+                                            verItem, ttlvTestItem(0x420092, 9, new byte[8])))
+                                    : ttlvTestItem(0x42007A, 1, concat(
+                                            verItem, ttlvTestItem(0x420092, 9, new byte[8]),
+                                            ttlvTestItem(0x42000D, 2, intVal(1))));
+                            byte[] ifaceItem = ttlvTestItem(0x420159, 7, "PKCS 11".getBytes(StandardCharsets.UTF_8));
+                            long fnCode = step == 0 ? 1L : (step == 1 ? 3L : 2L);
+                            byte[] fnItem = ttlvTestItem(0x42015A, 5, intVal((int) fnCode));
+                            byte[] rcItem = ttlvTestItem(0x42015D, 5, intVal(0));
+                            byte[] payloadBody = step == 1
+                                    ? concat(ifaceItem, fnItem, ttlvTestItem(0x42015C, 8, new byte[] {0x0A, 0x0B}), rcItem)
+                                    : concat(ifaceItem, fnItem, rcItem);
+                            byte[] item = ttlvTestItem(0x42000F, 1, concat(
+                                    ttlvTestItem(0x42005C, 5, intVal(0x33)),
+                                    ttlvTestItem(0x42007F, 5, intVal(0)),
+                                    ttlvTestItem(0x42007C, 1, payloadBody)));
+                            output.write(ttlvTestItem(0x42007B, 1, concat(hdr, item)));
+                            output.flush();
+                        }
+                    }
+                    return null;
+                });
+
+                try (var init = client.request().pkcs11Code(0x00000001L)
+                        .interfaceName("PKCS 11")
+                        .inputParameterBytes(new byte[] {0x01});
+                        ClientBatchResponse initRes = init.execute(limits);
+                        ClientBatchItemResult initItem = initRes.itemAt(0)) {
+                    assertEquals(0, initItem.resultStatus());
+                }
+                try (var info = client.request().pkcs11Code(0x00000003L)
+                        .interfaceName("PKCS 11");
+                        ClientBatchResponse infoRes = info.execute(limits);
+                        ClientBatchItemResult infoItem = infoRes.itemAt(0)) {
+                    assertEquals(0, infoItem.resultStatus());
+                    assertArrayEquals(new byte[] {0x0A, 0x0B},
+                            infoItem.pkcs11Response().orElseThrow().outputParametersBytes().orElseThrow());
+                }
+                try (var fin = client.request().pkcs11Code(0x00000002L)
+                        .interfaceName("PKCS 11");
+                        ClientBatchResponse finRes = fin.execute(limits);
+                        ClientBatchItemResult finItem = finRes.itemAt(0)) {
+                    assertEquals(0, finItem.resultStatus());
+                }
+                peer.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+    }
 }

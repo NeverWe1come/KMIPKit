@@ -374,7 +374,9 @@ impl SignatureVerifyResponse {
         }
 
         let parsed = item
-            .with_response_payload(|payload| parse_success_payload(&payload, context))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, context, item.protocol_version())
+            })
             .ok_or_else(|| {
                 CryptographicOperationError::new(
                     "Signature Verify",
@@ -442,6 +444,7 @@ struct ParsedSignatureVerifyPayload {
 fn parse_success_payload(
     payload: &kmipkit_ttlv::StructureView<'_>,
     context: VerificationResponseContext,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedSignatureVerifyPayload, SignatureVerifyError> {
     let mut unique_identifier = None;
     let mut validity_indicator = None;
@@ -454,6 +457,7 @@ fn parse_success_payload(
                     &mut unique_identifier,
                     field,
                     "Signature Verify",
+                    version,
                 )?;
             }
             common::VALIDITY_INDICATOR => {

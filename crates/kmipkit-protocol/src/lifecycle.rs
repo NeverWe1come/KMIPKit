@@ -19,6 +19,7 @@ pub(crate) fn request_payload(
 
 pub(crate) fn successful_response_identifier(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Option<UniqueIdentifier> {
     let mut identifier = None;
     for field in payload.children() {
@@ -26,15 +27,18 @@ pub(crate) fn successful_response_identifier(
             if identifier.is_some() {
                 return None;
             }
-            identifier = parse_unique_identifier(field);
+            identifier = parse_unique_identifier(field, version);
             identifier.as_ref()?;
         }
     }
     identifier
 }
 
-pub(crate) fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_item(field)
+pub(crate) fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn item(value: Value) -> Result<Item, ProtocolError> {

@@ -135,8 +135,9 @@ impl AddAttributeResponse {
             });
         }
 
+        let version = item.protocol_version();
         let unique_identifier = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(AddAttributeError::MissingSuccessPayload)??;
 
         Ok(Self {
@@ -218,7 +219,8 @@ impl Error for AddAttributeError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, AddAttributeError> {
-    crate::attribute::parse_single_uid_response_payload(payload)
+    crate::attribute::parse_single_uid_response_payload(payload, version)
         .ok_or(AddAttributeError::MalformedSuccessPayload)
 }

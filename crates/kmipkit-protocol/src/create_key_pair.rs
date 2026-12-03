@@ -334,8 +334,9 @@ impl CreateKeyPairResponse {
             });
         }
 
+        let version = item.protocol_version();
         let (private_key_unique_identifier, public_key_unique_identifier) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(CreateKeyPairError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -524,6 +525,7 @@ fn structures_equal(left: &StructureView<'_>, right: &StructureView<'_>) -> bool
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(UniqueIdentifier, UniqueIdentifier), CreateKeyPairError> {
     let mut private_key_unique_identifier = None;
     let mut public_key_unique_identifier = None;
@@ -533,7 +535,7 @@ fn parse_success_payload(
                 if private_key_unique_identifier.is_some() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
-                private_key_unique_identifier = parse_unique_identifier(field);
+                private_key_unique_identifier = parse_unique_identifier(field, version);
                 if private_key_unique_identifier.is_none() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
@@ -542,7 +544,7 @@ fn parse_success_payload(
                 if public_key_unique_identifier.is_some() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
-                public_key_unique_identifier = parse_unique_identifier(field);
+                public_key_unique_identifier = parse_unique_identifier(field, version);
                 if public_key_unique_identifier.is_none() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
@@ -575,8 +577,11 @@ pub(crate) fn validate_distinct_key_pair_identifiers(
     }
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_item(field)
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn push_attribute_group(

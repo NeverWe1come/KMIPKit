@@ -228,7 +228,7 @@ fn poll_terminal_validates_all_kmip30_ephemeral_modes() {
             None,
             Some(structure([item(
                 UID_TAG,
-                Value::identifier("obj-1".into()),
+                Value::text_string("obj-1".into()),
             )])),
         );
         assert!(matches!(
@@ -285,8 +285,8 @@ fn poll_ephemeral_unique_identifier_enforces_exact_cardinality_for_activate_and_
                 None,
                 None,
                 Some(structure([
-                    item(0x0042_0094, Value::identifier("id-1".to_owned())),
-                    item(0x0042_0094, Value::identifier("id-2".to_owned())),
+                    item(0x0042_0094, Value::text_string("id-1".to_owned())),
+                    item(0x0042_0094, Value::text_string("id-2".to_owned())),
                 ])),
             );
             assert!(matches!(
@@ -305,7 +305,7 @@ fn poll_ephemeral_unique_identifier_enforces_exact_cardinality_for_activate_and_
                 None,
                 Some(structure([item(
                     0x0042_0094,
-                    Value::identifier("id-1".to_owned()),
+                    Value::text_string("id-1".to_owned()),
                 )])),
             );
             assert!(

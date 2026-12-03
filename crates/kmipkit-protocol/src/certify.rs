@@ -233,11 +233,12 @@ impl CertifyResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(CertifyError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let (response_ttlv, unique_identifier) = if status.raw() == SUCCESS {
             let response_ttlv = common::clone_response_item(item, "Certify")
                 .map_err(|_| CertifyError::MalformedResponseItem)?;
             let unique_identifier = item
-                .with_response_payload(|payload| successful_identifier(&payload))
+                .with_response_payload(|payload| successful_identifier(&payload, version))
                 .ok_or(CertifyError::MalformedSuccessPayload)??;
             (Some(response_ttlv), Some(unique_identifier))
         } else {
@@ -324,8 +325,11 @@ fn contains_certificate_type(attributes: &Structure) -> bool {
     })
 }
 
-fn successful_identifier(payload: &StructureView<'_>) -> Result<UniqueIdentifier, CertifyError> {
-    super::lifecycle::successful_response_identifier(payload)
+fn successful_identifier(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, CertifyError> {
+    super::lifecycle::successful_response_identifier(payload, version)
         .ok_or(CertifyError::MalformedSuccessPayload)
 }
 

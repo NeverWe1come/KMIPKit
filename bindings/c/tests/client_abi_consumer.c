@@ -7439,7 +7439,7 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
     int argc, char **argv, kmipkit_codec_limits_t *limits) {
     static const uint8_t host[] = "127.0.0.1";
     static const uint8_t server_name[] = "server.kmipkit.test";
-    static const uint8_t interface_text[] = "test-interface";
+    static const uint8_t interface_text[] = "PKCS 11";
     static const uint8_t input_bytes[] = "opaque-input";
     static const uint8_t correlation_bytes[] = "pkcs11-correlation";
     kmipkit_transport_input_v1_t client_certificates[2] = {{0}};

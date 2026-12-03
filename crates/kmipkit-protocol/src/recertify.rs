@@ -362,15 +362,19 @@ impl Error for RecertifyError {
     }
 }
 
-fn successful_identifier(payload: &StructureView<'_>) -> Result<UniqueIdentifier, RecertifyError> {
-    super::lifecycle::successful_response_identifier(payload)
+fn successful_identifier(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, RecertifyError> {
+    super::lifecycle::successful_response_identifier(payload, version)
         .ok_or(RecertifyError::MalformedSuccessPayload)
 }
 
 fn parse_success_identifier(
     item: ResponseBatchItemView<'_>,
 ) -> Result<UniqueIdentifier, RecertifyError> {
-    item.with_response_payload(|payload| successful_identifier(&payload))
+    let version = item.protocol_version();
+    item.with_response_payload(|payload| successful_identifier(&payload, version))
         .ok_or(RecertifyError::MalformedSuccessPayload)?
 }
 

@@ -802,6 +802,7 @@ pub(crate) fn is_empty_or_extension_only_payload(payload: &StructureView<'_>) ->
 
 pub(crate) fn parse_single_uid_response_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Option<crate::UniqueIdentifier> {
     let mut non_ext = payload
         .children()
@@ -811,7 +812,7 @@ pub(crate) fn parse_single_uid_response_payload(
     if non_ext.next().is_some() || field.tag().raw() != 0x0042_0094 {
         return None;
     }
-    crate::UniqueIdentifier::from_item(field)
+    crate::UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 /// Typed representation of KMIP `Protection Storage Masks` (`0x0042_015F`).

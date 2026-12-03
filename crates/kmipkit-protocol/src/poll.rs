@@ -347,6 +347,9 @@ impl fmt::Debug for PollResponse<'_> {
 #[must_use]
 pub fn ephemeral_response_identifier(field: &Item) -> Option<UniqueIdentifier> {
     field.with_value(|value| match value {
+        ValueView::TextString(id) if !id.is_empty() => {
+            Some(UniqueIdentifier::TextString(id.to_owned()))
+        }
         ValueView::Identifier(id) if !id.is_empty() => {
             Some(UniqueIdentifier::Identifier(id.to_owned()))
         }
@@ -355,19 +358,25 @@ pub fn ephemeral_response_identifier(field: &Item) -> Option<UniqueIdentifier> {
 }
 
 /// Validates KMIP 3.0 CSD02 Table 564 `Ephemeral = Unique Identifier` response
-/// payload fields for `operation`.
+/// payload fields for `operation` and `version`.
+#[doc(hidden)]
 #[must_use]
-pub fn validate_ephemeral_response_identifiers(operation: u32, fields: &[Item]) -> bool {
+pub fn validate_ephemeral_response_identifiers_for_version(
+    operation: u32,
+    fields: &[Item],
+    version: Option<crate::ProtocolVersion>,
+) -> bool {
+    let check_uid = |field: &Item| {
+        ephemeral_response_identifier(field)
+            .filter(|uid| version.is_none_or(|v| uid.is_valid_response_identifier_for_version(v)))
+    };
     // CSD02 Table 564 retains the operation's identifier fields. Key-pair
     // operations assign separate tags to the two required identifiers.
     if matches!(operation, 0x0000_0002 | 0x0000_001D) {
         return fields.len() == 2
             && fields[0].tag().raw() == EPHEMERAL_PRIVATE_UID
             && fields[1].tag().raw() == EPHEMERAL_PUBLIC_UID
-            && match (
-                ephemeral_response_identifier(&fields[0]),
-                ephemeral_response_identifier(&fields[1]),
-            ) {
+            && match (check_uid(&fields[0]), check_uid(&fields[1])) {
                 (Some(priv_uid), Some(pub_uid)) => {
                     crate::create_key_pair::validate_distinct_key_pair_identifiers(
                         &priv_uid, &pub_uid,
@@ -390,9 +399,38 @@ pub fn validate_ephemeral_response_identifiers(operation: u32, fields: &[Item]) 
         _ => fields.is_empty(),
     };
     count_valid
-        && fields.iter().all(|field| {
-            field.tag().raw() == EPHEMERAL_UID && ephemeral_response_identifier(field).is_some()
-        })
+        && fields
+            .iter()
+            .all(|field| field.tag().raw() == EPHEMERAL_UID && check_uid(field).is_some())
+}
+
+/// Validates KMIP 3.0 CSD02 Table 564 `Ephemeral = Unique Identifier` response
+/// payload fields for `operation`.
+#[must_use]
+pub fn validate_ephemeral_response_identifiers(operation: u32, fields: &[Item]) -> bool {
+    validate_ephemeral_response_identifiers_for_version(operation, fields, None)
+}
+
+/// Validates a successful response payload against the KMIP 3.0 CSD02 Table 564
+/// shape rules for `mode` and `version`.
+#[doc(hidden)]
+#[must_use]
+pub fn validate_ephemeral_response_payload_for_version(
+    operation: u32,
+    mode: EphemeralMode,
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> bool {
+    let fields = payload.children();
+    match mode {
+        EphemeralMode::Empty => fields.is_empty(),
+        EphemeralMode::UniqueIdentifier => {
+            validate_ephemeral_response_identifiers_for_version(operation, fields, Some(version))
+        }
+        EphemeralMode::Data => fields
+            .iter()
+            .all(|field| field.tag().raw() != EPHEMERAL_DATA),
+    }
 }
 
 /// Validates a successful response payload against the KMIP 3.0 CSD02 Table 564
@@ -446,9 +484,10 @@ fn validate_terminal_ephemeral_payload(
     item: ResponseBatchItemView<'_>,
     mode: EphemeralMode,
 ) -> Result<Option<Result<(), AsynchronousOperationError>>, AsynchronousOperationError> {
+    let version = item.protocol_version();
     let shape_valid = item
         .with_response_payload(|payload| {
-            validate_ephemeral_response_payload(operation, mode, &payload)
+            validate_ephemeral_response_payload_for_version(operation, mode, &payload, version)
         })
         .ok_or(AsynchronousOperationError::MissingResponsePayload)?;
     if !shape_valid {

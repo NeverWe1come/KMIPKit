@@ -72,15 +72,19 @@ fn attributes_item(attributes: AttributeSet) -> Result<Item, String> {
     item(ATTRIBUTES_TAG, Value::structure(fields))
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
     if field.tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return None;
     }
-    UniqueIdentifier::from_item(field)
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 pub(crate) fn parse_success_identifier(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, Kmip30OperationError> {
     let mut identifier = None;
     for field in payload.children() {
@@ -88,7 +92,7 @@ pub(crate) fn parse_success_identifier(
             if identifier.is_some() {
                 return Err(Kmip30OperationError::MalformedSuccessPayload);
             }
-            identifier = parse_unique_identifier(field);
+            identifier = parse_unique_identifier(field, version);
             if identifier.is_none() {
                 return Err(Kmip30OperationError::MalformedSuccessPayload);
             }
@@ -389,11 +393,12 @@ macro_rules! define_create_request {
             pub fn try_from_response_item(
                 item: ResponseBatchItemView<'_>,
             ) -> Result<Self, Kmip30OperationError> {
+                let version = item.protocol_version();
                 parse_typed_success_response_as(
                     item,
                     $operation,
                     stringify!($request),
-                    |payload| parse_success_identifier(&payload),
+                    |payload| parse_success_identifier(&payload, version),
                     |result, unique_identifier, response_ttlv| Self {
                         result,
                         unique_identifier,
@@ -478,11 +483,12 @@ impl CreateCredentialResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         parse_typed_success_response_as(
             item,
             CREATE_CREDENTIAL_OPERATION,
             "Create Credential",
-            |payload| parse_success_identifier(&payload),
+            |payload| parse_success_identifier(&payload, version),
             |result, unique_identifier, response_ttlv| Self {
                 result,
                 unique_identifier,

@@ -526,7 +526,9 @@ impl DeriveKeyResponse {
             });
         }
         let unique_identifier = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(DeriveKeyError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -602,14 +604,17 @@ impl Error for DeriveKeyError {
     }
 }
 
-fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier, DeriveKeyError> {
+fn parse_success_payload(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, DeriveKeyError> {
     let mut identifier = None;
     for field in payload.children() {
         if field.tag().raw() == UNIQUE_IDENTIFIER {
             if identifier.is_some() {
                 return Err(DeriveKeyError::MalformedSuccessPayload);
             }
-            identifier = field.with_value(|value| parse_unique_identifier(&value));
+            identifier = field.with_value(|value| parse_unique_identifier(&value, version));
             if identifier.is_none() {
                 return Err(DeriveKeyError::MalformedSuccessPayload);
             }
@@ -618,8 +623,11 @@ fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier
     identifier.ok_or(DeriveKeyError::MalformedSuccessPayload)
 }
 
-fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_value_view(value)
+fn parse_unique_identifier(
+    value: &ValueView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_value_for_version(value, version)
 }
 
 fn has_required_output_attributes(object_type: ObjectType, attributes: &AttributeSet) -> bool {

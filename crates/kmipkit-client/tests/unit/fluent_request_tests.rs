@@ -3275,7 +3275,7 @@ fn kmip30_fluent_success_preserves_typed_encapsulate_fields_options_and_async_he
                 Some(test_structure([
                     item(
                         0x0042_0094,
-                        Value::text_string("RESPONSE_ID_PRIVATE_SENTINEL".to_owned()),
+                        Value::identifier("RESPONSE_ID_PRIVATE_SENTINEL".to_owned()),
                     ),
                     item(
                         0x0042_00C2,
@@ -3299,7 +3299,7 @@ fn kmip30_fluent_success_preserves_typed_encapsulate_fields_options_and_async_he
     };
     assert_eq!(
         typed.unique_identifier(),
-        Some(&UniqueIdentifier::TextString(
+        Some(&UniqueIdentifier::Identifier(
             "RESPONSE_ID_PRIVATE_SENTINEL".to_owned()
         ))
     );
@@ -3472,7 +3472,7 @@ fn kmip30_fluent_decapsulate_success_returns_only_server_managed_secret_identifi
             None,
             Some(test_structure([item(
                 0x0042_0094,
-                Value::text_string("SERVER_SECRET_ID_PRIVATE_SENTINEL".to_owned()),
+                Value::identifier("SERVER_SECRET_ID_PRIVATE_SENTINEL".to_owned()),
             )])),
         ),
         request_write_chunks: Vec::new(),
@@ -3488,7 +3488,7 @@ fn kmip30_fluent_decapsulate_success_returns_only_server_managed_secret_identifi
     };
     assert_eq!(
         typed.unique_identifier(),
-        Some(&UniqueIdentifier::TextString(
+        Some(&UniqueIdentifier::Identifier(
             "SERVER_SECRET_ID_PRIVATE_SENTINEL".to_owned()
         ))
     );

@@ -4142,7 +4142,7 @@ fn c_request_matches_pkcs11_fixture(encoded: &[u8]) -> bool {
                         return false;
                     }
                     let interface_matches = fields[0].with_value(|value| {
-                        matches!(value, ValueView::TextString(actual) if actual == "test-interface")
+                        matches!(value, ValueView::TextString(actual) if actual == "PKCS 11")
                     });
                     let function_matches = fields[1].with_value(|value| {
                         matches!(value, ValueView::Integer(actual) if *actual == -12345)

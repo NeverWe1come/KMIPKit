@@ -421,22 +421,27 @@ fn table_193_prime_field_size_remains_optional_for_other_methods_and_future_valu
 fn response_preserves_repeated_identifiers_and_wire_order() {
     let payload = structure([
         item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
-        item(UNIQUE_IDENTIFIER, Value::integer(23)),
-        item(UNIQUE_IDENTIFIER, Value::enumeration(0x8000_0024)),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-2".to_owned())),
         item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
     ]);
     let response = response_message(SUCCESS, None, None, Some(payload));
-    let typed = decode_response(&response).expect("one or more identifiers form a success");
+    let typed =
+        decode_response(&response).expect("one or more TextString identifiers form a success");
 
     assert_eq!(
         typed.unique_identifiers(),
         &[
             UniqueIdentifier::TextString("part-1".to_owned()),
-            UniqueIdentifier::Integer(23),
-            UniqueIdentifier::Enumeration(0x8000_0024),
+            UniqueIdentifier::TextString("part-2".to_owned()),
             UniqueIdentifier::TextString("part-1".to_owned()),
         ]
     );
+
+    let non_text = structure([
+        item(UNIQUE_IDENTIFIER, Value::integer(23)),
+        item(UNIQUE_IDENTIFIER, Value::enumeration(0x8000_0024)),
+    ]);
+    assert!(decode_response(&response_message(SUCCESS, None, None, Some(non_text))).is_err());
 }
 
 #[test]

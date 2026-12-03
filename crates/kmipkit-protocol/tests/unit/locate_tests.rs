@@ -572,13 +572,11 @@ fn successful_table_248_response_preserves_a_single_identifier_without_located_i
 #[test]
 fn successful_table_248_response_preserves_identifier_forms_duplicates_and_wire_order() {
     // §4.58 Tables 145–146 permits these three raw identifier forms. The Enumeration
-    // value is deliberately unknown to this release and must remain uninterpreted.
     let payload = locate_response_payload(
         Some(37),
         [
             Value::text_string("z-last-on-purpose".to_owned()),
-            Value::enumeration(0xF123_4567),
-            Value::integer(-12_345),
+            Value::text_string("middle-identifier".to_owned()),
             Value::text_string("repeated-identifier".to_owned()),
             Value::text_string("repeated-identifier".to_owned()),
         ],
@@ -588,8 +586,7 @@ fn successful_table_248_response_preserves_identifier_forms_duplicates_and_wire_
         decode_locate(&message).expect("Table 248 repetitions retain their wire values and order");
     let expected_identifiers = [
         UniqueIdentifier::TextString("z-last-on-purpose".to_owned()),
-        UniqueIdentifier::Enumeration(0xF123_4567),
-        UniqueIdentifier::Integer(-12_345),
+        UniqueIdentifier::TextString("middle-identifier".to_owned()),
         UniqueIdentifier::TextString("repeated-identifier".to_owned()),
         UniqueIdentifier::TextString("repeated-identifier".to_owned()),
     ];
@@ -599,6 +596,12 @@ fn successful_table_248_response_preserves_identifier_forms_duplicates_and_wire_
         response.unique_identifiers(),
         expected_identifiers.as_slice()
     );
+
+    let non_text = locate_response_payload(
+        Some(2),
+        [Value::enumeration(0xF123_4567), Value::integer(-12_345)],
+    );
+    assert!(decode_locate(&response_message(SUCCESS, None, Some(non_text))).is_err());
 }
 
 #[test]

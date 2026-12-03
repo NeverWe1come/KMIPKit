@@ -257,7 +257,12 @@ impl MacResponse {
 
         let parsed = item
             .with_response_payload(|payload| {
-                common::parse_operation_output_payload(&payload, common::MAC_DATA, "MAC")
+                common::parse_operation_output_payload(
+                    &payload,
+                    common::MAC_DATA,
+                    "MAC",
+                    item.protocol_version(),
+                )
             })
             .ok_or_else(|| {
                 CryptographicOperationError::new(

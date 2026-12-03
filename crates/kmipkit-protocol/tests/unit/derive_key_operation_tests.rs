@@ -709,37 +709,37 @@ fn malformed_success_identifiers_and_error_formatting_are_explicit() {
         );
     }
 
-    let integer_id = response_message(
-        OPERATION,
-        SUCCESS,
-        None,
-        None,
-        Some(structure([item(UNIQUE_IDENTIFIER, Value::integer(-4))])),
-    );
-    let response = DeriveKeyResponse::try_from_response_item(response_item(&integer_id))
-        .expect("the response preserves integer Unique Identifier values");
-    assert_eq!(
-        response.unique_identifier(),
-        Some(&UniqueIdentifier::Integer(-4))
-    );
-    assert!(format!("{response:?}").contains("DeriveKeyResponse"));
+    for wire_value in [Value::integer(-4), Value::enumeration(0xF123_4568)] {
+        let non_text_id = response_message(
+            OPERATION,
+            SUCCESS,
+            None,
+            None,
+            Some(structure([item(UNIQUE_IDENTIFIER, wire_value)])),
+        );
+        assert_eq!(
+            DeriveKeyResponse::try_from_response_item(response_item(&non_text_id)).unwrap_err(),
+            DeriveKeyError::MalformedSuccessPayload
+        );
+    }
 
-    let enumeration_id = response_message(
+    let text_id = response_message(
         OPERATION,
         SUCCESS,
         None,
         None,
         Some(structure([item(
             UNIQUE_IDENTIFIER,
-            Value::enumeration(0xF123_4568),
+            Value::text_string("derived-key".to_owned()),
         )])),
     );
-    let response = DeriveKeyResponse::try_from_response_item(response_item(&enumeration_id))
-        .expect("the response preserves enumeration Unique Identifier values");
+    let response = DeriveKeyResponse::try_from_response_item(response_item(&text_id))
+        .expect("KMIP 2.x DeriveKeyResponse accepts TextString Unique Identifier");
     assert_eq!(
         response.unique_identifier(),
-        Some(&UniqueIdentifier::Enumeration(0xF123_4568))
+        Some(&UniqueIdentifier::TextString("derived-key".to_owned()))
     );
+    assert!(format!("{response:?}").contains("DeriveKeyResponse"));
 
     let failure = ResultValidationError::SuccessForbidsReason;
     let invalid_result = DeriveKeyError::InvalidOperationResult(failure);

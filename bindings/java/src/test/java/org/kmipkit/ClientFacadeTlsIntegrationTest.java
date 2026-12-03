@@ -1465,7 +1465,7 @@ final class ClientFacadeTlsIntegrationTest {
                 ClientBatch batch = ClientBatch.create();
                 TtlvStructure function = pkcs11Structure(0x42015a, TtlvValue.Integer(-12345), limits);
                 TtlvStructure interfaceStructure = pkcs11Structure(0x420159,
-                        TtlvValue.TextString("test-interface".getBytes(StandardCharsets.US_ASCII), limits),
+                        TtlvValue.TextString("PKCS 11".getBytes(StandardCharsets.US_ASCII), limits),
                         limits);
                 TtlvStructure inputParameters = pkcs11Structure(0x42015b,
                         TtlvValue.ByteString("opaque-input".getBytes(StandardCharsets.US_ASCII), limits),
@@ -1486,7 +1486,7 @@ final class ClientFacadeTlsIntegrationTest {
 
         // The official PKCS11-M test cases encode the KMIP §§7.26-7.30 fields flat.
         byte[] interfaceField = item(0x420159, 7,
-                "test-interface".getBytes(StandardCharsets.US_ASCII));
+                "PKCS 11".getBytes(StandardCharsets.US_ASCII));
         byte[] functionField = item(0x42015a, 2, integer(-12345));
         byte[] correlationField = item(0x4200d6, 8, correlation);
         byte[] inputField = item(0x42015b, 8, "opaque-input".getBytes(StandardCharsets.US_ASCII));

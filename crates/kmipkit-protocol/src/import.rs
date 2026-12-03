@@ -294,8 +294,10 @@ impl ImportResponse {
             .map_err(|_| ImportError::MalformedResponseItem)?;
         let unique_identifier = if status.raw() == SUCCESS {
             Some(
-                item.with_response_payload(|payload| parse_success_payload(&payload))
-                    .ok_or(ImportError::MissingSuccessPayload)??,
+                item.with_response_payload(|payload| {
+                    parse_success_payload(&payload, item.protocol_version())
+                })
+                .ok_or(ImportError::MissingSuccessPayload)??,
             )
         } else {
             None
@@ -382,7 +384,10 @@ impl Error for ImportError {
     }
 }
 
-fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier, ImportError> {
+fn parse_success_payload(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, ImportError> {
     let mut unique_identifier = None;
     for field in payload.children() {
         if field.tag().raw() != UNIQUE_IDENTIFIER {
@@ -391,7 +396,7 @@ fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier
         if unique_identifier.is_some() {
             return Err(ImportError::MalformedSuccessPayload);
         }
-        unique_identifier = field.with_value(|value| parse_unique_identifier(&value));
+        unique_identifier = field.with_value(|value| parse_unique_identifier(&value, version));
         if unique_identifier.is_none() {
             return Err(ImportError::MalformedSuccessPayload);
         }
@@ -399,8 +404,11 @@ fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier
     unique_identifier.ok_or(ImportError::MalformedSuccessPayload)
 }
 
-fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_value_view(value)
+fn parse_unique_identifier(
+    value: &ValueView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_value_for_version(value, version)
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

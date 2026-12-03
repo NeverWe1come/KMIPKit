@@ -352,7 +352,9 @@ impl CreateSplitKeyResponse {
             // Only Success is required to report the created objects; keep any
             // identifiers a Pending or Undone payload happens to carry.
             let unique_identifiers = item
-                .with_response_payload(|payload| parse_success_payload(&payload).ok())
+                .with_response_payload(|payload| {
+                    parse_success_payload(&payload, item.protocol_version()).ok()
+                })
                 .flatten()
                 .unwrap_or_default();
             return Ok(Self {
@@ -362,7 +364,9 @@ impl CreateSplitKeyResponse {
         }
 
         let unique_identifiers = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(CreateSplitKeyError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -449,14 +453,15 @@ fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<Vec<UniqueIdentifier>, CreateSplitKeyError> {
     let mut unique_identifiers = Vec::new();
     for field in payload.children() {
         if field.tag().raw() != UNIQUE_IDENTIFIER {
             continue;
         }
-        let identifier =
-            parse_unique_identifier(field).ok_or(CreateSplitKeyError::MalformedSuccessPayload)?;
+        let identifier = parse_unique_identifier(field, version)
+            .ok_or(CreateSplitKeyError::MalformedSuccessPayload)?;
         unique_identifiers.push(identifier);
     }
     if unique_identifiers.is_empty() {
@@ -465,8 +470,11 @@ fn parse_success_payload(
     Ok(unique_identifiers)
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_item(field)
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

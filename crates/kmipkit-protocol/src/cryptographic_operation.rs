@@ -382,8 +382,11 @@ impl OwnedResponseTtlv {
     }
 }
 
-pub(crate) fn parse_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_item(field)
+pub(crate) fn parse_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 pub(crate) fn parse_secret(field: &Item) -> Option<SecretBytes> {
@@ -399,11 +402,14 @@ pub(crate) fn parse_required_identifier(
     slot: &mut Option<UniqueIdentifier>,
     field: &Item,
     operation: &'static str,
+    version: crate::ProtocolVersion,
 ) -> Result<(), CryptographicOperationError> {
     if slot.is_some() {
         return Err(unique_identifier_shape_error(operation));
     }
-    *slot = Some(parse_identifier(field).ok_or_else(|| unique_identifier_shape_error(operation))?);
+    *slot = Some(
+        parse_identifier(field, version).ok_or_else(|| unique_identifier_shape_error(operation))?,
+    );
     Ok(())
 }
 
@@ -498,6 +504,7 @@ pub(crate) fn parse_operation_output_payload(
     payload: &StructureView<'_>,
     output_tag: u32,
     operation: &'static str,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedOperationOutputPayload, CryptographicOperationError> {
     let mut unique_identifier = None;
     let mut output_data = None;
@@ -506,7 +513,7 @@ pub(crate) fn parse_operation_output_payload(
     for field in payload.children() {
         match field.tag().raw() {
             UNIQUE_IDENTIFIER => {
-                parse_required_identifier(&mut unique_identifier, field, operation)?;
+                parse_required_identifier(&mut unique_identifier, field, operation, version)?;
             }
             tag if tag == output_tag => {
                 parse_optional_secret(&mut output_data, field, operation)?;

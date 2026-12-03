@@ -273,7 +273,7 @@ fn obliterate_and_encapsulate_response_accessors_return_data_only_for_success() 
         0x41,
         b"lifecycle-batch-item",
         vec![
-            ttlv_item(0x0042_0094, 0x07, identifier),
+            ttlv_item(0x0042_0094, 0x0C, identifier),
             ttlv_item(0x0042_00C2, 0x08, ciphertext),
         ],
     );
@@ -295,7 +295,19 @@ fn obliterate_and_encapsulate_response_accessors_return_data_only_for_success() 
         )
     );
     assert_eq!(present, 1);
-    assert_response_identifier(&output_identifier, identifier);
+    assert_eq!(
+        output_identifier.kind,
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+    );
+    assert_eq!(
+        unsafe {
+            std::slice::from_raw_parts(
+                output_identifier.text_data,
+                usize::try_from(output_identifier.text_length).unwrap(),
+            )
+        },
+        identifier
+    );
     assert_eq!(data_present, 1);
     assert_eq!(
         unsafe { std::slice::from_raw_parts(data.data, usize::try_from(data.length).unwrap()) },

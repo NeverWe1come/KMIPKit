@@ -361,7 +361,9 @@ impl LocateResponse {
         }
 
         let (located_items, unique_identifiers) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(LocateError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -487,6 +489,7 @@ impl Error for LocateError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(Option<i32>, Vec<UniqueIdentifier>), LocateError> {
     let mut located_items = None;
     let mut unique_identifiers = Vec::new();
@@ -509,7 +512,7 @@ fn parse_success_payload(
             UNIQUE_IDENTIFIER => {
                 saw_unique_identifier = true;
                 let identifier = field
-                    .with_value(|value| parse_unique_identifier(&value))
+                    .with_value(|value| parse_unique_identifier(&value, version))
                     .ok_or(LocateError::MalformedSuccessPayload)?;
                 unique_identifiers.push(identifier);
             }
@@ -526,8 +529,11 @@ fn parse_success_payload(
     Ok((located_items, unique_identifiers))
 }
 
-fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_value_view(value)
+fn parse_unique_identifier(
+    value: &ValueView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_value_for_version(value, version)
 }
 
 fn item(raw_tag: u32, value: Value) -> Result<Item, ProtocolError> {

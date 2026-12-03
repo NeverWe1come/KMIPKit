@@ -288,7 +288,9 @@ impl MacVerifyResponse {
         }
 
         let parsed = item
-            .with_response_payload(|payload| parse_success_payload(&payload, context))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, context, item.protocol_version())
+            })
             .ok_or_else(|| {
                 CryptographicOperationError::new(
                     "MAC Verify",
@@ -348,6 +350,7 @@ struct ParsedMacVerifyPayload {
 fn parse_success_payload(
     payload: &kmipkit_ttlv::StructureView<'_>,
     context: VerificationResponseContext,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedMacVerifyPayload, MacVerifyError> {
     let mut unique_identifier = None;
     let mut validity_indicator = None;
@@ -355,7 +358,12 @@ fn parse_success_payload(
     for field in payload.children() {
         match field.tag().raw() {
             common::UNIQUE_IDENTIFIER => {
-                common::parse_required_identifier(&mut unique_identifier, field, "MAC Verify")?;
+                common::parse_required_identifier(
+                    &mut unique_identifier,
+                    field,
+                    "MAC Verify",
+                    version,
+                )?;
             }
             common::VALIDITY_INDICATOR => {
                 common::parse_validity_indicator(&mut validity_indicator, field, "MAC Verify")?;

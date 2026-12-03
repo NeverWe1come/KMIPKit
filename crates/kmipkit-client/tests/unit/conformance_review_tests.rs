@@ -5335,3 +5335,596 @@ fn response_unique_identifier_enforces_exact_ttlv_type_per_version() {
         .is_ok()
     );
 }
+
+struct LocalMultiExchangeTransport {
+    responses: std::collections::VecDeque<Vec<u8>>,
+}
+
+impl kmipkit_transport::Transport for LocalMultiExchangeTransport {
+    fn exchange(
+        &mut self,
+        _request: &[u8],
+        _max_response_bytes: usize,
+    ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError> {
+        let bytes = self.responses.pop_front().expect("response queued");
+        Ok(kmipkit_transport::TransportResponse::new(bytes))
+    }
+}
+
+#[test]
+fn kmip30_encapsulate_decapsulate_and_ephemeral_require_identifier_uid() {
+    use kmipkit_protocol::{
+        ActivateRequest, CreateRequest, DecapsulateRequest, DestroyRequest, EncapsulateRequest,
+        ObjectType, PollResponse, ResponseMessage,
+    };
+
+    let limits = CodecLimits::defaults();
+    let v3 = ProtocolVersion::V3_0;
+
+    let kem_payload_with = |uid: Value| test_structure([test_item(UID, uid)]);
+
+    // 1. Encapsulate (0x41) & Decapsulate (0x42) sync + Poll in 3.0
+    for (op_code, is_encap) in [(0x41_u32, true), (0x42_u32, false)] {
+        let make_batch_item = || {
+            let req = if is_encap {
+                ClientRequest::encapsulate(EncapsulateRequest::new("kem-k"))
+            } else {
+                ClientRequest::decapsulate(DecapsulateRequest::new("kem-k", vec![0x11; 16]))
+            };
+            ClientBatchItem::new(req).with_ephemeral(EphemeralMode::UniqueIdentifier)
+        };
+
+        let bad_sync = response(
+            v3,
+            op_code,
+            0,
+            None,
+            None,
+            Some(kem_payload_with(Value::text_string("out-1".to_owned()))),
+        );
+        let (mut c, _, _) = client_for(fixture(bad_sync));
+        assert!(
+            c.execute(
+                ClientBatch::new(make_batch_item()).with_protocol_version(v3),
+                &limits,
+            )
+            .is_err()
+        );
+
+        let good_sync = response(
+            v3,
+            op_code,
+            0,
+            None,
+            None,
+            Some(kem_payload_with(Value::identifier("out-1".to_owned()))),
+        );
+        let (mut c, _, _) = client_for(fixture(good_sync));
+        assert!(
+            c.execute(
+                ClientBatch::new(make_batch_item()).with_protocol_version(v3),
+                &limits,
+            )
+            .is_ok()
+        );
+
+        // Poll path
+        let pending = response(v3, op_code, 2, None, Some(b"corr-kem"), None);
+        let bad_poll = response(
+            v3,
+            op_code,
+            0,
+            None,
+            None,
+            Some(kem_payload_with(Value::text_string("out-1".to_owned()))),
+        );
+        let mut c = Client::for_test_with_configuration(
+            LocalMultiExchangeTransport {
+                responses: [pending, bad_poll].into(),
+            },
+            crate::execute::empty_test_configuration().with_protocol_version(v3),
+        );
+        let pending_res = c
+            .execute(
+                ClientBatch::new(make_batch_item()).with_asynchronous_indicator(1),
+                &limits,
+            )
+            .expect("pending ok");
+        assert!(matches!(
+            pending_res.get(0).unwrap().outcome(),
+            crate::execute::ClientBatchOutcome::Pending(_)
+        ));
+        let poll_item =
+            ClientBatchItem::poll(PollRequest::new(b"corr-kem").with_original_operation(op_code));
+        assert!(c.execute(ClientBatch::new(poll_item), &limits).is_err());
+
+        let pending2 = response(v3, op_code, 2, None, Some(b"corr-kem-2"), None);
+        let good_poll = response(
+            v3,
+            op_code,
+            0,
+            None,
+            None,
+            Some(kem_payload_with(Value::identifier("out-1".to_owned()))),
+        );
+        let mut c = Client::for_test_with_configuration(
+            LocalMultiExchangeTransport {
+                responses: [pending2, good_poll].into(),
+            },
+            crate::execute::empty_test_configuration().with_protocol_version(v3),
+        );
+        let pending_res = c
+            .execute(
+                ClientBatch::new(make_batch_item()).with_asynchronous_indicator(1),
+                &limits,
+            )
+            .expect("pending ok");
+        assert!(matches!(
+            pending_res.get(0).unwrap().outcome(),
+            crate::execute::ClientBatchOutcome::Pending(_)
+        ));
+        let poll_item =
+            ClientBatchItem::poll(PollRequest::new(b"corr-kem-2").with_original_operation(op_code));
+        assert!(c.execute(ClientBatch::new(poll_item), &limits).is_ok());
+    }
+
+    // 2. Public PollResponse parser enforces versioned UID for Create (0x01), Activate (0x12), Destroy (0x14)
+    let make_v3_msg = |op_code: u32, uid_val: Value| {
+        let mut fields = Vec::new();
+        if op_code == 0x01 {
+            fields.push(test_item(0x0042_0057, Value::enumeration(2)));
+        }
+        fields.push(test_item(UID, uid_val));
+        let raw = response(v3, op_code, 0, None, None, Some(test_structure(fields)));
+        let item = kmipkit_ttlv::codec::decode_with_limits(&raw, &limits).expect("decode ttlv");
+        let tree = item.with_value(|v| match v {
+            kmipkit_ttlv::ValueView::Structure(s) => s.try_clone().expect("clone structure"),
+            _ => panic!("expected response structure"),
+        });
+        ResponseMessage::try_from_ttlv(tree).expect("valid response message")
+    };
+    for op_code in [0x01_u32, 0x12_u32, 0x14_u32] {
+        let bad_msg = make_v3_msg(op_code, Value::text_string("obj-1".to_owned()));
+        let bad_item = bad_msg.batch_items().next().unwrap();
+        assert!(
+            PollResponse::try_from_polled_operation_item_for_operation(bad_item, Some(op_code))
+                .is_err()
+        );
+
+        let good_msg = make_v3_msg(op_code, Value::identifier("obj-1".to_owned()));
+        let good_item = good_msg.batch_items().next().unwrap();
+        assert!(
+            PollResponse::try_from_polled_operation_item_for_operation(good_item, Some(op_code))
+                .is_ok()
+        );
+    }
+
+    // Verify Create/Activate/Destroy in 2.0/2.1 reject Identifier and accept TextString
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
+        let make_req = |op_code: u32| -> ClientRequest {
+            match op_code {
+                0x01 => ClientRequest::Create(CreateRequest::new(
+                    ObjectType::from_raw(2),
+                    AttributeSet::new(),
+                )),
+                0x12 => ClientRequest::activate(ActivateRequest::new(Some(
+                    UniqueIdentifier::TextString("obj-1".to_owned()),
+                ))),
+                _ => ClientRequest::destroy(DestroyRequest::new(Some(
+                    UniqueIdentifier::TextString("obj-1".to_owned()),
+                ))),
+            }
+        };
+        for op_code in [0x01_u32, 0x12_u32, 0x14_u32] {
+            let bad = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(test_structure([test_item(
+                    UID,
+                    Value::identifier("obj-1".to_owned()),
+                )])),
+            );
+            let (mut c, _, _) = client_for(fixture(bad));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+
+            let mut good_fields = Vec::new();
+            if op_code == 0x01 {
+                good_fields.push(test_item(0x0042_0057, Value::enumeration(2)));
+            }
+            good_fields.push(test_item(UID, Value::text_string("obj-1".to_owned())));
+            let good = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(test_structure(good_fields)),
+            );
+            let (mut c, _, _) = client_for(fixture(good));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+            );
+        }
+    }
+}
+
+#[test]
+fn pkcs11_interface_coherence_enforced_across_versions_and_poll() {
+    use kmipkit_protocol::Pkcs11Request;
+
+    let limits = CodecLimits::defaults();
+    let pkcs11_payload = |iface: Option<&str>| {
+        let mut items = Vec::new();
+        if let Some(name) = iface {
+            items.push(test_item(0x0042_0159, Value::text_string(name.to_owned())));
+        }
+        items.push(test_item(0x0042_015A, Value::enumeration(3)));
+        items.push(test_item(0x0042_015D, Value::enumeration(0)));
+        test_structure(items)
+    };
+
+    for version in VERSIONS {
+        let req_vendor =
+            || Pkcs11Request::with_function_code(3).with_interface_name("Vendor-P11".to_string());
+
+        // Mismatched interface rejected
+        let mismatch = response(
+            version,
+            0x33,
+            0,
+            None,
+            None,
+            Some(pkcs11_payload(Some("PKCS 11"))),
+        );
+        let (mut c, _, _) = client_for(fixture(mismatch));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::pkcs11(req_vendor())))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        // Omitted interface rejected when non-default requested
+        let omitted = response(version, 0x33, 0, None, None, Some(pkcs11_payload(None)));
+        let (mut c, _, _) = client_for(fixture(omitted));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::pkcs11(req_vendor())))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        // Empty interface rejected
+        let empty = response(version, 0x33, 0, None, None, Some(pkcs11_payload(Some(""))));
+        let (mut c, _, _) = client_for(fixture(empty));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::pkcs11(req_vendor())))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        // Matching interface accepted
+        let matching = response(
+            version,
+            0x33,
+            0,
+            None,
+            None,
+            Some(pkcs11_payload(Some("Vendor-P11"))),
+        );
+        let (mut c, _, _) = client_for(fixture(matching));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::pkcs11(req_vendor())))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .is_ok()
+        );
+
+        // Poll path rejects mismatch
+        let pending = response(version, 0x33, 2, None, Some(b"p11-corr"), None);
+        let bad_poll = response(
+            version,
+            0x33,
+            0,
+            None,
+            None,
+            Some(pkcs11_payload(Some("Other"))),
+        );
+        let mut c = Client::for_test_with_configuration(
+            LocalMultiExchangeTransport {
+                responses: [pending, bad_poll].into(),
+            },
+            crate::execute::empty_test_configuration().with_protocol_version(version),
+        );
+        let pending_res = c
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::pkcs11(req_vendor())))
+                    .with_asynchronous_indicator(1),
+                &limits,
+            )
+            .expect("pending ok");
+        assert!(matches!(
+            pending_res.get(0).unwrap().outcome(),
+            crate::execute::ClientBatchOutcome::Pending(_)
+        ));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::poll(
+                    PollRequest::new(b"p11-corr").with_original_operation(0x33),
+                )),
+                &limits,
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn get_and_export_wrapping_cryptographic_parameters_enforced() {
+    use kmipkit_protocol::ExportRequest;
+
+    let limits = CodecLimits::defaults();
+    let wrap_payload = |version: ProtocolVersion, op_code: u32, resp_cp: Option<Structure>| {
+        let mut wrap_data_items = vec![test_item(0x0042_009E, Value::enumeration(1))];
+        let mut enc_info = vec![test_item(UID, encoded_identifier(version))];
+        if let Some(cp) = resp_cp {
+            enc_info.push(test_item(0x0042_002B, Value::structure(cp)));
+        }
+        wrap_data_items.push(test_item(
+            0x0042_0036,
+            Value::structure(test_structure(enc_info)),
+        ));
+        wrap_data_items.push(test_item(0x0042_00A3, Value::enumeration(2)));
+        let key_block = test_structure([
+            test_item(0x0042_0042, Value::enumeration(1)),
+            test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16])),
+            test_item(
+                0x0042_0046,
+                Value::structure(test_structure(wrap_data_items)),
+            ),
+        ]);
+        let mut items = vec![
+            test_item(0x0042_0057, Value::enumeration(2)),
+            test_item(
+                UID,
+                if version == ProtocolVersion::V3_0 {
+                    Value::identifier("target-k".to_owned())
+                } else {
+                    Value::text_string("target-k".to_owned())
+                },
+            ),
+        ];
+        if op_code == 0x2B {
+            items.push(test_item(0x0042_0125, Value::structure(Structure::new())));
+        }
+        items.push(test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(key_block),
+            )])),
+        ));
+        test_structure(items)
+    };
+
+    for version in VERSIONS {
+        let make_spec = || {
+            let req_cp = test_structure([
+                test_item(0x0042_0011, Value::enumeration(1)),
+                test_item(0x0042_005F, Value::enumeration(3)),
+            ]);
+            let enc_info = test_structure([
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_002B, Value::structure(req_cp)),
+            ]);
+            test_structure([
+                test_item(0x0042_009E, Value::enumeration(1)),
+                test_item(0x0042_0036, Value::structure(enc_info)),
+            ])
+        };
+
+        let make_req = |op_code: u32| -> ClientRequest {
+            let uid = UniqueIdentifier::TextString("target-k".to_owned())
+                .for_major_version(version.major());
+            if op_code == 0x0A {
+                ClientRequest::get(
+                    GetRequest::new()
+                        .with_unique_identifier(uid)
+                        .with_key_wrapping_specification(make_spec()),
+                )
+            } else {
+                ClientRequest::export(
+                    ExportRequest::new()
+                        .with_unique_identifier(uid)
+                        .with_key_wrapping_specification(make_spec()),
+                )
+            }
+        };
+
+        for op_code in [0x0A_u32, 0x2B_u32] {
+            // Contradicting Block Cipher Mode (ECB = 2 instead of CBC = 1) rejected
+            let bad_mode = test_structure([
+                test_item(0x0042_0011, Value::enumeration(2)),
+                test_item(0x0042_005F, Value::enumeration(3)),
+            ]);
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(wrap_payload(version, op_code, Some(bad_mode))),
+            )));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+
+            // Missing Padding Method inside returned Cryptographic Parameters rejected
+            let missing_pad = test_structure([test_item(0x0042_0011, Value::enumeration(1))]);
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(wrap_payload(version, op_code, Some(missing_pad))),
+            )));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+
+            // Matching + extra non-contradicting field (Random IV = true) accepted
+            let good_cp = test_structure([
+                test_item(0x0042_0011, Value::enumeration(1)),
+                test_item(0x0042_005F, Value::enumeration(3)),
+                test_item(0x0042_0038, Value::enumeration(6)),
+            ]);
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(wrap_payload(version, op_code, Some(good_cp))),
+            )));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+            );
+
+            // Omitting Cryptographic Parameters in Key Wrapping Data still accepted (TC-WRAP-1/3)
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(wrap_payload(version, op_code, None)),
+            )));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+            );
+        }
+    }
+}
+
+#[test]
+fn rust_fluent_pkcs11_direct_bytes_full_flow_across_versions() {
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        let resp = |fn_code: u32, output: Option<Vec<u8>>| {
+            let mut items = vec![
+                test_item(0x0042_0159, Value::text_string("PKCS 11".to_owned())),
+                test_item(0x0042_015A, Value::enumeration(fn_code)),
+            ];
+            if let Some(bytes) = output {
+                items.push(test_item(0x0042_015C, Value::byte_string(bytes)));
+            }
+            items.push(test_item(0x0042_015D, Value::enumeration(0)));
+            response(version, 0x33, 0, None, None, Some(test_structure(items)))
+        };
+
+        let mut client = Client::for_test_with_configuration(
+            LocalMultiExchangeTransport {
+                responses: [
+                    resp(1, None),
+                    resp(3, Some(vec![0x0A, 0x0B])),
+                    resp(2, None),
+                ]
+                .into(),
+            },
+            crate::execute::empty_test_configuration().with_protocol_version(version),
+        );
+
+        let init_req = kmipkit_protocol::Pkcs11Request::with_function_code(0x0000_0001)
+            .with_interface_name("PKCS 11".to_string())
+            .with_input_parameter_bytes(SecretBytes::new(vec![0x01]))
+            .into_ttlv_payload()
+            .expect("payload ok");
+        let has_flat_byte_string = init_req.view().children().iter().any(|item| {
+            item.tag().raw() == 0x0042_015B
+                && item.with_value(
+                    |v| matches!(v, kmipkit_ttlv::ValueView::ByteString(b) if b == [0x01]),
+                )
+        });
+        assert!(
+            has_flat_byte_string,
+            "0x42015B must be encoded as ByteString (0x08)"
+        );
+
+        client
+            .request()
+            .pkcs11_code(0x0000_0001)
+            .interface_name("PKCS 11".to_string())
+            .input_parameter_bytes(SecretBytes::new(vec![0x01]))
+            .correlation_bytes(SecretBytes::new(vec![0x11, 0x22]))
+            .execute(&limits)
+            .expect("C_Initialize ok");
+
+        let info_out = client
+            .request()
+            .pkcs11_code(0x0000_0003)
+            .interface_name("PKCS 11".to_string())
+            .execute(&limits)
+            .expect("C_GetInfo ok");
+        let p11 = info_out
+            .outcome
+            .response()
+            .pkcs11()
+            .expect("pkcs11 response");
+        assert_eq!(
+            p11.with_output_parameter_bytes(|b| b.to_vec()).as_deref(),
+            Some([0x0A, 0x0B].as_slice())
+        );
+
+        client
+            .request()
+            .pkcs11_code(0x0000_0002)
+            .interface_name("PKCS 11".to_string())
+            .execute(&limits)
+            .expect("C_Finalize ok");
+    }
+}

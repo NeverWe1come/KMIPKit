@@ -315,11 +315,12 @@ impl DeactivateResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         parse_typed_success_response_as(
             item,
             DEACTIVATE_OPERATION,
             "Deactivate",
-            |payload| parse_success_identifier(&payload),
+            |payload| parse_success_identifier(&payload, version),
             |result, unique_identifier, response_ttlv| Self {
                 result,
                 unique_identifier,
@@ -473,9 +474,10 @@ impl EncapsulateResponse {
         item: ResponseBatchItemView<'_>,
         omit_data: bool,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         let (result, parsed, response_ttlv) =
             parse_typed_success_response(item, ENCAPSULATE_OPERATION, "Encapsulate", |payload| {
-                parse_encapsulate_payload(&payload, omit_data)
+                parse_encapsulate_payload(&payload, omit_data, version)
             })?;
         let (unique_identifier, data) =
             parsed.map_or((None, None), |(identifier, data)| (Some(identifier), data));
@@ -547,6 +549,7 @@ impl fmt::Debug for EncapsulateResponse {
 fn parse_encapsulate_payload(
     payload: &StructureView<'_>,
     omit_data: bool,
+    version: crate::ProtocolVersion,
 ) -> Result<(UniqueIdentifier, Option<Vec<u8>>), Kmip30OperationError> {
     let mut identifier = None;
     let mut data = None;
@@ -556,7 +559,7 @@ fn parse_encapsulate_payload(
                 if identifier.is_some() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
-                identifier = parse_identifier(field);
+                identifier = parse_identifier(field, version);
                 if identifier.is_none() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
@@ -584,6 +587,7 @@ fn parse_encapsulate_payload(
 
 fn parse_decapsulate_response_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, Kmip30OperationError> {
     let mut identifier = None;
     for field in payload.children() {
@@ -592,7 +596,7 @@ fn parse_decapsulate_response_payload(
                 if identifier.is_some() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
-                identifier = parse_identifier(field);
+                identifier = parse_identifier(field, version);
                 if identifier.is_none() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
@@ -608,11 +612,11 @@ fn parse_decapsulate_response_payload(
     identifier.ok_or(Kmip30OperationError::MalformedSuccessPayload)
 }
 
-fn parse_identifier(field: &Item) -> Option<UniqueIdentifier> {
+fn parse_identifier(field: &Item, version: crate::ProtocolVersion) -> Option<UniqueIdentifier> {
     if field.tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return None;
     }
-    UniqueIdentifier::from_item(field)
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 /// A KMIP 3.0 Decapsulate request (PQC KEM), serialized in Table 296 order.
@@ -711,11 +715,12 @@ impl DecapsulateResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         parse_typed_success_response_as(
             item,
             DECAPSULATE_OPERATION,
             "Decapsulate",
-            |payload| parse_decapsulate_response_payload(&payload),
+            |payload| parse_decapsulate_response_payload(&payload, version),
             |result, unique_identifier, response_ttlv| Self {
                 result,
                 unique_identifier,

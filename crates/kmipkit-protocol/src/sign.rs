@@ -357,7 +357,12 @@ impl SignResponse {
 
         let parsed = item
             .with_response_payload(|payload| {
-                common::parse_operation_output_payload(&payload, common::SIGNATURE_DATA, "Sign")
+                common::parse_operation_output_payload(
+                    &payload,
+                    common::SIGNATURE_DATA,
+                    "Sign",
+                    item.protocol_version(),
+                )
             })
             .ok_or_else(|| {
                 CryptographicOperationError::new(

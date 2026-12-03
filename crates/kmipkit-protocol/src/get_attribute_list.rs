@@ -133,7 +133,9 @@ impl GetAttributeListResponse {
         }
 
         let (unique_identifier, attribute_references) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(GetAttributeListError::MissingSuccessPayload)??;
 
         Ok(Self {
@@ -277,6 +279,7 @@ impl Error for GetAttributeListError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(UniqueIdentifier, Vec<AttributeReference>), GetAttributeListError> {
     let mut unique_identifier = None;
     let mut attribute_references = Vec::new();
@@ -287,7 +290,8 @@ fn parse_success_payload(
                 if unique_identifier.is_some() || !attribute_references.is_empty() {
                     return Err(GetAttributeListError::MalformedSuccessPayload);
                 }
-                unique_identifier = UniqueIdentifier::from_item(child);
+                unique_identifier =
+                    UniqueIdentifier::from_response_item_for_version(child, version);
                 if unique_identifier.is_none() {
                     return Err(GetAttributeListError::MalformedSuccessPayload);
                 }

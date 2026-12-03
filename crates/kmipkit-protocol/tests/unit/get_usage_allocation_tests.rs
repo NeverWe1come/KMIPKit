@@ -219,13 +219,7 @@ fn table_233_rejects_missing_duplicate_and_wrong_typed_identifier() {
 
 #[test]
 fn table_233_preserves_integer_and_open_enumeration_identifiers() {
-    for (wire_value, expected) in [
-        (Value::integer(23), UniqueIdentifier::Integer(23)),
-        (
-            Value::enumeration(0x54FF),
-            UniqueIdentifier::Enumeration(0x54FF),
-        ),
-    ] {
+    for wire_value in [Value::integer(23), Value::enumeration(0x54FF)] {
         let message = response_message(
             GET_USAGE_ALLOCATION,
             0,
@@ -233,9 +227,9 @@ fn table_233_preserves_integer_and_open_enumeration_identifiers() {
             None,
             Some(structure([item(UNIQUE_IDENTIFIER_TAG, wire_value)])),
         );
-        let actual = GetUsageAllocationResponse::try_from_response_item(response_item(&message))
-            .expect("Table 145 Unique Identifier representations remain open");
-        assert_eq!(actual.unique_identifier(), Some(&expected));
+        assert!(
+            GetUsageAllocationResponse::try_from_response_item(response_item(&message)).is_err()
+        );
     }
 }
 

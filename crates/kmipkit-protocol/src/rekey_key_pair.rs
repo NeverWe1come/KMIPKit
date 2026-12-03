@@ -283,10 +283,11 @@ impl RekeyKeyPairResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(RekeyKeyPairError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let (private_key_unique_identifier, public_key_unique_identifier) =
             if status.raw() == SUCCESS {
                 let identifiers = item
-                    .with_response_payload(|payload| parse_success_identifiers(&payload))
+                    .with_response_payload(|payload| parse_success_identifiers(&payload, version))
                     .ok_or(RekeyKeyPairError::MalformedSuccessPayload)??;
                 (Some(identifiers.0), Some(identifiers.1))
             } else {
@@ -390,6 +391,7 @@ impl Error for RekeyKeyPairError {
 
 fn parse_success_identifiers(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(UniqueIdentifier, UniqueIdentifier), RekeyKeyPairError> {
     let mut private_identifier = None;
     let mut public_identifier = None;
@@ -399,7 +401,7 @@ fn parse_success_identifiers(
                 if private_identifier.is_some() {
                     return Err(RekeyKeyPairError::MalformedSuccessPayload);
                 }
-                private_identifier = crate::lifecycle::parse_unique_identifier(field);
+                private_identifier = crate::lifecycle::parse_unique_identifier(field, version);
                 if private_identifier.is_none() {
                     return Err(RekeyKeyPairError::MalformedSuccessPayload);
                 }
@@ -408,7 +410,7 @@ fn parse_success_identifiers(
                 if public_identifier.is_some() {
                     return Err(RekeyKeyPairError::MalformedSuccessPayload);
                 }
-                public_identifier = crate::lifecycle::parse_unique_identifier(field);
+                public_identifier = crate::lifecycle::parse_unique_identifier(field, version);
                 if public_identifier.is_none() {
                     return Err(RekeyKeyPairError::MalformedSuccessPayload);
                 }

@@ -587,16 +587,7 @@ fn successful_response_preserves_enumeration_and_integer_identifier_forms() {
             Value::integer(-23),
         )),
     );
-    let typed = decode_response(&response).expect("Table 190 preserves both identifier forms");
-
-    assert_eq!(
-        typed.private_key_unique_identifier(),
-        Some(&UniqueIdentifier::Enumeration(0x8000_0021))
-    );
-    assert_eq!(
-        typed.public_key_unique_identifier(),
-        Some(&UniqueIdentifier::Integer(-23))
-    );
+    assert!(decode_response(&response).is_err());
 }
 
 #[test]

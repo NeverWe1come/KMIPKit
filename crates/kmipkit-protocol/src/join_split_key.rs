@@ -271,8 +271,10 @@ impl JoinSplitKeyResponse {
             .map_err(|_| JoinSplitKeyError::MalformedResponseItem)?;
         let unique_identifier = if status.raw() == common::SUCCESS {
             Some(
-                item.with_response_payload(|payload| parse_success_payload(&payload))
-                    .ok_or(JoinSplitKeyError::MissingSuccessPayload)??,
+                item.with_response_payload(|payload| {
+                    parse_success_payload(&payload, item.protocol_version())
+                })
+                .ok_or(JoinSplitKeyError::MissingSuccessPayload)??,
             )
         } else {
             None
@@ -379,6 +381,7 @@ fn validate_references(references: &[SplitKeyReference]) -> Result<u32, Protocol
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, JoinSplitKeyError> {
     let mut unique_identifier = None;
     for field in payload.children() {
@@ -388,7 +391,7 @@ fn parse_success_payload(
         if unique_identifier.is_some() {
             return Err(JoinSplitKeyError::MalformedSuccessPayload);
         }
-        unique_identifier = field.with_value(|value| parse_unique_identifier(&value));
+        unique_identifier = field.with_value(|value| parse_unique_identifier(&value, version));
         if unique_identifier.is_none() {
             return Err(JoinSplitKeyError::MalformedSuccessPayload);
         }
@@ -396,8 +399,11 @@ fn parse_success_payload(
     unique_identifier.ok_or(JoinSplitKeyError::MalformedSuccessPayload)
 }
 
-fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_value_view(value)
+fn parse_unique_identifier(
+    value: &ValueView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_value_for_version(value, version)
 }
 
 fn model_error(error: ModelError) -> ProtocolError {

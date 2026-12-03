@@ -10201,6 +10201,7 @@ pub(super) struct BatchIdentity {
     pub(super) get_key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
     pub(super) get_key_wrapping_spec: Option<kmipkit_protocol::RequestedKeyWrappingSpec>,
     pub(super) pkcs11_function: Option<kmipkit_protocol::Pkcs11Function>,
+    pub(super) pkcs11_interface: Option<String>,
     pub(super) create_object_type: Option<ObjectType>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
@@ -10328,6 +10329,10 @@ impl BatchIdentity {
                 ClientRequest::Pkcs11(request) => request.requested_function(),
                 _ => None,
             },
+            pkcs11_interface: match &item.request {
+                ClientRequest::Pkcs11(request) => request.requested_interface_name(),
+                _ => None,
+            },
             create_object_type: match &item.request {
                 ClientRequest::Create(request) => Some(request.object_type()),
                 _ => None,
@@ -10362,6 +10367,7 @@ impl BatchIdentity {
             get_key_wrap_type: None,
             get_key_wrapping_spec: None,
             pkcs11_function: None,
+            pkcs11_interface: None,
             create_object_type: None,
             terminal_response: item
                 .result_status()
@@ -10794,9 +10800,12 @@ fn response_outcome_with_poll_state(
     if let Some(mode) = request.ephemeral
         && item.result_status().is_some_and(|status| status.raw() == 0)
     {
+        let version = item.protocol_version();
         let shape_valid = item
             .with_response_payload(|payload| {
-                kmipkit_protocol::validate_ephemeral_response_payload(operation, mode, &payload)
+                kmipkit_protocol::validate_ephemeral_response_payload_for_version(
+                    operation, mode, &payload, version,
+                )
             })
             .unwrap_or(false);
         if !shape_valid {
@@ -10975,7 +10984,11 @@ fn response_outcome_with_poll_state(
         | DEACTIVATE_OPERATION
         | ENCAPSULATE_OPERATION
         | DECAPSULATE_OPERATION => kmip30_response_outcome(operation, item, omit_data),
-        PKCS11_OPERATION => pkcs11_response_outcome(item, request.pkcs11_function),
+        PKCS11_OPERATION => pkcs11_response_outcome(
+            item,
+            request.pkcs11_function,
+            request.pkcs11_interface.as_deref(),
+        ),
         PING_OPERATION | INTEROP_OPERATION | LOG_OPERATION | VALIDATE_OPERATION => {
             diagnostics_response_outcome(operation, item)
         }
@@ -11215,6 +11228,12 @@ fn validate_response_uid_version(
         ClientBatchOutcome::Kmip30(Kmip30OperationResponse::CreateCredential(r)) => {
             check_opt(r.result().status().raw(), r.unique_identifier())
         }
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::Encapsulate(r)) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::Decapsulate(r)) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
         ClientBatchOutcome::Revoke(r) => {
             check_opt(r.result().status().raw(), r.unique_identifier())
         }
@@ -11311,6 +11330,7 @@ fn kmip30_response_outcome(
 fn pkcs11_response_outcome(
     item: ResponseBatchItemView<'_>,
     expected_function: Option<kmipkit_protocol::Pkcs11Function>,
+    expected_interface: Option<&str>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Pkcs11,
@@ -11318,6 +11338,7 @@ fn pkcs11_response_outcome(
         move |item| {
             let response = Pkcs11Response::try_from_response_item(item)?;
             response.validate_request_function(expected_function)?;
+            response.validate_request_interface(expected_interface)?;
             Ok::<_, kmipkit_protocol::Pkcs11Error>(response)
         },
         Pkcs11Response::result,
@@ -12135,6 +12156,7 @@ fn validate_async_response(
         get_key_wrap_type: None,
         get_key_wrapping_spec: None,
         pkcs11_function: None,
+        pkcs11_interface: None,
         create_object_type: None,
         terminal_response: false,
         operation,

@@ -1589,9 +1589,22 @@ impl<'a> Pkcs11Builder<'a> {
         self
     }
 
+    /// Sets the PKCS#11 Interface as a Text String name (§6.1.37).
+    #[must_use]
+    pub fn interface_name(self, interface_name: String) -> Self {
+        self.with_interface_name(interface_name)
+    }
+
     /// Sets the PKCS#11 Correlation Value bytes.
     #[must_use]
     pub fn correlation_value(mut self, correlation: SecretBytes) -> Self {
+        self.correlation = Some(correlation);
+        self
+    }
+
+    /// Sets the PKCS#11 Correlation Value from `SecretBytes`.
+    #[must_use]
+    pub fn correlation_bytes(mut self, correlation: SecretBytes) -> Self {
         self.correlation = Some(correlation);
         self
     }
@@ -1610,6 +1623,13 @@ impl<'a> Pkcs11Builder<'a> {
         self.input_bytes = Some(input);
         self.input = None;
         self
+    }
+
+    /// Sets the PKCS#11 Input Parameters directly from opaque bytes (`ByteString`, tag `0x42015B`)
+    /// without requiring a TTLV `Structure`.
+    #[must_use]
+    pub fn input_parameter_bytes(self, input: SecretBytes) -> Self {
+        self.with_input_parameter_bytes(input)
     }
 
     /// Appends one caller-supplied extension TTLV Item.

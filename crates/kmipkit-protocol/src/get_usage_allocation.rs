@@ -109,10 +109,11 @@ impl GetUsageAllocationResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(GetUsageAllocationError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let (unique_identifier, response_ttlv) = if status.raw() == SUCCESS {
             let response_identifier = item
                 .with_response_payload(|payload| {
-                    crate::lifecycle::successful_response_identifier(&payload)
+                    crate::lifecycle::successful_response_identifier(&payload, version)
                 })
                 .ok_or(GetUsageAllocationError::MissingSuccessPayload)?;
             let unique_identifier =

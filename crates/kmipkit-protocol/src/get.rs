@@ -586,6 +586,45 @@ pub(crate) fn object_key_format_type(object: &Item) -> Option<KeyFormatType> {
     })
 }
 
+/// Scalar value of one field inside `Cryptographic Parameters` (`0x0042_002B`).
+#[doc(hidden)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RequestedCryptoParamValue {
+    Enumeration(u32),
+    Integer(i32),
+    LongInteger(i64),
+    Boolean(bool),
+    TextString(String),
+    ByteString(Vec<u8>),
+    Interval(u32),
+    DateTime(i64),
+    DateTimeExtended(i64),
+    Identifier(String),
+    Reference(String),
+    NameReference(String),
+    Unsupported,
+}
+
+impl RequestedCryptoParamValue {
+    fn from_value_view(value: &ValueView<'_>) -> Self {
+        match value {
+            ValueView::Enumeration(v) => Self::Enumeration(**v),
+            ValueView::Integer(v) => Self::Integer(**v),
+            ValueView::LongInteger(v) => Self::LongInteger(**v),
+            ValueView::Boolean(v) => Self::Boolean(**v),
+            ValueView::TextString(v) => Self::TextString((*v).to_owned()),
+            ValueView::ByteString(v) => Self::ByteString((*v).to_vec()),
+            ValueView::Interval(v) => Self::Interval(**v),
+            ValueView::DateTime(v) => Self::DateTime(**v),
+            ValueView::DateTimeExtended(v) => Self::DateTimeExtended(**v),
+            ValueView::Identifier(v) => Self::Identifier((*v).to_owned()),
+            ValueView::Reference(v) => Self::Reference((*v).to_owned()),
+            ValueView::NameReference(v) => Self::NameReference((*v).to_owned()),
+            _ => Self::Unsupported,
+        }
+    }
+}
+
 /// Summary of `Key Wrapping Specification` selectors extracted from a `Get` or `Export` request.
 #[doc(hidden)]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -594,8 +633,12 @@ pub struct RequestedKeyWrappingSpec {
     pub wrapping_method: Option<u32>,
     /// Requested `Encryption Key Information` -> `Unique Identifier`, if present.
     pub encryption_key_uid: Option<UniqueIdentifier>,
+    /// Requested `Encryption Key Information` -> `Cryptographic Parameters` fields, if present.
+    pub encryption_crypto_params: Option<Vec<(u32, RequestedCryptoParamValue)>>,
     /// Requested `MAC/Signature Key Information` -> `Unique Identifier`, if present.
     pub mac_signature_key_uid: Option<UniqueIdentifier>,
+    /// Requested `MAC/Signature Key Information` -> `Cryptographic Parameters` fields, if present.
+    pub mac_signature_crypto_params: Option<Vec<(u32, RequestedCryptoParamValue)>>,
     /// Requested `Encoding Option` Enumeration value, if present.
     pub encoding_option: Option<u32>,
 }
@@ -611,6 +654,56 @@ fn extract_key_info_uid(info_item: &Item) -> Option<UniqueIdentifier> {
     })
 }
 
+fn extract_key_info_crypto_params(
+    info_item: &Item,
+) -> Option<Vec<(u32, RequestedCryptoParamValue)>> {
+    const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
+    info_item.with_value(|value| match value {
+        ValueView::Structure(st) => st
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == CRYPTOGRAPHIC_PARAMETERS)
+            .and_then(|cp| {
+                cp.with_value(|cp_val| match cp_val {
+                    ValueView::Structure(cp_struct) => Some(
+                        cp_struct
+                            .children()
+                            .iter()
+                            .map(|field| {
+                                (
+                                    field.tag().raw(),
+                                    field.with_value(|v| {
+                                        RequestedCryptoParamValue::from_value_view(&v)
+                                    }),
+                                )
+                            })
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+            }),
+        _ => None,
+    })
+}
+
+fn crypto_params_match(
+    requested: Option<&[(u32, RequestedCryptoParamValue)]>,
+    response: Option<&[(u32, RequestedCryptoParamValue)]>,
+) -> bool {
+    let Some(req_fields) = requested else {
+        return true;
+    };
+    let Some(resp_fields) = response else {
+        return true;
+    };
+    req_fields.iter().all(|(req_tag, req_val)| {
+        *req_val != RequestedCryptoParamValue::Unsupported
+            && resp_fields
+                .iter()
+                .any(|(resp_tag, resp_val)| resp_tag == req_tag && resp_val == req_val)
+    })
+}
+
 pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> RequestedKeyWrappingSpec {
     const WRAPPING_METHOD: u32 = 0x0042_009E;
     const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
@@ -619,7 +712,9 @@ pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> Requested
 
     let mut wrapping_method = None;
     let mut encryption_key_uid = None;
+    let mut encryption_crypto_params = None;
     let mut mac_signature_key_uid = None;
+    let mut mac_signature_crypto_params = None;
     let mut encoding_option = None;
     for field in spec.view().children() {
         match field.tag().raw() {
@@ -631,9 +726,11 @@ pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> Requested
             }
             ENCRYPTION_KEY_INFORMATION => {
                 encryption_key_uid = extract_key_info_uid(field);
+                encryption_crypto_params = extract_key_info_crypto_params(field);
             }
             MAC_SIGNATURE_KEY_INFORMATION => {
                 mac_signature_key_uid = extract_key_info_uid(field);
+                mac_signature_crypto_params = extract_key_info_crypto_params(field);
             }
             ENCODING_OPTION => {
                 encoding_option = field.with_value(|v| match v {
@@ -647,7 +744,9 @@ pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> Requested
     RequestedKeyWrappingSpec {
         wrapping_method,
         encryption_key_uid,
+        encryption_crypto_params,
         mac_signature_key_uid,
+        mac_signature_crypto_params,
         encoding_option,
     }
 }
@@ -707,7 +806,9 @@ pub(crate) fn validate_key_wrap_semantics(
                                     ValueView::Structure(wd_struct) => {
                                         let mut resp_method = None;
                                         let mut resp_enc_uid = None;
+                                        let mut resp_enc_crypto_params = None;
                                         let mut resp_mac_uid = None;
+                                        let mut resp_mac_crypto_params = None;
                                         let mut resp_encoding_option = None;
                                         let mut has_resp_enc = false;
                                         let mut has_resp_mac = false;
@@ -722,10 +823,14 @@ pub(crate) fn validate_key_wrap_semantics(
                                                 ENCRYPTION_KEY_INFORMATION => {
                                                     has_resp_enc = true;
                                                     resp_enc_uid = extract_key_info_uid(child);
+                                                    resp_enc_crypto_params =
+                                                        extract_key_info_crypto_params(child);
                                                 }
                                                 MAC_SIGNATURE_KEY_INFORMATION => {
                                                     has_resp_mac = true;
                                                     resp_mac_uid = extract_key_info_uid(child);
+                                                    resp_mac_crypto_params =
+                                                        extract_key_info_crypto_params(child);
                                                 }
                                                 ENCODING_OPTION => {
                                                     resp_encoding_option =
@@ -816,6 +921,18 @@ pub(crate) fn validate_key_wrap_semantics(
                                                 ))
                                             })
                                         {
+                                            return false;
+                                        }
+                                        if !crypto_params_match(
+                                            req_spec.encryption_crypto_params.as_deref(),
+                                            resp_enc_crypto_params.as_deref(),
+                                        ) {
+                                            return false;
+                                        }
+                                        if !crypto_params_match(
+                                            req_spec.mac_signature_crypto_params.as_deref(),
+                                            resp_mac_crypto_params.as_deref(),
+                                        ) {
                                             return false;
                                         }
                                         true

@@ -153,8 +153,9 @@ impl DeleteAttributeResponse {
             });
         }
 
+        let version = item.protocol_version();
         let unique_identifier = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(DeleteAttributeError::MissingSuccessPayload)??;
 
         Ok(Self {
@@ -238,7 +239,8 @@ impl Error for DeleteAttributeError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, DeleteAttributeError> {
-    crate::attribute::parse_single_uid_response_payload(payload)
+    crate::attribute::parse_single_uid_response_payload(payload, version)
         .ok_or(DeleteAttributeError::MalformedSuccessPayload)
 }

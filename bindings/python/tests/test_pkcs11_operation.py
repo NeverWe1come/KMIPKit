@@ -511,7 +511,7 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     expected = fixture["expectedOutput"]
     function = _structure_with_integer(0x42015A, -12345)
-    interface = _structure_with_text(0x420159, "test-interface")
+    interface = _structure_with_text(0x420159, "PKCS 11")
     input_parameters = _structure_with_bytes(0x42015B, b"opaque-input")
     correlation = b"pkcs11-correlation"
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -577,7 +577,7 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
         ]
         # The official PKCS11-M test cases encode the §§7.26-7.30 fields flat.
         interface_node = _find_ttlv_node(payload[3], 0x420159)
-        assert interface_node[1:3] == (7, b"test-interface")
+        assert interface_node[1:3] == (7, b"PKCS 11")
         function_node = _find_ttlv_node(payload[3], 0x42015A)
         assert function_node[1:3] == (2, struct.pack(">i", -12345))
         correlation_node = _find_ttlv_node(payload[3], 0x4200D6)

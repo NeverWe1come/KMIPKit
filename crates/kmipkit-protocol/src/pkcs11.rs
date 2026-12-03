@@ -132,6 +132,15 @@ impl Pkcs11Request {
         extract_function_from_wrapper(&self.function)
     }
 
+    /// Returns the requested `PKCS#11 Interface` name, if explicitly specified.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn requested_interface_name(&self) -> Option<String> {
+        self.interface
+            .as_ref()
+            .and_then(|wrapper| extract_interface_name_from_wrapper(wrapper))
+    }
+
     pub(crate) fn validate_request_shape(&self) -> Result<(), Pkcs11RequestValidationFailure> {
         if !valid_builder_member(&self.function, FUNCTION, |value| {
             matches!(value, ValueView::Enumeration(_) | ValueView::Integer(_))
@@ -274,6 +283,7 @@ impl Pkcs11Response {
     ) -> Result<Self, Pkcs11Error> {
         let response = Self::try_from_response_item(item)?;
         response.validate_request_function(request.requested_function())?;
+        response.validate_request_interface(request.requested_interface_name().as_deref())?;
         Ok(response)
     }
 
@@ -297,6 +307,28 @@ impl Pkcs11Response {
             return Err(Pkcs11Error::MalformedPayload);
         }
         Ok(())
+    }
+
+    /// Validates a successful PKCS#11 response against an explicitly requested
+    /// `PKCS#11 Interface` name.
+    ///
+    /// # Errors
+    /// Returns [`Pkcs11Error::MalformedPayload`] if `Success` returns a different
+    /// interface name or omits `PKCS#11 Interface` when a non-default interface
+    /// (`!= "PKCS 11"`) was requested.
+    #[doc(hidden)]
+    pub fn validate_request_interface(&self, expected: Option<&str>) -> Result<(), Pkcs11Error> {
+        if self.result.status().raw() != 0 {
+            return Ok(());
+        }
+        let Some(req_iface) = expected else {
+            return Ok(());
+        };
+        match self.interface_name() {
+            Some(resp_iface) if resp_iface == req_iface => Ok(()),
+            None if req_iface == "PKCS 11" => Ok(()),
+            _ => Err(Pkcs11Error::MalformedPayload),
+        }
     }
 
     /// Returns the response `PKCS#11 Function` selector, if present.
@@ -473,14 +505,12 @@ fn validate_response_payload(payload: &StructureView<'_>) -> Result<(), Pkcs11Er
         }
         seen[position] = true;
         last = position;
-        let valid = field.with_value(|v| {
-            matches!(
-                (tag, v),
-                (CORRELATION | OUTPUT, ValueView::ByteString(_))
-                    | (FUNCTION, ValueView::Enumeration(_) | ValueView::Integer(_))
-                    | (RETURN, ValueView::Enumeration(_))
-                    | (INTERFACE, ValueView::TextString(_))
-            )
+        let valid = field.with_value(|v| match (tag, v) {
+            (CORRELATION | OUTPUT, ValueView::ByteString(_))
+            | (FUNCTION, ValueView::Enumeration(_) | ValueView::Integer(_))
+            | (RETURN, ValueView::Enumeration(_)) => true,
+            (INTERFACE, ValueView::TextString(s)) => !s.is_empty(),
+            _ => false,
         });
         if !valid {
             return Err(Pkcs11Error::MalformedPayload);
@@ -517,6 +547,19 @@ fn normalize_payload(payload: &StructureView<'_>) -> Result<Structure, Pkcs11Err
             .map_err(|_| Pkcs11Error::MalformedPayload)?;
     }
     Ok(normalized)
+}
+
+fn extract_interface_name_from_wrapper(wrapper: &Structure) -> Option<String> {
+    let [member] = wrapper.view().children() else {
+        return None;
+    };
+    if member.tag().raw() != INTERFACE {
+        return None;
+    }
+    member.with_value(|v| match v {
+        ValueView::TextString(s) => Some((*s).to_owned()),
+        _ => None,
+    })
 }
 
 fn valid_builder_member(

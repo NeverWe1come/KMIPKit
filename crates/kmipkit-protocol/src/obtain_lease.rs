@@ -120,9 +120,10 @@ impl ObtainLeaseResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(ObtainLeaseError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let (unique_identifier, lease_time, last_change_date) = if status.raw() == SUCCESS {
             let parsed_payload = item
-                .with_response_payload(|payload| parse_success_payload(&payload))
+                .with_response_payload(|payload| parse_success_payload(&payload, version))
                 .ok_or(ObtainLeaseError::MalformedSuccessPayload)??;
             (
                 Some(parsed_payload.unique_identifier),
@@ -241,8 +242,9 @@ struct ParsedSuccessPayload {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedSuccessPayload, ObtainLeaseError> {
-    let unique_identifier = super::lifecycle::successful_response_identifier(payload)
+    let unique_identifier = super::lifecycle::successful_response_identifier(payload, version)
         .ok_or(ObtainLeaseError::MalformedSuccessPayload)?;
     let mut lease_time = None;
     let mut last_change_date = None;

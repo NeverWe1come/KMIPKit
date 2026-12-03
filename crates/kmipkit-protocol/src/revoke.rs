@@ -270,9 +270,10 @@ impl RevokeResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(RevokeError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let unique_identifier = if status.raw() == SUCCESS {
             Some(
-                item.with_response_payload(|payload| parse_success_identifier(&payload))
+                item.with_response_payload(|payload| parse_success_identifier(&payload, version))
                     .ok_or(RevokeError::MalformedSuccessPayload)??,
             )
         } else {
@@ -358,8 +359,11 @@ impl Error for RevokeError {
     }
 }
 
-fn parse_success_identifier(payload: &StructureView<'_>) -> Result<UniqueIdentifier, RevokeError> {
-    crate::lifecycle::successful_response_identifier(payload)
+fn parse_success_identifier(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, RevokeError> {
+    crate::lifecycle::successful_response_identifier(payload, version)
         .ok_or(RevokeError::MalformedSuccessPayload)
 }
 

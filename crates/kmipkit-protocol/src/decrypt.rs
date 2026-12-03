@@ -384,7 +384,9 @@ impl DecryptResponse {
         }
 
         let parsed = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(DecryptError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -479,6 +481,7 @@ struct ParsedSuccessPayload {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedSuccessPayload, DecryptError> {
     let mut unique_identifier = None;
     let mut data = None;
@@ -490,7 +493,7 @@ fn parse_success_payload(
                 if unique_identifier.is_some() {
                     return Err(DecryptError::MalformedSuccessPayload);
                 }
-                unique_identifier = parse_unique_identifier(field);
+                unique_identifier = parse_unique_identifier(field, version);
                 if unique_identifier.is_none() {
                     return Err(DecryptError::MalformedSuccessPayload);
                 }
@@ -517,8 +520,11 @@ fn parse_success_payload(
     })
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_item(field)
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn assign_byte_string(field: &mut Option<SecretBytes>, item: &Item) -> Result<(), DecryptError> {

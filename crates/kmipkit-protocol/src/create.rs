@@ -216,6 +216,21 @@ impl UniqueIdentifier {
         }
     }
 
+    pub(crate) fn from_response_value_for_version(
+        value: &ValueView<'_>,
+        version: crate::ProtocolVersion,
+    ) -> Option<Self> {
+        Self::from_value_view(value)
+            .filter(|uid| uid.is_valid_response_identifier_for_version(version))
+    }
+
+    pub(crate) fn from_response_item_for_version(
+        item: &Item,
+        version: crate::ProtocolVersion,
+    ) -> Option<Self> {
+        Self::from_item(item).filter(|uid| uid.is_valid_response_identifier_for_version(version))
+    }
+
     /// Returns `true` when the TTLV value uses a Unique Identifier encoding.
     #[must_use]
     pub const fn is_wire_encoding(value: &ValueView<'_>) -> bool {
@@ -414,8 +429,9 @@ impl CreateResponse {
             });
         }
 
+        let version = item.protocol_version();
         let (object_type, unique_identifier) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(CreateError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -520,6 +536,7 @@ impl Error for CreateError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(ObjectType, UniqueIdentifier), CreateError> {
     let mut object_type = None;
     let mut unique_identifier = None;
@@ -539,7 +556,7 @@ fn parse_success_payload(
                 if unique_identifier.is_some() {
                     return Err(CreateError::MalformedSuccessPayload);
                 }
-                unique_identifier = parse_unique_identifier(field);
+                unique_identifier = parse_unique_identifier(field, version);
                 if unique_identifier.is_none() {
                     return Err(CreateError::MalformedSuccessPayload);
                 }
@@ -563,8 +580,11 @@ fn parse_object_type(field: &Item) -> Option<ObjectType> {
     })
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    UniqueIdentifier::from_item(field)
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn item(raw_tag: u32, value: Value) -> Result<Item, ProtocolError> {
