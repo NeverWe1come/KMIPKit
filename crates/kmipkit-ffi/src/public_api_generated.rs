@@ -41386,4 +41386,19 @@ pub(crate) const PUBLIC_API_DECLARATIONS: &[(&str, &str, &str)] = &[
         "rust-kmipkit-protocol",
         "kmipkit_protocol::named_values_generated::values::versions::v3_0::enumeration::tag::name",
     ),
+    (
+        "T093:PollRequest:original-operation:rust",
+        "rust-kmipkit-protocol",
+        "kmipkit_protocol::PollRequest::with_original_operation",
+    ),
+    (
+        "KMIPKIT-0053:group-compatibility:rust",
+        "rust-kmipkit-client",
+        "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+    ),
+    (
+        "KMIPKIT-0053:validation-report-for-version:rust",
+        "rust-kmipkit-client",
+        "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+    ),
 ];

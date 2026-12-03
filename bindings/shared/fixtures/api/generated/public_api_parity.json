@@ -261822,6 +261822,7 @@
           "kmipkit_client_execute_query_async_requests_with_options_v1",
           "kmipkit_poll_request_asynchronous_correlation_value",
           "kmipkit_poll_request_create",
+          "kmipkit_poll_request_create_with_original_operation_v1",
           "kmipkit_poll_request_release",
           "kmipkit_poll_request_t",
           "kmipkit_poll_request_to_ttlv_payload",
@@ -262068,6 +262069,7 @@
           "kmipkit_protocol::PollRequest::asynchronous_correlation_value",
           "kmipkit_protocol::PollRequest::new",
           "kmipkit_protocol::PollRequest::to_ttlv_payload",
+          "kmipkit_protocol::PollRequest::with_original_operation",
           "kmipkit_protocol::PollResponse",
           "kmipkit_protocol::PollResponse::is_pending",
           "kmipkit_protocol::PollResponse::result",
@@ -265146,7 +265148,8 @@
           "kmipkit_client_batch_item_deactivate",
           "kmipkit_client_batch_item_decapsulate",
           "kmipkit_client_batch_item_encapsulate",
-          "kmipkit_client_batch_item_obliterate"
+          "kmipkit_client_batch_item_obliterate",
+          "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1"
         ],
         "java": [
           "org.kmipkit.extensions.ClientBatchItem.createCredential",
@@ -265155,16 +265158,19 @@
           "org.kmipkit.extensions.ClientBatchItem.deactivate",
           "org.kmipkit.extensions.ClientBatchItem.decapsulate",
           "org.kmipkit.extensions.ClientBatchItem.encapsulate",
-          "org.kmipkit.extensions.ClientBatchItem.obliterate"
+          "org.kmipkit.extensions.ClientBatchItem.obliterate",
+          "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility"
         ],
         "python": [
+          "kmipkit.extensions.ClientBatchItem.with_kmip30_group_compatibility",
           "kmipkit.extensions.client_batch_item_create_credential",
           "kmipkit.extensions.client_batch_item_create_group",
           "kmipkit.extensions.client_batch_item_create_user",
           "kmipkit.extensions.client_batch_item_deactivate",
           "kmipkit.extensions.client_batch_item_decapsulate",
           "kmipkit.extensions.client_batch_item_encapsulate",
-          "kmipkit.extensions.client_batch_item_obliterate"
+          "kmipkit.extensions.client_batch_item_obliterate",
+          "kmipkit.extensions.with_kmip30_group_compatibility"
         ],
         "rust": [
           "kmipkit_client::ClientBatchItem::create_credential_draft",
@@ -265173,7 +265179,8 @@
           "kmipkit_client::ClientBatchItem::deactivate_draft",
           "kmipkit_client::ClientBatchItem::decapsulate_draft",
           "kmipkit_client::ClientBatchItem::encapsulate_draft",
-          "kmipkit_client::ClientBatchItem::obliterate_draft"
+          "kmipkit_client::ClientBatchItem::obliterate_draft",
+          "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility"
         ]
       },
       "ownerSpecId": "KMIPKIT-0053",
@@ -271567,6 +271574,7 @@
       "mappings": {
         "c": [
           "kmipkit_client_batch_item_validation_report",
+          "kmipkit_client_batch_item_validation_report_for_version_v1",
           "kmipkit_ttlv_structure_validation_report_v1",
           "kmipkit_validation_issue_view_v1_t",
           "kmipkit_validation_report_is_valid",
@@ -271577,6 +271585,7 @@
         ],
         "java": [
           "org.kmipkit.extensions.ClientBatchItem.validationReport",
+          "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
           "org.kmipkit.extensions.ValidationIssue",
           "org.kmipkit.extensions.ValidationIssue.code",
           "org.kmipkit.extensions.ValidationIssue.path",
@@ -271592,6 +271601,8 @@
         ],
         "python": [
           "kmipkit.extensions.ClientBatchItem.validation_report",
+          "kmipkit.extensions.ClientBatchItem.validation_report_for_version",
+          "kmipkit.extensions.validation_report_for_version",
           "kmipkit.validation.ValidationIssue",
           "kmipkit.validation.ValidationIssue.code",
           "kmipkit.validation.ValidationIssue.path",
@@ -271621,6 +271632,7 @@
           "kmipkit::protocol::ValidationReport::issues",
           "kmipkit::protocol::validate_structure",
           "kmipkit_client::ClientRequest::validation_report",
+          "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
           "kmipkit_protocol::ValidateKmipRequest",
           "kmipkit_protocol::ValidateKmipRequest::validate",
           "kmipkit_protocol::ValidationIssue",
@@ -1122203,6 +1122215,551 @@
       "requirementIds": [
         "KMIPKIT-0093-FR-001",
         "KMIPKIT-0093-FR-002"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Approved for implementation by the repository maintainer on 2026-10-29",
+        "kind": "feature-specification",
+        "path": "specs/009-asynchronous-operations/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "client_asynchronous_operations",
+      "declarationId": "T093:PollRequest:original-operation:c",
+      "declarationState": "declared",
+      "exportName": "kmipkit_poll_request_create_with_original_operation_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_poll_request_create_with_original_operation_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.PollRequest.create",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.async_operations.PollRequest.create",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_protocol::PollRequest::with_original_operation",
+          "packageId": "rust-kmipkit-protocol"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0009-FR-001",
+        "KMIPKIT-0009-FR-003",
+        "KMIPKIT-0009-FR-008",
+        "KMIPKIT-0009-FR-009",
+        "KMIPKIT-0009-FR-012",
+        "KMIPKIT-0043-FR-004",
+        "KMIPKIT-0043-FR-005",
+        "KMIPKIT-0043-FR-010",
+        "KMIPKIT-0043-FR-017",
+        "KMIPKIT-0043-FR-021",
+        "KMIPKIT-0043-FR-022"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation by the maintainer's Phase 5 plan.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "kmip30_draft_routes",
+      "declarationId": "KMIPKIT-0053:group-compatibility:c",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.with_kmip30_group_compatibility",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-018"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation by the maintainer's Phase 5 plan.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "kmip30_draft_routes",
+      "declarationId": "KMIPKIT-0053:group-compatibility:python-method",
+      "declarationState": "declared",
+      "exportName": "kmipkit.extensions.ClientBatchItem.with_kmip30_group_compatibility",
+      "kind": "python-export",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.with_kmip30_group_compatibility",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "python-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-018"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation by the maintainer's Phase 5 plan.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "kmip30_draft_routes",
+      "declarationId": "KMIPKIT-0053:group-compatibility:python-function",
+      "declarationState": "declared",
+      "exportName": "kmipkit.extensions.with_kmip30_group_compatibility",
+      "kind": "python-export",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.with_kmip30_group_compatibility",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "python-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-018"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved"
+      },
+      "capabilityId": "request_validation",
+      "declarationId": "KMIPKIT-0053:validation-report-for-version:c",
+      "declarationState": "verified",
+      "exportName": "kmipkit_client_batch_item_validation_report_for_version_v1",
+      "kind": "c-symbol",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_validation_report_for_version_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.validation_report_for_version",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "c-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/fluent_request_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-006",
+        "KMIPKIT-0053-FR-011",
+        "KMIPKIT-0053-FR-012"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved"
+      },
+      "capabilityId": "request_validation",
+      "declarationId": "KMIPKIT-0053:validation-report-for-version:python-method",
+      "declarationState": "verified",
+      "exportName": "kmipkit.extensions.ClientBatchItem.validation_report_for_version",
+      "kind": "python-export",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_validation_report_for_version_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.validation_report_for_version",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "python-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/fluent_request_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-006",
+        "KMIPKIT-0053-FR-009",
+        "KMIPKIT-0053-FR-011",
+        "KMIPKIT-0053-FR-012"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved"
+      },
+      "capabilityId": "request_validation",
+      "declarationId": "KMIPKIT-0053:validation-report-for-version:python-function",
+      "declarationState": "verified",
+      "exportName": "kmipkit.extensions.validation_report_for_version",
+      "kind": "python-export",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_validation_report_for_version_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.validation_report_for_version",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "python-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/fluent_request_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-006",
+        "KMIPKIT-0053-FR-009",
+        "KMIPKIT-0053-FR-011",
+        "KMIPKIT-0053-FR-012"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Approved for implementation by the repository maintainer on 2026-10-29",
+        "kind": "feature-specification",
+        "path": "specs/009-asynchronous-operations/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "client_asynchronous_operations",
+      "declarationId": "T093:PollRequest:original-operation:rust",
+      "declarationState": "declared",
+      "exportName": "kmipkit_protocol::PollRequest::with_original_operation",
+      "kind": "associated-item",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_poll_request_create_with_original_operation_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.PollRequest.create",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.async_operations.PollRequest.create",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_protocol::PollRequest::with_original_operation",
+          "packageId": "rust-kmipkit-protocol"
+        }
+      },
+      "packageId": "rust-kmipkit-protocol",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0009-FR-001",
+        "KMIPKIT-0009-FR-003",
+        "KMIPKIT-0009-FR-008",
+        "KMIPKIT-0009-FR-009",
+        "KMIPKIT-0009-FR-012",
+        "KMIPKIT-0043-FR-004",
+        "KMIPKIT-0043-FR-005",
+        "KMIPKIT-0043-FR-010",
+        "KMIPKIT-0043-FR-017",
+        "KMIPKIT-0043-FR-021",
+        "KMIPKIT-0043-FR-022"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation by the maintainer's Phase 5 plan.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "kmip30_draft_routes",
+      "declarationId": "KMIPKIT-0053:group-compatibility:rust",
+      "declarationState": "declared",
+      "exportName": "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+      "kind": "associated-item",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.with_kmip30_group_compatibility",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "rust-kmipkit-client",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-018"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "**Status**: Approved for implementation by the maintainer's Phase 5 plan.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/spec.md",
+        "status": "Approved"
+      },
+      "capabilityId": "kmip30_draft_routes",
+      "declarationId": "KMIPKIT-0053:group-compatibility:java",
+      "declarationState": "declared",
+      "exportName": "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility",
+      "kind": "java-member",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_with_kmip30_group_compatibility_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.withKmip30GroupCompatibility",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.with_kmip30_group_compatibility",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientBatchItem::with_kmip30_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "java-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/c/tests/fluent_typed_request_consumer.c",
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/conformance_review_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-018"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved"
+      },
+      "capabilityId": "request_validation",
+      "declarationId": "KMIPKIT-0053:validation-report-for-version:rust",
+      "declarationState": "verified",
+      "exportName": "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+      "kind": "associated-item",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_validation_report_for_version_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.validation_report_for_version",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "rust-kmipkit-client",
+      "parityEvidenceIds": [
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/fluent_request_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-006",
+        "KMIPKIT-0053-FR-009",
+        "KMIPKIT-0053-FR-011",
+        "KMIPKIT-0053-FR-012"
+      ]
+    },
+    {
+      "approvalSource": {
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation.",
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved"
+      },
+      "capabilityId": "request_validation",
+      "declarationId": "KMIPKIT-0053:validation-report-for-version:java",
+      "declarationState": "verified",
+      "exportName": "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
+      "kind": "java-member",
+      "languageMappings": {
+        "c": {
+          "name": "kmipkit_client_batch_item_validation_report_for_version_v1",
+          "packageId": "c-kmipkit"
+        },
+        "java": {
+          "name": "org.kmipkit.extensions.ClientBatchItem.validationReportForVersion",
+          "packageId": "java-kmipkit"
+        },
+        "python": {
+          "name": "kmipkit.extensions.ClientBatchItem.validation_report_for_version",
+          "packageId": "python-kmipkit"
+        },
+        "rust": {
+          "name": "kmipkit_client::ClientRequest::validation_report_for_version_with_group_compatibility",
+          "packageId": "rust-kmipkit-client"
+        }
+      },
+      "packageId": "java-kmipkit",
+      "parityEvidenceIds": [
+        "bindings/java/src/test/java/org/kmipkit/extensions/V3AndS2cParityTest.java",
+        "bindings/python/tests/test_v3_and_s2c_parity.py",
+        "crates/kmipkit-client/tests/unit/fluent_request_tests.rs",
+        "crates/kmipkit-ffi/tests/fluent_parity_c_tests.rs"
+      ],
+      "parityScope": "four-language",
+      "requirementIds": [
+        "KMIPKIT-0053-FR-006",
+        "KMIPKIT-0053-FR-009",
+        "KMIPKIT-0053-FR-011",
+        "KMIPKIT-0053-FR-012"
       ]
     }
   ],
