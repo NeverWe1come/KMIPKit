@@ -161,6 +161,7 @@ fn candidate_associate_response(
         .iter()
         .map(|item| BatchIdentity {
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -178,6 +179,7 @@ fn candidate_associate_response(
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: false,
             operation: item.operation,
             unique_batch_item_id: item.unique_batch_item_id.clone(),
@@ -195,6 +197,7 @@ fn candidate_associate_response(
         .iter()
         .map(|item| BatchIdentity {
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -212,6 +215,7 @@ fn candidate_associate_response(
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: false,
             operation: item.operation,
             unique_batch_item_id: item.unique_batch_item_id.clone(),

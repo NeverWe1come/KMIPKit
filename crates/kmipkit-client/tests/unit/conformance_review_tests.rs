@@ -3239,8 +3239,14 @@ fn query_extension_information_enforces_tag_type_cardinality_and_ttlv_types() {
             }
         }
 
-        // (#6) Extension Type outside 0x01..=0x0B rejected (0x00, 0x0C, 0x7F, 0x80000001)
-        for bad_type in [0x00_u32, 0x0C_u32, 0x7F_u32, 0x8000_0001_u32] {
+        // (#6) Extension Type outside versioned range rejected (0x00, 0x0F, 0x7F, 0x80000001;
+        // 0x0C..=0x0E rejected in 2.x and accepted in 3.0)
+        let bad_types: Vec<u32> = if version.major() >= 3 {
+            vec![0x00, 0x0F, 0x7F, 0x8000_0001]
+        } else {
+            vec![0x00, 0x0C, 0x0D, 0x0E, 0x0F, 0x7F, 0x8000_0001]
+        };
+        for bad_type in bad_types {
             let payload = wrap_ext(vec![ext_name(), ext_tag(0x0054_0001), ext_type(bad_type)]);
             for func in [QueryFunction::EXTENSION_MAP, QueryFunction::EXTENSION_LIST] {
                 let (mut client, _, _) = client_for(fixture(response(
@@ -3486,19 +3492,21 @@ fn existing_object_uid_and_key_format_and_object_type_match_enforced_sync_and_po
     let limits = CodecLimits::defaults();
     let async_corr: &[u8] = b"corr-9-11";
     let key_block_with_format = |fmt: u32| {
-        test_item(
-            0x0042_0040,
-            Value::structure(test_structure([
-                test_item(0x0042_0042, Value::enumeration(fmt)),
-                test_item(
-                    0x0042_0045,
-                    Value::structure(test_structure([test_item(
-                        0x0042_0043,
-                        Value::byte_string(vec![0xAA; 16]),
-                    )])),
-                ),
-            ])),
-        )
+        let mut fields = vec![
+            test_item(0x0042_0042, Value::enumeration(fmt)),
+            test_item(
+                0x0042_0045,
+                Value::structure(test_structure([test_item(
+                    0x0042_0043,
+                    Value::byte_string(vec![0xAA; 16]),
+                )])),
+            ),
+        ];
+        if fmt == 1 {
+            fields.push(test_item(0x0042_0028, Value::enumeration(3)));
+            fields.push(test_item(0x0042_002A, Value::integer(128)));
+        }
+        test_item(0x0042_0040, Value::structure(test_structure(fields)))
     };
     let symmetric_key_object = |fmt: u32| {
         test_item(
@@ -4119,7 +4127,12 @@ fn get_and_export_enforce_key_wrap_type_not_wrapped_and_wrapping_spec() {
                 )])),
             )
         };
-        let mut kb_fields = vec![test_item(0x0042_0042, Value::enumeration(1)), kv];
+        let mut kb_fields = vec![
+            test_item(0x0042_0042, Value::enumeration(1)),
+            kv,
+            test_item(0x0042_0028, Value::enumeration(3)),
+            test_item(0x0042_002A, Value::integer(128)),
+        ];
         if with_wrapping_data {
             let wrap_uid = if cfg!(test) {
                 Value::text_string("k-wrap".to_owned())
@@ -4427,6 +4440,8 @@ fn get_and_export_validate_key_wrapping_spec_method_and_key_uid_across_versions(
                     Value::structure(test_structure([
                         test_item(0x0042_0042, Value::enumeration(1)),
                         kv,
+                        test_item(0x0042_0028, Value::enumeration(3)),
+                        test_item(0x0042_002A, Value::integer(128)),
                         test_item(0x0042_0046, Value::structure(test_structure(wd_fields))),
                     ])),
                 )])),
@@ -4905,6 +4920,8 @@ fn get_and_export_validate_reference_wrapping_key_v3_and_encoding_option() {
                 Value::structure(test_structure([
                     test_item(0x0042_0042, Value::enumeration(1)),
                     test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16])),
+                    test_item(0x0042_0028, Value::enumeration(3)),
+                    test_item(0x0042_002A, Value::integer(128)),
                     test_item(0x0042_0046, Value::structure(test_structure(wd_fields))),
                 ])),
             )])),
@@ -5237,6 +5254,8 @@ fn response_unique_identifier_enforces_exact_ttlv_type_per_version() {
                                 Value::byte_string(vec![0x11; 16]),
                             )])),
                         ),
+                        test_item(0x0042_0028, Value::enumeration(3)),
+                        test_item(0x0042_002A, Value::integer(128)),
                     ])),
                 )])),
             ),
@@ -5702,6 +5721,8 @@ fn get_and_export_wrapping_cryptographic_parameters_enforced() {
         let key_block = test_structure([
             test_item(0x0042_0042, Value::enumeration(1)),
             test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16])),
+            test_item(0x0042_0028, Value::enumeration(3)),
+            test_item(0x0042_002A, Value::integer(128)),
             test_item(
                 0x0042_0046,
                 Value::structure(test_structure(wrap_data_items)),
@@ -6141,10 +6162,11 @@ fn export_get_attributes_and_key_value_attributes_enforce_strict_versioned_rules
             0x0042_008F,
             Value::structure(test_structure([test_item(
                 0x0042_0040,
-                Value::structure(test_structure([test_item(
-                    0x0042_0042,
-                    Value::enumeration(1),
-                )])),
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(1)),
+                    test_item(0x0042_0028, Value::enumeration(3)),
+                    test_item(0x0042_002A, Value::integer(128)),
+                ])),
             )])),
         )
     };
@@ -6161,6 +6183,8 @@ fn export_get_attributes_and_key_value_attributes_enforce_strict_versioned_rules
                 Value::structure(test_structure([
                     test_item(0x0042_0042, Value::enumeration(1)),
                     test_item(0x0042_0045, Value::structure(kv)),
+                    test_item(0x0042_0028, Value::enumeration(3)),
+                    test_item(0x0042_002A, Value::integer(128)),
                 ])),
             )])),
         )
@@ -6292,4 +6316,454 @@ fn export_get_attributes_and_key_value_attributes_enforce_strict_versioned_rules
             );
         }
     }
+}
+
+#[test]
+fn workstreams_1_to_6_conformance_rules_across_versions() {
+    use kmipkit_protocol::extension::{extension_information, with_tag, with_type};
+    use kmipkit_protocol::server_to_client::{
+        ServerCapabilities, ServerPutRequest, ServerQueryRequest, ServerQueryResponse,
+    };
+    use kmipkit_protocol::{
+        AddAttributeRequest, AdjustAttributeRequest, AdjustmentType, AttributeReference,
+        CreateSplitKeyRequest, CreateSplitKeyResponse, CurrentAttribute, DeleteAttributeRequest,
+        ExportRequest, GetAttributeListRequest, GetAttributesRequest, KeyFormatType,
+        ModifyAttributeRequest, NewAttribute, ObjectType, PollRequest, QueryFunction,
+        RequestMessage, SetAttributeRequest, SplitKeyMethod,
+    };
+    use kmipkit_ttlv::ItemType;
+
+    let limits = CodecLimits::defaults();
+
+    // 1. Query Extension Map: 0x0C..=0x0E allowed in 3.0, rejected in 2.0/2.1
+    let s2c_query_req = ServerQueryRequest::try_from_request_item(
+        RequestMessage::try_from_ttlv(test_structure([
+            test_item(
+                0x0042_0077,
+                Value::structure(test_structure([test_item(
+                    0x0042_0069,
+                    Value::structure(test_structure([
+                        test_item(0x0042_006A, Value::integer(3)),
+                        test_item(0x0042_006B, Value::integer(0)),
+                    ])),
+                )])),
+            ),
+            test_item(
+                0x0042_000F,
+                Value::structure(test_structure([
+                    test_item(0x0042_005C, Value::enumeration(0x18)),
+                    test_item(
+                        0x0042_0079,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0074,
+                            Value::enumeration(QueryFunction::EXTENSION_MAP.raw()),
+                        )])),
+                    ),
+                ])),
+            ),
+        ]))
+        .unwrap()
+        .batch_items()
+        .next()
+        .unwrap(),
+    )
+    .unwrap();
+    for (item_type, ok_v2, ok_v3) in [
+        (ItemType::Identifier, false, true),
+        (ItemType::Reference, false, true),
+        (ItemType::NameReference, false, true),
+    ] {
+        let mut caps = ServerCapabilities::new();
+        let ext = with_type(
+            with_tag(extension_information("ext-uid").unwrap(), 0x0054_0010).unwrap(),
+            item_type,
+        )
+        .unwrap();
+        caps.set_extension_information(vec![ext]);
+        let s2c_resp = ServerQueryResponse::try_respond(&s2c_query_req, &caps).unwrap();
+        assert_eq!(
+            s2c_resp
+                .to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+                .is_ok(),
+            ok_v2
+        );
+        assert_eq!(
+            s2c_resp
+                .to_ttlv_payload_for_version(ProtocolVersion::V3_0)
+                .is_ok(),
+            ok_v3
+        );
+    }
+
+    // 2. Create Split Key: request bounds + response count + uniqueness
+    assert!(
+        CreateSplitKeyRequest::new(
+            ObjectType::from_raw(2),
+            0,
+            1,
+            SplitKeyMethod::XOR,
+            AttributeSet::new(),
+        )
+        .into_ttlv_payload()
+        .is_err()
+    );
+    assert!(
+        CreateSplitKeyRequest::new(
+            ObjectType::from_raw(2),
+            2,
+            3,
+            SplitKeyMethod::XOR,
+            AttributeSet::new(),
+        )
+        .into_ttlv_payload()
+        .is_err()
+    );
+    for version in VERSIONS {
+        let uid_val = |s: &str| {
+            if version.major() >= 3 {
+                Value::identifier(s.to_owned())
+            } else {
+                Value::text_string(s.to_owned())
+            }
+        };
+        let req = || {
+            ClientRequest::CreateSplitKey(CreateSplitKeyRequest::new(
+                ObjectType::from_raw(2),
+                2,
+                2,
+                SplitKeyMethod::XOR,
+                AttributeSet::new(),
+            ))
+        };
+        // Duplicate UIDs rejected
+        let dup_bytes = response(
+            version,
+            0x28,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(UID, uid_val("dup")),
+                test_item(UID, uid_val("dup")),
+            ])),
+        );
+        let (mut c, _, _) = client_for(fixture(dup_bytes));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(req())).with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+        // Count mismatch (1 instead of 2) rejected
+        let one_bytes = response(
+            version,
+            0x28,
+            0,
+            None,
+            None,
+            Some(test_structure([test_item(UID, uid_val("only-one"))])),
+        );
+        let (mut c, _, _) = client_for(fixture(one_bytes));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(req())).with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+        // Exact 2 distinct UIDs accepted
+        let ok_bytes = response(
+            version,
+            0x28,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(UID, uid_val("p1")),
+                test_item(UID, uid_val("p2")),
+            ])),
+        );
+        let (mut c, _, _) = client_for(fixture(ok_bytes));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(req())).with_protocol_version(version),
+                &limits,
+            )
+            .is_ok()
+        );
+        let _ = CreateSplitKeyResponse::try_from_response_item;
+    }
+
+    // 3. KMIP 3.0 attribute ops with Reference / NameReference in single-item calls
+    for uid in [
+        UniqueIdentifier::Reference("ref-1".to_owned()),
+        UniqueIdentifier::NameReference("name-1".to_owned()),
+    ] {
+        let vendor_attr = |val: i32| {
+            test_item(
+                0x0042_0008,
+                Value::structure(test_structure([
+                    test_item(0x0042_009D, Value::text_string("com.example".to_owned())),
+                    test_item(0x0042_000A, Value::text_string("x-attr".to_owned())),
+                    test_item(0x0042_000B, Value::integer(val)),
+                ])),
+            )
+        };
+        let attr_item = vendor_attr(1);
+        let attr_item2 = vendor_attr(2);
+        let attr_ref = AttributeReference::name("com.example", "x-attr");
+        let len_ref = AttributeReference::tag(0x0042_002A);
+        let single_reqs: Vec<ClientRequest> = vec![
+            ClientRequest::AddAttribute(
+                AddAttributeRequest::new(None, NewAttribute::new(attr_item.try_clone().unwrap()))
+                    .with_unique_identifier(uid.clone()),
+            ),
+            ClientRequest::SetAttribute(
+                SetAttributeRequest::new(None, NewAttribute::new(attr_item.try_clone().unwrap()))
+                    .with_unique_identifier(uid.clone()),
+            ),
+            ClientRequest::DeleteAttribute(
+                DeleteAttributeRequest::new(None, None, Some(attr_ref.clone()))
+                    .with_unique_identifier(uid.clone()),
+            ),
+            ClientRequest::ModifyAttribute(
+                ModifyAttributeRequest::new(
+                    None,
+                    Some(CurrentAttribute::new(attr_item)),
+                    NewAttribute::new(attr_item2),
+                )
+                .with_unique_identifier(uid.clone()),
+            ),
+            ClientRequest::AdjustAttribute(
+                AdjustAttributeRequest::new(
+                    None,
+                    attr_ref,
+                    AdjustmentType::from_raw(1),
+                    Some(Value::integer(1)),
+                )
+                .with_unique_identifier(uid.clone()),
+            ),
+            ClientRequest::GetAttributes(
+                GetAttributesRequest::try_new(None, [len_ref])
+                    .unwrap()
+                    .with_unique_identifier(uid.clone()),
+            ),
+            ClientRequest::GetAttributeList(
+                GetAttributeListRequest::new(None).with_unique_identifier(uid.clone()),
+            ),
+        ];
+        for req in single_reqs {
+            let op_code = req.operation();
+            let payload = match op_code {
+                0x0B => test_structure([
+                    test_item(UID, Value::identifier("ref-1".to_owned())),
+                    test_item(
+                        0x0042_0125,
+                        Value::structure(test_structure([test_item(
+                            0x0042_002A,
+                            Value::integer(128),
+                        )])),
+                    ),
+                ]),
+                0x0C => test_structure([
+                    test_item(UID, Value::identifier("ref-1".to_owned())),
+                    test_item(0x0042_013B, Value::enumeration(0x0042_002A)),
+                ]),
+                _ => test_structure([test_item(UID, Value::identifier("ref-1".to_owned()))]),
+            };
+            let ok_resp = response(ProtocolVersion::V3_0, op_code, 0, None, None, Some(payload));
+            let (mut c, _, _) = client_for(fixture(ok_resp));
+            let res = c.execute(
+                ClientBatch::new(ClientBatchItem::new(req))
+                    .with_protocol_version(ProtocolVersion::V3_0),
+                &limits,
+            );
+            assert!(
+                res.is_ok(),
+                "op {op_code:#x} with {uid:?} should succeed in KMIP 3.0: {res:?}"
+            );
+        }
+    }
+
+    // 4. Get Attributes selection filtering (sync + Poll)
+    for version in VERSIONS {
+        let uid_v = || {
+            if version.major() >= 3 {
+                Value::identifier("k-ga".to_owned())
+            } else {
+                Value::text_string("k-ga".to_owned())
+            }
+        };
+        let req = || {
+            ClientRequest::GetAttributes(
+                GetAttributesRequest::try_new(None, [AttributeReference::tag(0x0042_0028)])
+                    .unwrap()
+                    .with_unique_identifier(if version.major() >= 3 {
+                        UniqueIdentifier::Identifier("k-ga".to_owned())
+                    } else {
+                        UniqueIdentifier::TextString("k-ga".to_owned())
+                    }),
+            )
+        };
+        let bad_ga = response(
+            version,
+            0x0B,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(UID, uid_v()),
+                test_item(
+                    0x0042_0125,
+                    Value::structure(test_structure([
+                        test_item(0x0042_0028, Value::enumeration(3)),
+                        test_item(0x0042_002A, Value::integer(128)),
+                    ])),
+                ),
+            ])),
+        );
+        let (mut c, _, _) = client_for(fixture(bad_ga));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(req())).with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+        let pending = response(version, 0x0B, 2, None, Some(b"corr-ga"), None);
+        let poll_bad = response(
+            version,
+            0x0B,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(UID, uid_v()),
+                test_item(
+                    0x0042_0125,
+                    Value::structure(test_structure([test_item(
+                        0x0042_002A,
+                        Value::integer(128),
+                    )])),
+                ),
+            ])),
+        );
+        struct QueueTransport(std::collections::VecDeque<Vec<u8>>);
+        impl kmipkit_transport::Transport for QueueTransport {
+            fn exchange(
+                &mut self,
+                _request: &[u8],
+                _max_response_bytes: usize,
+            ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+            {
+                let bytes = self.0.pop_front().unwrap();
+                Ok(kmipkit_transport::TransportResponse::new(bytes))
+            }
+        }
+        let mut c = Client::for_test(QueueTransport(std::collections::VecDeque::from([
+            pending, poll_bad,
+        ])));
+        let r1 = c
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(req()))
+                    .with_asynchronous_indicator(1)
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .unwrap();
+        assert_eq!(r1.items[0].outcome.result().status().raw(), 2);
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::Poll(PollRequest::new(
+                    b"corr-ga"
+                ),)))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+    }
+
+    // 5. Key Block Raw requires Cryptographic Algorithm & Length > 0, and AES bit/byte coherence
+    let aes_mismatch = test_item(
+        0x0042_008F,
+        Value::structure(test_structure([test_item(
+            0x0042_0040,
+            Value::structure(test_structure([
+                test_item(0x0042_0042, Value::enumeration(1)),
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::byte_string(vec![0xAA; 15]),
+                    )])),
+                ),
+                test_item(0x0042_0028, Value::enumeration(3)),
+                test_item(0x0042_002A, Value::integer(128)),
+            ])),
+        )])),
+    );
+    assert!(
+        ServerPutRequest::new(
+            kmipkit_protocol::server_to_client::PutFunction::NEW,
+            "put-bad-aes".to_owned(),
+            None,
+            aes_mismatch,
+            None,
+        )
+        .to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+        .is_err()
+    );
+
+    // 6. Versioned Key Format Type: Seed Private Key (0x18) valid in 3.0, rejected in 2.1
+    let seed_priv = test_item(
+        0x0042_0064,
+        Value::structure(test_structure([test_item(
+            0x0042_0040,
+            Value::structure(test_structure([
+                test_item(0x0042_0042, Value::enumeration(0x18)),
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::structure(test_structure([test_item(
+                            0x0042_003F,
+                            Value::byte_string(vec![0x55; 32]),
+                        )])),
+                    )])),
+                ),
+            ])),
+        )])),
+    );
+    let put_seed = ServerPutRequest::new(
+        kmipkit_protocol::server_to_client::PutFunction::NEW,
+        "put-seed".to_owned(),
+        None,
+        seed_priv,
+        None,
+    );
+    assert!(
+        put_seed
+            .to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+            .is_err()
+    );
+    assert!(
+        put_seed
+            .to_ttlv_payload_for_version(ProtocolVersion::V3_0)
+            .is_ok()
+    );
+    let (mut c21, _, _) = client_for(fixture(vec![]));
+    assert!(
+        c21.execute(
+            ClientBatch::new(ClientBatchItem::new(ClientRequest::export(
+                ExportRequest::new()
+                    .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_owned()))
+                    .with_key_format_type(KeyFormatType::from_raw(0x18)),
+            )))
+            .with_protocol_version(ProtocolVersion::V2_1),
+            &limits,
+        )
+        .is_err()
+    );
 }

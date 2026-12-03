@@ -224,7 +224,7 @@ pub(crate) fn validate_structure_for_version(
                 return Err(ManagedObjectError::IncorrectFieldType);
             }
             if field.tag().raw() == KEY_BLOCK {
-                KeyBlock::validate_item_for_version(field, version)?;
+                KeyBlock::validate_item_for_object_for_version(field, expected_tag, version)?;
             }
             if present[position] {
                 return Err(ManagedObjectError::DuplicateField);

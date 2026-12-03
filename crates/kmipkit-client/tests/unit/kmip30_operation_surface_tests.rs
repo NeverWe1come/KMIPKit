@@ -594,6 +594,7 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
 
     let identity = |operation: ClientOperation| BatchIdentity {
         query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
@@ -611,6 +612,7 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
         pkcs11_function: None,
         pkcs11_interface: None,
         create_object_type: None,
+        split_key_parts: None,
         terminal_response: false,
         operation: operation.raw(),
         unique_batch_item_id: None,

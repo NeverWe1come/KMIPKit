@@ -517,3 +517,56 @@ def test_credential_builder_keeps_owned_secret_copy_and_redacts_it() -> None:
         password.close()
         salt.close()
         attributes.close()
+
+
+def test_extension_information_accepts_kmip30_item_types() -> None:
+    for item_type in (12, 13, 14):
+        info = extensions.create_extension_information(f"ext-{item_type}")
+        updated = extensions.with_type(info, ttlv.ItemType(item_type))
+        assert updated.item_type == ttlv.ItemType(item_type)
+        updated.close()
+    info = extensions.create_extension_information("invalid")
+    with pytest.raises(errors.InvalidInputError):
+        extensions.with_type(info, 15)  # type: ignore[arg-type]
+    info.close()
+
+
+def test_attribute_builders_accept_typed_unique_identifier() -> None:
+    registry = extensions.create_client_extension_registry(
+        (), extensions.default_extension_registry_limits()
+    )
+    configuration = extensions.create_client_configuration(registry)
+    ref_uid = extensions.UniqueIdentifier.reference("ref-uid-1")
+    name_ref_uid = extensions.UniqueIdentifier.name_reference("name-ref-1")
+    with ttlv.codec_limits_defaults() as limits:
+        raw_tag = ttlv.raw_tag_from_raw(0x0042_00FD)
+        tag = ttlv.raw_tag_try_checked(raw_tag)
+        value = ttlv.ttlv_value_text_string(b"label", limits)
+        attr_item = ttlv.ttlv_item_create(tag, value, limits)
+        value.close()
+        tag.close()
+        raw_tag.close()
+        try:
+            with configuration, client.Client.create(
+                configuration, mtls_transport_config(1, _FIXTURES)
+            ) as kmip_client:
+                builders = (
+                    (kmip_client.request().add_attribute().unique_identifier(ref_uid).attribute_item(attr_item), 0x0D),
+                    (kmip_client.request().set_attribute().unique_identifier(name_ref_uid).attribute_item(attr_item), 0x31),
+                    (
+                        kmip_client.request()
+                        .delete_attribute()
+                        .unique_identifier(ref_uid)
+                        .attribute_reference(extensions.AttributeReference.tag(0x0042_00FD)),
+                        0x0F,
+                    ),
+                )
+                for builder, expected_op in builders:
+                    try:
+                        with builder.build() as item:
+                            assert item.operation == expected_op
+                    finally:
+                        builder.close()
+        finally:
+            attr_item.close()
+

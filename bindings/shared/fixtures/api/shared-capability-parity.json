@@ -810,8 +810,8 @@
           "wireType": "Integer",
           "integer": -7
         },
-        "splitKeyParts": -3,
-        "splitKeyThreshold": 4,
+        "splitKeyParts": 4,
+        "splitKeyThreshold": 3,
         "splitKeyMethod": 3735928559,
         "primeFieldSizeHex": null,
         "attributesPresent": true,
@@ -827,8 +827,8 @@
           "wireType": "Integer",
           "integer": -7
         },
-        "splitKeyParts": -3,
-        "splitKeyThreshold": 4,
+        "splitKeyParts": 4,
+        "splitKeyThreshold": 3,
         "splitKeyMethod": 3735928559,
         "primeFieldSizePresent": false,
         "attributesPresent": true,
@@ -837,7 +837,7 @@
           {"wireType": "TextString", "text": "part-a"},
           {"wireType": "TextString", "text": "part-b"},
           {"wireType": "TextString", "text": "part-c"},
-          {"wireType": "TextString", "text": "part-a"}
+          {"wireType": "TextString", "text": "part-d"}
         ],
         "resultStatus": 0,
         "resultMessage": null,
@@ -862,8 +862,8 @@
           "wireType": "Integer",
           "integer": -7
         },
-        "splitKeyParts": -3,
-        "splitKeyThreshold": 4,
+        "splitKeyParts": 4,
+        "splitKeyThreshold": 3,
         "splitKeyMethod": 3735928559,
         "primeFieldSizePresent": false,
         "attributesPresent": true,
@@ -872,7 +872,7 @@
           {"wireType": "TextString", "text": "part-a"},
           {"wireType": "TextString", "text": "part-b"},
           {"wireType": "TextString", "text": "part-c"},
-          {"wireType": "TextString", "text": "part-a"}
+          {"wireType": "TextString", "text": "part-d"}
         ],
         "resultStatus": 0,
         "resultMessage": null,

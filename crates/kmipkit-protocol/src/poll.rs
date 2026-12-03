@@ -398,10 +398,28 @@ pub fn validate_ephemeral_response_identifiers_for_version(
         | 0x0000_0022 => fields.len() == 1,
         _ => fields.is_empty(),
     };
-    count_valid
-        && fields
-            .iter()
-            .all(|field| field.tag().raw() == EPHEMERAL_UID && check_uid(field).is_some())
+    if !count_valid {
+        return false;
+    }
+    let mut seen_uids: Vec<String> = Vec::new();
+    for field in fields {
+        if field.tag().raw() != EPHEMERAL_UID {
+            return false;
+        }
+        let Some(uid) = check_uid(field) else {
+            return false;
+        };
+        if operation == 0x0000_0028 {
+            let Some(text) = uid.as_text() else {
+                return false;
+            };
+            if seen_uids.iter().any(|existing| existing == text) {
+                return false;
+            }
+            seen_uids.push(text.to_owned());
+        }
+    }
+    true
 }
 
 /// Validates KMIP 3.0 CSD02 Table 564 `Ephemeral = Unique Identifier` response

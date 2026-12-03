@@ -7,7 +7,7 @@
 use kmipkit_protocol::{
     ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ProtocolVersion, UniqueIdentifier,
 };
-use kmipkit_ttlv::{Item, RawTag, Structure};
+use kmipkit_ttlv::{Item, RawTag, Structure, ValueView};
 
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const PRIVATE_KEY_UNIQUE_IDENTIFIER: u32 = 0x0042_0066;
@@ -83,6 +83,19 @@ pub(crate) fn adapt_request_payload(
         {
             return Err(invalid_value_reason(
                 "Query Object Groups requires KMIP 2.1",
+            ));
+        }
+        if raw_tag == 0x0042_0042
+            && child.with_value(|v| {
+                matches!(
+                    v,
+                    ValueView::Enumeration(raw)
+                        if !kmipkit_protocol::is_valid_key_format_type_for_version(*raw, version)
+                )
+            })
+        {
+            return Err(invalid_value_reason(
+                "Key Format Type is not valid for the selected KMIP version",
             ));
         }
         let target_tag = if renames_private_key && raw_tag == PRIVATE_KEY_UNIQUE_IDENTIFIER {

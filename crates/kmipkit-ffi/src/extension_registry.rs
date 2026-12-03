@@ -5394,7 +5394,7 @@ fn copy_attribute_set_from_handle(handle: &Arc<Handle>) -> FfiResult<AttributeSe
     AttributeSet::try_new(items).map_err(|_| ERROR_INVALID_INPUT)
 }
 
-fn copy_unique_identifier(
+pub(crate) fn copy_unique_identifier(
     identifier: *const kmipkit_unique_identifier_v1_t,
 ) -> FfiResult<Option<UniqueIdentifier>> {
     if identifier.is_null() {

@@ -341,7 +341,7 @@ fn request_operation(request: &[u8]) -> u32 {
 fn empty_request() -> CreateSplitKeyRequest {
     CreateSplitKeyRequest::new(
         ObjectType::from_raw(7),
-        3,
+        2,
         2,
         SplitKeyMethod::XOR,
         AttributeSet::new(),
@@ -414,8 +414,15 @@ fn create_split_key_preserves_more_than_one_hundred_thousand_response_identifier
     let (transport, _) = bounded_transport(response);
     let mut client = Client::for_test(transport);
 
+    let request = CreateSplitKeyRequest::new(
+        ObjectType::from_raw(7),
+        i32::try_from(identifier_count).expect("identifier count fits i32"),
+        2,
+        SplitKeyMethod::XOR,
+        AttributeSet::new(),
+    );
     let response = client
-        .create_split_key(empty_request(), &limits)
+        .create_split_key(request, &limits)
         .expect("Rust client preserves all identifiers accepted by configured decoder limits");
     let ClientBatchOutcome::CreateSplitKeyCompleted(typed) = response.outcome() else {
         panic!("successful Create Split Key has its typed result");

@@ -1660,7 +1660,7 @@ fn s2c_notify_and_put_enforce_versioned_attributes_before_handler() {
     let valid_put_sym_key = r#"
         <SymmetricKey>
             <KeyBlock>
-                <KeyFormatType type="Enumeration" value="Raw"/>
+                <KeyFormatType type="Enumeration" value="Opaque"/>
             </KeyBlock>
         </SymmetricKey>
     "#;

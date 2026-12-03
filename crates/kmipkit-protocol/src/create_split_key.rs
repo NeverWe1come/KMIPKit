@@ -246,6 +246,12 @@ impl CreateSplitKeyRequest {
     }
 
     fn validate_client_policy(&self) -> Result<(), CreateSplitKeyError> {
+        if self.split_key_parts < 1 {
+            return Err(CreateSplitKeyError::InvalidSplitKeyParts);
+        }
+        if self.split_key_threshold < 1 || self.split_key_threshold > self.split_key_parts {
+            return Err(CreateSplitKeyError::InvalidSplitKeyThreshold);
+        }
         if self.split_key_method == SplitKeyMethod::POLYNOMIAL_SHARING_PRIME_FIELD
             && self.prime_field_size.is_none()
         {
@@ -256,6 +262,26 @@ impl CreateSplitKeyRequest {
     }
 
     fn validation_report(&self) -> ValidationReport {
+        if self.split_key_parts < 1 {
+            return crate::validation::request_issue_report(
+                "PAYLOAD-POLICY-P005",
+                "Split Key Parts",
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§6.1.12, Table 216",
+                },
+            );
+        }
+        if self.split_key_threshold < 1 || self.split_key_threshold > self.split_key_parts {
+            return crate::validation::request_issue_report(
+                "PAYLOAD-POLICY-P005",
+                "Split Key Threshold",
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§6.1.12, Table 216",
+                },
+            );
+        }
         if self.attributes_have_invalid_cardinality() {
             return crate::validation::request_issue_report(
                 "PAYLOAD-POLICY-P005",
@@ -385,6 +411,26 @@ impl CreateSplitKeyResponse {
     pub fn unique_identifiers(&self) -> &[UniqueIdentifier] {
         &self.unique_identifiers
     }
+
+    /// Validates that a successful response returns the exact number of split
+    /// key part identifiers requested by `Split Key Parts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CreateSplitKeyError::MalformedSuccessPayload`] if the response
+    /// succeeded with a count different from `expected_parts`.
+    pub fn validate_requested_parts(&self, expected_parts: i32) -> Result<(), CreateSplitKeyError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        let Ok(expected) = usize::try_from(expected_parts) else {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        };
+        if expected == 0 || self.unique_identifiers.len() != expected {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Debug for CreateSplitKeyResponse {
@@ -411,6 +457,10 @@ pub enum CreateSplitKeyError {
     MissingSuccessPayload,
     /// A Success payload has no valid Unique Identifier field.
     MalformedSuccessPayload,
+    /// `Split Key Parts` must be at least 1.
+    InvalidSplitKeyParts,
+    /// `Split Key Threshold` must be between 1 and `Split Key Parts`.
+    InvalidSplitKeyThreshold,
     /// `KMIPKit` client validation requires a caller value for the polynomial prime-field method.
     PolynomialMethodRequiresPrimeFieldSize,
 }
@@ -429,6 +479,10 @@ impl fmt::Display for CreateSplitKeyError {
             Self::MissingSuccessPayload => "successful Create Split Key result has no payload",
             Self::MalformedSuccessPayload => {
                 "successful Create Split Key response payload is malformed"
+            }
+            Self::InvalidSplitKeyParts => "Create Split Key requires Split Key Parts >= 1",
+            Self::InvalidSplitKeyThreshold => {
+                "Create Split Key requires 1 <= Split Key Threshold <= Split Key Parts"
             }
             Self::PolynomialMethodRequiresPrimeFieldSize => {
                 "Create Split Key requires explicit Prime Field Size"
@@ -455,13 +509,22 @@ fn parse_success_payload(
     payload: &StructureView<'_>,
     version: crate::ProtocolVersion,
 ) -> Result<Vec<UniqueIdentifier>, CreateSplitKeyError> {
-    let mut unique_identifiers = Vec::new();
+    let mut unique_identifiers: Vec<UniqueIdentifier> = Vec::new();
     for field in payload.children() {
         if field.tag().raw() != UNIQUE_IDENTIFIER {
             continue;
         }
         let identifier = parse_unique_identifier(field, version)
             .ok_or(CreateSplitKeyError::MalformedSuccessPayload)?;
+        let Some(text) = identifier.as_text() else {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        };
+        if unique_identifiers
+            .iter()
+            .any(|existing| existing.as_text() == Some(text))
+        {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        }
         unique_identifiers.push(identifier);
     }
     if unique_identifiers.is_empty() {

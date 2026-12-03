@@ -171,7 +171,9 @@ fn tag(raw: u32) -> kmipkit_ttlv::Tag {
 }
 
 fn key_block() -> KeyBlock {
-    KeyBlock::try_new(KeyFormatType::from_raw(1)).expect("Raw Key Format Type is valid")
+    KeyBlock::try_new(KeyFormatType::from_raw(1))
+        .expect("Raw Key Format Type is valid")
+        .with_cryptographic_properties(Some(3), Some(128))
 }
 
 fn secret_data_key_block() -> KeyBlock {
@@ -180,7 +182,9 @@ fn secret_data_key_block() -> KeyBlock {
         None,
     )
     .expect("Secret Data Key Value");
-    key_block().with_key_value(KeyBlockValue::Plaintext(key_value))
+    KeyBlock::try_new(KeyFormatType::from_raw(1))
+        .expect("Raw Key Format Type is valid")
+        .with_key_value(KeyBlockValue::Plaintext(key_value))
 }
 
 fn transparent_material_item(format_raw: u32, fields: impl IntoIterator<Item = Item>) -> Item {

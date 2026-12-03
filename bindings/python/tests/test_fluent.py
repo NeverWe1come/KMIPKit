@@ -389,6 +389,8 @@ def _lifecycle_response(operation: int, identifier: bytes) -> bytes:
                 0x420045,
                 _item(0x420043, 8, bytes(range(32))),
             ),
+            _item(0x420028, 5, struct.pack(">I", 3)),
+            _item(0x42002A, 2, struct.pack(">i", 256)),
         )
         payload_fields = [
             _item(0x420057, 5, struct.pack(">I", 2)),

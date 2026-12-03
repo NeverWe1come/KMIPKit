@@ -5623,7 +5623,7 @@ fn ffi_locate_response_clears_payload_for_failure_and_wrong_operation() {
                 0x0042_008f,
                 [ttlv_structure(
                     0x0042_0040,
-                    [ttlv_enumeration(0x0042_0042, 1)],
+                    [ttlv_enumeration(0x0042_0042, 2)],
                 )],
             ),
         ],

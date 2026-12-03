@@ -401,6 +401,7 @@ impl QueryResponseField {
 /// The typed result of one KMIP Query response.
 pub struct QueryResponse {
     result: KmipOperationResult,
+    version: crate::ProtocolVersion,
     empty_payload: bool,
     fields: Vec<QueryResponseField>,
 }
@@ -427,17 +428,18 @@ impl QueryResponse {
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(QueryError::InvalidOperationResult)?;
 
+        let version = item.protocol_version();
         if status.raw() != SUCCESS {
             return Ok(Self {
                 result,
+                version,
                 empty_payload: false,
                 fields: Vec::new(),
             });
         }
 
-        let version = item.protocol_version();
         let parsed = item
-            .with_response_payload(|payload| parse_response_payload(&payload))
+            .with_response_payload(|payload| parse_response_payload(&payload, version))
             .ok_or(QueryError::MissingResponsePayload)??;
         for field in &parsed.fields {
             if let QueryResponseField::DefaultsInformation(di) = field
@@ -448,6 +450,7 @@ impl QueryResponse {
         }
         Ok(Self {
             result,
+            version,
             empty_payload: parsed.empty_payload,
             fields: parsed.fields,
         })
@@ -529,7 +532,9 @@ impl QueryResponse {
                     self.credential_information().next().is_some()
                 }
                 QueryFunction::EXTENSION_MAP => self.extension_information().all(|item| {
-                    item.with_value(|v| extension_information_is_well_formed(&v, true))
+                    item.with_value(|v| {
+                        extension_information_is_well_formed_for_version(&v, true, self.version)
+                    })
                 }),
                 _ => true,
             };
@@ -695,6 +700,7 @@ struct ParsedResponsePayload {
 // absence is tolerated.
 fn parse_response_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedResponsePayload, QueryError> {
     if payload.children().is_empty() {
         return Ok(ParsedResponsePayload {
@@ -719,7 +725,7 @@ fn parse_response_payload(
             return Err(QueryError::RepeatedSingletonField);
         }
 
-        let parsed = field.with_value(|value| parse_known_response_field(tag, value))?;
+        let parsed = field.with_value(|value| parse_known_response_field(tag, value, version))?;
         fields.push(parsed);
     }
 
@@ -732,6 +738,7 @@ fn parse_response_payload(
 fn parse_known_response_field(
     tag: u32,
     value: ValueView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<QueryResponseField, QueryError> {
     let invalid = || QueryError::MalformedResponsePayload;
     let enumeration = || match value {
@@ -759,7 +766,7 @@ fn parse_known_response_field(
         APPLICATION_NAMESPACE => Ok(QueryResponseField::ApplicationNamespace(text()?)),
         EXTENSION_INFORMATION => {
             structure()?;
-            if !extension_information_is_well_formed(&value, false) {
+            if !extension_information_is_well_formed_for_version(&value, false, version) {
                 return Err(invalid());
             }
             Ok(QueryResponseField::ExtensionInformation(clone_item(
@@ -844,9 +851,10 @@ fn validate_defaults_information_attributes(
     })
 }
 
-pub(crate) fn extension_information_is_well_formed(
+pub(crate) fn extension_information_is_well_formed_for_version(
     value: &ValueView<'_>,
     require_map_fields: bool,
+    version: crate::ProtocolVersion,
 ) -> bool {
     const EXTENSION_NAME: u32 = 0x0042_00A5;
     const EXTENSION_TAG: u32 = 0x0042_00A6;
@@ -885,8 +893,13 @@ pub(crate) fn extension_information_is_well_formed(
                 tag_count += 1;
             }
             EXTENSION_TYPE => {
+                let max_type = if version.major() >= 3 {
+                    0x0000_000E
+                } else {
+                    0x0000_000B
+                };
                 let valid_type = field.with_value(|v| {
-                    matches!(v, ValueView::Enumeration(raw) if (0x0000_0001..=0x0000_000B).contains(raw))
+                    matches!(v, ValueView::Enumeration(raw) if (0x0000_0001..=max_type).contains(raw))
                 });
                 if !valid_type || type_count >= 1 {
                     return false;

@@ -29,7 +29,12 @@ def _get_attributes_response_message() -> bytes:
             ttlv_structure(
                 0x0042_0125,
                 ttlv_item(0x0042_002F, 9, struct.pack(">q", 19)),
-                ttlv_item(0x0042_00FD, 7, b"KMIPKit comment"),
+                ttlv_structure(
+                    0x0042_0008,
+                    ttlv_item(0x0042_009D, 7, b"KMIPKit"),
+                    ttlv_item(0x0042_000A, 7, b"Comment"),
+                    ttlv_item(0x0042_000B, 7, b"KMIPKit comment"),
+                ),
             ),
         ),
     )

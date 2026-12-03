@@ -19,10 +19,50 @@ const KEY_BLOCK: u32 = 0x0042_0040;
 const KEY_COMPRESSION_TYPE: u32 = 0x0042_0041;
 const KEY_FORMAT_TYPE: u32 = 0x0042_0042;
 const KEY_VALUE: u32 = 0x0042_0045;
+const KEY_MATERIAL: u32 = 0x0042_0043;
+const KEY_TAG: u32 = 0x0042_003F;
 const CRYPTOGRAPHIC_ALGORITHM: u32 = 0x0042_0028;
 const CRYPTOGRAPHIC_LENGTH: u32 = 0x0042_002A;
 const KEY_WRAPPING_DATA: u32 = 0x0042_0046;
 const ATTRIBUTES: u32 = 0x0042_0125;
+
+const SYMMETRIC_KEY_TAG: u32 = 0x0042_008F;
+const PRIVATE_KEY_TAG: u32 = 0x0042_0064;
+const PUBLIC_KEY_TAG: u32 = 0x0042_006D;
+const SPLIT_KEY_TAG: u32 = 0x0042_0089;
+
+const ALG_AES: u32 = 0x0000_0003;
+const ALG_CAMELLIA: u32 = 0x0000_0011;
+const ALG_CHACHA20: u32 = 0x0000_001C;
+const ALG_ARIA: u32 = 0x0000_0029;
+const ALG_SEED: u32 = 0x0000_002A;
+const ALG_SM4: u32 = 0x0000_002D;
+
+/// Returns whether `raw` is a valid KMIP `Key Format Type` Enumeration for
+/// `version` (Table 461 in 2.0/2.1, Table 575 adding `Seed Private Key` in 3.0,
+/// plus vendor extensions `0x8000_0000..=0x8FFF_FFFF`).
+#[must_use]
+pub const fn is_valid_key_format_type_for_version(
+    raw: u32,
+    version: crate::ProtocolVersion,
+) -> bool {
+    is_valid_key_format_type_for_opt_version(raw, Some(version))
+}
+
+const fn is_valid_key_format_type_for_opt_version(
+    raw: u32,
+    version: Option<crate::ProtocolVersion>,
+) -> bool {
+    match raw {
+        0x0000_0001..=0x0000_000D | 0x0000_0014..=0x0000_0017 => true,
+        0x0000_0018 => match version {
+            Some(v) => v.major() >= 3,
+            None => true,
+        },
+        0x8000_0000..=0x8FFF_FFFF => true,
+        _ => false,
+    }
+}
 
 /// A Key Value encoded as plaintext Structure or wrapped Byte String.
 pub enum KeyBlockValue {
@@ -105,11 +145,13 @@ impl KeyBlock {
         })
     }
 
-    pub(crate) fn validate_item_for_version(
+    pub(crate) fn validate_item_for_object_for_version(
         item: &Item,
+        object_tag: u32,
         version: Option<crate::ProtocolVersion>,
     ) -> Result<(), ManagedObjectError> {
-        parse_key_block(item, version).map(|_| ())
+        let parsed = parse_key_block(item, version)?;
+        validate_object_key_block_constraints(item, object_tag, &parsed)
     }
 
     pub(crate) fn has_cryptographic_properties_item(
@@ -471,6 +513,9 @@ fn parse_key_block(
             return Err(ManagedObjectError::InvalidFieldCombination);
         }
         let format = key_format_type.ok_or(ManagedObjectError::IncorrectFieldType)?;
+        if !is_valid_key_format_type_for_opt_version(format.raw(), version) {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
         if value_type == Some(ItemType::Structure) {
             let key_value = structure
                 .children()
@@ -487,6 +532,116 @@ fn parse_key_block(
             key_value_present: value_type.is_some(),
         })
     })
+}
+
+fn validate_object_key_block_constraints(
+    item: &Item,
+    object_tag: u32,
+    parsed: &ParsedKeyBlock,
+) -> Result<(), ManagedObjectError> {
+    let is_crypto_key = matches!(
+        object_tag,
+        SYMMETRIC_KEY_TAG | PRIVATE_KEY_TAG | PUBLIC_KEY_TAG | SPLIT_KEY_TAG
+    );
+    if !is_crypto_key {
+        return Ok(());
+    }
+    if parsed.key_format_type.raw() == 0x0000_0001 {
+        if parsed.cryptographic_algorithm.is_none()
+            || !parsed.cryptographic_length.is_some_and(|len| len > 0)
+        {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
+    }
+    if object_tag != SYMMETRIC_KEY_TAG
+        || !matches!(parsed.key_format_type.raw(), 0x0000_0001 | 0x0000_0007)
+    {
+        return Ok(());
+    }
+    item.with_value(|value| {
+        let ValueView::Structure(structure) = value else {
+            return Ok(());
+        };
+        let has_wrapping = structure
+            .children()
+            .iter()
+            .any(|child| child.tag().raw() == KEY_WRAPPING_DATA);
+        if has_wrapping {
+            return Ok(());
+        }
+        let Some(key_value) = structure
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == KEY_VALUE)
+        else {
+            return Ok(());
+        };
+        if key_value.item_type() != ItemType::Structure {
+            return Ok(());
+        }
+        let Some(key_bytes_len) =
+            unwrapped_symmetric_key_material_len(key_value, parsed.key_format_type.raw())
+        else {
+            return Ok(());
+        };
+        validate_symmetric_key_material_length(
+            parsed.cryptographic_algorithm,
+            parsed.cryptographic_length,
+            key_bytes_len,
+        )
+    })
+}
+
+fn unwrapped_symmetric_key_material_len(key_value: &Item, format: u32) -> Option<usize> {
+    key_value.with_value(|value| {
+        let ValueView::Structure(kv_fields) = value else {
+            return None;
+        };
+        let key_material = kv_fields
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == KEY_MATERIAL)?;
+        key_material.with_value(|km_val| match (format, km_val) {
+            (0x0000_0001, ValueView::ByteString(bytes)) => Some(bytes.len()),
+            (0x0000_0007, ValueView::Structure(km_fields)) => {
+                let key_item = km_fields
+                    .children()
+                    .iter()
+                    .find(|child| child.tag().raw() == KEY_TAG)?;
+                key_item.with_value(|v| match v {
+                    ValueView::ByteString(bytes) => Some(bytes.len()),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+    })
+}
+
+fn validate_symmetric_key_material_length(
+    algorithm: Option<u32>,
+    length_bits: Option<i32>,
+    key_bytes_len: usize,
+) -> Result<(), ManagedObjectError> {
+    let (Some(alg), Some(bits)) = (algorithm, length_bits) else {
+        return Ok(());
+    };
+    let expected_valid_bits = match alg {
+        ALG_AES | ALG_CAMELLIA | ALG_ARIA => matches!(bits, 128 | 192 | 256),
+        ALG_CHACHA20 => bits == 256,
+        ALG_SEED | ALG_SM4 => bits == 128,
+        _ => return Ok(()),
+    };
+    if !expected_valid_bits {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    let Ok(expected_bits) = usize::try_from(bits) else {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    };
+    if key_bytes_len.checked_mul(8) != Some(expected_bits) {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    Ok(())
 }
 
 /// A plaintext Key Value Structure containing Key Material and optional Attributes.

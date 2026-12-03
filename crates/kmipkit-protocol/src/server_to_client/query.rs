@@ -637,14 +637,15 @@ impl ServerQueryResponse {
                 let info = match query {
                     ExtensionQuery::List => extension::extension_information(info.name())?,
                     ExtensionQuery::Map => {
-                        validate_extension_mapping(info)?;
+                        validate_extension_mapping_for_version(info, version)?;
                         info.clone()
                     }
                 };
                 let fields = extension::to_ttlv(info)?;
-                if !crate::query::extension_information_is_well_formed(
+                if !crate::query::extension_information_is_well_formed_for_version(
                     &ValueView::Structure(fields.view()),
                     matches!(query, ExtensionQuery::Map),
+                    version,
                 ) {
                     return Err(invalid_extension_information(
                         "Extension Information violates KMIP schema constraints",
@@ -756,12 +757,31 @@ impl ServerQueryResponse {
 }
 
 fn validate_extension_mapping(information: &ExtensionInformation) -> Result<(), ProtocolError> {
+    validate_extension_mapping_range(information, true)
+}
+
+fn validate_extension_mapping_for_version(
+    information: &ExtensionInformation,
+    version: ProtocolVersion,
+) -> Result<(), ProtocolError> {
+    validate_extension_mapping_range(information, version.major() >= 3)
+}
+
+fn validate_extension_mapping_range(
+    information: &ExtensionInformation,
+    allow_kmip_3_types: bool,
+) -> Result<(), ProtocolError> {
     if !information
         .tag()
         .is_some_and(|tag| (0x0054_0000..=0x0054_FFFF).contains(&tag))
     {
         return Err(invalid_extension_information(
             "extension map requires a tag in the extension range",
+        ));
+    }
+    if information.name().is_empty() {
+        return Err(invalid_extension_information(
+            "Extension Information requires non-empty Extension Name",
         ));
     }
     match information.item_type() {
@@ -781,9 +801,16 @@ fn validate_extension_mapping(information: &ExtensionInformation) -> Result<(), 
             | ItemType::Interval
             | ItemType::DateTimeExtended,
         ) => Ok(()),
-        Some(_) => Err(invalid_extension_information(
-            "extension type must be in assigned Item Type range 0x01..=0x0B",
-        )),
+        Some(ItemType::Identifier | ItemType::Reference | ItemType::NameReference)
+            if allow_kmip_3_types =>
+        {
+            Ok(())
+        }
+        Some(_) => Err(invalid_extension_information(if allow_kmip_3_types {
+            "extension type must be in assigned Item Type range 0x01..=0x0E"
+        } else {
+            "extension type must be in assigned Item Type range 0x01..=0x0B"
+        })),
     }
 }
 

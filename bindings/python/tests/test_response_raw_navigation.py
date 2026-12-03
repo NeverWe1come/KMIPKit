@@ -60,7 +60,7 @@ def _response_message() -> bytes:
     )
     key_block = ttlv_structure(
         0x420040,
-        ttlv_enumeration(0x420042, 1),
+        ttlv_enumeration(0x420042, 2),
         ttlv_structure(0x420045, ttlv_item(0x420043, 8, b"opaque-key-material")),
         ttlv_structure(
             0x540001,

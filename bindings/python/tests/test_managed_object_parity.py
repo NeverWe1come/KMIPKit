@@ -467,7 +467,13 @@ def test_dispatches_all_nine_known_object_types_and_reads_key_structures():
 
         def key_block() -> ttlv.TtlvItem:
             return _structure_with_children(
-                0x0042_0040, limits, [enum(0x0042_0042, 1)]
+                0x0042_0040,
+                limits,
+                [
+                    enum(0x0042_0042, 1),
+                    enum(0x0042_0028, 3),
+                    _item(0x0042_002A, ttlv.ttlv_value_integer(128), limits),
+                ],
             )
 
         def secret_data_key_block() -> ttlv.TtlvItem:
@@ -699,7 +705,15 @@ def test_named_object_constructors_read_all_object_specific_fields():
             return _item(raw_tag, ttlv.ttlv_value_byte_string(raw, limits), limits)
 
         def key_block() -> ttlv.TtlvItem:
-            return _structure_with_children(0x0042_0040, limits, [enum(0x0042_0042, 1)])
+            return _structure_with_children(
+                0x0042_0040,
+                limits,
+                [
+                    enum(0x0042_0042, 1),
+                    enum(0x0042_0028, 3),
+                    _item(0x0042_002A, ttlv.ttlv_value_integer(128), limits),
+                ],
+            )
 
         def secret_data_key_block() -> ttlv.TtlvItem:
             key_value = _structure_with_children(
@@ -883,7 +897,11 @@ def test_managed_key_readers_cover_transparent_fields_and_wrapping_metadata():
 
         split_key_block = _structure_with_children(
             0x0042_0040, limits,
-            [_item(0x0042_0042, ttlv.ttlv_value_enumeration(1), limits)],
+            [
+                _item(0x0042_0042, ttlv.ttlv_value_enumeration(1), limits),
+                _item(0x0042_0028, ttlv.ttlv_value_enumeration(3), limits),
+                _item(0x0042_002A, ttlv.ttlv_value_integer(128), limits),
+            ],
         )
         try:
             with ManagedObject.split_key(

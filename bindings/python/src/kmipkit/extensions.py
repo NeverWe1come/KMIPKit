@@ -1631,7 +1631,7 @@ def with_tag(information: ExtensionInformation, tag: int) -> ExtensionInformatio
 def with_type(
     information: ExtensionInformation, item_type: ttlv.ItemType
 ) -> ExtensionInformation:
-    if not isinstance(item_type, ttlv.ItemType) or not 1 <= int(item_type) <= 11:
+    if not isinstance(item_type, ttlv.ItemType) or not 1 <= int(item_type) <= 14:
         errors.raise_for_status(4)
     return _with_information(
         information,

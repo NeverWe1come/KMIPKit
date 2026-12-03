@@ -464,7 +464,7 @@ fn quickstart_get_response_bytes() -> Vec<u8> {
             text_string(0x0042_0094, "object-123"),
             structure(
                 0x0042_008F,
-                [structure(0x0042_0040, [enumeration(0x0042_0042, 1)])],
+                [structure(0x0042_0040, [enumeration(0x0042_0042, 2)])],
             ),
         ],
     );

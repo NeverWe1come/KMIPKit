@@ -182,7 +182,7 @@ fn batch_response(
                         Value::structure(test_structure([test_item(
                             KEY_BLOCK,
                             Value::structure(test_structure([
-                                test_item(KEY_FORMAT_TYPE, Value::enumeration(1)),
+                                test_item(KEY_FORMAT_TYPE, Value::enumeration(2)),
                                 test_item(
                                     KEY_VALUE,
                                     Value::structure(test_structure([test_item(

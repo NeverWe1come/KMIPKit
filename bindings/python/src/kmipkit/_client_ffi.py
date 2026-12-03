@@ -343,6 +343,7 @@ else:
     void kmipkit_create_key_pair_builder_release(kmipkit_create_key_pair_builder_t *);
     int32_t kmipkit_set_attribute_builder_create(kmipkit_set_attribute_builder_t **);
     int32_t kmipkit_set_attribute_builder_set_unique_identifier(kmipkit_set_attribute_builder_t *, const uint8_t *, uint64_t);
+    int32_t kmipkit_set_attribute_builder_set_unique_identifier_v1(kmipkit_set_attribute_builder_t *, const kmipkit_unique_identifier_v1_t *);
     int32_t kmipkit_set_attribute_builder_add_attribute_item(kmipkit_set_attribute_builder_t *, kmipkit_ttlv_item_t *);
     int32_t kmipkit_set_attribute_builder_add_catalogued_attribute(kmipkit_set_attribute_builder_t *, uint32_t, kmipkit_ttlv_value_t *);
     int32_t kmipkit_set_attribute_builder_add_vendor_attribute(kmipkit_set_attribute_builder_t *, const uint8_t *, uint64_t, const uint8_t *, uint64_t, kmipkit_ttlv_item_t *);
@@ -354,6 +355,7 @@ else:
     void kmipkit_set_attribute_builder_release(kmipkit_set_attribute_builder_t *);
     int32_t kmipkit_add_attribute_builder_create(kmipkit_add_attribute_builder_t **);
     int32_t kmipkit_add_attribute_builder_set_unique_identifier(kmipkit_add_attribute_builder_t *, const uint8_t *, uint64_t);
+    int32_t kmipkit_add_attribute_builder_set_unique_identifier_v1(kmipkit_add_attribute_builder_t *, const kmipkit_unique_identifier_v1_t *);
     int32_t kmipkit_add_attribute_builder_add_attribute_item(kmipkit_add_attribute_builder_t *, kmipkit_ttlv_item_t *);
     int32_t kmipkit_add_attribute_builder_add_catalogued_attribute(kmipkit_add_attribute_builder_t *, uint32_t, kmipkit_ttlv_value_t *);
     int32_t kmipkit_add_attribute_builder_add_vendor_attribute(kmipkit_add_attribute_builder_t *, const uint8_t *, uint64_t, const uint8_t *, uint64_t, kmipkit_ttlv_item_t *);
@@ -365,6 +367,7 @@ else:
     void kmipkit_add_attribute_builder_release(kmipkit_add_attribute_builder_t *);
     int32_t kmipkit_delete_attribute_builder_create(kmipkit_delete_attribute_builder_t **);
     int32_t kmipkit_delete_attribute_builder_set_unique_identifier(kmipkit_delete_attribute_builder_t *, const uint8_t *, uint64_t);
+    int32_t kmipkit_delete_attribute_builder_set_unique_identifier_v1(kmipkit_delete_attribute_builder_t *, const kmipkit_unique_identifier_v1_t *);
     int32_t kmipkit_delete_attribute_builder_set_current_attribute_item(kmipkit_delete_attribute_builder_t *, kmipkit_ttlv_item_t *);
     int32_t kmipkit_delete_attribute_builder_set_catalogued_attribute(kmipkit_delete_attribute_builder_t *, uint32_t, kmipkit_ttlv_value_t *);
     int32_t kmipkit_delete_attribute_builder_set_vendor_attribute(kmipkit_delete_attribute_builder_t *, const uint8_t *, uint64_t, const uint8_t *, uint64_t, kmipkit_ttlv_item_t *);

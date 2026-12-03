@@ -76,6 +76,113 @@ impl ServerNotifyRequest {
         &self.deleted_attribute_references
     }
 
+    /// Encodes the Notify request payload for `version` (§6.2.2).
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ProtocolError` if the Unique Identifier is empty, invalid for
+    /// `version`, or TTLV structure construction fails.
+    pub fn to_ttlv_payload_for_version(
+        &self,
+        version: crate::ProtocolVersion,
+    ) -> Result<Structure, ProtocolError> {
+        let uid = if let Some(uid) = &self.unique_identifier_value {
+            uid.clone().for_major_version(version.major())
+        } else if version.major() >= 3 {
+            UniqueIdentifier::Identifier(self.unique_identifier.clone())
+        } else {
+            UniqueIdentifier::TextString(self.unique_identifier.clone())
+        };
+        if !uid.is_valid_response_identifier_for_version(version)
+            || uid.as_text().is_some_and(str::is_empty)
+        {
+            return Err(ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Notify request requires a non-empty Unique Identifier valid for version",
+                ),
+            ));
+        }
+        let mut structure = Structure::new();
+        structure
+            .try_push(crate::asynchronous::item(
+                UNIQUE_IDENTIFIER,
+                uid.into_value(),
+            )?)
+            .map_err(|e| {
+                ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    e,
+                )
+            })?;
+        if let Some(attributes) = &self.attributes {
+            if !crate::attribute::validate_attributes_structure_for_version(
+                &attributes.view(),
+                version,
+            ) {
+                return Err(ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidSchema,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "Notify Attributes violate version constraints",
+                    ),
+                ));
+            }
+            let cloned = crate::asynchronous::item(
+                ATTRIBUTES,
+                kmipkit_ttlv::Value::structure(crate::attribute::clone_structure(
+                    &attributes.view(),
+                )?),
+            )?;
+            structure.try_push(cloned).map_err(|e| {
+                ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    e,
+                )
+            })?;
+        }
+        if !self.attribute_reference_items.is_empty() {
+            for attr_ref in &self.attribute_reference_items {
+                let cloned = attr_ref.try_clone().map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+                structure.try_push(cloned).map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+            }
+        } else {
+            for attr_ref in &self.deleted_attribute_references {
+                let cloned = crate::attribute::clone_structure(&attr_ref.view())?;
+                structure
+                    .try_push(crate::asynchronous::item(
+                        DELETED_ATTRIBUTE_REFERENCE,
+                        kmipkit_ttlv::Value::structure(cloned),
+                    )?)
+                    .map_err(|e| {
+                        ProtocolError::new(
+                            crate::ProtocolErrorKind::InvalidValue,
+                            crate::ProtocolCauseCategory::InvalidValue,
+                            e,
+                        )
+                    })?;
+            }
+        }
+        Ok(structure)
+    }
+
     /// Parses a server-to-client Notify request from a request batch item.
     ///
     /// # Errors

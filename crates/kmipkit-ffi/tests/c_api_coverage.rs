@@ -3353,7 +3353,7 @@ const GET_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0042,
-        value: V::Enumeration(0xf123_4567),
+        value: V::Enumeration(0x8123_4567),
     },
     RequestBuilderWireField {
         tag: 0x0042_00f8,
@@ -3371,7 +3371,7 @@ const EXPORT_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0042,
-        value: V::Enumeration(0xfedc_ba98),
+        value: V::Enumeration(0x8000_ba98),
     },
     RequestBuilderWireField {
         tag: 0x0042_00f8,
@@ -4433,7 +4433,7 @@ fn c_request_contains_exact_export_selectors(encoded: &[u8]) -> bool {
                     })
                     && children[1].tag().raw() == KEY_FORMAT_TYPE
                     && children[1].with_value(|value| {
-                        matches!(value, ValueView::Enumeration(actual) if *actual == 0xfedc_ba98)
+                        matches!(value, ValueView::Enumeration(actual) if *actual == 0x8000_ba98)
                     })
                     && children[2].tag().raw() == KEY_WRAP_TYPE
                     && children[2].with_value(|value| {
@@ -5689,7 +5689,7 @@ fn export_response_item() -> Vec<u8> {
                         [structure(
                             0x0042_0040,
                             [
-                                enumeration(0x0042_0042, 0xfedc_ba98),
+                                enumeration(0x0042_0042, 0x8000_ba98),
                                 ttlv_item(0x0042_0045, 0x08, &[0xde, 0xad, 0x00, 0xff]),
                                 structure(
                                     0x0042_0046,

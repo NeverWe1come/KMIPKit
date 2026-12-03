@@ -372,13 +372,14 @@ fn extension_map_requires_complete_metadata_and_a_versioned_item_type() {
         ItemType::NameReference,
     )]);
     let response = ServerQueryResponse::respond(&request, &caps);
-    for version in [
-        ProtocolVersion::V2_0,
-        ProtocolVersion::V2_1,
-        ProtocolVersion::V3_0,
-    ] {
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
         assert!(response.to_ttlv_payload_for_version(version).is_err());
     }
+    assert!(
+        response
+            .to_ttlv_payload_for_version(ProtocolVersion::V3_0)
+            .is_ok()
+    );
 }
 
 #[test]

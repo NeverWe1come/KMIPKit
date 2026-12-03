@@ -496,7 +496,7 @@ fn split_key_builder_preserves_failure_and_pending_correlation_without_follow_up
 
 #[test]
 fn split_key_builder_preserves_options_and_transport_delivery_state() {
-    let response = response_bytes(0, &["one-part"], None, None, None);
+    let response = response_bytes(0, &["part-1", "part-2", "part-3"], None, None, None);
     let observed_options = Rc::new(RefCell::new(Vec::new()));
     let (mut client, transport, _) = client_for_with_options_observer(
         ExchangeScript::Success {

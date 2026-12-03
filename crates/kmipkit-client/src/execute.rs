@@ -1171,8 +1171,12 @@ impl ClientRequest {
             Self::Activate(request) => {
                 Self::id_placeholder_is_selected(request.unique_identifier())
             }
-            Self::AddAttribute(request) => request.unique_identifier().is_none(),
-            Self::AdjustAttribute(request) => request.unique_identifier().is_none(),
+            Self::AddAttribute(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
+            Self::AdjustAttribute(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
             Self::Archive(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
             // Certify's direct Unique Identifier identifies the public key
             // when the request value is omitted, but an explicit Enumeration(1)
@@ -1184,7 +1188,9 @@ impl ClientRequest {
                 ))
             ),
             Self::Check(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
-            Self::DeleteAttribute(request) => request.unique_identifier().is_none(),
+            Self::DeleteAttribute(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
             Self::Destroy(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
             Self::ObtainLease(request) => {
                 Self::id_placeholder_is_selected(request.unique_identifier())
@@ -1205,8 +1211,12 @@ impl ClientRequest {
             Self::Recover(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
             Self::Revoke(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
             Self::Get(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
-            Self::GetAttributes(request) => request.unique_identifier().is_none(),
-            Self::GetAttributeList(request) => request.unique_identifier().is_none(),
+            Self::GetAttributes(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
+            Self::GetAttributeList(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
             Self::GetUsageAllocation(request) => {
                 Self::id_placeholder_is_selected(request.unique_identifier())
             }
@@ -1225,9 +1235,13 @@ impl ClientRequest {
                     ID_PLACEHOLDER_ENUMERATION_VALUE
                 ))
             ),
-            Self::ModifyAttribute(request) => request.unique_identifier().is_none(),
+            Self::ModifyAttribute(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
             Self::Export(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
-            Self::SetAttribute(request) => request.unique_identifier().is_none(),
+            Self::SetAttribute(request) => {
+                Self::id_placeholder_is_selected(request.unique_identifier_value())
+            }
             Self::Encrypt(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
             Self::Decrypt(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
             Self::Mac(request) => Self::id_placeholder_is_selected(request.unique_identifier()),
@@ -10186,6 +10200,7 @@ pub(super) struct BatchIdentity {
     pub(super) operation: u32,
     pub(super) unique_batch_item_id: Option<Vec<u8>>,
     pub(super) query_functions: Vec<kmipkit_protocol::QueryFunction>,
+    pub(super) get_attributes_references: Vec<kmipkit_protocol::AttributeReference>,
     pub(super) gcm_iv_bits: Option<i32>,
     pub(super) gcm_random_iv_bits: Option<i32>,
     pub(super) gcm_tag_bytes: Option<usize>,
@@ -10203,6 +10218,7 @@ pub(super) struct BatchIdentity {
     pub(super) pkcs11_function: Option<kmipkit_protocol::Pkcs11Function>,
     pub(super) pkcs11_interface: Option<String>,
     pub(super) create_object_type: Option<ObjectType>,
+    pub(super) split_key_parts: Option<i32>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
@@ -10220,6 +10236,10 @@ impl BatchIdentity {
             unique_batch_item_id: item.unique_batch_item_id.clone(),
             query_functions: match &item.request {
                 ClientRequest::Query(request) => request.functions().to_vec(),
+                _ => Vec::new(),
+            },
+            get_attributes_references: match &item.request {
+                ClientRequest::GetAttributes(request) => request.attribute_references().to_vec(),
                 _ => Vec::new(),
             },
             gcm_iv_bits: match &item.request {
@@ -10301,6 +10321,10 @@ impl BatchIdentity {
                 ClientRequest::Locate(request) => request.maximum_items(),
                 _ => None,
             },
+            split_key_parts: match &item.request {
+                ClientRequest::CreateSplitKey(request) => Some(request.split_key_parts()),
+                _ => None,
+            },
             rng_retrieve_data_length: match &item.request {
                 ClientRequest::RngRetrieve(request) => Some(request.data_length()),
                 _ => None,
@@ -10352,6 +10376,7 @@ impl BatchIdentity {
             operation: item.operation().unwrap_or_default(),
             unique_batch_item_id: item.with_unique_batch_item_id(<[u8]>::to_vec),
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -10369,6 +10394,7 @@ impl BatchIdentity {
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: item
                 .result_status()
                 .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
@@ -10813,10 +10839,16 @@ fn response_outcome_with_poll_state(
         }
         if mode != kmipkit_protocol::EphemeralMode::Data {
             if mode == kmipkit_protocol::EphemeralMode::UniqueIdentifier
-                && !kmipkit_protocol::validate_ephemeral_expected_uid(
+                && (!kmipkit_protocol::validate_ephemeral_expected_uid(
                     item,
                     request.expected_existing_uid.as_ref(),
-                )
+                ) || (operation == CREATE_SPLIT_KEY_OPERATION
+                    && request.split_key_parts.is_some_and(|expected| {
+                        let actual = item
+                            .with_response_payload(|payload| payload.children().len())
+                            .unwrap_or(0);
+                        usize::try_from(expected) != Ok(actual)
+                    })))
             {
                 return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
             }
@@ -11021,7 +11053,12 @@ fn response_outcome_with_poll_state(
             )
         }
         CREATE_OPERATION | CREATE_KEY_PAIR_OPERATION | CREATE_SPLIT_KEY_OPERATION => {
-            creation_response_outcome(operation, item, request.create_object_type)
+            creation_response_outcome(
+                operation,
+                item,
+                request.create_object_type,
+                request.split_key_parts,
+            )
         }
         ADD_ATTRIBUTE_OPERATION
         | ADJUST_ATTRIBUTE_OPERATION
@@ -11031,7 +11068,11 @@ fn response_outcome_with_poll_state(
         GET_ATTRIBUTES_OPERATION => read_operation_outcome(
             ClientOperation::GetAttributes,
             item,
-            GetAttributesResponse::try_from_response_item,
+            |item| {
+                let response = GetAttributesResponse::try_from_response_item(item)?;
+                response.validate_requested_references(&request.get_attributes_references)?;
+                Ok::<_, kmipkit_protocol::GetAttributesError>(response)
+            },
             GetAttributesResponse::result,
             PendingResponse::GetAttributes,
             ClientBatchOutcome::GetAttributes,
@@ -11948,6 +11989,7 @@ fn creation_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
     create_object_type: Option<ObjectType>,
+    split_key_parts: Option<i32>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         CREATE_OPERATION => {
@@ -11980,6 +12022,11 @@ fn creation_response_outcome(
         CREATE_SPLIT_KEY_OPERATION => {
             let response = CreateSplitKeyResponse::try_from_response_item(item)
                 .map_err(invalid_typed_response)?;
+            if let Some(expected_parts) = split_key_parts {
+                response
+                    .validate_requested_parts(expected_parts)
+                    .map_err(invalid_typed_response)?;
+            }
             operation_outcome(
                 ClientOperation::CreateSplitKey,
                 response,
@@ -12141,6 +12188,7 @@ fn validate_async_response(
     let response_items = response.batch_items().collect::<Vec<_>>();
     let requests = [BatchIdentity {
         query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
@@ -12158,6 +12206,7 @@ fn validate_async_response(
         pkcs11_function: None,
         pkcs11_interface: None,
         create_object_type: None,
+        split_key_parts: None,
         terminal_response: false,
         operation,
         unique_batch_item_id: None,

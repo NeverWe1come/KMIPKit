@@ -24,6 +24,12 @@
 
 extern "C" int32_t kmipkit_ttlv_value_view_copy_bytes(
         kmipkit_ttlv_value_view_t* view, uint8_t* buffer, uint64_t capacity);
+extern "C" int32_t kmipkit_set_attribute_builder_set_unique_identifier_v1(
+        kmipkit_set_attribute_builder_t* builder, const kmipkit_unique_identifier_v1_t* uid);
+extern "C" int32_t kmipkit_add_attribute_builder_set_unique_identifier_v1(
+        kmipkit_add_attribute_builder_t* builder, const kmipkit_unique_identifier_v1_t* uid);
+extern "C" int32_t kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+        kmipkit_delete_attribute_builder_t* builder, const kmipkit_unique_identifier_v1_t* uid);
 
 // Shared client ABI layouts and declarations come from the generated internal
 // header; this bridge retains ABI assertions and Java-specific adapters.
@@ -3943,6 +3949,23 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_setAttribute
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_setAttributeBuilderSetUniqueIdentifierV1(
+        JNIEnv* env, jclass, jlong raw_builder, jint raw_kind, jbyteArray raw_text, jlong raw_number) {
+    guarded<int>(env, 0, [&] {
+        kmipkit_unique_identifier_v1_t uid{};
+        std::vector<uint8_t> text;
+        bool present = false;
+        if (!read_optional_identifier(env, raw_kind, raw_text, raw_number, &uid, text, &present)
+                || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        check_status(env, [&] { return kmipkit_set_attribute_builder_set_unique_identifier_v1(
+                from_java_handle<kmipkit_set_attribute_builder_t>(raw_builder), &uid); });
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_setAttributeBuilderAddAttributeItem(
         JNIEnv* env, jclass, jlong raw_builder, jlong raw_item) {
     guarded<int>(env, 0, [&] {
@@ -4081,6 +4104,23 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_addAttribute
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_addAttributeBuilderSetUniqueIdentifierV1(
+        JNIEnv* env, jclass, jlong raw_builder, jint raw_kind, jbyteArray raw_text, jlong raw_number) {
+    guarded<int>(env, 0, [&] {
+        kmipkit_unique_identifier_v1_t uid{};
+        std::vector<uint8_t> text;
+        bool present = false;
+        if (!read_optional_identifier(env, raw_kind, raw_text, raw_number, &uid, text, &present)
+                || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        check_status(env, [&] { return kmipkit_add_attribute_builder_set_unique_identifier_v1(
+                from_java_handle<kmipkit_add_attribute_builder_t>(raw_builder), &uid); });
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_addAttributeBuilderAddAttributeItem(
         JNIEnv* env, jclass, jlong raw_builder, jlong raw_item) {
     guarded<int>(env, 0, [&] {
@@ -4215,6 +4255,23 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_deleteAttrib
         check_status(env, [&] { return kmipkit_delete_attribute_builder_set_unique_identifier(
                 from_java_handle<kmipkit_delete_attribute_builder_t>(raw_builder),
                 identifier.data(), static_cast<uint64_t>(identifier.size())); });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_deleteAttributeBuilderSetUniqueIdentifierV1(
+        JNIEnv* env, jclass, jlong raw_builder, jint raw_kind, jbyteArray raw_text, jlong raw_number) {
+    guarded<int>(env, 0, [&] {
+        kmipkit_unique_identifier_v1_t uid{};
+        std::vector<uint8_t> text;
+        bool present = false;
+        if (!read_optional_identifier(env, raw_kind, raw_text, raw_number, &uid, text, &present)
+                || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        check_status(env, [&] { return kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+                from_java_handle<kmipkit_delete_attribute_builder_t>(raw_builder), &uid); });
         return 0;
     });
 }

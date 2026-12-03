@@ -52,6 +52,17 @@ public final class SetAttributeBuilder implements AutoCloseable {
         return this;
     }
 
+    public SetAttributeBuilder uniqueIdentifier(UniqueIdentifier value) {
+        if (value == null) throw new InvalidInputException("unique identifier is invalid");
+        handle.withValue(builder -> {
+            NativeFluentRegistry.setAttributeBuilderSetUniqueIdentifierV1(
+                    builder, value.nativeKind(), value.nativeText(), value.nativeNumber());
+            return null;
+        });
+        uniqueIdentifier = value;
+        return this;
+    }
+
     public SetAttributeBuilder attributeItem(TtlvItem item) {
         return withAttributeItem(item, NativeFluentRegistry::setAttributeBuilderAddAttributeItem);
     }

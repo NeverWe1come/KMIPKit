@@ -116,7 +116,7 @@ fn create_key_pair_request_and_result_match_shared_creation_fixture() {
 #[test]
 fn create_split_key_request_and_result_match_shared_creation_fixture() {
     let case = fixture_case("creation.split-key.request-response.v1");
-    assert_eq!(case["input"]["splitKeyParts"], -3);
+    assert_eq!(case["input"]["splitKeyParts"], 4);
     assert_eq!(case["expectedOutput"]["automaticFollowUp"], false);
     assert_eq!(
         case["expectedOutput"]["pendingMetadata"]["correlationValueHex"],
@@ -127,7 +127,7 @@ fn create_split_key_request_and_result_match_shared_creation_fixture() {
 
     let payload = CreateSplitKeyRequest::new(
         ObjectType::from_raw(0xf000_0000),
-        -3,
+        4,
         4,
         SplitKeyMethod::from_raw(0xdead_beef),
         AttributeSet::new(),
@@ -149,7 +149,7 @@ fn create_split_key_request_and_result_match_shared_creation_fixture() {
         ]
     );
     assert!(
-        payload.view().children()[2].with_value(|value| matches!(value, ValueView::Integer(-3)))
+        payload.view().children()[2].with_value(|value| matches!(value, ValueView::Integer(4)))
     );
     assert!(
         payload.view().children()[4]

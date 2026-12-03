@@ -125,7 +125,7 @@ fn opaque_symmetric_key() -> Item {
     );
     let key_value = structure([key_material]);
     let key_block = structure([
-        item(KEY_FORMAT_TYPE_TAG, Value::enumeration(1)),
+        item(KEY_FORMAT_TYPE_TAG, Value::enumeration(2)),
         item(KEY_VALUE_TAG, Value::structure(key_value)),
         item(
             TEST_EXTENSION_TAG,

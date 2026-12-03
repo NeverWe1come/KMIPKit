@@ -1187,6 +1187,349 @@ impl RoleReversedSession {
     pub fn close(&mut self) -> Result<(), ClientError> {
         self.stream.close().map_err(ClientError::transport)
     }
+
+    /// Initiates a Server-to-Client `Discover Versions` (§6.2.1) request over
+    /// the active TTLV/TLS session and validates the peer's response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the version is unsupported, encoding fails,
+    /// transport I/O fails, or the response violates KMIP §6.2.1.
+    pub fn send_discover_versions(
+        &mut self,
+        version: ProtocolVersion,
+        protocol_versions: &[ProtocolVersion],
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<kmipkit_protocol::DiscoverVersionsResponse, ClientError> {
+        let payload = ServerDiscoverVersionsRequest::new(protocol_versions.to_vec())
+            .to_ttlv_payload()
+            .map_err(map_protocol_err)?;
+        let response = self.execute_s2c_single(
+            version,
+            DISCOVER_VERSIONS_OPERATION,
+            None,
+            payload,
+            limits,
+            timeout,
+        )?;
+        let item = response
+            .batch_items()
+            .next()
+            .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C batch item")))?;
+        let parsed = kmipkit_protocol::DiscoverVersionsResponse::try_from_response_item_for_offer(
+            item,
+            protocol_versions,
+        )
+        .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        Ok(parsed)
+    }
+
+    /// Initiates a Server-to-Client `Notify` (§6.2.2) request over the active
+    /// TTLV/TLS session and validates the peer's response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the request or version is invalid, transport
+    /// I/O fails, or the response violates KMIP §6.2.2.
+    pub fn send_notify(
+        &mut self,
+        version: ProtocolVersion,
+        request: &ServerNotifyRequest,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<KmipOperationResult, ClientError> {
+        let payload = request
+            .to_ttlv_payload_for_version(version)
+            .map_err(map_protocol_err)?;
+        let response =
+            self.execute_s2c_single(version, NOTIFY_OPERATION, None, payload, limits, timeout)?;
+        let item = response
+            .batch_items()
+            .next()
+            .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C batch item")))?;
+        parse_empty_s2c_result(item, NOTIFY_OPERATION)
+    }
+
+    /// Initiates a Server-to-Client `Put` (§6.2.3) request over the active
+    /// TTLV/TLS session and validates the peer's response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the request or version is invalid, transport
+    /// I/O fails, or the response violates KMIP §6.2.3.
+    pub fn send_put(
+        &mut self,
+        version: ProtocolVersion,
+        request: &ServerPutRequest,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<KmipOperationResult, ClientError> {
+        let payload = request
+            .to_ttlv_payload_for_version(version)
+            .map_err(map_protocol_err)?;
+        let response =
+            self.execute_s2c_single(version, PUT_OPERATION, None, payload, limits, timeout)?;
+        let item = response
+            .batch_items()
+            .next()
+            .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C batch item")))?;
+        parse_empty_s2c_result(item, PUT_OPERATION)
+    }
+
+    /// Initiates a Server-to-Client `Query` (§6.2.4) request over the active
+    /// TTLV/TLS session and validates the peer's response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the request or version is invalid, transport
+    /// I/O fails, or the response violates KMIP §6.2.4.
+    pub fn send_query(
+        &mut self,
+        version: ProtocolVersion,
+        functions: &[kmipkit_protocol::QueryFunction],
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<kmipkit_protocol::QueryResponse, ClientError> {
+        let request = kmipkit_protocol::QueryRequest::new(functions.to_vec());
+        let payload = request.to_ttlv_payload().map_err(map_protocol_err)?;
+        let response =
+            self.execute_s2c_single(version, QUERY_OPERATION, None, payload, limits, timeout)?;
+        let item = response
+            .batch_items()
+            .next()
+            .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C batch item")))?;
+        let parsed = kmipkit_protocol::QueryResponse::try_from_response_item(item)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        parsed
+            .validate_requested_functions(functions)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        Ok(parsed)
+    }
+
+    /// Initiates a Server-to-Client `Set Endpoint Role` (§6.2.5 / §6.1.54)
+    /// request over the active TTLV/TLS session and validates the peer's response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if the version is unsupported, transport I/O
+    /// fails, or the response violates KMIP §6.2.5.
+    pub fn send_set_endpoint_role(
+        &mut self,
+        version: ProtocolVersion,
+        role: kmipkit_protocol::EndpointRole,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<SetEndpointRoleResponse, ClientError> {
+        let payload = SetEndpointRoleRequest::new(role)
+            .to_ttlv_payload()
+            .map_err(map_protocol_err)?;
+        let response = self.execute_s2c_single(
+            version,
+            SET_ENDPOINT_ROLE_OPERATION,
+            None,
+            payload,
+            limits,
+            timeout,
+        )?;
+        let item = response
+            .batch_items()
+            .next()
+            .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C batch item")))?;
+        let parsed = SetEndpointRoleResponse::try_from_response_item_strict(item)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        if parsed.result().status().raw() == 0 && parsed.endpoint_role() != Some(role) {
+            return Err(map_protocol_err(make_protocol_error(
+                "Set Endpoint Role response did not echo requested role",
+            )));
+        }
+        Ok(parsed)
+    }
+
+    fn execute_s2c_single(
+        &mut self,
+        version: ProtocolVersion,
+        operation: u32,
+        unique_batch_item_id: Option<&[u8]>,
+        payload: kmipkit_ttlv::Structure,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<ResponseMessage, ClientError> {
+        const REQUEST_MESSAGE_TAG: u32 = 0x0042_0078;
+        const REQUEST_HEADER_TAG: u32 = 0x0042_0077;
+        const PROTOCOL_VERSION_TAG: u32 = 0x0042_0069;
+        const PROTOCOL_VERSION_MAJOR_TAG: u32 = 0x0042_006A;
+        const PROTOCOL_VERSION_MINOR_TAG: u32 = 0x0042_006B;
+        const BATCH_COUNT_TAG: u32 = 0x0042_000D;
+        const BATCH_ITEM_TAG: u32 = 0x0042_000F;
+        const OPERATION_TAG: u32 = 0x0042_005C;
+        const UNIQUE_BATCH_ITEM_ID_TAG: u32 = 0x0042_0093;
+        const REQUEST_PAYLOAD_TAG: u32 = 0x0042_0079;
+
+        if !version.is_catalogued() {
+            return Err(map_protocol_err(make_protocol_error(
+                "unsupported KMIP protocol version",
+            )));
+        }
+        kmipkit_protocol::VersionGate::validate_operation(version, operation)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+
+        let make_item = |raw_tag: u32, value: kmipkit_ttlv::Value| -> Result<Item, ClientError> {
+            let tag = kmipkit_ttlv::RawTag::new(raw_tag)
+                .and_then(|raw| raw.try_checked())
+                .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+            Item::new(tag, value).map_err(|e| map_protocol_err(make_protocol_error(e)))
+        };
+
+        let mut pv_struct = kmipkit_ttlv::Structure::new();
+        pv_struct
+            .try_push(make_item(
+                PROTOCOL_VERSION_MAJOR_TAG,
+                kmipkit_ttlv::Value::integer(version.major()),
+            )?)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        pv_struct
+            .try_push(make_item(
+                PROTOCOL_VERSION_MINOR_TAG,
+                kmipkit_ttlv::Value::integer(version.minor()),
+            )?)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+
+        let mut header = kmipkit_ttlv::Structure::new();
+        header
+            .try_push(make_item(
+                PROTOCOL_VERSION_TAG,
+                kmipkit_ttlv::Value::structure(pv_struct),
+            )?)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        if version.major() < 3 {
+            header
+                .try_push(make_item(BATCH_COUNT_TAG, kmipkit_ttlv::Value::integer(1))?)
+                .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        }
+
+        let mut batch_item = kmipkit_ttlv::Structure::new();
+        batch_item
+            .try_push(make_item(
+                OPERATION_TAG,
+                kmipkit_ttlv::Value::enumeration(operation),
+            )?)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        if let Some(id) = unique_batch_item_id {
+            batch_item
+                .try_push(make_item(
+                    UNIQUE_BATCH_ITEM_ID_TAG,
+                    kmipkit_ttlv::Value::byte_string(id.to_vec()),
+                )?)
+                .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        }
+        batch_item
+            .try_push(make_item(
+                REQUEST_PAYLOAD_TAG,
+                kmipkit_ttlv::Value::structure(payload),
+            )?)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+
+        let mut tree = kmipkit_ttlv::Structure::new();
+        tree.try_push(make_item(
+            REQUEST_HEADER_TAG,
+            kmipkit_ttlv::Value::structure(header),
+        )?)
+        .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        tree.try_push(make_item(
+            BATCH_ITEM_TAG,
+            kmipkit_ttlv::Value::structure(batch_item),
+        )?)
+        .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+
+        let request_msg = RequestMessage::try_from_ttlv(tree)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        let mut bytes = zeroize::Zeroizing::new(Vec::new());
+        request_msg.with_ttlv(|view| {
+            encode_structure_view(REQUEST_MESSAGE_TAG, &view, &mut bytes);
+        });
+        self.stream
+            .send_client_response(&bytes, timeout)
+            .map_err(ClientError::transport)?;
+
+        let resp_bytes = self
+            .stream
+            .recv_server_request(limits.max_message_bytes(), timeout)
+            .map_err(ClientError::transport)?;
+        let decoded = decode_with_limits(resp_bytes.as_bytes(), limits)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        if decoded.tag().raw() != RESPONSE_MESSAGE_TAG {
+            return Err(map_protocol_err(make_protocol_error(
+                "expected Response Message tag",
+            )));
+        }
+        let tree = decoded
+            .with_value(|value| match value {
+                kmipkit_ttlv::ValueView::Structure(structure) => {
+                    let mut owned = kmipkit_ttlv::Structure::new();
+                    for child in structure.children() {
+                        owned.try_push(child.try_clone().ok()?).ok()?;
+                    }
+                    Some(owned)
+                }
+                _ => None,
+            })
+            .ok_or_else(|| map_protocol_err(make_protocol_error("malformed Response Message")))?;
+        let response = ResponseMessage::try_from_ttlv(tree)
+            .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        if response.header().protocol_version() != version
+            || response.header().batch_count().is_some_and(|c| c != 1)
+            || response.batch_items().count() != 1
+        {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C response header does not match request version or batch count",
+            )));
+        }
+        let item = response
+            .batch_items()
+            .next()
+            .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C response item")))?;
+        if item.operation() != Some(operation) {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C response operation does not match request",
+            )));
+        }
+        let echoed_id = item.with_unique_batch_item_id(<[u8]>::to_vec);
+        if echoed_id.as_deref() != unique_batch_item_id {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C response Unique Batch Item ID mismatch",
+            )));
+        }
+        Ok(response)
+    }
+}
+
+fn parse_empty_s2c_result(
+    item: kmipkit_protocol::ResponseBatchItemView<'_>,
+    expected_operation: u32,
+) -> Result<KmipOperationResult, ClientError> {
+    if item.operation() != Some(expected_operation) {
+        return Err(map_protocol_err(make_protocol_error(
+            "unexpected S2C response operation",
+        )));
+    }
+    let status = item
+        .result_status()
+        .ok_or_else(|| map_protocol_err(make_protocol_error("missing Result Status")))?;
+    let msg = item.with_result_message(|t| kmipkit_protocol::ResultMessage::new(t.to_owned()));
+    let result = KmipOperationResult::new(status, item.result_reason(), msg)
+        .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+    if status.raw() == 0 {
+        let non_empty = item
+            .with_response_payload(|p| !p.children().is_empty())
+            .unwrap_or(false);
+        if non_empty {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C success response payload must be empty",
+            )));
+        }
+    }
+    Ok(result)
 }
 
 enum ListenerInner {

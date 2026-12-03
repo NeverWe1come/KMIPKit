@@ -2032,6 +2032,23 @@ pub extern "C" fn kmipkit_set_attribute_builder_set_unique_identifier(
     })
 }
 
+/// Sets a discriminated KMIP Unique Identifier on a Set Attribute builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_attribute_builder_set_unique_identifier_v1(
+    builder: *mut kmipkit_set_attribute_builder_t,
+    unique_identifier: *const crate::kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(uid) = try_ffi!(super::super::copy_unique_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_set_attribute_builder(builder, |builder| {
+            builder.unique_identifier_value(uid)
+        }));
+        SUCCESS
+    })
+}
+
 /// Adds one explicitly typed TTLV Item as the New Attribute.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_set_attribute_builder_add_attribute_item(
@@ -2255,6 +2272,23 @@ pub extern "C" fn kmipkit_add_attribute_builder_set_unique_identifier(
     })
 }
 
+/// Sets a discriminated KMIP Unique Identifier on an Add Attribute builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_add_attribute_builder_set_unique_identifier_v1(
+    builder: *mut kmipkit_add_attribute_builder_t,
+    unique_identifier: *const crate::kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(uid) = try_ffi!(super::super::copy_unique_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_add_attribute_builder(builder, |builder| {
+            builder.unique_identifier_value(uid)
+        }));
+        SUCCESS
+    })
+}
+
 /// Adds one explicitly typed TTLV Item as the New Attribute.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_add_attribute_builder_add_attribute_item(
@@ -2473,6 +2507,23 @@ pub extern "C" fn kmipkit_delete_attribute_builder_set_unique_identifier(
         };
         try_ffi!(update_delete_attribute_builder(builder, |builder| {
             builder.unique_identifier(value)
+        }));
+        SUCCESS
+    })
+}
+
+/// Sets a discriminated KMIP Unique Identifier on a Delete Attribute builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+    builder: *mut kmipkit_delete_attribute_builder_t,
+    unique_identifier: *const crate::kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(uid) = try_ffi!(super::super::copy_unique_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_delete_attribute_builder(builder, |builder| {
+            builder.unique_identifier_value(uid)
         }));
         SUCCESS
     })

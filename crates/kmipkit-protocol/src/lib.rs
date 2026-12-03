@@ -213,7 +213,7 @@ pub use kem::{
     DeactivateRequest, DeactivateResponse, DeactivationReason, DecapsulateRequest,
     DecapsulateResponse, EncapsulateRequest, EncapsulateResponse,
 };
-pub use key_block::{KeyBlock, KeyBlockValue, KeyValue};
+pub use key_block::{KeyBlock, KeyBlockValue, KeyValue, is_valid_key_format_type_for_version};
 pub use key_material::{
     KeyMaterial, SeedPrivateKey, TransparentDhPrivateKey, TransparentDhPublicKey,
     TransparentDsaPrivateKey, TransparentDsaPublicKey, TransparentEcPrivateKey,

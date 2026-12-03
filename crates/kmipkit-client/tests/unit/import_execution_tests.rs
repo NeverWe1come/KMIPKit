@@ -131,7 +131,7 @@ fn import_with_missing_secret_data_type_is_not_sent() {
 
 #[test]
 fn typed_wrapped_symmetric_key_import_uses_direct_object_tag_on_fake_transport() {
-    let key_block = KeyBlock::try_new(KeyFormatType::from_raw(1))
+    let key_block = KeyBlock::try_new(KeyFormatType::from_raw(2))
         .expect("valid Key Format Type")
         .with_key_value(KeyBlockValue::Wrapped(SecretBytes::new(
             b"typed-wrapped-import-object".to_vec(),

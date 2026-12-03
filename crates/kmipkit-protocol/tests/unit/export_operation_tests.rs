@@ -94,6 +94,8 @@ fn exported_key() -> Item {
     let key_block = structure([
         item(KEY_FORMAT_TYPE_IN_OBJECT, Value::enumeration(1)),
         item(KEY_VALUE, Value::structure(value)),
+        item(0x0042_0028, Value::enumeration(0x8000_0001)),
+        item(0x0042_002A, Value::integer(200)),
     ]);
     item(
         SYMMETRIC_KEY,

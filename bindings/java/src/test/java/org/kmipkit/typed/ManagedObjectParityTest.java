@@ -685,7 +685,9 @@ final class ManagedObjectParityTest {
 
     private static TtlvItem keyBlock(CodecLimits limits) {
         return structureItem(0x00420040, limits,
-                item(0x00420042, TtlvValue.Enumeration(1), limits));
+                item(0x00420042, TtlvValue.Enumeration(1), limits),
+                item(0x00420028, TtlvValue.Enumeration(3), limits),
+                item(0x0042002a, TtlvValue.Integer(128), limits));
     }
 
     private static TtlvItem secretDataKeyBlock(CodecLimits limits) {

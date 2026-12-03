@@ -914,7 +914,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
                 [ttlv_structure(
                     0x0042_0040,
                     [
-                        ttlv_enumeration(0x0042_0042, 1),
+                        ttlv_enumeration(0x0042_0042, 2),
                         ttlv_structure(
                             0x0042_0045,
                             [ttlv_item(0x0042_0043, 0x08, b"key-material")],

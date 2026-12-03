@@ -2558,7 +2558,7 @@ def test_creation_response_mapping_preserves_wire_identifiers_and_failure_messag
         (extensions.UniqueIdentifierKind.TEXT_STRING, "part-a"),
         (extensions.UniqueIdentifierKind.TEXT_STRING, "part-b"),
         (extensions.UniqueIdentifierKind.TEXT_STRING, "part-c"),
-        (extensions.UniqueIdentifierKind.TEXT_STRING, "part-a"),
+        (extensions.UniqueIdentifierKind.TEXT_STRING, "part-d"),
     )
 
     def split_identifier(item: object, index: int, output: object) -> int:

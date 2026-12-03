@@ -2980,7 +2980,7 @@ static int creation_create_split_key_matches_shared_fixture(void) {
     if (kmipkit_ttlv_structure_create(&attributes) != 0 ||
         kmipkit_ttlv_structure_create(&masks) != 0 ||
         kmipkit_client_batch_item_create_split_key(
-            0xf0000000U, &identifier, -3, 4, 0xdeadbeefU, 0, 0, 0, attributes, masks, &item) != 0) {
+            0xf0000000U, &identifier, 4, 4, 0xdeadbeefU, 0, 0, 0, attributes, masks, &item) != 0) {
         goto cleanup;
     }
     result = metadata.struct_size == sizeof(metadata) && metadata.abi_version == 2;
@@ -4001,6 +4001,7 @@ static int create_split_key_fixture_response_matches(
             &identifier, expected_text_c, (uint64_t)(sizeof(expected_text_c) - 1))) {
         return 0;
     }
+    static const uint8_t expected_text_d[] = "part-d";
     identifier = (kmipkit_unique_identifier_v1_t){0};
     identifier.struct_size = (uint32_t)sizeof(identifier);
     identifier.abi_version = 1;
@@ -4008,7 +4009,7 @@ static int create_split_key_fixture_response_matches(
                response_item, 3, &identifier) == 0 &&
         identifier.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING &&
         response_identifier_matches(
-            &identifier, expected_text, (uint64_t)(sizeof(expected_text) - 1));
+            &identifier, expected_text_d, (uint64_t)(sizeof(expected_text_d) - 1));
 }
 
 static int execute_create_split_key_fixture_request_from_c(
@@ -4044,7 +4045,7 @@ static int execute_create_split_key_fixture_request_from_c(
     identifier.integer_value = -7;
     for (uint64_t index = 0; index < UINT64_C(2); ++index) {
         if (kmipkit_client_batch_item_create_split_key(
-                UINT32_C(0xf0000000), &identifier, -3, 4, UINT32_C(0xdeadbeef),
+                UINT32_C(0xf0000000), &identifier, 4, 3, UINT32_C(0xdeadbeef),
                 0, 0, 0, attributes, masks, &items[index]) != 0 || items[index] == 0 ||
             kmipkit_client_batch_item_with_unique_batch_item_id(
                 items[index], batch_item_ids[index], batch_item_id_lengths[index],
@@ -4503,7 +4504,7 @@ static int execute_request_builders_wire_from_c(
         !append_request_builder_item(
             batch, &item, batch_item_ids[2], strlen((const char *)batch_item_ids[2])) ||
         kmipkit_client_batch_item_get(
-            &identifiers[1], 1, UINT32_C(0xf1234567), 1, UINT32_C(0xf1234568),
+            &identifiers[1], 1, UINT32_C(0x81234567), 1, UINT32_C(0xf1234568),
             1, UINT32_C(0xf1234569), 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[3], strlen((const char *)batch_item_ids[3])) ||
@@ -4511,7 +4512,7 @@ static int execute_request_builders_wire_from_c(
         !append_request_builder_item(
             batch, &item, batch_item_ids[4], strlen((const char *)batch_item_ids[4])) ||
         kmipkit_client_batch_item_export(
-            &identifiers[2], 1, UINT32_C(0xfedcba98), 1, UINT32_C(0xfedcba99),
+            &identifiers[2], 1, UINT32_C(0x8000ba98), 1, UINT32_C(0xfedcba99),
             1, UINT32_C(0xfedcba9a), 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[5], strlen((const char *)batch_item_ids[5])) ||
@@ -5069,7 +5070,7 @@ static int execute_public_tls_request(
             if (kmipkit_ttlv_structure_create(&attributes) != 0 ||
                 kmipkit_ttlv_structure_create(&masks) != 0 ||
                 kmipkit_client_batch_item_create_split_key(
-                    0xf0000000U, 0, -3, 4, 3, 1, prime_field_size, sizeof(prime_field_size),
+                    0xf0000000U, 0, 100001, 4, 3, 1, prime_field_size, sizeof(prime_field_size),
                     attributes, masks, &items[index]) != 0 || items[index] == 0) {
                 kmipkit_ttlv_structure_release(masks);
                 kmipkit_ttlv_structure_release(attributes);
@@ -5184,7 +5185,7 @@ static int execute_public_tls_request(
             if (!append_derive_key_parameter(
                     limits, &wrapping_specification, UINT32_C(0x420036), &value) ||
                 kmipkit_client_batch_item_export(
-                    &identifier, 1, UINT32_C(0xfedcba98), 1, UINT32_C(0xfedcba99),
+                    &identifier, 1, UINT32_C(0x8000ba98), 1, UINT32_C(0xfedcba99),
                     1, UINT32_C(0xfedcba9a), wrapping_specification, &items[index]) != 0 ||
                 items[index] == 0) {
                 kmipkit_ttlv_value_release(value);

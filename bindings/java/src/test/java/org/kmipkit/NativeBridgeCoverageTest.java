@@ -475,7 +475,8 @@ final class NativeBridgeCoverageTest {
 
             try (ClientBatch batch = ClientBatch.create()) {
                 batch.add(ClientBatchItem.getAttributes(UniqueIdentifier.textString("object-7"),
-                        List.of(AttributeReference.tag(0x42002f))));
+                        List.of(AttributeReference.tag(0x42002f),
+                                AttributeReference.name("KMIPKit", "Comment"))));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0)) {
                     assertResponseMappers(result, "getAttributesResponse");
@@ -602,7 +603,7 @@ final class NativeBridgeCoverageTest {
 
             try (TtlvStructure attributes = TtlvStructure.create();
                     ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.createSplitKey(7, null, 2, 2, 1, null, attributes, null));
+                batch.add(ClientBatchItem.createSplitKey(7, null, 3, 2, 1, null, attributes, null));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0)) {
                     assertResponseMappers(result, "createSplitKeyUniqueIdentifiers");

@@ -813,6 +813,29 @@ pub(crate) fn validate_attributes_structure(attrs: &StructureView<'_>) -> bool {
 /// Validates parsed `Attributes` items against `version`, enforcing strict
 /// catalogued types, `Unique Identifier` wire type, KMIP 3.0-only `ItemType`
 /// rejection in 2.0/2.1, and `VersionGate` attribute tag availability.
+pub(crate) fn clone_structure(
+    structure: &kmipkit_ttlv::StructureView<'_>,
+) -> Result<kmipkit_ttlv::Structure, crate::ProtocolError> {
+    let mut cloned = kmipkit_ttlv::Structure::new();
+    for child in structure.children() {
+        let item = child.try_clone().map_err(|e| {
+            crate::ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+        cloned.try_push(item).map_err(|e| {
+            crate::ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+    }
+    Ok(cloned)
+}
+
 pub(crate) fn validate_attributes_items_for_version(
     items: &[Item],
     version: crate::ProtocolVersion,
@@ -840,6 +863,28 @@ pub(crate) fn validate_attributes_items_for_version(
         if !is_vendor_extension_tag(tag) && crate::VersionGate::validate_tag(version, tag).is_err()
         {
             return false;
+        }
+        if tag == 0x0042_0042 {
+            let valid_kft = field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_key_format_type_for_version(*raw, version))
+            });
+            if !valid_kft {
+                return false;
+            }
+        }
+        if tag == 0x0042_0034 {
+            let valid_digest = field.with_value(|v| match v {
+                ValueView::Structure(st) => st.children().iter().all(|child| {
+                    child.tag().raw() != 0x0042_0042
+                        || child.with_value(|cv| {
+                            matches!(cv, ValueView::Enumeration(raw) if crate::key_block::is_valid_key_format_type_for_version(*raw, version))
+                        })
+                }),
+                _ => false,
+            });
+            if !valid_digest {
+                return false;
+            }
         }
     }
     true

@@ -238,6 +238,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
     let requests = [
         BatchIdentity {
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -255,6 +256,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
@@ -268,6 +270,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
         },
         BatchIdentity {
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -285,6 +288,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
@@ -300,6 +304,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
     let responses = [
         BatchIdentity {
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -317,6 +322,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
@@ -330,6 +336,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
         },
         BatchIdentity {
             query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
             gcm_iv_bits: None,
             gcm_random_iv_bits: None,
             gcm_tag_bytes: None,
@@ -347,6 +354,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
             pkcs11_function: None,
             pkcs11_interface: None,
             create_object_type: None,
+            split_key_parts: None,
             terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"different-response-id".to_vec()),
@@ -370,6 +378,7 @@ fn response_association_rejects_duplicate_request_id_matches() {
 fn response_association_rejects_an_unmatched_batch_item_identifier() {
     let requests = [BatchIdentity {
         query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
@@ -387,6 +396,7 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
         pkcs11_function: None,
         pkcs11_interface: None,
         create_object_type: None,
+        split_key_parts: None,
         terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"requested-id".to_vec()),
@@ -400,6 +410,7 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
     }];
     let responses = [BatchIdentity {
         query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
@@ -417,6 +428,7 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
         pkcs11_function: None,
         pkcs11_interface: None,
         create_object_type: None,
+        split_key_parts: None,
         terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"returned-id".to_vec()),
@@ -438,6 +450,7 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
 fn batch_identity(operation: u32, id: &[u8]) -> BatchIdentity {
     BatchIdentity {
         query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
@@ -455,6 +468,7 @@ fn batch_identity(operation: u32, id: &[u8]) -> BatchIdentity {
         pkcs11_function: None,
         pkcs11_interface: None,
         create_object_type: None,
+        split_key_parts: None,
         terminal_response: false,
         operation,
         unique_batch_item_id: Some(id.to_vec()),
@@ -576,6 +590,7 @@ fn discover_versions_outcome_requires_the_original_offer() {
     let item = message.batch_items().next().expect("one response item");
     let request = BatchIdentity {
         query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
         gcm_iv_bits: None,
         gcm_random_iv_bits: None,
         gcm_tag_bytes: None,
@@ -593,6 +608,7 @@ fn discover_versions_outcome_requires_the_original_offer() {
         pkcs11_function: None,
         pkcs11_interface: None,
         create_object_type: None,
+        split_key_parts: None,
         terminal_response: false,
         operation: super::DISCOVER_VERSIONS_OPERATION,
         unique_batch_item_id: None,

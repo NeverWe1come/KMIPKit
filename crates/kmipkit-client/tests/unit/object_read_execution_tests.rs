@@ -218,7 +218,7 @@ fn successful_get_payload(identifier: &str) -> Structure {
             Value::structure(test_structure([test_item(
                 KEY_BLOCK,
                 Value::structure(test_structure([
-                    test_item(KEY_FORMAT_TYPE, Value::enumeration(1)),
+                    test_item(KEY_FORMAT_TYPE, Value::enumeration(2)),
                     test_item(
                         KEY_VALUE,
                         Value::structure(test_structure([test_item(
@@ -358,7 +358,7 @@ fn get_success_preserves_completed_object_data_in_one_exchange() {
 #[test]
 fn get_raw_response_navigates_vendor_ttlv_nested_inside_key_block() {
     let key_block = test_structure([
-        test_item(KEY_FORMAT_TYPE, Value::enumeration(1)),
+        test_item(KEY_FORMAT_TYPE, Value::enumeration(2)),
         test_item(
             KEY_VALUE,
             Value::structure(test_structure([test_item(

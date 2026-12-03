@@ -1517,8 +1517,18 @@ class SetAttributeBuilder(_FluentEnvelopeMixin):
         self._asynchronous_indicator: int | None = None
         self._unique_identifier: extensions.UniqueIdentifier | None = None
 
-    def unique_identifier(self, value: str) -> SetAttributeBuilder:
+    def unique_identifier(
+        self, value: str | extensions.UniqueIdentifier
+    ) -> SetAttributeBuilder:
         self._ensure_open()
+        if isinstance(value, extensions.UniqueIdentifier):
+            record, owner = _identifier(value)
+            with _NATIVE_CALL_LOCK:
+                _raise_client_status(lib.kmipkit_set_attribute_builder_set_unique_identifier_v1(
+                    self._handle, record
+                ))
+            self._unique_identifier = value
+            return self
         if not isinstance(value, str):
             errors.raise_for_status(4)
         encoded = value.encode("utf-8")
@@ -1663,8 +1673,18 @@ class AddAttributeBuilder(_FluentEnvelopeMixin):
         self._asynchronous_indicator: int | None = None
         self._unique_identifier: extensions.UniqueIdentifier | None = None
 
-    def unique_identifier(self, value: str) -> AddAttributeBuilder:
+    def unique_identifier(
+        self, value: str | extensions.UniqueIdentifier
+    ) -> AddAttributeBuilder:
         self._ensure_open()
+        if isinstance(value, extensions.UniqueIdentifier):
+            record, owner = _identifier(value)
+            with _NATIVE_CALL_LOCK:
+                _raise_client_status(lib.kmipkit_add_attribute_builder_set_unique_identifier_v1(
+                    self._handle, record
+                ))
+            self._unique_identifier = value
+            return self
         if not isinstance(value, str):
             errors.raise_for_status(4)
         encoded = value.encode("utf-8")
@@ -1810,8 +1830,18 @@ class DeleteAttributeBuilder(_FluentEnvelopeMixin):
         self._unique_identifier: extensions.UniqueIdentifier | None = None
         self._attribute_reference: extensions.AttributeReference | None = None
 
-    def unique_identifier(self, value: str) -> DeleteAttributeBuilder:
+    def unique_identifier(
+        self, value: str | extensions.UniqueIdentifier
+    ) -> DeleteAttributeBuilder:
         self._ensure_open()
+        if isinstance(value, extensions.UniqueIdentifier):
+            record, owner = _identifier(value)
+            with _NATIVE_CALL_LOCK:
+                _raise_client_status(lib.kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+                    self._handle, record
+                ))
+            self._unique_identifier = value
+            return self
         if not isinstance(value, str):
             errors.raise_for_status(4)
         encoded = value.encode("utf-8")

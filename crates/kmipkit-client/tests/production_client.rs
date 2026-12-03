@@ -1443,3 +1443,214 @@ fn reverse_role_resume_client_verifies_hashed_password_and_emits_server_proof() 
         peer.join().unwrap();
     }
 }
+
+#[test]
+fn s2c_initiator_e2e_all_five_operations_and_return_to_c2s() {
+    use kmipkit_client::{ClientListener, ServerRequestDispatcher, ServerRequestHandler};
+    use kmipkit_protocol::server_to_client::{
+        PutFunction, ServerCapabilities, ServerDiscoverVersionsRequest,
+        ServerDiscoverVersionsResponse, ServerNotifyRequest, ServerNotifyResponse,
+        ServerPutRequest, ServerPutResponse, ServerQueryRequest, ServerQueryResponse,
+    };
+    use kmipkit_protocol::{
+        EndpointRole, KmipOperationResult, OperationCode, ProtocolVersion, QueryFunction,
+        ServerResponseBuilder, SetEndpointRoleRequest, SetEndpointRoleResponse,
+    };
+    use kmipkit_transport::{
+        CertificateInput, ClientIdentity, ListenerTransportConfig, PrivateKeyInput, TrustSource,
+    };
+    use kmipkit_ttlv::{Item, RawTag, Structure, Value};
+
+    let item = |raw: u32, v: Value| {
+        Item::new(RawTag::new(raw).unwrap().try_checked().unwrap(), v).unwrap()
+    };
+    let structure = |items: Vec<Item>| {
+        let mut s = Structure::new();
+        for i in items {
+            s.try_push(i).unwrap();
+        }
+        s
+    };
+
+    let pki = EphemeralPki::generate().unwrap();
+    let server = pki.server_identity();
+    let listener_cfg = ListenerTransportConfig::builder("127.0.0.1", 0)
+        .listener_identity(ClientIdentity::new(
+            CertificateInput::from_der(vec![server.certificate_der().to_vec()]),
+            PrivateKeyInput::from_der(server.private_key_der().to_vec()),
+        ))
+        .trust_source(TrustSource::certificate_authorities(vec![
+            CertificateInput::from_der(vec![pki.authority_certificate_der().to_vec()]),
+        ]))
+        .build()
+        .unwrap();
+    let mut listener = ClientListener::bind_raw_tls(listener_cfg).unwrap();
+    let port = listener.port().unwrap();
+
+    let server_thread = std::thread::spawn(move || {
+        let mut conn = listener.accept(Some(PEER_TIMEOUT)).unwrap();
+        let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+        let batch = conn.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+        let items = batch.items();
+        let req_item = &items[0];
+        assert_eq!(req_item.operation(), 0x0000_0032);
+        let resp_payload = SetEndpointRoleResponse::success(EndpointRole::CLIENT)
+            .to_ttlv_payload_strict()
+            .unwrap();
+        let mut builder = ServerResponseBuilder::new();
+        builder
+            .add_success_item(
+                0x0000_0032,
+                req_item.unique_batch_item_id().map(<[u8]>::to_vec),
+                resp_payload,
+            )
+            .unwrap();
+        let resp = builder.build().unwrap();
+        conn.send_response(&resp, Some(PEER_TIMEOUT)).unwrap();
+
+        let mut initiator = conn.into_role_reversed().unwrap();
+        for version in [
+            ProtocolVersion::V2_0,
+            ProtocolVersion::V2_1,
+            ProtocolVersion::V3_0,
+        ] {
+            let dv = initiator
+                .send_discover_versions(version, &[version], &limits, Some(PEER_TIMEOUT))
+                .unwrap();
+            assert_eq!(dv.result().status().raw(), 0);
+
+            let notify_res = initiator
+                .send_notify(
+                    version,
+                    &ServerNotifyRequest::new("n-uid".to_owned(), None, Vec::new()),
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .unwrap();
+            assert_eq!(notify_res.status().raw(), 0);
+
+            let sym_obj = item(
+                0x0042_008F,
+                Value::structure(structure(vec![item(
+                    0x0042_0040,
+                    Value::structure(structure(vec![
+                        item(0x0042_0042, Value::enumeration(1)),
+                        item(
+                            0x0042_0045,
+                            Value::structure(structure(vec![item(
+                                0x0042_0043,
+                                Value::byte_string(vec![0xAB; 16]),
+                            )])),
+                        ),
+                        item(0x0042_0028, Value::enumeration(3)),
+                        item(0x0042_002A, Value::integer(128)),
+                    ])),
+                )])),
+            );
+            let put_res = initiator
+                .send_put(
+                    version,
+                    &ServerPutRequest::new(
+                        PutFunction::NEW,
+                        "put-uid".to_owned(),
+                        None,
+                        sym_obj,
+                        None,
+                    ),
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .unwrap();
+            assert_eq!(put_res.status().raw(), 0);
+
+            let q_res = initiator
+                .send_query(
+                    version,
+                    &[QueryFunction::OPERATIONS],
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .unwrap();
+            assert_eq!(q_res.result().status().raw(), 0);
+        }
+
+        let role_res = initiator
+            .send_set_endpoint_role(
+                ProtocolVersion::V2_1,
+                EndpointRole::CLIENT,
+                &limits,
+                Some(PEER_TIMEOUT),
+            )
+            .unwrap();
+        assert_eq!(role_res.result().status().raw(), 0);
+    });
+
+    let client = Client::new(
+        empty_client_configuration(),
+        transport_configuration(
+            &pki,
+            Endpoint::raw_tls("127.0.0.1", port),
+            TimeoutPolicy::default(),
+        ),
+    )
+    .unwrap();
+    let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+    let mut session = client
+        .reverse_endpoint_role(&limits, &RequestOptions::default())
+        .unwrap();
+
+    struct Handler(ServerCapabilities);
+    impl ServerRequestHandler for Handler {
+        fn handle_discover_versions(
+            &mut self,
+            request: &ServerDiscoverVersionsRequest,
+        ) -> Result<ServerDiscoverVersionsResponse, KmipOperationResult> {
+            Ok(ServerDiscoverVersionsResponse::negotiate(
+                request,
+                &[
+                    ProtocolVersion::V2_0,
+                    ProtocolVersion::V2_1,
+                    ProtocolVersion::V3_0,
+                ],
+            ))
+        }
+        fn handle_notify(
+            &mut self,
+            _request: &ServerNotifyRequest,
+        ) -> Result<ServerNotifyResponse, KmipOperationResult> {
+            Ok(ServerNotifyResponse::new())
+        }
+        fn handle_put(
+            &mut self,
+            _request: &ServerPutRequest,
+        ) -> Result<ServerPutResponse, KmipOperationResult> {
+            Ok(ServerPutResponse::new())
+        }
+        fn handle_query(
+            &mut self,
+            request: &ServerQueryRequest,
+        ) -> Result<ServerQueryResponse, KmipOperationResult> {
+            Ok(ServerQueryResponse::respond(request, &self.0))
+        }
+        fn handle_set_endpoint_role(
+            &mut self,
+            request: &SetEndpointRoleRequest,
+        ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
+            Ok(SetEndpointRoleResponse::success(request.endpoint_role()))
+        }
+    }
+
+    let mut caps = ServerCapabilities::new();
+    caps.set_operations(vec![OperationCode::Query.as_u32()]);
+    let mut handler = Handler(caps);
+    let mut dispatcher = ServerRequestDispatcher::new();
+    for _ in 0..12 {
+        let batch = session.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+        let resp = dispatcher.dispatch(&batch, &mut handler).unwrap();
+        session.send_response(&resp, Some(PEER_TIMEOUT)).unwrap();
+    }
+    let mut resumed = session.resume_client(&limits, Some(PEER_TIMEOUT)).unwrap();
+    session.close().unwrap();
+    let _ = resumed.discover_versions(kmipkit_protocol::DiscoverVersionsRequest::new(), &limits);
+    server_thread.join().unwrap();
+}

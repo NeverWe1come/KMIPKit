@@ -119,6 +119,130 @@ impl ServerPutRequest {
         &self.unique_identifier
     }
 
+    /// Encodes the Put request payload for `version` (§6.2.3), validating the
+    /// Managed Object, Attributes, and Unique Identifiers against `version`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ProtocolError` if any field is invalid for `version` or TTLV
+    /// structure construction fails.
+    pub fn to_ttlv_payload_for_version(
+        &self,
+        version: ProtocolVersion,
+    ) -> Result<Structure, ProtocolError> {
+        let invalid = |msg: &'static str| {
+            ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidSchema,
+                crate::ProtocolCauseCategory::InvalidValue,
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, msg),
+            )
+        };
+        if self.unique_identifier.is_empty() {
+            return Err(invalid("Put request requires non-empty Unique Identifier"));
+        }
+        if !self.put_function.is_known() && !self.put_function.is_extension() {
+            return Err(invalid("Put Function is invalid"));
+        }
+        if self.put_function == PutFunction::REPLACE && self.replaced_unique_identifier.is_none() {
+            return Err(invalid(
+                "Put Function Replace requires Replaced Unique Identifier",
+            ));
+        }
+        let object_type = put_object_type(self.object_item.tag().raw(), version)
+            .ok_or_else(|| invalid("Put Managed Object type is not supported for version"))?;
+        ManagedObject::validate_item_for_version(object_type, &self.object_item, version)
+            .map_err(|_| invalid("Put Managed Object violates KMIP schema constraints"))?;
+
+        let uid = if version.major() >= 3 {
+            UniqueIdentifier::Identifier(self.unique_identifier.clone())
+        } else {
+            UniqueIdentifier::TextString(self.unique_identifier.clone())
+        };
+        let mut structure = Structure::new();
+        structure
+            .try_push(crate::asynchronous::item(
+                UNIQUE_IDENTIFIER,
+                uid.into_value(),
+            )?)
+            .map_err(|e| {
+                ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    e,
+                )
+            })?;
+        structure
+            .try_push(crate::asynchronous::item(
+                PUT_FUNCTION,
+                kmipkit_ttlv::Value::enumeration(self.put_function.raw()),
+            )?)
+            .map_err(|e| {
+                ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    e,
+                )
+            })?;
+        if let Some(replaced) = &self.replaced_unique_identifier {
+            if replaced.is_empty() {
+                return Err(invalid("Replaced Unique Identifier cannot be empty"));
+            }
+            let replaced_uid = if version.major() >= 3 {
+                UniqueIdentifier::Identifier(replaced.clone())
+            } else {
+                UniqueIdentifier::TextString(replaced.clone())
+            };
+            structure
+                .try_push(crate::asynchronous::item(
+                    REPLACED_UNIQUE_IDENTIFIER,
+                    replaced_uid.into_value(),
+                )?)
+                .map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+        }
+        if let Some(attributes) = &self.attributes {
+            if !crate::attribute::validate_attributes_structure_for_version(
+                &attributes.view(),
+                version,
+            ) {
+                return Err(invalid("Put Attributes violate version constraints"));
+            }
+            let cloned = crate::attribute::clone_structure(&attributes.view())?;
+            structure
+                .try_push(crate::asynchronous::item(
+                    ATTRIBUTES,
+                    kmipkit_ttlv::Value::structure(cloned),
+                )?)
+                .map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+        }
+        let cloned_obj = self.object_item.try_clone().map_err(|e| {
+            ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+        structure.try_push(cloned_obj).map_err(|e| {
+            ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+        Ok(structure)
+    }
+
     /// Returns the Replaced Unique Identifier if Put Function is Replace.
     #[must_use]
     pub fn replaced_unique_identifier(&self) -> Option<&str> {

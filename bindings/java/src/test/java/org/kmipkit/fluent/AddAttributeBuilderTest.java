@@ -61,7 +61,10 @@ final class AddAttributeBuilderTest {
             try (ClientBatchItem item = builder.toBatchItem()) {
                 assertEquals(KmipValues.Operation.ADD_ATTRIBUTE, item.operation());
             }
-            assertThrows(InvalidInputException.class, () -> builder.uniqueIdentifier(null));
+            assertThrows(InvalidInputException.class, () -> builder.uniqueIdentifier((String) null));
+            assertThrows(InvalidInputException.class,
+                    () -> builder.uniqueIdentifier((org.kmipkit.extensions.UniqueIdentifier) null));
+            builder.uniqueIdentifier(org.kmipkit.extensions.UniqueIdentifier.reference("ref-1"));
             assertThrows(InvalidInputException.class,
                     () -> builder.cataloguedAttribute((StandardAttribute) null, description));
             assertThrows(InvalidInputException.class, () -> builder.cataloguedAttribute(tag, null));

@@ -8,7 +8,7 @@ use kmipkit_protocol::{
 use kmipkit_ttlv::{Item, ItemType, RawTag, Value, ValueView};
 
 fn key_block() -> KeyBlock {
-    KeyBlock::try_new(KeyFormatType::from_raw(0xFFFF_FFFE))
+    KeyBlock::try_new(KeyFormatType::from_raw(0x8FFF_FFFE))
         .expect("an open future Key Format Type remains representable")
 }
 

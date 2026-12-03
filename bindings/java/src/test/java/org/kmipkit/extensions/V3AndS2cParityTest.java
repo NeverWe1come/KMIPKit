@@ -1915,7 +1915,7 @@ class V3AndS2cParityTest {
                     assertEquals(7, item.resultReason().orElseThrow());
                 }
             }
-            assertThrows(InvalidExtensionSchemaException.class,
+            assertDoesNotThrow(
                     () -> S2cUtilities.buildQueryResponseTtlv(new ProtocolVersion(3, 0), 0x20, capabilities));
         }
     }

@@ -422,7 +422,7 @@ fn response_preserves_repeated_identifiers_and_wire_order() {
     let payload = structure([
         item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
         item(UNIQUE_IDENTIFIER, Value::text_string("part-2".to_owned())),
-        item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-3".to_owned())),
     ]);
     let response = response_message(SUCCESS, None, None, Some(payload));
     let typed =
@@ -433,8 +433,19 @@ fn response_preserves_repeated_identifiers_and_wire_order() {
         &[
             UniqueIdentifier::TextString("part-1".to_owned()),
             UniqueIdentifier::TextString("part-2".to_owned()),
-            UniqueIdentifier::TextString("part-1".to_owned()),
+            UniqueIdentifier::TextString("part-3".to_owned()),
         ]
+    );
+
+    let duplicate_payload = structure([
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-2".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
+    ]);
+    let duplicate_response = response_message(SUCCESS, None, None, Some(duplicate_payload));
+    assert_eq!(
+        decode_response(&duplicate_response),
+        Err(CreateSplitKeyError::MalformedSuccessPayload)
     );
 
     let non_text = structure([

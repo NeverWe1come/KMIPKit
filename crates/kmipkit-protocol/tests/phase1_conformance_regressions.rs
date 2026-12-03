@@ -89,6 +89,7 @@ fn split_key_polynomial_lives_in_attributes_not_split_key_schema() {
     let make_split_structure = || {
         let kb = KeyBlock::try_new(1.into())
             .unwrap()
+            .with_cryptographic_properties(Some(3), Some(128))
             .try_into_item()
             .unwrap();
         let mut s = Structure::new();

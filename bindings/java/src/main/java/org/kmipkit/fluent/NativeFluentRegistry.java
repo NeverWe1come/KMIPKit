@@ -114,6 +114,9 @@ final class NativeFluentRegistry {
 
     static native void setAttributeBuilderSetUniqueIdentifier(long builder, String value);
 
+    static native void setAttributeBuilderSetUniqueIdentifierV1(
+            long builder, int kind, byte[] text, long number);
+
     static native void setAttributeBuilderAddAttributeItem(long builder, long item);
 
     static native void setAttributeBuilderAddCataloguedAttribute(
@@ -135,6 +138,9 @@ final class NativeFluentRegistry {
 
     static native void addAttributeBuilderSetUniqueIdentifier(long builder, String value);
 
+    static native void addAttributeBuilderSetUniqueIdentifierV1(
+            long builder, int kind, byte[] text, long number);
+
     static native void addAttributeBuilderAddAttributeItem(long builder, long item);
 
     static native void addAttributeBuilderAddCataloguedAttribute(
@@ -155,6 +161,9 @@ final class NativeFluentRegistry {
     static native long deleteAttributeBuilderCreate();
 
     static native void deleteAttributeBuilderSetUniqueIdentifier(long builder, String value);
+
+    static native void deleteAttributeBuilderSetUniqueIdentifierV1(
+            long builder, int kind, byte[] text, long number);
 
     static native void deleteAttributeBuilderSetCurrentAttributeItem(long builder, long item);
 
