@@ -461,6 +461,31 @@ class PutIdentifierType(IntEnum):
     NAME_REFERENCE = 14
 
 
+def _decode_unique_identifier_v1(uid_rec: Any) -> Any:
+    from .extensions import UniqueIdentifier
+
+    kind = int(uid_rec.kind)
+    if kind in (1, 4, 5, 6):
+        text = (
+            bytes(_client_ffi.buffer(uid_rec.text_data, int(uid_rec.text_length))).decode("utf-8")
+            if uid_rec.text_length > 0 and uid_rec.text_data != _client_ffi.NULL
+            else ""
+        )
+        if kind == 1:
+            return UniqueIdentifier.text_string(text)
+        if kind == 4:
+            return UniqueIdentifier.identifier(text)
+        if kind == 5:
+            return UniqueIdentifier.reference(text)
+        return UniqueIdentifier.name_reference(text)
+    if kind == 2:
+        return UniqueIdentifier.enumeration(int(uid_rec.enumeration_value))
+    if kind == 3:
+        return UniqueIdentifier.integer(int(uid_rec.integer_value))
+    errors.raise_for_status(4)
+    raise AssertionError("unreachable")
+
+
 @dataclass(slots=True)
 class PutItemDetails:
     """Details of an incoming S2C Put request item."""
@@ -472,6 +497,8 @@ class PutItemDetails:
     attributes: ttlv.Structure | None = None
     replaced_identifier_type: PutIdentifierType | None = None
     identifier_type: PutIdentifierType | None = None
+    unique_identifier_value: Any = None
+    replaced_unique_identifier_value: Any = None
 
     def close(self) -> None:
         if self.object_item is not None:
@@ -1378,15 +1405,20 @@ class IncomingServerBatch(_S2cHandle):
 
     def unique_batch_item_id_at(self, index: int) -> bytes | None:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
-        buf = _client_ffi.new("uint8_t[256]")
         written = _client_ffi.new("uint64_t *")
         with _NATIVE_CALL_LOCK:
             status = _client_lib.kmipkit_incoming_server_batch_item_unique_batch_item_id(
-                self._pointer(), raw_idx, buf, 256, written
+                self._pointer(), raw_idx, _client_ffi.NULL, 0, written
+            )
+            errors.raise_for_status(status)
+            length = int(written[0])
+            if length == 0:
+                return None
+            buf = _client_ffi.new(f"uint8_t[{length}]")
+            status = _client_lib.kmipkit_incoming_server_batch_item_unique_batch_item_id(
+                self._pointer(), raw_idx, buf, length, written
             )
         errors.raise_for_status(status)
-        if written[0] == 0:
-            return None
         return bytes(_client_ffi.buffer(buf, int(written[0])))
 
     def discover_versions_item(self, index: int) -> tuple[ProtocolVersion, ...]:
@@ -1406,15 +1438,20 @@ class IncomingServerBatch(_S2cHandle):
 
     def notify_item(self, index: int) -> bytes | None:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
-        buf = _client_ffi.new("uint8_t[256]")
         written = _client_ffi.new("uint64_t *")
         with _NATIVE_CALL_LOCK:
             status = _client_lib.kmipkit_incoming_server_batch_item_notify(
-                self._pointer(), raw_idx, buf, 256, written
+                self._pointer(), raw_idx, _client_ffi.NULL, 0, written
+            )
+            errors.raise_for_status(status)
+            length = int(written[0])
+            if length == 0:
+                return None
+            buf = _client_ffi.new(f"uint8_t[{length}]")
+            status = _client_lib.kmipkit_incoming_server_batch_item_notify(
+                self._pointer(), raw_idx, buf, length, written
             )
         errors.raise_for_status(status)
-        if written[0] == 0:
-            return None
         return bytes(_client_ffi.buffer(buf, int(written[0])))
 
     def notify_item_v2(
@@ -1469,27 +1506,67 @@ class IncomingServerBatch(_S2cHandle):
     def put_item(self, index: int) -> PutItemDetails:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
         fn = _client_ffi.new("uint32_t *")
-        uid_buf = _client_ffi.new("uint8_t[256]")
         uid_len = _client_ffi.new("uint64_t *")
-        ruid_buf = _client_ffi.new("uint8_t[256]")
         ruid_len = _client_ffi.new("uint64_t *")
         obj_item = _client_ffi.new("kmipkit_ttlv_item_t **")
         attrs = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        uid_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+        uid_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+        uid_rec.abi_version = 1
+        rep_present = _client_ffi.new("uint8_t *")
+        rep_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+        rep_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+        rep_rec.abi_version = 1
         with _NATIVE_CALL_LOCK:
             status = _client_lib.kmipkit_incoming_server_batch_item_put_v2(
                 self._pointer(),
                 raw_idx,
                 fn,
+                _client_ffi.NULL,
+                0,
+                uid_len,
+                _client_ffi.NULL,
+                0,
+                ruid_len,
+                _client_ffi.NULL,
+                _client_ffi.NULL,
+            )
+            errors.raise_for_status(status)
+            uid_cap = max(1, int(uid_len[0]))
+            ruid_cap = max(1, int(ruid_len[0]))
+            uid_buf = _client_ffi.new(f"uint8_t[{uid_cap}]")
+            ruid_buf = _client_ffi.new(f"uint8_t[{ruid_cap}]")
+            status = _client_lib.kmipkit_incoming_server_batch_item_put_v2(
+                self._pointer(),
+                raw_idx,
+                fn,
                 uid_buf,
-                256,
+                uid_cap,
                 uid_len,
                 ruid_buf,
-                256,
+                ruid_cap,
                 ruid_len,
                 obj_item,
                 attrs,
             )
-        errors.raise_for_status(status)
+            errors.raise_for_status(status)
+            kind = _client_ffi.new("uint32_t *")
+            uid_kind = _client_ffi.new("uint32_t *")
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
+                self._pointer(), raw_idx, kind,
+            ))
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_identifier_type_v1(
+                self._pointer(), raw_idx, uid_kind,
+            ))
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_uids_v1(
+                self._pointer(), raw_idx, uid_rec, rep_present, rep_rec,
+            ))
+            uid_val = _decode_unique_identifier_v1(uid_rec) if int(uid_rec.kind) != 0 else None
+            rep_val = (
+                _decode_unique_identifier_v1(rep_rec)
+                if int(rep_present[0]) != 0 and int(rep_rec.kind) != 0
+                else None
+            )
         uid = bytes(_client_ffi.buffer(uid_buf, int(uid_len[0]))) if uid_len[0] > 0 else None
         ruid = (
             bytes(_client_ffi.buffer(ruid_buf, int(ruid_len[0]))) if ruid_len[0] > 0 else None
@@ -1508,15 +1585,6 @@ class IncomingServerBatch(_S2cHandle):
             if attrs[0] != _client_ffi.NULL
             else None
         )
-        kind = _client_ffi.new("uint32_t *")
-        uid_kind = _client_ffi.new("uint32_t *")
-        with _NATIVE_CALL_LOCK:
-            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
-                self._pointer(), raw_idx, kind,
-            ))
-            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_identifier_type_v1(
-                self._pointer(), raw_idx, uid_kind,
-            ))
         return PutItemDetails(
             put_function=int(fn[0]),
             unique_identifier=uid,
@@ -1525,6 +1593,8 @@ class IncomingServerBatch(_S2cHandle):
             attributes=attrs_obj,
             replaced_identifier_type=PutIdentifierType(kind[0]) if kind[0] else None,
             identifier_type=PutIdentifierType(uid_kind[0]) if uid_kind[0] else None,
+            unique_identifier_value=uid_val,
+            replaced_unique_identifier_value=rep_val,
         )
 
     def query_item(self, index: int) -> int:
@@ -1816,6 +1886,28 @@ class ServerRequestDispatcher(_S2cHandle):
                 uid_kind = _client_lib.kmipkit_server_put_item_view_identifier_type_v1(
                     _client_ffi.cast("const void *", view_address),
                 )
+                uid_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+                uid_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+                uid_rec.abi_version = 1
+                rep_present = _client_ffi.new("uint8_t *")
+                rep_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+                rep_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+                rep_rec.abi_version = 1
+                uid_val = None
+                rep_val = None
+                if (
+                    _client_lib.kmipkit_server_put_item_view_uids_v1(
+                        _client_ffi.cast("const void *", view_address),
+                        uid_rec,
+                        rep_present,
+                        rep_rec,
+                    )
+                    == 0
+                ):
+                    if int(uid_rec.kind) != 0:
+                        uid_val = _decode_unique_identifier_v1(uid_rec)
+                    if int(rep_present[0]) != 0 and int(rep_rec.kind) != 0:
+                        rep_val = _decode_unique_identifier_v1(rep_rec)
                 put_details = PutItemDetails(
                     put_function=put_function,
                     unique_identifier=uid,
@@ -1824,6 +1916,8 @@ class ServerRequestDispatcher(_S2cHandle):
                     attributes=attrs_struct,
                     replaced_identifier_type=PutIdentifierType(kind) if kind else None,
                     identifier_type=PutIdentifierType(uid_kind) if uid_kind else None,
+                    unique_identifier_value=uid_val,
+                    replaced_unique_identifier_value=rep_val,
                 )
                 try:
                     res = handler.handle_put(iv, put_details)

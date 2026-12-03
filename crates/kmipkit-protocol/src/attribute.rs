@@ -872,14 +872,20 @@ pub(crate) fn validate_attributes_items_for_version(
                 return false;
             }
         }
+        if tag == 0x0042_002A {
+            let valid_len = field.with_value(|v| matches!(v, ValueView::Integer(len) if *len > 0));
+            if !valid_len {
+                return false;
+            }
+        }
         if tag == 0x0042_002B {
             let valid_params = field.with_value(|v| match v {
-                ValueView::Structure(st) => st.children().iter().all(|child| {
-                    child.tag().raw() != 0x0042_0028
-                        || child.with_value(|cv| {
-                            matches!(cv, ValueView::Enumeration(raw) if crate::key_block::is_valid_cryptographic_algorithm_for_version(*raw, version))
-                        })
-                }),
+                ValueView::Structure(st) => {
+                    crate::cryptographic_parameters::validate_cryptographic_parameters_for_version(
+                        &st, version,
+                    )
+                    .is_ok()
+                }
                 _ => false,
             });
             if !valid_params {

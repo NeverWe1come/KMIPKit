@@ -151,6 +151,49 @@ impl ServerPutRequest {
         }
     }
 
+    /// Creates a typed Server Put request from a [`ManagedObject`] and optional
+    /// [`AttributeSet`](crate::AttributeSet) without constructing raw TTLV items.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolError`] if building the attributes structure fails.
+    pub fn from_managed_object(
+        put_function: PutFunction,
+        unique_identifier: UniqueIdentifier,
+        replaced_unique_identifier: Option<UniqueIdentifier>,
+        object: ManagedObject,
+        attributes: Option<crate::AttributeSet>,
+    ) -> Result<Self, ProtocolError> {
+        let attrs_struct = match attributes {
+            Some(attr_set) => {
+                let mut st = Structure::new();
+                for item in attr_set.into_items() {
+                    st.try_push(item).map_err(|e| {
+                        ProtocolError::new(
+                            crate::ProtocolErrorKind::InvalidValue,
+                            crate::ProtocolCauseCategory::InvalidValue,
+                            e,
+                        )
+                    })?;
+                }
+                Some(st)
+            }
+            None => None,
+        };
+        let mut req = Self::new(
+            put_function,
+            uid_text_or_empty(&unique_identifier),
+            None,
+            object.into_item(),
+            attrs_struct,
+        )
+        .with_unique_identifier_value(unique_identifier);
+        if let Some(replaced) = replaced_unique_identifier {
+            req = req.with_replaced_unique_identifier_value(replaced);
+        }
+        Ok(req)
+    }
+
     /// Sets the explicit typed `Unique Identifier` (preserving KMIP 3.0 `Identifier` /
     /// `Reference` / `Name Reference` or indirect forms).
     #[must_use]
@@ -374,6 +417,13 @@ impl ServerPutRequest {
             ItemType::Identifier => UniqueIdentifier::Identifier(value),
             _ => UniqueIdentifier::TextString(value),
         })
+    }
+
+    /// Returns a borrowed reference to the explicit typed Replaced Unique
+    /// Identifier when present without cloning.
+    #[must_use]
+    pub const fn replaced_unique_identifier_value_ref(&self) -> Option<&UniqueIdentifier> {
+        self.replaced_unique_identifier_value.as_ref()
     }
 
     /// Returns the Managed Object item being pushed to the client.

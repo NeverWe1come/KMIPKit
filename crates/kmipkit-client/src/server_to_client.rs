@@ -1257,6 +1257,28 @@ impl RoleReversedSession {
         parse_empty_s2c_result(item, NOTIFY_OPERATION)
     }
 
+    /// Initiates a Server-to-Client `Notify` (§6.2.2) request from fully typed
+    /// inputs without constructing raw TTLV items.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if typed input conversion, protocol version checks,
+    /// transport I/O, or response validation fails.
+    pub fn send_notify_typed(
+        &mut self,
+        version: ProtocolVersion,
+        unique_identifier: kmipkit_protocol::UniqueIdentifier,
+        attributes: Option<kmipkit_protocol::AttributeSet>,
+        attribute_references: Vec<kmipkit_protocol::AttributeReference>,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<KmipOperationResult, ClientError> {
+        let request =
+            ServerNotifyRequest::from_typed(unique_identifier, attributes, attribute_references)
+                .map_err(map_protocol_err)?;
+        self.send_notify(version, &request, limits, timeout)
+    }
+
     /// Initiates a Server-to-Client `Put` (§6.2.3) request over the active
     /// TTLV/TLS session and validates the peer's response.
     ///
@@ -1281,6 +1303,36 @@ impl RoleReversedSession {
             .next()
             .ok_or_else(|| map_protocol_err(make_protocol_error("missing S2C batch item")))?;
         parse_empty_s2c_result(item, PUT_OPERATION)
+    }
+
+    /// Initiates a Server-to-Client `Put` (§6.2.3) request from a typed
+    /// [`kmipkit_protocol::ManagedObject`] and [`kmipkit_protocol::AttributeSet`]
+    /// without constructing raw TTLV items.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError`] if typed input conversion, protocol version checks,
+    /// transport I/O, or response validation fails.
+    pub fn send_put_typed(
+        &mut self,
+        version: ProtocolVersion,
+        put_function: kmipkit_protocol::PutFunction,
+        unique_identifier: kmipkit_protocol::UniqueIdentifier,
+        replaced_unique_identifier: Option<kmipkit_protocol::UniqueIdentifier>,
+        object: kmipkit_protocol::ManagedObject,
+        attributes: Option<kmipkit_protocol::AttributeSet>,
+        limits: &CodecLimits,
+        timeout: Option<Duration>,
+    ) -> Result<KmipOperationResult, ClientError> {
+        let request = ServerPutRequest::from_managed_object(
+            put_function,
+            unique_identifier,
+            replaced_unique_identifier,
+            object,
+            attributes,
+        )
+        .map_err(map_protocol_err)?;
+        self.send_put(version, &request, limits, timeout)
     }
 
     /// Initiates a Server-to-Client `Query` (§6.2.4) request over the active
@@ -1536,6 +1588,11 @@ impl RoleReversedSession {
         if item.result_status() == Some(kmipkit_protocol::ResultStatus::from_raw(2)) {
             return Err(map_protocol_err(make_protocol_error(
                 "S2C synchronous request received Operation Pending",
+            )));
+        }
+        if item.result_status() == Some(kmipkit_protocol::ResultStatus::from_raw(3)) {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C single request received Operation Undone",
             )));
         }
         let echoed_id = item.with_unique_batch_item_id(<[u8]>::to_vec);

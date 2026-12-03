@@ -67,6 +67,43 @@ impl ServerNotifyRequest {
         self
     }
 
+    /// Creates a typed Server Notify request from [`UniqueIdentifier`], optional
+    /// [`AttributeSet`](crate::AttributeSet), and [`AttributeReference`](crate::AttributeReference)
+    /// values without constructing raw TTLV items.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolError`] if encoding attributes or attribute references fails.
+    pub fn from_typed(
+        unique_identifier: UniqueIdentifier,
+        attributes: Option<crate::AttributeSet>,
+        attribute_references: Vec<crate::AttributeReference>,
+    ) -> Result<Self, ProtocolError> {
+        let attrs_struct = match attributes {
+            Some(attr_set) => {
+                let mut st = Structure::new();
+                for item in attr_set.into_items() {
+                    st.try_push(item).map_err(|e| {
+                        ProtocolError::new(
+                            crate::ProtocolErrorKind::InvalidValue,
+                            crate::ProtocolCauseCategory::InvalidValue,
+                            e,
+                        )
+                    })?;
+                }
+                Some(st)
+            }
+            None => None,
+        };
+        let mut ref_items = Vec::with_capacity(attribute_references.len());
+        for attr_ref in attribute_references {
+            ref_items.push(attr_ref.to_ttlv_item()?);
+        }
+        Ok(Self::new(String::new(), attrs_struct, Vec::new())
+            .with_unique_identifier_value(unique_identifier)
+            .with_attribute_reference_items(ref_items))
+    }
+
     /// Returns the received Unique Identifier in its original encoding.
     ///
     /// [`Self::unique_identifier`] holds its text form (Text String,

@@ -17159,6 +17159,51 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
     });
 }
 
+static jobject build_java_unique_identifier(
+        JNIEnv* env, const kmipkit_unique_identifier_v1_t* uid, bool* ok) {
+    *ok = true;
+    if (uid == nullptr || uid->kind == 0) {
+        return nullptr;
+    }
+    jclass uid_class = env->FindClass("org/kmipkit/extensions/UniqueIdentifier");
+    if (uid_class == nullptr) {
+        *ok = false;
+        return nullptr;
+    }
+    jmethodID from_native = env->GetStaticMethodID(
+            uid_class, "fromNative", "(J[BJJ)Lorg/kmipkit/extensions/UniqueIdentifier;");
+    if (from_native == nullptr) {
+        env->DeleteLocalRef(uid_class);
+        *ok = false;
+        return nullptr;
+    }
+    jbyteArray text_arr = nullptr;
+    if (uid->text_data != nullptr) {
+        bool arr_ok = false;
+        text_arr = safe_new_byte_array(
+                env, reinterpret_cast<const uint8_t*>(uid->text_data),
+                uid->text_length, &arr_ok);
+        if (!arr_ok) {
+            env->DeleteLocalRef(uid_class);
+            *ok = false;
+            return nullptr;
+        }
+    }
+    jobject uid_obj = env->CallStaticObjectMethod(
+            uid_class, from_native,
+            static_cast<jlong>(uid->kind),
+            text_arr,
+            static_cast<jlong>(uid->enumeration_value),
+            static_cast<jlong>(uid->integer_value));
+    if (text_arr != nullptr) env->DeleteLocalRef(text_arr);
+    env->DeleteLocalRef(uid_class);
+    if (env->ExceptionCheck()) {
+        *ok = false;
+        return nullptr;
+    }
+    return uid_obj;
+}
+
 JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchItemPutV2(
         JNIEnv* env, jclass, jlong raw_batch, jint index) {
     return guarded<jobjectArray>(env, nullptr, [&] {
@@ -17200,9 +17245,22 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
                     batch, static_cast<uint32_t>(index), &uid_type);
         })) return static_cast<jobjectArray>(nullptr);
 
+        kmipkit_unique_identifier_v1_t uid_v1{};
+        kmipkit_unique_identifier_v1_t rep_uid_v1{};
+        uid_v1.struct_size = static_cast<uint32_t>(sizeof(uid_v1));
+        uid_v1.abi_version = 1;
+        rep_uid_v1.struct_size = static_cast<uint32_t>(sizeof(rep_uid_v1));
+        rep_uid_v1.abi_version = 1;
+        uint8_t rep_present = 0;
+        if (!check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_put_uids_v1(
+                    batch, static_cast<uint32_t>(index),
+                    &uid_v1, &rep_present, &rep_uid_v1);
+        })) return static_cast<jobjectArray>(nullptr);
+
         jclass obj_class = env->FindClass("java/lang/Object");
         if (obj_class == nullptr) return static_cast<jobjectArray>(nullptr);
-        jobjectArray res = env->NewObjectArray(7, obj_class, nullptr);
+        jobjectArray res = env->NewObjectArray(9, obj_class, nullptr);
         env->DeleteLocalRef(obj_class);
         if (res == nullptr) return static_cast<jobjectArray>(nullptr);
 
@@ -17250,6 +17308,30 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
         env->SetObjectArrayElement(res, 6, uid_type_obj);
         env->DeleteLocalRef(uid_type_obj);
         env->DeleteLocalRef(long_class);
+
+        bool uid_obj_ok = false;
+        jobject uid_value_obj = build_java_unique_identifier(env, &uid_v1, &uid_obj_ok);
+        if (!uid_obj_ok) {
+            env->DeleteLocalRef(res);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        if (uid_value_obj != nullptr) {
+            env->SetObjectArrayElement(res, 7, uid_value_obj);
+            env->DeleteLocalRef(uid_value_obj);
+        }
+
+        bool rep_uid_obj_ok = true;
+        jobject rep_uid_value_obj = rep_present != 0
+                ? build_java_unique_identifier(env, &rep_uid_v1, &rep_uid_obj_ok)
+                : nullptr;
+        if (!rep_uid_obj_ok) {
+            env->DeleteLocalRef(res);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        if (rep_uid_value_obj != nullptr) {
+            env->SetObjectArrayElement(res, 8, rep_uid_value_obj);
+            env->DeleteLocalRef(rep_uid_value_obj);
+        }
 
         if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
         item_guard.release();
@@ -17955,7 +18037,6 @@ static uint32_t s2c_handle_put_v3(
     }
 
     jclass item_view_class = env->FindClass("org/kmipkit/extensions/ServerRequestHandler$ItemView");
-    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[BII)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
         bool ok = false;
@@ -17969,10 +18050,52 @@ static uint32_t s2c_handle_put_v3(
             return populate_s2c_operation_result(env, ctx, nullptr, out_result);
         }
     }
+    kmipkit_unique_identifier_v1_t uid_v1{};
+    kmipkit_unique_identifier_v1_t rep_uid_v1{};
+    uid_v1.struct_size = static_cast<uint32_t>(sizeof(uid_v1));
+    uid_v1.abi_version = 1;
+    rep_uid_v1.struct_size = static_cast<uint32_t>(sizeof(rep_uid_v1));
+    rep_uid_v1.abi_version = 1;
+    uint8_t rep_present = 0;
+    jobject uid_value_obj = nullptr;
+    jobject rep_uid_value_obj = nullptr;
+    if (item_view != nullptr && kmipkit_server_put_item_view_uids_v1(
+            item_view, &uid_v1, &rep_present, &rep_uid_v1) == 0) {
+        bool uid_ok = false;
+        uid_value_obj = build_java_unique_identifier(env, &uid_v1, &uid_ok);
+        if (!uid_ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+        if (rep_present != 0) {
+            bool rep_ok = false;
+            rep_uid_value_obj = build_java_unique_identifier(env, &rep_uid_v1, &rep_ok);
+            if (!rep_ok) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                if (uid_value_obj != nullptr) env->DeleteLocalRef(uid_value_obj);
+                if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
+                env->DeleteLocalRef(item_view_class);
+                env->DeleteLocalRef(handler_class);
+                return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+            }
+        }
+    }
+
+    jmethodID item_view_init = env->GetMethodID(
+            item_view_class,
+            "<init>",
+            "(J[BIILorg/kmipkit/extensions/UniqueIdentifier;Lorg/kmipkit/extensions/UniqueIdentifier;)V");
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr,
             static_cast<jint>(kmipkit_server_put_item_view_replaced_identifier_type_v1(item_view)),
-            static_cast<jint>(kmipkit_server_put_item_view_identifier_type_v1(item_view)));
+            static_cast<jint>(kmipkit_server_put_item_view_identifier_type_v1(item_view)),
+            uid_value_obj,
+            rep_uid_value_obj);
+    if (uid_value_obj != nullptr) env->DeleteLocalRef(uid_value_obj);
+    if (rep_uid_value_obj != nullptr) env->DeleteLocalRef(rep_uid_value_obj);
     if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
 
     bool arr_ok = true;

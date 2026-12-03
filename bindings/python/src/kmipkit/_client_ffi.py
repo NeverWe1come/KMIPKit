@@ -2616,6 +2616,8 @@ else:
     void kmipkit_client_listener_connection_release(
         kmipkit_client_listener_connection_t * connection);
 
+    int32_t kmipkit_server_put_item_view_uids_v1(const void *view, kmipkit_unique_identifier_v1_t *out_uid, uint8_t *out_replaced_present, kmipkit_unique_identifier_v1_t *out_replaced_uid);
+    int32_t kmipkit_incoming_server_batch_item_put_uids_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, kmipkit_unique_identifier_v1_t *out_uid, uint8_t *out_replaced_present, kmipkit_unique_identifier_v1_t *out_replaced_uid);
     int32_t kmipkit_server_put_item_view_identifier_type_v1(const void *view);
     int32_t kmipkit_incoming_server_batch_item_put_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
     int32_t kmipkit_server_put_item_view_replaced_identifier_type_v1(const void *view);

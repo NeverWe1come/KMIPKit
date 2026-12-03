@@ -503,10 +503,16 @@ fn parse_key_block(
                     true
                 }
                 (4, ItemType::Integer) => {
-                    cryptographic_length = child.with_value(|value| match value {
+                    let len = child.with_value(|value| match value {
                         ValueView::Integer(raw) => Some(*raw),
                         _ => None, // COVERAGE-EXCLUDE: ItemType::Integer guarantees this ValueView variant.
                     });
+                    if let Some(bits) = len
+                        && bits <= 0
+                    {
+                        return Err(ManagedObjectError::InvalidFieldCombination);
+                    }
+                    cryptographic_length = len;
                     true
                 }
                 (5, ItemType::Structure) => {
@@ -610,6 +616,9 @@ fn extract_key_value_attribute_crypto_properties(
                                 _ => None,
                             })
                             .ok_or(ManagedObjectError::IncorrectFieldType)?;
+                        if raw <= 0 {
+                            return Err(ManagedObjectError::InvalidFieldCombination);
+                        }
                         len_val = Some(raw);
                     }
                     _ => {}
@@ -667,6 +676,11 @@ fn validate_object_key_block_constraints(
         && (effective_alg.is_none() || !effective_len.is_some_and(|len| len > 0))
     {
         return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    if object_tag == SYMMETRIC_KEY_TAG
+        && let (Some(alg_raw), Some(bits)) = (effective_alg, effective_len)
+    {
+        validate_algorithm_key_length_bits(alg_raw, bits)?;
     }
     if object_tag != SYMMETRIC_KEY_TAG
         || !matches!(parsed.key_format_type.raw(), 0x0000_0001 | 0x0000_0007)
@@ -729,6 +743,29 @@ fn unwrapped_symmetric_key_material_len(key_value: &Item, format: u32) -> Option
     })
 }
 
+fn validate_algorithm_key_length_bits(
+    algorithm_raw: u32,
+    bits: i32,
+) -> Result<(), ManagedObjectError> {
+    if bits <= 0 {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    let valid = match algorithm_raw {
+        alg::AES | alg::CAMELLIA | alg::ARIA => matches!(bits, 128 | 192 | 256),
+        alg::CHACHA20 | alg::POLY1305 | alg::CHACHA20POLY1305 => bits == 256,
+        alg::SEED | alg::SM4 | alg::IDEA => bits == 128,
+        alg::SKIPJACK => bits == 80,
+        alg::DES => matches!(bits, 56 | 64),
+        alg::VALUE_3DES => matches!(bits, 112 | 128 | 168 | 192),
+        _ => true,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(ManagedObjectError::InvalidFieldCombination)
+    }
+}
+
 fn validate_symmetric_key_material_length(
     algorithm: Option<u32>,
     length_bits: Option<i32>,
@@ -737,9 +774,10 @@ fn validate_symmetric_key_material_length(
     let (Some(algorithm_raw), Some(bits)) = (algorithm, length_bits) else {
         return Ok(());
     };
+    validate_algorithm_key_length_bits(algorithm_raw, bits)?;
     match algorithm_raw {
         alg::DES => {
-            return if key_bytes_len == 8 && matches!(bits, 56 | 64) {
+            return if key_bytes_len == 8 {
                 Ok(())
             } else {
                 Err(ManagedObjectError::InvalidFieldCombination)
@@ -756,37 +794,40 @@ fn validate_symmetric_key_material_length(
         }
         _ => {}
     }
-    let expected_valid_bits = match algorithm_raw {
-        alg::AES | alg::CAMELLIA | alg::ARIA => matches!(bits, 128 | 192 | 256),
-        alg::CHACHA20 => bits == 256,
-        alg::SEED | alg::SM4 => bits == 128,
-        alg::HMAC_SHA1
-        | alg::HMAC_SHA224
-        | alg::HMAC_SHA256
-        | alg::HMAC_SHA384
-        | alg::HMAC_SHA512
-        | alg::HMAC_MD5
-        | alg::HMAC_SHA3_224
-        | alg::HMAC_SHA3_256
-        | alg::HMAC_SHA3_384
-        | alg::HMAC_SHA3_512
-        | alg::BLOWFISH
-        | alg::CAST5
-        | alg::IDEA
-        | alg::MARS
-        | alg::RC2
-        | alg::RC4
-        | alg::RC5
-        | alg::SKIPJACK
-        | alg::TWOFISH
-        | alg::ONE_TIME_PAD
-        | alg::POLY1305
-        | alg::CHACHA20POLY1305
-        | alg::GOST_28147_89 => bits > 0,
-        _ => return Ok(()),
-    };
-    if !expected_valid_bits {
-        return Err(ManagedObjectError::InvalidFieldCombination);
+    let is_fixed_or_exact_symmetric = matches!(
+        algorithm_raw,
+        alg::AES
+            | alg::CAMELLIA
+            | alg::ARIA
+            | alg::CHACHA20
+            | alg::POLY1305
+            | alg::CHACHA20POLY1305
+            | alg::SEED
+            | alg::SM4
+            | alg::IDEA
+            | alg::SKIPJACK
+            | alg::HMAC_SHA1
+            | alg::HMAC_SHA224
+            | alg::HMAC_SHA256
+            | alg::HMAC_SHA384
+            | alg::HMAC_SHA512
+            | alg::HMAC_MD5
+            | alg::HMAC_SHA3_224
+            | alg::HMAC_SHA3_256
+            | alg::HMAC_SHA3_384
+            | alg::HMAC_SHA3_512
+            | alg::BLOWFISH
+            | alg::CAST5
+            | alg::MARS
+            | alg::RC2
+            | alg::RC4
+            | alg::RC5
+            | alg::TWOFISH
+            | alg::ONE_TIME_PAD
+            | alg::GOST_28147_89
+    );
+    if !is_fixed_or_exact_symmetric {
+        return Ok(());
     }
     let Ok(expected_bits) = usize::try_from(bits) else {
         return Err(ManagedObjectError::InvalidFieldCombination);

@@ -7591,3 +7591,652 @@ fn s2c_notify_uid_variants_last_change_date_and_empty_query_are_enforced_across_
         );
     }
 }
+
+#[test]
+fn outbound_cryptographic_parameters_and_algorithms_reject_unassigned_before_send() {
+    use kmipkit_protocol::{CreateRequest, DecryptRequest, MacRequest, ObjectType, SignRequest};
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        // 1. CryptographicAlgorithm unassigned in all versions (0x0000_0000, 0x0000_005E)
+        // and v3-only (0x0000_0039) in v2.0/v2.1
+        let mut invalid_algs = vec![0x0000_0000u32, 0x0000_005Eu32];
+        if version != ProtocolVersion::V3_0 {
+            invalid_algs.push(0x0000_0039);
+        }
+
+        for alg in invalid_algs {
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            let enc = EncryptRequest::new(
+                Some(identifier(version)),
+                Some(OperationData::ByteString(SecretBytes::new(
+                    b"plaintext".to_vec(),
+                ))),
+            )
+            .with_cryptographic_parameters(test_structure([test_item(
+                0x0042_0028,
+                Value::enumeration(alg),
+            )]));
+            let err = client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Encrypt(enc)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    crate::ClientError::Validation {
+                        delivery_state: RequestDeliveryState::NotSent,
+                        ..
+                    }
+                ),
+                "Encrypt should reject unassigned alg {alg:#x} before send in {version:?}: {err:?}"
+            );
+
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            let dec = DecryptRequest::new(
+                Some(identifier(version)),
+                Some(OperationData::ByteString(SecretBytes::new(
+                    b"ciphertext".to_vec(),
+                ))),
+            )
+            .with_cryptographic_parameters(test_structure([test_item(
+                0x0042_0028,
+                Value::enumeration(alg),
+            )]));
+            let err = client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Decrypt(dec)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    crate::ClientError::Validation {
+                        delivery_state: RequestDeliveryState::NotSent,
+                        ..
+                    }
+                ),
+                "Decrypt should reject unassigned alg {alg:#x} before send in {version:?}: {err:?}"
+            );
+
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            let sign = SignRequest::new()
+                .with_unique_identifier(identifier(version))
+                .with_data(OperationData::ByteString(SecretBytes::new(b"msg".to_vec())))
+                .with_cryptographic_parameters(test_structure([test_item(
+                    0x0042_0028,
+                    Value::enumeration(alg),
+                )]));
+            let err = client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Sign(sign)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    crate::ClientError::Validation {
+                        delivery_state: RequestDeliveryState::NotSent,
+                        ..
+                    }
+                ),
+                "Sign should reject unassigned alg {alg:#x} before send in {version:?}: {err:?}"
+            );
+
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            let mac = MacRequest::new()
+                .with_unique_identifier(identifier(version))
+                .with_data(OperationData::ByteString(SecretBytes::new(b"msg".to_vec())))
+                .with_cryptographic_parameters(test_structure([test_item(
+                    0x0042_0028,
+                    Value::enumeration(alg),
+                )]));
+            let err = client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Mac(mac)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    crate::ClientError::Validation {
+                        delivery_state: RequestDeliveryState::NotSent,
+                        ..
+                    }
+                ),
+                "MAC should reject unassigned alg {alg:#x} before send in {version:?}: {err:?}"
+            );
+        }
+
+        // 2. Other CryptographicParameters enum fields
+        let invalid_param_fields = [
+            (0x0042_0011u32, 0u32),    // BlockCipherMode = 0
+            (0x0042_0011u32, 0x13u32), // BlockCipherMode unassigned
+            (0x0042_005Fu32, 0u32),    // PaddingMethod = 0
+            (0x0042_005Fu32, 0x0Bu32), // PaddingMethod unassigned
+            (0x0042_0038u32, 0u32),    // HashingAlgorithm = 0
+            (0x0042_0038u32, 0x12u32), // HashingAlgorithm unassigned
+            (0x0042_0083u32, 0u32),    // KeyRoleType = 0
+            (0x0042_0083u32, 0x19u32), // KeyRoleType unassigned
+            (0x0042_00AEu32, 0u32),    // DigitalSignatureAlgorithm = 0
+            (0x0042_00AEu32, 0x14u32), // DigitalSignatureAlgorithm unassigned
+            (0x0042_0101u32, 0u32),    // MaskGenerator = 0
+            (0x0042_0101u32, 2u32),    // MaskGenerator unassigned
+            (0x0042_0102u32, 0u32),    // MaskGeneratorHashingAlgorithm = 0
+            (0x0042_0102u32, 0x12u32), // MaskGeneratorHashingAlgorithm unassigned
+        ];
+        for (tag, val) in invalid_param_fields {
+            let crypto_params = test_structure([test_item(tag, Value::enumeration(val))]);
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            let enc = EncryptRequest::new(
+                Some(identifier(version)),
+                Some(OperationData::ByteString(SecretBytes::new(
+                    b"plaintext".to_vec(),
+                ))),
+            )
+            .with_cryptographic_parameters(crypto_params);
+            let err = client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Encrypt(enc)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    crate::ClientError::Validation {
+                        delivery_state: RequestDeliveryState::NotSent,
+                        ..
+                    }
+                ),
+                "Encrypt should reject tag {tag:#x} val {val:#x} before send in {version:?}: {err:?}"
+            );
+        }
+
+        // 3. Create with Attributes -> CryptographicParameters unassigned alg / non-positive length
+        let bad_attrs = AttributeSet::try_new([test_item(
+            0x0042_002B,
+            Value::structure(test_structure([test_item(
+                0x0042_0028,
+                Value::enumeration(0x0000_005E),
+            )])),
+        )])
+        .unwrap();
+        let (mut client, _, _) = client_for(fixture(Vec::new()));
+        let create = CreateRequest::new(ObjectType::from_raw(2), bad_attrs);
+        let err = client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::Create(create)))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            crate::ClientError::Validation {
+                delivery_state: RequestDeliveryState::NotSent,
+                ..
+            }
+        ));
+
+        let bad_len_attrs =
+            AttributeSet::try_new([test_item(0x0042_002A, Value::integer(0))]).unwrap();
+        let (mut client, _, _) = client_for(fixture(Vec::new()));
+        let create = CreateRequest::new(ObjectType::from_raw(2), bad_len_attrs);
+        let err = client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::Create(create)))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            crate::ClientError::Validation {
+                delivery_state: RequestDeliveryState::NotSent,
+                ..
+            }
+        ));
+    }
+
+    // 4. Positive controls: valid per-version and vendor extension (0x8000_0001)
+    for (version, alg) in [
+        (ProtocolVersion::V2_0, 0x0000_0003u32),
+        (ProtocolVersion::V2_1, 0x8000_0001u32),
+        (ProtocolVersion::V3_0, 0x0000_0039u32),
+    ] {
+        let resp_payload = test_structure([
+            test_item(UID, encoded_identifier(version)),
+            test_item(0x0042_00C2, Value::byte_string(b"ct".to_vec())),
+        ]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x0000_001F,
+            0,
+            None,
+            None,
+            Some(resp_payload),
+        )));
+        let enc = EncryptRequest::new(
+            Some(identifier(version)),
+            Some(OperationData::ByteString(SecretBytes::new(b"pt".to_vec()))),
+        )
+        .with_cryptographic_parameters(test_structure([test_item(
+            0x0042_0028,
+            Value::enumeration(alg),
+        )]));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Encrypt(enc)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok(),
+            "valid alg {alg:#x} in {version:?} should succeed"
+        );
+    }
+}
+
+#[test]
+fn cryptographic_length_non_positive_rejected_across_objects_and_attributes() {
+    use kmipkit_protocol::ExportRequest;
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        for bad_len in [-128i32, 0i32] {
+            // 1. Opaque KeyFormatType (0x02) with CryptographicLength <= 0 in Get & Export
+            let opaque_bad_kb = test_structure([
+                test_item(0x0042_0042, Value::enumeration(2)), // Opaque
+                test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16])),
+                test_item(0x0042_0028, Value::enumeration(3)), // AES
+                test_item(0x0042_002A, Value::integer(bad_len)),
+            ]);
+            let sym_bad = test_item(0x0042_008F, Value::structure(opaque_bad_kb));
+            let get_payload = test_structure([
+                test_item(0x0042_0057, Value::enumeration(2)),
+                test_item(UID, encoded_identifier(version)),
+                sym_bad.try_clone().unwrap(),
+            ]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x0000_000A,
+                0,
+                None,
+                None,
+                Some(get_payload),
+            )));
+            let get_req = GetRequest::new().with_unique_identifier(identifier(version));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err(),
+                "Get Opaque CryptographicLength={bad_len} should fail"
+            );
+
+            let export_payload = test_structure([
+                test_item(0x0042_0057, Value::enumeration(2)),
+                test_item(UID, encoded_identifier(version)),
+                sym_bad,
+            ]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x0000_002A,
+                0,
+                None,
+                None,
+                Some(export_payload),
+            )));
+            let export_req = ExportRequest::new().with_unique_identifier(identifier(version));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::Export(export_req)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err(),
+                "Export Opaque CryptographicLength={bad_len} should fail"
+            );
+
+            // 2. Raw key with CryptographicLength <= 0 inside KeyValue -> Attributes
+            let raw_kv_bad = test_structure([
+                test_item(0x0042_0042, Value::enumeration(1)), // Raw
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([
+                        test_item(
+                            0x0042_0043,
+                            Value::structure(test_structure([test_item(
+                                0x0042_003F,
+                                Value::byte_string(vec![0x11; 16]),
+                            )])),
+                        ),
+                        test_item(
+                            0x0042_0008,
+                            Value::structure(test_structure([
+                                test_item(0x0042_0028, Value::enumeration(3)),
+                                test_item(0x0042_002A, Value::integer(bad_len)),
+                            ])),
+                        ),
+                    ])),
+                ),
+            ]);
+            let get_raw_payload = test_structure([
+                test_item(0x0042_0057, Value::enumeration(2)),
+                test_item(UID, encoded_identifier(version)),
+                test_item(0x0042_008F, Value::structure(raw_kv_bad)),
+            ]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x0000_000A,
+                0,
+                None,
+                None,
+                Some(get_raw_payload),
+            )));
+            let get_req = GetRequest::new().with_unique_identifier(identifier(version));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+        }
+
+        // 3. Positive control: OpaqueObject without CryptographicLength succeeds
+        let opaque_obj = test_item(
+            0x0042_005B,
+            Value::structure(test_structure([
+                test_item(0x0042_0059, Value::enumeration(0x8000_0001)),
+                test_item(0x0042_005A, Value::byte_string(vec![0xAA; 16])),
+            ])),
+        );
+        let get_ok_payload = test_structure([
+            test_item(0x0042_0057, Value::enumeration(8)),
+            test_item(UID, encoded_identifier(version)),
+            opaque_obj,
+        ]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x0000_000A,
+            0,
+            None,
+            None,
+            Some(get_ok_payload),
+        )));
+        let get_req = GetRequest::new().with_unique_identifier(identifier(version));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+        );
+    }
+}
+
+#[test]
+fn chacha20_poly1305_requires_256_bit_key_length() {
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        // ChaCha20 (0x1C), Poly1305 (0x1D), ChaCha20Poly1305 (0x1E)
+        for alg in [0x1Cu32, 0x1Du32, 0x1Eu32] {
+            for (bad_bits, bad_bytes) in [(128i32, 16usize), (192i32, 24usize)] {
+                let kb = test_structure([
+                    test_item(0x0042_0042, Value::enumeration(1)),
+                    test_item(
+                        0x0042_0045,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0043,
+                            Value::byte_string(vec![0x33; bad_bytes]),
+                        )])),
+                    ),
+                    test_item(0x0042_0028, Value::enumeration(alg)),
+                    test_item(0x0042_002A, Value::integer(bad_bits)),
+                ]);
+                let payload = test_structure([
+                    test_item(0x0042_0057, Value::enumeration(2)),
+                    test_item(UID, encoded_identifier(version)),
+                    test_item(
+                        0x0042_008F,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0040,
+                            Value::structure(kb),
+                        )])),
+                    ),
+                ]);
+                let (mut client, _, _) = client_for(fixture(response(
+                    version,
+                    0x0000_000A,
+                    0,
+                    None,
+                    None,
+                    Some(payload),
+                )));
+                let get_req = GetRequest::new().with_unique_identifier(identifier(version));
+                assert!(
+                    client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err(),
+                    "alg {alg:#x} with {bad_bits} bits should fail"
+                );
+            }
+
+            // 256-bit / 32 bytes passes
+            let kb_ok = test_structure([
+                test_item(0x0042_0042, Value::enumeration(1)),
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::byte_string(vec![0x33; 32]),
+                    )])),
+                ),
+                test_item(0x0042_0028, Value::enumeration(alg)),
+                test_item(0x0042_002A, Value::integer(256)),
+            ]);
+            let payload_ok = test_structure([
+                test_item(0x0042_0057, Value::enumeration(2)),
+                test_item(UID, encoded_identifier(version)),
+                test_item(
+                    0x0042_008F,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0040,
+                        Value::structure(kb_ok),
+                    )])),
+                ),
+            ]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x0000_000A,
+                0,
+                None,
+                None,
+                Some(payload_ok),
+            )));
+            let get_req = GetRequest::new().with_unique_identifier(identifier(version));
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .unwrap_or_else(|e| panic!("alg {alg:#x} with 256 bits should succeed: {e:?}"));
+        }
+    }
+}
+
+#[test]
+fn c2s_operation_undone_requires_undo_batch_with_operation_failed() {
+    use kmipkit_protocol::ProtocolErrorKind;
+
+    fn ping_response_with_items(
+        version: ProtocolVersion,
+        batch_items: Vec<kmipkit_ttlv::Item>,
+    ) -> Vec<u8> {
+        let mut header_fields = vec![
+            test_item(
+                0x0042_0069,
+                Value::structure(test_structure([
+                    test_item(0x0042_006A, Value::integer(i32::from(version.major()))),
+                    test_item(0x0042_006B, Value::integer(i32::from(version.minor()))),
+                ])),
+            ),
+            test_item(0x0042_0092, Value::date_time(1)),
+        ];
+        if version != ProtocolVersion::V3_0 {
+            header_fields.push(test_item(
+                0x0042_000D,
+                Value::integer(batch_items.len() as i32),
+            ));
+        }
+        let mut children = vec![test_item(
+            0x0042_007A,
+            Value::structure(test_structure(header_fields)),
+        )];
+        children.extend(batch_items);
+        let limits = CodecLimits::defaults();
+        crate::execute::encode_message_for_test(test_structure(children), &limits).unwrap()
+    }
+
+    fn query_result_item(status: u32, batch_id: Option<&[u8]>) -> kmipkit_ttlv::Item {
+        let mut fields = vec![test_item(0x0042_005C, Value::enumeration(0x18))];
+        if let Some(id) = batch_id {
+            fields.push(test_item(0x0042_0093, Value::byte_string(id.to_vec())));
+        }
+        fields.push(test_item(0x0042_007F, Value::enumeration(status)));
+        if status == 1 {
+            fields.push(test_item(0x0042_007E, Value::enumeration(1)));
+        } else if status == 0 {
+            fields.push(test_item(
+                0x0042_007C,
+                Value::structure(test_structure([test_item(
+                    0x0042_005C,
+                    Value::enumeration(0x18),
+                )])),
+            ));
+        }
+        test_item(0x0042_000F, Value::structure(test_structure(fields)))
+    }
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        let make_query = |id: Option<&[u8]>| {
+            let item = ClientBatchItem::new(ClientRequest::Query(QueryRequest::new(vec![
+                QueryFunction::OPERATIONS,
+            ])));
+            if let Some(id_bytes) = id {
+                item.with_unique_batch_item_id(id_bytes.to_vec())
+            } else {
+                item
+            }
+        };
+
+        // 1. Single-item response with OperationUndone (3) -> rejected with InvalidValue
+        let single_undone = ping_response_with_items(version, vec![query_result_item(3, None)]);
+        let (mut client, _, _) = client_for(fixture(single_undone));
+        let err = client
+            .execute(
+                ClientBatch::new(make_query(None)).with_protocol_version(version),
+                &limits,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::ClientError::Protocol { ref error, .. }
+                    if error.kind() == ProtocolErrorKind::InvalidValue
+            ),
+            "single OperationUndone should fail with InvalidValue: {err:?}"
+        );
+
+        let id1: Option<&[u8]> = if version == ProtocolVersion::V3_0 {
+            None
+        } else {
+            Some(&[1])
+        };
+        let id2: Option<&[u8]> = if version == ProtocolVersion::V3_0 {
+            None
+        } else {
+            Some(&[2])
+        };
+
+        // 2. Multi-item non-Undo (Continue = 1) with OperationUndone -> rejected with InvalidValue
+        let mut batch_continue = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_error_continuation_option(1);
+        batch_continue.push(make_query(id2));
+        let resp_continue = ping_response_with_items(
+            version,
+            vec![query_result_item(1, id1), query_result_item(3, id2)],
+        );
+        let (mut client, _, _) = client_for(fixture(resp_continue));
+        let err = client.execute(batch_continue, &limits).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::ClientError::Protocol { ref error, .. }
+                    if error.kind() == ProtocolErrorKind::InvalidValue
+            ),
+            "non-Undo OperationUndone should fail with InvalidValue: {err:?}"
+        );
+
+        // 3. Multi-item Undo (3) without OperationFailed (Success + OperationUndone) -> rejected
+        let mut batch_undo_no_fail = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_error_continuation_option(3);
+        batch_undo_no_fail.push(make_query(id2));
+        let resp_no_fail = ping_response_with_items(
+            version,
+            vec![query_result_item(0, id1), query_result_item(3, id2)],
+        );
+        let (mut client, _, _) = client_for(fixture(resp_no_fail));
+        let err = client.execute(batch_undo_no_fail, &limits).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::ClientError::Protocol { ref error, .. }
+                    if error.kind() == ProtocolErrorKind::InvalidValue
+            ),
+            "Undo without OperationFailed should fail with InvalidValue: {err:?}"
+        );
+
+        // 4. Multi-item Undo (3) with OperationFailed + OperationUndone -> accepted
+        let mut batch_undo_ok = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_error_continuation_option(3);
+        batch_undo_ok.push(make_query(id2));
+        let resp_undo_ok = ping_response_with_items(
+            version,
+            vec![query_result_item(1, id1), query_result_item(3, id2)],
+        );
+        let (mut client, _, _) = client_for(fixture(resp_undo_ok));
+        client
+            .execute(batch_undo_ok, &limits)
+            .expect("multi-item Undo with OperationFailed + OperationUndone should succeed");
+    }
+}

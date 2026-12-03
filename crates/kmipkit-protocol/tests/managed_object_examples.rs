@@ -34,7 +34,7 @@ fn wrapped_object_keeps_wrapping_metadata_and_uses_byte_string() {
     let key_block = KeyBlock::try_new(KeyFormatType::from_raw(1))
         .expect("Raw Key Format Type")
         .with_key_value(KeyBlockValue::Wrapped(SecretBytes::new(vec![0xB1, 0xB2])))
-        .with_cryptographic_properties(Some(3), Some(16))
+        .with_cryptographic_properties(Some(3), Some(128))
         .with_key_wrapping_data(wrapping);
     assert_eq!(
         key_block.key_value_type(),

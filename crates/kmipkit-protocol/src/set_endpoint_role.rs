@@ -56,6 +56,13 @@ impl EndpointRole {
         self.0 >= ENUMERATION_EXTENSION_MIN && self.0 <= ENUMERATION_EXTENSION_MAX
     }
 
+    /// Returns true if this value is a valid KMIP Endpoint Role (`Client`, `Server`,
+    /// or an extension in `0x8000_0000..=0x8FFF_FFFF`).
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.is_known() || self.is_extension()
+    }
+
     /// Returns the normative wire name for known roles.
     #[must_use]
     pub const fn wire_name(self) -> &'static str {
@@ -108,7 +115,14 @@ fn parse_role_field(
         return Err(SetEndpointRoleError::InvalidPayloadStructure);
     }
     field.with_value(|value| match value {
-        ValueView::Enumeration(raw) => Ok(EndpointRole::from_raw(*raw)),
+        ValueView::Enumeration(raw) => {
+            let role = EndpointRole::from_raw(*raw);
+            if role.is_valid() {
+                Ok(role)
+            } else {
+                Err(SetEndpointRoleError::InvalidPayloadStructure)
+            }
+        }
         _ => Err(SetEndpointRoleError::InvalidPayloadStructure),
     })
 }
@@ -143,6 +157,12 @@ impl SetEndpointRoleRequest {
     ///
     /// Returns a `ProtocolError` if TTLV structure construction fails.
     pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        if !self.endpoint_role.is_valid() {
+            return Err(ProtocolError::categorized(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+            ));
+        }
         let mut structure = Structure::new();
         structure
             .try_push(item(
@@ -232,6 +252,12 @@ impl SetEndpointRoleResponse {
     ///
     /// Returns a `ProtocolError` if TTLV structure construction fails.
     pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        if self.endpoint_role.is_some_and(|role| !role.is_valid()) {
+            return Err(ProtocolError::categorized(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+            ));
+        }
         let mut structure = Structure::new();
         if let Some(role) = self.endpoint_role {
             structure

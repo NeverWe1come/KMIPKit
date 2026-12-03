@@ -11050,7 +11050,90 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_put_replaced_identifier_typ
     })
 }
 
-type PutCallbackView = (*const kmipkit_server_request_item_view_v1_t, u32, u32);
+fn write_put_uids_v1(
+    request: &kmipkit_protocol::ServerPutRequest,
+    out_uid: *mut kmipkit_unique_identifier_v1_t,
+    out_replaced_present: *mut u8,
+    out_replaced_uid: *mut kmipkit_unique_identifier_v1_t,
+) -> FfiResult<()> {
+    if !out_uid.is_null() {
+        if let Some(uid_val) = request.unique_identifier_value() {
+            write_unique_identifier_v1(out_uid, Some(uid_val))?;
+        } else {
+            let mut rec = empty_unique_identifier_v1(out_uid)?;
+            let text = request.unique_identifier();
+            if !text.is_empty() {
+                rec.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING;
+                rec.text_data = text.as_ptr();
+                rec.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            }
+            unsafe { out_uid.write(rec) };
+        }
+    }
+    let rep_val = request.replaced_unique_identifier_value_ref();
+    let rep_text = request.replaced_unique_identifier();
+    let has_rep = rep_val.is_some() || rep_text.is_some();
+    if !out_replaced_present.is_null() {
+        unsafe { *out_replaced_present = u8::from(has_rep) };
+    }
+    if !out_replaced_uid.is_null() {
+        if let Some(rep) = rep_val {
+            write_unique_identifier_v1(out_replaced_uid, Some(rep))?;
+        } else if let Some(text) = rep_text {
+            let mut rec = empty_unique_identifier_v1(out_replaced_uid)?;
+            rec.kind = match put_replaced_identifier_type(request) {
+                12 => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
+                13 => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+                14 => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+                _ => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+            };
+            rec.text_data = text.as_ptr();
+            rec.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            unsafe { out_replaced_uid.write(rec) };
+        } else {
+            write_unique_identifier_v1(out_replaced_uid, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads the full typed primary Unique Identifier and optional Replaced Unique Identifier
+/// (preserving Text, Identifier, Reference, Name Reference, Enumeration, and signed Integer)
+/// for an incoming Put batch item.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_item_put_uids_v1(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    index: u32,
+    out_uid: *mut kmipkit_unique_identifier_v1_t,
+    out_replaced_present: *mut u8,
+    out_replaced_uid: *mut kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(batch, IncomingServerBatch);
+        let HandleValue::IncomingServerBatch(batch) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let items = batch.items();
+        let Some(put) = items
+            .get(index as usize)
+            .and_then(kmipkit_client::ServerRequestItemView::as_put)
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(write_put_uids_v1(
+            put,
+            out_uid,
+            out_replaced_present,
+            out_replaced_uid
+        ));
+        SUCCESS
+    })
+}
+
+type PutCallbackView = (
+    *const kmipkit_server_request_item_view_v1_t,
+    *const kmipkit_protocol::ServerPutRequest,
+);
 
 thread_local! {
     static ACTIVE_PUT_CALLBACK: std::cell::Cell<Option<PutCallbackView>> = const { std::cell::Cell::new(None) };
@@ -11058,8 +11141,7 @@ thread_local! {
 
 fn with_put_callback_view(
     view: &kmipkit_server_request_item_view_v1_t,
-    uid_type: u32,
-    replaced_type: u32,
+    request: &kmipkit_protocol::ServerPutRequest,
     callback: impl FnOnce() -> u32,
 ) -> u32 {
     ACTIVE_PUT_CALLBACK.with(|active| {
@@ -11076,7 +11158,7 @@ fn with_put_callback_view(
 
         let _restore = Restore {
             active,
-            previous: active.replace(Some((view, uid_type, replaced_type))),
+            previous: active.replace(Some((view, &raw const *request))),
         };
         callback()
     })
@@ -11090,10 +11172,12 @@ pub extern "C" fn kmipkit_server_put_item_view_identifier_type_v1(
 ) -> i32 {
     ffi_entrypoint(|| {
         ACTIVE_PUT_CALLBACK
-            .try_with(|active| active.get().filter(|(current, _, _)| *current == view))
+            .try_with(|active| active.get().filter(|(current, _)| *current == view))
             .ok()
             .flatten()
-            .map_or(0, |(_, uid_type, _)| uid_type.cast_signed())
+            .map_or(0, |(_, req)| {
+                put_identifier_type(unsafe { &*req }).cast_signed()
+            })
     })
 }
 
@@ -11105,10 +11189,39 @@ pub extern "C" fn kmipkit_server_put_item_view_replaced_identifier_type_v1(
 ) -> i32 {
     ffi_entrypoint(|| {
         ACTIVE_PUT_CALLBACK
-            .try_with(|active| active.get().filter(|(current, _, _)| *current == view))
+            .try_with(|active| active.get().filter(|(current, _)| *current == view))
             .ok()
             .flatten()
-            .map_or(0, |(_, _, replaced_type)| replaced_type.cast_signed())
+            .map_or(0, |(_, req)| {
+                put_replaced_identifier_type(unsafe { &*req }).cast_signed()
+            })
+    })
+}
+
+/// Populates the full typed primary Unique Identifier and optional Replaced Unique Identifier
+/// for the original view pointer on the dispatching thread during a Put callback.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_put_item_view_uids_v1(
+    view: *const kmipkit_server_request_item_view_v1_t,
+    out_uid: *mut kmipkit_unique_identifier_v1_t,
+    out_replaced_present: *mut u8,
+    out_replaced_uid: *mut kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some((_, req)) = ACTIVE_PUT_CALLBACK
+            .try_with(|active| active.get().filter(|(current, _)| *current == view))
+            .ok()
+            .flatten()
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(write_put_uids_v1(
+            unsafe { &*req },
+            out_uid,
+            out_replaced_present,
+            out_replaced_uid
+        ));
+        SUCCESS
     })
 }
 
@@ -11800,21 +11913,16 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV1 {
         let view = server_request_item_view_v1(0x0000_001C, self.current_batch_item_id.as_deref());
         let mut obj_bytes = Vec::new();
         encode_ttlv_item_bytes(request.object_item(), &mut obj_bytes);
-        let code = with_put_callback_view(
-            &view,
-            put_identifier_type(request),
-            put_replaced_identifier_type(request),
-            || unsafe {
-                callback(
-                    self.handler.user_data,
-                    &raw const view,
-                    uid.as_ptr(),
-                    uid.len() as u64,
-                    obj_bytes.as_ptr(),
-                    obj_bytes.len() as u64,
-                )
-            },
-        );
+        let code = with_put_callback_view(&view, request, || unsafe {
+            callback(
+                self.handler.user_data,
+                &raw const view,
+                uid.as_ptr(),
+                uid.len() as u64,
+                obj_bytes.as_ptr(),
+                obj_bytes.len() as u64,
+            )
+        });
         if code != 0 {
             return Err(s2c_failure_result());
         }
@@ -11975,26 +12083,21 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV2 {
             (ptr::null(), 0)
         };
 
-        let code = with_put_callback_view(
-            &view,
-            put_identifier_type(request),
-            put_replaced_identifier_type(request),
-            || unsafe {
-                callback(
-                    self.handler.user_data,
-                    &raw const view,
-                    request.put_function().raw(),
-                    uid.as_ptr(),
-                    uid.len() as u64,
-                    rep_ptr,
-                    rep_len,
-                    obj_bytes.as_ptr(),
-                    obj_bytes.len() as u64,
-                    attr_ptr,
-                    attr_len,
-                )
-            },
-        );
+        let code = with_put_callback_view(&view, request, || unsafe {
+            callback(
+                self.handler.user_data,
+                &raw const view,
+                request.put_function().raw(),
+                uid.as_ptr(),
+                uid.len() as u64,
+                rep_ptr,
+                rep_len,
+                obj_bytes.as_ptr(),
+                obj_bytes.len() as u64,
+                attr_ptr,
+                attr_len,
+            )
+        });
         if code != 0 {
             return Err(s2c_failure_result());
         }
@@ -12393,27 +12496,22 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             result_message_data: ptr::null(),
             result_message_length: 0,
         };
-        let code = with_put_callback_view(
-            &view,
-            put_identifier_type(request),
-            put_replaced_identifier_type(request),
-            || unsafe {
-                callback(
-                    self.handler.user_data,
-                    &raw const view,
-                    request.put_function().raw(),
-                    uid.as_ptr(),
-                    uid.len() as u64,
-                    rep_ptr,
-                    rep_len,
-                    obj_bytes.as_ptr(),
-                    obj_bytes.len() as u64,
-                    attr_ptr,
-                    attr_len,
-                    &raw mut out_result,
-                )
-            },
-        );
+        let code = with_put_callback_view(&view, request, || unsafe {
+            callback(
+                self.handler.user_data,
+                &raw const view,
+                request.put_function().raw(),
+                uid.as_ptr(),
+                uid.len() as u64,
+                rep_ptr,
+                rep_len,
+                obj_bytes.as_ptr(),
+                obj_bytes.len() as u64,
+                attr_ptr,
+                attr_len,
+                &raw mut out_result,
+            )
+        });
         if code != 0 {
             let err_result = match parse_s2c_operation_result_v1(&raw const out_result) {
                 Ok(r) if r.status().raw() != 0 => r,

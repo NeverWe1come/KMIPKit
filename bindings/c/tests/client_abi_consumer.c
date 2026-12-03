@@ -1963,7 +1963,7 @@ static int append_create_key_pair_fixture_attribute(
     kmipkit_ttlv_structure_t **attributes,
     uint32_t raw_tag_value) {
     kmipkit_ttlv_value_t *value = 0;
-    if (kmipkit_ttlv_value_enumeration(UINT32_C(0xdeadbeef), &value) != 0) {
+    if (kmipkit_ttlv_value_enumeration(UINT32_C(0x80000001), &value) != 0) {
         return 0;
     }
     if (!append_derive_key_parameter(limits, attributes, raw_tag_value, &value)) {
@@ -12089,4 +12089,194 @@ cleanup:
     kmipkit_client_batch_item_release(item);
     kmipkit_create_builder_release(builder);
     return result;
+}
+
+struct large_numeric_uid_state {
+    uint32_t expected_kind;
+    uint32_t expected_enum;
+    int32_t expected_int;
+    const uint8_t *expected_text;
+    uint64_t expected_text_len;
+    uint32_t expected_rep_kind;
+    uint32_t expected_rep_enum;
+    int32_t expected_rep_int;
+    int put_ok;
+    int notify_ok;
+};
+
+static uint32_t large_numeric_uid_put_cb(
+        void *user_data,
+        const kmipkit_server_request_item_view_v1_t *item_view,
+        uint32_t put_function,
+        const uint8_t *uid_data, uint64_t uid_len,
+        const uint8_t *rep_uid_data, uint64_t rep_uid_len,
+        const uint8_t *obj_data, uint64_t obj_len,
+        const uint8_t *attrs_data, uint64_t attrs_len,
+        kmipkit_s2c_operation_result_v1_t *out_result) {
+    (void)put_function;
+    (void)uid_data;
+    (void)uid_len;
+    (void)rep_uid_data;
+    (void)rep_uid_len;
+    (void)obj_data;
+    (void)obj_len;
+    (void)attrs_data;
+    (void)attrs_len;
+    if (out_result != NULL) {
+        out_result->result_status = UINT32_C(0);
+    }
+    struct large_numeric_uid_state *state = (struct large_numeric_uid_state *)user_data;
+    kmipkit_unique_identifier_v1_t uid = {0};
+    kmipkit_unique_identifier_v1_t rep_uid = {0};
+    uid.struct_size = (uint32_t)sizeof(uid);
+    uid.abi_version = 1;
+    rep_uid.struct_size = (uint32_t)sizeof(rep_uid);
+    rep_uid.abi_version = 1;
+    uint8_t rep_present = 0;
+    int ok = kmipkit_server_put_item_view_uids_v1(item_view, &uid, &rep_present, &rep_uid) == 0 &&
+             uid.kind == state->expected_kind &&
+             uid.enumeration_value == state->expected_enum &&
+             uid.integer_value == state->expected_int &&
+             rep_present != 0 &&
+             rep_uid.kind == state->expected_rep_kind &&
+             rep_uid.enumeration_value == state->expected_rep_enum &&
+             rep_uid.integer_value == state->expected_rep_int;
+    if (ok && state->expected_text != NULL) {
+        ok = uid.text_data != NULL &&
+             uid.text_length == state->expected_text_len &&
+             memcmp(uid.text_data, state->expected_text, (size_t)state->expected_text_len) == 0;
+    }
+    state->put_ok = ok ? 1 : 0;
+    return UINT32_C(0);
+}
+
+static uint32_t large_numeric_uid_notify_v2_cb(
+        void *user_data,
+        const kmipkit_server_request_item_view_v1_t *item_view,
+        const kmipkit_unique_identifier_v1_t *uid,
+        const uint8_t *attrs_data, uint64_t attrs_len,
+        const uint8_t *deleted_refs_data, uint64_t deleted_refs_len,
+        kmipkit_s2c_operation_result_v1_t *out_result) {
+    (void)item_view;
+    (void)attrs_data;
+    (void)attrs_len;
+    (void)deleted_refs_data;
+    (void)deleted_refs_len;
+    if (out_result != NULL) {
+        out_result->result_status = UINT32_C(0);
+    }
+    struct large_numeric_uid_state *state = (struct large_numeric_uid_state *)user_data;
+    int ok = uid != NULL &&
+             uid->kind == state->expected_kind &&
+             uid->enumeration_value == state->expected_enum &&
+             uid->integer_value == state->expected_int;
+    if (ok && state->expected_text != NULL) {
+        ok = uid->text_data != NULL &&
+             uid->text_length == state->expected_text_len &&
+             memcmp(uid->text_data, state->expected_text, (size_t)state->expected_text_len) == 0;
+    }
+    state->notify_ok = ok ? 1 : 0;
+    return UINT32_C(0);
+}
+
+int kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+        const uint8_t *put_fixture, uint64_t put_length,
+        const uint8_t *notify_fixture, uint64_t notify_length,
+        uint32_t expected_kind, uint32_t expected_enum, int32_t expected_int,
+        const uint8_t *expected_text, uint64_t expected_text_len,
+        uint32_t expected_rep_kind, uint32_t expected_rep_enum, int32_t expected_rep_int,
+        kmipkit_codec_limits_t *limits) {
+    kmipkit_incoming_server_batch_t *put_batch = NULL;
+    kmipkit_incoming_server_batch_t *notify_batch = NULL;
+    kmipkit_response_message_t *put_resp = NULL;
+    kmipkit_response_message_t *notify_resp = NULL;
+    kmipkit_server_request_dispatcher_t *dispatcher = NULL;
+    kmipkit_server_request_handler_v7_t handler = {0};
+    struct large_numeric_uid_state state = {
+        expected_kind, expected_enum, expected_int, expected_text, expected_text_len,
+        expected_rep_kind, expected_rep_enum, expected_rep_int, 0, 0
+    };
+    kmipkit_unique_identifier_v1_t put_uid = {0};
+    kmipkit_unique_identifier_v1_t put_rep_uid = {0};
+    kmipkit_unique_identifier_v1_t notify_uid = {0};
+    kmipkit_ttlv_structure_t *notify_attrs = NULL;
+    kmipkit_ttlv_structure_t *notify_deleted = NULL;
+    uint8_t rep_present = 0;
+    int passed = 0;
+
+    put_uid.struct_size = (uint32_t)sizeof(put_uid);
+    put_uid.abi_version = 1;
+    put_rep_uid.struct_size = (uint32_t)sizeof(put_rep_uid);
+    put_rep_uid.abi_version = 1;
+    notify_uid.struct_size = (uint32_t)sizeof(notify_uid);
+    notify_uid.abi_version = 1;
+
+    handler.struct_size = (uint32_t)sizeof(handler);
+    handler.abi_version = 7;
+    handler.base.struct_size = (uint32_t)sizeof(handler.base);
+    handler.base.abi_version = 6;
+    handler.base.base.struct_size = (uint32_t)sizeof(handler.base.base);
+    handler.base.base.abi_version = 5;
+    handler.base.base.user_data = &state;
+    handler.base.base.handle_put = large_numeric_uid_put_cb;
+    handler.handle_notify_v2 = large_numeric_uid_notify_v2_cb;
+
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(
+            put_fixture, put_length, KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &put_batch) != 0) {
+        passed = -1;
+        goto cleanup;
+    }
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(
+            notify_fixture, notify_length, KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &notify_batch) != 0) {
+        passed = -2;
+        goto cleanup;
+    }
+    if (kmipkit_incoming_server_batch_item_put_uids_v1(
+            put_batch, 0, &put_uid, &rep_present, &put_rep_uid) != 0 ||
+        put_uid.kind != expected_kind ||
+        put_uid.enumeration_value != expected_enum ||
+        put_uid.integer_value != expected_int ||
+        rep_present == 0 ||
+        put_rep_uid.kind != expected_rep_kind ||
+        put_rep_uid.enumeration_value != expected_rep_enum ||
+        put_rep_uid.integer_value != expected_rep_int) {
+        passed = -3;
+        goto cleanup;
+    }
+    if (expected_text != NULL && (put_uid.text_data == NULL ||
+            put_uid.text_length != expected_text_len ||
+            memcmp(put_uid.text_data, expected_text, (size_t)expected_text_len) != 0)) {
+        passed = -4;
+        goto cleanup;
+    }
+    if (expected_text != NULL) {
+        if (kmipkit_incoming_server_batch_item_notify_v2(
+                notify_batch, 0, &notify_uid, &notify_attrs, &notify_deleted) != 0 ||
+            notify_uid.kind != expected_kind ||
+            notify_uid.enumeration_value != expected_enum ||
+            notify_uid.integer_value != expected_int) {
+            passed = -5;
+            goto cleanup;
+        }
+    } else {
+        state.notify_ok = 1;
+    }
+    if (kmipkit_server_request_dispatcher_create(&dispatcher) != 0 ||
+        kmipkit_server_request_dispatcher_dispatch_v7(dispatcher, put_batch, &handler, &put_resp) != 0 ||
+        (expected_text != NULL &&
+            kmipkit_server_request_dispatcher_dispatch_v7(dispatcher, notify_batch, &handler, &notify_resp) != 0)) {
+        passed = -6;
+        goto cleanup;
+    }
+    passed = (state.put_ok && state.notify_ok) ? 1 : -7;
+
+cleanup:
+    kmipkit_ttlv_structure_release(notify_attrs);
+    kmipkit_ttlv_structure_release(notify_deleted);
+    kmipkit_response_message_release(put_resp);
+    kmipkit_response_message_release(notify_resp);
+    kmipkit_server_request_dispatcher_release(dispatcher);
+    kmipkit_incoming_server_batch_release(put_batch);
+    kmipkit_incoming_server_batch_release(notify_batch);
+    return passed;
 }

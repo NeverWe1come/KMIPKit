@@ -5031,6 +5031,8 @@ typedef enum kmipkit_put_identifier_type {
 
 /* Returns a kmipkit_put_identifier_type_t as int32_t. Pass the original Put
  * callback view on the dispatching thread. Other views return ABSENT. */
+int32_t kmipkit_server_put_item_view_uids_v1(const kmipkit_server_request_item_view_v1_t *view, kmipkit_unique_identifier_v1_t *out_uid, uint8_t *out_replaced_present, kmipkit_unique_identifier_v1_t *out_replaced_uid);
+int32_t kmipkit_incoming_server_batch_item_put_uids_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, kmipkit_unique_identifier_v1_t *out_uid, uint8_t *out_replaced_present, kmipkit_unique_identifier_v1_t *out_replaced_uid);
 int32_t kmipkit_server_put_item_view_identifier_type_v1(const kmipkit_server_request_item_view_v1_t *view);
 int32_t kmipkit_incoming_server_batch_item_put_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
 int32_t kmipkit_server_put_item_view_replaced_identifier_type_v1(const kmipkit_server_request_item_view_v1_t *view);

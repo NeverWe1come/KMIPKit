@@ -291,6 +291,163 @@ final class Phase1ConformanceTest {
         }
     }
 
+    @Test
+    void putAndNotifyPreserveLargeAndNumericUniqueIdentifiersAcrossVersions() {
+        byte[] opaqueObj = ttlvItem(0x0042_005B, 0x01, concat(
+                ttlvItem(0x0042_0059, 0x05, intVal(0x8000_0001)),
+                ttlvItem(0x0042_005A, 0x08, new byte[]{1})));
+
+        CodecLimits limits = CodecLimits.defaults();
+        try (ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+            for (int[] ver : new int[][]{{2, 0}, {2, 1}, {3, 0}}) {
+                int major = ver[0];
+                int minor = ver[1];
+                byte[] pv = ttlvItem(0x0042_0069, 0x01, concat(
+                        ttlvItem(0x0042_006A, 0x02, intVal(major)),
+                        ttlvItem(0x0042_006B, 0x02, intVal(minor))));
+                byte[] headerBody = major < 3
+                        ? concat(pv, ttlvItem(0x0042_000D, 0x02, intVal(1)))
+                        : pv;
+                byte[] header = ttlvItem(0x0042_0077, 0x01, headerBody);
+
+                // 1. Large (>256B: 257B and 1024B) UIDs
+                byte textType = (byte) (major >= 3 ? 0x0C : 0x07);
+                UniqueIdentifier.Kind expectedTextKind = major >= 3
+                        ? UniqueIdentifier.Kind.IDENTIFIER
+                        : UniqueIdentifier.Kind.TEXT_STRING;
+                for (int len : new int[]{257, 1024}) {
+                    String large = "x".repeat(len);
+                    String largeRep = "r".repeat(len);
+                    byte[] putPayload = concat(
+                            ttlvItem(0x0042_0070, 0x05, intVal(2)),
+                            ttlvItem(0x0042_0094, textType, large.getBytes(StandardCharsets.UTF_8)),
+                            ttlvItem(0x0042_0076, textType, largeRep.getBytes(StandardCharsets.UTF_8)),
+                            opaqueObj);
+                    byte[] putWire = ttlvItem(0x0042_0078, 0x01, concat(
+                            header,
+                            ttlvItem(0x0042_000F, 0x01, concat(
+                                    ttlvItem(0x0042_005C, 0x05, intVal(0x1C)),
+                                    ttlvItem(0x0042_0079, 0x01, putPayload)))));
+                    byte[] notifyWire = ttlvItem(0x0042_0078, 0x01, concat(
+                            header,
+                            ttlvItem(0x0042_000F, 0x01, concat(
+                                    ttlvItem(0x0042_005C, 0x05, intVal(0x1B)),
+                                    ttlvItem(0x0042_0079, 0x01, ttlvItem(0x0042_0094, textType, large.getBytes(StandardCharsets.UTF_8)))))));
+
+                    final UniqueIdentifier[] seenPutUid = new UniqueIdentifier[1];
+                    final UniqueIdentifier[] seenPutRep = new UniqueIdentifier[1];
+                    final UniqueIdentifier[] seenNotifyUid = new UniqueIdentifier[1];
+                    ServerRequestHandler handler = new ServerRequestHandler() {
+                        @Override
+                        public S2cOperationResult handleDiscoverVersions(ItemView i, List<ProtocolVersion> c, List<ProtocolVersion> o) {
+                            return S2cOperationResult.success();
+                        }
+                        @Override
+                        public S2cOperationResult handleNotify(ItemView i, UniqueIdentifier uid, byte[] a, byte[] d) {
+                            seenNotifyUid[0] = uid;
+                            return S2cOperationResult.success();
+                        }
+                        @Override
+                        public S2cOperationResult handlePut(ItemView item, long fn, byte[] u, byte[] r, byte[] o, byte[] a) {
+                            seenPutUid[0] = item.uniqueIdentifier();
+                            seenPutRep[0] = item.replacedUniqueIdentifier();
+                            return S2cOperationResult.success();
+                        }
+                        @Override
+                        public S2cOperationResult handleQuery(ItemView i, long f, S2cCapabilities o) {
+                            return S2cOperationResult.success();
+                        }
+                    };
+                    try (IncomingServerBatch putBatch = IncomingServerBatch.decodeTtlv(putWire, limits);
+                         IncomingServerBatch notifyBatch = IncomingServerBatch.decodeTtlv(notifyWire, limits)) {
+                        IncomingServerBatch.PutItemDetails putDetails = putBatch.itemPutV2(0);
+                        if (putDetails.objectItem() != null) putDetails.objectItem().close();
+                        if (putDetails.attributes() != null) putDetails.attributes().close();
+                        assertEquals(expectedTextKind, putDetails.uniqueIdentifierValue().kind());
+                        assertEquals(large, putDetails.uniqueIdentifierValue().text());
+                        assertEquals(expectedTextKind, putDetails.replacedUniqueIdentifierValue().kind());
+                        assertEquals(largeRep, putDetails.replacedUniqueIdentifierValue().text());
+
+                        IncomingServerBatch.NotifyItemDetails notifyDetails = notifyBatch.itemNotifyV2(0);
+                        if (notifyDetails.attributes() != null) notifyDetails.attributes().close();
+                        if (notifyDetails.deletedReferences() != null) notifyDetails.deletedReferences().close();
+                        assertEquals(expectedTextKind, notifyDetails.uniqueIdentifier().kind());
+                        assertEquals(large, notifyDetails.uniqueIdentifier().text());
+
+                        try (ResponseMessage r1 = dispatcher.dispatch(putBatch, handler)) {
+                            assertEquals(large, seenPutUid[0].text());
+                            assertEquals(largeRep, seenPutRep[0].text());
+                        }
+                        try (ResponseMessage r2 = dispatcher.dispatch(notifyBatch, handler)) {
+                            assertEquals(large, seenNotifyUid[0].text());
+                        }
+                    }
+                }
+
+                // 2. Numeric UIDs: Enumeration (1, 0x80000001) and signed Integer (-1, 2)
+                byte[][] numericCases = new byte[][]{
+                        concat(ttlvItem(0x0042_0070, 0x05, intVal(2)), ttlvItem(0x0042_0094, (byte) 0x05, intVal(1)), ttlvItem(0x0042_0076, (byte) 0x02, intVal(-1)), opaqueObj),
+                        concat(ttlvItem(0x0042_0070, 0x05, intVal(2)), ttlvItem(0x0042_0094, (byte) 0x02, intVal(-1)), ttlvItem(0x0042_0076, (byte) 0x05, intVal(0x8000_0001)), opaqueObj),
+                };
+                UniqueIdentifier.Kind[] expectedKinds = new UniqueIdentifier.Kind[]{
+                        UniqueIdentifier.Kind.ENUMERATION, UniqueIdentifier.Kind.INTEGER
+                };
+                long[] expectedNums = new long[]{1L, -1L};
+                UniqueIdentifier.Kind[] expectedRepKinds = new UniqueIdentifier.Kind[]{
+                        UniqueIdentifier.Kind.INTEGER, UniqueIdentifier.Kind.ENUMERATION
+                };
+                long[] expectedRepNums = new long[]{-1L, 0x8000_0001L};
+
+                for (int c = 0; c < numericCases.length; c++) {
+                    byte[] putWire = ttlvItem(0x0042_0078, 0x01, concat(
+                            header,
+                            ttlvItem(0x0042_000F, 0x01, concat(
+                                    ttlvItem(0x0042_005C, 0x05, intVal(0x1C)),
+                                    ttlvItem(0x0042_0079, 0x01, numericCases[c])))));
+
+                    final UniqueIdentifier[] seenPutUid = new UniqueIdentifier[1];
+                    final UniqueIdentifier[] seenPutRep = new UniqueIdentifier[1];
+                    ServerRequestHandler handler = new ServerRequestHandler() {
+                        @Override
+                        public S2cOperationResult handleDiscoverVersions(ItemView i, List<ProtocolVersion> c2, List<ProtocolVersion> o) {
+                            return S2cOperationResult.success();
+                        }
+                        @Override
+                        public S2cOperationResult handleNotify(ItemView i, UniqueIdentifier uid, byte[] a, byte[] d) {
+                            return S2cOperationResult.success();
+                        }
+                        @Override
+                        public S2cOperationResult handlePut(ItemView item, long fn, byte[] u, byte[] r, byte[] o, byte[] a) {
+                            seenPutUid[0] = item.uniqueIdentifier();
+                            seenPutRep[0] = item.replacedUniqueIdentifier();
+                            return S2cOperationResult.success();
+                        }
+                        @Override
+                        public S2cOperationResult handleQuery(ItemView i, long f, S2cCapabilities o) {
+                            return S2cOperationResult.success();
+                        }
+                    };
+                    try (IncomingServerBatch putBatch = IncomingServerBatch.decodeTtlv(putWire, limits)) {
+                        IncomingServerBatch.PutItemDetails putDetails = putBatch.itemPutV2(0);
+                        if (putDetails.objectItem() != null) putDetails.objectItem().close();
+                        if (putDetails.attributes() != null) putDetails.attributes().close();
+                        assertEquals(expectedKinds[c], putDetails.uniqueIdentifierValue().kind());
+                        assertEquals(expectedNums[c], putDetails.uniqueIdentifierValue().number());
+                        assertEquals(expectedRepKinds[c], putDetails.replacedUniqueIdentifierValue().kind());
+                        assertEquals(expectedRepNums[c], putDetails.replacedUniqueIdentifierValue().number());
+
+                        try (ResponseMessage r1 = dispatcher.dispatch(putBatch, handler)) {
+                            assertEquals(expectedKinds[c], seenPutUid[0].kind());
+                            assertEquals(expectedNums[c], seenPutUid[0].number());
+                            assertEquals(expectedRepKinds[c], seenPutRep[0].kind());
+                            assertEquals(expectedRepNums[c], seenPutRep[0].number());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static byte[] concat(byte[]... parts) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (byte[] p : parts) out.writeBytes(p);

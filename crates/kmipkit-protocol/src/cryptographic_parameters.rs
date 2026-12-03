@@ -967,6 +967,104 @@ pub(crate) fn validate_gcm_parameters(
 
 /// Validates Table 59 member types, singleton cardinality, and known-member
 /// order while retaining the original Structure and every unknown member.
+const fn is_extension_enum(raw: u32) -> bool {
+    raw >= 0x8000_0000 && raw <= 0x8FFF_FFFF
+}
+
+pub(crate) const fn is_valid_block_cipher_mode_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0012) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_padding_method_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_000A) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_hashing_algorithm_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0011) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_key_role_type_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0018) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_digital_signature_algorithm_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0013) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_mask_generator_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    raw == 0x0000_0001 || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_kem_algorithm_for_version(
+    raw: u32,
+    version: crate::ProtocolVersion,
+) -> bool {
+    version.major() >= 3 && ((raw >= 0x0000_0001 && raw <= 0x0000_0003) || is_extension_enum(raw))
+}
+
+/// Validates a `Cryptographic Parameters` structure against `version`, ensuring
+/// all enumeration fields use assigned codes for `version` or vendor extensions.
+pub fn validate_cryptographic_parameters_for_version(
+    parameters: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<(), ProtocolError> {
+    validate_known_cryptographic_parameters_view(parameters)?;
+    for field in parameters.children() {
+        let valid = match field.tag().raw() {
+            BLOCK_CIPHER_MODE => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_block_cipher_mode_for_version(*raw, version))
+            }),
+            PADDING_METHOD => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_padding_method_for_version(*raw, version))
+            }),
+            HASHING_ALGORITHM | MASK_GENERATOR_HASHING_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_hashing_algorithm_for_version(*raw, version))
+            }),
+            KEY_ROLE_TYPE => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_key_role_type_for_version(*raw, version))
+            }),
+            DIGITAL_SIGNATURE_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_digital_signature_algorithm_for_version(*raw, version))
+            }),
+            CRYPTOGRAPHIC_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_cryptographic_algorithm_for_version(*raw, version))
+            }),
+            MASK_GENERATOR => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_mask_generator_for_version(*raw, version))
+            }),
+            KEM_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_kem_algorithm_for_version(*raw, version))
+            }),
+            _ => true,
+        };
+        if !valid {
+            return Err(ProtocolError::categorized(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)] // Keep the ordered Table 59 field/type mapping in one validation pass.
 pub(super) fn validate_known_cryptographic_parameters_view(
     parameters: &StructureView<'_>,

@@ -26,17 +26,20 @@ public interface ServerRequestHandler {
             long operation,
             byte[] uniqueBatchItemId,
             PutIdentifierType replacedIdentifierType,
-            PutIdentifierType identifierType) {
+            PutIdentifierType identifierType,
+            @Nullable UniqueIdentifier uniqueIdentifier,
+            @Nullable UniqueIdentifier replacedUniqueIdentifier) {
         public ItemView(long operation, byte[] uniqueBatchItemId) {
-            this(operation, uniqueBatchItemId, PutIdentifierType.ABSENT, PutIdentifierType.ABSENT);
+            this(operation, uniqueBatchItemId, PutIdentifierType.ABSENT, PutIdentifierType.ABSENT, null, null);
         }
 
         public ItemView(long operation, byte[] uniqueBatchItemId, PutIdentifierType replacedIdentifierType) {
-            this(operation, uniqueBatchItemId, replacedIdentifierType, PutIdentifierType.ABSENT);
+            this(operation, uniqueBatchItemId, replacedIdentifierType, PutIdentifierType.ABSENT, null, null);
         }
 
         public ItemView(long operation, byte[] uniqueBatchItemId, int replacedIdentifierType) {
-            this(operation, uniqueBatchItemId, PutIdentifierType.fromCode(replacedIdentifierType), PutIdentifierType.ABSENT);
+            this(operation, uniqueBatchItemId, PutIdentifierType.fromCode(replacedIdentifierType),
+                    PutIdentifierType.ABSENT, null, null);
         }
 
         public ItemView(
@@ -48,7 +51,25 @@ public interface ServerRequestHandler {
                     operation,
                     uniqueBatchItemId,
                     PutIdentifierType.fromCode(replacedIdentifierType),
-                    PutIdentifierType.fromCode(identifierType));
+                    PutIdentifierType.fromCode(identifierType),
+                    null,
+                    null);
+        }
+
+        public ItemView(
+                long operation,
+                byte[] uniqueBatchItemId,
+                int replacedIdentifierType,
+                int identifierType,
+                @Nullable UniqueIdentifier uniqueIdentifier,
+                @Nullable UniqueIdentifier replacedUniqueIdentifier) {
+            this(
+                    operation,
+                    uniqueBatchItemId,
+                    PutIdentifierType.fromCode(replacedIdentifierType),
+                    PutIdentifierType.fromCode(identifierType),
+                    uniqueIdentifier,
+                    replacedUniqueIdentifier);
         }
     }
 

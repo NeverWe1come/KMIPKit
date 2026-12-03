@@ -173,7 +173,10 @@ pub use cryptographic_operation::{
     CryptographicOperationResponseContext, DigitalSignatureAlgorithm, HashingAlgorithm,
     ValidityIndicator, VerificationResponseContext,
 };
-pub use cryptographic_parameters::{CryptographicParameters, CryptographicParametersBuilder};
+pub use cryptographic_parameters::{
+    CryptographicParameters, CryptographicParametersBuilder,
+    validate_cryptographic_parameters_for_version,
+};
 pub use decrypt::{DecryptError, DecryptRequest, DecryptResponse};
 pub use delegated_login::{DelegatedLoginError, DelegatedLoginRequest, DelegatedLoginResponse};
 pub use delete_attribute::{DeleteAttributeError, DeleteAttributeRequest, DeleteAttributeResponse};
@@ -213,7 +216,10 @@ pub use kem::{
     DeactivateRequest, DeactivateResponse, DeactivationReason, DecapsulateRequest,
     DecapsulateResponse, EncapsulateRequest, EncapsulateResponse,
 };
-pub use key_block::{KeyBlock, KeyBlockValue, KeyValue, is_valid_key_format_type_for_version};
+pub use key_block::{
+    KeyBlock, KeyBlockValue, KeyValue, is_valid_cryptographic_algorithm_for_version,
+    is_valid_key_format_type_for_version,
+};
 pub use key_material::{
     KeyMaterial, SeedPrivateKey, TransparentDhPrivateKey, TransparentDhPublicKey,
     TransparentDsaPrivateKey, TransparentDsaPublicKey, TransparentEcPrivateKey,

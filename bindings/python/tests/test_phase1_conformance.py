@@ -303,3 +303,164 @@ def test_kmip30_put_and_notify_preserve_primary_discriminated_unique_identifiers
 
             assert seen_put == [(expected_put_type, text_bytes)]
             assert seen_notify == [expected_uid]
+
+
+def test_put_and_notify_large_and_numeric_uids_across_versions() -> None:
+    opaque_obj = _ttlv_structure(
+        0x42005B,
+        _ttlv_item(0x420059, 5, struct.pack(">I", 0x80000001)),
+        _ttlv_item(0x42005A, 8, b"\x01"),
+    )
+
+    with ttlv.codec_limits_defaults() as limits:
+        for major, minor in [(2, 0), (2, 1), (3, 0)]:
+            pv = _ttlv_structure(
+                0x420069,
+                _ttlv_item(0x42006A, 2, struct.pack(">i", major)),
+                _ttlv_item(0x42006B, 2, struct.pack(">i", minor)),
+            )
+            header = (
+                _ttlv_structure(0x420077, pv, _ttlv_item(0x42000D, 2, struct.pack(">i", 1)))
+                if major < 3
+                else _ttlv_structure(0x420077, pv)
+            )
+
+            # 1. Large (>256B: 257B and 1024B) UIDs & Batch Item IDs without truncation
+            uid_code = 12 if major >= 3 else 7
+            uid_ctor = (
+                extensions.UniqueIdentifier.identifier
+                if major >= 3
+                else extensions.UniqueIdentifier.text_string
+            )
+            for length in [257, 1024]:
+                large_uid = ("u" * length).encode("utf-8")
+                large_rep = ("r" * length).encode("utf-8")
+                large_batch_id = b"b" * length
+                put_payload = (
+                    _ttlv_item(0x420070, 5, struct.pack(">i", 2))
+                    + _ttlv_item(0x420094, uid_code, large_uid)
+                    + _ttlv_item(0x420076, uid_code, large_rep)
+                    + opaque_obj
+                )
+                batch_id_part = _ttlv_item(0x420093, 8, large_batch_id) if major < 3 else b""
+                put_wire = _ttlv_structure(
+                    0x420078,
+                    header,
+                    _ttlv_structure(
+                        0x42000F,
+                        _ttlv_item(0x42005C, 5, struct.pack(">i", 0x1C)),
+                        batch_id_part,
+                        _ttlv_item(0x420079, 1, put_payload),
+                    ),
+                )
+                notify_wire = _ttlv_structure(
+                    0x420078,
+                    header,
+                    _ttlv_structure(
+                        0x42000F,
+                        _ttlv_item(0x42005C, 5, struct.pack(">i", 0x1B)),
+                        batch_id_part,
+                        _ttlv_item(0x420079, 1, _ttlv_item(0x420094, uid_code, large_uid)),
+                    ),
+                )
+                with (
+                    IncomingServerBatch.decode_ttlv(put_wire, limits) as put_batch,
+                    IncomingServerBatch.decode_ttlv(notify_wire, limits) as notify_batch,
+                ):
+                    if major < 3:
+                        assert put_batch.unique_batch_item_id_at(0) == large_batch_id
+                    with put_batch.put_item(0) as put_details:
+                        assert put_details.unique_identifier == large_uid
+                        assert put_details.replaced_unique_identifier == large_rep
+                        assert put_details.unique_identifier_value == uid_ctor(large_uid.decode("utf-8"))
+                        assert put_details.replaced_unique_identifier_value == uid_ctor(large_rep.decode("utf-8"))
+                    assert notify_batch.notify_item(0) == large_uid
+                    notify_uid, attrs, del_refs = notify_batch.notify_item_v2(0)
+                    if attrs is not None:
+                        attrs.close()
+                    if del_refs is not None:
+                        del_refs.close()
+                    assert notify_uid == uid_ctor(large_uid.decode("utf-8"))
+
+            # 2. Numeric UIDs: Enumeration (1, 0x80000001) and signed Integer (-1, 2)
+            numeric_cases = [
+                (
+                    5,
+                    struct.pack(">I", 1),
+                    extensions.UniqueIdentifier.enumeration(1),
+                    2,
+                    struct.pack(">i", -1),
+                    extensions.UniqueIdentifier.integer(-1),
+                ),
+                (
+                    2,
+                    struct.pack(">i", -1),
+                    extensions.UniqueIdentifier.integer(-1),
+                    5,
+                    struct.pack(">I", 0x80000001),
+                    extensions.UniqueIdentifier.enumeration(0x80000001),
+                ),
+            ]
+            for u_code, u_bytes, exp_uid, r_code, r_bytes, exp_rep in numeric_cases:
+                put_payload = (
+                    _ttlv_item(0x420070, 5, struct.pack(">i", 2))
+                    + _ttlv_item(0x420094, u_code, u_bytes)
+                    + _ttlv_item(0x420076, r_code, r_bytes)
+                    + opaque_obj
+                )
+                put_wire = _ttlv_structure(
+                    0x420078,
+                    header,
+                    _ttlv_structure(
+                        0x42000F,
+                        _ttlv_item(0x42005C, 5, struct.pack(">i", 0x1C)),
+                        _ttlv_item(0x420079, 1, put_payload),
+                    ),
+                )
+                seen_put: list[tuple[extensions.UniqueIdentifier | None, extensions.UniqueIdentifier | None]] = []
+
+                class NumericHandler(ServerRequestHandler):
+                    def handle_discover_versions(self, item_view: ItemView, client_versions):
+                        return (), S2cOperationResult.success()
+
+                    def handle_notify(self, item_view, unique_identifier, attributes_ttlv):
+                        raise AssertionError("expected handle_notify_v2")
+
+                    def handle_notify_v2(self, item_view, unique_identifier, attributes_ttlv, deleted_refs):
+                        return S2cOperationResult.success()
+
+                    def handle_put(self, item_view: ItemView, put_details: PutItemDetails):
+                        seen_put.append((
+                            put_details.unique_identifier_value,
+                            put_details.replaced_unique_identifier_value,
+                        ))
+                        return S2cOperationResult.success()
+
+                    def handle_query(self, item_view: ItemView, query_function_flags: int):
+                        return S2cCapabilities(), S2cOperationResult.success()
+
+                with (
+                    IncomingServerBatch.decode_ttlv(put_wire, limits) as put_batch,
+                    ServerRequestDispatcher.create() as dispatcher,
+                ):
+                    with put_batch.put_item(0) as put_details:
+                        assert put_details.unique_identifier_value == exp_uid
+                        assert put_details.replaced_unique_identifier_value == exp_rep
+                    with dispatcher.dispatch_v6(put_batch, NumericHandler()):
+                        pass
+                assert seen_put == [(exp_uid, exp_rep)]
+
+
+def test_python_client_rejects_unassigned_cryptographic_parameters_before_send() -> None:
+    import kmipkit
+
+    for major, minor in [(2, 0), (2, 1), (3, 0)]:
+        invalid_algs = [0, 0x5E] + ([0x39] if major < 3 else [])
+        for alg in invalid_algs:
+            with pytest.raises(Exception):
+                kmipkit.EncryptBuilder() \
+                    .with_unique_identifier("obj-1") \
+                    .with_cryptographic_parameters({"cryptographic_algorithm": alg}) \
+                    .with_data(b"pt") \
+                    .build_batch_item() \
+                    .encode_request((major, minor))

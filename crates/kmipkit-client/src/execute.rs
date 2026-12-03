@@ -263,6 +263,7 @@ const ENUMERATION_EXTENSION_MAX: u32 = 0x8fff_ffff;
 // KMIP v2.1 §11.58, Table 489 assigns Enumeration 1 to ID Placeholder.
 const ID_PLACEHOLDER_ENUMERATION_VALUE: u32 = 1;
 const RESULT_STATUS_PENDING: u32 = 2;
+const RESULT_STATUS_OPERATION_UNDONE: u32 = 3;
 const RESULT_STATUS_OPERATION_FAILED: u32 = 1;
 
 /// An opt-in KMIP 3.0 Working Draft operation exposed through generic TTLV.
@@ -9413,6 +9414,71 @@ fn validate_request_message_version_tags(
                 error,
             ));
         }
+        if let Some(Err(error)) = batch_item.with_request_payload(|payload| {
+            validate_outbound_crypto_fields_in_structure(&payload, version)
+        }) {
+            return Err(ClientError::validation(
+                ClientCauseCategory::InvalidInput,
+                RequestDeliveryState::NotSent,
+                error,
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_outbound_crypto_fields_in_structure(
+    structure: &StructureView<'_>,
+    version: ProtocolVersion,
+) -> Result<(), ProtocolError> {
+    const CRYPTOGRAPHIC_ALGORITHM: u32 = 0x0042_0028;
+    const CRYPTOGRAPHIC_LENGTH: u32 = 0x0042_002A;
+    const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
+
+    for item in structure.children() {
+        match item.tag().raw() {
+            CRYPTOGRAPHIC_PARAMETERS => {
+                let valid = item.with_value(|value| match value {
+                    ValueView::Structure(nested) => {
+                        kmipkit_protocol::validate_cryptographic_parameters_for_version(
+                            &nested, version,
+                        )
+                    }
+                    _ => Err(protocol_error(ProtocolErrorKind::InvalidSchema)),
+                });
+                valid?;
+            }
+            CRYPTOGRAPHIC_ALGORITHM => {
+                let valid = item.with_value(|value| match value {
+                    ValueView::Enumeration(raw) => {
+                        kmipkit_protocol::is_valid_cryptographic_algorithm_for_version(
+                            *raw, version,
+                        )
+                    }
+                    _ => true,
+                });
+                if !valid {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+            }
+            CRYPTOGRAPHIC_LENGTH => {
+                let valid = item.with_value(|value| match value {
+                    ValueView::Integer(len) => *len > 0,
+                    _ => true,
+                });
+                if !valid {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+            }
+            _ => {
+                item.with_value(|value| match value {
+                    ValueView::Structure(nested) => {
+                        validate_outbound_crypto_fields_in_structure(&nested, version)
+                    }
+                    _ => Ok(()),
+                })?;
+            }
+        }
     }
     Ok(())
 }
@@ -10639,14 +10705,25 @@ fn validate_response_inner(
         .iter()
         .map(BatchIdentity::from_response)
         .collect::<Vec<_>>();
+    let has_operation_failed = response_items.iter().any(|item| {
+        item.result_status() == Some(ResultStatus::from_raw(RESULT_STATUS_OPERATION_FAILED))
+    });
+    let allow_undone = request_identities.len() > 1
+        && options.batch_error_continuation.effective == BATCH_ERROR_CONTINUATION_UNDO
+        && has_operation_failed;
+    if !allow_undone
+        && response_items.iter().any(|item| {
+            item.result_status() == Some(ResultStatus::from_raw(RESULT_STATUS_OPERATION_UNDONE))
+        })
+    {
+        return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+    }
     let partial_response_permitted = response_items.len() < request_identities.len()
         && matches!(
             options.batch_error_continuation.effective,
             BATCH_ERROR_CONTINUATION_STOP | BATCH_ERROR_CONTINUATION_UNDO
         )
-        && response_items.iter().any(|item| {
-            item.result_status() == Some(ResultStatus::from_raw(RESULT_STATUS_OPERATION_FAILED))
-        });
+        && has_operation_failed;
     let association = if resp_ver == ProtocolVersion::V3_0 {
         associate_v3_batch_items(
             request_identities,

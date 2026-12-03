@@ -41,6 +41,21 @@ unsafe extern "C" {
         expected_notify_kind: u32,
         limits: *mut kmipkit_codec_limits_t,
     ) -> i32;
+    fn kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+        put_fixture: *const u8,
+        put_length: u64,
+        notify_fixture: *const u8,
+        notify_length: u64,
+        expected_kind: u32,
+        expected_enum: u32,
+        expected_int: i32,
+        expected_text: *const u8,
+        expected_text_len: u64,
+        expected_rep_kind: u32,
+        expected_rep_enum: u32,
+        expected_rep_int: i32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
     fn kmipkit_client_abi_c_consumer_conformance_fluent_requests() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_attribute_set() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_standalone_attribute_requests() -> i32;
@@ -3036,7 +3051,7 @@ fn c_attribute_group_matches(item: &Item, expected_tag: u32, child_tags: &[u32])
                     .all(|(child, expected_child_tag)| {
                         child.tag().raw() == *expected_child_tag
                             && child.with_value(|value| {
-                                matches!(value, ValueView::Enumeration(raw) if *raw == 0xdead_beef)
+                                matches!(value, ValueView::Enumeration(raw) if *raw == 0x8000_0001)
                             })
                     })
         })
@@ -6375,6 +6390,139 @@ fn compiled_c_consumer_authenticates_s2c_hashed_password_in_all_versions() {
                     ),
                     1,
                     "KMIP {major}.{minor} status {status}",
+                );
+            }
+        }
+        kmipkit_codec_limits_release(limits);
+    }
+}
+
+#[test]
+fn compiled_c_consumer_checks_put_and_notify_large_and_numeric_uids_across_versions() {
+    let mut limits = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        for (major, minor) in [(2, 0), (2, 1), (3, 0)] {
+            let batch_count = if major < 3 {
+                r#"<BatchCount type="Integer" value="1"/>"#
+            } else {
+                ""
+            };
+            let header = format!(
+                r#"<RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/></ProtocolVersion>{batch_count}</RequestHeader>"#
+            );
+
+            // 1. Large >256B text/identifier UIDs (257B and 1024B)
+            let uid_type = if major >= 3 {
+                "Identifier"
+            } else {
+                "TextString"
+            };
+            for len in [257usize, 1024usize] {
+                let large_uid = "a".repeat(len);
+                let put_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="{large_uid}"/><PutFunction type="Enumeration" value="Replace"/><ReplacedUniqueIdentifier type="{uid_type}" value="rep-{large_uid}"/><OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                let notify_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="{large_uid}"/></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                let expected_kind = if major >= 3 { 4u32 } else { 1u32 };
+                assert_eq!(
+                    kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+                        put_xml.as_ptr(),
+                        put_xml.len() as u64,
+                        notify_xml.as_ptr(),
+                        notify_xml.len() as u64,
+                        expected_kind,
+                        0,
+                        0,
+                        large_uid.as_ptr(),
+                        large_uid.len() as u64,
+                        expected_kind,
+                        0,
+                        0,
+                        limits,
+                    ),
+                    1
+                );
+            }
+
+            // 2. Numeric UIDs: Enumeration (1, 3, 0x80000001) and Integer (0, 2, -1)
+            for (
+                xml_type,
+                xml_val,
+                rep_type,
+                rep_val,
+                exp_kind,
+                exp_enum,
+                exp_int,
+                rep_kind,
+                rep_enum,
+                rep_int,
+            ) in [
+                (
+                    "Enumeration",
+                    "0x00000001",
+                    "Integer",
+                    "-1",
+                    2u32,
+                    1u32,
+                    0i32,
+                    3u32,
+                    0u32,
+                    -1i32,
+                ),
+                (
+                    "Enumeration",
+                    "0x80000001",
+                    "Enumeration",
+                    "0x00000001",
+                    2u32,
+                    0x8000_0001u32,
+                    0i32,
+                    2u32,
+                    1u32,
+                    0i32,
+                ),
+                (
+                    "Integer", "0", "Integer", "2", 3u32, 0u32, 0i32, 3u32, 0u32, 2i32,
+                ),
+                (
+                    "Integer",
+                    "-1",
+                    "Enumeration",
+                    "0x00000001",
+                    3u32,
+                    0u32,
+                    -1i32,
+                    2u32,
+                    1u32,
+                    0i32,
+                ),
+            ] {
+                let put_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{xml_type}" value="{xml_val}"/><PutFunction type="Enumeration" value="Replace"/><ReplacedUniqueIdentifier type="{rep_type}" value="{rep_val}"/><OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                let notify_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="notify-ok"/></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                assert_eq!(
+                    kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+                        put_xml.as_ptr(),
+                        put_xml.len() as u64,
+                        notify_xml.as_ptr(),
+                        notify_xml.len() as u64,
+                        exp_kind,
+                        exp_enum,
+                        exp_int,
+                        std::ptr::null(),
+                        0,
+                        rep_kind,
+                        rep_enum,
+                        rep_int,
+                        limits,
+                    ),
+                    1
                 );
             }
         }

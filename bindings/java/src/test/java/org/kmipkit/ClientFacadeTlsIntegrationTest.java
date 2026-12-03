@@ -2303,12 +2303,12 @@ final class ClientFacadeTlsIntegrationTest {
             assertContains(request, new byte[] {0x42, 0x01, 0x25, 0x01, 0x00, 0x00, 0x00, 0x00});
             assertContains(request, new byte[] {0x42, 0x01, 0x5f, 0x01, 0x00, 0x00, 0x00, 0x00});
             assertContains(request, structure(0x420126,
-                    enumeration(0x540001, 0xdead_beef), enumeration(0x540001, 0xdead_beef)));
+                    enumeration(0x540001, 0x8000_0001), enumeration(0x540001, 0x8000_0001)));
             assertContains(request, structure(0x420127,
-                    enumeration(0x420028, 0xdead_beef),
-                    enumeration(0x540002, 0xdead_beef), enumeration(0x540002, 0xdead_beef)));
+                    enumeration(0x420028, 0x8000_0001),
+                    enumeration(0x540002, 0x8000_0001), enumeration(0x540002, 0x8000_0001)));
             assertContains(request, structure(0x420128,
-                    enumeration(0x420028, 0xdead_beef), enumeration(0x540003, 0xdead_beef)));
+                    enumeration(0x420028, 0x8000_0001), enumeration(0x540003, 0x8000_0001)));
             assertContains(request, structure(0x420163));
             assertContains(request, structure(0x420165));
             assertTrue(containsOrderedDeriveKeyIdentifiersInBatchItem(request,
@@ -5419,7 +5419,7 @@ final class ClientFacadeTlsIntegrationTest {
                 int rawTag = Integer.parseInt(fixtureTag.substring(2), 16);
                 try (RawTag raw = RawTag.fromRaw(rawTag);
                         Tag tag = raw.checked();
-                        TtlvValue value = TtlvValue.Enumeration(0xdead_beefL);
+                        TtlvValue value = TtlvValue.Enumeration(0x8000_0001L);
                         TtlvItem item = TtlvItem.create(tag, value, limits)) {
                     attributes = TtlvStructure.withItem(attributes, item, limits);
                 }

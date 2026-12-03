@@ -118,7 +118,9 @@ public final class IncomingServerBatch implements AutoCloseable {
             int replacedIdentifierType,
             TtlvItem objectItem,
             TtlvStructure attributes,
-            int identifierType) {
+            int identifierType,
+            @Nullable UniqueIdentifier uniqueIdentifierValue,
+            @Nullable UniqueIdentifier replacedUniqueIdentifierValue) {
         public PutItemDetails(
                 long putFunction,
                 byte[] uniqueIdentifier,
@@ -127,7 +129,7 @@ public final class IncomingServerBatch implements AutoCloseable {
                 TtlvStructure attributes) {
             this(putFunction, uniqueIdentifier, replacedUniqueIdentifier,
                     replacedUniqueIdentifier == null ? 0 : 7, objectItem, attributes,
-                    uniqueIdentifier == null ? 0 : 7);
+                    uniqueIdentifier == null ? 0 : 7, null, null);
         }
 
         public PutItemDetails(
@@ -139,7 +141,20 @@ public final class IncomingServerBatch implements AutoCloseable {
                 TtlvStructure attributes) {
             this(putFunction, uniqueIdentifier, replacedUniqueIdentifier,
                     replacedIdentifierType, objectItem, attributes,
-                    uniqueIdentifier == null ? 0 : 7);
+                    uniqueIdentifier == null ? 0 : 7, null, null);
+        }
+
+        public PutItemDetails(
+                long putFunction,
+                byte[] uniqueIdentifier,
+                byte[] replacedUniqueIdentifier,
+                int replacedIdentifierType,
+                TtlvItem objectItem,
+                TtlvStructure attributes,
+                int identifierType) {
+            this(putFunction, uniqueIdentifier, replacedUniqueIdentifier,
+                    replacedIdentifierType, objectItem, attributes,
+                    identifierType, null, null);
         }
     }
 
@@ -153,9 +168,11 @@ public final class IncomingServerBatch implements AutoCloseable {
             long structHandle = ((Number) res[4]).longValue();
             int repUidType = res.length > 5 && res[5] != null ? ((Number) res[5]).intValue() : (repUid == null ? 0 : 7);
             int uidType = res.length > 6 && res[6] != null ? ((Number) res[6]).intValue() : (uid == null ? 0 : 7);
+            UniqueIdentifier uidValue = res.length > 7 ? (UniqueIdentifier) res[7] : null;
+            UniqueIdentifier repUidValue = res.length > 8 ? (UniqueIdentifier) res[8] : null;
             TtlvItem item = itemHandle != 0 ? TtlvItem.fromNativeHandle(itemHandle) : null;
             TtlvStructure struct = structHandle != 0 ? TtlvStructure.fromNative(structHandle, null) : null;
-            return new PutItemDetails(putFn, uid, repUid, repUidType, item, struct, uidType);
+            return new PutItemDetails(putFn, uid, repUid, repUidType, item, struct, uidType, uidValue, repUidValue);
         });
     }
 
