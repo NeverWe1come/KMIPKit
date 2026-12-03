@@ -5687,8 +5687,17 @@ fn export_response_item() -> Vec<u8> {
                             0x0042_0040,
                             [
                                 enumeration(0x0042_0042, 0xfedc_ba98),
-                                ttlv_item(0x0042_0043, 0x08, &[0xde, 0xad, 0x00, 0xff]),
-                                structure(0x0042_0046, [enumeration(0x0042_009E, 1)]),
+                                ttlv_item(0x0042_0045, 0x08, &[0xde, 0xad, 0x00, 0xff]),
+                                structure(
+                                    0x0042_0046,
+                                    [
+                                        enumeration(0x0042_009E, 1),
+                                        structure(
+                                            0x0042_0036,
+                                            [ttlv_item(0x0042_0094, 0x07, b"wrapping-key")],
+                                        ),
+                                    ],
+                                ),
                             ],
                         )],
                     ),

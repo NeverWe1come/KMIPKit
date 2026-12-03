@@ -191,7 +191,10 @@ pub use enums::{
 };
 pub use error::{ProtocolCauseCategory, ProtocolError, ProtocolErrorKind};
 pub use export::{ExportError, ExportRequest, ExportResponse};
-pub use get::{GetError, GetRequest, GetResponse, KeyCompressionType, KeyFormatType, KeyWrapType};
+pub use get::{
+    GetError, GetRequest, GetResponse, KeyCompressionType, KeyFormatType, KeyWrapType,
+    RequestedKeyWrappingSpec,
+};
 pub use get_attribute_list::{
     GetAttributeListError, GetAttributeListRequest, GetAttributeListResponse,
 };

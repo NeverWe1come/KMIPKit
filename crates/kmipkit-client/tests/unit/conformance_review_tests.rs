@@ -4124,12 +4124,24 @@ fn get_and_export_enforce_key_wrap_type_not_wrapped_and_wrapping_spec() {
         };
         let mut kb_fields = vec![test_item(0x0042_0042, Value::enumeration(1)), kv];
         if with_wrapping_data {
+            let wrap_uid = if cfg!(test) {
+                Value::text_string("k-wrap".to_owned())
+            } else {
+                Value::text_string("k-wrap".to_owned())
+            };
+            let _ = wrap_uid;
             kb_fields.push(test_item(
                 0x0042_0046,
-                Value::structure(test_structure([test_item(
-                    0x0042_009E,
-                    Value::enumeration(1),
-                )])),
+                Value::structure(test_structure([
+                    test_item(0x0042_009E, Value::enumeration(1)),
+                    test_item(
+                        0x0042_0036,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0094,
+                            Value::text_string("k-wrap".to_owned()),
+                        )])),
+                    ),
+                ])),
             ));
         }
         test_item(
@@ -4323,4 +4335,527 @@ fn kmip30_ephemeral_unique_identifier_enforces_explicit_uid_match() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn get_and_export_validate_key_wrapping_spec_method_and_key_uid_across_versions() {
+    use kmipkit_protocol::{ExportRequest, GetRequest, KeyWrapType, PollRequest};
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let make_uid_val = |id: &str| {
+            if version.major() >= 3 {
+                Value::identifier(id.to_owned())
+            } else {
+                Value::text_string(id.to_owned())
+            }
+        };
+        let make_uid = |id: &str| {
+            if version.major() >= 3 {
+                UniqueIdentifier::Identifier(id.to_owned())
+            } else {
+                UniqueIdentifier::TextString(id.to_owned())
+            }
+        };
+
+        let make_spec = |method: u32, enc_uid: Option<Value>, mac_uid: Option<Value>| {
+            let mut fields = vec![test_item(0x0042_009E, Value::enumeration(method))];
+            if let Some(uid_v) = enc_uid {
+                fields.push(test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_v)])),
+                ));
+            }
+            if let Some(uid_v) = mac_uid {
+                fields.push(test_item(
+                    0x0042_004E,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_v)])),
+                ));
+            }
+            test_structure(fields)
+        };
+
+        let make_wrapped_payload = |op: u32,
+                                    resp_method: u32,
+                                    resp_enc_uid: Option<&str>,
+                                    resp_mac_uid: Option<&str>,
+                                    byte_kv: bool| {
+            let kv = if byte_kv {
+                test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16]))
+            } else {
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::byte_string(vec![0xBB; 16]),
+                    )])),
+                )
+            };
+            let mut wd_fields = vec![test_item(0x0042_009E, Value::enumeration(resp_method))];
+            if let Some(id) = resp_enc_uid {
+                wd_fields.push(test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, make_uid_val(id))])),
+                ));
+            }
+            if let Some(id) = resp_mac_uid {
+                wd_fields.push(test_item(
+                    0x0042_004E,
+                    Value::structure(test_structure([test_item(0x0042_0094, make_uid_val(id))])),
+                ));
+            }
+            let obj = test_item(
+                0x0042_008F,
+                Value::structure(test_structure([test_item(
+                    0x0042_0040,
+                    Value::structure(test_structure([
+                        test_item(0x0042_0042, Value::enumeration(1)),
+                        kv,
+                        test_item(0x0042_0046, Value::structure(test_structure(wd_fields))),
+                    ])),
+                )])),
+            );
+            let mut fields = vec![
+                test_item(0x0042_0057, Value::enumeration(2)),
+                test_item(0x0042_0094, make_uid_val("target-key")),
+            ];
+            if op == 0x2B {
+                fields.push(test_item(0x0042_0125, Value::structure(Structure::new())));
+            }
+            fields.push(obj);
+            test_structure(fields)
+        };
+
+        for op in [0x0A_u32, 0x2B_u32] {
+            let build_req = |spec: Structure| {
+                if op == 0x0A {
+                    ClientRequest::get(
+                        GetRequest::new()
+                            .with_unique_identifier(make_uid("target-key"))
+                            .with_key_wrap_type(KeyWrapType::from_raw(1))
+                            .with_key_wrapping_specification(spec),
+                    )
+                } else {
+                    ClientRequest::export(
+                        ExportRequest::new()
+                            .with_unique_identifier(make_uid("target-key"))
+                            .with_key_wrap_type(KeyWrapType::from_raw(1))
+                            .with_key_wrapping_specification(spec),
+                    )
+                }
+            };
+
+            // 1. Encrypt requested -> reject MAC/sign (2), Encrypt+MAC (3), MAC+Encrypt (4), TR-31 (5)
+            for wrong_method in [2_u32, 3, 4, 5] {
+                let bytes = response(
+                    version,
+                    op,
+                    0,
+                    None,
+                    None,
+                    Some(make_wrapped_payload(
+                        op,
+                        wrong_method,
+                        Some("enc-wrap-1"),
+                        Some("mac-wrap-1"),
+                        true,
+                    )),
+                );
+                let (mut c, _, _) = client_for(fixture(bytes));
+                assert!(
+                    c.execute(
+                        ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                            1,
+                            Some(make_uid_val("enc-wrap-1")),
+                            None,
+                        ))))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+                );
+            }
+
+            // 2. Encrypt requested -> reject mismatched Encryption Key UID, non-ByteString Key Value, accept exact match
+            for (resp_enc, byte_kv, ok) in [
+                (Some("enc-wrap-wrong"), true, false),
+                (None, true, false),
+                (Some("enc-wrap-1"), false, false),
+                (Some("enc-wrap-1"), true, true),
+            ] {
+                let bytes = response(
+                    version,
+                    op,
+                    0,
+                    None,
+                    None,
+                    Some(make_wrapped_payload(op, 1, resp_enc, None, byte_kv)),
+                );
+                let (mut c, _, _) = client_for(fixture(bytes));
+                assert_eq!(
+                    c.execute(
+                        ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                            1,
+                            Some(make_uid_val("enc-wrap-1")),
+                            None,
+                        ))))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok(),
+                    ok
+                );
+            }
+
+            // 3. MAC/sign requested -> reject mismatched MAC Key UID, accept exact match
+            for (resp_mac, ok) in [(Some("mac-wrong"), false), (Some("mac-1"), true)] {
+                let bytes = response(
+                    version,
+                    op,
+                    0,
+                    None,
+                    None,
+                    Some(make_wrapped_payload(op, 2, None, resp_mac, true)),
+                );
+                let (mut c, _, _) = client_for(fixture(bytes));
+                assert_eq!(
+                    c.execute(
+                        ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                            2,
+                            None,
+                            Some(make_uid_val("mac-1")),
+                        ))))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok(),
+                    ok
+                );
+            }
+
+            // 4. Indirect batch ref in Encryption Key Information (Integer offset) -> accepted even with distinct literal in response
+            let bytes = response(
+                version,
+                op,
+                0,
+                None,
+                None,
+                Some(make_wrapped_payload(op, 1, Some("batch-resolved-key"), None, true)),
+            );
+            let (mut c, _, _) = client_for(fixture(bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                        1,
+                        Some(Value::integer(-1)),
+                        None,
+                    ))))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+            );
+
+            // 5. Async Poll also enforces Wrapping Method + Key UID
+            let async_corr = b"wrap-poll-corr";
+            let pending = response(version, op, 2, None, Some(async_corr), None);
+            let bad_terminal = response(
+                version,
+                0x1A,
+                0,
+                None,
+                None,
+                Some(make_wrapped_payload(op, 1, Some("wrong-key"), None, true)),
+            );
+            let mut poll_client = Client::for_test(MultiExchangeTransport {
+                responses: std::collections::VecDeque::from([pending, bad_terminal]),
+            });
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                        1,
+                        Some(make_uid_val("enc-wrap-1")),
+                        None,
+                    ))))
+                    .with_protocol_version(version)
+                    .with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_ephemeral() {
+    use kmipkit_protocol::{
+        CreateKeyPairRequest, EphemeralMode, PollRequest, PollResponse, RekeyKeyPairRequest,
+        ResponseMessage,
+    };
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let uid_v = |id: &str| {
+            if version.major() >= 3 {
+                Value::identifier(id.to_owned())
+            } else {
+                Value::text_string(id.to_owned())
+            }
+        };
+        let req_uid = if version.major() >= 3 {
+            UniqueIdentifier::Identifier("old-priv-key".to_owned())
+        } else {
+            UniqueIdentifier::TextString("old-priv-key".to_owned())
+        };
+
+        for op in [0x02_u32, 0x1D_u32] {
+            let make_req = || {
+                if op == 0x02 {
+                    ClientRequest::CreateKeyPair(CreateKeyPairRequest::new())
+                } else {
+                    ClientRequest::RekeyKeyPair(
+                        RekeyKeyPairRequest::new().with_private_key_unique_identifier(req_uid.clone()),
+                    )
+                }
+            };
+
+            // Same UID -> rejected (sync)
+            let same_payload = test_structure([
+                test_item(0x0042_0066, uid_v("dup-key")),
+                test_item(0x0042_006F, uid_v("dup-key")),
+            ]);
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                op,
+                0,
+                None,
+                None,
+                Some(same_payload),
+            )));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req())).with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+
+            // Distinct UIDs -> accepted (sync)
+            let diff_payload = test_structure([
+                test_item(0x0042_0066, uid_v("priv-1")),
+                test_item(0x0042_006F, uid_v("pub-1")),
+            ]);
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                op,
+                0,
+                None,
+                None,
+                Some(diff_payload),
+            )));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req())).with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+            );
+
+            // Same UID via Poll -> rejected
+            let corr = b"kp-poll-corr";
+            let pending = response(version, op, 2, None, Some(corr), None);
+            let terminal_same = response(
+                version,
+                0x1A,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    test_item(0x0042_0066, uid_v("dup-poll")),
+                    test_item(0x0042_006F, uid_v("dup-poll")),
+                ])),
+            );
+            let mut poll_client = Client::for_test(MultiExchangeTransport {
+                responses: std::collections::VecDeque::from([pending, terminal_same.clone()]),
+            });
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req()))
+                        .with_protocol_version(version)
+                        .with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::poll(PollRequest::new(corr)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+
+            // Public PollResponse parser directly rejects same UID
+            let tree = crate::execute::decode_with_limits(&terminal_same, &limits)
+                .unwrap()
+                .as_structure()
+                .unwrap()
+                .try_clone()
+                .unwrap();
+            let msg = ResponseMessage::try_from_ttlv(tree).unwrap();
+            let item = msg.batch_items().next().unwrap();
+            assert!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_context(
+                    item,
+                    Some(op),
+                    None,
+                    None,
+                )
+                .is_err()
+            );
+        }
+    }
+
+    // KMIP 3.0 Ephemeral = Unique Identifier (sync + Poll + public PollResponse) and Ephemeral = Empty
+    let v3 = ProtocolVersion::V3_0;
+    for op in [0x02_u32, 0x1D_u32] {
+        let make_req = || {
+            if op == 0x02 {
+                ClientRequest::CreateKeyPair(CreateKeyPairRequest::new())
+            } else {
+                ClientRequest::RekeyKeyPair(
+                    RekeyKeyPairRequest::new()
+                        .with_private_key_unique_identifier(UniqueIdentifier::Identifier(
+                            "old-priv".to_owned(),
+                        )),
+                )
+            }
+        };
+
+        let same_eph = response(
+            v3,
+            op,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(0x0042_0066, Value::identifier("same-eph".to_owned())),
+                test_item(0x0042_006F, Value::identifier("same-eph".to_owned())),
+            ])),
+        );
+        let (mut c, _, _) = client_for(fixture(same_eph.clone()));
+        assert!(
+            c.execute(
+                ClientBatch::new(
+                    ClientBatchItem::new(make_req()).with_ephemeral(EphemeralMode::UniqueIdentifier),
+                )
+                .with_protocol_version(v3),
+                &limits,
+            )
+            .is_err()
+        );
+
+        let tree_same = crate::execute::decode_with_limits(&same_eph, &limits)
+            .unwrap()
+            .as_structure()
+            .unwrap()
+            .try_clone()
+            .unwrap();
+        let msg_same = ResponseMessage::try_from_ttlv(tree_same).unwrap();
+        assert!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_context(
+                msg_same.batch_items().next().unwrap(),
+                Some(op),
+                Some(EphemeralMode::UniqueIdentifier),
+                None,
+            )
+            .is_err()
+        );
+
+        let diff_eph = response(
+            v3,
+            op,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(0x0042_0066, Value::identifier("priv-eph".to_owned())),
+                test_item(0x0042_006F, Value::identifier("pub-eph".to_owned())),
+            ])),
+        );
+        let (mut c, _, _) = client_for(fixture(diff_eph));
+        assert!(
+            c.execute(
+                ClientBatch::new(
+                    ClientBatchItem::new(make_req()).with_ephemeral(EphemeralMode::UniqueIdentifier),
+                )
+                .with_protocol_version(v3),
+                &limits,
+            )
+            .is_ok()
+        );
+
+        let empty_eph = response(v3, op, 0, None, None, Some(Structure::new()));
+        let (mut c, _, _) = client_for(fixture(empty_eph));
+        assert!(
+            c.execute(
+                ClientBatch::new(
+                    ClientBatchItem::new(make_req()).with_ephemeral(EphemeralMode::Empty),
+                )
+                .with_protocol_version(v3),
+                &limits,
+            )
+            .is_ok()
+        );
+    }
 }

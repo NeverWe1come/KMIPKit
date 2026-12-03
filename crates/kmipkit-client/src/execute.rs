@@ -10199,7 +10199,7 @@ pub(super) struct BatchIdentity {
     pub(super) expected_existing_uid: Option<UniqueIdentifier>,
     pub(super) get_key_format_type: Option<KeyFormatType>,
     pub(super) get_key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
-    pub(super) get_has_key_wrapping_specification: bool,
+    pub(super) get_key_wrapping_spec: Option<kmipkit_protocol::RequestedKeyWrappingSpec>,
     pub(super) create_object_type: Option<ObjectType>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
@@ -10318,10 +10318,10 @@ impl BatchIdentity {
                 ClientRequest::Export(request) => request.key_wrap_type(),
                 _ => None,
             },
-            get_has_key_wrapping_specification: match &item.request {
-                ClientRequest::Get(request) => request.key_wrapping_specification().is_some(),
-                ClientRequest::Export(request) => request.key_wrapping_specification().is_some(),
-                _ => false,
+            get_key_wrapping_spec: match &item.request {
+                ClientRequest::Get(request) => request.requested_key_wrapping_spec(),
+                ClientRequest::Export(request) => request.requested_key_wrapping_spec(),
+                _ => None,
             },
             create_object_type: match &item.request {
                 ClientRequest::Create(request) => Some(request.object_type()),
@@ -10355,7 +10355,7 @@ impl BatchIdentity {
             expected_existing_uid: None,
             get_key_format_type: None,
             get_key_wrap_type: None,
-            get_has_key_wrapping_specification: false,
+            get_key_wrapping_spec: None,
             create_object_type: None,
             terminal_response: item
                 .result_status()
@@ -10860,7 +10860,7 @@ fn response_outcome_with_poll_state(
             item,
             request.get_key_format_type,
             request.get_key_wrap_type,
-            request.get_has_key_wrapping_specification,
+            request.get_key_wrapping_spec.as_ref(),
         ),
         IMPORT_OPERATION => import_response_outcome(item),
         JOIN_SPLIT_KEY_OPERATION => join_split_key_response_outcome(item),
@@ -11021,7 +11021,7 @@ fn response_outcome_with_poll_state(
             item,
             request.get_key_format_type,
             request.get_key_wrap_type,
-            request.get_has_key_wrapping_specification,
+            request.get_key_wrapping_spec.as_ref(),
         ),
         LOCATE_OPERATION => locate_response_outcome(item, request.locate_maximum_items),
         GET_ATTRIBUTE_LIST_OPERATION => get_attribute_list_response_outcome(item),
@@ -11297,16 +11297,13 @@ fn key_material_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
     key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
-    has_key_wrapping_specification: bool,
+    key_wrapping_spec: Option<&kmipkit_protocol::RequestedKeyWrappingSpec>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         DERIVE_KEY_OPERATION => derive_key_response_outcome(item),
-        EXPORT_OPERATION => export_response_outcome(
-            item,
-            key_format_type,
-            key_wrap_type,
-            has_key_wrapping_specification,
-        ),
+        EXPORT_OPERATION => {
+            export_response_outcome(item, key_format_type, key_wrap_type, key_wrapping_spec)
+        }
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     }
 }
@@ -11402,7 +11399,7 @@ fn get_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
     key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
-    has_key_wrapping_specification: bool,
+    key_wrapping_spec: Option<&kmipkit_protocol::RequestedKeyWrappingSpec>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Get,
@@ -11410,8 +11407,7 @@ fn get_response_outcome(
         move |item| {
             let response = GetResponse::try_from_response_item(item)?;
             response.validate_request_selectors(None, key_format_type)?;
-            response
-                .validate_key_wrap_selectors(key_wrap_type, has_key_wrapping_specification)?;
+            response.validate_key_wrap_selectors(key_wrap_type, key_wrapping_spec)?;
             Ok::<_, kmipkit_protocol::GetError>(response)
         },
         GetResponse::result,
@@ -11561,7 +11557,7 @@ fn export_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
     key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
-    has_key_wrapping_specification: bool,
+    key_wrapping_spec: Option<&kmipkit_protocol::RequestedKeyWrappingSpec>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Export,
@@ -11569,8 +11565,7 @@ fn export_response_outcome(
         move |item| {
             let response = ExportResponse::try_from_response_item(item)?;
             response.validate_request_selectors(None, key_format_type)?;
-            response
-                .validate_key_wrap_selectors(key_wrap_type, has_key_wrapping_specification)?;
+            response.validate_key_wrap_selectors(key_wrap_type, key_wrapping_spec)?;
             Ok::<_, kmipkit_protocol::ExportError>(response)
         },
         ExportResponse::result,
@@ -11964,7 +11959,7 @@ fn validate_async_response(
         expected_existing_uid: None,
         get_key_format_type: None,
         get_key_wrap_type: None,
-        get_has_key_wrapping_specification: false,
+        get_key_wrapping_spec: None,
         create_object_type: None,
         terminal_response: false,
         operation,

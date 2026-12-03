@@ -238,12 +238,23 @@ impl<'a> PollResponse<'a> {
                     .children()
                     .iter()
                     .all(|field| field.tag().raw() != EPHEMERAL_DATA),
-                Some(EphemeralMode::UniqueIdentifier) => payload.children().iter().all(|field| {
-                    matches!(
-                        field.tag().raw(),
-                        EPHEMERAL_UID | EPHEMERAL_PRIVATE_UID | EPHEMERAL_PUBLIC_UID
-                    ) && ephemeral_response_identifier(field).is_some()
-                }),
+                Some(EphemeralMode::UniqueIdentifier) => {
+                    let fields = payload.children();
+                    let has_pair_tags = fields.iter().any(|field| {
+                        matches!(
+                            field.tag().raw(),
+                            EPHEMERAL_PRIVATE_UID | EPHEMERAL_PUBLIC_UID
+                        )
+                    });
+                    if has_pair_tags {
+                        validate_ephemeral_response_identifiers(0x0000_0002, fields)
+                    } else {
+                        fields.iter().all(|field| {
+                            field.tag().raw() == EPHEMERAL_UID
+                                && ephemeral_response_identifier(field).is_some()
+                        })
+                    }
+                }
                 None => true,
             });
             match valid {
@@ -353,9 +364,17 @@ pub fn validate_ephemeral_response_identifiers(operation: u32, fields: &[Item]) 
         return fields.len() == 2
             && fields[0].tag().raw() == EPHEMERAL_PRIVATE_UID
             && fields[1].tag().raw() == EPHEMERAL_PUBLIC_UID
-            && fields
-                .iter()
-                .all(|field| ephemeral_response_identifier(field).is_some());
+            && match (
+                ephemeral_response_identifier(&fields[0]),
+                ephemeral_response_identifier(&fields[1]),
+            ) {
+                (Some(priv_uid), Some(pub_uid)) => {
+                    crate::create_key_pair::validate_distinct_key_pair_identifiers(
+                        &priv_uid, &pub_uid,
+                    )
+                }
+                _ => false,
+            };
     }
     let count_valid = match operation {
         0x0000_0008 => true,

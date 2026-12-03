@@ -106,6 +106,13 @@ impl ExportRequest {
         self.selectors.key_wrapping_specification()
     }
 
+    /// Extracts the requested Wrapping Method and wrapping key identifiers.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn requested_key_wrapping_spec(&self) -> Option<crate::get::RequestedKeyWrappingSpec> {
+        self.selectors.requested_key_wrapping_spec()
+    }
+
     /// Encodes the caller-selected Table 217 request fields in wire order.
     ///
     /// `KMIPKit` does not perform wrapping, compression, or format conversion.
@@ -211,9 +218,10 @@ impl ExportResponse {
         let response = Self::try_from_response_item(item)?;
         response
             .validate_request_selectors(request.unique_identifier(), request.key_format_type())?;
+        let requested_wrapping_spec = request.requested_key_wrapping_spec();
         response.validate_key_wrap_selectors(
             request.key_wrap_type(),
-            request.key_wrapping_specification().is_some(),
+            requested_wrapping_spec.as_ref(),
         )?;
         Ok(response)
     }
@@ -256,7 +264,7 @@ impl ExportResponse {
     pub fn validate_key_wrap_selectors(
         &self,
         expected_key_wrap_type: Option<KeyWrapType>,
-        has_key_wrapping_specification: bool,
+        requested_key_wrapping_spec: Option<&crate::get::RequestedKeyWrappingSpec>,
     ) -> Result<(), ExportError> {
         if self.result.status().raw() != SUCCESS {
             return Ok(());
@@ -265,7 +273,7 @@ impl ExportResponse {
             !crate::get::validate_key_wrap_semantics(
                 object,
                 expected_key_wrap_type,
-                has_key_wrapping_specification,
+                requested_key_wrapping_spec,
             )
         }) {
             return Err(ExportError::MalformedSuccessPayload);

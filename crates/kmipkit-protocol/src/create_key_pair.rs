@@ -551,8 +551,27 @@ fn parse_success_payload(
         }
     }
     match (private_key_unique_identifier, public_key_unique_identifier) {
-        (Some(private), Some(public)) => Ok((private, public)),
+        (Some(private), Some(public))
+            if validate_distinct_key_pair_identifiers(&private, &public) =>
+        {
+            Ok((private, public))
+        }
         _ => Err(CreateKeyPairError::MalformedSuccessPayload),
+    }
+}
+
+pub(crate) fn validate_distinct_key_pair_identifiers(
+    private_uid: &UniqueIdentifier,
+    public_uid: &UniqueIdentifier,
+) -> bool {
+    match (
+        private_uid.explicit_literal_identifier_text(),
+        public_uid.explicit_literal_identifier_text(),
+    ) {
+        (Some(priv_text), Some(pub_text)) => {
+            !priv_text.is_empty() && !pub_text.is_empty() && priv_text != pub_text
+        }
+        _ => private_uid != public_uid,
     }
 }
 

@@ -417,7 +417,13 @@ fn parse_success_identifiers(
         }
     }
     match (private_identifier, public_identifier) {
-        (Some(private), Some(public)) => Ok((private, public)),
+        (Some(private), Some(public))
+            if crate::create_key_pair::validate_distinct_key_pair_identifiers(
+                &private, &public,
+            ) =>
+        {
+            Ok((private, public))
+        }
         _ => Err(RekeyKeyPairError::MalformedSuccessPayload),
     }
 }
