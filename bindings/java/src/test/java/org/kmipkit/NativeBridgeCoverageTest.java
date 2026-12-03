@@ -437,7 +437,7 @@ final class NativeBridgeCoverageTest {
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0);
                         ClientBatchItemResult.ExportResponse typed = result.exportResponse().orElseThrow()) {
-                    assertEquals(7, typed.objectTypeRaw().orElseThrow());
+                    assertEquals(2, typed.objectTypeRaw().orElseThrow());
                     assertEquals("export-fixture", typed.uniqueIdentifier().orElseThrow().text());
                     assertTrue(typed.attributes().isPresent());
                     assertTrue(typed.anyObject().isPresent());
@@ -501,7 +501,7 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.obtainLease(UniqueIdentifier.textString("lease-request-id"))
+                batch.add(ClientBatchItem.obtainLease(UniqueIdentifier.textString("leased-object"))
                         .withUniqueBatchItemId(batchItemId(0)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0)) {
@@ -528,13 +528,13 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-source"))
+                batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-result-secret"))
                                 .withUniqueBatchItemId(batchItemId(0)))
-                        .add(ClientBatchItem.archive(UniqueIdentifier.textString("archive-source"))
+                        .add(ClientBatchItem.archive(UniqueIdentifier.enumeration(0x8fed_cba9L))
                                 .withUniqueBatchItemId(batchItemId(1)))
-                        .add(ClientBatchItem.destroy(UniqueIdentifier.textString("destroy-source"))
+                        .add(ClientBatchItem.destroy(UniqueIdentifier.integer(-723))
                                 .withUniqueBatchItemId(batchItemId(2)))
-                        .add(ClientBatchItem.recover(UniqueIdentifier.textString("recover-source"))
+                        .add(ClientBatchItem.recover(UniqueIdentifier.textString("recover-result-secret"))
                                 .withUniqueBatchItemId(batchItemId(3)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult activate = response.itemAt(0);

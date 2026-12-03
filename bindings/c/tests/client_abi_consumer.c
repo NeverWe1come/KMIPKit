@@ -1851,7 +1851,7 @@ cleanup:
 
 static int export_response_is_readable_from_c(
     kmipkit_client_batch_item_response_t *item) {
-    static const uint8_t expected_identifier[] = "exported-key";
+    static const uint8_t expected_identifier[] = "export-key";
     static const uint32_t response_tags[] = {
         UINT32_C(0x42005c), UINT32_C(0x420093), UINT32_C(0x42007f), UINT32_C(0x42007c)};
     static const uint32_t attribute_tags[] = {UINT32_C(0x42001d)};
@@ -1892,7 +1892,7 @@ static int export_response_is_readable_from_c(
     if (kmipkit_client_batch_item_response_export(
             item, &present, &payload_present, &object_type, &identifier,
             &attributes, &any_object) != 0 || present != 1 || payload_present != 1 ||
-        object_type != UINT32_C(0xf1234567) ||
+        object_type != UINT32_C(2) ||
         !response_identifier_matches(
             &identifier, expected_identifier, (uint64_t)(sizeof(expected_identifier) - 1)) ||
         attributes == 0 || any_object == 0 ||
@@ -5271,7 +5271,7 @@ static int execute_public_tls_request(
             static const uint8_t iv_bytes[] = {0x11, 0x12};
             static const uint8_t tag_bytes[] = {0x31, 0x32};
             static const uint8_t aad_bytes[] = {0x51, 0x52};
-            static const uint8_t request_identifier[] = "cryptographic-key";
+            static const uint8_t request_identifier[] = "c-response-key";
             kmipkit_unique_identifier_v1_t identifier = {0};
             kmipkit_byte_span_v1_t iv = {iv_bytes, sizeof(iv_bytes)};
             kmipkit_byte_span_v1_t tag = {tag_bytes, sizeof(tag_bytes)};
@@ -5475,7 +5475,7 @@ static int execute_public_tls_request(
                 metadata_v2.result_message_length != 0 || metadata_v2.result_message_data != 0 ||
                 kmipkit_client_batch_item_response_create(
                     response_item, &create_present, &object_type, &identifier) != 0 ||
-                create_present != 1 || object_type != 7 ||
+                create_present != 1 || object_type != UINT32_MAX ||
                 identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
                 identifier.integer_value != -8) {
                 goto cleanup;
@@ -5645,8 +5645,8 @@ static int execute_public_tls_request(
                     &identifier, &get_any_object) != 0 ||
                 present != 1 || payload_present != 1 || object_type != UINT32_C(0xf1234567) ||
                 identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
-                identifier.text_length != 6 || identifier.text_data == 0 ||
-                memcmp(identifier.text_data, "get-id", 6) != 0 || get_any_object == 0) {
+                identifier.text_length != 10 || identifier.text_data == 0 ||
+                memcmp(identifier.text_data, "get-source", 10) != 0 || get_any_object == 0) {
                 result = 230;
                 goto cleanup;
             }

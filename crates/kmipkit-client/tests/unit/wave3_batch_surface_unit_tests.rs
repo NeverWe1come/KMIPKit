@@ -480,7 +480,7 @@ fn client_kmip30_credential_and_deactivate_methods_execute_roundtrip() {
     });
     let item = client
         .deactivate_with_options(
-            DeactivateRequest::new("uid-1"),
+            DeactivateRequest::new("obj-1"),
             &CodecLimits::defaults(),
             &v3_options,
         )

@@ -94,7 +94,7 @@ def test_every_assigned_route_validates_and_builds_its_typed_operation() -> None
         with configuration, client.Client.create(
             configuration, mtls_transport_config(1, _FIXTURES)
         ) as kmip_client:
-            identifier = extensions.UniqueIdentifier.text_string("kmip30-target")
+            identifier = extensions.UniqueIdentifier.text_string("created-group-id")
             builders = [
                 kmip_client.request().create_credential(attributes, credential),
                 kmip_client.request().create_group(attributes),
@@ -160,7 +160,7 @@ def test_credential_alternatives_and_optional_kmip30_inputs_reach_typed_abi() ->
                 finally:
                     builder.close()
 
-            identifier = extensions.UniqueIdentifier.text_string("kmip30-target")
+            identifier = extensions.UniqueIdentifier.text_string("created-group-id")
             reason = ttlv.ttlv_structure_create()
             parameters = (
                 cryptographic_parameters.CryptographicParameters.builder()
@@ -428,7 +428,7 @@ def test_execute_one_exchange_preserves_outcomes_options_and_async_metadata() ->
         with configuration, client.Client.create(
             configuration, mtls_transport_config(port, _FIXTURES)
         ) as kmip_client, ttlv.codec_limits_defaults() as limits:
-            identifier = extensions.UniqueIdentifier.text_string("kmip30-target")
+            identifier = extensions.UniqueIdentifier.text_string("created-group-id")
             credential_password = SecretText.from_text("credential-secret")
             credential = fluent.CreateCredentialObject.password(password=credential_password)
             create_credential = kmip_client.request().create_credential(attributes, credential)

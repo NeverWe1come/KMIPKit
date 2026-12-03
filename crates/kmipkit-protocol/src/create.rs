@@ -175,6 +175,29 @@ impl UniqueIdentifier {
         item.with_value(|value| Self::from_value_view(&value))
     }
 
+    /// Returns the literal identifier text when this value is an explicit
+    /// `Text String` or KMIP 3.0 `Identifier` (excluding indirect `Enumeration`
+    /// and `Integer` batch references).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn explicit_literal_identifier_text(&self) -> Option<&str> {
+        match self {
+            Self::TextString(text) | Self::Identifier(text) => Some(text.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` when `requested` is absent or indirect, or when `self`
+    /// carries the exact same literal identifier text as `requested`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn matches_explicit_literal_request(&self, requested: Option<&Self>) -> bool {
+        let Some(expected) = requested.and_then(Self::explicit_literal_identifier_text) else {
+            return true;
+        };
+        self.explicit_literal_identifier_text() == Some(expected)
+    }
+
     /// Returns `true` when the TTLV value uses a Unique Identifier encoding.
     #[must_use]
     pub const fn is_wire_encoding(value: &ValueView<'_>) -> bool {
@@ -381,6 +404,41 @@ impl CreateResponse {
             object_type: Some(object_type),
             unique_identifier: Some(unique_identifier),
         })
+    }
+
+    /// Converts one completed Create response batch item and validates that the
+    /// created `Object Type` matches `request.object_type()`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CreateError`] if response parsing fails or the returned
+    /// `Object Type` differs from `request.object_type()`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &CreateRequest,
+    ) -> Result<Self, CreateError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_object_type(Some(request.object_type()))?;
+        Ok(response)
+    }
+
+    /// Validates that a successful Create response's `Object Type` matches `expected`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CreateError::MalformedSuccessPayload`] if `expected` is `Some`
+    /// on a successful response and does not match `self.object_type`.
+    #[doc(hidden)]
+    pub fn validate_object_type(&self, expected: Option<ObjectType>) -> Result<(), CreateError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(expected_type) = expected
+            && self.object_type != Some(expected_type)
+        {
+            return Err(CreateError::MalformedSuccessPayload);
+        }
+        Ok(())
     }
 
     /// Returns the exact KMIP operation result.

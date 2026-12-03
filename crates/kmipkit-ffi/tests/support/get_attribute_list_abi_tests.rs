@@ -76,9 +76,7 @@ fn get_attribute_list_constructor_preserves_text_identifier() {
 #[test]
 fn get_attribute_list_response_ttlv_is_success_only_and_c_owned() {
     let request = || {
-        ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-            RESPONSE_FIXTURE_UID.to_owned(),
-        )))
+        ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some("object-7".to_owned())))
     };
     let success = successful_cryptographic_item(
         request(),
@@ -140,9 +138,7 @@ fn compiled_c_consumer_builds_get_attribute_list() {
 #[test]
 fn compiled_c_consumer_reads_successful_response_payload_and_hides_failure_payload() {
     let request = || {
-        ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-            RESPONSE_FIXTURE_UID.to_owned(),
-        )))
+        ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some("object-7".to_owned())))
     };
     let success = successful_cryptographic_item(
         request(),
@@ -177,7 +173,7 @@ fn compiled_c_consumer_reads_successful_response_payload_and_hides_failure_paylo
 fn get_attribute_list_uid_span_remains_readable_while_response_is_open() {
     let success = successful_cryptographic_item(
         ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-            RESPONSE_FIXTURE_UID.to_owned(),
+            "object-7".to_owned(),
         ))),
         0x0c,
         b"attribute-list-uid-span",
@@ -237,7 +233,7 @@ fn typed_get_attribute_list_response_preserves_unknown_tags_and_duplicate_name_o
     );
     let success = successful_cryptographic_item(
         ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-            RESPONSE_FIXTURE_UID.to_owned(),
+            "object-7".to_owned(),
         ))),
         0x0c,
         b"attribute-list-typed-success",
@@ -341,7 +337,7 @@ fn unique_identifier_text(identifier: &kmipkit_unique_identifier_v1_t) -> Vec<u8
 fn typed_get_attribute_list_rejects_short_capacity_and_bad_output_versions() {
     let success = successful_cryptographic_item(
         ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-            RESPONSE_FIXTURE_UID.to_owned(),
+            "object-7".to_owned(),
         ))),
         0x0c,
         b"attribute-list-invalid-output",
@@ -412,7 +408,7 @@ fn typed_get_attribute_list_rejects_short_capacity_and_bad_output_versions() {
 fn typed_get_attribute_list_hides_operation_fields_for_failure() {
     let failure = failed_cryptographic_item(
         ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-            RESPONSE_FIXTURE_UID.to_owned(),
+            "object-7".to_owned(),
         ))),
         0x0c,
         b"attribute-list-typed-failure",
@@ -445,7 +441,7 @@ fn typed_get_attribute_list_hides_operation_fields_for_failure() {
 fn typed_get_attribute_list_hides_a_successful_different_operation() {
     let request = ClientRequest::get_attributes(
         GetAttributesRequest::try_new(
-            Some(RESPONSE_FIXTURE_UID.to_owned()),
+            Some("object-7".to_owned()),
             [AttributeReference::tag(0x0042_002f)],
         )
         .expect("the request reference is unique"),

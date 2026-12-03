@@ -719,6 +719,36 @@ pub(crate) const fn is_vendor_extension_tag(raw: u32) -> bool {
     raw >= 0x0054_0000 && raw <= 0x0054_ffff
 }
 
+/// Validates a KMIP `Attributes` structure using the core nested-structure,
+/// catalogued attribute type, and `Vendor Attribute` rules.
+pub(crate) fn validate_attributes_structure(attrs: &StructureView<'_>) -> bool {
+    if !crate::validate_structure(
+        attrs,
+        Some(crate::ValidationSchema::Nested(
+            crate::NestedStructureSchema::Attributes,
+        )),
+    )
+    .is_valid()
+    {
+        return false;
+    }
+
+    for field in attrs.children() {
+        if validate_catalogued_item_type(field).is_err() {
+            return false;
+        }
+        if field.tag().raw() == 0x0042_0008
+            && !field
+                .as_structure()
+                .is_some_and(|st| validate_vendor_attribute(&st).is_ok())
+        {
+            return false;
+        }
+    }
+
+    true
+}
+
 pub(crate) fn is_empty_or_extension_only_payload(payload: &StructureView<'_>) -> bool {
     payload
         .children()

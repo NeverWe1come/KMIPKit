@@ -61,7 +61,7 @@ final class Kmip30FluentExecutionTest {
                 SecretText password = SecretText.fromString("credential-secret");
                 CreateCredentialObject credential = CreateCredentialObject.password(
                         password, null, null, null, null)) {
-            UniqueIdentifier identifier = UniqueIdentifier.textString("kmip30-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("created-group-id");
             try (var createCredential = client.request().createCredential(attributes, credential);
                     var createGroup = client.request().createGroup(attributes);
                     var createUser = client.request().createUser(attributes);
@@ -117,7 +117,7 @@ final class Kmip30FluentExecutionTest {
                 }
             }
 
-            UniqueIdentifier identifier = UniqueIdentifier.textString("kmip30-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("created-group-id");
             try (TtlvStructure reason = TtlvStructure.create();
                     CryptographicParameters parameters = CryptographicParameters.builder()
                             .cryptographicAlgorithm(1).build();
@@ -195,7 +195,7 @@ final class Kmip30FluentExecutionTest {
                 TtlvStructure source = TtlvStructure.create();
                 AttributeSet attributes = AttributeSet.tryNew(source)) {
             CodecLimits limits = CodecLimits.defaults();
-            UniqueIdentifier identifier = UniqueIdentifier.textString("kmip30-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("created-group-id");
             SecretText password = SecretText.fromString("credential-secret");
             try (SecretText ownedPassword = password;
                     CreateCredentialObject credential = CreateCredentialObject.password(

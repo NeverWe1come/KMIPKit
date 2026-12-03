@@ -124,7 +124,7 @@ fn lifecycle_constructors_preserve_supplied_identifier_kind_and_value() {
 
 macro_rules! assert_successful_lifecycle_response {
     ($request:expr, $operation:expr, $getter:ident) => {{
-        let identifier = b"lifecycle-response";
+        let identifier = RESPONSE_FIXTURE_UID.as_bytes();
         let response_item = successful_cryptographic_item(
             $request,
             $operation,

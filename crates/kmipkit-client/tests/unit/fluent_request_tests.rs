@@ -124,7 +124,7 @@ fn delete_attribute_builder_executes_once_and_converts_to_the_typed_batch_item()
             .response()
             .delete_attribute()
             .and_then(|result| result.unique_identifier()),
-        Some("server-key-42")
+        Some("key-42")
     );
     assert_eq!(fake.borrow().exchange_count(), 1);
 }
@@ -579,7 +579,7 @@ fn set_attribute_response_bytes() -> Vec<u8> {
 fn add_attribute_response_bytes() -> Vec<u8> {
     let payload = test_structure([test_item(
         0x0042_0094,
-        Value::text_string("server-key-42".to_owned()),
+        Value::text_string("key-42".to_owned()),
     )]);
     let batch_item = test_structure([
         test_item(0x0042_005C, Value::enumeration(0x0000_000D)),
@@ -610,7 +610,7 @@ fn add_attribute_response_bytes() -> Vec<u8> {
 fn delete_attribute_response_bytes() -> Vec<u8> {
     let payload = test_structure([test_item(
         0x0042_0094,
-        Value::text_string("server-key-42".to_owned()),
+        Value::text_string("key-42".to_owned()),
     )]);
     let batch_item = test_structure([
         test_item(0x0042_005C, Value::enumeration(0x0000_000F)),
@@ -735,7 +735,7 @@ fn add_attribute_builder_executes_once_and_returns_the_typed_result() {
             .response()
             .add_attribute()
             .and_then(|result| result.unique_identifier()),
-        Some("server-key-42")
+        Some("key-42")
     );
     assert_eq!(fake.borrow().exchange_count(), 1);
 }

@@ -369,3 +369,69 @@ fn valid_opaque_object() -> Item {
         .unwrap();
     Item::new(tag(0x0042_005b), Value::structure(object)).unwrap()
 }
+
+#[test]
+fn put_validates_attributes_types_and_vendor_attribute_across_versions() {
+    let tag = |raw| RawTag::new(raw).unwrap().try_checked().unwrap();
+
+    // Cryptographic Algorithm encoded as Integer (wrong TTLV type) rejected
+    let mut bad_attrs = Structure::new();
+    bad_attrs
+        .try_push(Item::new(tag(0x0042_0028), Value::integer(3)).unwrap())
+        .unwrap();
+    let mut p = Structure::new();
+    p.try_push(Item::new(tag(0x0042_0070), Value::enumeration(1)).unwrap())
+        .unwrap();
+    p.try_push(Item::new(tag(0x0042_0094), Value::text_string("k-1".to_owned())).unwrap())
+        .unwrap();
+    p.try_push(valid_opaque_object()).unwrap();
+    p.try_push(Item::new(tag(0x0042_0125), Value::structure(bad_attrs)).unwrap())
+        .unwrap();
+    let msg = wrap_request_item(0x0000_001C, p);
+    assert_eq!(
+        ServerPutRequest::try_from_request_item(msg.batch_items().next().unwrap()).unwrap_err(),
+        crate::ServerPutError::MalformedPayload
+    );
+
+    // Vendor Attribute missing Attribute Value rejected
+    let mut bad_va = Structure::new();
+    bad_va
+        .try_push(Item::new(tag(0x0042_009D), Value::text_string("vendor".to_owned())).unwrap())
+        .unwrap();
+    bad_va
+        .try_push(Item::new(tag(0x0042_000A), Value::text_string("attr".to_owned())).unwrap())
+        .unwrap();
+    let mut bad_attrs2 = Structure::new();
+    bad_attrs2
+        .try_push(Item::new(tag(0x0042_0008), Value::structure(bad_va)).unwrap())
+        .unwrap();
+    let mut p2 = Structure::new();
+    p2.try_push(Item::new(tag(0x0042_0070), Value::enumeration(1)).unwrap())
+        .unwrap();
+    p2.try_push(Item::new(tag(0x0042_0094), Value::text_string("k-1".to_owned())).unwrap())
+        .unwrap();
+    p2.try_push(valid_opaque_object()).unwrap();
+    p2.try_push(Item::new(tag(0x0042_0125), Value::structure(bad_attrs2)).unwrap())
+        .unwrap();
+    let msg2 = wrap_request_item(0x0000_001C, p2);
+    assert_eq!(
+        ServerPutRequest::try_from_request_item(msg2.batch_items().next().unwrap()).unwrap_err(),
+        crate::ServerPutError::MalformedPayload
+    );
+
+    // Positive control: Cryptographic Algorithm as Enumeration accepted
+    let mut good_attrs = Structure::new();
+    good_attrs
+        .try_push(Item::new(tag(0x0042_0028), Value::enumeration(3)).unwrap())
+        .unwrap();
+    let mut p3 = Structure::new();
+    p3.try_push(Item::new(tag(0x0042_0070), Value::enumeration(1)).unwrap())
+        .unwrap();
+    p3.try_push(Item::new(tag(0x0042_0094), Value::text_string("k-1".to_owned())).unwrap())
+        .unwrap();
+    p3.try_push(valid_opaque_object()).unwrap();
+    p3.try_push(Item::new(tag(0x0042_0125), Value::structure(good_attrs)).unwrap())
+        .unwrap();
+    let msg3 = wrap_request_item(0x0000_001C, p3);
+    assert!(ServerPutRequest::try_from_request_item(msg3.batch_items().next().unwrap()).is_ok());
+}

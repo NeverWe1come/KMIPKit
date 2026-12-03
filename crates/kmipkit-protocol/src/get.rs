@@ -313,6 +313,51 @@ impl GetResponse {
         })
     }
 
+    /// Converts one completed Get response batch item and validates any
+    /// caller-supplied explicit `Unique Identifier` and `Key Format Type`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GetError`] if response parsing fails or the returned object
+    /// violates the requested `Unique Identifier` or `Key Format Type`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &GetRequest,
+    ) -> Result<Self, GetError> {
+        let response = Self::try_from_response_item(item)?;
+        response
+            .validate_request_selectors(request.unique_identifier(), request.key_format_type())?;
+        Ok(response)
+    }
+
+    /// Validates a successful Get response against optional request selectors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GetError::MalformedSuccessPayload`] if an explicit literal
+    /// `Unique Identifier` or `Key Format Type` does not match the response.
+    #[doc(hidden)]
+    pub fn validate_request_selectors(
+        &self,
+        expected_uid: Option<&UniqueIdentifier>,
+        expected_key_format_type: Option<KeyFormatType>,
+    ) -> Result<(), GetError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(resp_uid) = self.unique_identifier.as_ref()
+            && !resp_uid.matches_explicit_literal_request(expected_uid)
+        {
+            return Err(GetError::MalformedSuccessPayload);
+        }
+        if let Some(expected_fmt) = expected_key_format_type
+            && self.object.as_ref().and_then(object_key_format_type) != Some(expected_fmt)
+        {
+            return Err(GetError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
     /// Returns the complete KMIP result, including raw status and optional
     /// reason and redacted Result Message.
     #[must_use]
@@ -468,8 +513,37 @@ fn parse_success_payload(
     let object = object_field
         .try_clone()
         .map_err(|_| GetError::MalformedSuccessPayload)?;
+    if !crate::managed_object::object_tag_matches_type(object_type, object.tag().raw()) {
+        return Err(GetError::MalformedSuccessPayload);
+    }
 
     Ok((object_type, unique_identifier, object))
+}
+
+pub(crate) fn object_key_format_type(object: &Item) -> Option<KeyFormatType> {
+    const KEY_BLOCK: u32 = 0x0042_0040;
+    object.with_value(|value| match value {
+        ValueView::Structure(obj) => obj
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == KEY_BLOCK)
+            .and_then(|kb| {
+                kb.with_value(|kb_val| match kb_val {
+                    ValueView::Structure(kb_struct) => kb_struct
+                        .children()
+                        .iter()
+                        .find(|field| field.tag().raw() == KEY_FORMAT_TYPE)
+                        .and_then(|fmt_field| {
+                            fmt_field.with_value(|fmt_val| match fmt_val {
+                                ValueView::Enumeration(raw) => Some(KeyFormatType::from_raw(*raw)),
+                                _ => None,
+                            })
+                        }),
+                    _ => None,
+                })
+            }),
+        _ => None,
+    })
 }
 
 fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {

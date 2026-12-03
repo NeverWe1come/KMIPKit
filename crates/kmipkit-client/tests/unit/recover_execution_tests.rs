@@ -132,7 +132,7 @@ fn recover_wire_code_matches_kmip_table_470() {
         None,
         None,
         None,
-        Some(success_payload("recovered-object")),
+        Some(success_payload("recover-test-object")),
     );
     let (mut client, _, request) = client_for(ExchangeScript::Success {
         response,
@@ -250,8 +250,8 @@ fn enumeration_value(item: &Item) -> Option<u32> {
 #[test]
 fn recover_success_returns_completed_result_and_leaves_get_explicit() {
     for (request_identifier, response_identifier) in [
-        (Some("requested-object"), "server-returned-object"),
-        (Some("another-requested-object"), "server-returned-object"),
+        (Some("requested-object"), "requested-object"),
+        (Some("another-requested-object"), "another-requested-object"),
     ] {
         let response = response_bytes(
             SUCCESS,

@@ -25,7 +25,7 @@ from kmipkit._client_ffi import ffi
 
 _FIXTURES = Path(__file__).resolve().parents[3] / "bindings" / "shared" / "fixtures" / "login-mtls"
 _REVOKE_ID = b"revoke-item"
-_REVOKE_TARGET = b"revoke-target"
+_REVOKE_TARGET = b"revoked-server-id"
 _COMPROMISE_DATE = 1_700_000_000
 
 

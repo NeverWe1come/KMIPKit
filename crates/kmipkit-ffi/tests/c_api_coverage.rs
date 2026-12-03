@@ -5595,7 +5595,7 @@ fn get_response_item() -> Vec<u8> {
                 0x0042_007C,
                 [
                     enumeration(0x0042_0057, 0xf123_4567),
-                    ttlv_item(0x0042_0094, 0x07, b"get-id"),
+                    ttlv_item(0x0042_0094, 0x07, b"get-source"),
                     structure(
                         0x0054_0001,
                         [ttlv_item(0x0054_1234, 0x08, &[0xde, 0xad, 0x00, 0xff])],
@@ -5678,15 +5678,15 @@ fn export_response_item() -> Vec<u8> {
             structure(
                 0x0042_007C,
                 [
-                    enumeration(0x0042_0057, 0xf123_4567),
-                    ttlv_item(0x0042_0094, 0x07, b"exported-key"),
+                    enumeration(0x0042_0057, 2),
+                    ttlv_item(0x0042_0094, 0x07, b"export-key"),
                     structure(0x0042_0125, [enumeration(0x0042_001D, 1)]),
                     structure(
                         0x0042_008F,
                         [structure(
                             0x0042_0040,
                             [
-                                enumeration(0x0042_0042, 0xf123_4567),
+                                enumeration(0x0042_0042, 0xfedc_ba98),
                                 ttlv_item(0x0042_0043, 0x08, &[0xde, 0xad, 0x00, 0xff]),
                             ],
                         )],
@@ -5851,7 +5851,7 @@ fn creation_response_items(
 ) -> [Vec<u8>; 4] {
     let create_payload = structure(
         0x0042_007C,
-        [enumeration(0x0042_0057, 7), integer(0x0042_0094, -8)],
+        [enumeration(0x0042_0057, u32::MAX), integer(0x0042_0094, -8)],
     );
     let private_identifier = &create_key_pair_expected["privateUniqueIdentifier"];
     assert_eq!(private_identifier["wireType"], "Enumeration");

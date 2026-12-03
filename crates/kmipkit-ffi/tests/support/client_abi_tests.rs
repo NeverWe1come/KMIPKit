@@ -4672,23 +4672,26 @@ fn ffi_derive_key_response_ttlv_returns_owned_success_copy_only() {
 fn ffi_export_response_preserves_success_fields_and_owned_ttlv() {
     let attributes = ttlv_structure(0x0042_0125, [ttlv_enumeration(0x0042_001d, 0xf123_4567)]);
     let any_object = ttlv_structure(
-        0x0042_008f,
+        0x0054_0001,
         [ttlv_structure(
             0x0042_0040,
             [ttlv_item(0x0042_0045, 0x08, b"export-secret-material")],
         )],
     );
-    let successful_item = successful_cryptographic_item(
-        ClientRequest::export(ExportRequest::new().with_unique_identifier(response_fixture_uid())),
-        0x2b,
-        b"export-success",
-        vec![
-            ttlv_enumeration(0x0042_0057, 0xfedc_ba98),
-            ttlv_item(0x0042_0094, 0x07, b"export-secret-id"),
-            attributes,
-            any_object,
-        ],
-    );
+    let successful_item =
+        successful_cryptographic_item(
+            ClientRequest::export(ExportRequest::new().with_unique_identifier(
+                UniqueIdentifier::TextString("export-secret-id".to_owned()),
+            )),
+            0x2b,
+            b"export-success",
+            vec![
+                ttlv_enumeration(0x0042_0057, 0xfedc_ba98),
+                ttlv_item(0x0042_0094, 0x07, b"export-secret-id"),
+                attributes,
+                any_object,
+            ],
+        );
     let mut present = 0;
     let mut payload_present = 0;
     let mut object_type = 0;
@@ -5356,14 +5359,17 @@ fn ffi_locate_constructor_rejects_non_boolean_flags_and_preserves_omitted_option
 fn ffi_get_response_copies_the_secret_any_object() {
     // OASIS KMIP Specification v2.1 §6.1.19, Tables 221–222.
     let any_object = ttlv_structure(
-        0x0042_008f,
+        0x0054_0001,
         [ttlv_structure(
             0x0042_0040,
             [ttlv_item(0x0042_0045, 0x08, b"get-secret-material")],
         )],
     );
     let item = successful_cryptographic_item(
-        ClientRequest::Get(GetRequest::new().with_unique_identifier(response_fixture_uid())),
+        ClientRequest::Get(
+            GetRequest::new()
+                .with_unique_identifier(UniqueIdentifier::TextString("get-secret-id".to_owned())),
+        ),
         0x0a,
         b"get-success",
         vec![
@@ -5590,11 +5596,14 @@ fn ffi_locate_response_clears_payload_for_failure_and_wrong_operation() {
     kmipkit_client_batch_item_response_release(failed);
 
     let get = successful_cryptographic_item(
-        ClientRequest::Get(GetRequest::new().with_unique_identifier(response_fixture_uid())),
+        ClientRequest::Get(
+            GetRequest::new()
+                .with_unique_identifier(UniqueIdentifier::TextString("object-id".to_owned())),
+        ),
         0x0a,
         b"get-for-locate",
         vec![
-            ttlv_enumeration(0x0042_0057, 1),
+            ttlv_enumeration(0x0042_0057, 2),
             ttlv_item(0x0042_0094, 0x07, b"object-id"),
             ttlv_structure(0x0042_008f, []),
         ],
@@ -5764,7 +5773,9 @@ fn ffi_get_usage_allocation_getter_borrows_successful_identifier_and_clears_fail
     let response_identifier = b"allocation-object";
     let successful_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation",
@@ -5814,7 +5825,9 @@ fn ffi_get_usage_allocation_getter_borrows_successful_identifier_and_clears_fail
 
     let failed_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation-failure",
@@ -5841,7 +5854,9 @@ fn ffi_get_usage_allocation_getter_borrows_successful_identifier_and_clears_fail
 fn ffi_get_usage_allocation_ttlv_copies_success_and_excludes_failure_responses() {
     let successful_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation",
@@ -5863,7 +5878,9 @@ fn ffi_get_usage_allocation_ttlv_copies_success_and_excludes_failure_responses()
 
     let failed_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation-failure",
@@ -5886,7 +5903,9 @@ fn ffi_get_usage_allocation_ttlv_copies_success_and_excludes_failure_responses()
 fn ffi_usage_allocation_context_copies_successful_response_metadata() {
     let response_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context",
@@ -5937,7 +5956,9 @@ fn ffi_usage_allocation_context_copies_successful_response_metadata() {
 fn ffi_usage_allocation_context_rejects_non_success_and_nonpositive_counts() {
     let failed_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context-failure",
@@ -5952,7 +5973,9 @@ fn ffi_usage_allocation_context_rejects_non_success_and_nonpositive_counts() {
 
     let successful_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context-nonpositive",
@@ -6059,7 +6082,9 @@ fn ffi_usage_allocation_identifier_getter_rejects_an_invalid_output_record() {
 fn ffi_guarded_execution_rejects_empty_slots_and_validation_without_transport() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-validation-allocation",
@@ -6150,7 +6175,9 @@ fn ffi_guarded_execution_rejects_empty_slots_and_validation_without_transport() 
 fn ffi_guarded_execution_rejects_wrong_handle_kinds_without_consuming_the_item() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-handle-kind-allocation",
@@ -6224,7 +6251,9 @@ fn ffi_guarded_execution_rejects_wrong_handle_kinds_without_consuming_the_item()
 
     let wrong_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"not-a-batch-request-item",
@@ -6256,7 +6285,9 @@ fn ffi_guarded_execution_rejects_wrong_handle_kinds_without_consuming_the_item()
 fn ffi_guarded_execution_rejects_a_retained_item_owner_before_transport() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-owner-allocation",
@@ -7161,7 +7192,7 @@ fn ffi_revoke_request_and_response_are_available_to_compiled_c_consumer() {
     let item = successful_cryptographic_item(
         ClientRequest::Revoke(
             RevokeRequest::new(RevocationReason::from_raw(2)).with_unique_identifier(
-                UniqueIdentifier::TextString("revoke-request-id".to_owned()),
+                UniqueIdentifier::TextString("c-revoke-success".to_owned()),
             ),
         ),
         0x13,
@@ -7956,7 +7987,9 @@ fn ffi_usage_allocation_ttlv_is_a_complete_ordered_caller_owned_copy() {
     let unknown_value = [0xde, 0xad, 0x00, 0xff];
     let item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation",
@@ -7994,7 +8027,9 @@ fn ffi_usage_allocation_ttlv_is_a_complete_ordered_caller_owned_copy() {
 fn ffi_usage_allocation_context_survives_source_item_release_in_c() {
     let item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context-c-consumer",
@@ -8154,7 +8189,9 @@ fn ffi_c_consumer_executes_guarded_encrypt_over_mtls_and_reserves_cost() {
 fn ffi_guarded_encrypt_pending_retains_context_and_returns_pending_metadata() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-pending-allocation",

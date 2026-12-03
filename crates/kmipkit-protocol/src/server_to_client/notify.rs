@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{Item, ItemType, KmipTag, Structure, ValueView};
+use kmipkit_ttlv::{Item, KmipTag, Structure, ValueView};
 
 use crate::enums::OperationCode;
 use crate::{ProtocolError, RequestBatchItemView, UniqueIdentifier};
@@ -144,7 +144,11 @@ impl ServerNotifyRequest {
                             }
                             let cloned = field
                                 .with_value(|v| match v {
-                                    ValueView::Structure(st) => st.try_clone().ok(),
+                                    ValueView::Structure(st)
+                                        if crate::attribute::validate_attributes_structure(&st) =>
+                                    {
+                                        st.try_clone().ok()
+                                    }
                                     _ => None,
                                 })
                                 .ok_or(ServerNotifyError::MalformedPayload)?;
@@ -155,12 +159,8 @@ impl ServerNotifyRequest {
                             if stage == NotifyFieldStage::BeforeUid {
                                 return Err(ServerNotifyError::MalformedPayload);
                             }
-                            if !matches!(
-                                field.item_type(),
-                                ItemType::Enumeration | ItemType::Structure
-                            ) {
-                                return Err(ServerNotifyError::MalformedPayload);
-                            }
+                            crate::AttributeReference::try_from_ttlv_item(field)
+                                .map_err(|_| ServerNotifyError::MalformedPayload)?;
                             reference_items.push(
                                 field
                                     .try_clone()

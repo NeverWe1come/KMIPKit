@@ -433,7 +433,7 @@ fn fixture_usage_allocation_guard_matches_shared_accounting_contract() {
 
 #[test]
 fn usage_allocation_cannot_bind_the_id_placeholder_as_an_object_identifier() {
-    let allocation = execute_allocation_response(response_bytes_with_identifier_value(
+    let error = execute_allocation_response(response_bytes_with_identifier_value(
         GET_USAGE_ALLOCATION,
         0,
         None,
@@ -441,21 +441,8 @@ fn usage_allocation_cannot_bind_the_id_placeholder_as_an_object_identifier() {
         Some(kmipkit_ttlv::Value::enumeration(1)),
         None,
     ))
-    .expect("the KMIP response carries a successful allocation result");
-    let item = allocation.get(0).expect("one allocation result");
-    let response_view = item.outcome().response();
-    let response = response_view
-        .get_usage_allocation()
-        .expect("the successful allocation response has its typed payload");
-
-    assert!(
-        UsageAllocationContext::from_successful_allocation(
-            response,
-            ALLOCATION,
-            UNKNOWN_USAGE_UNIT,
-        )
-        .is_err()
-    );
+    .expect_err("a mismatched ID Placeholder response is rejected by the client");
+    assert_eq!(error.category(), ClientErrorCategory::Protocol);
 }
 
 #[test]

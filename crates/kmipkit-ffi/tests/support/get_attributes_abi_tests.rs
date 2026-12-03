@@ -10,7 +10,7 @@ fn abi_struct_size<T>() -> u32 {
 fn response_fixture_request() -> ClientRequest {
     ClientRequest::get_attributes(
         GetAttributesRequest::try_new(
-            Some(RESPONSE_FIXTURE_UID.to_owned()),
+            Some("object-7".to_owned()),
             [
                 AttributeReference::tag(0x0042_002f),
                 AttributeReference::tag(0x0042_0001),
@@ -484,7 +484,7 @@ fn get_attributes_response_preserves_success_with_identifier_only_payload() {
     let request = || {
         ClientRequest::get_attributes(
             GetAttributesRequest::try_new(
-                Some(RESPONSE_FIXTURE_UID.to_owned()),
+                Some("object-7".to_owned()),
                 [AttributeReference::tag(0x0042_002f)],
             )
             .expect("the request reference is unique"),
@@ -549,7 +549,7 @@ fn get_attributes_response_preserves_success_with_identifier_only_payload() {
 fn get_attributes_response_preserves_present_empty_attributes_for_c_consumers() {
     let request = ClientRequest::get_attributes(
         GetAttributesRequest::try_new(
-            Some(RESPONSE_FIXTURE_UID.to_owned()),
+            Some("object-7".to_owned()),
             [AttributeReference::tag(0x0042_002f)],
         )
         .expect("the request reference is unique"),
@@ -605,7 +605,7 @@ fn get_attributes_response_preserves_present_empty_attributes_for_c_consumers() 
 #[test]
 fn get_attributes_accessor_hides_a_successful_different_operation() {
     let request = ClientRequest::get_attribute_list(GetAttributeListRequest::new(Some(
-        RESPONSE_FIXTURE_UID.to_owned(),
+        "object-7".to_owned(),
     )));
     let response = successful_cryptographic_item(
         request,

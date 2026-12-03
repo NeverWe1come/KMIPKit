@@ -58,6 +58,12 @@ impl ExportRequest {
         self.selectors.unique_identifier()
     }
 
+    /// Returns the optional Key Format Type, including unknown future values.
+    #[must_use]
+    pub const fn key_format_type(&self) -> Option<KeyFormatType> {
+        self.selectors.key_format_type()
+    }
+
     /// Sets the optional Key Format Type, including unknown future values.
     #[must_use]
     pub fn with_key_format_type(mut self, value: KeyFormatType) -> Self {
@@ -175,6 +181,55 @@ impl ExportResponse {
             object: Some(object),
             response_ttlv,
         })
+    }
+
+    /// Converts one completed Export response batch item and validates any
+    /// caller-supplied explicit `Unique Identifier` and `Key Format Type`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ExportError`] if response parsing fails or the returned object
+    /// violates the requested `Unique Identifier` or `Key Format Type`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &ExportRequest,
+    ) -> Result<Self, ExportError> {
+        let response = Self::try_from_response_item(item)?;
+        response
+            .validate_request_selectors(request.unique_identifier(), request.key_format_type())?;
+        Ok(response)
+    }
+
+    /// Validates a successful Export response against optional request selectors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ExportError::MalformedSuccessPayload`] if an explicit literal
+    /// `Unique Identifier` or `Key Format Type` does not match the response.
+    #[doc(hidden)]
+    pub fn validate_request_selectors(
+        &self,
+        expected_uid: Option<&UniqueIdentifier>,
+        expected_key_format_type: Option<KeyFormatType>,
+    ) -> Result<(), ExportError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(resp_uid) = self.unique_identifier.as_ref()
+            && !resp_uid.matches_explicit_literal_request(expected_uid)
+        {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        if let Some(expected_fmt) = expected_key_format_type
+            && self
+                .object
+                .as_ref()
+                .and_then(crate::get::object_key_format_type)
+                != Some(expected_fmt)
+        {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        Ok(())
     }
 
     /// Returns the exact KMIP status, reason, and optional Result Message.
@@ -351,11 +406,16 @@ fn parse_success_payload(
                 .map_err(|_| ExportError::MalformedSuccessPayload)?,
         );
     }
+    let object_type = object_type.ok_or(ExportError::MalformedSuccessPayload)?;
+    let object = object.ok_or(ExportError::MalformedSuccessPayload)?;
+    if !crate::managed_object::object_tag_matches_type(object_type, object.tag().raw()) {
+        return Err(ExportError::MalformedSuccessPayload);
+    }
     Ok((
-        object_type.ok_or(ExportError::MalformedSuccessPayload)?,
+        object_type,
         unique_identifier.ok_or(ExportError::MalformedSuccessPayload)?,
         attributes.ok_or(ExportError::MalformedSuccessPayload)?,
-        object.ok_or(ExportError::MalformedSuccessPayload)?,
+        object,
     ))
 }
 

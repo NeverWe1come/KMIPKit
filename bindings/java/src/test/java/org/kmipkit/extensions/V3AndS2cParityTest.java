@@ -369,7 +369,11 @@ class V3AndS2cParityTest {
         opaque.writeBytes(ttlvTestItem(0x0042005A, 0x08, new byte[] {0x01}));
         putPayload.writeBytes(ttlvTestItem(0x0042005B, 0x01, opaque.toByteArray()));
         ByteArrayOutputStream attrSt = new ByteArrayOutputStream();
-        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        ByteArrayOutputStream vaSt = new ByteArrayOutputStream();
+        vaSt.writeBytes(ttlvTestItem(0x0042009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000A, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000B, 0x07, "value".getBytes(StandardCharsets.UTF_8)));
+        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x01, vaSt.toByteArray()));
         byte[] attrStruct = ttlvTestItem(0x00420125, 0x01, attrSt.toByteArray());
         putPayload.writeBytes(attrStruct);
 
@@ -410,16 +414,24 @@ class V3AndS2cParityTest {
 
     private static byte[] buildS2cBatchItem4Bytes() throws Exception {
         ByteArrayOutputStream attrSt = new ByteArrayOutputStream();
-        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        ByteArrayOutputStream vaSt = new ByteArrayOutputStream();
+        vaSt.writeBytes(ttlvTestItem(0x0042009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000A, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000B, 0x07, "value".getBytes(StandardCharsets.UTF_8)));
+        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x01, vaSt.toByteArray()));
         byte[] attrStruct = ttlvTestItem(0x00420125, 0x01, attrSt.toByteArray());
 
         ByteArrayOutputStream notifyPayload = new ByteArrayOutputStream();
         notifyPayload.writeBytes(ttlvTestItem(0x00420094, 0x07, "notify-uid".getBytes(StandardCharsets.UTF_8)));
         notifyPayload.writeBytes(attrStruct);
-        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01,
-                ttlvTestItem(0x42000a, 0x07, "first".getBytes(StandardCharsets.UTF_8))));
-        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01,
-                ttlvTestItem(0x42000a, 0x07, "second".getBytes(StandardCharsets.UTF_8))));
+        ByteArrayOutputStream ref1 = new ByteArrayOutputStream();
+        ref1.writeBytes(ttlvTestItem(0x42009d, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        ref1.writeBytes(ttlvTestItem(0x42000a, 0x07, "first".getBytes(StandardCharsets.UTF_8)));
+        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01, ref1.toByteArray()));
+        ByteArrayOutputStream ref2 = new ByteArrayOutputStream();
+        ref2.writeBytes(ttlvTestItem(0x42009d, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        ref2.writeBytes(ttlvTestItem(0x42000a, 0x07, "second".getBytes(StandardCharsets.UTF_8)));
+        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01, ref2.toByteArray()));
 
         ByteArrayOutputStream item4 = new ByteArrayOutputStream();
         item4.writeBytes(ttlvTestItem(0x0042005C, 0x05, intVal(0x0000001B))); // Notify
@@ -2022,7 +2034,7 @@ class V3AndS2cParityTest {
                                 try (var reference = children.itemAt(index);
                                      var referenceValue = reference.value();
                                      var fields = referenceValue.structure();
-                                     var field = fields.itemAt(0);
+                                     var field = fields.itemAt(1);
                                      var text = field.value()) {
                                     assertEquals(index == 0 ? "first" : "second",
                                             new String(text.bytes(), StandardCharsets.UTF_8));

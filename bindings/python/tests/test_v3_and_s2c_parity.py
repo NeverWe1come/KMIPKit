@@ -76,7 +76,17 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
         + _ttlv_test_item(0x00420094, 0x07, b"sym-key-uid")  # UniqueIdentifier
         + _ttlv_test_item(0x00420076, 0x07, b"replaced-sym-uid")  # ReplacedUniqueIdentifier
         + _ttlv_test_item(0x0042005B, 0x01, _ttlv_test_item(0x00420059, 0x05, _int_val(1)) + _ttlv_test_item(0x0042005A, 0x08, b"\x01"))
-        + _ttlv_test_item(0x00420125, 0x01, _ttlv_test_item(0x00420008, 0x07, b"CustomAttr"))  # AttrStruct
+        + _ttlv_test_item(
+            0x00420125,
+            0x01,
+            _ttlv_test_item(
+                0x00420008,
+                0x01,
+                _ttlv_test_item(0x0042009D, 0x07, b"vendor")
+                + _ttlv_test_item(0x0042000A, 0x07, b"CustomAttr")
+                + _ttlv_test_item(0x0042000B, 0x07, b"value"),
+            ),
+        )  # AttrStruct
     )
     item1 = (
         _ttlv_test_item(0x0042005C, 0x05, _int_val(0x0000001C))  # Put
@@ -110,9 +120,29 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
     # Item 4: Notify
     notify_payload = (
         _ttlv_test_item(0x00420094, 0x07, b"notify-uid")
-        + _ttlv_test_item(0x00420125, 0x01, _ttlv_test_item(0x00420008, 0x07, b"CustomAttr"))
-        + _ttlv_test_item(0x42013B, 0x01, _ttlv_test_item(0x42000A, 0x07, b"first"))
-        + _ttlv_test_item(0x42013B, 0x01, _ttlv_test_item(0x42000A, 0x07, b"second"))
+        + _ttlv_test_item(
+            0x00420125,
+            0x01,
+            _ttlv_test_item(
+                0x00420008,
+                0x01,
+                _ttlv_test_item(0x0042009D, 0x07, b"vendor")
+                + _ttlv_test_item(0x0042000A, 0x07, b"CustomAttr")
+                + _ttlv_test_item(0x0042000B, 0x07, b"value"),
+            ),
+        )
+        + _ttlv_test_item(
+            0x42013B,
+            0x01,
+            _ttlv_test_item(0x0042009D, 0x07, b"vendor")
+            + _ttlv_test_item(0x42000A, 0x07, b"first"),
+        )
+        + _ttlv_test_item(
+            0x42013B,
+            0x01,
+            _ttlv_test_item(0x0042009D, 0x07, b"vendor")
+            + _ttlv_test_item(0x42000A, 0x07, b"second"),
+        )
     )
     item4 = (
         _ttlv_test_item(0x0042005C, 0x05, _int_val(0x0000001B))  # Notify
@@ -1867,3 +1897,142 @@ def test_kmip30_group_builders_reject_legacy_object_group_by_default() -> None:
         defaults_builder.allow_legacy_object_groups(True)
         with defaults_builder.build() as item:
             assert item.operation == 0x36
+
+
+def test_python_kmip30_attribute_responses_accept_identifier_and_reject_invalid() -> None:
+    from kmipkit import fluent
+
+    def wrap_single_response(major: int, minor: int, op: int, payload_bytes: bytes) -> bytes:
+        pv = _ttlv_test_item(
+            0x00420069,
+            0x01,
+            _ttlv_test_item(0x0042006A, 0x02, _int_val(major))
+            + _ttlv_test_item(0x0042006B, 0x02, _int_val(minor)),
+        )
+        hdr_children = pv + _ttlv_test_item(0x00420092, 0x09, struct.pack(">q", 1))
+        if major != 3:
+            hdr_children += _ttlv_test_item(0x0042000D, 0x02, _int_val(1))
+        hdr = _ttlv_test_item(0x0042007A, 0x01, hdr_children)
+        bi = _ttlv_test_item(
+            0x0042000F,
+            0x01,
+            _ttlv_test_item(0x0042005C, 0x05, _int_val(op))
+            + _ttlv_test_item(0x0042007F, 0x05, _int_val(0))
+            + _ttlv_test_item(0x0042007C, 0x01, payload_bytes),
+        )
+        return _ttlv_test_item(0x0042007B, 0x01, hdr + bi)
+
+    def decode_single_item_with_request(
+        version: tuple[int, int],
+        request_item: extensions.ClientBatchItem,
+        raw_response: bytes,
+        prop: str,
+    ):
+        from _test_support import mtls_transport_config
+
+        def handle(stream: ssl.SSLSocket) -> None:
+            read_ttlv_frame(stream)
+            stream.sendall(raw_response)
+
+        port, failures, peer = start_tls13_mtls_peer(_FIXTURES, handle)
+        reg = extensions.create_client_extension_registry(
+            (), extensions.default_extension_registry_limits()
+        )
+        cfg = extensions.create_client_configuration(reg).with_protocol_version(
+            client.ProtocolVersion(version[0], version[1])
+        )
+        try:
+            with (
+                ttlv.codec_limits_defaults() as limits,
+                client.Client.create(cfg, mtls_transport_config(port, _FIXTURES)) as kmip,
+                client.Batch.create() as batch,
+            ):
+                batch.add_item(request_item)
+                with kmip.execute(batch, limits) as resp:
+                    return getattr(resp.items[0], prop)
+        finally:
+            peer.join(timeout=4)
+
+    uid_text = b"v3-attr-uid"
+    uid_v3_ident = _ttlv_test_item(0x00420094, 0x0C, uid_text)
+    req = fluent.Request.offline()
+    v3_uid = extensions.UniqueIdentifier.identifier(uid_text.decode("utf-8"))
+
+    # GetAttributeList (0x0C) with Identifier (kind=4) in KMIP 3.0
+    with req.get_attribute_list(v3_uid).build() as req_item:
+        gal_payload = uid_v3_ident + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x00420057))
+        gal_res = decode_single_item_with_request(
+            (3, 0), req_item, wrap_single_response(3, 0, 0x0C, gal_payload), "get_attribute_list_response"
+        )
+        assert gal_res.unique_identifier.kind == extensions.UniqueIdentifierKind.IDENTIFIER
+        assert gal_res.unique_identifier.text == "v3-attr-uid"
+
+    # GetAttributes (0x0B) with Identifier in KMIP 3.0
+    with req.get_attributes(v3_uid).build() as req_item:
+        ga_payload = uid_v3_ident + _ttlv_test_item(0x00420125, 0x01, b"")
+        ga_res = decode_single_item_with_request(
+            (3, 0), req_item, wrap_single_response(3, 0, 0x0B, ga_payload), "get_attributes_response"
+        )
+        assert ga_res.unique_identifier == "v3-attr-uid"
+
+    # Sibling attribute operations (Add/Set/Modify/Delete/Adjust) with Identifier in KMIP 3.0
+    with ttlv.codec_limits_defaults() as limits:
+        with (
+            ttlv.raw_tag_from_raw(0x0042014E) as raw_desc_tag,
+            ttlv.raw_tag_try_checked(raw_desc_tag) as desc_tag,
+            ttlv.ttlv_value_text_string(b"desc", limits) as desc_val,
+            ttlv.ttlv_item_create(desc_tag, desc_val, limits) as attr_item,
+        ):
+            with extensions.client_batch_item_add_attribute(v3_uid, attr_item) as req_item:
+                res = decode_single_item_with_request(
+                    (3, 0), req_item, wrap_single_response(3, 0, 0x0D, uid_v3_ident), "add_attribute_response"
+                )
+                assert res.unique_identifier == "v3-attr-uid"
+            with extensions.client_batch_item_set_attribute(v3_uid, attr_item) as req_item:
+                res = decode_single_item_with_request(
+                    (3, 0), req_item, wrap_single_response(3, 0, 0x31, uid_v3_ident), "set_attribute_response"
+                )
+                assert res.unique_identifier == "v3-attr-uid"
+            with extensions.client_batch_item_modify_attribute(
+                v3_uid, None, attr_item
+            ) as req_item:
+                res = decode_single_item_with_request(
+                    (3, 0), req_item, wrap_single_response(3, 0, 0x0E, uid_v3_ident), "modify_attribute_response"
+                )
+                assert res.unique_identifier == "v3-attr-uid"
+            ref_desc = extensions.AttributeReference.tag(0x0042014E)
+            with extensions.client_batch_item_delete_attribute(
+                v3_uid, attr_item, ref_desc
+            ) as req_item:
+                res = decode_single_item_with_request(
+                    (3, 0), req_item, wrap_single_response(3, 0, 0x0F, uid_v3_ident), "delete_attribute_response"
+                )
+                assert res.unique_identifier == "v3-attr-uid"
+
+    with ttlv.ttlv_value_integer(1) as adj_val:
+        with extensions.client_batch_item_adjust_attribute(
+            v3_uid, ref_desc, 1, adj_val
+        ) as req_item:
+            res = decode_single_item_with_request(
+                (3, 0), req_item, wrap_single_response(3, 0, 0x30, uid_v3_ident), "adjust_attribute_response"
+            )
+            assert res.unique_identifier == "v3-attr-uid"
+
+    # Negative: KMIP 2.1 rejects Identifier (0x0C), and KMIP 3.0 rejects Integer (0x02) UID
+    v2_uid = extensions.UniqueIdentifier.text_string("v2-attr-uid")
+    with req.get_attribute_list(v2_uid).build() as req_item:
+        with pytest.raises(errors.KmipKitError):
+            decode_single_item_with_request(
+                (2, 1),
+                req_item,
+                wrap_single_response(2, 1, 0x0C, _ttlv_test_item(0x00420094, 0x0C, b"v2-attr-uid")),
+                "get_attribute_list_response",
+            )
+    with req.get_attributes(v3_uid).build() as req_item:
+        with pytest.raises(errors.KmipKitError):
+            decode_single_item_with_request(
+                (3, 0),
+                req_item,
+                wrap_single_response(3, 0, 0x0B, _ttlv_test_item(0x00420094, 0x02, _int_val(1))),
+                "get_attributes_response",
+            )

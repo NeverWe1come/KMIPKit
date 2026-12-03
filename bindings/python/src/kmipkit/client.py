@@ -5509,6 +5509,31 @@ def _read_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
     errors.raise_for_status(4)
 
 
+_LITERAL_UNIQUE_IDENTIFIER_KINDS = frozenset((
+    int(extensions.UniqueIdentifierKind.TEXT_STRING),
+    int(extensions.UniqueIdentifierKind.IDENTIFIER),
+))
+
+
+def _read_literal_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
+    uid = _read_unique_identifier(output)
+    if int(uid.kind) not in _LITERAL_UNIQUE_IDENTIFIER_KINDS:
+        errors.raise_for_status(4)
+    return uid
+
+
+def _read_attribute_mutation_uid(
+    item: _ClientBatchItemResponse,
+    ffi_getter: Any,
+) -> str:
+    present = ffi.new("uint8_t *")
+    identifier = _initialize_unique_identifier_output()
+    _raise_abi_status(ffi_getter(item._pointer(), present, identifier))
+    if present[0] != 1:
+        errors.raise_for_status(4)
+    return _read_literal_unique_identifier(identifier).text
+
+
 def _create_response(
     item: _ClientBatchItemResponse,
 ) -> tuple[int | None, extensions.UniqueIdentifier | None]:
@@ -6675,20 +6700,7 @@ def _get_attribute_list_response(
     maximum_reference_count = min(max_elements, max_message_bytes // 16, sys.maxsize)
     if count[0] > maximum_reference_count:
         errors.raise_for_status(6)
-    if identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    identifier_length = int(identifier.text_length)
-    if identifier_length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        identifier_text = (
-            bytes(ffi.buffer(identifier.text_data, identifier_length)).decode("utf-8", "strict")
-            if identifier_length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    unique_identifier = extensions.UniqueIdentifier.text_string(identifier_text)
+    unique_identifier = _read_literal_unique_identifier(identifier)
 
     references_native = ffi.new(
         "kmipkit_attribute_reference_v1_t[]", int(count[0])
@@ -6776,27 +6788,12 @@ def _get_attributes_response(
         if attributes_handle != ffi.NULL:
             lib.kmipkit_ttlv_structure_release(attributes_handle)
         errors.raise_for_status(4)
-    if identifier.kind != 1 or identifier.reserved != 0:
-        if attributes_handle != ffi.NULL:
-            lib.kmipkit_ttlv_structure_release(attributes_handle)
-        errors.raise_for_status(4)
-    identifier_length = int(identifier.text_length)
-    if identifier_length and identifier.text_data == ffi.NULL:
-        if attributes_handle != ffi.NULL:
-            lib.kmipkit_ttlv_structure_release(attributes_handle)
-        errors.raise_for_status(4)
     try:
-        unique_identifier = (
-            bytes(ffi.buffer(identifier.text_data, identifier_length)).decode(
-                "utf-8", "strict"
-            )
-            if identifier_length
-            else ""
-        )
-    except UnicodeDecodeError:
+        unique_identifier = _read_literal_unique_identifier(identifier).text
+    except Exception:
         if attributes_handle != ffi.NULL:
             lib.kmipkit_ttlv_structure_release(attributes_handle)
-        errors.raise_for_status(4)
+        raise
     if attributes_handle == ffi.NULL:
         return GetAttributesResponse(unique_identifier, None)
     try:
@@ -6810,136 +6807,39 @@ def _get_attributes_response(
 
 
 def _add_attribute_response(item: _ClientBatchItemResponse) -> AddAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_add_attribute(
-            item._pointer(), present, identifier
-        )
+    return AddAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_add_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict") \
-            if length else ""
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return AddAttributeResponse(value)
 
 
 def _set_attribute_response(item: _ClientBatchItemResponse) -> SetAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_set_attribute(
-            item._pointer(), present, identifier
-        )
+    return SetAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_set_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return SetAttributeResponse(value)
 
 
 def _adjust_attribute_response(
     item: _ClientBatchItemResponse,
 ) -> AdjustAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_adjust_attribute(
-            item._pointer(), present, identifier
-        )
+    return AdjustAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_adjust_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return AdjustAttributeResponse(value)
 
 
 def _delete_attribute_response(
     item: _ClientBatchItemResponse,
 ) -> DeleteAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_delete_attribute(
-            item._pointer(), present, identifier
-        )
+    return DeleteAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_delete_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return DeleteAttributeResponse(value)
 
 
 def _modify_attribute_response(
     item: _ClientBatchItemResponse,
 ) -> ModifyAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_modify_attribute(
-            item._pointer(), present, identifier
-        )
+    return ModifyAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_modify_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return ModifyAttributeResponse(value)
 
 
 def _set_constraints_response(

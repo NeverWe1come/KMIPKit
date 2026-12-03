@@ -206,11 +206,14 @@ impl ServerPutRequest {
                             Some(parse_replaced_identifier(field, version)?);
                     }
                     ATTRIBUTES if attributes.is_none() => {
+                        let st = field
+                            .as_structure()
+                            .ok_or(ServerPutError::MalformedPayload)?;
+                        if !crate::attribute::validate_attributes_structure(&st) {
+                            return Err(ServerPutError::MalformedPayload);
+                        }
                         attributes = Some(
-                            field
-                                .as_structure()
-                                .ok_or(ServerPutError::MalformedPayload)?
-                                .try_clone()
+                            st.try_clone()
                                 .map_err(|_| ServerPutError::MalformedPayload)?,
                         );
                     }

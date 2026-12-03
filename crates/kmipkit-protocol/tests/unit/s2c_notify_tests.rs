@@ -109,12 +109,21 @@ fn test_server_notify_request_decoding_with_attributes_and_deleted_references() 
     del_ref
         .try_push(
             Item::new(
-                RawTag::new(0x0042_000A).unwrap().try_checked().unwrap(),
-                Value::enumeration(0x0042_0028),
+                RawTag::new(0x0042_009D).unwrap().try_checked().unwrap(),
+                Value::text_string("vendor".to_owned()),
             )
             .unwrap(),
         )
-        .unwrap(); // Attribute Tag: Cryptographic Algorithm
+        .unwrap(); // Vendor Identification
+    del_ref
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_000A).unwrap().try_checked().unwrap(),
+                Value::text_string("x-custom-attr".to_owned()),
+            )
+            .unwrap(),
+        )
+        .unwrap(); // Attribute Name
 
     let mut payload = Structure::new();
     payload
@@ -369,4 +378,123 @@ fn notify_rejects_duplicates_wrong_order_and_wrong_version_uid_type() {
             .unwrap_err(),
         ServerNotifyError::MalformedPayload
     );
+}
+
+#[test]
+fn notify_validates_attributes_types_and_attribute_references_across_versions() {
+    let tag = |raw| RawTag::new(raw).unwrap().try_checked().unwrap();
+
+    for (major, minor, is_v3) in [
+        (2_i32, 0_i32, false),
+        (2_i32, 1_i32, false),
+        (3_i32, 0_i32, true),
+    ] {
+        let make_uid = || {
+            if is_v3 {
+                Value::identifier("k-1".to_owned())
+            } else {
+                Value::text_string("k-1".to_owned())
+            }
+        };
+        // #12: Cryptographic Algorithm as Integer (wrong TTLV type) rejected
+        let mut bad_attrs = Structure::new();
+        bad_attrs
+            .try_push(Item::new(tag(0x0042_0028), Value::integer(3)).unwrap())
+            .unwrap();
+        let mut p = Structure::new();
+        p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
+            .unwrap();
+        p.try_push(Item::new(tag(0x0042_0125), Value::structure(bad_attrs)).unwrap())
+            .unwrap();
+        let msg = wrap_request_item_version(major, minor, 0x0000_001B, p);
+        assert_eq!(
+            ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
+                .unwrap_err(),
+            crate::ServerNotifyError::MalformedPayload
+        );
+
+        // #13: Malformed Attribute References rejected
+        let invalid_refs = vec![
+            Structure::new(), // empty
+            {
+                let mut s = Structure::new();
+                s.try_push(
+                    Item::new(tag(0x0042_009D), Value::text_string("v".to_owned())).unwrap(),
+                )
+                .unwrap();
+                s // missing Attribute Name
+            },
+            {
+                let mut s = Structure::new();
+                s.try_push(
+                    Item::new(tag(0x0042_000A), Value::text_string("n".to_owned())).unwrap(),
+                )
+                .unwrap();
+                s // missing Vendor Identification
+            },
+            {
+                let mut s = Structure::new();
+                s.try_push(
+                    Item::new(tag(0x0042_009D), Value::text_string("v".to_owned())).unwrap(),
+                )
+                .unwrap();
+                s.try_push(Item::new(tag(0x0042_000A), Value::integer(1)).unwrap())
+                    .unwrap();
+                s // non-TextString Attribute Name
+            },
+            {
+                let mut s = Structure::new();
+                s.try_push(
+                    Item::new(tag(0x0042_009D), Value::text_string("v".to_owned())).unwrap(),
+                )
+                .unwrap();
+                s.try_push(
+                    Item::new(tag(0x0042_009D), Value::text_string("v2".to_owned())).unwrap(),
+                )
+                .unwrap();
+                s.try_push(
+                    Item::new(tag(0x0042_000A), Value::text_string("n".to_owned())).unwrap(),
+                )
+                .unwrap();
+                s // duplicate Vendor Identification
+            },
+        ];
+        for bad_ref in invalid_refs {
+            let mut p = Structure::new();
+            p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
+                .unwrap();
+            p.try_push(Item::new(tag(0x0042_013B), Value::structure(bad_ref)).unwrap())
+                .unwrap();
+            let msg = wrap_request_item_version(major, minor, 0x0000_001B, p);
+            assert_eq!(
+                ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
+                    .unwrap_err(),
+                crate::ServerNotifyError::MalformedPayload
+            );
+        }
+
+        // Positive control: Cryptographic Algorithm as Enumeration + valid Attribute Reference
+        let mut good_attrs = Structure::new();
+        good_attrs
+            .try_push(Item::new(tag(0x0042_0028), Value::enumeration(3)).unwrap())
+            .unwrap();
+        let mut good_ref = Structure::new();
+        good_ref
+            .try_push(Item::new(tag(0x0042_009D), Value::text_string("vendor".to_owned())).unwrap())
+            .unwrap();
+        good_ref
+            .try_push(Item::new(tag(0x0042_000A), Value::text_string("attr".to_owned())).unwrap())
+            .unwrap();
+        let mut p = Structure::new();
+        p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
+            .unwrap();
+        p.try_push(Item::new(tag(0x0042_0125), Value::structure(good_attrs)).unwrap())
+            .unwrap();
+        p.try_push(Item::new(tag(0x0042_013B), Value::structure(good_ref)).unwrap())
+            .unwrap();
+        let msg = wrap_request_item_version(major, minor, 0x0000_001B, p);
+        assert!(
+            ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap()).is_ok()
+        );
+    }
 }

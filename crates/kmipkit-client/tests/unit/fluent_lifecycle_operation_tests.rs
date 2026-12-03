@@ -383,7 +383,7 @@ fn revoke_execute_exposes_success_failure_and_pending_without_follow_up() {
         None,
         Some(test_structure([test_item(
             UNIQUE_IDENTIFIER_TAG,
-            Value::text_string("revoked-key".to_owned()),
+            Value::text_string("key".to_owned()),
         )])),
     );
     let (mut client, fake, _) = client_for(ExchangeScript::Success {
@@ -401,7 +401,7 @@ fn revoke_execute_exposes_success_failure_and_pending_without_follow_up() {
     };
     assert_eq!(
         revoke.unique_identifier(),
-        Some(&UniqueIdentifier::from("revoked-key"))
+        Some(&UniqueIdentifier::from("key"))
     );
     assert_eq!(revoke.result().status().raw(), SUCCESS);
     assert_eq!(fake.borrow().exchange_count(), 1);

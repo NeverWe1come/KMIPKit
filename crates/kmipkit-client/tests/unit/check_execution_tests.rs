@@ -284,12 +284,12 @@ fn two_check_response_bytes() -> Vec<u8> {
         (
             CHECK_OPERATION,
             b"check-first".to_vec(),
-            response_payload("checked-first"),
+            response_payload("first"),
         ),
         (
             CHECK_OPERATION,
             b"check-second".to_vec(),
-            response_payload("checked-second"),
+            response_payload("second"),
         ),
     ])
 }

@@ -450,7 +450,7 @@ fn optional_attribute_request_getters_preserve_absence_and_reject_missing_output
 #[test]
 fn typed_attribute_mutation_response_accessors_hide_other_operation_fields() {
     let request = ClientRequest::AdjustAttribute(AdjustAttributeRequest::new(
-        Some(RESPONSE_FIXTURE_UID.to_owned()),
+        Some("adjusted-object-1".to_owned()),
         AttributeReference::tag(0x0042_000a),
         AdjustmentType::from_raw(1),
         None,

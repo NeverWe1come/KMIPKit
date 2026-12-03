@@ -70,7 +70,7 @@ def _response_message() -> bytes:
     get_payload = ttlv_structure(
         0x42007C,
         ttlv_enumeration(0x420057, 2),
-        ttlv_item(0x420094, 7, b"response-object"),
+        ttlv_item(0x420094, 7, b"requested-object"),
         ttlv_structure(0x42008F, key_block),
     )
     get_item = ttlv_structure(

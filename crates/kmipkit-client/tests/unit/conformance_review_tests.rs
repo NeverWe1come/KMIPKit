@@ -3457,3 +3457,417 @@ fn query_extension_information_enforces_tag_type_cardinality_and_ttlv_types() {
         }
     }
 }
+
+#[test]
+fn existing_object_uid_and_key_format_and_object_type_match_enforced_sync_and_poll() {
+    use kmipkit_protocol::{
+        ActivateRequest, CreateRequest, ExportRequest, GetAttributesRequest, KeyFormatType,
+        ObjectType,
+    };
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let async_corr: &[u8] = b"corr-9-11";
+    let key_block_with_format = |fmt: u32| {
+        test_item(
+            0x0042_0040,
+            Value::structure(test_structure([
+                test_item(0x0042_0042, Value::enumeration(fmt)),
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::byte_string(vec![0xAA; 16]),
+                    )])),
+                ),
+            ])),
+        )
+    };
+    let symmetric_key_object = |fmt: u32| {
+        test_item(
+            0x0042_008F,
+            Value::structure(test_structure([key_block_with_format(fmt)])),
+        )
+    };
+    let uid_item = |version: ProtocolVersion, text: &str| {
+        let val = if version == ProtocolVersion::V3_0 {
+            Value::identifier(text.to_owned())
+        } else {
+            Value::text_string(text.to_owned())
+        };
+        test_item(UID, val)
+    };
+
+    for version in VERSIONS {
+        let req_uid = identifier(version);
+
+        // #9: Mismatched UID on Get, GetAttributes, Activate (sync & Poll) rejected; matching UID accepted
+        let mismatched_uid = uid_item(version, "wrong-object");
+        let matching_uid = uid_item(version, OBJECT_ID);
+        let get_payload = |obj_type: u32, fmt: u32, uid: kmipkit_ttlv::Item| {
+            test_structure([
+                test_item(0x0042_0057, Value::enumeration(obj_type)),
+                uid,
+                symmetric_key_object(fmt),
+            ])
+        };
+
+        // Sync mismatched Get UID rejected
+        let bad_get_bytes = response(
+            version,
+            0x0A,
+            0,
+            None,
+            None,
+            Some(get_payload(2, 1, mismatched_uid.try_clone().unwrap())),
+        );
+        let (mut c, _, _) = client_for(fixture(bad_get_bytes));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                    GetRequest::new().with_unique_identifier(req_uid.clone())
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        // Poll mismatched GetAttributes UID rejected
+        let pending_ga = response(version, 0x0B, 2, None, Some(async_corr), None);
+        let terminal_ga = response(
+            version,
+            0x1A,
+            0,
+            None,
+            None,
+            Some(test_structure([mismatched_uid.try_clone().unwrap()])),
+        );
+        let mut poll_client = Client::for_test(MultiExchangeTransport {
+            responses: std::collections::VecDeque::from([pending_ga, terminal_ga]),
+        });
+        poll_client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get_attributes(
+                    GetAttributesRequest::try_new(Some(OBJECT_ID.to_owned()), std::iter::empty())
+                        .unwrap(),
+                )))
+                .with_protocol_version(version)
+                .with_asynchronous_indicator(1),
+                &limits,
+            )
+            .unwrap();
+        assert!(
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+        );
+
+        // Sync mismatched Activate UID rejected; matching accepted
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x12,
+            0,
+            None,
+            None,
+            Some(test_structure([mismatched_uid])),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::activate(
+                    ActivateRequest::new(Some(req_uid.clone())),
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x12,
+            0,
+            None,
+            None,
+            Some(test_structure([matching_uid.try_clone().unwrap()])),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::activate(
+                    ActivateRequest::new(Some(req_uid.clone())),
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_ok()
+        );
+
+        // Indirect UID (ID Placeholder in 2.0/2.1, Reference in 3.0) on Get accepts server-assigned literal UID
+        if version == ProtocolVersion::V3_0 {
+            let (mut c, _, _) = client_for(fixture(response(
+                version,
+                0x0A,
+                0,
+                None,
+                None,
+                Some(get_payload(2, 1, uid_item(version, "server-assigned"))),
+            )));
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                    GetRequest::new()
+                        .with_unique_identifier(UniqueIdentifier::Reference("ref".to_owned())),
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .expect("Reference UID Get should succeed for V3_0");
+        } else {
+            let batch_resp = {
+                let version_struct = test_structure([
+                    test_item(0x0042_006A, Value::integer(version.major() as i32)),
+                    test_item(0x0042_006B, Value::integer(version.minor() as i32)),
+                ]);
+                let header = test_structure([
+                    test_item(0x0042_0069, Value::structure(version_struct)),
+                    test_item(0x0042_0092, Value::date_time(1)),
+                    test_item(0x0042_000D, Value::integer(2)),
+                ]);
+                let bi1 = test_structure([
+                    test_item(0x0042_005C, Value::enumeration(0x01)),
+                    test_item(0x0042_0093, Value::byte_string(b"b1".to_vec())),
+                    test_item(0x0042_007F, Value::enumeration(0)),
+                    test_item(
+                        0x0042_007C,
+                        Value::structure(test_structure([
+                            test_item(0x0042_0057, Value::enumeration(7)),
+                            uid_item(version, "server-assigned"),
+                        ])),
+                    ),
+                ]);
+                let bi2 = test_structure([
+                    test_item(0x0042_005C, Value::enumeration(0x0A)),
+                    test_item(0x0042_0093, Value::byte_string(b"b2".to_vec())),
+                    test_item(0x0042_007F, Value::enumeration(0)),
+                    test_item(
+                        0x0042_007C,
+                        Value::structure(get_payload(2, 1, uid_item(version, "server-assigned"))),
+                    ),
+                ]);
+                super::encode_message_for_test(
+                    test_structure([
+                        test_item(0x0042_007A, Value::structure(header)),
+                        test_item(0x0042_000F, Value::structure(bi1)),
+                        test_item(0x0042_000F, Value::structure(bi2)),
+                    ]),
+                    &limits,
+                )
+                .unwrap()
+            };
+            let (mut c, _, _) = client_for(fixture(batch_resp));
+            c.execute(
+                ClientBatch::from_items([
+                    ClientBatchItem::new(ClientRequest::Create(CreateRequest::new(
+                        ObjectType::from_raw(7),
+                        AttributeSet::new(),
+                    )))
+                    .with_unique_batch_item_id(b"b1".to_vec()),
+                    ClientBatchItem::new(ClientRequest::get(GetRequest::new()))
+                        .with_unique_batch_item_id(b"b2".to_vec()),
+                ])
+                .with_batch_order_option(true)
+                .with_batch_error_continuation_option(2)
+                .with_protocol_version(version),
+                &limits,
+            )
+            .unwrap_or_else(|e| {
+                panic!("Create + Get placeholder batch should succeed for {version:?}: {e:?}")
+            });
+        }
+
+        // #10: Get & Export Key Format Type mismatch rejected (sync & Poll); matching accepted
+        let bad_fmt_get = get_payload(2, 1, matching_uid.try_clone().unwrap());
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x0A,
+            0,
+            None,
+            None,
+            Some(bad_fmt_get),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                    GetRequest::new()
+                        .with_unique_identifier(req_uid.clone())
+                        .with_key_format_type(KeyFormatType::from_raw(2))
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        let export_payload = |obj_type: u32, fmt: u32| {
+            test_structure([
+                test_item(0x0042_0057, Value::enumeration(obj_type)),
+                matching_uid.try_clone().unwrap(),
+                test_item(0x0042_0125, Value::structure(Structure::new())),
+                symmetric_key_object(fmt),
+            ])
+        };
+        let pending_exp = response(version, 0x2B, 2, None, Some(async_corr), None);
+        let terminal_exp = response(version, 0x1A, 0, None, None, Some(export_payload(2, 1)));
+        let mut poll_client = Client::for_test(MultiExchangeTransport {
+            responses: std::collections::VecDeque::from([pending_exp, terminal_exp]),
+        });
+        poll_client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::export(
+                    ExportRequest::new()
+                        .with_unique_identifier(req_uid.clone())
+                        .with_key_format_type(KeyFormatType::from_raw(2)),
+                )))
+                .with_protocol_version(version)
+                .with_asynchronous_indicator(1),
+                &limits,
+            )
+            .unwrap();
+        assert!(
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+        );
+
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x0A,
+            0,
+            None,
+            None,
+            Some(get_payload(2, 2, matching_uid.try_clone().unwrap())),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                    GetRequest::new()
+                        .with_unique_identifier(req_uid.clone())
+                        .with_key_format_type(KeyFormatType::from_raw(2))
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_ok()
+        );
+
+        // #11: Create Object Type mismatch rejected (sync & Poll), and Get/Export Object Type vs tag mismatch rejected
+        let bad_create_payload = test_structure([
+            test_item(0x0042_0057, Value::enumeration(7)),
+            matching_uid.try_clone().unwrap(),
+        ]);
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x01,
+            0,
+            None,
+            None,
+            Some(bad_create_payload.view().try_clone().unwrap()),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::Create(
+                    CreateRequest::new(ObjectType::from_raw(2), AttributeSet::new())
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        let pending_create = response(version, 0x01, 2, None, Some(async_corr), None);
+        let terminal_create = response(version, 0x1A, 0, None, None, Some(bad_create_payload));
+        let mut poll_client = Client::for_test(MultiExchangeTransport {
+            responses: std::collections::VecDeque::from([pending_create, terminal_create]),
+        });
+        poll_client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::Create(
+                    CreateRequest::new(ObjectType::from_raw(2), AttributeSet::new()),
+                )))
+                .with_protocol_version(version)
+                .with_asynchronous_indicator(1),
+                &limits,
+            )
+            .unwrap();
+        assert!(
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+        );
+
+        // Get response Object Type = Certificate (1) with Symmetric Key tag rejected
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x0A,
+            0,
+            None,
+            None,
+            Some(get_payload(1, 1, matching_uid.try_clone().unwrap())),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                    GetRequest::new().with_unique_identifier(req_uid.clone())
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+
+        // Export response Object Type = Certificate (1) with Symmetric Key tag rejected
+        let (mut c, _, _) = client_for(fixture(response(
+            version,
+            0x2B,
+            0,
+            None,
+            None,
+            Some(export_payload(1, 1)),
+        )));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::export(
+                    ExportRequest::new().with_unique_identifier(req_uid)
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_err()
+        );
+    }
+}

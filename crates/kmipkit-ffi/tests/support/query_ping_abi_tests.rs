@@ -902,7 +902,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
     let key_block_path = [0x0042_008f, 0x0042_0040, 0x0054_0001, 0x0054_0002];
     let get_response = successful_response_item(
         ClientRequest::get(GetRequest::new().with_unique_identifier(
-            kmipkit_protocol::UniqueIdentifier::TextString("c-get-request".to_owned()),
+            kmipkit_protocol::UniqueIdentifier::TextString("c-get-object".to_owned()),
         )),
         0x0000_000a,
         b"c-key-block",

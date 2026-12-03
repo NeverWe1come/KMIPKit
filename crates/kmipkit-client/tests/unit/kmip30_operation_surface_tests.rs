@@ -169,6 +169,7 @@ fn all_seven_kmip30_direct_client_methods_follow_the_configured_version() {
 fn direct_response_bytes(operation: u32) -> Vec<u8> {
     let payload = match operation {
         0x3D => Structure::new(),
+        0x40 => test_structure([test_item(0x0042_0094, Value::text_string("uid".to_owned()))]),
         0x41 => test_structure([
             test_item(
                 0x0042_0094,
@@ -250,6 +251,7 @@ fn all_kmip30_requests_use_the_table_584_wire_code_and_preserve_typed_response()
         assert!(!request_debug.contains("sentinel"));
         let payload = match operation {
             0x3D => Structure::new(),
+            0x40 => test_structure([test_item(0x0042_0094, Value::text_string("uid".to_owned()))]),
             0x41 => test_structure([
                 test_item(
                     0x0042_0094,
@@ -602,6 +604,9 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
         locate_maximum_items: None,
         rng_retrieve_data_length: None,
         rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        create_object_type: None,
         terminal_response: false,
         operation: operation.raw(),
         unique_batch_item_id: None,

@@ -160,7 +160,10 @@ final class Phase1ConformanceTest {
                 ttlvItem(0x0042_005B, 0x01, concat(
                         ttlvItem(0x0042_0059, 0x05, intVal(1)),
                         ttlvItem(0x0042_005A, 0x08, new byte[] {1}))),
-                ttlvItem(0x0042_0125, 0x01, ttlvItem(0x0042_0008, 0x07, "Attr".getBytes(StandardCharsets.UTF_8))));
+                ttlvItem(0x0042_0125, 0x01, ttlvItem(0x0042_0008, 0x01, concat(
+                        ttlvItem(0x0042_009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)),
+                        ttlvItem(0x0042_000A, 0x07, "Attr".getBytes(StandardCharsets.UTF_8)),
+                        ttlvItem(0x0042_000B, 0x07, "val".getBytes(StandardCharsets.UTF_8))))));
         byte[] putWireV3 = ttlvItem(0x0042_0078, 0x01, concat(
                 v3Header,
                 ttlvItem(0x0042_000F, 0x01, concat(

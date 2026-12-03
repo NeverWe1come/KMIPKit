@@ -167,9 +167,14 @@ fn batch_response(
                     Value::structure(test_structure([])),
                 ));
             } else if status == OPERATION_SUCCESS {
+                let returned_id = if operation == EXPORT {
+                    "export-key".to_owned()
+                } else {
+                    format!("returned-{operation}")
+                };
                 let mut payload = vec![test_item(
                     UNIQUE_IDENTIFIER,
-                    Value::text_string(format!("returned-{operation}")),
+                    Value::text_string(returned_id),
                 )];
                 if operation == EXPORT {
                     let key_object = test_item(

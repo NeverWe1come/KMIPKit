@@ -28,23 +28,24 @@ use kmipkit_protocol::{
     GetAttributeListResponse, GetAttributesRequest, GetAttributesResponse, GetConstraintsRequest,
     GetConstraintsResponse, GetRequest, GetResponse, GetUsageAllocationRequest,
     GetUsageAllocationResponse, HashRequest, HashResponse, ImportRequest, ImportResponse,
-    JoinSplitKeyRequest, JoinSplitKeyResponse, Kmip30GroupCompatibility, KmipOperationResult,
-    LocateRequest, LocateResponse, LoginRequest, LoginResponse, LogoutRequest, LogoutResponse,
-    MacRequest, MacResponse, MacVerifyRequest, MacVerifyResponse, MessageExtensionView,
-    ModifyAttributeRequest, ModifyAttributeResponse, NewAttribute, ObliterateRequest,
-    ObliterateResponse, ObtainLeaseRequest, ObtainLeaseResponse, PingRequest, PingResponse,
-    Pkcs11Request, Pkcs11Response, PollRequest, PollResponse, ProcessRequest, ProcessResponse,
-    ProfileTransport, ProfileValidationContext, ProfileValidationError, ProfileValidationResult,
-    ProfileValidationSelection, ProtocolCauseCategory, ProtocolError, ProtocolErrorKind,
-    ProtocolVersion, QueryAsyncRequestsRequest, QueryAsyncRequestsResponse, QueryRequest,
-    QueryResponse, ReProvisionRequest, ReProvisionResponse, RecertifyRequest, RecertifyResponse,
-    RecoverRequest, RecoverResponse, RegisterRequest, RegisterResponse, RekeyKeyPairRequest,
-    RekeyKeyPairResponse, RekeyRequest, RekeyResponse, RequestMessage, ResponseBatchItemView,
-    ResponseMessage, ResultStatus, RevokeRequest, RevokeResponse, RngRetrieveRequest,
-    RngRetrieveResponse, RngSeedRequest, RngSeedResponse, SetAttributeRequest,
-    SetAttributeResponse, SetConstraintsRequest, SetConstraintsResponse, SetDefaultsRequest,
-    SetDefaultsResponse, SignRequest, SignResponse, SignatureVerifyRequest,
-    SignatureVerifyResponse, UniqueIdentifier, ValidateKmipRequest, ValidationReport,
+    JoinSplitKeyRequest, JoinSplitKeyResponse, KeyFormatType, Kmip30GroupCompatibility,
+    KmipOperationResult, LocateRequest, LocateResponse, LoginRequest, LoginResponse, LogoutRequest,
+    LogoutResponse, MacRequest, MacResponse, MacVerifyRequest, MacVerifyResponse,
+    MessageExtensionView, ModifyAttributeRequest, ModifyAttributeResponse, NewAttribute,
+    ObjectType, ObliterateRequest, ObliterateResponse, ObtainLeaseRequest, ObtainLeaseResponse,
+    PingRequest, PingResponse, Pkcs11Request, Pkcs11Response, PollRequest, PollResponse,
+    ProcessRequest, ProcessResponse, ProfileTransport, ProfileValidationContext,
+    ProfileValidationError, ProfileValidationResult, ProfileValidationSelection,
+    ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ProtocolVersion,
+    QueryAsyncRequestsRequest, QueryAsyncRequestsResponse, QueryRequest, QueryResponse,
+    ReProvisionRequest, ReProvisionResponse, RecertifyRequest, RecertifyResponse, RecoverRequest,
+    RecoverResponse, RegisterRequest, RegisterResponse, RekeyKeyPairRequest, RekeyKeyPairResponse,
+    RekeyRequest, RekeyResponse, RequestMessage, ResponseBatchItemView, ResponseMessage,
+    ResultStatus, RevokeRequest, RevokeResponse, RngRetrieveRequest, RngRetrieveResponse,
+    RngSeedRequest, RngSeedResponse, SetAttributeRequest, SetAttributeResponse,
+    SetConstraintsRequest, SetConstraintsResponse, SetDefaultsRequest, SetDefaultsResponse,
+    SignRequest, SignResponse, SignatureVerifyRequest, SignatureVerifyResponse, UniqueIdentifier,
+    ValidateKmipRequest, ValidationReport,
 };
 use kmipkit_protocol::{InteropRequest, InteropResponse, LogRequest, LogResponse};
 use kmipkit_protocol::{SetEndpointRoleRequest, SetEndpointRoleResponse};
@@ -914,6 +915,36 @@ impl ClientRequest {
             Self::Sign(request) => request.is_multipart_init(),
             Self::SignatureVerify(request) => request.is_multipart_init(),
             _ => false,
+        }
+    }
+
+    fn explicit_existing_object_identifier(&self) -> Option<&UniqueIdentifier> {
+        match self {
+            Self::Get(r) => r.unique_identifier(),
+            Self::Export(r) => r.unique_identifier(),
+            Self::GetAttributes(r) => r.unique_identifier_value(),
+            Self::GetAttributeList(r) => r.unique_identifier_value(),
+            Self::Activate(r) => r.unique_identifier(),
+            Self::Deactivate(r) => Some(r.unique_identifier()),
+            Self::Revoke(r) => r.unique_identifier(),
+            Self::Destroy(r) => r.unique_identifier(),
+            Self::Archive(r) => r.unique_identifier(),
+            Self::Recover(r) => r.unique_identifier(),
+            Self::ObtainLease(r) => r.unique_identifier(),
+            Self::GetUsageAllocation(r) => r.unique_identifier(),
+            Self::Check(r) => r.unique_identifier(),
+            Self::AddAttribute(r) => r.unique_identifier_value(),
+            Self::ModifyAttribute(r) => r.unique_identifier_value(),
+            Self::DeleteAttribute(r) => r.unique_identifier_value(),
+            Self::SetAttribute(r) => r.unique_identifier_value(),
+            Self::AdjustAttribute(r) => r.unique_identifier_value(),
+            Self::Encrypt(r) => r.unique_identifier(),
+            Self::Decrypt(r) => r.unique_identifier(),
+            Self::Sign(r) => r.unique_identifier(),
+            Self::SignatureVerify(r) => r.unique_identifier(),
+            Self::Mac(r) => r.unique_identifier(),
+            Self::MacVerify(r) => r.unique_identifier(),
+            _ => None,
         }
     }
 
@@ -10151,6 +10182,9 @@ pub(super) struct BatchIdentity {
     pub(super) locate_maximum_items: Option<i32>,
     pub(super) rng_retrieve_data_length: Option<i32>,
     pub(super) rng_seed_data_len: Option<usize>,
+    pub(super) expected_existing_uid: Option<UniqueIdentifier>,
+    pub(super) get_key_format_type: Option<KeyFormatType>,
+    pub(super) create_object_type: Option<ObjectType>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
@@ -10237,6 +10271,16 @@ impl BatchIdentity {
                 ClientRequest::RngSeed(request) => Some(request.data_len()),
                 _ => None,
             },
+            expected_existing_uid: item.request.explicit_existing_object_identifier().cloned(),
+            get_key_format_type: match &item.request {
+                ClientRequest::Get(request) => request.key_format_type(),
+                ClientRequest::Export(request) => request.key_format_type(),
+                _ => None,
+            },
+            create_object_type: match &item.request {
+                ClientRequest::Create(request) => Some(request.object_type()),
+                _ => None,
+            },
         }
     }
 
@@ -10262,6 +10306,9 @@ impl BatchIdentity {
             locate_maximum_items: None,
             rng_retrieve_data_length: None,
             rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            create_object_type: None,
             terminal_response: item
                 .result_status()
                 .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
@@ -10736,7 +10783,9 @@ fn response_outcome_with_poll_state(
         operation if is_lifecycle_operation(operation) => {
             lifecycle_response_outcome(operation, item)
         }
-        DERIVE_KEY_OPERATION | EXPORT_OPERATION => key_material_response_outcome(operation, item),
+        DERIVE_KEY_OPERATION | EXPORT_OPERATION => {
+            key_material_response_outcome(operation, item, request.get_key_format_type)
+        }
         IMPORT_OPERATION => import_response_outcome(item),
         JOIN_SPLIT_KEY_OPERATION => join_split_key_response_outcome(item),
         ARCHIVE_OPERATION => read_operation_outcome(
@@ -10877,7 +10926,7 @@ fn response_outcome_with_poll_state(
             )
         }
         CREATE_OPERATION | CREATE_KEY_PAIR_OPERATION | CREATE_SPLIT_KEY_OPERATION => {
-            creation_response_outcome(operation, item)
+            creation_response_outcome(operation, item, request.create_object_type)
         }
         ADD_ATTRIBUTE_OPERATION
         | ADJUST_ATTRIBUTE_OPERATION
@@ -10892,12 +10941,80 @@ fn response_outcome_with_poll_state(
             PendingResponse::GetAttributes,
             ClientBatchOutcome::GetAttributes,
         ),
-        GET_OPERATION => get_response_outcome(item),
+        GET_OPERATION => get_response_outcome(item, request.get_key_format_type),
         LOCATE_OPERATION => locate_response_outcome(item, request.locate_maximum_items),
         GET_ATTRIBUTE_LIST_OPERATION => get_attribute_list_response_outcome(item),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     };
-    single.map(|outcome| (outcome, None))
+    let outcome = single?;
+    validate_existing_object_uid(&outcome, request.expected_existing_uid.as_ref())?;
+    Ok((outcome, None))
+}
+
+fn validate_existing_object_uid(
+    outcome: &ClientBatchOutcome,
+    expected_uid: Option<&UniqueIdentifier>,
+) -> Result<(), ProtocolError> {
+    if expected_uid
+        .and_then(UniqueIdentifier::explicit_literal_identifier_text)
+        .is_none()
+    {
+        return Ok(());
+    }
+    let (status_raw, resp_uid) = match outcome {
+        ClientBatchOutcome::GetCompleted(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Export(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::GetAttributes(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::GetAttributeList(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::Activate(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::Deactivate(r)) => {
+            (r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Revoke(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Destroy(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Archive(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Recover(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::ObtainLease(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::GetUsageAllocation(r) => {
+            (r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Check(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::AddAttribute(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::ModifyAttribute(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::DeleteAttribute(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::SetAttribute(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::AdjustAttribute(r) => {
+            (r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::Encrypt(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Decrypt(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::Sign(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::SignatureVerify(r) => {
+            (r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Mac(r) => (r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::MacVerify(r) => (r.result().status().raw(), r.unique_identifier()),
+        _ => return Ok(()),
+    };
+    if status_raw == 0
+        && let Some(uid) = resp_uid
+        && !uid.matches_explicit_literal_request(expected_uid)
+    {
+        return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+    }
+    Ok(())
 }
 
 fn kmip30_response_outcome(
@@ -11097,10 +11214,11 @@ const fn is_crypto_operation(operation: u32) -> bool {
 fn key_material_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
+    key_format_type: Option<KeyFormatType>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         DERIVE_KEY_OPERATION => derive_key_response_outcome(item),
-        EXPORT_OPERATION => export_response_outcome(item),
+        EXPORT_OPERATION => export_response_outcome(item, key_format_type),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     }
 }
@@ -11194,11 +11312,16 @@ fn lifecycle_response_outcome(
 
 fn get_response_outcome(
     item: ResponseBatchItemView<'_>,
+    key_format_type: Option<KeyFormatType>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Get,
         item,
-        GetResponse::try_from_response_item,
+        move |item| {
+            let response = GetResponse::try_from_response_item(item)?;
+            response.validate_request_selectors(None, key_format_type)?;
+            Ok::<_, kmipkit_protocol::GetError>(response)
+        },
         GetResponse::result,
         PendingResponse::Get,
         ClientBatchOutcome::GetCompleted,
@@ -11344,11 +11467,16 @@ fn derive_key_response_outcome(
 
 fn export_response_outcome(
     item: ResponseBatchItemView<'_>,
+    key_format_type: Option<KeyFormatType>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Export,
         item,
-        ExportResponse::try_from_response_item,
+        move |item| {
+            let response = ExportResponse::try_from_response_item(item)?;
+            response.validate_request_selectors(None, key_format_type)?;
+            Ok::<_, kmipkit_protocol::ExportError>(response)
+        },
         ExportResponse::result,
         PendingResponse::Export,
         ClientBatchOutcome::Export,
@@ -11533,11 +11661,15 @@ fn crypto_response_outcome(
 fn creation_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
+    create_object_type: Option<ObjectType>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         CREATE_OPERATION => {
             let response =
                 CreateResponse::try_from_response_item(item).map_err(invalid_typed_response)?;
+            response
+                .validate_object_type(create_object_type)
+                .map_err(invalid_typed_response)?;
             operation_outcome(
                 ClientOperation::Create,
                 response,
@@ -11733,6 +11865,9 @@ fn validate_async_response(
         locate_maximum_items: None,
         rng_retrieve_data_length: None,
         rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        create_object_type: None,
         terminal_response: false,
         operation,
         unique_batch_item_id: None,
