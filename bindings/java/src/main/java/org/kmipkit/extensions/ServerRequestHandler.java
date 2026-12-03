@@ -22,13 +22,33 @@ public interface ServerRequestHandler {
         }
     }
 
-    record ItemView(long operation, byte[] uniqueBatchItemId, PutIdentifierType replacedIdentifierType) {
+    record ItemView(
+            long operation,
+            byte[] uniqueBatchItemId,
+            PutIdentifierType replacedIdentifierType,
+            PutIdentifierType identifierType) {
         public ItemView(long operation, byte[] uniqueBatchItemId) {
-            this(operation, uniqueBatchItemId, PutIdentifierType.ABSENT);
+            this(operation, uniqueBatchItemId, PutIdentifierType.ABSENT, PutIdentifierType.ABSENT);
+        }
+
+        public ItemView(long operation, byte[] uniqueBatchItemId, PutIdentifierType replacedIdentifierType) {
+            this(operation, uniqueBatchItemId, replacedIdentifierType, PutIdentifierType.ABSENT);
         }
 
         public ItemView(long operation, byte[] uniqueBatchItemId, int replacedIdentifierType) {
-            this(operation, uniqueBatchItemId, PutIdentifierType.fromCode(replacedIdentifierType));
+            this(operation, uniqueBatchItemId, PutIdentifierType.fromCode(replacedIdentifierType), PutIdentifierType.ABSENT);
+        }
+
+        public ItemView(
+                long operation,
+                byte[] uniqueBatchItemId,
+                int replacedIdentifierType,
+                int identifierType) {
+            this(
+                    operation,
+                    uniqueBatchItemId,
+                    PutIdentifierType.fromCode(replacedIdentifierType),
+                    PutIdentifierType.fromCode(identifierType));
         }
     }
 

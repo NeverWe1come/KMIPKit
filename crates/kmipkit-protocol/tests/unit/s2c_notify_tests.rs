@@ -98,6 +98,15 @@ fn test_server_notify_request_decoding_with_attributes_and_deleted_references() 
     attrs
         .try_push(
             Item::new(
+                RawTag::new(0x0042_0048).unwrap().try_checked().unwrap(),
+                Value::date_time(1_700_000_000),
+            )
+            .unwrap(),
+        )
+        .unwrap(); // Last Change Date
+    attrs
+        .try_push(
+            Item::new(
                 RawTag::new(0x0042_0057).unwrap().try_checked().unwrap(),
                 Value::enumeration(2),
             )
@@ -162,8 +171,9 @@ fn test_server_notify_request_decoding_with_attributes_and_deleted_references() 
     assert!(req.attributes().is_some());
     let binding = req.attributes().unwrap().view();
     let attr_items = binding.children();
-    assert_eq!(attr_items.len(), 1);
-    assert_eq!(attr_items[0].tag().raw(), 0x0042_0057);
+    assert_eq!(attr_items.len(), 2);
+    assert_eq!(attr_items[0].tag().raw(), 0x0042_0048);
+    assert_eq!(attr_items[1].tag().raw(), 0x0042_0057);
 
     assert_eq!(req.deleted_attribute_references().len(), 1);
 
@@ -473,8 +483,11 @@ fn notify_validates_attributes_types_and_attribute_references_across_versions() 
             );
         }
 
-        // Positive control: Cryptographic Algorithm as Enumeration + valid Attribute Reference
+        // Positive control: Cryptographic Algorithm as Enumeration + Last Change Date + valid Attribute Reference
         let mut good_attrs = Structure::new();
+        good_attrs
+            .try_push(Item::new(tag(0x0042_0048), Value::date_time(1_700_000_000)).unwrap())
+            .unwrap();
         good_attrs
             .try_push(Item::new(tag(0x0042_0028), Value::enumeration(3)).unwrap())
             .unwrap();

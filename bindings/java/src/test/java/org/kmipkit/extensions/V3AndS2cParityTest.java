@@ -414,6 +414,7 @@ class V3AndS2cParityTest {
 
     private static byte[] buildS2cBatchItem4Bytes() throws Exception {
         ByteArrayOutputStream attrSt = new ByteArrayOutputStream();
+        attrSt.writeBytes(ttlvTestItem(0x00420048, 0x09, new byte[] {0, 0, 0, 0, 0x65, 0x53, (byte) 0xF1, 0x00}));
         ByteArrayOutputStream vaSt = new ByteArrayOutputStream();
         vaSt.writeBytes(ttlvTestItem(0x0042009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
         vaSt.writeBytes(ttlvTestItem(0x0042000A, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));

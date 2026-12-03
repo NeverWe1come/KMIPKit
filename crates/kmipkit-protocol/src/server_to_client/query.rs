@@ -325,6 +325,11 @@ impl ServerQueryRequest {
     ///
     /// Returns `ProtocolError` if any `Query Function` is C2S-only or unassigned.
     pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        if self.query_functions.is_empty() {
+            return Err(invalid_extension_information(
+                "Server-to-Client Query request requires at least one Query Function",
+            ));
+        }
         let mut structure = Structure::new();
         for &function in &self.query_functions {
             if !is_valid_s2c_query_function(function) {
@@ -375,6 +380,9 @@ impl ServerQueryRequest {
                             functions.push(func);
                         }
                     }
+                }
+                if functions.is_empty() {
+                    return None;
                 }
                 Some(functions)
             })

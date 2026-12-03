@@ -254,8 +254,35 @@ fn test_server_query_extension_map_and_unknown_payload_fields() {
 
     let msg = wrap_request_item(0x0000_0018, payload);
     let view = msg.batch_items().next().expect("valid view");
-    let parsed = ServerQueryRequest::try_from_request_item(view).expect("valid query request");
-    assert_eq!(parsed.query_functions(), []);
+    assert_eq!(
+        ServerQueryRequest::try_from_request_item(view),
+        Err(crate::ServerQueryError::MalformedPayload)
+    );
+
+    let mut valid_payload = Structure::new();
+    valid_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0074).unwrap().try_checked().unwrap(),
+                Value::enumeration(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    valid_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0001).unwrap().try_checked().unwrap(),
+                Value::integer(42),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let valid_msg = wrap_request_item(0x0000_0018, valid_payload);
+    let valid_view = valid_msg.batch_items().next().expect("valid view");
+    let parsed =
+        ServerQueryRequest::try_from_request_item(valid_view).expect("valid query request");
+    assert_eq!(parsed.query_functions(), [QueryFunction::OPERATIONS]);
 }
 
 fn mapped_information(

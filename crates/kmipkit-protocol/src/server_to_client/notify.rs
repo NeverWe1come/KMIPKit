@@ -11,7 +11,15 @@ use crate::{ProtocolError, RequestBatchItemView, UniqueIdentifier};
 pub const NOTIFY_OPERATION: u32 = OperationCode::Notify.as_u32();
 const UNIQUE_IDENTIFIER: u32 = KmipTag::UniqueIdentifier.as_u32();
 const ATTRIBUTES: u32 = KmipTag::Attributes.as_u32();
+const LAST_CHANGE_DATE: u32 = 0x0042_0048;
 const DELETED_ATTRIBUTE_REFERENCE: u32 = KmipTag::AttributeReference.as_u32();
+
+fn attributes_contain_valid_last_change_date(attrs: &kmipkit_ttlv::StructureView<'_>) -> bool {
+    attrs.children().iter().any(|field| {
+        field.tag().raw() == LAST_CHANGE_DATE
+            && field.with_value(|v| matches!(v, ValueView::DateTime(_)))
+    })
+}
 
 /// A server-to-client Notify request (§6.2.2).
 #[derive(Debug)]
@@ -139,9 +147,7 @@ impl ServerNotifyRequest {
         } else {
             UniqueIdentifier::TextString(self.unique_identifier.clone())
         };
-        if !uid.is_valid_response_identifier_for_version(version)
-            || uid.as_text().is_some_and(str::is_empty)
-        {
+        if super::put::validate_s2c_uid_for_version(&uid, version).is_err() {
             return Err(ProtocolError::new(
                 crate::ProtocolErrorKind::InvalidValue,
                 crate::ProtocolCauseCategory::InvalidValue,
@@ -165,16 +171,16 @@ impl ServerNotifyRequest {
                 )
             })?;
         if let Some(attributes) = &self.attributes {
-            if !crate::attribute::validate_attributes_structure_for_version(
-                &attributes.view(),
-                version,
-            ) {
+            let attrs_view = attributes.view();
+            if !crate::attribute::validate_attributes_structure_for_version(&attrs_view, version)
+                || !attributes_contain_valid_last_change_date(&attrs_view)
+            {
                 return Err(ProtocolError::new(
                     crate::ProtocolErrorKind::InvalidSchema,
                     crate::ProtocolCauseCategory::InvalidValue,
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
-                        "Notify Attributes violate version constraints",
+                        "Notify Attributes violate version constraints or omit Last Change Date",
                     ),
                 ));
             }
@@ -324,7 +330,7 @@ impl ServerNotifyRequest {
                                     ValueView::Structure(st)
                                         if crate::attribute::validate_attributes_structure_for_version(
                                             &st, version,
-                                        ) =>
+                                        ) && attributes_contain_valid_last_change_date(&st) =>
                                     {
                                         st.try_clone().ok()
                                     }

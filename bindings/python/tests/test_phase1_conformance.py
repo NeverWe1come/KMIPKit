@@ -203,3 +203,103 @@ def test_query_functions_beyond_32_bits_and_vendor_codes() -> None:
         ) as resp_payload:
             with ttlv.ttlv_structure_view(resp_payload) as rview:
                 assert ttlv.ttlv_structure_view_item_count(rview) >= 1
+
+
+def test_kmip30_put_and_notify_preserve_primary_discriminated_unique_identifiers() -> None:
+    from kmipkit.server_to_client import PutIdentifierType
+
+    pv = _ttlv_structure(
+        0x420069,
+        _ttlv_item(0x42006A, 2, struct.pack(">i", 3)),
+        _ttlv_item(0x42006B, 2, struct.pack(">i", 0)),
+    )
+    header = _ttlv_structure(0x420077, pv)
+    opaque_obj = _ttlv_structure(
+        0x42005B,
+        _ttlv_item(0x420059, 5, struct.pack(">i", 1)),
+        _ttlv_item(0x42005A, 8, b"\x01"),
+    )
+
+    variants = [
+        (12, PutIdentifierType.IDENTIFIER, extensions.UniqueIdentifier.identifier, b"uid-id"),
+        (13, PutIdentifierType.REFERENCE, extensions.UniqueIdentifier.reference, b"uid-ref"),
+        (14, PutIdentifierType.NAME_REFERENCE, extensions.UniqueIdentifier.name_reference, b"uid-name"),
+    ]
+
+    with ttlv.codec_limits_defaults() as limits:
+        for code, expected_put_type, uid_ctor, text_bytes in variants:
+            put_payload = (
+                _ttlv_item(0x420070, 5, struct.pack(">i", 2))
+                + _ttlv_item(0x420094, code, text_bytes)
+                + _ttlv_item(0x420076, 13, b"rep-ref")
+                + opaque_obj
+            )
+            put_wire = _ttlv_structure(
+                0x420078,
+                header,
+                _ttlv_structure(
+                    0x42000F,
+                    _ttlv_item(0x42005C, 5, struct.pack(">i", 0x1C)),
+                    _ttlv_item(0x420079, 1, put_payload),
+                ),
+            )
+            notify_wire = _ttlv_structure(
+                0x420078,
+                header,
+                _ttlv_structure(
+                    0x42000F,
+                    _ttlv_item(0x42005C, 5, struct.pack(">i", 0x1B)),
+                    _ttlv_item(0x420079, 1, _ttlv_item(0x420094, code, text_bytes)),
+                ),
+            )
+
+            seen_put: list[tuple[PutIdentifierType | None, bytes | None]] = []
+            seen_notify: list[extensions.UniqueIdentifier] = []
+
+            class UidHandler(ServerRequestHandler):
+                def handle_discover_versions(self, item_view: ItemView, client_versions):
+                    return (), S2cOperationResult.success()
+
+                def handle_notify(self, item_view, unique_identifier, attributes_ttlv):
+                    raise AssertionError("expected handle_notify_v2")
+
+                def handle_notify_v2(
+                    self,
+                    item_view: ItemView,
+                    unique_identifier: extensions.UniqueIdentifier,
+                    attributes_ttlv,
+                    deleted_attribute_references_ttlv,
+                ):
+                    seen_notify.append(unique_identifier)
+                    return S2cOperationResult.success()
+
+                def handle_put(self, item_view: ItemView, put_details: PutItemDetails):
+                    seen_put.append((put_details.identifier_type, put_details.unique_identifier))
+                    return S2cOperationResult.success()
+
+                def handle_query(self, item_view: ItemView, query_function_flags: int):
+                    return S2cCapabilities(), S2cOperationResult.success()
+
+            with (
+                IncomingServerBatch.decode_ttlv(put_wire, limits) as put_batch,
+                IncomingServerBatch.decode_ttlv(notify_wire, limits) as notify_batch,
+                ServerRequestDispatcher.create() as dispatcher,
+            ):
+                with put_batch.put_item(0) as put_details:
+                    assert put_details.identifier_type == expected_put_type
+                    assert put_details.unique_identifier == text_bytes
+                notify_uid, attrs, del_refs = notify_batch.notify_item_v2(0)
+                if attrs is not None:
+                    attrs.close()
+                if del_refs is not None:
+                    del_refs.close()
+                expected_uid = uid_ctor(text_bytes.decode("utf-8"))
+                assert notify_uid == expected_uid
+
+                with dispatcher.dispatch_v6(put_batch, UidHandler()):
+                    pass
+                with dispatcher.dispatch_v6(notify_batch, UidHandler()):
+                    pass
+
+            assert seen_put == [(expected_put_type, text_bytes)]
+            assert seen_notify == [expected_uid]

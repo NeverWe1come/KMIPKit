@@ -2065,7 +2065,11 @@ fn test_s2c_notify_v2_preserves_identifier_and_optional_structures() {
     assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
     let payload = [
         ttlv_test_item(0x0042_0094, 0x0C, b"identifier-uid"),
-        ttlv_test_item(0x0042_0125, 0x01, &[]),
+        ttlv_test_item(
+            0x0042_0125,
+            0x01,
+            &ttlv_test_item(0x0042_0048, 0x09, &1_700_000_000i64.to_be_bytes()),
+        ),
     ]
     .concat();
     let item = [

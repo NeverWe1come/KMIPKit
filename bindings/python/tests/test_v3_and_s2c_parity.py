@@ -79,7 +79,8 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
         + _ttlv_test_item(
             0x00420125,
             0x01,
-            _ttlv_test_item(
+            _ttlv_test_item(0x00420048, 0x09, struct.pack(">q", 1_700_000_000))
+            + _ttlv_test_item(
                 0x00420008,
                 0x01,
                 _ttlv_test_item(0x0042009D, 0x07, b"vendor")
@@ -123,7 +124,8 @@ def _build_full_s2c_batch_bytes(continuation_option: int | None = 1) -> bytes:
         + _ttlv_test_item(
             0x00420125,
             0x01,
-            _ttlv_test_item(
+            _ttlv_test_item(0x00420048, 0x09, struct.pack(">q", 1_700_000_000))
+            + _ttlv_test_item(
                 0x00420008,
                 0x01,
                 _ttlv_test_item(0x0042009D, 0x07, b"vendor")

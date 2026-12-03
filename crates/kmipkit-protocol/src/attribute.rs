@@ -864,6 +864,28 @@ pub(crate) fn validate_attributes_items_for_version(
         {
             return false;
         }
+        if tag == 0x0042_0028 {
+            let valid_alg = field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_cryptographic_algorithm_for_version(*raw, version))
+            });
+            if !valid_alg {
+                return false;
+            }
+        }
+        if tag == 0x0042_002B {
+            let valid_params = field.with_value(|v| match v {
+                ValueView::Structure(st) => st.children().iter().all(|child| {
+                    child.tag().raw() != 0x0042_0028
+                        || child.with_value(|cv| {
+                            matches!(cv, ValueView::Enumeration(raw) if crate::key_block::is_valid_cryptographic_algorithm_for_version(*raw, version))
+                        })
+                }),
+                _ => false,
+            });
+            if !valid_params {
+                return false;
+            }
+        }
         if tag == 0x0042_0042 {
             let valid_kft = field.with_value(|v| {
                 matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_key_format_type_for_version(*raw, version))

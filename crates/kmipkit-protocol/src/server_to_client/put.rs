@@ -99,7 +99,7 @@ fn uid_text_or_empty(uid: &UniqueIdentifier) -> String {
     }
 }
 
-fn validate_s2c_uid_for_version(
+pub(crate) fn validate_s2c_uid_for_version(
     uid: &UniqueIdentifier,
     version: ProtocolVersion,
 ) -> Result<(), &'static str> {

@@ -175,6 +175,119 @@ final class Phase1ConformanceTest {
             details.objectItem().close();
             if (details.attributes() != null) details.attributes().close();
             assertEquals(12, details.replacedIdentifierType());
+            assertEquals(12, details.identifierType());
+        }
+    }
+
+    @Test
+    void kmip30PutAndNotifyPreservePrimaryDiscriminatedUniqueIdentifierVariants() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        byte[] v3Pv = ttlvItem(0x0042_0069, 0x01, concat(
+                ttlvItem(0x0042_006A, 0x02, intVal(3)),
+                ttlvItem(0x0042_006B, 0x02, intVal(0))));
+        byte[] v3Header = ttlvItem(0x0042_0077, 0x01, v3Pv);
+
+        int[] codes = {12, 13, 14};
+        String[] values = {"uid-id", "uid-ref", "uid-name-ref"};
+        ServerRequestHandler.PutIdentifierType[] expectedPutTypes = {
+                ServerRequestHandler.PutIdentifierType.IDENTIFIER,
+                ServerRequestHandler.PutIdentifierType.REFERENCE,
+                ServerRequestHandler.PutIdentifierType.NAME_REFERENCE
+        };
+        UniqueIdentifier.Kind[] expectedNotifyKinds = {
+                UniqueIdentifier.Kind.IDENTIFIER,
+                UniqueIdentifier.Kind.REFERENCE,
+                UniqueIdentifier.Kind.NAME_REFERENCE
+        };
+
+        for (int i = 0; i < codes.length; i++) {
+            int code = codes[i];
+            String text = values[i];
+            ServerRequestHandler.PutIdentifierType expectedPutType = expectedPutTypes[i];
+            UniqueIdentifier.Kind expectedNotifyKind = expectedNotifyKinds[i];
+
+            // Put S2C
+            byte[] putPayload = concat(
+                    ttlvItem(0x0042_0070, 0x05, intVal(2)),
+                    ttlvItem(0x0042_0094, code, text.getBytes(StandardCharsets.UTF_8)),
+                    ttlvItem(0x0042_0076, 0x0D, "rep-ref".getBytes(StandardCharsets.UTF_8)),
+                    ttlvItem(0x0042_005B, 0x01, concat(
+                            ttlvItem(0x0042_0059, 0x05, intVal(1)),
+                            ttlvItem(0x0042_005A, 0x08, new byte[] {1}))));
+            byte[] putWire = ttlvItem(0x0042_0078, 0x01, concat(
+                    v3Header,
+                    ttlvItem(0x0042_000F, 0x01, concat(
+                            ttlvItem(0x0042_005C, 0x05, intVal(0x1C)),
+                            ttlvItem(0x0042_0079, 0x01, putPayload)))));
+
+            // Notify S2C
+            byte[] notifyPayload = ttlvItem(0x0042_0094, code, text.getBytes(StandardCharsets.UTF_8));
+            byte[] notifyWire = ttlvItem(0x0042_0078, 0x01, concat(
+                    v3Header,
+                    ttlvItem(0x0042_000F, 0x01, concat(
+                            ttlvItem(0x0042_005C, 0x05, intVal(0x1B)),
+                            ttlvItem(0x0042_0079, 0x01, notifyPayload)))));
+
+            final ServerRequestHandler.PutIdentifierType[] seenPutType = new ServerRequestHandler.PutIdentifierType[1];
+            final String[] seenPutText = new String[1];
+            final UniqueIdentifier[] seenNotifyUid = new UniqueIdentifier[1];
+
+            ServerRequestHandler handler = new ServerRequestHandler() {
+                @Override
+                public S2cOperationResult handleDiscoverVersions(
+                        ItemView item, List<ProtocolVersion> clientVersions, List<ProtocolVersion> out) {
+                    return S2cOperationResult.success();
+                }
+
+                @Override
+                public S2cOperationResult handleNotify(
+                        ItemView item,
+                        UniqueIdentifier uniqueIdentifier,
+                        byte[] attributesTtlv,
+                        byte[] deletedAttributeReferencesTtlv) {
+                    seenNotifyUid[0] = uniqueIdentifier;
+                    return S2cOperationResult.success();
+                }
+
+                @Override
+                public S2cOperationResult handlePut(
+                        ItemView item, long putFunction, byte[] uid, byte[] repUid, byte[] obj, byte[] attrs) {
+                    seenPutType[0] = item.identifierType();
+                    seenPutText[0] = new String(uid, StandardCharsets.UTF_8);
+                    return S2cOperationResult.success();
+                }
+
+                @Override
+                public S2cOperationResult handleQuery(
+                        ItemView item, long queryFunctionFlags, S2cCapabilities outCapabilities) {
+                    return S2cOperationResult.success();
+                }
+            };
+
+            try (IncomingServerBatch putBatch = IncomingServerBatch.decodeTtlv(putWire, limits);
+                 IncomingServerBatch notifyBatch = IncomingServerBatch.decodeTtlv(notifyWire, limits);
+                 ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+                IncomingServerBatch.PutItemDetails putDetails = putBatch.itemPutV2(0);
+                if (putDetails.objectItem() != null) putDetails.objectItem().close();
+                if (putDetails.attributes() != null) putDetails.attributes().close();
+                assertEquals(code, putDetails.identifierType());
+                assertEquals(text, new String(putDetails.uniqueIdentifier(), StandardCharsets.UTF_8));
+
+                IncomingServerBatch.NotifyItemDetails notifyDetails = notifyBatch.itemNotifyV2(0);
+                if (notifyDetails.attributes() != null) notifyDetails.attributes().close();
+                if (notifyDetails.deletedReferences() != null) notifyDetails.deletedReferences().close();
+                assertEquals(expectedNotifyKind, notifyDetails.uniqueIdentifier().kind());
+                assertEquals(text, notifyDetails.uniqueIdentifier().text());
+
+                try (ResponseMessage resp = dispatcher.dispatch(putBatch, handler)) {
+                    assertEquals(expectedPutType, seenPutType[0]);
+                    assertEquals(text, seenPutText[0]);
+                }
+                try (ResponseMessage resp = dispatcher.dispatch(notifyBatch, handler)) {
+                    assertEquals(expectedNotifyKind, seenNotifyUid[0].kind());
+                    assertEquals(text, seenNotifyUid[0].text());
+                }
+            }
         }
     }
 

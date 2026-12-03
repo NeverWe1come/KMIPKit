@@ -7136,3 +7136,458 @@ fn create_split_key_duplicate_detection_handles_positions_and_large_batches_line
             .is_ok()
     );
 }
+
+#[test]
+fn cryptographic_algorithm_validation_enforces_version_and_rejects_unassigned_in_get_export_put_and_notify()
+ {
+    use kmipkit_protocol::{
+        ExportRequest, ManagedObject, ObjectType, PutFunction, ServerNotifyRequest,
+        ServerPutRequest,
+    };
+    use kmipkit_ttlv::Item;
+
+    let limits = CodecLimits::defaults();
+
+    let clone_structure = |s: &kmipkit_ttlv::Structure| -> kmipkit_ttlv::Structure {
+        test_structure(s.view().children().iter().map(|c| c.try_clone().unwrap()))
+    };
+
+    let build_raw_aes_key_with_alg = |alg_raw: u32, in_kv_attrs: bool| -> Item {
+        let key_bytes = vec![0x11u8; 16];
+        let mut kv_children = vec![test_item(0x0042_0043, Value::byte_string(key_bytes))];
+        if in_kv_attrs {
+            kv_children.push(test_item(
+                0x0042_0125,
+                Value::structure(test_structure([
+                    test_item(0x0042_0028, Value::enumeration(alg_raw)),
+                    test_item(0x0042_002A, Value::integer(128)),
+                ])),
+            ));
+        }
+        let mut kb_children = vec![
+            test_item(0x0042_0042, Value::enumeration(1)),
+            test_item(0x0042_0045, Value::structure(test_structure(kv_children))),
+        ];
+        if !in_kv_attrs {
+            kb_children.push(test_item(0x0042_0028, Value::enumeration(alg_raw)));
+            kb_children.push(test_item(0x0042_002A, Value::integer(128)));
+        }
+        test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure(kb_children)),
+            )])),
+        )
+    };
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // 0x00000000 is unassigned in all versions (KeyBlock, KeyValue->Attributes, Attributes)
+        for in_kv_attrs in [false, true] {
+            let bad_obj = build_raw_aes_key_with_alg(0x0000_0000, in_kv_attrs);
+            assert!(
+                ManagedObject::try_from_item(ObjectType::from_raw(2), bad_obj.try_clone().unwrap())
+                    .is_err()
+            );
+
+            // Get (sync)
+            let uid_item = if version.major() >= 3 {
+                test_item(0x0042_0094, Value::identifier("k-1".to_owned()))
+            } else {
+                test_item(0x0042_0094, Value::text_string("k-1".to_owned()))
+            };
+            let payload = test_structure([
+                test_item(0x0042_0057, Value::enumeration(2)),
+                uid_item.try_clone().unwrap(),
+                bad_obj.try_clone().unwrap(),
+            ]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x0A,
+                0,
+                None,
+                None,
+                Some(clone_structure(&payload)),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(
+                            GetRequest::new().with_unique_identifier(UniqueIdentifier::TextString(
+                                "k-1".to_owned(),
+                            )),
+                        )))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+
+            // Export (sync)
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x2A,
+                0,
+                None,
+                None,
+                Some(payload),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::Export(
+                            ExportRequest::new().with_unique_identifier(
+                                UniqueIdentifier::TextString("k-1".to_owned()),
+                            ),
+                        )))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+
+            // Put S2C
+            let put =
+                ServerPutRequest::new(PutFunction::NEW, "k-1".to_owned(), None, bad_obj, None);
+            assert!(put.to_ttlv_payload_for_version(version).is_err());
+        }
+
+        // Attributes -> Cryptographic Algorithm = 0 in Put S2C and Notify S2C
+        let bad_attrs = test_structure([
+            test_item(0x0042_0048, Value::date_time(1_700_000_000)),
+            test_item(0x0042_0028, Value::enumeration(0x0000_0000)),
+        ]);
+        let valid_obj = build_raw_aes_key_with_alg(3, false);
+        assert!(
+            ServerPutRequest::new(
+                PutFunction::NEW,
+                "k-1".to_owned(),
+                None,
+                valid_obj.try_clone().unwrap(),
+                Some(clone_structure(&bad_attrs)),
+            )
+            .to_ttlv_payload_for_version(version)
+            .is_err()
+        );
+        assert!(
+            ServerNotifyRequest::new("k-1".to_owned(), Some(bad_attrs), Vec::new())
+                .to_ttlv_payload_for_version(version)
+                .is_err()
+        );
+
+        // Vendor extension range 0x8000_0000..=0x8FFF_FFFF is allowed in all versions
+        let vendor_obj = build_raw_aes_key_with_alg(0x8000_0001, false);
+        assert!(ManagedObject::try_from_item(ObjectType::from_raw(2), vendor_obj).is_ok());
+    }
+
+    // 0x0000_0039 (ML-KEM-512) rejected in 2.0/2.1, accepted in 3.0; 0x0000_005E rejected in 3.0
+    let ml_kem_obj = build_raw_aes_key_with_alg(0x0000_0039, false);
+    assert!(
+        ServerPutRequest::new(
+            PutFunction::NEW,
+            "k-1".to_owned(),
+            None,
+            ml_kem_obj.try_clone().unwrap(),
+            None,
+        )
+        .to_ttlv_payload_for_version(ProtocolVersion::V2_0)
+        .is_err()
+    );
+    assert!(
+        ServerPutRequest::new(
+            PutFunction::NEW,
+            "k-1".to_owned(),
+            None,
+            ml_kem_obj.try_clone().unwrap(),
+            None,
+        )
+        .to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+        .is_err()
+    );
+    let put_v3_ml_kem =
+        ServerPutRequest::new(PutFunction::NEW, "k-1".to_owned(), None, ml_kem_obj, None)
+            .to_ttlv_payload_for_version(ProtocolVersion::V3_0)
+            .unwrap();
+    assert!(!put_v3_ml_kem.view().children().is_empty());
+
+    let unassigned_v3 = build_raw_aes_key_with_alg(0x0000_005E, false);
+    assert!(ManagedObject::try_from_item(ObjectType::from_raw(2), unassigned_v3).is_err());
+}
+
+#[test]
+fn des_and_3des_raw_key_length_validation_enforces_parity_bounds_across_versions() {
+    use kmipkit_protocol::{
+        ExportRequest, ManagedObject, ObjectType, PutFunction, ServerPutRequest,
+    };
+    use kmipkit_ttlv::Item;
+
+    let limits = CodecLimits::defaults();
+
+    let clone_structure = |s: &kmipkit_ttlv::Structure| -> kmipkit_ttlv::Structure {
+        test_structure(s.view().children().iter().map(|c| c.try_clone().unwrap()))
+    };
+
+    let build_sym_key =
+        |alg_raw: u32, declared_bits: i32, bytes_len: usize, in_kv_attrs: bool| -> Item {
+            let mut kv_children = vec![test_item(
+                0x0042_0043,
+                Value::byte_string(vec![0x22u8; bytes_len]),
+            )];
+            if in_kv_attrs {
+                kv_children.push(test_item(
+                    0x0042_0125,
+                    Value::structure(test_structure([
+                        test_item(0x0042_0028, Value::enumeration(alg_raw)),
+                        test_item(0x0042_002A, Value::integer(declared_bits)),
+                    ])),
+                ));
+            }
+            let mut kb_children = vec![
+                test_item(0x0042_0042, Value::enumeration(1)),
+                test_item(0x0042_0045, Value::structure(test_structure(kv_children))),
+            ];
+            if !in_kv_attrs {
+                kb_children.push(test_item(0x0042_0028, Value::enumeration(alg_raw)));
+                kb_children.push(test_item(0x0042_002A, Value::integer(declared_bits)));
+            }
+            test_item(
+                0x0042_008F,
+                Value::structure(test_structure([test_item(
+                    0x0042_0040,
+                    Value::structure(test_structure(kb_children)),
+                )])),
+            )
+        };
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // Negative: DES 8 bytes with 128 or 192 bits, or 16 bytes with 64 bits
+        for (alg_raw, bits, len) in [
+            (1u32, 128i32, 8usize),
+            (1, 192, 8),
+            (1, 64, 16),
+            (2, 168, 16),
+            (2, 192, 16),
+            (2, 256, 16),
+            (2, 112, 24),
+            (2, 128, 24),
+            (2, 256, 24),
+        ] {
+            for in_kv_attrs in [false, true] {
+                let bad_obj = build_sym_key(alg_raw, bits, len, in_kv_attrs);
+                assert!(
+                    ManagedObject::try_from_item(
+                        ObjectType::from_raw(2),
+                        bad_obj.try_clone().unwrap()
+                    )
+                    .is_err()
+                );
+
+                // Get & Export
+                let uid_item = if version.major() >= 3 {
+                    test_item(0x0042_0094, Value::identifier("k-des".to_owned()))
+                } else {
+                    test_item(0x0042_0094, Value::text_string("k-des".to_owned()))
+                };
+                let payload = test_structure([
+                    test_item(0x0042_0057, Value::enumeration(2)),
+                    uid_item,
+                    bad_obj.try_clone().unwrap(),
+                ]);
+                let (mut get_client, _, _) = client_for(fixture(response(
+                    version,
+                    0x0A,
+                    0,
+                    None,
+                    None,
+                    Some(clone_structure(&payload)),
+                )));
+                assert!(
+                    get_client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(
+                                GetRequest::new().with_unique_identifier(
+                                    UniqueIdentifier::TextString("k-des".to_owned()),
+                                ),
+                            )))
+                            .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err()
+                );
+                let (mut export_client, _, _) = client_for(fixture(response(
+                    version,
+                    0x2A,
+                    0,
+                    None,
+                    None,
+                    Some(payload),
+                )));
+                assert!(
+                    export_client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::new(ClientRequest::Export(
+                                ExportRequest::new().with_unique_identifier(
+                                    UniqueIdentifier::TextString("k-des".to_owned()),
+                                ),
+                            )))
+                            .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err()
+                );
+
+                // Put S2C
+                assert!(
+                    ServerPutRequest::new(
+                        PutFunction::NEW,
+                        "k-des".to_owned(),
+                        None,
+                        bad_obj,
+                        None
+                    )
+                    .to_ttlv_payload_for_version(version)
+                    .is_err()
+                );
+            }
+        }
+
+        // Positive controls: DES 8 bytes (56, 64), 3DES 16 bytes (112, 128), 3DES 24 bytes (168, 192)
+        for (alg_raw, bits, len) in [
+            (1u32, 56i32, 8usize),
+            (1, 64, 8),
+            (2, 112, 16),
+            (2, 128, 16),
+            (2, 168, 24),
+            (2, 192, 24),
+        ] {
+            let good_obj = build_sym_key(alg_raw, bits, len, true);
+            assert!(
+                ManagedObject::try_from_item(
+                    ObjectType::from_raw(2),
+                    good_obj.try_clone().unwrap()
+                )
+                .is_ok()
+            );
+            assert!(
+                ServerPutRequest::new(PutFunction::NEW, "k-des".to_owned(), None, good_obj, None)
+                    .to_ttlv_payload_for_version(version)
+                    .is_ok()
+            );
+        }
+    }
+}
+
+#[test]
+fn s2c_notify_uid_variants_last_change_date_and_empty_query_are_enforced_across_versions() {
+    use kmipkit_protocol::{ServerNotifyRequest, ServerQueryRequest};
+    use kmipkit_ttlv::ItemType;
+
+    let clone_structure = |s: &kmipkit_ttlv::Structure| -> kmipkit_ttlv::Structure {
+        test_structure(s.view().children().iter().map(|c| c.try_clone().unwrap()))
+    };
+
+    // 1. Empty S2C Query rejected
+    assert!(
+        ServerQueryRequest::new(Vec::new())
+            .to_ttlv_payload()
+            .is_err()
+    );
+
+    // 2. Notify UID variants in 3.0 vs 2.0/2.1
+    for (uid_val, expected_item_type) in [
+        (
+            UniqueIdentifier::Identifier("id-1".to_owned()),
+            ItemType::Identifier,
+        ),
+        (
+            UniqueIdentifier::Reference("ref-1".to_owned()),
+            ItemType::Reference,
+        ),
+        (
+            UniqueIdentifier::NameReference("name-1".to_owned()),
+            ItemType::NameReference,
+        ),
+    ] {
+        let req = ServerNotifyRequest::new("fallback".to_owned(), None, Vec::new())
+            .with_unique_identifier_value(uid_val);
+        let payload_v3 = req
+            .to_ttlv_payload_for_version(ProtocolVersion::V3_0)
+            .expect("v3 Notify accepts Identifier/Reference/NameReference");
+        let payload_v3_view = payload_v3.view();
+        let uid_field = payload_v3_view
+            .children()
+            .iter()
+            .find(|c| c.tag().raw() == 0x0042_0094)
+            .expect("UniqueIdentifier present");
+        assert_eq!(uid_field.item_type(), expected_item_type);
+        assert!(
+            req.to_ttlv_payload_for_version(ProtocolVersion::V2_0)
+                .is_err()
+        );
+        assert!(
+            req.to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+                .is_err()
+        );
+    }
+
+    // 3. Notify with Attributes requires Last Change Date in emitter and dispatcher
+    let attrs_without_lcd = test_structure([test_item(
+        0x0042_0053,
+        Value::structure(test_structure([test_item(
+            0x0042_0055,
+            Value::text_string("n1".to_owned()),
+        )])),
+    )]);
+    let attrs_with_lcd = test_structure([
+        test_item(0x0042_0048, Value::date_time(1_700_000_000)),
+        test_item(
+            0x0042_0053,
+            Value::structure(test_structure([test_item(
+                0x0042_0055,
+                Value::text_string("n1".to_owned()),
+            )])),
+        ),
+    ]);
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        assert!(
+            ServerNotifyRequest::new(
+                "obj-1".to_owned(),
+                Some(clone_structure(&attrs_without_lcd)),
+                Vec::new()
+            )
+            .to_ttlv_payload_for_version(version)
+            .is_err()
+        );
+        assert!(
+            ServerNotifyRequest::new(
+                "obj-1".to_owned(),
+                Some(clone_structure(&attrs_with_lcd)),
+                Vec::new()
+            )
+            .to_ttlv_payload_for_version(version)
+            .is_ok()
+        );
+        // Without Attributes (only Attribute Reference) remains allowed
+        assert!(
+            ServerNotifyRequest::new("obj-1".to_owned(), None, Vec::new())
+                .with_attribute_reference_items(vec![test_item(
+                    0x0042_013B,
+                    Value::enumeration(0x0042_0001)
+                )])
+                .to_ttlv_payload_for_version(version)
+                .is_ok()
+        );
+    }
+}

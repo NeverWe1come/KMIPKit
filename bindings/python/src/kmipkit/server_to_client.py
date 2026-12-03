@@ -471,6 +471,7 @@ class PutItemDetails:
     object_item: ttlv.TtlvItem | None = None
     attributes: ttlv.Structure | None = None
     replaced_identifier_type: PutIdentifierType | None = None
+    identifier_type: PutIdentifierType | None = None
 
     def close(self) -> None:
         if self.object_item is not None:
@@ -1508,9 +1509,13 @@ class IncomingServerBatch(_S2cHandle):
             else None
         )
         kind = _client_ffi.new("uint32_t *")
+        uid_kind = _client_ffi.new("uint32_t *")
         with _NATIVE_CALL_LOCK:
             errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
                 self._pointer(), raw_idx, kind,
+            ))
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_identifier_type_v1(
+                self._pointer(), raw_idx, uid_kind,
             ))
         return PutItemDetails(
             put_function=int(fn[0]),
@@ -1519,6 +1524,7 @@ class IncomingServerBatch(_S2cHandle):
             object_item=item_obj,
             attributes=attrs_obj,
             replaced_identifier_type=PutIdentifierType(kind[0]) if kind[0] else None,
+            identifier_type=PutIdentifierType(uid_kind[0]) if uid_kind[0] else None,
         )
 
     def query_item(self, index: int) -> int:
@@ -1807,6 +1813,9 @@ class ServerRequestDispatcher(_S2cHandle):
                 kind = _client_lib.kmipkit_server_put_item_view_replaced_identifier_type_v1(
                     _client_ffi.cast("const void *", view_address),
                 )
+                uid_kind = _client_lib.kmipkit_server_put_item_view_identifier_type_v1(
+                    _client_ffi.cast("const void *", view_address),
+                )
                 put_details = PutItemDetails(
                     put_function=put_function,
                     unique_identifier=uid,
@@ -1814,6 +1823,7 @@ class ServerRequestDispatcher(_S2cHandle):
                     object_item=obj_item,
                     attributes=attrs_struct,
                     replaced_identifier_type=PutIdentifierType(kind) if kind else None,
+                    identifier_type=PutIdentifierType(uid_kind) if uid_kind else None,
                 )
                 try:
                     res = handler.handle_put(iv, put_details)

@@ -3159,9 +3159,6 @@ int32_t kmipkit_client_batch_item_response_pkcs11_interface_ttlv(kmipkit_client_
  */
 /* KMIPKIT-0040-FR-001, KMIPKIT-0040-FR-002, KMIPKIT-0040-FR-003, KMIPKIT-0040-FR-004, KMIPKIT-0040-FR-005, KMIPKIT-0040-FR-006, KMIPKIT-0040-FR-007, KMIPKIT-0040-FR-008, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-0093-FR-008 */
 int32_t kmipkit_client_batch_item_response_pkcs11_output_parameters_ttlv(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_ttlv_structure_t ** out_output_parameters);
-int32_t kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, kmipkit_byte_span_v1_t * out_value);
-int32_t kmipkit_client_batch_item_response_pkcs11_function(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, uint32_t * out_function_type, uint32_t * out_function_value);
-int32_t kmipkit_client_batch_item_response_pkcs11_return_code(kmipkit_client_batch_item_response_t * item, uint8_t * out_present, uint32_t * out_return_code);
 /* Returns a caller-owned copy of the optional PKCS#11 Return Code Structure; unknown enumeration and vendor values remain available in TTLV. For absence, sets present to 0 and the output handle to NULL. A returned handle owns independent TTLV storage and must be released with kmipkit_ttlv_structure_release.
  */
 /* KMIPKIT-0040-FR-001, KMIPKIT-0040-FR-002, KMIPKIT-0040-FR-003, KMIPKIT-0040-FR-004, KMIPKIT-0040-FR-005, KMIPKIT-0040-FR-006, KMIPKIT-0040-FR-007, KMIPKIT-0040-FR-008, KMIPKIT-0043-FR-004, KMIPKIT-0043-FR-005, KMIPKIT-0043-FR-007, KMIPKIT-0043-FR-008, KMIPKIT-0043-FR-009, KMIPKIT-0043-FR-010, KMIPKIT-0043-FR-011, KMIPKIT-0043-FR-012, KMIPKIT-0043-FR-013, KMIPKIT-0043-FR-017, KMIPKIT-0043-FR-018, KMIPKIT-0043-FR-021, KMIPKIT-0043-FR-022, KMIPKIT-0093-FR-008 */
@@ -4292,8 +4289,6 @@ int32_t kmipkit_add_attribute_builder_set_asynchronous_indicator(kmipkit_add_att
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_add_attribute_builder_set_unique_identifier(kmipkit_add_attribute_builder_t * builder, const uint8_t * value_data, uint64_t value_length);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
-int32_t kmipkit_add_attribute_builder_set_unique_identifier_v1(kmipkit_add_attribute_builder_t * builder, const kmipkit_unique_identifier_v1_t * unique_identifier);
-/* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_add_attribute_builder_validate(kmipkit_add_attribute_builder_t * builder);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_set_attribute_builder_add_attribute_item(kmipkit_set_attribute_builder_t * builder, kmipkit_ttlv_item_t * item);
@@ -4316,8 +4311,6 @@ int32_t kmipkit_set_attribute_builder_set_asynchronous_indicator(kmipkit_set_att
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_set_attribute_builder_set_unique_identifier(kmipkit_set_attribute_builder_t * builder, const uint8_t * value_data, uint64_t value_length);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
-int32_t kmipkit_set_attribute_builder_set_unique_identifier_v1(kmipkit_set_attribute_builder_t * builder, const kmipkit_unique_identifier_v1_t * unique_identifier);
-/* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_set_attribute_builder_validate(kmipkit_set_attribute_builder_t * builder);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_delete_attribute_builder_build_batch_item(kmipkit_delete_attribute_builder_t * builder, kmipkit_client_batch_item_t ** out_item);
@@ -4339,8 +4332,6 @@ int32_t kmipkit_delete_attribute_builder_set_catalogued_attribute(kmipkit_delete
 int32_t kmipkit_delete_attribute_builder_set_current_attribute_item(kmipkit_delete_attribute_builder_t * builder, kmipkit_ttlv_item_t * item);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_delete_attribute_builder_set_unique_identifier(kmipkit_delete_attribute_builder_t * builder, const uint8_t * value_data, uint64_t value_length);
-/* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
-int32_t kmipkit_delete_attribute_builder_set_unique_identifier_v1(kmipkit_delete_attribute_builder_t * builder, const kmipkit_unique_identifier_v1_t * unique_identifier);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
 int32_t kmipkit_delete_attribute_builder_set_vendor_attribute(kmipkit_delete_attribute_builder_t * builder, const uint8_t * vendor_data, uint64_t vendor_length, const uint8_t * name_data, uint64_t name_length, kmipkit_ttlv_item_t * attribute_value);
 /* KMIPKIT-0093-FR-004, KMIPKIT-0093-FR-005 */
@@ -4811,6 +4802,8 @@ typedef enum kmipkit_put_identifier_type {
 
 /* Returns a kmipkit_put_identifier_type_t as int32_t. Pass the original Put
  * callback view on the dispatching thread. Other views return ABSENT. */
+int32_t kmipkit_server_put_item_view_identifier_type_v1(const kmipkit_server_request_item_view_v1_t *view);
+int32_t kmipkit_incoming_server_batch_item_put_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
 int32_t kmipkit_server_put_item_view_replaced_identifier_type_v1(const kmipkit_server_request_item_view_v1_t *view);
 int32_t kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(kmipkit_incoming_server_batch_t *batch, uint32_t index, uint32_t *out_type);
 int32_t kmipkit_role_reversed_session_resume_client_v1(kmipkit_role_reversed_session_t *session, kmipkit_codec_limits_t *limits, uint64_t timeout_ms, kmipkit_client_t **out_client);

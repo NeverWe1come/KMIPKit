@@ -32,6 +32,15 @@ unsafe extern "C" {
         expected: u32,
         limits: *mut kmipkit_codec_limits_t,
     ) -> i32;
+    fn kmipkit_client_abi_c_consumer_distinguishes_put_and_notify_primary_identifiers(
+        put_fixture: *const u8,
+        put_length: u64,
+        notify_fixture: *const u8,
+        notify_length: u64,
+        expected_put_type: u32,
+        expected_notify_kind: u32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
     fn kmipkit_client_abi_c_consumer_conformance_fluent_requests() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_attribute_set() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_standalone_attribute_requests() -> i32;
@@ -6289,6 +6298,39 @@ fn compiled_c_consumer_distinguishes_put_reference_and_name_reference() {
                     fixture.len() as u64,
                     expected,
                     limits
+                ),
+                1
+            );
+        }
+        kmipkit_codec_limits_release(limits);
+    }
+}
+
+#[test]
+fn compiled_c_consumer_distinguishes_put_and_notify_primary_identifiers_in_kmip30() {
+    let mut limits = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        for (xml_type, put_type, notify_kind) in [
+            ("Identifier", 12u32, 4u32),
+            ("Reference", 13u32, 5u32),
+            ("NameReference", 14u32, 6u32),
+        ] {
+            let put_xml = format!(
+                r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="3"/><ProtocolVersionMinor type="Integer" value="0"/></ProtocolVersion></RequestHeader><BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{xml_type}" value="uid-v3"/><PutFunction type="Enumeration" value="New"/><OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject></RequestPayload></BatchItem></RequestMessage>"#
+            );
+            let notify_xml = format!(
+                r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="3"/><ProtocolVersionMinor type="Integer" value="0"/></ProtocolVersion></RequestHeader><BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload><UniqueIdentifier type="{xml_type}" value="uid-v3"/></RequestPayload></BatchItem></RequestMessage>"#
+            );
+            assert_eq!(
+                kmipkit_client_abi_c_consumer_distinguishes_put_and_notify_primary_identifiers(
+                    put_xml.as_ptr(),
+                    put_xml.len() as u64,
+                    notify_xml.as_ptr(),
+                    notify_xml.len() as u64,
+                    put_type,
+                    notify_kind,
+                    limits,
                 ),
                 1
             );

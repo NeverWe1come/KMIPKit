@@ -17180,6 +17180,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
         kmipkit_ttlv_item_t* obj_item = nullptr;
         kmipkit_ttlv_structure_t* attrs = nullptr;
         uint32_t rep_uid_type = 0;
+        uint32_t uid_type = 0;
 
         const int32_t status = kmipkit_incoming_server_batch_item_put_v2(
                 batch, static_cast<uint32_t>(index), &put_fn,
@@ -17194,10 +17195,14 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
             return kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
                     batch, static_cast<uint32_t>(index), &rep_uid_type);
         })) return static_cast<jobjectArray>(nullptr);
+        if (!check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_put_identifier_type_v1(
+                    batch, static_cast<uint32_t>(index), &uid_type);
+        })) return static_cast<jobjectArray>(nullptr);
 
         jclass obj_class = env->FindClass("java/lang/Object");
         if (obj_class == nullptr) return static_cast<jobjectArray>(nullptr);
-        jobjectArray res = env->NewObjectArray(6, obj_class, nullptr);
+        jobjectArray res = env->NewObjectArray(7, obj_class, nullptr);
         env->DeleteLocalRef(obj_class);
         if (res == nullptr) return static_cast<jobjectArray>(nullptr);
 
@@ -17240,6 +17245,10 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
         jobject type_obj = env->NewObject(long_class, long_init, static_cast<jlong>(rep_uid_type));
         env->SetObjectArrayElement(res, 5, type_obj);
         env->DeleteLocalRef(type_obj);
+
+        jobject uid_type_obj = env->NewObject(long_class, long_init, static_cast<jlong>(uid_type));
+        env->SetObjectArrayElement(res, 6, uid_type_obj);
+        env->DeleteLocalRef(uid_type_obj);
         env->DeleteLocalRef(long_class);
 
         if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
@@ -17946,7 +17955,7 @@ static uint32_t s2c_handle_put_v3(
     }
 
     jclass item_view_class = env->FindClass("org/kmipkit/extensions/ServerRequestHandler$ItemView");
-    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[BI)V");
+    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[BII)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
         bool ok = false;
@@ -17962,7 +17971,8 @@ static uint32_t s2c_handle_put_v3(
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr,
-            static_cast<jint>(kmipkit_server_put_item_view_replaced_identifier_type_v1(item_view)));
+            static_cast<jint>(kmipkit_server_put_item_view_replaced_identifier_type_v1(item_view)),
+            static_cast<jint>(kmipkit_server_put_item_view_identifier_type_v1(item_view)));
     if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
 
     bool arr_ok = true;

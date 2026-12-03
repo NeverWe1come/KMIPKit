@@ -1069,6 +1069,12 @@ impl RoleReversedSession {
         self
     }
 
+    /// Sets the local extension definitions recognized when validating S2C
+    /// responses and incoming server requests on this session.
+    pub fn set_extension_registry(&mut self, registry: Option<Arc<ClientExtensionRegistry>>) {
+        self.extension_registry = registry;
+    }
+
     pub(crate) fn with_client_configuration(
         mut self,
         configuration: crate::extension_registry::ClientConfiguration,
@@ -1507,11 +1513,30 @@ impl RoleReversedSession {
             let extension = item.message_extension(index).ok_or_else(|| {
                 map_protocol_err(make_protocol_error("missing validated message extension"))
             })?;
-            if extension.criticality_indicator() != Some(false) {
-                return Err(map_protocol_err(make_protocol_error(
-                    "unknown critical message extension in S2C response",
-                )));
+            let critical = extension.criticality_indicator().ok_or_else(|| {
+                map_protocol_err(make_protocol_error(
+                    "missing criticality indicator in S2C response",
+                ))
+            })?;
+            if critical {
+                let recognized = match self.extension_registry.as_deref() {
+                    Some(registry) => {
+                        crate::execute::inspect_response_extension(extension, registry, limits)
+                            .map_err(map_protocol_err)?
+                    }
+                    None => false,
+                };
+                if !recognized {
+                    return Err(map_protocol_err(make_protocol_error(
+                        "unknown critical message extension in S2C response",
+                    )));
+                }
             }
+        }
+        if item.result_status() == Some(kmipkit_protocol::ResultStatus::from_raw(2)) {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C synchronous request received Operation Pending",
+            )));
         }
         let echoed_id = item.with_unique_batch_item_id(<[u8]>::to_vec);
         if echoed_id.as_deref() != unique_batch_item_id {

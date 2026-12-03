@@ -117,7 +117,8 @@ public final class IncomingServerBatch implements AutoCloseable {
             byte[] replacedUniqueIdentifier,
             int replacedIdentifierType,
             TtlvItem objectItem,
-            TtlvStructure attributes) {
+            TtlvStructure attributes,
+            int identifierType) {
         public PutItemDetails(
                 long putFunction,
                 byte[] uniqueIdentifier,
@@ -125,7 +126,20 @@ public final class IncomingServerBatch implements AutoCloseable {
                 TtlvItem objectItem,
                 TtlvStructure attributes) {
             this(putFunction, uniqueIdentifier, replacedUniqueIdentifier,
-                    replacedUniqueIdentifier == null ? 0 : 7, objectItem, attributes);
+                    replacedUniqueIdentifier == null ? 0 : 7, objectItem, attributes,
+                    uniqueIdentifier == null ? 0 : 7);
+        }
+
+        public PutItemDetails(
+                long putFunction,
+                byte[] uniqueIdentifier,
+                byte[] replacedUniqueIdentifier,
+                int replacedIdentifierType,
+                TtlvItem objectItem,
+                TtlvStructure attributes) {
+            this(putFunction, uniqueIdentifier, replacedUniqueIdentifier,
+                    replacedIdentifierType, objectItem, attributes,
+                    uniqueIdentifier == null ? 0 : 7);
         }
     }
 
@@ -138,9 +152,10 @@ public final class IncomingServerBatch implements AutoCloseable {
             long itemHandle = ((Number) res[3]).longValue();
             long structHandle = ((Number) res[4]).longValue();
             int repUidType = res.length > 5 && res[5] != null ? ((Number) res[5]).intValue() : (repUid == null ? 0 : 7);
+            int uidType = res.length > 6 && res[6] != null ? ((Number) res[6]).intValue() : (uid == null ? 0 : 7);
             TtlvItem item = itemHandle != 0 ? TtlvItem.fromNativeHandle(itemHandle) : null;
             TtlvStructure struct = structHandle != 0 ? TtlvStructure.fromNative(structHandle, null) : null;
-            return new PutItemDetails(putFn, uid, repUid, repUidType, item, struct);
+            return new PutItemDetails(putFn, uid, repUid, repUidType, item, struct, uidType);
         });
     }
 

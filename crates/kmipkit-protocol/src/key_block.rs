@@ -59,6 +59,30 @@ const fn is_valid_key_format_type_for_opt_version(
     }
 }
 
+/// Returns whether `raw` is a valid KMIP `Cryptographic Algorithm` Enumeration
+/// for `version` (`0x01..=0x38` in 2.0/2.1, `0x01..=0x5D` in 3.0 CSD02, plus
+/// vendor extensions `0x8000_0000..=0x8FFF_FFFF`).
+#[must_use]
+pub const fn is_valid_cryptographic_algorithm_for_version(
+    raw: u32,
+    version: crate::ProtocolVersion,
+) -> bool {
+    is_valid_cryptographic_algorithm_for_opt_version(raw, Some(version))
+}
+
+pub(crate) const fn is_valid_cryptographic_algorithm_for_opt_version(
+    raw: u32,
+    version: Option<crate::ProtocolVersion>,
+) -> bool {
+    if raw >= 0x8000_0000 && raw <= 0x8FFF_FFFF {
+        return true;
+    }
+    match version {
+        Some(v) if v.major() < 3 => raw >= 0x0000_0001 && raw <= 0x0000_0038,
+        _ => raw >= 0x0000_0001 && raw <= 0x0000_005D,
+    }
+}
+
 /// A Key Value encoded as plaintext Structure or wrapped Byte String.
 pub enum KeyBlockValue {
     /// Plaintext Key Value containing Key Material and optional Attributes.
@@ -511,6 +535,11 @@ fn parse_key_block(
         if !is_valid_key_format_type_for_opt_version(format.raw(), version) {
             return Err(ManagedObjectError::InvalidFieldCombination);
         }
+        if let Some(alg_raw) = cryptographic_algorithm
+            && !is_valid_cryptographic_algorithm_for_opt_version(alg_raw, version)
+        {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
         if value_type == Some(ItemType::Structure) {
             let key_value = structure
                 .children()
@@ -518,6 +547,7 @@ fn parse_key_block(
                 .find(|child| child.tag().raw() == KEY_VALUE)
                 .ok_or(ManagedObjectError::MissingRequiredField)?;
             KeyValue::validate_item_for_version(key_value, format.raw(), version)?;
+            let _ = extract_key_value_attribute_crypto_properties(key_value, version)?;
         }
         Ok(ParsedKeyBlock {
             key_format_type: format,
@@ -531,6 +561,7 @@ fn parse_key_block(
 
 fn extract_key_value_attribute_crypto_properties(
     key_value: &Item,
+    version: Option<crate::ProtocolVersion>,
 ) -> Result<(Option<u32>, Option<i32>), ManagedObjectError> {
     if key_value.item_type() != ItemType::Structure {
         return Ok((None, None));
@@ -564,6 +595,9 @@ fn extract_key_value_attribute_crypto_properties(
                                 _ => None,
                             })
                             .ok_or(ManagedObjectError::IncorrectFieldType)?;
+                        if !is_valid_cryptographic_algorithm_for_opt_version(raw, version) {
+                            return Err(ManagedObjectError::InvalidFieldCombination);
+                        }
                         alg_val = Some(raw);
                     }
                     CRYPTOGRAPHIC_LENGTH => {
@@ -595,10 +629,9 @@ fn resolve_effective_crypto_properties(
             .children()
             .iter()
             .find(|child| child.tag().raw() == KEY_VALUE)
-            .map_or(
-                Ok((None, None)),
-                extract_key_value_attribute_crypto_properties,
-            ),
+            .map_or(Ok((None, None)), |kv| {
+                extract_key_value_attribute_crypto_properties(kv, None)
+            }),
         _ => Ok((None, None)),
     })?;
     if let (Some(kb_alg), Some(attr_alg)) = (parsed.cryptographic_algorithm, kv_alg)
@@ -704,6 +737,25 @@ fn validate_symmetric_key_material_length(
     let (Some(algorithm_raw), Some(bits)) = (algorithm, length_bits) else {
         return Ok(());
     };
+    match algorithm_raw {
+        alg::DES => {
+            return if key_bytes_len == 8 && matches!(bits, 56 | 64) {
+                Ok(())
+            } else {
+                Err(ManagedObjectError::InvalidFieldCombination)
+            };
+        }
+        alg::VALUE_3DES => {
+            return if (key_bytes_len == 16 && matches!(bits, 112 | 128))
+                || (key_bytes_len == 24 && matches!(bits, 168 | 192))
+            {
+                Ok(())
+            } else {
+                Err(ManagedObjectError::InvalidFieldCombination)
+            };
+        }
+        _ => {}
+    }
     let expected_valid_bits = match algorithm_raw {
         alg::AES | alg::CAMELLIA | alg::ARIA => matches!(bits, 128 | 192 | 256),
         alg::CHACHA20 => bits == 256,

@@ -1742,7 +1742,7 @@ fn s2c_notify_and_put_enforce_versioned_attributes_before_handler() {
         v3,
         "",
         "Notify",
-        r#"<UniqueIdentifier type="Identifier" value="obj-1"/><Attributes><GroupLink type="Reference" value="grp-1"/></Attributes>"#,
+        r#"<UniqueIdentifier type="Identifier" value="obj-1"/><Attributes><LastChangeDate type="DateTime" value="2025-01-01T00:00:00Z"/><GroupLink type="Reference" value="grp-1"/></Attributes>"#,
     );
     let mut handler = GuardedHandler {
         notify_called: false,
