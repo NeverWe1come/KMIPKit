@@ -813,40 +813,80 @@ pub(crate) fn extension_information_is_well_formed(
     const EXTENSION_NAME: u32 = 0x0042_00A5;
     const EXTENSION_TAG: u32 = 0x0042_00A6;
     const EXTENSION_TYPE: u32 = 0x0042_00A7;
+    const EXTENSION_ENUMERATION: u32 = 0x0042_0129;
+    const EXTENSION_ATTRIBUTE: u32 = 0x0042_012A;
+    const EXTENSION_PARENT_STRUCTURE_TAG: u32 = 0x0042_012B;
+    const EXTENSION_DESCRIPTION: u32 = 0x0042_012C;
     let ValueView::Structure(ext) = value else {
         return false;
     };
-    let mut name_valid = false;
-    let mut tag_valid = false;
-    let mut type_valid = false;
+    let mut name_count = 0usize;
+    let mut tag_count = 0usize;
+    let mut type_count = 0usize;
+    let mut enumeration_count = 0usize;
+    let mut attribute_count = 0usize;
+    let mut parent_tag_count = 0usize;
+    let mut description_count = 0usize;
     for field in ext.children() {
         match field.tag().raw() {
             EXTENSION_NAME => {
                 let is_non_empty = field
                     .with_value(|v| matches!(v, ValueView::TextString(text) if !text.is_empty()));
-                if !is_non_empty {
+                if !is_non_empty || name_count >= 1 {
                     return false;
                 }
-                name_valid = true;
+                name_count += 1;
             }
             EXTENSION_TAG => {
-                let is_int = field.with_value(|v| matches!(v, ValueView::Integer(_)));
-                if !is_int {
+                let valid_tag = field.with_value(|v| {
+                    matches!(v, ValueView::Integer(raw) if (0x0054_0000..=0x0054_FFFF).contains(raw))
+                });
+                if !valid_tag || tag_count >= 1 {
                     return false;
                 }
-                tag_valid = true;
+                tag_count += 1;
             }
             EXTENSION_TYPE => {
-                let is_enum = field.with_value(|v| matches!(v, ValueView::Enumeration(_)));
-                if !is_enum {
+                let valid_type = field.with_value(|v| {
+                    matches!(v, ValueView::Enumeration(raw) if (0x0000_0001..=0x0000_000B).contains(raw))
+                });
+                if !valid_type || type_count >= 1 {
                     return false;
                 }
-                type_valid = true;
+                type_count += 1;
+            }
+            EXTENSION_ENUMERATION => {
+                let valid_int = field.with_value(|v| matches!(v, ValueView::Integer(_)));
+                if !valid_int || enumeration_count >= 1 {
+                    return false;
+                }
+                enumeration_count += 1;
+            }
+            EXTENSION_ATTRIBUTE => {
+                let valid_bool = field.with_value(|v| matches!(v, ValueView::Boolean(_)));
+                if !valid_bool || attribute_count >= 1 {
+                    return false;
+                }
+                attribute_count += 1;
+            }
+            EXTENSION_PARENT_STRUCTURE_TAG => {
+                let valid_int = field.with_value(|v| matches!(v, ValueView::Integer(_)));
+                if !valid_int || parent_tag_count >= 1 {
+                    return false;
+                }
+                parent_tag_count += 1;
+            }
+            EXTENSION_DESCRIPTION => {
+                let valid_text = field.with_value(|v| matches!(v, ValueView::TextString(_)));
+                if !valid_text || description_count >= 1 {
+                    return false;
+                }
+                description_count += 1;
             }
             _ => {}
         }
     }
-    name_valid && (!require_map_fields || (tag_valid && type_valid))
+    name_count == 1 && (!require_map_fields || (tag_count == 1 && type_count == 1))
 }
 
 pub(crate) fn rng_parameters_is_well_formed(value: &ValueView<'_>) -> bool {

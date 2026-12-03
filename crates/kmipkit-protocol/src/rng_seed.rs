@@ -26,6 +26,13 @@ impl RngSeedRequest {
         Self { data }
     }
 
+    /// Returns the number of seed bytes sent in this request.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn data_len(&self) -> usize {
+        self.data.with_bytes(<[u8]>::len)
+    }
+
     /// Consumes the request and encodes its required Table 319 Data field.
     ///
     /// The seed allocation is moved into TTLV storage, whose byte-string
@@ -84,6 +91,51 @@ impl RngSeedResponse {
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, RngSeedError> {
         Self::convert(item, Some(true))
+    }
+
+    /// Converts one completed Table 320 response item and verifies that the
+    /// returned `Data Length` is within `0..=request.data_len()`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RngSeedError`] if response parsing fails or `Data Length` is
+    /// negative or exceeds `request.data_len()`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &RngSeedRequest,
+    ) -> Result<Self, RngSeedError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_consumed_length(Some(request.data_len()))?;
+        Ok(response)
+    }
+
+    /// Validates that a successful RNG Seed response's `Data Length` is in
+    /// `0..=request_data_len`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RngSeedError`] (`MalformedPayload`) if `Data Length` is
+    /// negative or exceeds `request_data_len`.
+    #[doc(hidden)]
+    pub fn validate_consumed_length(
+        &self,
+        request_data_len: Option<usize>,
+    ) -> Result<(), RngSeedError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        let Some(consumed) = self.data_length else {
+            return Err(malformed_response());
+        };
+        let Ok(consumed) = usize::try_from(consumed) else {
+            return Err(malformed_response());
+        };
+        if let Some(max_len) = request_data_len
+            && consumed > max_len
+        {
+            return Err(malformed_response());
+        }
+        Ok(())
     }
 
     fn convert(
@@ -147,7 +199,7 @@ fn parse_success_payload(payload: &StructureView<'_>) -> Result<i32, RngSeedErro
         data_length = Some(
             field
                 .with_value(|value| match value {
-                    ValueView::Integer(value) => Some(*value),
+                    ValueView::Integer(value) if *value >= 0 => Some(*value),
                     _ => None,
                 })
                 .ok_or_else(malformed_response)?,

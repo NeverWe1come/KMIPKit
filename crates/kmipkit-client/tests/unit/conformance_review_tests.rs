@@ -2720,3 +2720,740 @@ fn kmip30_client_ephemeral_activate_enforces_single_unique_identifier() {
         }
     }
 }
+
+#[test]
+fn locate_enforces_maximum_items_and_located_items_coherence() {
+    use kmipkit_protocol::{AttributeSet, LocateRequest};
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let async_corr = b"locate-async-corr";
+
+    for version in VERSIONS {
+        // Request validation rejects negative Maximum Items and negative Offset Items
+        assert!(
+            LocateRequest::new(AttributeSet::new())
+                .with_maximum_items(-1)
+                .to_ttlv_payload()
+                .is_err()
+        );
+        assert!(
+            LocateRequest::new(AttributeSet::new())
+                .with_offset_items(-1)
+                .to_ttlv_payload()
+                .is_err()
+        );
+        let (mut fluent_client, _, _) = client_for(fixture(Vec::new()));
+        assert!(
+            fluent_client
+                .request()
+                .locate(AttributeSet::new())
+                .maximum_items(-1)
+                .build()
+                .is_err()
+        );
+        assert!(
+            fluent_client
+                .request()
+                .locate(AttributeSet::new())
+                .offset_items(-1)
+                .build()
+                .is_err()
+        );
+
+        let uid = || test_item(0x0042_0094, encoded_identifier(version));
+        let located = |n: i32| test_item(0x0042_00D5, Value::integer(n));
+
+        let invalid_cases = [
+            // Maximum Items = 1 with 2 returned UIDs
+            test_structure([located(2), uid(), uid()]),
+            // Located Items = -1
+            test_structure([located(-1)]),
+            // Located Items = 0 with 1 returned UID
+            test_structure([located(0), uid()]),
+            // Duplicated Located Items
+            test_structure([located(1), located(1), uid()]),
+        ];
+        for bad_payload in invalid_cases {
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x08,
+                0,
+                None,
+                None,
+                Some(bad_payload.view().try_clone().unwrap()),
+            )));
+            let req = LocateRequest::new(AttributeSet::new()).with_maximum_items(1);
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::locate(req)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err(),
+                "{version:?}: invalid Locate response must be rejected synchronously"
+            );
+
+            for returned_op in [0x1A_u32, 0x08_u32] {
+                let pending = response(version, 0x08, 2, None, Some(async_corr), None);
+                let terminal = response(
+                    version,
+                    returned_op,
+                    0,
+                    None,
+                    None,
+                    Some(bad_payload.view().try_clone().unwrap()),
+                );
+                let transport = MultiExchangeTransport {
+                    responses: std::collections::VecDeque::from([pending, terminal]),
+                };
+                let mut poll_client = Client::for_test(transport);
+                let req = LocateRequest::new(AttributeSet::new()).with_maximum_items(1);
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::locate(req)))
+                            .with_protocol_version(version)
+                            .with_asynchronous_indicator(1),
+                        &limits,
+                    )
+                    .unwrap();
+                assert!(
+                    poll_client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err(),
+                    "{version:?} ({returned_op:#x}): invalid Locate response must be rejected via Poll"
+                );
+            }
+        }
+
+        // Valid cases: 0 UIDs, 1 UID, omitted Located Items, or Located Items > Maximum Items (pagination)
+        let valid_cases = [
+            test_structure([located(0)]),
+            test_structure([located(1), uid()]),
+            test_structure([uid()]),
+            test_structure([located(5), uid()]),
+        ];
+        for ok_payload in valid_cases {
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x08,
+                0,
+                None,
+                None,
+                Some(ok_payload.view().try_clone().unwrap()),
+            )));
+            let req = LocateRequest::new(AttributeSet::new()).with_maximum_items(1);
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::locate(req)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok()
+            );
+
+            let pending = response(version, 0x08, 2, None, Some(async_corr), None);
+            let terminal = response(version, 0x1A, 0, None, None, Some(ok_payload));
+            let transport = MultiExchangeTransport {
+                responses: std::collections::VecDeque::from([pending, terminal]),
+            };
+            let mut poll_client = Client::for_test(transport);
+            let req = LocateRequest::new(AttributeSet::new()).with_maximum_items(1);
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::locate(req)))
+                        .with_protocol_version(version)
+                        .with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok()
+            );
+        }
+    }
+}
+
+#[test]
+fn rng_retrieve_requires_exact_data_length() {
+    use kmipkit_protocol::RngRetrieveRequest;
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let async_corr = b"rng-retrieve-async";
+
+    for version in VERSIONS {
+        assert!(RngRetrieveRequest::new(-1).to_ttlv_payload().is_err());
+        let (mut fluent_client, _, _) = client_for(fixture(Vec::new()));
+        assert!(
+            fluent_client
+                .request()
+                .rng_retrieve()
+                .data_length(-1)
+                .build()
+                .is_err()
+        );
+
+        for bad_len in [2usize, 20usize] {
+            let bad_payload = test_structure([test_item(
+                0x0042_00C2,
+                Value::byte_string(vec![0xAA; bad_len]),
+            )]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x25,
+                0,
+                None,
+                None,
+                Some(bad_payload.view().try_clone().unwrap()),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_retrieve(
+                            RngRetrieveRequest::new(16),
+                        )))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err(),
+                "{version:?}: RNG Retrieve with {bad_len} bytes for requested 16 must fail"
+            );
+
+            for returned_op in [0x1A_u32, 0x25_u32] {
+                let pending = response(version, 0x25, 2, None, Some(async_corr), None);
+                let terminal = response(
+                    version,
+                    returned_op,
+                    0,
+                    None,
+                    None,
+                    Some(bad_payload.view().try_clone().unwrap()),
+                );
+                let transport = MultiExchangeTransport {
+                    responses: std::collections::VecDeque::from([pending, terminal]),
+                };
+                let mut poll_client = Client::for_test(transport);
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_retrieve(
+                            RngRetrieveRequest::new(16),
+                        )))
+                        .with_protocol_version(version)
+                        .with_asynchronous_indicator(1),
+                        &limits,
+                    )
+                    .unwrap();
+                assert!(
+                    poll_client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err()
+                );
+            }
+        }
+
+        // Exact 16 bytes succeeds (sync & Poll)
+        let ok_payload =
+            test_structure([test_item(0x0042_00C2, Value::byte_string(vec![0x55; 16]))]);
+        let (mut client, _, _) = client_for(fixture(response(
+            version,
+            0x25,
+            0,
+            None,
+            None,
+            Some(ok_payload.view().try_clone().unwrap()),
+        )));
+        assert!(
+            client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_retrieve(
+                        RngRetrieveRequest::new(16),
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+        );
+        let pending = response(version, 0x25, 2, None, Some(async_corr), None);
+        let terminal = response(version, 0x1A, 0, None, None, Some(ok_payload));
+        let transport = MultiExchangeTransport {
+            responses: std::collections::VecDeque::from([pending, terminal]),
+        };
+        let mut poll_client = Client::for_test(transport);
+        poll_client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_retrieve(
+                    RngRetrieveRequest::new(16),
+                )))
+                .with_protocol_version(version)
+                .with_asynchronous_indicator(1),
+                &limits,
+            )
+            .unwrap();
+        assert!(
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+        );
+    }
+}
+
+#[test]
+fn rng_seed_bounds_consumed_data_length() {
+    use kmipkit_protocol::RngSeedRequest;
+
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let async_corr = b"rng-seed-async";
+    let make_req = || RngSeedRequest::new(SecretBytes::new(vec![1, 2, 3, 4]));
+
+    for version in VERSIONS {
+        for bad_len in [-1_i32, 8_i32] {
+            let bad_payload = test_structure([test_item(0x0042_00C4, Value::integer(bad_len))]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x26,
+                0,
+                None,
+                None,
+                Some(bad_payload.view().try_clone().unwrap()),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_seed(make_req())))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err(),
+                "{version:?}: RNG Seed Data Length={bad_len} for 4-byte seed must fail"
+            );
+
+            for returned_op in [0x1A_u32, 0x26_u32] {
+                let pending = response(version, 0x26, 2, None, Some(async_corr), None);
+                let terminal = response(
+                    version,
+                    returned_op,
+                    0,
+                    None,
+                    None,
+                    Some(bad_payload.view().try_clone().unwrap()),
+                );
+                let transport = MultiExchangeTransport {
+                    responses: std::collections::VecDeque::from([pending, terminal]),
+                };
+                let mut poll_client = Client::for_test(transport);
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_seed(make_req())))
+                            .with_protocol_version(version)
+                            .with_asynchronous_indicator(1),
+                        &limits,
+                    )
+                    .unwrap();
+                assert!(
+                    poll_client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err()
+                );
+            }
+        }
+
+        for ok_len in [0_i32, 2_i32, 4_i32] {
+            let ok_payload = test_structure([test_item(0x0042_00C4, Value::integer(ok_len))]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x26,
+                0,
+                None,
+                None,
+                Some(ok_payload.view().try_clone().unwrap()),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_seed(make_req())))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok()
+            );
+
+            let pending = response(version, 0x26, 2, None, Some(async_corr), None);
+            let terminal = response(version, 0x1A, 0, None, None, Some(ok_payload));
+            let transport = MultiExchangeTransport {
+                responses: std::collections::VecDeque::from([pending, terminal]),
+            };
+            let mut poll_client = Client::for_test(transport);
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::rng_seed(make_req())))
+                        .with_protocol_version(version)
+                        .with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok()
+            );
+        }
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn query_extension_information_enforces_tag_type_cardinality_and_ttlv_types() {
+    struct MultiExchangeTransport {
+        responses: std::collections::VecDeque<Vec<u8>>,
+    }
+    impl kmipkit_transport::Transport for MultiExchangeTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            Ok(kmipkit_transport::TransportResponse::new(
+                self.responses.pop_front().expect("queued response"),
+            ))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let async_corr = b"query-ext-async";
+    let ext_name = || {
+        test_item(
+            0x0042_00A5,
+            Value::text_string("com.example:ext".to_owned()),
+        )
+    };
+    let ext_tag = |tag: i32| test_item(0x0042_00A6, Value::integer(tag));
+    let ext_type = |ty: u32| test_item(0x0042_00A7, Value::enumeration(ty));
+    let wrap_ext = |fields: Vec<kmipkit_ttlv::Item>| {
+        test_structure([test_item(
+            0x0042_00A4,
+            Value::structure(test_structure(fields)),
+        )])
+    };
+
+    for version in VERSIONS {
+        // (#5) Extension Tag out of 0x540000..=0x54FFFF rejected
+        for bad_tag in [0x42_0000_i32, 0x42_0001_i32, 0x53_FFFF_i32, -1_i32] {
+            let payload = wrap_ext(vec![ext_name(), ext_tag(bad_tag), ext_type(7)]);
+            for func in [QueryFunction::EXTENSION_MAP, QueryFunction::EXTENSION_LIST] {
+                let (mut client, _, _) = client_for(fixture(response(
+                    version,
+                    0x18,
+                    0,
+                    None,
+                    None,
+                    Some(payload.view().try_clone().unwrap()),
+                )));
+                assert!(
+                    client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::query(QueryRequest::new([func])))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err(),
+                    "{version:?}: bad Extension Tag {bad_tag:#x} must fail for {func:?}"
+                );
+            }
+        }
+
+        // (#6) Extension Type outside 0x01..=0x0B rejected (0x00, 0x0C, 0x7F, 0x80000001)
+        for bad_type in [0x00_u32, 0x0C_u32, 0x7F_u32, 0x8000_0001_u32] {
+            let payload = wrap_ext(vec![ext_name(), ext_tag(0x0054_0001), ext_type(bad_type)]);
+            for func in [QueryFunction::EXTENSION_MAP, QueryFunction::EXTENSION_LIST] {
+                let (mut client, _, _) = client_for(fixture(response(
+                    version,
+                    0x18,
+                    0,
+                    None,
+                    None,
+                    Some(payload.view().try_clone().unwrap()),
+                )));
+                assert!(
+                    client
+                        .execute(
+                            ClientBatch::new(ClientBatchItem::query(QueryRequest::new([func])))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_err(),
+                    "{version:?}: bad Extension Type {bad_type:#x} must fail for {func:?}"
+                );
+            }
+        }
+
+        // (#7) Duplicate subfields inside Extension Information rejected
+        let duplicate_cases = [
+            vec![
+                ext_name(),
+                test_item(
+                    0x0042_00A5,
+                    Value::text_string("com.example:other".to_owned()),
+                ),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_tag(0x0054_0002),
+                ext_type(7),
+            ],
+            vec![ext_name(), ext_tag(0x0054_0001), ext_type(7), ext_type(2)],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(5),
+                test_item(0x0042_0129, Value::integer(1)),
+                test_item(0x0042_0129, Value::integer(2)),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+                test_item(0x0042_012A, Value::boolean(true)),
+                test_item(0x0042_012A, Value::boolean(false)),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+                test_item(0x0042_012B, Value::integer(0x0042_0008)),
+                test_item(0x0042_012B, Value::integer(0x0042_0009)),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+                test_item(0x0042_012C, Value::text_string("a".to_owned())),
+                test_item(0x0042_012C, Value::text_string("b".to_owned())),
+            ],
+        ];
+        for fields in duplicate_cases {
+            let payload = wrap_ext(fields);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x18,
+                0,
+                None,
+                None,
+                Some(payload),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                            QueryFunction::EXTENSION_MAP,
+                        ])))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+        }
+
+        // (#8) Wrong TTLV Item Types rejected (e.g. Extension Attribute as Integer)
+        let wrong_type_cases = [
+            vec![
+                test_item(0x0042_00A5, Value::integer(1)),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+            ],
+            vec![
+                ext_name(),
+                test_item(0x0042_00A6, Value::text_string("0x540001".to_owned())),
+                ext_type(7),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                test_item(0x0042_00A7, Value::integer(7)),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(5),
+                test_item(0x0042_0129, Value::text_string("1".to_owned())),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+                test_item(0x0042_012A, Value::integer(1)),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+                test_item(0x0042_012B, Value::text_string("parent".to_owned())),
+            ],
+            vec![
+                ext_name(),
+                ext_tag(0x0054_0001),
+                ext_type(7),
+                test_item(0x0042_012C, Value::integer(42)),
+            ],
+        ];
+        for fields in wrong_type_cases {
+            let payload = wrap_ext(fields);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x18,
+                0,
+                None,
+                None,
+                Some(payload.view().try_clone().unwrap()),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                            QueryFunction::EXTENSION_MAP,
+                        ])))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+
+            // Also rejected when resolved via Poll
+            let pending = response(version, 0x18, 2, None, Some(async_corr), None);
+            let terminal = response(version, 0x1A, 0, None, None, Some(payload));
+            let transport = MultiExchangeTransport {
+                responses: std::collections::VecDeque::from([pending, terminal]),
+            };
+            let mut poll_client = Client::for_test(transport);
+            poll_client
+                .execute(
+                    ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                        QueryFunction::EXTENSION_MAP,
+                    ])))
+                    .with_protocol_version(version)
+                    .with_asynchronous_indicator(1),
+                    &limits,
+                )
+                .unwrap();
+            assert!(
+                poll_client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::poll(PollRequest::new(async_corr)))
+                            .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+        }
+
+        // Positive control: all valid Extension Type 0x01..=0x0B, standard Extension Parent Structure Tag, Boolean Extension Attribute
+        for ty in 0x01_u32..=0x0B_u32 {
+            let payload = wrap_ext(vec![
+                ext_name(),
+                ext_tag(0x0054_0000),
+                ext_type(ty),
+                test_item(0x0042_0129, Value::integer(1)),
+                test_item(0x0042_012A, Value::boolean(ty % 2 == 0)),
+                test_item(0x0042_012B, Value::integer(0x0042_0008)),
+                test_item(0x0042_012C, Value::text_string("desc".to_owned())),
+            ]);
+            let (mut client, _, _) = client_for(fixture(response(
+                version,
+                0x18,
+                0,
+                None,
+                None,
+                Some(payload),
+            )));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::query(QueryRequest::new([
+                            QueryFunction::EXTENSION_MAP,
+                        ])))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok()
+            );
+        }
+    }
+}

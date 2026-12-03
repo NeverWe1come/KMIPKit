@@ -590,7 +590,7 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.rngRetrieve(-17).withUniqueBatchItemId(batchItemId(0)))
+                batch.add(ClientBatchItem.rngRetrieve(33).withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.rngSeed(new byte[0]).withUniqueBatchItemId(batchItemId(1)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult retrieve = response.itemAt(0);

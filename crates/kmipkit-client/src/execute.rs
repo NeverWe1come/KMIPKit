@@ -10148,6 +10148,9 @@ pub(super) struct BatchIdentity {
     pub(super) encrypt_init_gcm_tag_bytes: Option<usize>,
     pub(super) encrypt_multipart_final: bool,
     pub(super) encrypt_correlation: Option<Zeroizing<Vec<u8>>>,
+    pub(super) locate_maximum_items: Option<i32>,
+    pub(super) rng_retrieve_data_length: Option<i32>,
+    pub(super) rng_seed_data_len: Option<usize>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
     pub(super) offered_versions: Option<Vec<ProtocolVersion>>,
@@ -10222,6 +10225,18 @@ impl BatchIdentity {
                 }
                 _ => None,
             },
+            locate_maximum_items: match &item.request {
+                ClientRequest::Locate(request) => request.maximum_items(),
+                _ => None,
+            },
+            rng_retrieve_data_length: match &item.request {
+                ClientRequest::RngRetrieve(request) => Some(request.data_length()),
+                _ => None,
+            },
+            rng_seed_data_len: match &item.request {
+                ClientRequest::RngSeed(request) => Some(request.data_len()),
+                _ => None,
+            },
         }
     }
 
@@ -10244,6 +10259,9 @@ impl BatchIdentity {
             encrypt_init_gcm_tag_bytes: None,
             encrypt_multipart_final: false,
             encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
             terminal_response: item
                 .result_status()
                 .is_some_and(|status| status.raw() != RESULT_STATUS_PENDING),
@@ -10834,9 +10852,13 @@ fn response_outcome_with_poll_state(
         SET_CONSTRAINTS_OPERATION => set_constraints_response_outcome(item),
         SET_DEFAULTS_OPERATION => set_defaults_response_outcome(item),
         GET_USAGE_ALLOCATION_OPERATION => get_usage_allocation_response_outcome(item),
-        RNG_RETRIEVE_OPERATION | RNG_SEED_OPERATION => {
-            rng_response_outcome(operation, item, omit_data)
-        }
+        RNG_RETRIEVE_OPERATION | RNG_SEED_OPERATION => rng_response_outcome(
+            operation,
+            item,
+            omit_data,
+            request.rng_retrieve_data_length,
+            request.rng_seed_data_len,
+        ),
         DISCOVER_VERSIONS_OPERATION => {
             let offered = request
                 .offered_versions
@@ -10871,7 +10893,7 @@ fn response_outcome_with_poll_state(
             ClientBatchOutcome::GetAttributes,
         ),
         GET_OPERATION => get_response_outcome(item),
-        LOCATE_OPERATION => locate_response_outcome(item),
+        LOCATE_OPERATION => locate_response_outcome(item, request.locate_maximum_items),
         GET_ATTRIBUTE_LIST_OPERATION => get_attribute_list_response_outcome(item),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     };
@@ -10988,16 +11010,22 @@ fn rng_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
     omit_data: bool,
+    rng_retrieve_data_length: Option<i32>,
+    rng_seed_data_len: Option<usize>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         RNG_RETRIEVE_OPERATION => read_crypto_operation_outcome(
             ClientOperation::RngRetrieve,
             item,
             RngRetrieveResponse::try_from_pending_response_item,
-            if omit_data {
-                RngRetrieveResponse::try_from_response_item_without_data
-            } else {
-                RngRetrieveResponse::try_from_response_item
+            move |item| {
+                let response = if omit_data {
+                    RngRetrieveResponse::try_from_response_item_without_data(item)?
+                } else {
+                    RngRetrieveResponse::try_from_response_item(item)?
+                };
+                response.validate_data_length(rng_retrieve_data_length)?;
+                Ok::<_, kmipkit_protocol::RngRetrieveError>(response)
             },
             RngRetrieveResponse::result,
             PendingResponse::RngRetrieve,
@@ -11007,7 +11035,11 @@ fn rng_response_outcome(
             ClientOperation::RngSeed,
             item,
             RngSeedResponse::try_from_pending_response_item,
-            RngSeedResponse::try_from_response_item,
+            move |item| {
+                let response = RngSeedResponse::try_from_response_item(item)?;
+                response.validate_consumed_length(rng_seed_data_len)?;
+                Ok::<_, kmipkit_protocol::RngSeedError>(response)
+            },
             RngSeedResponse::result,
             PendingResponse::RngSeed,
             ClientBatchOutcome::RngSeed,
@@ -11351,11 +11383,16 @@ fn join_split_key_response_outcome(
 
 fn locate_response_outcome(
     item: ResponseBatchItemView<'_>,
+    locate_maximum_items: Option<i32>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Locate,
         item,
-        LocateResponse::try_from_response_item,
+        move |item| {
+            let response = LocateResponse::try_from_response_item(item)?;
+            response.validate_maximum_items(locate_maximum_items)?;
+            Ok::<_, kmipkit_protocol::LocateError>(response)
+        },
         LocateResponse::result,
         PendingResponse::Locate,
         ClientBatchOutcome::LocateCompleted,
@@ -11693,6 +11730,9 @@ fn validate_async_response(
         encrypt_init_gcm_tag_bytes: None,
         encrypt_multipart_final: false,
         encrypt_correlation: None,
+        locate_maximum_items: None,
+        rng_retrieve_data_length: None,
+        rng_seed_data_len: None,
         terminal_response: false,
         operation,
         unique_batch_item_id: None,

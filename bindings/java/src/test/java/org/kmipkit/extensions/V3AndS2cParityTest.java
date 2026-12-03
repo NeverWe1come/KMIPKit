@@ -1903,11 +1903,8 @@ class V3AndS2cParityTest {
                     assertEquals(7, item.resultReason().orElseThrow());
                 }
             }
-            try (var response = S2cUtilities.buildQueryResponseTtlv(
-                         new ProtocolVersion(3, 0), 0x20, capabilities);
-                 var payload = response.view()) {
-                assertExtensionInformation(payload, true, TtlvItemType.NameReference.code());
-            }
+            assertThrows(InvalidExtensionSchemaException.class,
+                    () -> S2cUtilities.buildQueryResponseTtlv(new ProtocolVersion(3, 0), 0x20, capabilities));
         }
     }
 

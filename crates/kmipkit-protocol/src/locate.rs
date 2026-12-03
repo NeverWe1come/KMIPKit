@@ -226,11 +226,17 @@ impl LocateRequest {
     pub fn to_ttlv_payload(self) -> Result<Structure, ProtocolError> {
         let mut payload = Structure::new();
         if let Some(maximum_items) = self.maximum_items {
+            if maximum_items < 0 {
+                return Err(invalid_date_criterion());
+            }
             payload
                 .try_push(item(MAXIMUM_ITEMS, Value::integer(maximum_items))?)
                 .map_err(protocol_model_error)?;
         }
         if let Some(offset_items) = self.offset_items {
+            if offset_items < 0 {
+                return Err(invalid_date_criterion());
+            }
             payload
                 .try_push(item(OFFSET_ITEMS, Value::integer(offset_items))?)
                 .map_err(protocol_model_error)?;
@@ -364,6 +370,45 @@ impl LocateResponse {
         })
     }
 
+    /// Converts one completed Locate response batch item and validates any
+    /// caller-supplied `Maximum Items` bound from [`LocateRequest`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LocateError`] if standard Locate response parsing fails or if
+    /// the response returns more `Unique Identifier` items than `Maximum Items`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &LocateRequest,
+    ) -> Result<Self, LocateError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_maximum_items(request.maximum_items())?;
+        Ok(response)
+    }
+
+    /// Validates that a successful Locate response does not return more
+    /// `Unique Identifier` items than the request's `Maximum Items`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LocateError::MalformedSuccessPayload`] if `maximum_items` is
+    /// negative or exceeded by `unique_identifiers.len()`.
+    #[doc(hidden)]
+    pub fn validate_maximum_items(&self, maximum_items: Option<i32>) -> Result<(), LocateError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(max_items) = maximum_items {
+            let Ok(max_items) = usize::try_from(max_items) else {
+                return Err(LocateError::MalformedSuccessPayload);
+            };
+            if self.unique_identifiers.len() > max_items {
+                return Err(LocateError::MalformedSuccessPayload);
+            }
+        }
+        Ok(())
+    }
+
     /// Returns the complete KMIP result, including status and optional reason
     /// and redacted Result Message.
     #[must_use]
@@ -454,7 +499,7 @@ fn parse_success_payload(
                     return Err(LocateError::MalformedSuccessPayload);
                 }
                 located_items = field.with_value(|value| match value {
-                    ValueView::Integer(value) => Some(*value),
+                    ValueView::Integer(value) if *value >= 0 => Some(*value),
                     _ => None,
                 });
                 if located_items.is_none() {
@@ -470,6 +515,12 @@ fn parse_success_payload(
             }
             _ => return Err(LocateError::MalformedSuccessPayload),
         }
+    }
+
+    if let Some(count) = located_items
+        && usize::try_from(count).is_ok_and(|limit| unique_identifiers.len() > limit)
+    {
+        return Err(LocateError::MalformedSuccessPayload);
     }
 
     Ok((located_items, unique_identifiers))

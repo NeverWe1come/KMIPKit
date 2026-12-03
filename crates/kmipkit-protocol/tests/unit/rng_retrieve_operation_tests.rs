@@ -58,6 +58,9 @@ impl Arbitrary for DataLengthCase {
 
 #[allow(clippy::needless_pass_by_value)]
 fn request_roundtrips_table_316_data_length(case: DataLengthCase) -> bool {
+    if case.0 < 0 {
+        return RngRetrieveRequest::new(case.0).to_ttlv_payload().is_err();
+    }
     let Ok(payload) = RngRetrieveRequest::new(case.0).to_ttlv_payload() else {
         return false;
     };

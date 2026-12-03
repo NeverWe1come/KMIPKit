@@ -559,7 +559,7 @@ impl ServerQueryResponse {
                     ));
                 }
                 if matches!(query, ExtensionQuery::Map) {
-                    validate_extension_mapping(info, ProtocolVersion::V3_0)?;
+                    validate_extension_mapping(info)?;
                 }
             }
         }
@@ -637,11 +637,19 @@ impl ServerQueryResponse {
                 let info = match query {
                     ExtensionQuery::List => extension::extension_information(info.name())?,
                     ExtensionQuery::Map => {
-                        validate_extension_mapping(info, version)?;
+                        validate_extension_mapping(info)?;
                         info.clone()
                     }
                 };
                 let fields = extension::to_ttlv(info)?;
+                if !crate::query::extension_information_is_well_formed(
+                    &ValueView::Structure(fields.view()),
+                    matches!(query, ExtensionQuery::Map),
+                ) {
+                    return Err(invalid_extension_information(
+                        "Extension Information violates KMIP schema constraints",
+                    ));
+                }
                 structure
                     .try_push(item(EXTENSION_INFORMATION_TAG, Value::structure(fields))?)
                     .map_err(protocol_model_error)?;
@@ -747,10 +755,7 @@ impl ServerQueryResponse {
     }
 }
 
-fn validate_extension_mapping(
-    information: &ExtensionInformation,
-    version: ProtocolVersion,
-) -> Result<(), ProtocolError> {
+fn validate_extension_mapping(information: &ExtensionInformation) -> Result<(), ProtocolError> {
     if !information
         .tag()
         .is_some_and(|tag| (0x0054_0000..=0x0054_FFFF).contains(&tag))
@@ -763,14 +768,22 @@ fn validate_extension_mapping(
         None => Err(invalid_extension_information(
             "extension map requires an item type",
         )),
-        Some(ItemType::Identifier | ItemType::Reference | ItemType::NameReference)
-            if version < ProtocolVersion::V3_0 =>
-        {
-            Err(invalid_extension_information(
-                "extension item type requires KMIP 3.0",
-            ))
-        }
-        Some(_) => Ok(()),
+        Some(
+            ItemType::Structure
+            | ItemType::Integer
+            | ItemType::LongInteger
+            | ItemType::BigInteger
+            | ItemType::Enumeration
+            | ItemType::Boolean
+            | ItemType::TextString
+            | ItemType::ByteString
+            | ItemType::DateTime
+            | ItemType::Interval
+            | ItemType::DateTimeExtended,
+        ) => Ok(()),
+        Some(_) => Err(invalid_extension_information(
+            "extension type must be in assigned Item Type range 0x01..=0x0B",
+        )),
     }
 }
 

@@ -145,6 +145,9 @@ fn success_preserves_all_integer_data_lengths(case: DataLengthCase) -> bool {
         None,
         Some(payload([(DATA_LENGTH, Value::integer(case.0))])),
     );
+    if case.0 < 0 {
+        return RngSeedResponse::try_from_response_item(response_item(&message)).is_err();
+    }
     RngSeedResponse::try_from_response_item(response_item(&message))
         .is_ok_and(|response| response.data_length() == Some(case.0))
 }

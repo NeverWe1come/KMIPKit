@@ -4507,7 +4507,8 @@ final class ClientFacadeTlsIntegrationTest {
                         .build();
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
-            batch.add(ClientBatchItem.rngRetrieve(-17).withUniqueBatchItemId(uniqueBatchItemId(0)));
+            int expectedLength = RNG_RETRIEVED_SENTINEL.getBytes(StandardCharsets.US_ASCII).length;
+            batch.add(ClientBatchItem.rngRetrieve(expectedLength).withUniqueBatchItemId(uniqueBatchItemId(0)));
             batch.add(ClientBatchItem.rngSeed(seed).withUniqueBatchItemId(uniqueBatchItemId(1)));
 
             try (ClientBatchResponse response = client.execute(batch, CodecLimits.defaults());
@@ -4547,7 +4548,8 @@ final class ClientFacadeTlsIntegrationTest {
         }
 
         assertContains(request, enumeration(0x42005c, 0x25));
-        assertContains(request, item(0x4200c4, 2, integer(-17)));
+        assertContains(request, item(0x4200c4, 2,
+                integer(RNG_RETRIEVED_SENTINEL.getBytes(StandardCharsets.US_ASCII).length)));
         assertContains(request, enumeration(0x42005c, 0x26));
         assertTrue(containsTtlvItem(request, item(0x4200c2, 8, seed)),
                 "RNG Seed must preserve caller-supplied bytes");

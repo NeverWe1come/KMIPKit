@@ -997,7 +997,9 @@ fn ffi_rng_request_builders_preserve_signed_length_and_required_seed_presence() 
 fn ffi_rng_retrieve_response_exposes_success_data_and_generic_ttlv() {
     let secret = b"KMIP_RNG_RETRIEVE_SECRET_SENTINEL";
     let item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(
+            i32::try_from(secret.len()).expect("secret length fits i32"),
+        )),
         0x25,
         b"rng-retrieve-success",
         vec![ttlv_item(0x0042_00c2, 0x08, secret)],
@@ -1097,7 +1099,7 @@ fn ffi_rng_response_getters_fail_closed_for_mismatched_handles_and_operations() 
         HandleValue::Structure(Structure::new()),
     );
     let retrieve_item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(8)),
         0x25,
         b"rng-retrieve-getter-mismatch",
         vec![ttlv_item(0x0042_00c2, 0x08, b"retrieve")],
@@ -1181,7 +1183,7 @@ fn ffi_rng_response_getters_fail_closed_for_mismatched_handles_and_operations() 
 #[test]
 fn ffi_rng_response_getters_hide_fields_from_the_other_operation() {
     let retrieve_item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(8)),
         0x25,
         b"rng-retrieve-getter-cross-operation",
         vec![ttlv_item(0x0042_00c2, 0x08, b"retrieve")],
@@ -1272,7 +1274,7 @@ fn ffi_rng_response_getters_hide_fields_from_the_other_operation() {
 #[test]
 fn ffi_rng_response_c_consumer_rejects_overlapping_output_regions() {
     let retrieve_item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(8)),
         0x25,
         b"rng-retrieve-overlapping-output-consumer",
         vec![ttlv_item(0x0042_00c2, 0x08, b"seedless")],
@@ -1301,7 +1303,7 @@ fn ffi_rng_response_c_consumer_rejects_overlapping_output_regions() {
 #[test]
 fn ffi_rng_response_c_consumer_hides_failures_and_exposes_pending_typed_responses() {
     let failure_retrieve = failed_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(16)),
         0x25,
         b"rng-retrieve-failure",
     );
@@ -1313,7 +1315,7 @@ fn ffi_rng_response_c_consumer_hides_failures_and_exposes_pending_typed_response
     let retrieve_correlation = b"retrieve-pending-correlation";
     let seed_correlation = b"seed-pending-correlation";
     let pending_retrieve_response = execute_single_abi_response_with_async(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(16)),
         b"rng-retrieve-pending",
         pending_response_for_operation(0x25, b"rng-retrieve-pending", retrieve_correlation),
         Some(1),
