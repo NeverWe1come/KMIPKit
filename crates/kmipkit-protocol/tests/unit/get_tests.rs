@@ -279,25 +279,15 @@ fn get_response_exposes_typed_managed_object_and_key_block() {
         unique_identifier_item(Value::text_string(OBJECT_IDENTIFIER.to_owned())),
         malformed_object,
     ]);
-    let malformed_response = decode_get(&response_message(
-        SUCCESS,
-        None,
-        None,
-        Some(malformed_payload),
-    ))
-    .expect("generic Get parser retains an object for typed validation");
-    assert!(
-        malformed_response
-            .managed_object()
-            .expect("success response includes the object")
-            .is_err()
-    );
-    assert!(
-        malformed_response
-            .key_block()
-            .expect("success response includes the object")
-            .is_err()
-    );
+    assert!(matches!(
+        decode_get(&response_message(
+            SUCCESS,
+            None,
+            None,
+            Some(malformed_payload),
+        )),
+        Err(GetError::MalformedSuccessPayload)
+    ));
 }
 
 fn malformed_success(payload: Structure) -> Result<GetResponse, GetError> {

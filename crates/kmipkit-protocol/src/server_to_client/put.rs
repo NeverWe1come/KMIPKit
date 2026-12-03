@@ -180,6 +180,9 @@ impl ServerPutRequest {
             let mut object_item = None;
             let mut attributes = None;
             for field in payload.children() {
+                if version.major() < 3 && crate::attribute::item_contains_v3_only_type(field) {
+                    return Err(ServerPutError::MalformedPayload);
+                }
                 match field.tag().raw() {
                     PUT_FUNCTION if put_function.is_none() => {
                         put_function = Some(field.with_value(|value| match value {
@@ -209,7 +212,9 @@ impl ServerPutRequest {
                         let st = field
                             .as_structure()
                             .ok_or(ServerPutError::MalformedPayload)?;
-                        if !crate::attribute::validate_attributes_structure(&st) {
+                        if !crate::attribute::validate_attributes_structure_for_version(
+                            &st, version,
+                        ) {
                             return Err(ServerPutError::MalformedPayload);
                         }
                         attributes = Some(
@@ -220,6 +225,12 @@ impl ServerPutRequest {
                     tag if object_item.is_none() => {
                         let object_type = put_object_type(tag, version)
                             .ok_or(ServerPutError::MalformedPayload)?;
+                        crate::ManagedObject::validate_item_for_version(
+                            object_type,
+                            field,
+                            version,
+                        )
+                        .map_err(|_| ServerPutError::MalformedPayload)?;
                         let object = field
                             .try_clone()
                             .map_err(|_| ServerPutError::MalformedPayload)?;

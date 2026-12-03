@@ -5928,3 +5928,368 @@ fn rust_fluent_pkcs11_direct_bytes_full_flow_across_versions() {
             .expect("C_Finalize ok");
     }
 }
+
+#[test]
+fn get_and_export_eagerly_validate_managed_object_and_key_block_across_versions() {
+    use kmipkit_protocol::{ExportRequest, ExportResponse, GetResponse, ResponseMessage};
+
+    let limits = CodecLimits::defaults();
+
+    let build_payload = |version: ProtocolVersion,
+                         op_code: u32,
+                         obj_type_raw: u32,
+                         obj_item: kmipkit_ttlv::Item,
+                         attrs_items: Vec<kmipkit_ttlv::Item>| {
+        let mut fields = vec![
+            test_item(0x0042_0057, Value::enumeration(obj_type_raw)),
+            test_item(UID, encoded_identifier(version)),
+        ];
+        if op_code == 0x2B {
+            fields.push(test_item(
+                0x0042_0125,
+                Value::structure(test_structure(attrs_items)),
+            ));
+        }
+        fields.push(obj_item);
+        test_structure(fields)
+    };
+
+    let make_req = |op_code: u32, version: ProtocolVersion| -> ClientRequest {
+        let uid = identifier(version);
+        if op_code == 0x0A {
+            ClientRequest::get(GetRequest::new().with_unique_identifier(uid))
+        } else {
+            ClientRequest::export(ExportRequest::new().with_unique_identifier(uid))
+        }
+    };
+
+    let parse_public = |raw: &[u8], op_code: u32| -> bool {
+        let item = kmipkit_ttlv::codec::decode_with_limits(raw, &limits).expect("decode ttlv");
+        let tree = item.with_value(|v| match v {
+            kmipkit_ttlv::ValueView::Structure(s) => s.try_clone().expect("clone structure"),
+            _ => panic!("expected response structure"),
+        });
+        let msg = ResponseMessage::try_from_ttlv(tree).expect("valid response message");
+        let batch_item = msg.batch_items().next().unwrap();
+        if op_code == 0x0A {
+            GetResponse::try_from_response_item(batch_item).is_ok()
+        } else {
+            ExportResponse::try_from_response_item(batch_item).is_ok()
+        }
+    };
+
+    for version in VERSIONS {
+        for op_code in [0x0A_u32, 0x2B_u32] {
+            // 1. Symmetric Key without Key Block -> rejected eagerly
+            let sym_no_kb = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(build_payload(
+                    version,
+                    op_code,
+                    2,
+                    test_item(0x0042_008F, Value::structure(Structure::new())),
+                    vec![],
+                )),
+            );
+            assert!(!parse_public(&sym_no_kb, op_code));
+            let (mut c, _, _) = client_for(fixture(sym_no_kb));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code, version)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+
+            // 2. Key Block with Cryptographic Algorithm as Integer (0x02) -> rejected eagerly
+            let kb_bad_alg = test_structure([
+                test_item(0x0042_0042, Value::enumeration(1)),
+                test_item(0x0042_0028, Value::integer(3)),
+                test_item(0x0042_002A, Value::integer(128)),
+            ]);
+            let bad_alg_bytes = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(build_payload(
+                    version,
+                    op_code,
+                    2,
+                    test_item(
+                        0x0042_008F,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0040,
+                            Value::structure(kb_bad_alg),
+                        )])),
+                    ),
+                    vec![],
+                )),
+            );
+            assert!(!parse_public(&bad_alg_bytes, op_code));
+            let (mut c, _, _) = client_for(fixture(bad_alg_bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code, version)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+
+            // 3. Certificate without Certificate Value -> rejected eagerly
+            let bad_cert = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(build_payload(
+                    version,
+                    op_code,
+                    1,
+                    test_item(
+                        0x0042_0018,
+                        Value::structure(test_structure([test_item(
+                            0x0042_001D,
+                            Value::enumeration(1),
+                        )])),
+                    ),
+                    vec![],
+                )),
+            );
+            assert!(!parse_public(&bad_cert, op_code));
+
+            // 4. Opaque Object without Opaque Data Value -> rejected eagerly
+            let bad_opaque = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(build_payload(
+                    version,
+                    op_code,
+                    8,
+                    test_item(
+                        0x0042_0058,
+                        Value::structure(test_structure([test_item(
+                            0x0042_005A,
+                            Value::enumeration(1),
+                        )])),
+                    ),
+                    vec![],
+                )),
+            );
+            assert!(!parse_public(&bad_opaque, op_code));
+
+            // 5. Positive control: Key Block with Cryptographic Algorithm = Enumeration(3), Length = Integer(128),
+            //    and NO Key Value (MDO / destroyed Export) -> accepted!
+            let kb_mdo = test_structure([
+                test_item(0x0042_0042, Value::enumeration(1)),
+                test_item(0x0042_0028, Value::enumeration(3)),
+                test_item(0x0042_002A, Value::integer(128)),
+            ]);
+            let ok_mdo = response(
+                version,
+                op_code,
+                0,
+                None,
+                None,
+                Some(build_payload(
+                    version,
+                    op_code,
+                    2,
+                    test_item(
+                        0x0042_008F,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0040,
+                            Value::structure(kb_mdo),
+                        )])),
+                    ),
+                    vec![],
+                )),
+            );
+            assert!(parse_public(&ok_mdo, op_code));
+            let (mut c, _, _) = client_for(fixture(ok_mdo));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(make_req(op_code, version)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok()
+            );
+        }
+    }
+}
+
+#[test]
+fn export_get_attributes_and_key_value_attributes_enforce_strict_versioned_rules() {
+    use kmipkit_protocol::{ExportRequest, GetAttributesRequest};
+
+    let limits = CodecLimits::defaults();
+
+    let valid_sym_key = || {
+        test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([test_item(
+                    0x0042_0042,
+                    Value::enumeration(1),
+                )])),
+            )])),
+        )
+    };
+
+    let sym_key_with_kv_attrs = |kv_attrs: Vec<kmipkit_ttlv::Item>| {
+        let kv = test_structure([
+            test_item(0x0042_0043, Value::byte_string(vec![0xAA; 16])),
+            test_item(0x0042_0125, Value::structure(test_structure(kv_attrs))),
+        ]);
+        test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(1)),
+                    test_item(0x0042_0045, Value::structure(kv)),
+                ])),
+            )])),
+        )
+    };
+
+    for version in VERSIONS {
+        // 1. Export: Attributes with Cryptographic Algorithm as Integer -> rejected; Enumeration -> accepted
+        for (alg_val, ok) in [(Value::integer(3), false), (Value::enumeration(3), true)] {
+            let export_bytes = response(
+                version,
+                0x2B,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    test_item(0x0042_0057, Value::enumeration(2)),
+                    test_item(UID, encoded_identifier(version)),
+                    test_item(
+                        0x0042_0125,
+                        Value::structure(test_structure([test_item(0x0042_0028, alg_val)])),
+                    ),
+                    valid_sym_key(),
+                ])),
+            );
+            let (mut c, _, _) = client_for(fixture(export_bytes));
+            assert_eq!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::export(
+                        ExportRequest::new().with_unique_identifier(identifier(version)),
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok(),
+                ok
+            );
+        }
+
+        // 2. Get Attributes (0x0B): Cryptographic Algorithm as Integer -> rejected; Enumeration -> accepted
+        for (alg_val, ok) in [(Value::integer(3), false), (Value::enumeration(3), true)] {
+            let ga_bytes = response(
+                version,
+                0x0B,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    test_item(UID, encoded_identifier(version)),
+                    test_item(
+                        0x0042_0125,
+                        Value::structure(test_structure([test_item(0x0042_0028, alg_val)])),
+                    ),
+                ])),
+            );
+            let (mut c, _, _) = client_for(fixture(ga_bytes));
+            assert_eq!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::get_attributes(
+                        GetAttributesRequest::try_new(Some(OBJECT_ID.to_owned()), []).expect("req"),
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok(),
+                ok
+            );
+        }
+
+        // 3. Key Value -> Attributes inside Get: Cryptographic Algorithm as Integer -> rejected; Enumeration -> accepted
+        for (alg_val, ok) in [(Value::integer(3), false), (Value::enumeration(3), true)] {
+            let get_bytes = response(
+                version,
+                0x0A,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    test_item(0x0042_0057, Value::enumeration(2)),
+                    test_item(UID, encoded_identifier(version)),
+                    sym_key_with_kv_attrs(vec![test_item(0x0042_0028, alg_val)]),
+                ])),
+            );
+            let (mut c, _, _) = client_for(fixture(get_bytes));
+            assert_eq!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                        GetRequest::new().with_unique_identifier(identifier(version)),
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_ok(),
+                ok
+            );
+        }
+    }
+
+    // 4. In 2.0 and 2.1, Export and Get Attributes reject Group Link (0x4201B3) and Reference/Identifier/NameReference
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
+        for bad_attr in [
+            test_item(0x0042_01B3, Value::reference("grp-1".to_owned())),
+            test_item(0x0042_01B3, Value::enumeration(1)),
+            test_item(0x0042_0190, Value::reference("cert-1".to_owned())),
+            test_item(UID, Value::reference("uid-1".to_owned())),
+        ] {
+            let export_bytes = response(
+                version,
+                0x2B,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    test_item(0x0042_0057, Value::enumeration(2)),
+                    test_item(UID, encoded_identifier(version)),
+                    test_item(0x0042_0125, Value::structure(test_structure([bad_attr]))),
+                    valid_sym_key(),
+                ])),
+            );
+            let (mut c, _, _) = client_for(fixture(export_bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::export(
+                        ExportRequest::new().with_unique_identifier(identifier(version)),
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+        }
+    }
+}

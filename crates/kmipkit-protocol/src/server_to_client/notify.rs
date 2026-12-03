@@ -107,6 +107,9 @@ impl ServerNotifyRequest {
                 let mut uid_value = None;
 
                 for field in payload.children() {
+                    if version.major() < 3 && crate::attribute::item_contains_v3_only_type(field) {
+                        return Err(ServerNotifyError::MalformedPayload);
+                    }
                     match field.tag().raw() {
                         UNIQUE_IDENTIFIER => {
                             if stage != NotifyFieldStage::BeforeUid {
@@ -145,7 +148,9 @@ impl ServerNotifyRequest {
                             let cloned = field
                                 .with_value(|v| match v {
                                     ValueView::Structure(st)
-                                        if crate::attribute::validate_attributes_structure(&st) =>
+                                        if crate::attribute::validate_attributes_structure_for_version(
+                                            &st, version,
+                                        ) =>
                                     {
                                         st.try_clone().ok()
                                     }

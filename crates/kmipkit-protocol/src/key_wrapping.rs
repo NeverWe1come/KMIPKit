@@ -464,6 +464,7 @@ const fn key_information_identifier_type(item_type: ItemType) -> bool {
         ItemType::TextString
             | ItemType::Enumeration
             | ItemType::Integer
+            | ItemType::Identifier
             | ItemType::Reference
             | ItemType::NameReference
     )

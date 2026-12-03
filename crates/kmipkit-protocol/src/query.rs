@@ -435,9 +435,17 @@ impl QueryResponse {
             });
         }
 
+        let version = item.protocol_version();
         let parsed = item
             .with_response_payload(|payload| parse_response_payload(&payload))
             .ok_or(QueryError::MissingResponsePayload)??;
+        for field in &parsed.fields {
+            if let QueryResponseField::DefaultsInformation(di) = field
+                && !validate_defaults_information_attributes(di, version)
+            {
+                return Err(QueryError::MalformedResponsePayload);
+            }
+        }
         Ok(Self {
             result,
             empty_payload: parsed.empty_payload,
@@ -804,6 +812,36 @@ fn parse_known_response_field(
         }
         _ => unreachable!("only assigned response field tags are parsed"),
     }
+}
+
+fn validate_defaults_information_attributes(
+    defaults_info: &Item,
+    version: crate::ProtocolVersion,
+) -> bool {
+    const OBJECT_DEFAULTS: u32 = 0x0042_0153;
+    const ATTRIBUTES: u32 = 0x0042_0125;
+    defaults_info.with_value(|v| match v {
+        ValueView::Structure(st) => st.children().iter().all(|child| {
+            if child.tag().raw() != OBJECT_DEFAULTS {
+                return true;
+            }
+            child.with_value(|od| match od {
+                ValueView::Structure(od_st) => od_st.children().iter().all(|od_child| {
+                    od_child.tag().raw() != ATTRIBUTES
+                        || od_child.with_value(|av| match av {
+                            ValueView::Structure(attrs_st) => {
+                                crate::attribute::validate_attributes_structure_for_version(
+                                    &attrs_st, version,
+                                )
+                            }
+                            _ => false,
+                        })
+                }),
+                _ => false,
+            })
+        }),
+        _ => false,
+    })
 }
 
 pub(crate) fn extension_information_is_well_formed(

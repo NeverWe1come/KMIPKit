@@ -307,7 +307,7 @@ fn key_information_identifier_encodings_follow_kmip_2_1_and_3_0() {
         0x0042_0094,
         Value::identifier("key".to_owned()),
     );
-    assert!(kmipkit_protocol::EncryptionKeyInformation::try_from_item(identifier).is_err());
+    assert!(kmipkit_protocol::EncryptionKeyInformation::try_from_item(identifier).is_ok());
 }
 
 #[test]

@@ -200,12 +200,14 @@ impl ExportResponse {
         }
         if !attributes.with_value(|v| match v {
             ValueView::Structure(st) => {
-                crate::attribute::validate_attributes_uid_for_version(st.children(), version)
+                crate::attribute::validate_attributes_structure_for_version(&st, version)
             }
             _ => false,
         }) {
             return Err(ExportError::MalformedSuccessPayload);
         }
+        crate::ManagedObject::validate_item_for_version(object_type, &object, version)
+            .map_err(|_| ExportError::MalformedSuccessPayload)?;
         Ok(Self {
             result,
             object_type: Some(object_type),

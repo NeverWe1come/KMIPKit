@@ -92,7 +92,7 @@ impl KeyBlock {
 
     /// Reads a source-ordered Key Block while retaining its complete TTLV tree.
     pub fn try_from_item(item: Item) -> Result<Self, ManagedObjectError> {
-        let parsed = parse_key_block(&item)?;
+        let parsed = parse_key_block(&item, None)?;
         Ok(Self {
             key_format_type: parsed.key_format_type,
             key_compression_type: parsed.key_compression_type,
@@ -105,19 +105,22 @@ impl KeyBlock {
         })
     }
 
-    pub(crate) fn validate_item(item: &Item) -> Result<(), ManagedObjectError> {
-        parse_key_block(item).map(|_| ())
+    pub(crate) fn validate_item_for_version(
+        item: &Item,
+        version: Option<crate::ProtocolVersion>,
+    ) -> Result<(), ManagedObjectError> {
+        parse_key_block(item, version).map(|_| ())
     }
 
     pub(crate) fn has_cryptographic_properties_item(
         item: &Item,
     ) -> Result<bool, ManagedObjectError> {
-        let parsed = parse_key_block(item)?;
+        let parsed = parse_key_block(item, None)?;
         Ok(parsed.cryptographic_algorithm.is_some() || parsed.cryptographic_length.is_some())
     }
 
     pub(crate) fn has_key_value_item(item: &Item) -> Result<bool, ManagedObjectError> {
-        parse_key_block(item).map(|parsed| parsed.key_value_present)
+        parse_key_block(item, None).map(|parsed| parsed.key_value_present)
     }
 
     /// Returns the source-preserving Key Format Type.
@@ -216,7 +219,7 @@ impl KeyBlock {
                 return Err(ManagedObjectError::InvalidFieldCombination);
             }
             let rebuilt = self.snapshot_item()?;
-            parse_key_block(&rebuilt)?;
+            parse_key_block(&rebuilt, None)?;
             return Ok(rebuilt);
         }
         if self.cryptographic_algorithm.is_some() != self.cryptographic_length.is_some() {
@@ -375,7 +378,10 @@ fn clone_key_value(value: &StoredKeyBlockValue) -> Result<Item, ManagedObjectErr
 }
 
 #[allow(clippy::too_many_lines)] // Table 12 validation stays in one ordered borrowed pass to avoid cloning secret descendants.
-fn parse_key_block(item: &Item) -> Result<ParsedKeyBlock, ManagedObjectError> {
+fn parse_key_block(
+    item: &Item,
+    version: Option<crate::ProtocolVersion>,
+) -> Result<ParsedKeyBlock, ManagedObjectError> {
     if item.tag().raw() != KEY_BLOCK || item.item_type() != ItemType::Structure {
         return Err(ManagedObjectError::InvalidStructure);
     }
@@ -471,7 +477,7 @@ fn parse_key_block(item: &Item) -> Result<ParsedKeyBlock, ManagedObjectError> {
                 .iter()
                 .find(|child| child.tag().raw() == KEY_VALUE)
                 .ok_or(ManagedObjectError::MissingRequiredField)?;
-            KeyValue::validate_item(key_value, format.raw())?;
+            KeyValue::validate_item_for_version(key_value, format.raw(), version)?;
         }
         Ok(ParsedKeyBlock {
             key_format_type: format,
@@ -542,6 +548,14 @@ impl KeyValue {
     }
 
     pub(crate) fn validate_item(item: &Item, format: u32) -> Result<(), ManagedObjectError> {
+        Self::validate_item_for_version(item, format, None)
+    }
+
+    pub(crate) fn validate_item_for_version(
+        item: &Item,
+        format: u32,
+        version: Option<crate::ProtocolVersion>,
+    ) -> Result<(), ManagedObjectError> {
         if item.tag().raw() != KEY_VALUE || item.item_type() != ItemType::Structure {
             return Err(ManagedObjectError::InvalidStructure);
         }
@@ -574,6 +588,15 @@ impl KeyValue {
                             || child.item_type() != ItemType::Structure
                         {
                             return Err(ManagedObjectError::IncorrectFieldOrder);
+                        }
+                        let valid_attrs = child.as_structure().is_some_and(|st| match version {
+                            Some(v) => {
+                                crate::attribute::validate_attributes_structure_for_version(&st, v)
+                            }
+                            None => crate::attribute::validate_attributes_structure(&st),
+                        });
+                        if !valid_attrs {
+                            return Err(ManagedObjectError::InvalidStructure);
                         }
                         found_attributes = true;
                     }

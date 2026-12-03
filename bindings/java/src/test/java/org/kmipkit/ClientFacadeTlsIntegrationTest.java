@@ -6191,7 +6191,11 @@ final class ClientFacadeTlsIntegrationTest {
         byte[] exportObject = structure(0x0042_008f,
                 structure(0x0042_0040,
                         enumeration(0x0042_0042, 0xfedc_ba98),
-                        item(0x0042_0045, 8, "KMIPKit-export-sentinel".getBytes(StandardCharsets.US_ASCII))));
+                        item(0x0042_0045, 8, "KMIPKit-export-sentinel".getBytes(StandardCharsets.US_ASCII)),
+                        structure(0x0042_0046,
+                                enumeration(0x0042_009e, 1),
+                                structure(0x0042_0036,
+                                        item(0x0042_0094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII))))));
         byte[] exportPayload = structure(0x42007c,
                 enumeration(0x0042_0057, 2),
                 item(0x0042_0094, 7, "export-secret-id".getBytes(StandardCharsets.UTF_8)),
@@ -6740,7 +6744,12 @@ final class ClientFacadeTlsIntegrationTest {
         byte[] attributes = structure(0x420125, enumeration(0x42001d, 1));
         byte[] anyObject = structure(0x42008f,
                 structure(0x420040,
-                        item(0x420045, 8, "KMIPKit-export-fixture".getBytes(StandardCharsets.US_ASCII))));
+                        enumeration(0x420042, 1),
+                        item(0x420045, 8, "KMIPKit-export-fixture".getBytes(StandardCharsets.US_ASCII)),
+                        structure(0x420046,
+                                enumeration(0x42009e, 1),
+                                structure(0x420036,
+                                        item(0x420094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII))))));
         byte[] payload = structure(0x42007c,
                 enumeration(0x420057, 2),
                 item(0x420094, 7, "export-fixture".getBytes(StandardCharsets.UTF_8)),
@@ -6761,8 +6770,13 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x42000d, 2, integer(1)));
         byte[] object = structure(0x42008f,
                 structure(0x420040,
+                        enumeration(0x420042, 1),
                         item(0x420045, 8,
-                                "KMIPKit-get-fixture".getBytes(StandardCharsets.US_ASCII))));
+                                "KMIPKit-get-fixture".getBytes(StandardCharsets.US_ASCII)),
+                        structure(0x420046,
+                                enumeration(0x42009e, 1),
+                                structure(0x420036,
+                                        item(0x420094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII))))));
         byte[] payload = structure(0x42007c,
                 enumeration(0x420057, 2),
                 item(0x420094, 7, "get-fixture-key".getBytes(StandardCharsets.US_ASCII)),
@@ -6785,7 +6799,12 @@ final class ClientFacadeTlsIntegrationTest {
             case 1 -> structure(0x42007c, enumeration(0x420057, 2), identifier);
             case 10 -> structure(0x42007c, enumeration(0x420057, 2), identifier,
                     structure(0x42008f, structure(0x420040,
-                            item(0x420045, 8, "fluent-key-material".getBytes(StandardCharsets.US_ASCII)))));
+                            enumeration(0x420042, 1),
+                            item(0x420045, 8, "fluent-key-material".getBytes(StandardCharsets.US_ASCII)),
+                            structure(0x420046,
+                                    enumeration(0x42009e, 1),
+                                    structure(0x420036,
+                                            item(0x420094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII)))))));
             case 20 -> structure(0x42007c, identifier);
             case 0x08, 0x12, 0x13, 0x15, 0x16 -> structure(0x42007c, identifier);
             case 0x3b -> structure(0x42007c);

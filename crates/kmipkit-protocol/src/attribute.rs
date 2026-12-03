@@ -745,6 +745,23 @@ pub(crate) fn is_valid_attribute_reference_tag(
     ver >= policy.min_version && policy.max_version.is_none_or(|max| ver <= max)
 }
 
+/// Returns `true` when `item` (or any descendant) uses a KMIP 3.0-only TTLV
+/// `ItemType` (`Identifier` `0x0C`, `Reference` `0x0D`, `Name Reference` `0x0E`).
+pub(crate) fn item_contains_v3_only_type(item: &Item) -> bool {
+    if matches!(
+        item.item_type(),
+        kmipkit_ttlv::ItemType::Identifier
+            | kmipkit_ttlv::ItemType::Reference
+            | kmipkit_ttlv::ItemType::NameReference
+    ) {
+        return true;
+    }
+    item.with_value(|value| match value {
+        ValueView::Structure(st) => st.children().iter().any(item_contains_v3_only_type),
+        _ => false,
+    })
+}
+
 /// Validates that any `Unique Identifier` attribute (`0x0042_0094`) inside a
 /// response `Attributes` structure uses the exact TTLV type required by
 /// `version` (`Text String` in 2.0/2.1; `Identifier` in 3.0+).
@@ -791,6 +808,50 @@ pub(crate) fn validate_attributes_structure(attrs: &StructureView<'_>) -> bool {
     }
 
     true
+}
+
+/// Validates parsed `Attributes` items against `version`, enforcing strict
+/// catalogued types, `Unique Identifier` wire type, KMIP 3.0-only `ItemType`
+/// rejection in 2.0/2.1, and `VersionGate` attribute tag availability.
+pub(crate) fn validate_attributes_items_for_version(
+    items: &[Item],
+    version: crate::ProtocolVersion,
+) -> bool {
+    if !validate_attributes_uid_for_version(items, version) {
+        return false;
+    }
+    if version.major() < 3 && items.iter().any(item_contains_v3_only_type) {
+        return false;
+    }
+    for field in items {
+        if validate_catalogued_item_type(field).is_err() {
+            return false;
+        }
+        let tag = field.tag().raw();
+        if tag == 0x0042_0008 {
+            if !field
+                .as_structure()
+                .is_some_and(|st| validate_vendor_attribute(&st).is_ok())
+            {
+                return false;
+            }
+            continue;
+        }
+        if !is_vendor_extension_tag(tag) && crate::VersionGate::validate_tag(version, tag).is_err()
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Validates a KMIP `Attributes` structure strictly against `version`.
+pub(crate) fn validate_attributes_structure_for_version(
+    attrs: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> bool {
+    validate_attributes_structure(attrs)
+        && validate_attributes_items_for_version(attrs.children(), version)
 }
 
 pub(crate) fn is_empty_or_extension_only_payload(payload: &StructureView<'_>) -> bool {

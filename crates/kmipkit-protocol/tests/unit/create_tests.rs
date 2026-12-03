@@ -451,11 +451,7 @@ fn response_preserves_unknown_object_type_and_all_unique_identifier_wire_forms()
         Some(&UniqueIdentifier::TextString("id-001".to_owned()))
     );
 
-    for bad_identifier in [
-        Value::enumeration(0xf001_0001),
-        Value::integer(-17),
-        Value::identifier("id-001".to_owned()),
-    ] {
+    for bad_identifier in [Value::enumeration(0xf001_0001), Value::integer(-17)] {
         let message = response_for_payload(success_payload(
             Value::enumeration(0xf002_0001),
             bad_identifier,

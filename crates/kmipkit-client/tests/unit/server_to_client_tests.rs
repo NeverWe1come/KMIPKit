@@ -1614,3 +1614,172 @@ fn s2c_query_dispatcher_never_emits_incomplete_success() {
         }
     }
 }
+
+#[test]
+fn s2c_notify_and_put_enforce_versioned_attributes_before_handler() {
+    struct GuardedHandler {
+        notify_called: bool,
+        put_called: bool,
+    }
+
+    impl ServerRequestHandler for GuardedHandler {
+        fn handle_discover_versions(
+            &mut self,
+            _request: &ServerDiscoverVersionsRequest,
+        ) -> Result<ServerDiscoverVersionsResponse, KmipOperationResult> {
+            unreachable!("not called")
+        }
+        fn handle_notify(
+            &mut self,
+            _request: &ServerNotifyRequest,
+        ) -> Result<ServerNotifyResponse, KmipOperationResult> {
+            self.notify_called = true;
+            Ok(ServerNotifyResponse::new())
+        }
+        fn handle_put(
+            &mut self,
+            _request: &ServerPutRequest,
+        ) -> Result<ServerPutResponse, KmipOperationResult> {
+            self.put_called = true;
+            Ok(ServerPutResponse::new())
+        }
+        fn handle_query(
+            &mut self,
+            _request: &ServerQueryRequest,
+        ) -> Result<ServerQueryResponse, KmipOperationResult> {
+            unreachable!("not called")
+        }
+        fn handle_set_endpoint_role(
+            &mut self,
+            _request: &SetEndpointRoleRequest,
+        ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
+            unreachable!("not called")
+        }
+    }
+
+    let valid_put_sym_key = r#"
+        <SymmetricKey>
+            <KeyBlock>
+                <KeyFormatType type="Enumeration" value="Raw"/>
+            </KeyBlock>
+        </SymmetricKey>
+    "#;
+
+    // In 2.0 and 2.1: Group Link (Reference), Certificate Link (Reference), Public Key Link (Reference),
+    // and valid 2.x UniqueIdentifier encoded as Reference / Identifier / NameReference must all fail
+    // BEFORE invoking the handler.
+    let bad_2x_attrs = [
+        r#"<GroupLink type="Reference" value="grp-1"/>"#,
+        r#"<CertificateLink type="Reference" value="cert-1"/>"#,
+        r#"<PublicKeyLink type="Reference" value="pub-1"/>"#,
+        r#"<UniqueIdentifier type="Reference" value="uid-1"/>"#,
+        r#"<UniqueIdentifier type="Identifier" value="uid-1"/>"#,
+        r#"<UniqueIdentifier type="NameReference" value="uid-1"/>"#,
+    ];
+
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
+        for attr_xml in bad_2x_attrs {
+            let notify_payload = format!(
+                r#"<UniqueIdentifier type="TextString" value="obj-1"/><Attributes>{attr_xml}</Attributes>"#
+            );
+            let notify_batch = single_incoming_xml(version, "", "Notify", &notify_payload);
+            let mut handler = GuardedHandler {
+                notify_called: false,
+                put_called: false,
+            };
+            let resp = ServerRequestDispatcher::new()
+                .dispatch(&notify_batch, &mut handler)
+                .expect("dispatch succeeds with OperationFailed");
+            assert!(
+                !handler.notify_called,
+                "{version:?} {attr_xml}: Notify handler must not be called"
+            );
+            assert_eq!(
+                resp.batch_items()
+                    .next()
+                    .unwrap()
+                    .result_status()
+                    .unwrap()
+                    .raw(),
+                1
+            );
+
+            let put_payload = format!(
+                r#"<UniqueIdentifier type="TextString" value="obj-1"/><PutFunction type="Enumeration" value="New"/>{valid_put_sym_key}<Attributes>{attr_xml}</Attributes>"#
+            );
+            let put_batch = single_incoming_xml(version, "", "Put", &put_payload);
+            let mut handler = GuardedHandler {
+                notify_called: false,
+                put_called: false,
+            };
+            let resp = ServerRequestDispatcher::new()
+                .dispatch(&put_batch, &mut handler)
+                .expect("dispatch succeeds with OperationFailed");
+            assert!(
+                !handler.put_called,
+                "{version:?} {attr_xml}: Put handler must not be called"
+            );
+            assert_eq!(
+                resp.batch_items()
+                    .next()
+                    .unwrap()
+                    .result_status()
+                    .unwrap()
+                    .raw(),
+                1
+            );
+        }
+    }
+
+    // Positive control in KMIP 3.0 CSD02: Notify and Put accept Group Link with type Reference
+    let v3 = ProtocolVersion::V3_0;
+    let notify_v3 = single_incoming_xml(
+        v3,
+        "",
+        "Notify",
+        r#"<UniqueIdentifier type="Identifier" value="obj-1"/><Attributes><GroupLink type="Reference" value="grp-1"/></Attributes>"#,
+    );
+    let mut handler = GuardedHandler {
+        notify_called: false,
+        put_called: false,
+    };
+    let resp = ServerRequestDispatcher::new()
+        .dispatch(&notify_v3, &mut handler)
+        .expect("v3 Notify dispatch");
+    assert!(handler.notify_called);
+    assert_eq!(
+        resp.batch_items()
+            .next()
+            .unwrap()
+            .result_status()
+            .unwrap()
+            .raw(),
+        0
+    );
+
+    let put_v3 = single_incoming_xml(
+        v3,
+        "",
+        "Put",
+        &format!(
+            r#"<UniqueIdentifier type="Identifier" value="obj-1"/><PutFunction type="Enumeration" value="New"/>{valid_put_sym_key}<Attributes><GroupLink type="Reference" value="grp-1"/></Attributes>"#
+        ),
+    );
+    let mut handler = GuardedHandler {
+        notify_called: false,
+        put_called: false,
+    };
+    let resp = ServerRequestDispatcher::new()
+        .dispatch(&put_v3, &mut handler)
+        .expect("v3 Put dispatch");
+    assert!(handler.put_called);
+    assert_eq!(
+        resp.batch_items()
+            .next()
+            .unwrap()
+            .result_status()
+            .unwrap()
+            .raw(),
+        0
+    );
+}

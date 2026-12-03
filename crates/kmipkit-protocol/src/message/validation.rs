@@ -416,6 +416,13 @@ pub(super) fn validate_response_message(
                 let is_v3 = header
                     .as_ref()
                     .is_some_and(|(_, h)| h.protocol_version.major() == 3);
+                if !is_v3 && crate::attribute::item_contains_v3_only_type(child) {
+                    return Err(error(
+                        MessageValidationErrorKind::InvalidFieldValue,
+                        Some(index),
+                        None,
+                    ));
+                }
                 with_structure(child, index, None, |view| {
                     validate_response_batch_item(&view, index, is_v3)
                 })?;

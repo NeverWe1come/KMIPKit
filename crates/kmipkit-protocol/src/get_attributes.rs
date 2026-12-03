@@ -171,7 +171,7 @@ impl GetAttributesResponse {
             return Err(GetAttributesError::MalformedSuccessPayload);
         }
         if let Some(attrs) = &attributes
-            && !crate::attribute::validate_attributes_uid_for_version(attrs.as_items(), version)
+            && !crate::attribute::validate_attributes_items_for_version(attrs.as_items(), version)
         {
             return Err(GetAttributesError::MalformedSuccessPayload);
         }

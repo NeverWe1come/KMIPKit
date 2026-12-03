@@ -314,9 +314,12 @@ impl GetResponse {
         let (object_type, unique_identifier, object) = item
             .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(GetError::MissingSuccessPayload)??;
-        if !unique_identifier.is_valid_response_identifier_for_version(item.protocol_version()) {
+        let version = item.protocol_version();
+        if !unique_identifier.is_valid_response_identifier_for_version(version) {
             return Err(GetError::MalformedSuccessPayload);
         }
+        crate::ManagedObject::validate_item_for_version(object_type, &object, version)
+            .map_err(|_| GetError::MalformedSuccessPayload)?;
         Ok(Self {
             result,
             object_type: Some(object_type),

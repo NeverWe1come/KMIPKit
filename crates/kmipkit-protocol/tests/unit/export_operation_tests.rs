@@ -277,21 +277,10 @@ fn export_response_exposes_typed_managed_object_and_key_block() {
             item(SYMMETRIC_KEY, Value::structure(structure([]))),
         ])),
     );
-    let malformed_response =
-        ExportResponse::try_from_response_item(response_item(&malformed_message))
-            .expect("generic Export parser retains an object for typed validation");
-    assert!(
-        malformed_response
-            .managed_object()
-            .expect("success response includes the object")
-            .is_err()
-    );
-    assert!(
-        malformed_response
-            .key_block()
-            .expect("success response includes the object")
-            .is_err()
-    );
+    assert!(matches!(
+        ExportResponse::try_from_response_item(response_item(&malformed_message)),
+        Err(ExportError::MalformedSuccessPayload)
+    ));
 }
 
 #[test]

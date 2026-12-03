@@ -5619,7 +5619,13 @@ fn ffi_locate_response_clears_payload_for_failure_and_wrong_operation() {
         vec![
             ttlv_enumeration(0x0042_0057, 2),
             ttlv_item(0x0042_0094, 0x07, b"object-id"),
-            ttlv_structure(0x0042_008f, []),
+            ttlv_structure(
+                0x0042_008f,
+                [ttlv_structure(
+                    0x0042_0040,
+                    [ttlv_enumeration(0x0042_0042, 1)],
+                )],
+            ),
         ],
     );
     present = u8::MAX;
