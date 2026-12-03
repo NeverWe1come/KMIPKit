@@ -1368,8 +1368,13 @@ fn put_validates_required_fields_and_preserves_a_v3_reference() {
         } else {
             r#"<BatchCount type="Integer" value="1"/>"#
         };
+        let uid_type = if major >= 3 {
+            "Identifier"
+        } else {
+            "TextString"
+        };
         let doc = format!(
-            r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/></ProtocolVersion>{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="TextString" value="new-object"/>{fields}</RequestPayload></BatchItem></RequestMessage>"#
+            r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/></ProtocolVersion>{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="new-object"/>{fields}</RequestPayload></BatchItem></RequestMessage>"#
         );
         IncomingServerBatch::from_encoded_bytes(
             doc.as_bytes(),

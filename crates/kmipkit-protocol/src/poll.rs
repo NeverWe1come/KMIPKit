@@ -401,7 +401,11 @@ pub fn validate_ephemeral_response_identifiers_for_version(
     if !count_valid {
         return false;
     }
-    let mut seen_uids: Vec<String> = Vec::new();
+    let mut seen_uids: std::collections::HashSet<String> = if operation == 0x0000_0028 {
+        std::collections::HashSet::with_capacity(fields.len())
+    } else {
+        std::collections::HashSet::new()
+    };
     for field in fields {
         if field.tag().raw() != EPHEMERAL_UID {
             return false;
@@ -413,10 +417,9 @@ pub fn validate_ephemeral_response_identifiers_for_version(
             let Some(text) = uid.as_text() else {
                 return false;
             };
-            if seen_uids.iter().any(|existing| existing == text) {
+            if !seen_uids.insert(text.to_owned()) {
                 return false;
             }
-            seen_uids.push(text.to_owned());
         }
     }
     true

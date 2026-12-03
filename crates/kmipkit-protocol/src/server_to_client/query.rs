@@ -286,6 +286,19 @@ impl ServerCapabilities {
     }
 }
 
+/// Returns whether `function` is permitted in Server-to-Client `Query` (§6.2.4):
+/// the 11 S2C Query Function values (`0x01..=0x03`, `0x05..=0x0C`) plus
+/// vendor extensions (`0x8000_0000..=0x8FFF_FFFF`).
+#[must_use]
+pub const fn is_valid_s2c_query_function(function: QueryFunction) -> bool {
+    matches!(
+        function.raw(),
+        0x0000_0001..=0x0000_0003
+            | 0x0000_0005..=0x0000_000C
+            | 0x8000_0000..=0x8FFF_FFFF
+    )
+}
+
 /// A server-to-client Query request (§6.2.4).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ServerQueryRequest {
@@ -303,6 +316,36 @@ impl ServerQueryRequest {
     #[must_use]
     pub fn query_functions(&self) -> &[QueryFunction] {
         &self.query_functions
+    }
+
+    /// Validates that every requested `Query Function` is permitted in S2C (§6.2.4)
+    /// and encodes the request payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ProtocolError` if any `Query Function` is C2S-only or unassigned.
+    pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        let mut structure = Structure::new();
+        for &function in &self.query_functions {
+            if !is_valid_s2c_query_function(function) {
+                return Err(invalid_extension_information(
+                    "Query Function is not permitted in Server-to-Client Query",
+                ));
+            }
+            structure
+                .try_push(crate::asynchronous::item(
+                    QUERY_FUNCTION_TAG,
+                    Value::enumeration(function.raw()),
+                )?)
+                .map_err(|e| {
+                    ProtocolError::new(
+                        ProtocolErrorKind::InvalidValue,
+                        ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+        }
+        Ok(structure)
     }
 
     /// Parses a server-to-client Query request from a request batch item.
@@ -325,7 +368,11 @@ impl ServerQueryRequest {
                             _ => None,
                         });
                         if let Some(r) = raw {
-                            functions.push(QueryFunction::from_raw(r));
+                            let func = QueryFunction::from_raw(r);
+                            if !is_valid_s2c_query_function(func) {
+                                return None;
+                            }
+                            functions.push(func);
                         }
                     }
                 }

@@ -40,6 +40,25 @@ impl ServerNotifyRequest {
         }
     }
 
+    /// Sets the explicit typed `Unique Identifier` (preserving KMIP 3.0 `Identifier` /
+    /// `Reference` / `Name Reference` or indirect forms).
+    #[must_use]
+    pub fn with_unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        if let Some(text) = value.as_text() {
+            self.unique_identifier = text.to_owned();
+        }
+        self.unique_identifier_value = Some(value);
+        self
+    }
+
+    /// Sets explicit `Attribute Reference` items (Enumeration or Vendor Attribute Structure)
+    /// to emit in `Deleted Attribute` / `Attribute Reference` positions.
+    #[must_use]
+    pub fn with_attribute_reference_items(mut self, items: Vec<Item>) -> Self {
+        self.attribute_reference_items = items;
+        self
+    }
+
     /// Returns the received Unique Identifier in its original encoding.
     ///
     /// [`Self::unique_identifier`] holds its text form (Text String,
@@ -86,8 +105,35 @@ impl ServerNotifyRequest {
         &self,
         version: crate::ProtocolVersion,
     ) -> Result<Structure, ProtocolError> {
-        let uid = if let Some(uid) = &self.unique_identifier_value {
-            uid.clone().for_major_version(version.major())
+        let uid = if let Some(explicit) = &self.unique_identifier_value {
+            let valid_for_version = if version.major() >= 3 {
+                matches!(
+                    explicit,
+                    UniqueIdentifier::Identifier(_)
+                        | UniqueIdentifier::Reference(_)
+                        | UniqueIdentifier::NameReference(_)
+                        | UniqueIdentifier::Enumeration(_)
+                        | UniqueIdentifier::Integer(_)
+                )
+            } else {
+                matches!(
+                    explicit,
+                    UniqueIdentifier::TextString(_)
+                        | UniqueIdentifier::Enumeration(_)
+                        | UniqueIdentifier::Integer(_)
+                )
+            };
+            if !valid_for_version {
+                return Err(ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "Notify Unique Identifier encoding is invalid for KMIP version",
+                    ),
+                ));
+            }
+            explicit.clone()
         } else if version.major() >= 3 {
             UniqueIdentifier::Identifier(self.unique_identifier.clone())
         } else {
@@ -148,6 +194,17 @@ impl ServerNotifyRequest {
         }
         if !self.attribute_reference_items.is_empty() {
             for attr_ref in &self.attribute_reference_items {
+                crate::AttributeReference::try_from_ttlv_item_for_version(attr_ref, Some(version))
+                    .map_err(|_| {
+                        ProtocolError::new(
+                            crate::ProtocolErrorKind::InvalidValue,
+                            crate::ProtocolCauseCategory::InvalidValue,
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                "Notify Attribute Reference is invalid for KMIP version",
+                            ),
+                        )
+                    })?;
                 let cloned = attr_ref.try_clone().map_err(|e| {
                     ProtocolError::new(
                         crate::ProtocolErrorKind::InvalidValue,
@@ -166,18 +223,28 @@ impl ServerNotifyRequest {
         } else {
             for attr_ref in &self.deleted_attribute_references {
                 let cloned = crate::attribute::clone_structure(&attr_ref.view())?;
-                structure
-                    .try_push(crate::asynchronous::item(
-                        DELETED_ATTRIBUTE_REFERENCE,
-                        kmipkit_ttlv::Value::structure(cloned),
-                    )?)
-                    .map_err(|e| {
+                let item = crate::asynchronous::item(
+                    DELETED_ATTRIBUTE_REFERENCE,
+                    kmipkit_ttlv::Value::structure(cloned),
+                )?;
+                crate::AttributeReference::try_from_ttlv_item_for_version(&item, Some(version))
+                    .map_err(|_| {
                         ProtocolError::new(
                             crate::ProtocolErrorKind::InvalidValue,
                             crate::ProtocolCauseCategory::InvalidValue,
-                            e,
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                "Notify Attribute Reference is invalid for KMIP version",
+                            ),
                         )
                     })?;
+                structure.try_push(item).map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
             }
         }
         Ok(structure)

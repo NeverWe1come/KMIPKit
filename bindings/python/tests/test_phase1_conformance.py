@@ -145,7 +145,7 @@ def test_derive_key_with_id_placeholder_and_set_endpoint_role_strictness() -> No
 
 
 def test_query_functions_beyond_32_bits_and_vendor_codes() -> None:
-    high_fn = 35
+    high_fn = 0x0C
     vendor_fn = 0x8000_0001
     query_payload = _ttlv_item(
         0x0042_0074, 0x05, struct.pack(">i", 1)

@@ -90,7 +90,7 @@ final class Phase1ConformanceTest {
     @Test
     void queryFunctionsBeyond32AndPutReplacedIdentifierTypeAreExposed() throws Exception {
         CodecLimits limits = CodecLimits.defaults();
-        long highFn = 35L;
+        long highFn = 0x0CL;
         long vendorFn = 0x8000_0001L;
 
         ByteArrayOutputStream qPayload = new ByteArrayOutputStream();

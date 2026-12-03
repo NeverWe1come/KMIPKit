@@ -1291,8 +1291,9 @@ impl RoleReversedSession {
         limits: &CodecLimits,
         timeout: Option<Duration>,
     ) -> Result<kmipkit_protocol::QueryResponse, ClientError> {
-        let request = kmipkit_protocol::QueryRequest::new(functions.to_vec());
-        let payload = request.to_ttlv_payload().map_err(map_protocol_err)?;
+        let payload = ServerQueryRequest::new(functions.to_vec())
+            .to_ttlv_payload()
+            .map_err(map_protocol_err)?;
         let response =
             self.execute_s2c_single(version, QUERY_OPERATION, None, payload, limits, timeout)?;
         let item = response
@@ -1304,6 +1305,14 @@ impl RoleReversedSession {
         parsed
             .validate_requested_functions(functions)
             .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
+        if parsed.result().status().raw() == 0
+            && functions.contains(&kmipkit_protocol::QueryFunction::SERVER_INFORMATION)
+            && (parsed.vendor_identification().is_none() || parsed.server_information().is_none())
+        {
+            return Err(map_protocol_err(make_protocol_error(
+                "S2C Query Server Information requires both Vendor Identification and Server Information",
+            )));
+        }
         Ok(parsed)
     }
 
@@ -1494,6 +1503,16 @@ impl RoleReversedSession {
                 "S2C response operation does not match request",
             )));
         }
+        for index in 0..item.message_extension_count() {
+            let extension = item.message_extension(index).ok_or_else(|| {
+                map_protocol_err(make_protocol_error("missing validated message extension"))
+            })?;
+            if extension.criticality_indicator() != Some(false) {
+                return Err(map_protocol_err(make_protocol_error(
+                    "unknown critical message extension in S2C response",
+                )));
+            }
+        }
         let echoed_id = item.with_unique_batch_item_id(<[u8]>::to_vec);
         if echoed_id.as_deref() != unique_batch_item_id {
             return Err(map_protocol_err(make_protocol_error(
@@ -1513,22 +1532,17 @@ fn parse_empty_s2c_result(
             "unexpected S2C response operation",
         )));
     }
+    if item.with_response_payload(|_| ()).is_some() {
+        return Err(map_protocol_err(make_protocol_error(
+            "S2C Notify and Put responses must omit Response Payload",
+        )));
+    }
     let status = item
         .result_status()
         .ok_or_else(|| map_protocol_err(make_protocol_error("missing Result Status")))?;
     let msg = item.with_result_message(|t| kmipkit_protocol::ResultMessage::new(t.to_owned()));
     let result = KmipOperationResult::new(status, item.result_reason(), msg)
         .map_err(|e| map_protocol_err(make_protocol_error(e)))?;
-    if status.raw() == 0 {
-        let non_empty = item
-            .with_response_payload(|p| !p.children().is_empty())
-            .unwrap_or(false);
-        if non_empty {
-            return Err(map_protocol_err(make_protocol_error(
-                "S2C success response payload must be empty",
-            )));
-        }
-    }
     Ok(result)
 }
 

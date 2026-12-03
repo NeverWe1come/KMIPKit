@@ -6767,3 +6767,372 @@ fn workstreams_1_to_6_conformance_rules_across_versions() {
         .is_err()
     );
 }
+
+#[test]
+fn raw_key_accepts_crypto_properties_in_key_value_attributes_and_enforces_hmac_and_parity_free_lengths()
+ {
+    use kmipkit_protocol::{ExportRequest, ServerPutRequest};
+
+    let limits = CodecLimits::defaults();
+    let uid_for = |version: ProtocolVersion| {
+        if version == ProtocolVersion::V3_0 {
+            test_item(0x0042_0094, Value::identifier("k-raw".to_owned()))
+        } else {
+            test_item(0x0042_0094, Value::text_string("k-raw".to_owned()))
+        }
+    };
+    let req_uid_for = |version: ProtocolVersion| {
+        if version == ProtocolVersion::V3_0 {
+            UniqueIdentifier::Identifier("k-raw".to_owned())
+        } else {
+            UniqueIdentifier::TextString("k-raw".to_owned())
+        }
+    };
+    let make_sym_key_kv_attrs = |alg: u32, bits: i32, bytes: Vec<u8>| {
+        test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(1)),
+                    test_item(
+                        0x0042_0045,
+                        Value::structure(test_structure([
+                            test_item(0x0042_0043, Value::byte_string(bytes)),
+                            test_item(
+                                0x0042_0125,
+                                Value::structure(test_structure([
+                                    test_item(0x0042_0028, Value::enumeration(alg)),
+                                    test_item(0x0042_002A, Value::integer(bits)),
+                                ])),
+                            ),
+                        ])),
+                    ),
+                ])),
+            )])),
+        )
+    };
+    let make_sym_key_kb_and_kv =
+        |kb_alg: u32, kb_bits: i32, kv_alg: u32, kv_bits: i32, bytes: Vec<u8>| {
+            test_item(
+                0x0042_008F,
+                Value::structure(test_structure([test_item(
+                    0x0042_0040,
+                    Value::structure(test_structure([
+                        test_item(0x0042_0042, Value::enumeration(1)),
+                        test_item(
+                            0x0042_0045,
+                            Value::structure(test_structure([
+                                test_item(0x0042_0043, Value::byte_string(bytes)),
+                                test_item(
+                                    0x0042_0125,
+                                    Value::structure(test_structure([
+                                        test_item(0x0042_0028, Value::enumeration(kv_alg)),
+                                        test_item(0x0042_002A, Value::integer(kv_bits)),
+                                    ])),
+                                ),
+                            ])),
+                        ),
+                        test_item(0x0042_0028, Value::enumeration(kb_alg)),
+                        test_item(0x0042_002A, Value::integer(kb_bits)),
+                    ])),
+                )])),
+            )
+        };
+    let make_sym_key_kb_only = |alg: u32, bits: i32, bytes: Vec<u8>| {
+        test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(1)),
+                    test_item(
+                        0x0042_0045,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0043,
+                            Value::byte_string(bytes),
+                        )])),
+                    ),
+                    test_item(0x0042_0028, Value::enumeration(alg)),
+                    test_item(0x0042_002A, Value::integer(bits)),
+                ])),
+            )])),
+        )
+    };
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // 1. Positive regression: AES-128 Raw with CryptographicAlgorithm + Length only in KeyValue -> Attributes
+        for op in [0x0A_u32, 0x2B_u32] {
+            let mut fields = vec![
+                test_item(0x0042_0057, Value::enumeration(2)),
+                uid_for(version),
+            ];
+            if op == 0x2B {
+                fields.push(test_item(0x0042_0125, Value::structure(test_structure([]))));
+            }
+            fields.push(make_sym_key_kv_attrs(3, 128, vec![0xAA; 16]));
+            let resp = response(version, op, 0, None, None, Some(test_structure(fields)));
+            let (mut client, _, _) = client_for(fixture(resp));
+            let req = if op == 0x0A {
+                ClientRequest::get(GetRequest::new().with_unique_identifier(req_uid_for(version)))
+            } else {
+                ClientRequest::export(
+                    ExportRequest::new().with_unique_identifier(req_uid_for(version)),
+                )
+            };
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(req)).with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok(),
+                "{version:?} op={op:#x} should accept AES Raw with attrs in KeyValue -> Attributes"
+            );
+        }
+
+        // Put S2C positive regression
+        let put_ok = ServerPutRequest::new(
+            kmipkit_protocol::server_to_client::PutFunction::NEW,
+            "k-raw".to_owned(),
+            None,
+            make_sym_key_kv_attrs(3, 128, vec![0xAA; 16]),
+            None,
+        );
+        assert!(put_ok.to_ttlv_payload_for_version(version).is_ok());
+
+        // 2. Contradictory metadata between KeyBlock and KeyValue -> Attributes must fail
+        let put_contradict = ServerPutRequest::new(
+            kmipkit_protocol::server_to_client::PutFunction::NEW,
+            "k-raw".to_owned(),
+            None,
+            make_sym_key_kb_and_kv(3, 128, 3, 256, vec![0xAA; 16]),
+            None,
+        );
+        assert!(put_contradict.to_ttlv_payload_for_version(version).is_err());
+
+        // 3. HMAC-SHA256 (0x09) 16-byte declared as 256-bit must fail (both in KeyBlock and KeyValue -> Attributes)
+        for bad_hmac in [
+            make_sym_key_kb_only(0x09, 256, vec![0x11; 16]),
+            make_sym_key_kv_attrs(0x09, 256, vec![0x11; 16]),
+            make_sym_key_kv_attrs(0x1E, 256, vec![0x11; 16]), // ChaCha20Poly1305 mismatch
+            make_sym_key_kb_only(0x19, 128, vec![0x11; 24]),  // Twofish mismatch
+        ] {
+            let resp = response(
+                version,
+                0x0A,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    test_item(0x0042_0057, Value::enumeration(2)),
+                    uid_for(version),
+                    bad_hmac,
+                ])),
+            );
+            let (mut client, _, _) = client_for(fixture(resp));
+            assert!(
+                client
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                            GetRequest::new().with_unique_identifier(req_uid_for(version)),
+                        )))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+        }
+
+        // 4. Positive controls: HMAC-SHA256 16B/128b, 32B/256b, and DES (0x01) parity-tolerant
+        for (alg, bits, bytes) in [
+            (0x09_u32, 128_i32, vec![0x22_u8; 16]),
+            (0x09_u32, 256_i32, vec![0x22_u8; 32]),
+            (0x01_u32, 56_i32, vec![0x22_u8; 8]),
+        ] {
+            let put_pos = ServerPutRequest::new(
+                kmipkit_protocol::server_to_client::PutFunction::NEW,
+                "k-raw".to_owned(),
+                None,
+                make_sym_key_kv_attrs(alg, bits, bytes),
+                None,
+            );
+            assert!(put_pos.to_ttlv_payload_for_version(version).is_ok());
+        }
+    }
+}
+
+#[test]
+fn s2c_put_replace_preserves_v3_replaced_unique_identifier_and_query_notify_validate_inputs() {
+    use kmipkit_protocol::{ServerNotifyRequest, ServerPutRequest};
+
+    let valid_obj = test_item(
+        0x0042_008F,
+        Value::structure(test_structure([test_item(
+            0x0042_0040,
+            Value::structure(test_structure([test_item(
+                0x0042_0042,
+                Value::enumeration(2),
+            )])),
+        )])),
+    );
+    // Finding #4: Put Replace preserves Reference (0x0D), NameReference (0x0E), Identifier (0x0C) in 3.0 and rejects in 2.x
+    for (uid, expected_type) in [
+        (
+            UniqueIdentifier::Reference("ref-target".to_owned()),
+            kmipkit_ttlv::ItemType::Reference,
+        ),
+        (
+            UniqueIdentifier::NameReference("name-target".to_owned()),
+            kmipkit_ttlv::ItemType::NameReference,
+        ),
+        (
+            UniqueIdentifier::Identifier("id-target".to_owned()),
+            kmipkit_ttlv::ItemType::Identifier,
+        ),
+    ] {
+        let put_req = ServerPutRequest::new(
+            kmipkit_protocol::server_to_client::PutFunction::REPLACE,
+            "new-obj".to_owned(),
+            None,
+            valid_obj.try_clone().unwrap(),
+            None,
+        )
+        .with_replaced_unique_identifier_value(uid);
+        let payload_v3 = put_req
+            .to_ttlv_payload_for_version(ProtocolVersion::V3_0)
+            .expect("KMIP 3.0 accepts discriminated Replaced Unique Identifier");
+        let payload_view = payload_v3.view();
+        let replaced_item = payload_view
+            .children()
+            .iter()
+            .find(|c| c.tag().raw() == 0x0042_0076)
+            .expect("Replaced Unique Identifier emitted");
+        assert_eq!(replaced_item.item_type(), expected_type);
+        assert!(
+            put_req
+                .to_ttlv_payload_for_version(ProtocolVersion::V2_1)
+                .is_err()
+        );
+        assert!(
+            put_req
+                .to_ttlv_payload_for_version(ProtocolVersion::V2_0)
+                .is_err()
+        );
+    }
+
+    // Finding #6: S2C Query rejects C2S-only functions and accepts the 11 normative S2C functions
+    for disallowed in [0x04_u32, 0x0D_u32, 0x0E_u32, 0x0F_u32] {
+        let q = kmipkit_protocol::server_to_client::ServerQueryRequest::new(vec![
+            kmipkit_protocol::QueryFunction::from_raw(disallowed),
+        ]);
+        assert!(q.to_ttlv_payload().is_err());
+    }
+    let valid_s2c_funcs: Vec<_> = [1_u32, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]
+        .into_iter()
+        .map(kmipkit_protocol::QueryFunction::from_raw)
+        .collect();
+    assert!(
+        kmipkit_protocol::server_to_client::ServerQueryRequest::new(valid_s2c_funcs)
+            .to_ttlv_payload()
+            .is_ok()
+    );
+
+    // Finding #7: S2C Notify validates AttributeReference before transmit
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let bad_empty_ref =
+            ServerNotifyRequest::new("obj-1".to_owned(), None, vec![test_structure([])]);
+        assert!(bad_empty_ref.to_ttlv_payload_for_version(version).is_err());
+
+        let bad_tag_ref = ServerNotifyRequest::new("obj-1".to_owned(), None, Vec::new())
+            .with_attribute_reference_items(vec![test_item(
+                0x0042_013B,
+                Value::enumeration(0x0042_0001), // Activation Date is valid; 0x0000_0001 is not
+            )]);
+        assert!(bad_tag_ref.to_ttlv_payload_for_version(version).is_ok());
+
+        let bad_non_attr = ServerNotifyRequest::new("obj-1".to_owned(), None, Vec::new())
+            .with_attribute_reference_items(vec![test_item(
+                0x0042_013B,
+                Value::enumeration(0x0000_0001),
+            )]);
+        assert!(bad_non_attr.to_ttlv_payload_for_version(version).is_err());
+
+        let good_vendor_ref = ServerNotifyRequest::new(
+            "obj-1".to_owned(),
+            None,
+            vec![test_structure([
+                test_item(0x0042_009D, Value::text_string("Acme".to_owned())),
+                test_item(0x0042_000A, Value::text_string("Label".to_owned())),
+            ])],
+        );
+        assert!(good_vendor_ref.to_ttlv_payload_for_version(version).is_ok());
+    }
+}
+
+#[test]
+fn create_split_key_duplicate_detection_handles_positions_and_large_batches_linearly() {
+    use kmipkit_protocol::{AttributeSet, CreateSplitKeyRequest, ObjectType};
+
+    let limits = CodecLimits::new(16 * 1024 * 1024, 64, 400_000).unwrap();
+    let version = ProtocolVersion::V3_0;
+    let total = 20_000_usize;
+
+    // 20,000 distinct UIDs in Ephemeral 3.0 mode
+    let fields: Vec<_> = (0..total)
+        .map(|i| test_item(0x0042_0094, Value::identifier(format!("uid-{i}"))))
+        .collect();
+    assert!(
+        kmipkit_protocol::validate_ephemeral_response_identifiers_for_version(
+            0x0000_0028,
+            &fields,
+            Some(version),
+        )
+    );
+
+    // Duplicates at start, middle, and end in Ephemeral 3.0 mode
+    for dup_idx in [1_usize, total / 2, total - 1] {
+        let mut bad_fields: Vec<_> = (0..total)
+            .map(|i| test_item(0x0042_0094, Value::identifier(format!("uid-{i}"))))
+            .collect();
+        bad_fields[dup_idx] = test_item(0x0042_0094, Value::identifier("uid-0".to_owned()));
+        assert!(
+            !kmipkit_protocol::validate_ephemeral_response_identifiers_for_version(
+                0x0000_0028,
+                &bad_fields,
+                Some(version),
+            )
+        );
+    }
+
+    // 20,000 distinct UIDs in ordinary Create Split Key response
+    let payload = test_structure(
+        (0..total).map(|i| test_item(0x0042_0094, Value::identifier(format!("split-{i}")))),
+    );
+    let resp = response(version, 0x28, 0, None, None, Some(payload));
+    let (mut client, _, _) = client_for(fixture(resp));
+    let req = CreateSplitKeyRequest::new(
+        ObjectType::from_raw(2),
+        i32::try_from(total).unwrap(),
+        2,
+        kmipkit_protocol::SplitKeyMethod::XOR,
+        AttributeSet::new(),
+    );
+    assert!(
+        client
+            .execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::CreateSplitKey(req)))
+                    .with_protocol_version(version),
+                &limits,
+            )
+            .is_ok()
+    );
+}

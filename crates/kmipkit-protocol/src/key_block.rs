@@ -31,12 +31,7 @@ const PRIVATE_KEY_TAG: u32 = 0x0042_0064;
 const PUBLIC_KEY_TAG: u32 = 0x0042_006D;
 const SPLIT_KEY_TAG: u32 = 0x0042_0089;
 
-const ALG_AES: u32 = 0x0000_0003;
-const ALG_CAMELLIA: u32 = 0x0000_0011;
-const ALG_CHACHA20: u32 = 0x0000_001C;
-const ALG_ARIA: u32 = 0x0000_0029;
-const ALG_SEED: u32 = 0x0000_002A;
-const ALG_SM4: u32 = 0x0000_002D;
+use crate::named_values_generated::values::enumeration::cryptographic_algorithm as alg;
 
 /// Returns whether `raw` is a valid KMIP `Key Format Type` Enumeration for
 /// `version` (Table 461 in 2.0/2.1, Table 575 adding `Seed Private Key` in 3.0,
@@ -534,6 +529,94 @@ fn parse_key_block(
     })
 }
 
+fn extract_key_value_attribute_crypto_properties(
+    key_value: &Item,
+) -> Result<(Option<u32>, Option<i32>), ManagedObjectError> {
+    if key_value.item_type() != ItemType::Structure {
+        return Ok((None, None));
+    }
+    key_value.with_value(|value| {
+        let ValueView::Structure(kv_fields) = value else {
+            return Ok((None, None));
+        };
+        let Some(attrs) = kv_fields
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == ATTRIBUTES)
+        else {
+            return Ok((None, None));
+        };
+        attrs.with_value(|attrs_val| {
+            let ValueView::Structure(attrs_struct) = attrs_val else {
+                return Err(ManagedObjectError::InvalidStructure);
+            };
+            let mut alg_val = None;
+            let mut len_val = None;
+            for child in attrs_struct.children() {
+                match child.tag().raw() {
+                    CRYPTOGRAPHIC_ALGORITHM => {
+                        if alg_val.is_some() {
+                            return Err(ManagedObjectError::InvalidStructure);
+                        }
+                        let raw = child
+                            .with_value(|v| match v {
+                                ValueView::Enumeration(raw) => Some(*raw),
+                                _ => None,
+                            })
+                            .ok_or(ManagedObjectError::IncorrectFieldType)?;
+                        alg_val = Some(raw);
+                    }
+                    CRYPTOGRAPHIC_LENGTH => {
+                        if len_val.is_some() {
+                            return Err(ManagedObjectError::InvalidStructure);
+                        }
+                        let raw = child
+                            .with_value(|v| match v {
+                                ValueView::Integer(raw) => Some(*raw),
+                                _ => None,
+                            })
+                            .ok_or(ManagedObjectError::IncorrectFieldType)?;
+                        len_val = Some(raw);
+                    }
+                    _ => {}
+                }
+            }
+            Ok((alg_val, len_val))
+        })
+    })
+}
+
+fn resolve_effective_crypto_properties(
+    item: &Item,
+    parsed: &ParsedKeyBlock,
+) -> Result<(Option<u32>, Option<i32>), ManagedObjectError> {
+    let (kv_alg, kv_len) = item.with_value(|value| match value {
+        ValueView::Structure(structure) => structure
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == KEY_VALUE)
+            .map_or(
+                Ok((None, None)),
+                extract_key_value_attribute_crypto_properties,
+            ),
+        _ => Ok((None, None)),
+    })?;
+    if let (Some(kb_alg), Some(attr_alg)) = (parsed.cryptographic_algorithm, kv_alg)
+        && kb_alg != attr_alg
+    {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    if let (Some(kb_len), Some(attr_len)) = (parsed.cryptographic_length, kv_len)
+        && kb_len != attr_len
+    {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    Ok((
+        parsed.cryptographic_algorithm.or(kv_alg),
+        parsed.cryptographic_length.or(kv_len),
+    ))
+}
+
 fn validate_object_key_block_constraints(
     item: &Item,
     object_tag: u32,
@@ -546,12 +629,11 @@ fn validate_object_key_block_constraints(
     if !is_crypto_key {
         return Ok(());
     }
-    if parsed.key_format_type.raw() == 0x0000_0001 {
-        if parsed.cryptographic_algorithm.is_none()
-            || !parsed.cryptographic_length.is_some_and(|len| len > 0)
-        {
-            return Err(ManagedObjectError::InvalidFieldCombination);
-        }
+    let (effective_alg, effective_len) = resolve_effective_crypto_properties(item, parsed)?;
+    if parsed.key_format_type.raw() == 0x0000_0001
+        && (effective_alg.is_none() || !effective_len.is_some_and(|len| len > 0))
+    {
+        return Err(ManagedObjectError::InvalidFieldCombination);
     }
     if object_tag != SYMMETRIC_KEY_TAG
         || !matches!(parsed.key_format_type.raw(), 0x0000_0001 | 0x0000_0007)
@@ -584,11 +666,7 @@ fn validate_object_key_block_constraints(
         else {
             return Ok(());
         };
-        validate_symmetric_key_material_length(
-            parsed.cryptographic_algorithm,
-            parsed.cryptographic_length,
-            key_bytes_len,
-        )
+        validate_symmetric_key_material_length(effective_alg, effective_len, key_bytes_len)
     })
 }
 
@@ -623,13 +701,36 @@ fn validate_symmetric_key_material_length(
     length_bits: Option<i32>,
     key_bytes_len: usize,
 ) -> Result<(), ManagedObjectError> {
-    let (Some(alg), Some(bits)) = (algorithm, length_bits) else {
+    let (Some(algorithm_raw), Some(bits)) = (algorithm, length_bits) else {
         return Ok(());
     };
-    let expected_valid_bits = match alg {
-        ALG_AES | ALG_CAMELLIA | ALG_ARIA => matches!(bits, 128 | 192 | 256),
-        ALG_CHACHA20 => bits == 256,
-        ALG_SEED | ALG_SM4 => bits == 128,
+    let expected_valid_bits = match algorithm_raw {
+        alg::AES | alg::CAMELLIA | alg::ARIA => matches!(bits, 128 | 192 | 256),
+        alg::CHACHA20 => bits == 256,
+        alg::SEED | alg::SM4 => bits == 128,
+        alg::HMAC_SHA1
+        | alg::HMAC_SHA224
+        | alg::HMAC_SHA256
+        | alg::HMAC_SHA384
+        | alg::HMAC_SHA512
+        | alg::HMAC_MD5
+        | alg::HMAC_SHA3_224
+        | alg::HMAC_SHA3_256
+        | alg::HMAC_SHA3_384
+        | alg::HMAC_SHA3_512
+        | alg::BLOWFISH
+        | alg::CAST5
+        | alg::IDEA
+        | alg::MARS
+        | alg::RC2
+        | alg::RC4
+        | alg::RC5
+        | alg::SKIPJACK
+        | alg::TWOFISH
+        | alg::ONE_TIME_PAD
+        | alg::POLY1305
+        | alg::CHACHA20POLY1305
+        | alg::GOST_28147_89 => bits > 0,
         _ => return Ok(()),
     };
     if !expected_valid_bits {

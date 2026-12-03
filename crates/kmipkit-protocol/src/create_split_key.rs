@@ -510,6 +510,8 @@ fn parse_success_payload(
     version: crate::ProtocolVersion,
 ) -> Result<Vec<UniqueIdentifier>, CreateSplitKeyError> {
     let mut unique_identifiers: Vec<UniqueIdentifier> = Vec::new();
+    let mut seen_texts: std::collections::HashSet<String> =
+        std::collections::HashSet::with_capacity(payload.children().len());
     for field in payload.children() {
         if field.tag().raw() != UNIQUE_IDENTIFIER {
             continue;
@@ -519,10 +521,7 @@ fn parse_success_payload(
         let Some(text) = identifier.as_text() else {
             return Err(CreateSplitKeyError::MalformedSuccessPayload);
         };
-        if unique_identifiers
-            .iter()
-            .any(|existing| existing.as_text() == Some(text))
-        {
+        if !seen_texts.insert(text.to_owned()) {
             return Err(CreateSplitKeyError::MalformedSuccessPayload);
         }
         unique_identifiers.push(identifier);
