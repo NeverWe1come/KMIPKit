@@ -141,6 +141,13 @@ impl<'a> ResponseBatchItemView<'a> {
         }
     }
 
+    /// Returns the version of the response containing this item.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn protocol_version(self) -> super::ProtocolVersion {
+        self.message.header().protocol_version()
+    }
+
     fn with_batch<R>(self, callback: impl for<'b> FnOnce(StructureView<'b>) -> R) -> Option<R> {
         self.message
             .with_root_item_structure(self.root_index, callback)

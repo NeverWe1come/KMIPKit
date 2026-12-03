@@ -125,11 +125,16 @@ fn lifecycle_constructors_preserve_supplied_identifier_kind_and_value() {
 macro_rules! assert_successful_lifecycle_response {
     ($request:expr, $operation:expr, $getter:ident) => {{
         let identifier = RESPONSE_FIXTURE_UID.as_bytes();
+        let (uid_item_type, expected_kind) = if (0x3C..=0x42).contains(&$operation) {
+            (0x0c, crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER)
+        } else {
+            (0x07, crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING)
+        };
         let response_item = successful_cryptographic_item(
             $request,
             $operation,
             b"lifecycle-batch-item",
-            vec![ttlv_item(0x0042_0094, 0x07, identifier)],
+            vec![ttlv_item(0x0042_0094, uid_item_type, identifier)],
         );
         let mut present = 0;
         let mut output_identifier = empty_unique_identifier_output_v1();
@@ -138,7 +143,23 @@ macro_rules! assert_successful_lifecycle_response {
             $getter(response_item, &raw mut present, &raw mut output_identifier)
         );
         assert_eq!(present, 1);
-        assert_response_identifier(&output_identifier, identifier);
+        assert_eq!(output_identifier.kind, expected_kind);
+        assert_eq!(
+            output_identifier.text_length,
+            u64::try_from(identifier.len()).expect("identifier length fits u64")
+        );
+        assert!(!output_identifier.text_data.is_null());
+        // SAFETY: the caller keeps the response-item handle alive while checking its borrowed text.
+        assert_eq!(
+            unsafe {
+                std::slice::from_raw_parts(
+                    output_identifier.text_data,
+                    usize::try_from(output_identifier.text_length)
+                        .expect("identifier length fits this test target"),
+                )
+            },
+            identifier
+        );
         kmipkit_client_batch_item_response_release(response_item);
     }};
 }

@@ -194,6 +194,18 @@ impl ExportResponse {
         let (object_type, unique_identifier, attributes, object) = item
             .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(ExportError::MissingSuccessPayload)??;
+        let version = item.protocol_version();
+        if !unique_identifier.is_valid_response_identifier_for_version(version) {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        if !attributes.with_value(|v| match v {
+            ValueView::Structure(st) => {
+                crate::attribute::validate_attributes_uid_for_version(st.children(), version)
+            }
+            _ => false,
+        }) {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
         Ok(Self {
             result,
             object_type: Some(object_type),

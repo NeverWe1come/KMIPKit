@@ -229,6 +229,7 @@ int32_t kmipkit_logout_builder_create(kmipkit_ttlv_structure_t * ticket, kmipkit
 int32_t kmipkit_modify_attribute_builder_create(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_ttlv_item_t * current_attribute, kmipkit_ttlv_item_t * new_attribute, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_obtain_lease_builder_create(const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_fluent_builder_t ** out_builder);
 int32_t kmipkit_pkcs11_builder_create_function_v1(uint32_t function_type, uint32_t function, kmipkit_ttlv_structure_t *interface, const kmipkit_byte_span_v1_t *correlation_value, kmipkit_ttlv_structure_t *input_parameters, kmipkit_fluent_builder_t **out_builder);
+int32_t kmipkit_pkcs11_builder_create_bytes_v1(uint32_t function_type, uint32_t function, const uint8_t *interface_name, uint64_t interface_name_length, const kmipkit_byte_span_v1_t *correlation_value, const kmipkit_byte_span_v1_t *input_parameters, kmipkit_fluent_builder_t **out_builder);
 int32_t kmipkit_set_constraints_builder_add_object_type_v1(kmipkit_fluent_builder_t *builder, uint32_t object_type);
 int32_t kmipkit_delegated_login_builder_add_operation_v1(kmipkit_fluent_builder_t *builder, uint32_t operation);
 

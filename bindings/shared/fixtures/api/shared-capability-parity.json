@@ -624,8 +624,8 @@
         "protectionStorageMasksPresent": true,
         "responseObjectType": 7,
         "uniqueIdentifier": {
-          "wireType": "Integer",
-          "integer": -8
+          "wireType": "TextString",
+          "text": "created-object-1"
         },
         "resultStatus": 0,
         "resultReason": null,
@@ -639,8 +639,8 @@
         "protectionStorageMasksPresent": true,
         "responseObjectType": 7,
         "uniqueIdentifier": {
-          "wireType": "Integer",
-          "integer": -8
+          "wireType": "TextString",
+          "text": "created-object-1"
         },
         "resultStatus": 0,
         "resultReason": null,
@@ -724,8 +724,8 @@
         "privateMasksPresent": false,
         "publicMasksPresent": true,
         "privateUniqueIdentifier": {
-          "wireType": "Enumeration",
-          "enumeration": 4294967295
+          "wireType": "TextString",
+          "text": "private-key-1"
         },
         "publicUniqueIdentifier": {
           "wireType": "TextString",
@@ -744,8 +744,8 @@
         "privateMasksPresent": false,
         "publicMasksPresent": true,
         "privateUniqueIdentifier": {
-          "wireType": "Enumeration",
-          "enumeration": 4294967295
+          "wireType": "TextString",
+          "text": "private-key-1"
         },
         "publicUniqueIdentifier": {
           "wireType": "TextString",
@@ -835,8 +835,8 @@
         "protectionStorageMasksPresent": true,
         "responseUniqueIdentifiersInWireOrder": [
           {"wireType": "TextString", "text": "part-a"},
-          {"wireType": "Enumeration", "enumeration": 4294967295},
-          {"wireType": "Integer", "integer": -7},
+          {"wireType": "TextString", "text": "part-b"},
+          {"wireType": "TextString", "text": "part-c"},
           {"wireType": "TextString", "text": "part-a"}
         ],
         "resultStatus": 0,
@@ -870,8 +870,8 @@
         "protectionStorageMasksPresent": true,
         "responseUniqueIdentifiersInWireOrder": [
           {"wireType": "TextString", "text": "part-a"},
-          {"wireType": "Enumeration", "enumeration": 4294967295},
-          {"wireType": "Integer", "integer": -7},
+          {"wireType": "TextString", "text": "part-b"},
+          {"wireType": "TextString", "text": "part-c"},
           {"wireType": "TextString", "text": "part-a"}
         ],
         "resultStatus": 0,

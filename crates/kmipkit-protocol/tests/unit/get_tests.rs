@@ -698,30 +698,58 @@ fn successful_table_221_response_exposes_its_required_fields() {
 
 #[test]
 fn successful_table_221_response_preserves_each_permitted_unique_identifier_form() {
-    // OASIS KMIP 2.1 §4.58, Tables 145–146 defines these permitted wire forms.
-    let cases = [
-        (
-            Value::text_string(OBJECT_IDENTIFIER.to_owned()),
-            UniqueIdentifier::TextString(OBJECT_IDENTIFIER.to_owned()),
-        ),
-        (
-            Value::enumeration(0xF123_4567),
-            UniqueIdentifier::Enumeration(0xF123_4567),
-        ),
-        (Value::integer(-12_345), UniqueIdentifier::Integer(-12_345)),
-    ];
+    // Version-exact response Unique Identifier forms: TextString in 2.x, Identifier in 3.0.
+    let payload_21 = successful_payload([
+        object_type_item(Value::enumeration(SYMMETRIC_KEY_OBJECT_TYPE)),
+        unique_identifier_item(Value::text_string(OBJECT_IDENTIFIER.to_owned())),
+        opaque_symmetric_key(),
+    ]);
+    let message_21 = response_message(SUCCESS, None, None, Some(payload_21));
+    let response_21 = decode_get(&message_21)
+        .expect("Table 221 success preserves TextString Unique Identifier in 2.1");
+    assert_eq!(
+        response_21.unique_identifier(),
+        Some(&UniqueIdentifier::TextString(OBJECT_IDENTIFIER.to_owned()))
+    );
 
-    for (wire_value, expected) in cases {
+    let protocol_version = structure([
+        item(PROTOCOL_VERSION_MAJOR_TAG, Value::integer(3)),
+        item(PROTOCOL_VERSION_MINOR_TAG, Value::integer(0)),
+    ]);
+    let response_header = structure([
+        item(PROTOCOL_VERSION_TAG, Value::structure(protocol_version)),
+        item(TIME_STAMP_TAG, Value::date_time(1)),
+    ]);
+    let payload_30 = successful_payload([
+        object_type_item(Value::enumeration(SYMMETRIC_KEY_OBJECT_TYPE)),
+        unique_identifier_item(Value::identifier(OBJECT_IDENTIFIER.to_owned())),
+        opaque_symmetric_key(),
+    ]);
+    let batch_item_30 = structure([
+        item(OPERATION_TAG, Value::enumeration(GET_OPERATION)),
+        item(RESULT_STATUS_TAG, Value::enumeration(SUCCESS)),
+        item(RESPONSE_PAYLOAD_TAG, Value::structure(payload_30)),
+    ]);
+    let message_30 = ResponseMessage::try_from_ttlv(structure([
+        item(RESPONSE_HEADER_TAG, Value::structure(response_header)),
+        item(BATCH_ITEM_TAG, Value::structure(batch_item_30)),
+    ]))
+    .expect("valid KMIP 3.0 response");
+    let response_30 =
+        decode_get(&message_30).expect("KMIP 3.0 success preserves Identifier Unique Identifier");
+    assert_eq!(
+        response_30.unique_identifier(),
+        Some(&UniqueIdentifier::Identifier(OBJECT_IDENTIFIER.to_owned()))
+    );
+
+    for wire_value in [Value::enumeration(0xF123_4567), Value::integer(-12_345)] {
         let payload = successful_payload([
             object_type_item(Value::enumeration(SYMMETRIC_KEY_OBJECT_TYPE)),
             unique_identifier_item(wire_value),
             opaque_symmetric_key(),
         ]);
         let message = response_message(SUCCESS, None, None, Some(payload));
-        let response = decode_get(&message)
-            .expect("Table 221 success preserves a permitted Unique Identifier form");
-
-        assert_eq!(response.unique_identifier(), Some(&expected));
+        assert!(decode_get(&message).is_err());
     }
 }
 

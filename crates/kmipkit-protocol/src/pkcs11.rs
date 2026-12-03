@@ -21,6 +21,30 @@ const RETURN: u32 = 0x0042_015D;
 const CORRELATION: u32 = 0x0042_00D6;
 const RESPONSE_PAYLOAD: u32 = 0x0042_007C;
 
+/// Exact PKCS#11 Function selector (Enumeration code or vendor Integer).
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Pkcs11Function {
+    /// Standard PKCS#11 Function Enumeration (`0x05`).
+    Standard(u32),
+    /// Vendor-defined PKCS#11 Function Integer (`0x02`).
+    Vendor(i32),
+}
+
+fn extract_function_from_wrapper(wrapper: &Structure) -> Option<Pkcs11Function> {
+    let [member] = wrapper.view().children() else {
+        return None;
+    };
+    if member.tag().raw() != FUNCTION {
+        return None;
+    }
+    member.with_value(|v| match v {
+        ValueView::Enumeration(code) => Some(Pkcs11Function::Standard(*code)),
+        ValueView::Integer(code) => Some(Pkcs11Function::Vendor(*code)),
+        _ => None,
+    })
+}
+
 /// An explicit Table 273 request. Generic owned payloads zeroize on drop.
 /// The caller supplies the Function Structure, including its Enumeration or
 /// vendor Integer child. No default interface or correlation is synthesized.
@@ -99,6 +123,13 @@ impl Pkcs11Request {
     pub fn with_extension(mut self, extension: Item) -> Self {
         self.extensions.push(extension);
         self
+    }
+
+    /// Returns the requested PKCS#11 Function selector (standard Enumeration or vendor Integer).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn requested_function(&self) -> Option<Pkcs11Function> {
+        extract_function_from_wrapper(&self.function)
     }
 
     pub(crate) fn validate_request_shape(&self) -> Result<(), Pkcs11RequestValidationFailure> {
@@ -230,6 +261,53 @@ impl Pkcs11Response {
             ttlv,
             normalized_payload,
         })
+    }
+
+    /// Converts a PKCS#11 response item and validates that its `PKCS#11 Function`
+    /// matches `request` in both numeric value and TTLV type (`Enumeration` vs `Integer`).
+    ///
+    /// # Errors
+    /// Returns [`Pkcs11Error`] if parsing fails or the response function does not match.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &Pkcs11Request,
+    ) -> Result<Self, Pkcs11Error> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_request_function(request.requested_function())?;
+        Ok(response)
+    }
+
+    /// Validates a successful PKCS#11 response against the requested `PKCS#11 Function`.
+    ///
+    /// # Errors
+    /// Returns [`Pkcs11Error::MalformedPayload`] if `Success` omits `PKCS#11 Function`
+    /// or returns a different numeric value or TTLV type (`Enumeration` vs `Integer`).
+    #[doc(hidden)]
+    pub fn validate_request_function(
+        &self,
+        expected: Option<Pkcs11Function>,
+    ) -> Result<(), Pkcs11Error> {
+        if self.result.status().raw() != 0 {
+            return Ok(());
+        }
+        let Some(expected_fn) = expected else {
+            return Ok(());
+        };
+        if self.response_function() != Some(expected_fn) {
+            return Err(Pkcs11Error::MalformedPayload);
+        }
+        Ok(())
+    }
+
+    /// Returns the response `PKCS#11 Function` selector, if present.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn response_function(&self) -> Option<Pkcs11Function> {
+        if let Some(code) = self.function_code() {
+            Some(Pkcs11Function::Standard(code))
+        } else {
+            self.vendor_function().map(Pkcs11Function::Vendor)
+        }
     }
     /// Returns the complete common KMIP result, including open status and reason.
     #[must_use]

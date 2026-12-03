@@ -284,7 +284,7 @@ def _response(
     if status in (0, 2):
         payload_fields = []
         if operation != 0x3D:
-            payload_fields.append(_item(0x420094, 7, b"created-group-id"))
+            payload_fields.append(_item(0x420094, 12, b"created-group-id"))
         if operation == 0x41:
             payload_fields.append(_item(0x4200C2, 8, b"public-encapsulated-data"))
         if operation == 0x42:
@@ -462,9 +462,9 @@ def test_execute_one_exchange_preserves_outcomes_options_and_async_metadata() ->
         for index, operation in enumerate(operations[:4]):
             result = results[index].items[0]
             assert result.operation == operation and result.result_status == 0
-            assert result.kmip30_identifier == extensions.UniqueIdentifier.text_string("created-group-id")
+            assert result.kmip30_identifier == extensions.UniqueIdentifier.identifier("created-group-id")
         encapsulated = results[4].items[0]
-        assert encapsulated.kmip30_identifier == extensions.UniqueIdentifier.text_string("created-group-id")
+        assert encapsulated.kmip30_identifier == extensions.UniqueIdentifier.identifier("created-group-id")
         assert encapsulated.encapsulate_data == b"public-encapsulated-data"
         assert results[5].items[0].kmip30_identifier is None
         assert (success.outcome, success.result_status, success.operation) == (

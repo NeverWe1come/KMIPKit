@@ -19,6 +19,8 @@ import org.kmipkit.credentials.CredentialType;
 import org.kmipkit.internal.NativeHandle;
 import org.kmipkit.protocol.CryptographicParameters;
 import org.kmipkit.ttlv.CodecLimits;
+import org.kmipkit.ttlv.RawTag;
+import org.kmipkit.ttlv.Tag;
 import org.kmipkit.ttlv.TtlvItem;
 import org.kmipkit.ttlv.TtlvValue;
 import org.kmipkit.ttlv.TtlvStructure;
@@ -1349,6 +1351,81 @@ public final class ClientBatchItem implements AutoCloseable {
             return new ClientBatchItem(value, List.of());
         } finally {
             clearNativeCopies(correlationCopy);
+        }
+    }
+
+    /**
+     * Creates a PKCS#11 item from a standard Enumeration function code and optional opaque
+     * interface name, correlation bytes, and input parameter bytes without requiring caller-built TTLV.
+     */
+    public static ClientBatchItem pkcs11(
+            int functionCode,
+            @Nullable String interfaceName,
+            @Nullable byte[] correlationValue,
+            @Nullable byte[] inputParameters) {
+        return pkcs11WithFunction(
+                false, functionCode, interfaceName, correlationValue, inputParameters, List.of());
+    }
+
+    /**
+     * Creates a PKCS#11 item from a vendor-defined Integer function code and optional opaque
+     * interface name, correlation bytes, and input parameter bytes without requiring caller-built TTLV.
+     */
+    public static ClientBatchItem pkcs11Vendor(
+            int vendorFunction,
+            @Nullable String interfaceName,
+            @Nullable byte[] correlationValue,
+            @Nullable byte[] inputParameters) {
+        return pkcs11WithFunction(
+                true, vendorFunction, interfaceName, correlationValue, inputParameters, List.of());
+    }
+
+    private static ClientBatchItem pkcs11WithFunction(
+            boolean vendor,
+            int functionCode,
+            @Nullable String interfaceName,
+            @Nullable byte[] correlationValue,
+            @Nullable byte[] inputParameters,
+            List<TtlvItem> payloadExtensions) {
+        CodecLimits limits = CodecLimits.defaults();
+        try (TtlvStructure emptyFn = TtlvStructure.create();
+                RawTag fnRaw = RawTag.fromRaw(0x0042_015A);
+                Tag fnTag = fnRaw.checked();
+                TtlvValue fnVal = vendor
+                        ? TtlvValue.Integer(functionCode)
+                        : TtlvValue.Enumeration(Integer.toUnsignedLong(functionCode));
+                TtlvItem fnItem = TtlvItem.create(fnTag, fnVal, limits);
+                TtlvStructure functionStruct = TtlvStructure.withItem(emptyFn, fnItem, limits)) {
+            TtlvStructure interfaceStruct = null;
+            if (interfaceName != null) {
+                try (TtlvStructure emptyIface = TtlvStructure.create();
+                        RawTag ifaceRaw = RawTag.fromRaw(0x0042_0159);
+                        Tag ifaceTag = ifaceRaw.checked();
+                        TtlvValue ifaceVal = TtlvValue.TextString(
+                                interfaceName.getBytes(StandardCharsets.UTF_8), limits);
+                        TtlvItem ifaceItem = TtlvItem.create(ifaceTag, ifaceVal, limits)) {
+                    interfaceStruct = TtlvStructure.withItem(emptyIface, ifaceItem, limits);
+                }
+            }
+            TtlvStructure inputStruct = null;
+            if (inputParameters != null) {
+                try (TtlvStructure emptyIn = TtlvStructure.create();
+                        RawTag inRaw = RawTag.fromRaw(0x0042_015B);
+                        Tag inTag = inRaw.checked();
+                        TtlvValue inVal = TtlvValue.ByteString(inputParameters, limits);
+                        TtlvItem inItem = TtlvItem.create(inTag, inVal, limits)) {
+                    inputStruct = TtlvStructure.withItem(emptyIn, inItem, limits);
+                }
+            }
+            try (TtlvStructure ifaceOwned = interfaceStruct;
+                    TtlvStructure inputOwned = inputStruct) {
+                return pkcs11(
+                        functionStruct,
+                        ifaceOwned,
+                        correlationValue,
+                        inputOwned,
+                        payloadExtensions);
+            }
         }
     }
 

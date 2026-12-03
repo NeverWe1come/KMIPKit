@@ -2527,7 +2527,7 @@ def test_creation_response_mapping_preserves_wire_identifiers_and_failure_messag
         present[0] = int(index == 0)  # type: ignore[index]
         object_type[0] = 7 if index == 0 else 0  # type: ignore[index]
         if index == 0:
-            write_identifier(identifier, int(extensions.UniqueIdentifierKind.INTEGER), -8)
+            write_identifier(identifier, int(extensions.UniqueIdentifierKind.TEXT_STRING), "created-object-1")
         return 0
 
     def create_key_pair(
@@ -2538,8 +2538,8 @@ def test_creation_response_mapping_preserves_wire_identifiers_and_failure_messag
         if index == 2:
             write_identifier(
                 private_identifier,
-                int(extensions.UniqueIdentifierKind.ENUMERATION),
-                0xFFFF_FFFF,
+                int(extensions.UniqueIdentifierKind.TEXT_STRING),
+                "private-key-1",
             )
             write_identifier(
                 public_identifier,
@@ -2556,8 +2556,8 @@ def test_creation_response_mapping_preserves_wire_identifiers_and_failure_messag
 
     split_values = (
         (extensions.UniqueIdentifierKind.TEXT_STRING, "part-a"),
-        (extensions.UniqueIdentifierKind.ENUMERATION, 0xFFFF_FFFF),
-        (extensions.UniqueIdentifierKind.INTEGER, -7),
+        (extensions.UniqueIdentifierKind.TEXT_STRING, "part-b"),
+        (extensions.UniqueIdentifierKind.TEXT_STRING, "part-c"),
         (extensions.UniqueIdentifierKind.TEXT_STRING, "part-a"),
     )
 
@@ -2596,8 +2596,8 @@ def test_creation_response_mapping_preserves_wire_identifiers_and_failure_messag
         create_item = result.items[0]
         assert create_item.operation == 1
         assert create_item.create_object_type == create_expected["responseObjectType"]
-        assert create_item.unique_identifier == extensions.UniqueIdentifier.integer(
-            create_expected["uniqueIdentifier"]["integer"]
+        assert create_item.unique_identifier == extensions.UniqueIdentifier.text_string(
+            create_expected["uniqueIdentifier"]["text"]
         )
         assert create_item.result_message is create_expected["resultMessage"]
 
@@ -2616,10 +2616,10 @@ def test_creation_response_mapping_preserves_wire_identifiers_and_failure_messag
         key_pair_item = result.items[2]
         assert key_pair_item.result_status == key_pair_expected["resultStatus"]
         assert key_pair_item.result_message is key_pair_expected["resultMessage"]
-        assert key_pair_item.private_key_unique_identifier == extensions.UniqueIdentifier.enumeration(
-            key_pair_expected["privateUniqueIdentifier"]["enumeration"]
+        assert key_pair_item.private_key_unique_identifier == extensions.UniqueIdentifier.text_string(
+            key_pair_expected["privateUniqueIdentifier"]["text"]
         )
-        assert key_pair_expected["privateUniqueIdentifier"]["wireType"] == "Enumeration"
+        assert key_pair_expected["privateUniqueIdentifier"]["wireType"] == "TextString"
         assert key_pair_item.public_key_unique_identifier == extensions.UniqueIdentifier.text_string(
             key_pair_expected["publicUniqueIdentifier"]["text"]
         )

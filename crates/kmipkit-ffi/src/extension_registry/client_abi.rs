@@ -324,7 +324,94 @@ pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_correlation_v
     })
 }
 
-/// Copies the optional PKCS#11 Output Parameters Structure from a result.
+/// Borrows the optional PKCS#11 Output Parameters opaque bytes from a result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_value: *mut crate::kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let present = scalar_out!(out_present);
+        *present = 0;
+        if out_value.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: `out_value` is checked non-null and is the caller's writable output slot.
+        let value = unsafe { &mut *out_value };
+        *value = crate::kmipkit_byte_span_v1_t {
+            data: ptr::null(),
+            length: 0,
+        };
+        let item = read_handle!(item, ClientBatchItemResponse);
+        let Some(pkcs11) = try_ffi!(pkcs11_response_from_handle(&item)) else {
+            return SUCCESS;
+        };
+        let Some(status) = pkcs11
+            .with_output_parameter_bytes(|bytes| set_borrowed_span(present, value, Some(bytes)))
+        else {
+            return SUCCESS;
+        };
+        try_ffi!(status);
+        SUCCESS
+    })
+}
+
+/// Reads the PKCS#11 Function (`function_type`: `5` Enumeration or `2` Integer) from a result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_function(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_function_type: *mut u32,
+    out_function_value: *mut u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let present = scalar_out!(out_present);
+        let function_type = scalar_out!(out_function_type);
+        let function_value = scalar_out!(out_function_value);
+        *present = 0;
+        *function_type = 0;
+        *function_value = 0;
+        let item = read_handle!(item, ClientBatchItemResponse);
+        let Some(pkcs11) = try_ffi!(pkcs11_response_from_handle(&item)) else {
+            return SUCCESS;
+        };
+        if let Some(code) = pkcs11.function_code() {
+            *function_type = 5;
+            *function_value = code;
+            *present = 1;
+        } else if let Some(vendor) = pkcs11.vendor_function() {
+            *function_type = 2;
+            *function_value = vendor.cast_unsigned();
+            *present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads the PKCS#11 Return Code Enumeration from a result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_return_code(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_return_code: *mut u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let present = scalar_out!(out_present);
+        let return_code = scalar_out!(out_return_code);
+        *present = 0;
+        *return_code = 0;
+        let item = read_handle!(item, ClientBatchItemResponse);
+        let Some(pkcs11) = try_ffi!(pkcs11_response_from_handle(&item)) else {
+            return SUCCESS;
+        };
+        if let Some(code) = pkcs11.return_code() {
+            *return_code = code;
+            *present = 1;
+        }
+        SUCCESS
+    })
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_response_pkcs11_output_parameters_ttlv(
     item: *mut kmipkit_client_batch_item_response_t,

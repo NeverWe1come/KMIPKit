@@ -745,6 +745,24 @@ pub(crate) fn is_valid_attribute_reference_tag(
     ver >= policy.min_version && policy.max_version.is_none_or(|max| ver <= max)
 }
 
+/// Validates that any `Unique Identifier` attribute (`0x0042_0094`) inside a
+/// response `Attributes` structure uses the exact TTLV type required by
+/// `version` (`Text String` in 2.0/2.1; `Identifier` in 3.0+).
+pub(crate) fn validate_attributes_uid_for_version(
+    attrs: &[Item],
+    version: crate::ProtocolVersion,
+) -> bool {
+    const UNIQUE_IDENTIFIER_TAG: u32 = 0x0042_0094;
+    let expected = if version.major() >= 3 {
+        kmipkit_ttlv::ItemType::Identifier
+    } else {
+        kmipkit_ttlv::ItemType::TextString
+    };
+    attrs
+        .iter()
+        .all(|field| field.tag().raw() != UNIQUE_IDENTIFIER_TAG || field.item_type() == expected)
+}
+
 /// Validates a KMIP `Attributes` structure using the core nested-structure,
 /// catalogued attribute type, and `Vendor Attribute` rules.
 pub(crate) fn validate_attributes_structure(attrs: &StructureView<'_>) -> bool {

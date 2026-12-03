@@ -1736,6 +1736,19 @@ else:
         kmipkit_client_batch_item_response_t *item,
         uint8_t *out_present,
         kmipkit_ttlv_structure_t **out_output_parameters);
+    int32_t kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes(
+        kmipkit_client_batch_item_response_t *item,
+        uint8_t *out_present,
+        kmipkit_byte_span_v1_t *out_value);
+    int32_t kmipkit_client_batch_item_response_pkcs11_function(
+        kmipkit_client_batch_item_response_t *item,
+        uint8_t *out_present,
+        uint32_t *out_function_type,
+        uint32_t *out_function_value);
+    int32_t kmipkit_client_batch_item_response_pkcs11_return_code(
+        kmipkit_client_batch_item_response_t *item,
+        uint8_t *out_present,
+        uint32_t *out_return_code);
     int32_t kmipkit_client_batch_item_response_pkcs11_return_code_ttlv(
         kmipkit_client_batch_item_response_t *item,
         uint8_t *out_present,

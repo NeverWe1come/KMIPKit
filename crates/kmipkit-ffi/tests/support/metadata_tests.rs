@@ -553,8 +553,11 @@ fn source_c_exports() -> Vec<(String, bool)> {
 
 #[test]
 fn every_exported_c_function_starts_inside_the_shared_panic_boundary() {
-    const INTERNAL_C_SYMBOLS: [&str; 7] = [
+    const INTERNAL_C_SYMBOLS: [&str; 10] = [
         "kmipkit_client_batch_item_response_metadata_v1",
+        "kmipkit_client_batch_item_response_pkcs11_function",
+        "kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes",
+        "kmipkit_client_batch_item_response_pkcs11_return_code",
         "kmipkit_client_batch_item_response_release",
         "kmipkit_client_execute_with_options_and_error_ttlv_v1",
         "kmipkit_last_error_clear",

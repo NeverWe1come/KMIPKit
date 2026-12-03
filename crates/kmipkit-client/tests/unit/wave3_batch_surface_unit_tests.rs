@@ -327,7 +327,7 @@ fn client_kmip30_group_and_user_methods_execute_roundtrip() {
     let uid_payload = || {
         test_structure([test_item(
             0x0042_0094,
-            Value::text_string("obj-1".to_string()),
+            Value::identifier("obj-1".to_string()),
         )])
     };
 
@@ -433,7 +433,7 @@ fn client_kmip30_credential_and_deactivate_methods_execute_roundtrip() {
     let uid_payload = || {
         test_structure([test_item(
             0x0042_0094,
-            Value::text_string("obj-1".to_string()),
+            Value::identifier("obj-1".to_string()),
         )])
     };
 
@@ -500,12 +500,12 @@ fn client_kmip30_kem_methods_execute_roundtrip() {
     let uid_payload = || {
         test_structure([test_item(
             0x0042_0094,
-            Value::text_string("obj-1".to_string()),
+            Value::identifier("obj-1".to_string()),
         )])
     };
 
     let encap_payload = test_structure([
-        test_item(0x0042_0094, Value::text_string("obj-1".to_string())),
+        test_item(0x0042_0094, Value::identifier("obj-1".to_string())),
         test_item(0x0042_00C2, Value::byte_string(vec![1, 2, 3])),
     ]);
     let (mut client, _, _) = client_for(ExchangeScript::Success {
@@ -720,7 +720,7 @@ fn async_batch_item_negative_branches() {
         RequestOptions::default().with_protocol_version(kmipkit_protocol::ProtocolVersion::V3_0);
     let uid_payload = test_structure([test_item(
         0x0042_0094,
-        Value::text_string("obj-1".to_string()),
+        Value::identifier("obj-1".to_string()),
     )]);
     let response = asynchronous_response_bytes_with_version(
         kmipkit_protocol::ProtocolVersion::V3_0,

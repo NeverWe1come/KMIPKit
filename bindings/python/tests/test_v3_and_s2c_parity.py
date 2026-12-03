@@ -1582,7 +1582,7 @@ def test_ephemeral_get_exposes_typed_identifier_over_tls() -> None:
                                   tls_server_name="localhost") as connection,
         client.Batch.create() as batch,
         ttlv.codec_limits_defaults() as limits,
-        extensions.client_batch_item_get(extensions.UniqueIdentifier.reference("object")) as get,
+        extensions.client_batch_item_get(extensions.UniqueIdentifier.reference("retained")) as get,
         extensions.with_ephemeral(get, EphemeralMode.UNIQUE_IDENTIFIER) as ephemeral,
     ):
         batch.add_item(ephemeral)
@@ -2036,3 +2036,75 @@ def test_python_kmip30_attribute_responses_accept_identifier_and_reject_invalid(
                 wrap_single_response(3, 0, 0x0B, _ttlv_test_item(0x00420094, 0x02, _int_val(1))),
                 "get_attributes_response",
             )
+
+
+def test_pkcs11_fluent_opaque_bytes_roundtrip_without_ttlv() -> None:
+    from kmipkit import fluent, ttlv
+    from _test_support import mtls_transport_config
+
+    captured: list[bytes] = []
+    hdr_children = (
+        _ttlv_test_item(
+            0x00420069,
+            0x01,
+            _ttlv_test_item(0x0042006A, 0x02, struct.pack(">i", 2))
+            + _ttlv_test_item(0x0042006B, 0x02, struct.pack(">i", 1)),
+        )
+        + _ttlv_test_item(0x00420092, 0x09, struct.pack(">q", 1))
+        + _ttlv_test_item(0x0042000D, 0x02, struct.pack(">i", 1))
+    )
+    resp_payload = (
+        _ttlv_test_item(0x00420159, 0x07, b"PKCS#11")
+        + _ttlv_test_item(0x0042015A, 0x05, struct.pack(">I", 1))
+        + _ttlv_test_item(0x0042015C, 0x08, b"\xDE\xAD\xBE\xEF")
+        + _ttlv_test_item(0x0042015D, 0x05, struct.pack(">I", 0))
+    )
+    raw_resp = _ttlv_test_item(
+        0x0042007B,
+        0x01,
+        _ttlv_test_item(0x0042007A, 0x01, hdr_children)
+        + _ttlv_test_item(
+            0x0042000F,
+            0x01,
+            _ttlv_test_item(0x0042005C, 0x05, struct.pack(">I", 0x33))
+            + _ttlv_test_item(0x0042007F, 0x05, struct.pack(">I", 0))
+            + _ttlv_test_item(0x0042007C, 0x01, resp_payload),
+        ),
+    )
+
+    def handle(stream: ssl.SSLSocket) -> None:
+        captured.append(read_ttlv_frame(stream))
+        stream.sendall(raw_resp)
+
+    port, failures, peer = start_tls13_mtls_peer(_FIXTURES, handle)
+    try:
+        with (
+            extensions.create_client_extension_registry(
+                (), extensions.default_extension_registry_limits()
+            ) as reg,
+            extensions.create_client_configuration(reg) as cfg,
+            client.Client.create(cfg, mtls_transport_config(port, _FIXTURES)) as conn,
+            ttlv.codec_limits_defaults() as limits,
+        ):
+            with (
+                conn.request()
+                .pkcs11_code(1)
+                .interface_name("PKCS#11")
+                .input_parameter_bytes(b"\x01")
+                .execute(limits) as batch_resp,
+                batch_resp.item_at(0) as item,
+            ):
+                p11 = item.pkcs11_response
+                assert p11 is not None
+                assert p11.function_code == 1
+                assert p11.return_code == 0
+                assert p11.interface_name == "PKCS#11"
+                assert p11.output_parameter_bytes == b"\xDE\xAD\xBE\xEF"
+                p11.close()
+    finally:
+        peer.join(timeout=5)
+        assert failures.empty()
+
+    # Verify flat ByteString (0x08) in captured wire request for 0x42015B (42 01 5B 08 00 00 00 01 01 ...)
+    assert len(captured) == 1
+    assert b"\x42\x01\x5b\x08\x00\x00\x00\x01\x01" in captured[0]

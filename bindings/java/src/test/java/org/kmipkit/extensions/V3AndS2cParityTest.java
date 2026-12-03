@@ -1017,7 +1017,7 @@ class V3AndS2cParityTest {
                         .trustCertificatesPem(new byte[][] {serverCert}).build();
                 Client client = Client.create(config, transport);
                 ClientBatch request = ClientBatch.create();
-                ClientBatchItem get = ClientBatchItem.get(UniqueIdentifier.reference("object"), null, null, null, null);
+                ClientBatchItem get = ClientBatchItem.get(UniqueIdentifier.reference("retained"), null, null, null, null);
                 ClientBatchItem ephemeral = get.withEphemeral(EphemeralMode.UNIQUE_IDENTIFIER)) {
             server.setNeedClientAuth(true);
             server.setSoTimeout(10_000);
@@ -2592,6 +2592,11 @@ class V3AndS2cParityTest {
                 try (var item = defaults.build()) {
                     assertEquals(0x36L, item.operation());
                 }
+            }
+
+            try (var pkcsItem = ClientBatchItem.pkcs11(
+                    1, "PKCS#11", null, new byte[] {0x01})) {
+                assertEquals(0x33L, pkcsItem.operation());
             }
         }
     }

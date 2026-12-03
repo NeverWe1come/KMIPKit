@@ -255,7 +255,7 @@ pub use object_class::ObjectClass;
 pub use obtain_lease::{ObtainLeaseError, ObtainLeaseRequest, ObtainLeaseResponse};
 pub use operation_data::OperationData;
 pub use ping::{PingError, PingRequest, PingResponse};
-pub use pkcs11::{Pkcs11Error, Pkcs11Request, Pkcs11Response};
+pub use pkcs11::{Pkcs11Error, Pkcs11Function, Pkcs11Request, Pkcs11Response};
 pub use poll::{
     PollRequest, PollResponse, ephemeral_response_identifier, validate_ephemeral_expected_uid,
     validate_ephemeral_response_identifiers, validate_ephemeral_response_payload,

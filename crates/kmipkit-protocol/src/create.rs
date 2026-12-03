@@ -176,13 +176,15 @@ impl UniqueIdentifier {
     }
 
     /// Returns the literal identifier text when this value is an explicit
-    /// `Text String` or KMIP 3.0 `Identifier` (excluding indirect `Enumeration`
-    /// and `Integer` batch references).
+    /// `Text String`, KMIP 3.0 `Identifier`, or KMIP 3.0 `Reference`
+    /// (excluding `Name Reference`, `Enumeration`, and `Integer` batch references).
     #[doc(hidden)]
     #[must_use]
     pub fn explicit_literal_identifier_text(&self) -> Option<&str> {
         match self {
-            Self::TextString(text) | Self::Identifier(text) => Some(text.as_str()),
+            Self::TextString(text) | Self::Identifier(text) | Self::Reference(text) => {
+                Some(text.as_str())
+            }
             _ => None,
         }
     }
@@ -196,6 +198,22 @@ impl UniqueIdentifier {
             return true;
         };
         self.explicit_literal_identifier_text() == Some(expected)
+    }
+
+    /// Returns `true` when `self` uses the exact `Unique Identifier` TTLV wire
+    /// encoding required for a server response in `version` (`Text String` in
+    /// KMIP 2.0/2.1; `Identifier` in KMIP 3.0+).
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_valid_response_identifier_for_version(
+        &self,
+        version: crate::ProtocolVersion,
+    ) -> bool {
+        if version.major() >= 3 {
+            matches!(self, Self::Identifier(_))
+        } else {
+            matches!(self, Self::TextString(_))
+        }
     }
 
     /// Returns `true` when the TTLV value uses a Unique Identifier encoding.

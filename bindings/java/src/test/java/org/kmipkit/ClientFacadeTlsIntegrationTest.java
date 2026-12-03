@@ -1983,10 +1983,10 @@ final class ClientFacadeTlsIntegrationTest {
                         createResponse.objectType());
                 assertEquals(SharedCapabilityParityFixtureTest.numberField(createExpected, "resultStatus"),
                         created.resultStatus());
-                assertEquals(UniqueIdentifier.Kind.INTEGER, createResponse.uniqueIdentifier().kind());
-                assertEquals("Integer", SharedCapabilityParityFixtureTest.stringField(createIdentifier, "wireType"));
-                assertEquals(SharedCapabilityParityFixtureTest.numberField(createIdentifier, "integer"),
-                        createResponse.uniqueIdentifier().number());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, createResponse.uniqueIdentifier().kind());
+                assertEquals("TextString", SharedCapabilityParityFixtureTest.stringField(createIdentifier, "wireType"));
+                assertEquals(SharedCapabilityParityFixtureTest.stringField(createIdentifier, "text"),
+                        createResponse.uniqueIdentifier().text());
                 assertTrue(created.resultMessage().isEmpty());
                 assertTrue(Boolean.parseBoolean(SharedCapabilityParityFixtureTest.stringOrBooleanField(
                         createExpected, "resultMessagePresencePreserved")));
@@ -2007,13 +2007,13 @@ final class ClientFacadeTlsIntegrationTest {
                         keyPair.createKeyPairResponse().orElseThrow();
                 assertEquals(SharedCapabilityParityFixtureTest.numberField(keyPairExpected, "resultStatus"),
                         keyPair.resultStatus());
-                assertEquals(UniqueIdentifier.Kind.ENUMERATION,
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         keyPairResponse.privateKeyUniqueIdentifier().kind());
                 assertEquals(SharedCapabilityParityFixtureTest.stringField(
-                                keyPairPrivateIdentifier, "wireType"), "Enumeration");
-                assertEquals(SharedCapabilityParityFixtureTest.numberField(
-                                keyPairPrivateIdentifier, "enumeration"),
-                        keyPairResponse.privateKeyUniqueIdentifier().number());
+                                keyPairPrivateIdentifier, "wireType"), "TextString");
+                assertEquals(SharedCapabilityParityFixtureTest.stringField(
+                                keyPairPrivateIdentifier, "text"),
+                        keyPairResponse.privateKeyUniqueIdentifier().text());
                 assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         keyPairResponse.publicKeyUniqueIdentifier().kind());
                 assertEquals(SharedCapabilityParityFixtureTest.stringField(
@@ -2031,10 +2031,10 @@ final class ClientFacadeTlsIntegrationTest {
                 assertEquals(4, splitIdentifiers.size());
                 assertEquals(UniqueIdentifier.Kind.TEXT_STRING, splitIdentifiers.get(0).kind());
                 assertEquals("part-a", splitIdentifiers.get(0).text());
-                assertEquals(UniqueIdentifier.Kind.ENUMERATION, splitIdentifiers.get(1).kind());
-                assertEquals(0xffff_ffffL, splitIdentifiers.get(1).number());
-                assertEquals(UniqueIdentifier.Kind.INTEGER, splitIdentifiers.get(2).kind());
-                assertEquals(-7, splitIdentifiers.get(2).number());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, splitIdentifiers.get(1).kind());
+                assertEquals("part-b", splitIdentifiers.get(1).text());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, splitIdentifiers.get(2).kind());
+                assertEquals("part-c", splitIdentifiers.get(2).text());
                 assertEquals("part-a", splitIdentifiers.get(3).text());
 
                 ClientBatchItemResult.CreateResponse textCreateResponse =
@@ -2761,11 +2761,11 @@ final class ClientFacadeTlsIntegrationTest {
                 List<UniqueIdentifier> identifiers = result.createSplitKeyUniqueIdentifiers()
                         .orElseThrow();
                 assertEquals(identifierCount, identifiers.size());
-                assertEquals(UniqueIdentifier.Kind.INTEGER, identifiers.get(0).kind());
-                assertEquals(0, identifiers.get(0).number());
-                assertEquals(50_000, identifiers.get(50_000).number());
-                assertEquals(identifierCount - 1,
-                        identifiers.get(identifiers.size() - 1).number());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, identifiers.get(0).kind());
+                assertEquals("split-0", identifiers.get(0).text());
+                assertEquals("split-50000", identifiers.get(50_000).text());
+                assertEquals("split-" + (identifierCount - 1),
+                        identifiers.get(identifiers.size() - 1).text());
             }
             assertTrue(peer.get(12, TimeUnit.SECONDS).length >= 8);
         } finally {
@@ -3975,15 +3975,15 @@ final class ClientFacadeTlsIntegrationTest {
 
                 ClientBatchItemResult.ArchiveResponse archiveResponse =
                         archive.archiveResponse().orElseThrow();
-                assertEquals(UniqueIdentifier.Kind.ENUMERATION,
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         archiveResponse.uniqueIdentifier().kind());
-                assertEquals(0x8fed_cba9L, archiveResponse.uniqueIdentifier().number());
+                assertEquals("archive-result-secret", archiveResponse.uniqueIdentifier().text());
 
                 ClientBatchItemResult.DestroyResponse destroyResponse =
                         destroy.destroyResponse().orElseThrow();
-                assertEquals(UniqueIdentifier.Kind.INTEGER,
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         destroyResponse.uniqueIdentifier().kind());
-                assertEquals(-723, destroyResponse.uniqueIdentifier().number());
+                assertEquals("destroy-result-secret", destroyResponse.uniqueIdentifier().text());
 
                 ClientBatchItemResult.RecoverResponse recoverResponse =
                         recover.recoverResponse().orElseThrow();
@@ -6125,7 +6125,8 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x420093, 8, uniqueBatchItemId(3)),
                 item(0x42007f, 5, integer(0)), structure(0x42007c));
         byte[] createPayload = structure(0x42007c,
-                enumeration(0x420057, 7), item(0x420094, 2, integer(-8)));
+                enumeration(0x420057, 7),
+                item(0x420094, 7, "created-object-1".getBytes(StandardCharsets.UTF_8)));
         byte[] createItem = structure(0x42000f,
                 enumeration(0x42005c, 1), item(0x420093, 8, uniqueBatchItemId(4)),
                 enumeration(0x42007f, 0), createPayload);
@@ -6134,15 +6135,15 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42007f, 1), enumeration(0x42007e, 5),
                 item(0x42007d, 7, creationFailureMessage.getBytes(StandardCharsets.UTF_8)));
         byte[] createKeyPairPayload = structure(0x42007c,
-                enumeration(0x420066, 0xffff_ffff),
+                item(0x420066, 7, "private-key-1".getBytes(StandardCharsets.UTF_8)),
                 item(0x42006f, 7, "public-key-α".getBytes(StandardCharsets.UTF_8)));
         byte[] createKeyPairItem = structure(0x42000f,
                 enumeration(0x42005c, 2), item(0x420093, 8, uniqueBatchItemId(6)),
                 enumeration(0x42007f, 0), createKeyPairPayload);
         byte[] createSplitKeyPayload = structure(0x42007c,
                 item(0x420094, 7, "part-a".getBytes(StandardCharsets.UTF_8)),
-                enumeration(0x420094, 0xffff_ffff),
-                item(0x420094, 2, integer(-7)),
+                item(0x420094, 7, "part-b".getBytes(StandardCharsets.UTF_8)),
+                item(0x420094, 7, "part-c".getBytes(StandardCharsets.UTF_8)),
                 item(0x420094, 7, "part-a".getBytes(StandardCharsets.UTF_8)));
         byte[] createSplitKeyItem = structure(0x42000f,
                 enumeration(0x42005c, 40), item(0x420093, 8, uniqueBatchItemId(7)),
@@ -6440,7 +6441,8 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x42000d, 2, integer(1)));
         ByteArrayOutputStream identifiers = new ByteArrayOutputStream();
         for (int index = 0; index < identifierCount; index++) {
-            identifiers.write(item(0x420094, 2, integer(index)));
+            identifiers.write(item(0x420094, 7,
+                    ("split-" + index).getBytes(StandardCharsets.US_ASCII)));
         }
         byte[] payload = structure(0x42007c, identifiers.toByteArray());
         byte[] responseItem = structure(0x42000f, item(0x42005c, 5, integer(40)),
@@ -6763,7 +6765,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 "KMIPKit-get-fixture".getBytes(StandardCharsets.US_ASCII))));
         byte[] payload = structure(0x42007c,
                 enumeration(0x420057, 2),
-                item(0x420094, 2, integer(-17)),
+                item(0x420094, 7, "get-fixture-key".getBytes(StandardCharsets.US_ASCII)),
                 object);
         byte[] responseItem = structure(0x42000f,
                 enumeration(0x42005c, 10),
@@ -6809,12 +6811,14 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42005c, 0x15),
                 item(0x420093, 8, uniqueBatchItemId(1)),
                 enumeration(0x42007f, 0),
-                structure(0x42007c, enumeration(0x420094, (int) 0x8fed_cba9L)));
+                structure(0x42007c,
+                        item(0x420094, 7, "archive-result-secret".getBytes(StandardCharsets.UTF_8))));
         byte[] destroy = structure(0x42000f,
                 enumeration(0x42005c, 0x14),
                 item(0x420093, 8, uniqueBatchItemId(2)),
                 enumeration(0x42007f, 0),
-                structure(0x42007c, item(0x420094, 2, integer(-723))));
+                structure(0x42007c,
+                        item(0x420094, 7, "destroy-result-secret".getBytes(StandardCharsets.UTF_8))));
         byte[] recover = structure(0x42000f,
                 enumeration(0x42005c, 0x16),
                 item(0x420093, 8, uniqueBatchItemId(3)),

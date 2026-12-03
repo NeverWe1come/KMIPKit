@@ -4121,7 +4121,7 @@ fn create_key_pair_success_response() -> Result<ClientBatchResponse, ClientError
                     ttlv_structure(
                         0x0042_007c,
                         [
-                            ttlv_integer(0x0042_0066, -17),
+                            ttlv_item(0x0042_0066, 0x07, b"private-key-abi-test"),
                             ttlv_item(0x0042_006f, 0x07, b"public-key-abi-test"),
                         ],
                     ),
@@ -4160,7 +4160,7 @@ fn create_split_key_success_response() -> Result<ClientBatchResponse, ClientErro
                     ttlv_structure(
                         0x0042_007c,
                         [
-                            ttlv_integer(0x0042_0094, 101),
+                            ttlv_item(0x0042_0094, 0x07, b"split-part-one"),
                             ttlv_item(0x0042_0094, 0x07, b"split-part-two"),
                         ],
                     ),
@@ -4503,9 +4503,23 @@ fn ffi_create_key_pair_getter_copies_successful_typed_identifiers() {
     assert_eq!(present, 1);
     assert_eq!(
         private_identifier.kind,
-        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
     );
-    assert_eq!(private_identifier.integer_value, -17);
+    assert_eq!(
+        private_identifier.text_length,
+        u64::try_from(b"private-key-abi-test".len()).expect("test identifier length fits u64")
+    );
+    // SAFETY: the live response-item handle retains the Arc-backed response containing this text.
+    assert_eq!(
+        unsafe {
+            std::slice::from_raw_parts(
+                private_identifier.text_data,
+                usize::try_from(private_identifier.text_length)
+                    .expect("response identifier length fits this test target"),
+            )
+        },
+        b"private-key-abi-test"
+    );
     assert_eq!(
         public_identifier.kind,
         crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
@@ -7877,6 +7891,94 @@ fn ffi_reprovision_rejects_scalar_output_overlapping_identifier_struct() {
 }
 
 #[test]
+fn ffi_pkcs11_bytes_builder_and_scalar_response_getters_work() {
+    let iface_name = b"PKCS#11";
+    let corr_bytes = b"c-corr";
+    let corr_span = byte_span(corr_bytes);
+    let input_bytes = [0x11_u8, 0x22, 0x33];
+    let input_span = byte_span(&input_bytes);
+    let mut builder = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_pkcs11_builder_create_bytes_v1(
+            5,
+            4,
+            iface_name.as_ptr(),
+            u64::try_from(iface_name.len()).unwrap(),
+            &raw const corr_span,
+            &raw const input_span,
+            &raw mut builder,
+        ),
+        SUCCESS
+    );
+    assert!(!builder.is_null());
+    super::fluent_parity::kmipkit_fluent_builder_release(builder);
+
+    let item = successful_cryptographic_item(
+        ClientRequest::Pkcs11(Pkcs11Request::with_function_code(4)),
+        0x33,
+        b"pkcs11-bytes-abi",
+        vec![
+            ttlv_item(0x0042_0159, 0x07, b"PKCS#11"),
+            ttlv_enumeration(0x0042_015A, 4),
+            ttlv_item(0x0042_015C, 0x08, &[0xDE, 0xAD, 0xBE, 0xEF]),
+            ttlv_enumeration(0x0042_015D, 0),
+        ],
+    );
+    let mut present = 0_u8;
+    let mut out_bytes = byte_span(&[]);
+    assert_eq!(
+        test_pointer_ffi_call!(
+            client_abi::kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes(
+                item,
+                &raw mut present,
+                &raw mut out_bytes,
+            )
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_bytes.length, 4);
+    // SAFETY: out_bytes borrows from the live response item handle.
+    assert_eq!(
+        unsafe { std::slice::from_raw_parts(out_bytes.data, 4) },
+        &[0xDE, 0xAD, 0xBE, 0xEF]
+    );
+
+    let mut fn_type = 0_u32;
+    let mut fn_val = 0_u32;
+    assert_eq!(
+        test_pointer_ffi_call!(
+            client_abi::kmipkit_client_batch_item_response_pkcs11_function(
+                item,
+                &raw mut present,
+                &raw mut fn_type,
+                &raw mut fn_val,
+            )
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(fn_type, 5);
+    assert_eq!(fn_val, 4);
+
+    let mut rc = u32::MAX;
+    assert_eq!(
+        test_pointer_ffi_call!(
+            client_abi::kmipkit_client_batch_item_response_pkcs11_return_code(
+                item,
+                &raw mut present,
+                &raw mut rc,
+            )
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(rc, 0);
+
+    kmipkit_client_batch_item_response_release(item);
+}
+
+#[test]
 fn ffi_reprovision_failure_exposes_neither_success_identifier_nor_ttlv() {
     let item = failed_cryptographic_item(
         ClientRequest::ReProvision(ReProvisionRequest::new()),
@@ -8737,8 +8839,25 @@ fn ffi_create_split_key_getters_copy_nonempty_identifiers_and_reject_out_of_rang
         ),
         SUCCESS
     );
-    assert_eq!(first.kind, crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER);
-    assert_eq!(first.integer_value, 101);
+    assert_eq!(
+        first.kind,
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+    );
+    assert_eq!(
+        first.text_length,
+        u64::try_from(b"split-part-one".len()).expect("test identifier length fits u64")
+    );
+    // SAFETY: the live response-item handle retains the Arc-backed response containing this text.
+    assert_eq!(
+        unsafe {
+            std::slice::from_raw_parts(
+                first.text_data,
+                usize::try_from(first.text_length)
+                    .expect("response identifier length fits this test target"),
+            )
+        },
+        b"split-part-one"
+    );
 
     let mut second = empty_unique_identifier_output_v1();
     assert_eq!(
@@ -10214,7 +10333,7 @@ fn create_result_wire_fixture() -> Vec<u8> {
                         0x0042_007c,
                         [
                             ttlv_enumeration(0x0042_0057, 2),
-                            ttlv_integer(0x0042_0094, -17),
+                            ttlv_item(0x0042_0094, 0x07, b"certified-key-abi-test"),
                         ],
                     ),
                 ],
@@ -10425,8 +10544,24 @@ fn ffi_create_builders_return_owned_result_with_original_wire_bytes() {
             SUCCESS
         );
         assert_eq!(
-            (present, object_type, identifier.integer_value),
-            (1, 2, -17)
+            (present, object_type, identifier.kind),
+            (1, 2, crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING)
+        );
+        assert_eq!(
+            identifier.text_length,
+            u64::try_from(b"certified-key-abi-test".len())
+                .expect("test identifier length fits u64")
+        );
+        // SAFETY: the live response-item handle retains the Arc-backed response containing this text.
+        assert_eq!(
+            unsafe {
+                std::slice::from_raw_parts(
+                    identifier.text_data,
+                    usize::try_from(identifier.text_length)
+                        .expect("response identifier length fits this test target"),
+                )
+            },
+            b"certified-key-abi-test"
         );
         let mut span = byte_span(&[]);
         assert_eq!(
@@ -12028,7 +12163,7 @@ fn client_response_extension_abi_returns_ordered_generic_ttlv_copy() {
                     ttlv_structure(
                         0x0042_007c,
                         [
-                            ttlv_integer(0x0042_0066, -17),
+                            ttlv_item(0x0042_0066, 0x07, b"private-key-abi-test"),
                             ttlv_item(0x0042_006f, 0x07, b"public-key-abi-test"),
                         ],
                     ),

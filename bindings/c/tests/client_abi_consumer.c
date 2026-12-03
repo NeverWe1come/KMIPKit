@@ -3979,13 +3979,16 @@ static int create_split_key_fixture_response_matches(
             &identifier, expected_text, (uint64_t)(sizeof(expected_text) - 1))) {
         return 0;
     }
+    static const uint8_t expected_text_b[] = "part-b";
+    static const uint8_t expected_text_c[] = "part-c";
     identifier = (kmipkit_unique_identifier_v1_t){0};
     identifier.struct_size = (uint32_t)sizeof(identifier);
     identifier.abi_version = 1;
     if (kmipkit_client_batch_item_response_create_split_key_unique_identifier_at(
             response_item, 1, &identifier) != 0 ||
-        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION ||
-        identifier.enumeration_value != UINT32_MAX) {
+        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+        !response_identifier_matches(
+            &identifier, expected_text_b, (uint64_t)(sizeof(expected_text_b) - 1))) {
         return 0;
     }
     identifier = (kmipkit_unique_identifier_v1_t){0};
@@ -3993,8 +3996,9 @@ static int create_split_key_fixture_response_matches(
     identifier.abi_version = 1;
     if (kmipkit_client_batch_item_response_create_split_key_unique_identifier_at(
             response_item, 2, &identifier) != 0 ||
-        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-        identifier.integer_value != -7) {
+        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+        !response_identifier_matches(
+            &identifier, expected_text_c, (uint64_t)(sizeof(expected_text_c) - 1))) {
         return 0;
     }
     identifier = (kmipkit_unique_identifier_v1_t){0};
@@ -4753,7 +4757,7 @@ static int execute_ephemeral_get_from_c(kmipkit_client_t *client, kmipkit_codec_
     kmipkit_client_batch_t *batch = NULL;
     kmipkit_client_batch_response_t *response = NULL;
     kmipkit_client_batch_item_response_t *item = NULL;
-    static const uint8_t identifier[] = "object";
+    static const uint8_t identifier[] = "retained";
     const kmipkit_unique_identifier_v1_t request_id = {
         sizeof(request_id), 1, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE, 0,
         identifier, sizeof(identifier) - 1, 0, 0
@@ -5476,8 +5480,8 @@ static int execute_public_tls_request(
                 kmipkit_client_batch_item_response_create(
                     response_item, &create_present, &object_type, &identifier) != 0 ||
                 create_present != 1 || object_type != UINT32_MAX ||
-                identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                identifier.integer_value != -8) {
+                identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&identifier, (const uint8_t *)"created-object-1", 16)) {
                 goto cleanup;
             }
         }
@@ -5546,8 +5550,8 @@ static int execute_public_tls_request(
                 kmipkit_client_batch_item_response_create_key_pair(
                     response_item, &pair_present, &private_identifier, &public_identifier) != 0 ||
                 pair_present != 1 ||
-                private_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION ||
-                private_identifier.enumeration_value != UINT32_MAX ||
+                private_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&private_identifier, (const uint8_t *)"private-key-1", 13) ||
                 public_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
                 public_identifier.text_length != sizeof(expected_public_identifier) ||
                 public_identifier.text_data == 0 ||
@@ -5598,12 +5602,12 @@ static int execute_public_tls_request(
                     response_item, UINT64_C(50000), &middle_identifier) != 0 ||
                 kmipkit_client_batch_item_response_create_split_key_unique_identifier_at(
                     response_item, split_count - 1, &last_identifier) != 0 ||
-                first_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                first_identifier.integer_value != 0 ||
-                middle_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                middle_identifier.integer_value != 50000 ||
-                last_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                last_identifier.integer_value != 100000) {
+                first_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&first_identifier, (const uint8_t *)"split-0", 7) ||
+                middle_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&middle_identifier, (const uint8_t *)"split-50000", 11) ||
+                last_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&last_identifier, (const uint8_t *)"split-100000", 12)) {
                 goto cleanup;
             }
         }

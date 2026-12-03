@@ -10200,6 +10200,7 @@ pub(super) struct BatchIdentity {
     pub(super) get_key_format_type: Option<KeyFormatType>,
     pub(super) get_key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
     pub(super) get_key_wrapping_spec: Option<kmipkit_protocol::RequestedKeyWrappingSpec>,
+    pub(super) pkcs11_function: Option<kmipkit_protocol::Pkcs11Function>,
     pub(super) create_object_type: Option<ObjectType>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
@@ -10323,6 +10324,10 @@ impl BatchIdentity {
                 ClientRequest::Export(request) => request.requested_key_wrapping_spec(),
                 _ => None,
             },
+            pkcs11_function: match &item.request {
+                ClientRequest::Pkcs11(request) => request.requested_function(),
+                _ => None,
+            },
             create_object_type: match &item.request {
                 ClientRequest::Create(request) => Some(request.object_type()),
                 _ => None,
@@ -10356,6 +10361,7 @@ impl BatchIdentity {
             get_key_format_type: None,
             get_key_wrap_type: None,
             get_key_wrapping_spec: None,
+            pkcs11_function: None,
             create_object_type: None,
             terminal_response: item
                 .result_status()
@@ -10737,8 +10743,7 @@ fn extract_completed_encrypt_state(
     let has_encrypt_gcm = req_identity.operation == ENCRYPT_OPERATION
         && (req_identity.encrypt_init_gcm_tag_bytes.is_some()
             || req_identity.gcm_iv_bits.is_some());
-    let init_gcm = if req_identity.encrypt_multipart_init && (has_explicit_uid || has_encrypt_gcm)
-    {
+    let init_gcm = if req_identity.encrypt_multipart_init && (has_explicit_uid || has_encrypt_gcm) {
         correlation_value
             .map(|cv| cv.with_bytes(|bytes| Zeroizing::new(bytes.to_vec())))
             .filter(|bytes| !bytes.is_empty())
@@ -10838,6 +10843,7 @@ fn response_outcome_with_poll_state(
             request.encrypt_multipart_init,
         )?;
         validate_existing_object_uid(&outcome, request.expected_existing_uid.as_ref())?;
+        validate_response_uid_version(&outcome, item.protocol_version())?;
         return Ok((outcome, None));
     }
     let single = match operation {
@@ -10969,7 +10975,7 @@ fn response_outcome_with_poll_state(
         | DEACTIVATE_OPERATION
         | ENCAPSULATE_OPERATION
         | DECAPSULATE_OPERATION => kmip30_response_outcome(operation, item, omit_data),
-        PKCS11_OPERATION => pkcs11_response_outcome(item),
+        PKCS11_OPERATION => pkcs11_response_outcome(item, request.pkcs11_function),
         PING_OPERATION | INTEROP_OPERATION | LOG_OPERATION | VALIDATE_OPERATION => {
             diagnostics_response_outcome(operation, item)
         }
@@ -11029,6 +11035,7 @@ fn response_outcome_with_poll_state(
     };
     let outcome = single?;
     validate_existing_object_uid(&outcome, request.expected_existing_uid.as_ref())?;
+    validate_response_uid_version(&outcome, item.protocol_version())?;
     Ok((outcome, None))
 }
 
@@ -11098,6 +11105,168 @@ fn validate_existing_object_uid(
     Ok(())
 }
 
+fn validate_response_uid_version(
+    outcome: &ClientBatchOutcome,
+    version: ProtocolVersion,
+) -> Result<(), ProtocolError> {
+    let check_uid = |uid: &UniqueIdentifier| {
+        if uid.is_valid_response_identifier_for_version(version) {
+            Ok(())
+        } else {
+            Err(protocol_error(ProtocolErrorKind::MalformedMessage))
+        }
+    };
+    let check_opt = |status: u32, uid: Option<&UniqueIdentifier>| -> Result<(), ProtocolError> {
+        if status == 0
+            && let Some(uid) = uid
+        {
+            check_uid(uid)?;
+        }
+        Ok(())
+    };
+    match outcome {
+        ClientBatchOutcome::CreateCompleted(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::CreateKeyPairCompleted(r) => {
+            if r.result().status().raw() == 0 {
+                if let Some(u) = r.private_key_unique_identifier() {
+                    check_uid(u)?;
+                }
+                if let Some(u) = r.public_key_unique_identifier() {
+                    check_uid(u)?;
+                }
+            }
+            Ok(())
+        }
+        ClientBatchOutcome::CreateSplitKeyCompleted(r) => {
+            if r.result().status().raw() == 0 {
+                for u in r.unique_identifiers() {
+                    check_uid(u)?;
+                }
+            }
+            Ok(())
+        }
+        ClientBatchOutcome::Register(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Rekey(r) => check_opt(r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::RekeyKeyPair(r) => {
+            if r.result().status().raw() == 0 {
+                if let Some(u) = r.private_key_unique_identifier() {
+                    check_uid(u)?;
+                }
+                if let Some(u) = r.public_key_unique_identifier() {
+                    check_uid(u)?;
+                }
+            }
+            Ok(())
+        }
+        ClientBatchOutcome::DeriveKey(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Certify(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Recertify(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::ReProvision(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Import(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::JoinSplitKeyCompleted(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::GetCompleted(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Export(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::GetAttributes(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::GetAttributeList(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::LocateCompleted(r) => {
+            if r.result().status().raw() == 0 {
+                for u in r.unique_identifiers() {
+                    check_uid(u)?;
+                }
+            }
+            Ok(())
+        }
+        ClientBatchOutcome::Activate(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::Deactivate(r)) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::CreateGroup(r)) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::CreateUser(r)) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Kmip30(Kmip30OperationResponse::CreateCredential(r)) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Revoke(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Destroy(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Archive(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Recover(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::ObtainLease(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::GetUsageAllocation(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Check(r) => check_opt(r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::AddAttribute(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::ModifyAttribute(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::DeleteAttribute(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::SetAttribute(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::AdjustAttribute(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier_value())
+        }
+        ClientBatchOutcome::Encrypt(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Decrypt(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Sign(r) => check_opt(r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::SignatureVerify(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        ClientBatchOutcome::Mac(r) => check_opt(r.result().status().raw(), r.unique_identifier()),
+        ClientBatchOutcome::MacVerify(r) => {
+            check_opt(r.result().status().raw(), r.unique_identifier())
+        }
+        _ => Ok(()),
+    }
+}
+
 fn kmip30_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
@@ -11141,11 +11310,16 @@ fn kmip30_response_outcome(
 
 fn pkcs11_response_outcome(
     item: ResponseBatchItemView<'_>,
+    expected_function: Option<kmipkit_protocol::Pkcs11Function>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Pkcs11,
         item,
-        Pkcs11Response::try_from_response_item,
+        move |item| {
+            let response = Pkcs11Response::try_from_response_item(item)?;
+            response.validate_request_function(expected_function)?;
+            Ok::<_, kmipkit_protocol::Pkcs11Error>(response)
+        },
         Pkcs11Response::result,
         PendingResponse::Pkcs11,
         ClientBatchOutcome::Pkcs11,
@@ -11960,6 +12134,7 @@ fn validate_async_response(
         get_key_format_type: None,
         get_key_wrap_type: None,
         get_key_wrapping_spec: None,
+        pkcs11_function: None,
         create_object_type: None,
         terminal_response: false,
         operation,

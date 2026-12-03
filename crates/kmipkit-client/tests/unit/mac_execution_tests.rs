@@ -98,7 +98,10 @@ fn request() -> ClientRequest {
 fn response(status: u32, reason: Option<u32>) -> Vec<u8> {
     let payload = (status == SUCCESS).then(|| {
         test_structure([
-            test_item(UNIQUE_IDENTIFIER, Value::text_string("mac-test-key".to_owned())),
+            test_item(
+                UNIQUE_IDENTIFIER,
+                Value::text_string("mac-test-key".to_owned()),
+            ),
             test_item(MAC_DATA, Value::byte_string(vec![0x00, 0x80, 0xFF])),
             test_item(
                 GENERIC_RESPONSE_TAG,

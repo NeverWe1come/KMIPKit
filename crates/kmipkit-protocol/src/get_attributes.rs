@@ -166,6 +166,15 @@ impl GetAttributesResponse {
         let (unique_identifier, attributes) = item
             .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(GetAttributesError::MissingSuccessPayload)??;
+        let version = item.protocol_version();
+        if !unique_identifier.is_valid_response_identifier_for_version(version) {
+            return Err(GetAttributesError::MalformedSuccessPayload);
+        }
+        if let Some(attrs) = &attributes
+            && !crate::attribute::validate_attributes_uid_for_version(attrs.as_items(), version)
+        {
+            return Err(GetAttributesError::MalformedSuccessPayload);
+        }
 
         Ok(Self {
             result,

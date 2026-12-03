@@ -337,7 +337,10 @@ final class Kmip30FluentExecutionTest {
         if (status == 2 || includeIdentifier || operation == 0x41
                 || operation == 0x42 || operation == 0x3d) {
             ByteArrayOutputStream payload = new ByteArrayOutputStream();
-            if (includeIdentifier) write(payload, textItem(0x420094, "created-group-id"));
+            if (includeIdentifier) {
+                write(payload, item(0x420094, 12,
+                        "created-group-id".getBytes(StandardCharsets.US_ASCII)));
+            }
             if (operation == 0x41) write(payload, byteItem(0x4200c2,
                     "public-encapsulated-data".getBytes(StandardCharsets.US_ASCII)));
             if (operation == 0x42) write(payload, byteItem(0x4200c2, DECAPSULATE_SENTINEL));

@@ -446,7 +446,7 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.get(UniqueIdentifier.integer(-17),
+                batch.add(ClientBatchItem.get(UniqueIdentifier.textString("get-fixture-key"),
                         null, null, null, null)
                         .withUniqueBatchItemId(batchItemId(0)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
@@ -454,9 +454,9 @@ final class NativeBridgeCoverageTest {
                         ClientBatchItemResult.GetResponse typed = result.getResponse().orElseThrow();
                         TtlvStructureView object = typed.object().orElseThrow().view()) {
                     assertEquals(2, typed.objectTypeRaw().orElseThrow());
-                    assertEquals(UniqueIdentifier.Kind.INTEGER,
+                    assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                             typed.uniqueIdentifier().orElseThrow().kind());
-                    assertEquals(-17, typed.uniqueIdentifier().orElseThrow().number());
+                    assertEquals("get-fixture-key", typed.uniqueIdentifier().orElseThrow().text());
                     assertEquals(1, object.itemCount());
                     assertResponseMappers(result, "getResponse");
                 }

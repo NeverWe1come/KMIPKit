@@ -893,6 +893,22 @@ class Pkcs11Builder(_RemainingBase):
         self._interface = self._replace_structure(self._interface, value)
         return self
 
+    def interface_name(self, value: str | None) -> Self:
+        """Set PKCS#11 Interface from a UTF-8 name without building TTLV."""
+        self._ensure_open()
+        if value is None:
+            self._interface = self._replace_structure(self._interface, None)
+            return self
+        if not isinstance(value, str):
+            _raise_invalid()
+        with ttlv.codec_limits_defaults() as limits, ttlv.ttlv_structure_create() as empty:
+            with (
+                ttlv.ttlv_value_text_string(value.encode("utf-8"), limits) as tv,
+                _append_field(empty, 0x420159, tv, limits) as wrapped_iface,
+            ):
+                self._interface = self._replace_structure(self._interface, wrapped_iface)
+        return self
+
     def correlation_value(
         self, value: bytes | bytearray | memoryview | None
     ) -> Self:
@@ -906,6 +922,23 @@ class Pkcs11Builder(_RemainingBase):
 
     def input_parameters(self, value: ttlv.Structure | None) -> Self:
         self._input_parameters = self._replace_structure(self._input_parameters, value)
+        return self
+
+    def input_parameter_bytes(self, value: bytes | bytearray | memoryview | None) -> Self:
+        """Set PKCS#11 Input Parameters from opaque bytes without building TTLV."""
+        self._ensure_open()
+        if value is None:
+            self._input_parameters = self._replace_structure(self._input_parameters, None)
+            return self
+        raw = bytes(value)
+        with ttlv.codec_limits_defaults() as limits, ttlv.ttlv_structure_create() as empty:
+            with (
+                ttlv.ttlv_value_byte_string(raw, limits) as bv,
+                _append_field(empty, 0x42015B, bv, limits) as wrapped_input,
+            ):
+                self._input_parameters = self._replace_structure(
+                    self._input_parameters, wrapped_input
+                )
         return self
 
     def extension(self, item: ttlv.TtlvItem) -> Self:

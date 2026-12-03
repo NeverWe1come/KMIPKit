@@ -517,7 +517,13 @@ fn notify_enforces_strict_attribute_reference_tags_and_non_empty_name_fields() {
         };
 
         // Invalid Enumeration tags: 0, unassigned, non-attribute protocol tags
-        for bad_raw_tag in [0x0000_0000_u32, 0x0042_FFFF, 0x0042_0078, 0x0042_000F, 0x0042_0040] {
+        for bad_raw_tag in [
+            0x0000_0000_u32,
+            0x0042_FFFF,
+            0x0042_0078,
+            0x0042_000F,
+            0x0042_0040,
+        ] {
             let mut p = Structure::new();
             p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
                 .unwrap();
@@ -536,7 +542,9 @@ fn notify_enforces_strict_attribute_reference_tags_and_non_empty_name_fields() {
         for (vendor, attr) in [("", "attr"), ("vendor", ""), ("", "")] {
             let mut bad_ref = Structure::new();
             bad_ref
-                .try_push(Item::new(tag(0x0042_009D), Value::text_string(vendor.to_owned())).unwrap())
+                .try_push(
+                    Item::new(tag(0x0042_009D), Value::text_string(vendor.to_owned())).unwrap(),
+                )
                 .unwrap();
             bad_ref
                 .try_push(Item::new(tag(0x0042_000A), Value::text_string(attr.to_owned())).unwrap())

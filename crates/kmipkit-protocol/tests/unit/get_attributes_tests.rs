@@ -699,15 +699,28 @@ fn unique_identifier_keeps_its_exact_wire_encoding() {
     assert!(encoded.with_value(|value| matches!(value, ValueView::Enumeration(&1))));
     assert_eq!(request.unique_identifier(), None);
 
-    let message = response_message(
-        0,
-        None,
-        None,
-        Some(structure([item(
-            UNIQUE_IDENTIFIER,
-            Value::identifier(OBJECT_IDENTIFIER.to_owned()),
-        )])),
-    );
+    let version = structure([
+        item(PROTOCOL_VERSION_MAJOR, Value::integer(3)),
+        item(PROTOCOL_VERSION_MINOR, Value::integer(0)),
+    ]);
+    let header = structure([
+        item(PROTOCOL_VERSION, Value::structure(version)),
+        item(TIME_STAMP, Value::date_time(1)),
+    ]);
+    let payload = structure([item(
+        UNIQUE_IDENTIFIER,
+        Value::identifier(OBJECT_IDENTIFIER.to_owned()),
+    )]);
+    let batch = structure([
+        item(OPERATION, Value::enumeration(GET_ATTRIBUTES_OPERATION)),
+        item(RESULT_STATUS, Value::enumeration(0)),
+        item(RESPONSE_PAYLOAD, Value::structure(payload)),
+    ]);
+    let message = ResponseMessage::try_from_ttlv(structure([
+        item(RESPONSE_HEADER, Value::structure(header)),
+        item(BATCH_ITEM, Value::structure(batch)),
+    ]))
+    .expect("valid KMIP 3.0 response fixture");
     let response = GetAttributesResponse::try_from_response_item(response_item(&message)).unwrap();
     assert_eq!(response.unique_identifier(), Some(OBJECT_IDENTIFIER));
     assert_eq!(

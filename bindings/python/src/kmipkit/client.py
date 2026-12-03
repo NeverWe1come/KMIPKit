@@ -3492,6 +3492,91 @@ class Pkcs11Response:
             else self._correlation_value.to_bytes()
         )
 
+    @property
+    def output_parameter_bytes(self) -> bytes | None:
+        """Return opaque PKCS#11 Output Parameters bytes, if present."""
+        self._ensure_open()
+        if self.output_parameters_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.output_parameters_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.ByteString:
+                    return ttlv.ttlv_value_view_bytes(val)
+        return None
+
+    @property
+    def function_code(self) -> int | None:
+        """Return the standard PKCS#11 Function Enumeration value, if present."""
+        self._ensure_open()
+        if self.function_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.function_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.Enumeration:
+                    return ttlv.ttlv_value_view_enumeration(val)
+        return None
+
+    @property
+    def vendor_function(self) -> int | None:
+        """Return the vendor PKCS#11 Function Integer value, if present."""
+        self._ensure_open()
+        if self.function_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.function_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.Integer:
+                    return ttlv.ttlv_value_view_integer(val)
+        return None
+
+    @property
+    def return_code(self) -> int | None:
+        """Return the PKCS#11 Return Code Enumeration value, if present."""
+        self._ensure_open()
+        if self.return_code_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.return_code_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.Enumeration:
+                    return ttlv.ttlv_value_view_enumeration(val)
+        return None
+
+    @property
+    def interface_name(self) -> str | None:
+        """Return the PKCS#11 Interface UTF-8 name, if present."""
+        self._ensure_open()
+        if self.interface_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.interface_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.TextString:
+                    return ttlv.ttlv_value_view_bytes(val).decode("utf-8")
+        return None
+
     def close(self) -> None:
         """Wipe owned correlation bytes and release all response TTLV copies."""
         if self._closed:

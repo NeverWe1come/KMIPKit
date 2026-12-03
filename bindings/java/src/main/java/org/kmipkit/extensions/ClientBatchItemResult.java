@@ -1,5 +1,6 @@
 package org.kmipkit.extensions;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -17,8 +18,11 @@ import org.kmipkit.ResourceLimitException;
 import org.kmipkit.credentials.SecretBytes;
 import org.kmipkit.internal.NativeHandle;
 import org.kmipkit.ttlv.CodecLimits;
+import org.kmipkit.ttlv.TtlvItemType;
 import org.kmipkit.ttlv.TtlvItemView;
 import org.kmipkit.ttlv.TtlvStructure;
+import org.kmipkit.ttlv.TtlvStructureView;
+import org.kmipkit.ttlv.TtlvValueView;
 import org.jspecify.annotations.Nullable;
 
 /** Common, operation-independent metadata for one response batch item. */
@@ -1869,6 +1873,96 @@ public final class ClientBatchItemResult implements AutoCloseable {
 
         /** Returns the optional complete Return Code Structure copy. */
         public Optional<TtlvStructure> returnCodeTtlv() { return Optional.ofNullable(returnCodeTtlv); }
+
+        /** Returns the opaque PKCS#11 Output Parameters bytes without requiring TTLV traversal. */
+        public Optional<byte[]> outputParametersBytes() {
+            if (outputParametersTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = outputParametersTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.ByteString
+                            ? Optional.of(val.bytes())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the standard PKCS#11 Function Enumeration code, if present. */
+        public Optional<Long> functionCode() {
+            if (functionTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = functionTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.Enumeration
+                            ? Optional.of(val.enumeration())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the vendor PKCS#11 Function Integer value, if present. */
+        public Optional<Integer> vendorFunction() {
+            if (functionTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = functionTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.Integer
+                            ? Optional.of(val.integer())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the PKCS#11 Return Code Enumeration value, if present. */
+        public Optional<Long> returnCode() {
+            if (returnCodeTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = returnCodeTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.Enumeration
+                            ? Optional.of(val.enumeration())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the PKCS#11 Interface UTF-8 name, if present. */
+        public Optional<String> interfaceName() {
+            if (interfaceTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = interfaceTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.TextString
+                            ? Optional.of(new String(val.bytes(), StandardCharsets.UTF_8))
+                            : Optional.empty();
+                }
+            }
+        }
 
         @Override public void close() {
             if (interfaceTtlv != null) interfaceTtlv.close();

@@ -3622,7 +3622,8 @@ fn existing_object_uid_and_key_format_and_object_type_match_enforced_sync_and_po
             .is_ok()
         );
 
-        // Indirect UID (ID Placeholder in 2.0/2.1, Reference in 3.0) on Get accepts server-assigned literal UID
+        // Indirect UID (ID Placeholder in 2.0/2.1, Name Reference in 3.0) on Get accepts server-assigned literal UID;
+        // Reference in 3.0 is an explicit direct identifier that must match.
         if version == ProtocolVersion::V3_0 {
             let (mut c, _, _) = client_for(fixture(response(
                 version,
@@ -3635,12 +3636,12 @@ fn existing_object_uid_and_key_format_and_object_type_match_enforced_sync_and_po
             c.execute(
                 ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
                     GetRequest::new()
-                        .with_unique_identifier(UniqueIdentifier::Reference("ref".to_owned())),
+                        .with_unique_identifier(UniqueIdentifier::NameReference("ref".to_owned())),
                 )))
                 .with_protocol_version(version),
                 &limits,
             )
-            .expect("Reference UID Get should succeed for V3_0");
+            .expect("NameReference UID Get should succeed for V3_0");
         } else {
             let batch_resp = {
                 let version_struct = test_structure([
@@ -3965,9 +3966,7 @@ fn crypto_ops_enforce_explicit_uid_match_single_part_and_multipart_across_versio
                     ClientRequest::signature_verify(
                         SignatureVerifyRequest::new()
                             .with_unique_identifier(req_uid(version, expected_id))
-                            .with_data(OperationData::ByteString(SecretBytes::new(
-                                b"msg".to_vec(),
-                            )))
+                            .with_data(OperationData::ByteString(SecretBytes::new(b"msg".to_vec())))
                             .with_signature_data(SecretBytes::new(b"sig".to_vec())),
                     ),
                     0x0042_009B,
@@ -3990,9 +3989,7 @@ fn crypto_ops_enforce_explicit_uid_match_single_part_and_multipart_across_versio
                     ClientRequest::mac_verify(
                         MacVerifyRequest::new()
                             .with_unique_identifier(req_uid(version, expected_id))
-                            .with_data(OperationData::ByteString(SecretBytes::new(
-                                b"msg".to_vec(),
-                            )))
+                            .with_data(OperationData::ByteString(SecretBytes::new(b"msg".to_vec())))
                             .with_mac_data(SecretBytes::new(b"mac".to_vec())),
                     ),
                     0x0042_009B,
@@ -4228,10 +4225,7 @@ fn get_and_export_enforce_key_wrap_type_not_wrapped_and_wrapping_spec() {
                     test_item(0x0042_009E, Value::enumeration(1)),
                     test_item(
                         0x0042_0036,
-                        Value::structure(test_structure([test_item(
-                            0x0042_0094,
-                            uid_item(),
-                        )])),
+                        Value::structure(test_structure([test_item(0x0042_0094, uid_item())])),
                     ),
                 ])
             };
@@ -4297,8 +4291,9 @@ fn kmip30_ephemeral_unique_identifier_enforces_explicit_uid_match() {
         c.execute(
             ClientBatch::new(
                 ClientBatchItem::new(ClientRequest::get(
-                    GetRequest::new()
-                        .with_unique_identifier(UniqueIdentifier::Identifier("target-id".to_owned()))
+                    GetRequest::new().with_unique_identifier(UniqueIdentifier::Identifier(
+                        "target-id".to_owned()
+                    ))
                 ))
                 .with_ephemeral(EphemeralMode::UniqueIdentifier),
             )
@@ -4325,8 +4320,9 @@ fn kmip30_ephemeral_unique_identifier_enforces_explicit_uid_match() {
         c.execute(
             ClientBatch::new(
                 ClientBatchItem::new(ClientRequest::get(
-                    GetRequest::new()
-                        .with_unique_identifier(UniqueIdentifier::Identifier("target-id".to_owned()))
+                    GetRequest::new().with_unique_identifier(UniqueIdentifier::Identifier(
+                        "target-id".to_owned()
+                    ))
                 ))
                 .with_ephemeral(EphemeralMode::UniqueIdentifier),
             )
@@ -4560,7 +4556,13 @@ fn get_and_export_validate_key_wrapping_spec_method_and_key_uid_across_versions(
                 0,
                 None,
                 None,
-                Some(make_wrapped_payload(op, 1, Some("batch-resolved-key"), None, true)),
+                Some(make_wrapped_payload(
+                    op,
+                    1,
+                    Some("batch-resolved-key"),
+                    None,
+                    true,
+                )),
             );
             let (mut c, _, _) = client_for(fixture(bytes));
             assert!(
@@ -4663,7 +4665,8 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
                     ClientRequest::CreateKeyPair(CreateKeyPairRequest::new())
                 } else {
                     ClientRequest::RekeyKeyPair(
-                        RekeyKeyPairRequest::new().with_private_key_unique_identifier(req_uid.clone()),
+                        RekeyKeyPairRequest::new()
+                            .with_private_key_unique_identifier(req_uid.clone()),
                     )
                 }
             };
@@ -4683,7 +4686,8 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
             )));
             assert!(
                 c.execute(
-                    ClientBatch::new(ClientBatchItem::new(make_req())).with_protocol_version(version),
+                    ClientBatch::new(ClientBatchItem::new(make_req()))
+                        .with_protocol_version(version),
                     &limits,
                 )
                 .is_err()
@@ -4704,7 +4708,8 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
             )));
             assert!(
                 c.execute(
-                    ClientBatch::new(ClientBatchItem::new(make_req())).with_protocol_version(version),
+                    ClientBatch::new(ClientBatchItem::new(make_req()))
+                        .with_protocol_version(version),
                     &limits,
                 )
                 .is_ok()
@@ -4774,10 +4779,9 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
                 ClientRequest::CreateKeyPair(CreateKeyPairRequest::new())
             } else {
                 ClientRequest::RekeyKeyPair(
-                    RekeyKeyPairRequest::new()
-                        .with_private_key_unique_identifier(UniqueIdentifier::Identifier(
-                            "old-priv".to_owned(),
-                        )),
+                    RekeyKeyPairRequest::new().with_private_key_unique_identifier(
+                        UniqueIdentifier::Identifier("old-priv".to_owned()),
+                    ),
                 )
             }
         };
@@ -4797,7 +4801,8 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
         assert!(
             c.execute(
                 ClientBatch::new(
-                    ClientBatchItem::new(make_req()).with_ephemeral(EphemeralMode::UniqueIdentifier),
+                    ClientBatchItem::new(make_req())
+                        .with_ephemeral(EphemeralMode::UniqueIdentifier),
                 )
                 .with_protocol_version(v3),
                 &limits,
@@ -4837,7 +4842,8 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
         assert!(
             c.execute(
                 ClientBatch::new(
-                    ClientBatchItem::new(make_req()).with_ephemeral(EphemeralMode::UniqueIdentifier),
+                    ClientBatchItem::new(make_req())
+                        .with_ephemeral(EphemeralMode::UniqueIdentifier),
                 )
                 .with_protocol_version(v3),
                 &limits,
@@ -4858,4 +4864,474 @@ fn create_key_pair_and_rekey_key_pair_require_distinct_uids_sync_poll_and_epheme
             .is_ok()
         );
     }
+}
+
+#[test]
+fn get_and_export_validate_reference_wrapping_key_v3_and_encoding_option() {
+    use kmipkit_protocol::{ExportRequest, GetRequest, KeyWrapType};
+
+    let limits = CodecLimits::defaults();
+
+    // Helper for Key Wrapping Data + Key Value
+    let make_wrapped_payload = |version: ProtocolVersion,
+                                op: u32,
+                                target_uid: Value,
+                                enc_uid: Option<Value>,
+                                mac_uid: Option<Value>,
+                                encoding_option: Option<u32>| {
+        let mut wd_fields = vec![test_item(
+            0x0042_009E,
+            Value::enumeration(if enc_uid.is_some() { 1 } else { 2 }),
+        )];
+        if let Some(u) = enc_uid {
+            wd_fields.push(test_item(
+                0x0042_0036,
+                Value::structure(test_structure([test_item(0x0042_0094, u)])),
+            ));
+        }
+        if let Some(u) = mac_uid {
+            wd_fields.push(test_item(
+                0x0042_004E,
+                Value::structure(test_structure([test_item(0x0042_0094, u)])),
+            ));
+        }
+        if let Some(opt) = encoding_option {
+            wd_fields.push(test_item(0x0042_00A3, Value::enumeration(opt)));
+        }
+        let obj = test_item(
+            0x0042_008F,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(1)),
+                    test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16])),
+                    test_item(0x0042_0046, Value::structure(test_structure(wd_fields))),
+                ])),
+            )])),
+        );
+        let mut fields = vec![
+            test_item(0x0042_0057, Value::enumeration(2)),
+            test_item(0x0042_0094, target_uid),
+        ];
+        if op == 0x2B {
+            fields.push(test_item(0x0042_0125, Value::structure(Structure::new())));
+        }
+        fields.push(obj);
+        response(version, op, 0, None, None, Some(test_structure(fields)))
+    };
+
+    // 1. KMIP 3.0 Reference wrapping key UID match/mismatch in Get & Export
+    let v3 = ProtocolVersion::V3_0;
+    for op in [0x0A_u32, 0x2B_u32] {
+        let make_spec = |enc_uid: Value| {
+            test_structure([
+                test_item(0x0042_009E, Value::enumeration(1)),
+                test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, enc_uid)])),
+                ),
+            ])
+        };
+        let build_req = |spec: Structure| {
+            if op == 0x0A {
+                ClientRequest::get(
+                    GetRequest::new()
+                        .with_unique_identifier(UniqueIdentifier::Reference("target-k".to_owned()))
+                        .with_key_wrap_type(KeyWrapType::from_raw(1))
+                        .with_key_wrapping_specification(spec),
+                )
+            } else {
+                ClientRequest::export(
+                    ExportRequest::new()
+                        .with_unique_identifier(UniqueIdentifier::Reference("target-k".to_owned()))
+                        .with_key_wrap_type(KeyWrapType::from_raw(1))
+                        .with_key_wrapping_specification(spec),
+                )
+            }
+        };
+
+        // Mismatch when requested as Reference("wrap-ref") and server returns Identifier("other") or Reference("other")
+        for wrong_val in [
+            Value::identifier("other-wrap".to_owned()),
+            Value::reference("other-wrap".to_owned()),
+        ] {
+            let bytes = make_wrapped_payload(
+                v3,
+                op,
+                Value::identifier("target-k".to_owned()),
+                Some(wrong_val),
+                None,
+                None,
+            );
+            let (mut c, _, _) = client_for(fixture(bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                        Value::reference("wrap-ref".to_owned()),
+                    ))))
+                    .with_protocol_version(v3),
+                    &limits,
+                )
+                .is_err()
+            );
+        }
+
+        // Match when requested as Reference("wrap-ref") and server returns Identifier("wrap-ref") or Reference("wrap-ref")
+        for match_val in [
+            Value::identifier("wrap-ref".to_owned()),
+            Value::reference("wrap-ref".to_owned()),
+        ] {
+            let bytes = make_wrapped_payload(
+                v3,
+                op,
+                Value::identifier("target-k".to_owned()),
+                Some(match_val),
+                None,
+                None,
+            );
+            let (mut c, _, _) = client_for(fixture(bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(build_req(make_spec(
+                        Value::reference("wrap-ref".to_owned()),
+                    ))))
+                    .with_protocol_version(v3),
+                    &limits,
+                )
+                .is_ok()
+            );
+        }
+    }
+
+    // 2. Encoding Option validation across 2.0, 2.1, 3.0
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let uid_v = |id: &str| {
+            if version.major() >= 3 {
+                Value::identifier(id.to_owned())
+            } else {
+                Value::text_string(id.to_owned())
+            }
+        };
+        let req_uid = if version.major() >= 3 {
+            UniqueIdentifier::Identifier("k-enc".to_owned())
+        } else {
+            UniqueIdentifier::TextString("k-enc".to_owned())
+        };
+        let make_spec = |opt: Option<u32>| {
+            let mut fields = vec![
+                test_item(0x0042_009E, Value::enumeration(1)),
+                test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_v("wrap-k"))])),
+                ),
+            ];
+            if let Some(o) = opt {
+                fields.push(test_item(0x0042_00A3, Value::enumeration(o)));
+            }
+            test_structure(fields)
+        };
+
+        for op in [0x0A_u32, 0x2B_u32] {
+            // No Encoding (1) requested: rejects TTLV Encoding (2) and omitted (None), accepts No Encoding (1)
+            for (resp_opt, ok) in [(Some(2), false), (None, false), (Some(1), true)] {
+                let bytes = make_wrapped_payload(
+                    version,
+                    op,
+                    uid_v("k-enc"),
+                    Some(uid_v("wrap-k")),
+                    None,
+                    resp_opt,
+                );
+                let (mut c, _, _) = client_for(fixture(bytes));
+                let req = if op == 0x0A {
+                    ClientRequest::get(
+                        GetRequest::new()
+                            .with_unique_identifier(req_uid.clone())
+                            .with_key_wrapping_specification(make_spec(Some(1))),
+                    )
+                } else {
+                    ClientRequest::export(
+                        ExportRequest::new()
+                            .with_unique_identifier(req_uid.clone())
+                            .with_key_wrapping_specification(make_spec(Some(1))),
+                    )
+                };
+                assert_eq!(
+                    c.execute(
+                        ClientBatch::new(ClientBatchItem::new(req)).with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_ok(),
+                    ok
+                );
+            }
+
+            // TTLV Encoding (2) requested or omitted: rejects No Encoding (1), accepts TTLV Encoding (2) & omitted (None)
+            for req_opt in [Some(2), None] {
+                for (resp_opt, ok) in [(Some(1), false), (Some(2), true), (None, true)] {
+                    let bytes = make_wrapped_payload(
+                        version,
+                        op,
+                        uid_v("k-enc"),
+                        Some(uid_v("wrap-k")),
+                        None,
+                        resp_opt,
+                    );
+                    let (mut c, _, _) = client_for(fixture(bytes));
+                    let req = if op == 0x0A {
+                        ClientRequest::get(
+                            GetRequest::new()
+                                .with_unique_identifier(req_uid.clone())
+                                .with_key_wrapping_specification(make_spec(req_opt)),
+                        )
+                    } else {
+                        ClientRequest::export(
+                            ExportRequest::new()
+                                .with_unique_identifier(req_uid.clone())
+                                .with_key_wrapping_specification(make_spec(req_opt)),
+                        )
+                    };
+                    assert_eq!(
+                        c.execute(
+                            ClientBatch::new(ClientBatchItem::new(req))
+                                .with_protocol_version(version),
+                            &limits,
+                        )
+                        .is_ok(),
+                        ok
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn pkcs11_enforces_function_match_and_flat_byte_string_ttlv_and_fluent_flow() {
+    use kmipkit_protocol::{Pkcs11Request, SecretBytes};
+
+    let limits = CodecLimits::defaults();
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // 1. Function mismatch (different standard code or Enumeration vs Integer) rejected
+        for bad_func in [
+            test_item(0x0042_015A, Value::enumeration(4)), // requested 1 (C_Initialize), returned 4
+            test_item(0x0042_015A, Value::integer(1)), // wrong TTLV type Integer instead of Enumeration
+        ] {
+            let bytes = response(
+                version,
+                0x33,
+                0,
+                None,
+                None,
+                Some(test_structure([
+                    bad_func,
+                    test_item(0x0042_015D, Value::enumeration(0)),
+                ])),
+            );
+            let (mut c, _, _) = client_for(fixture(bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::pkcs11(
+                        Pkcs11Request::with_function_code(1)
+                            .with_interface_name("PKCS#11".to_owned())
+                            .with_input_parameter_bytes(SecretBytes::new(vec![0x01])),
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+        }
+
+        // 2. Fluent flow C_Initialize([0x01]) -> verifies flat ByteString (0x08) on wire & reads opaque output bytes
+        let ok_bytes = response(
+            version,
+            0x33,
+            0,
+            None,
+            None,
+            Some(test_structure([
+                test_item(0x0042_0159, Value::text_string("PKCS#11".to_owned())),
+                test_item(0x0042_015A, Value::enumeration(4)),
+                test_item(
+                    0x0042_015C,
+                    Value::byte_string(vec![0xDE, 0xAD, 0xBE, 0xEF]),
+                ),
+                test_item(0x0042_015D, Value::enumeration(0)),
+            ])),
+        );
+        let (mut c, _, captured) = client_for(fixture(ok_bytes));
+        let batch_resp = c
+            .request()
+            .pkcs11_code(4)
+            .with_interface_name("PKCS#11".to_owned())
+            .with_input_parameter_bytes(SecretBytes::new(vec![0x01]))
+            .with_options(crate::execute::RequestOptions::default().with_protocol_version(version))
+            .execute(&limits)
+            .unwrap();
+        let crate::ClientBatchOutcome::Pkcs11(pkcs11_resp) = batch_resp.outcome() else {
+            panic!("expected Pkcs11 outcome");
+        };
+        assert_eq!(pkcs11_resp.function_code(), Some(4));
+        assert_eq!(pkcs11_resp.return_code(), Some(0));
+        assert_eq!(pkcs11_resp.interface_name().as_deref(), Some("PKCS#11"));
+        assert_eq!(
+            pkcs11_resp.with_output_parameter_bytes(|b: &[u8]| b.to_vec()),
+            Some(vec![0xDE, 0xAD, 0xBE, 0xEF])
+        );
+        // Verify flat ByteString (0x08) in captured wire request for 0x42015B
+        let wire = captured.borrow();
+        let wire_bytes = wire.as_ref().unwrap();
+        let item = crate::execute::decode_with_limits(wire_bytes, &limits).unwrap();
+        let payload = item
+            .as_structure()
+            .unwrap()
+            .children()
+            .iter()
+            .find(|c| c.tag().raw() == 0x0042_000F)
+            .unwrap()
+            .as_structure()
+            .unwrap()
+            .children()
+            .iter()
+            .find(|c| c.tag().raw() == 0x0042_0079)
+            .unwrap()
+            .as_structure()
+            .unwrap();
+        let input_item = payload
+            .children()
+            .iter()
+            .find(|c| c.tag().raw() == 0x0042_015B)
+            .unwrap();
+        assert_eq!(input_item.item_type(), kmipkit_ttlv::ItemType::ByteString);
+    }
+}
+
+#[test]
+fn response_unique_identifier_enforces_exact_ttlv_type_per_version() {
+    use kmipkit_protocol::GetRequest;
+
+    let limits = CodecLimits::defaults();
+    let get_payload_with = |uid_val: Value| {
+        test_structure([
+            test_item(0x0042_0057, Value::enumeration(2)),
+            test_item(0x0042_0094, uid_val),
+            test_item(
+                0x0042_008F,
+                Value::structure(test_structure([test_item(
+                    0x0042_0040,
+                    Value::structure(test_structure([
+                        test_item(0x0042_0042, Value::enumeration(1)),
+                        test_item(
+                            0x0042_0045,
+                            Value::structure(test_structure([test_item(
+                                0x0042_0043,
+                                Value::byte_string(vec![0x11; 16]),
+                            )])),
+                        ),
+                    ])),
+                )])),
+            ),
+        ])
+    };
+
+    // 2.0 & 2.1: reject Identifier (0x0C) / Reference (0x0D), accept TextString (0x07)
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
+        for bad_uid in [
+            Value::identifier("k-1".to_owned()),
+            Value::reference("k-1".to_owned()),
+        ] {
+            let bytes = response(
+                version,
+                0x0A,
+                0,
+                None,
+                None,
+                Some(get_payload_with(bad_uid)),
+            );
+            let (mut c, _, _) = client_for(fixture(bytes));
+            assert!(
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                        GetRequest::new()
+                            .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_owned()))
+                    )))
+                    .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+        }
+        let good_bytes = response(
+            version,
+            0x0A,
+            0,
+            None,
+            None,
+            Some(get_payload_with(Value::text_string("k-1".to_owned()))),
+        );
+        let (mut c, _, _) = client_for(fixture(good_bytes));
+        assert!(
+            c.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                    GetRequest::new()
+                        .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_owned()))
+                )))
+                .with_protocol_version(version),
+                &limits,
+            )
+            .is_ok()
+        );
+    }
+
+    // 3.0: reject TextString (0x07), accept Identifier (0x0C)
+    let v3 = ProtocolVersion::V3_0;
+    let bad_v3 = response(
+        v3,
+        0x0A,
+        0,
+        None,
+        None,
+        Some(get_payload_with(Value::text_string("k-1".to_owned()))),
+    );
+    let (mut c, _, _) = client_for(fixture(bad_v3));
+    assert!(
+        c.execute(
+            ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                GetRequest::new()
+                    .with_unique_identifier(UniqueIdentifier::Identifier("k-1".to_owned()))
+            )))
+            .with_protocol_version(v3),
+            &limits,
+        )
+        .is_err()
+    );
+    let good_v3 = response(
+        v3,
+        0x0A,
+        0,
+        None,
+        None,
+        Some(get_payload_with(Value::identifier("k-1".to_owned()))),
+    );
+    let (mut c, _, _) = client_for(fixture(good_v3));
+    assert!(
+        c.execute(
+            ClientBatch::new(ClientBatchItem::new(ClientRequest::get(
+                GetRequest::new()
+                    .with_unique_identifier(UniqueIdentifier::Identifier("k-1".to_owned()))
+            )))
+            .with_protocol_version(v3),
+            &limits,
+        )
+        .is_ok()
+    );
 }

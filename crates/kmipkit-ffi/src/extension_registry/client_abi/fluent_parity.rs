@@ -3650,6 +3650,85 @@ pub extern "C" fn kmipkit_pkcs11_builder_create_function_v1(
     })
 }
 
+/// Creates a PKCS#11 builder from a function selector, optional interface name,
+/// optional correlation bytes, and optional opaque `ByteString` input parameters
+/// without requiring caller-built TTLV wrappers.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_pkcs11_builder_create_bytes_v1(
+    function_type: u32,
+    function: u32,
+    interface_name: *const u8,
+    interface_name_length: u64,
+    correlation_value: *const kmipkit_byte_span_v1_t,
+    input_parameters: *const kmipkit_byte_span_v1_t,
+    out_builder: *mut *mut kmipkit_fluent_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = parity_out_slot!(out_builder);
+        let value = match function_type {
+            5 => Value::enumeration(function),
+            2 => Value::integer(function.cast_signed()),
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let mut function_struct = Structure::new();
+        try_ffi!(push_field(
+            &mut function_struct,
+            KmipTag::PKCS11Function,
+            value
+        ));
+        let interface = if interface_name.is_null() {
+            if interface_name_length != 0 {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            None
+        } else {
+            if interface_name_length > MAX_TRANSPORT_MATERIAL_BYTES {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            let len =
+                try_ffi!(usize::try_from(interface_name_length).map_err(|_| ERROR_INVALID_INPUT));
+            // SAFETY: `interface_name` is non-null and `len` is validated within bounds.
+            let raw = unsafe { std::slice::from_raw_parts(interface_name, len) };
+            let text = try_ffi!(std::str::from_utf8(raw).map_err(|_| ERROR_INVALID_INPUT));
+            let mut iface_struct = Structure::new();
+            try_ffi!(push_field(
+                &mut iface_struct,
+                KmipTag::PKCS11Interface,
+                Value::text_string(text.to_owned())
+            ));
+            Some(iface_struct)
+        };
+        let correlation = try_ffi!(read_span_bytes(
+            correlation_value,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ))
+        .map(SecretBytes::new);
+        let input_params = match try_ffi!(read_span_bytes(
+            input_parameters,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        )) {
+            Some(bytes) => {
+                let mut input_struct = Structure::new();
+                try_ffi!(push_field(
+                    &mut input_struct,
+                    KmipTag::PKCS11InputParameters,
+                    Value::byte_string(bytes)
+                ));
+                Some(input_struct)
+            }
+            None => None,
+        };
+        *out = try_ffi!(make_fluent_builder(FluentSpec::Pkcs11 {
+            function: function_struct,
+            interface,
+            correlation,
+            input_params,
+            extensions: Vec::new(),
+        }));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_poll_builder_create(
     correlation_value: *const kmipkit_byte_span_v1_t,

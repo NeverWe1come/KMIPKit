@@ -169,17 +169,17 @@ fn all_seven_kmip30_direct_client_methods_follow_the_configured_version() {
 fn direct_response_bytes(operation: u32) -> Vec<u8> {
     let payload = match operation {
         0x3D => Structure::new(),
-        0x40 => test_structure([test_item(0x0042_0094, Value::text_string("uid".to_owned()))]),
+        0x40 => test_structure([test_item(0x0042_0094, Value::identifier("uid".to_owned()))]),
         0x41 => test_structure([
             test_item(
                 0x0042_0094,
-                Value::text_string("new-secret-object".to_owned()),
+                Value::identifier("new-secret-object".to_owned()),
             ),
             test_item(0x0042_00C2, Value::byte_string(vec![0xCA, 0xFE])),
         ]),
         _ => test_structure([test_item(
             0x0042_0094,
-            Value::text_string("created-object".to_owned()),
+            Value::identifier("created-object".to_owned()),
         )]),
     };
     response_bytes(operation, payload)
@@ -251,17 +251,17 @@ fn all_kmip30_requests_use_the_table_584_wire_code_and_preserve_typed_response()
         assert!(!request_debug.contains("sentinel"));
         let payload = match operation {
             0x3D => Structure::new(),
-            0x40 => test_structure([test_item(0x0042_0094, Value::text_string("uid".to_owned()))]),
+            0x40 => test_structure([test_item(0x0042_0094, Value::identifier("uid".to_owned()))]),
             0x41 => test_structure([
                 test_item(
                     0x0042_0094,
-                    Value::text_string("new-secret-object".to_owned()),
+                    Value::identifier("new-secret-object".to_owned()),
                 ),
                 test_item(0x0042_00C2, Value::byte_string(vec![0xCA, 0xFE])),
             ]),
             _ => test_structure([test_item(
                 0x0042_0094,
-                Value::text_string("created-object".to_owned()),
+                Value::identifier("created-object".to_owned()),
             )]),
         };
         let (mut client, transport, captured) =
@@ -307,7 +307,7 @@ fn all_kmip30_requests_use_the_table_584_wire_code_and_preserve_typed_response()
             };
             assert_eq!(
                 response.unique_identifier(),
-                Some(&kmipkit_protocol::UniqueIdentifier::TextString(
+                Some(&kmipkit_protocol::UniqueIdentifier::Identifier(
                     "new-secret-object".to_owned()
                 ))
             );
@@ -608,6 +608,7 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
         get_key_format_type: None,
         get_key_wrap_type: None,
         get_key_wrapping_spec: None,
+        pkcs11_function: None,
         create_object_type: None,
         terminal_response: false,
         operation: operation.raw(),

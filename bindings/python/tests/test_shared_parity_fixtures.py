@@ -159,8 +159,8 @@ def test_creation_create_matches_shared_fixture() -> None:
     assert case["input"]["attributesPresent"] is True
     assert case["expectedOutput"]["resultMessage"] is None
     assert case["expectedOutput"]["uniqueIdentifier"] == {
-        "wireType": "Integer",
-        "integer": -8,
+        "wireType": "TextString",
+        "text": "created-object-1",
     }
     attributes = ttlv.ttlv_structure_create()
     masks = ttlv.ttlv_structure_create()

@@ -2479,10 +2479,13 @@ fn generated_public_client_abi_consumer_executes_a_typed_batch_over_mtls() {
         .expect("shared Create fixture case exists");
     let create_expected = &create_case["expectedOutput"];
     assert_eq!(create_expected["responseObjectType"].as_u64(), Some(7));
-    assert_eq!(create_expected["uniqueIdentifier"]["wireType"], "Integer");
     assert_eq!(
-        create_expected["uniqueIdentifier"]["integer"].as_i64(),
-        Some(-8)
+        create_expected["uniqueIdentifier"]["wireType"],
+        "TextString"
+    );
+    assert_eq!(
+        create_expected["uniqueIdentifier"]["text"].as_str(),
+        Some("created-object-1")
     );
     assert_eq!(create_expected["resultStatus"].as_u64(), Some(0));
     assert!(create_expected["resultMessage"].is_null());
@@ -5861,14 +5864,16 @@ fn creation_response_items(
 ) -> [Vec<u8>; 4] {
     let create_payload = structure(
         0x0042_007C,
-        [enumeration(0x0042_0057, u32::MAX), integer(0x0042_0094, -8)],
+        [
+            enumeration(0x0042_0057, u32::MAX),
+            ttlv_item(0x0042_0094, 0x07, b"created-object-1"),
+        ],
     );
     let private_identifier = &create_key_pair_expected["privateUniqueIdentifier"];
-    assert_eq!(private_identifier["wireType"], "Enumeration");
-    let private_enumeration = private_identifier["enumeration"]
-        .as_u64()
-        .and_then(|value| u32::try_from(value).ok())
-        .expect("fixture private key identifier is a U32 Enumeration");
+    assert_eq!(private_identifier["wireType"], "TextString");
+    let private_text = private_identifier["text"]
+        .as_str()
+        .expect("fixture private key identifier is a TextString");
     let public_identifier = &create_key_pair_expected["publicUniqueIdentifier"];
     assert_eq!(public_identifier["wireType"], "TextString");
     let public_text = public_identifier["text"]
@@ -5877,13 +5882,13 @@ fn creation_response_items(
     let create_key_pair_payload = structure(
         0x0042_007C,
         [
-            enumeration(0x0042_0066, private_enumeration),
+            ttlv_item(0x0042_0066, 0x07, private_text.as_bytes()),
             ttlv_item(0x0042_006F, 0x07, public_text.as_bytes()),
         ],
     );
     let create_split_key_payload = structure(
         0x0042_007C,
-        (0..100_001).map(|index| integer(0x0042_0094, index)),
+        (0..100_001).map(|index| ttlv_item(0x0042_0094, 0x07, format!("split-{index}").as_bytes())),
     );
     [
         structure(

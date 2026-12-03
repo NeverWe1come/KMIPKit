@@ -397,7 +397,7 @@ fn create_split_key_preserves_more_than_one_hundred_thousand_response_identifier
     let payload = test_structure((0..identifier_count).map(|index| {
         test_item(
             UNIQUE_IDENTIFIER,
-            Value::integer(i32::try_from(index).expect("fixture index fits in Integer")),
+            Value::text_string(format!("split-{index}")),
         )
     }));
     let response = response_bytes_with_limits(
@@ -422,11 +422,17 @@ fn create_split_key_preserves_more_than_one_hundred_thousand_response_identifier
     };
     let identifiers = typed.unique_identifiers();
     assert_eq!(identifiers.len(), identifier_count);
-    assert_eq!(identifiers[0], UniqueIdentifier::Integer(0));
-    assert_eq!(identifiers[50_000], UniqueIdentifier::Integer(50_000));
+    assert_eq!(
+        identifiers[0],
+        UniqueIdentifier::TextString("split-0".to_owned())
+    );
+    assert_eq!(
+        identifiers[50_000],
+        UniqueIdentifier::TextString("split-50000".to_owned())
+    );
     assert_eq!(
         identifiers[identifier_count - 1],
-        UniqueIdentifier::Integer(100_000)
+        UniqueIdentifier::TextString(format!("split-{}", identifier_count - 1))
     );
 }
 

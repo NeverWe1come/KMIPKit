@@ -314,6 +314,9 @@ impl GetResponse {
         let (object_type, unique_identifier, object) = item
             .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(GetError::MissingSuccessPayload)??;
+        if !unique_identifier.is_valid_response_identifier_for_version(item.protocol_version()) {
+            return Err(GetError::MalformedSuccessPayload);
+        }
         Ok(Self {
             result,
             object_type: Some(object_type),
@@ -593,28 +596,31 @@ pub struct RequestedKeyWrappingSpec {
     pub encryption_key_uid: Option<UniqueIdentifier>,
     /// Requested `MAC/Signature Key Information` -> `Unique Identifier`, if present.
     pub mac_signature_key_uid: Option<UniqueIdentifier>,
+    /// Requested `Encoding Option` Enumeration value, if present.
+    pub encoding_option: Option<u32>,
 }
 
 fn extract_key_info_uid(info_item: &Item) -> Option<UniqueIdentifier> {
-    info_item
-        .with_value(|value| match value {
-            ValueView::Structure(st) => st
-                .children()
-                .iter()
-                .find(|child| child.tag().raw() == UNIQUE_IDENTIFIER)
-                .and_then(UniqueIdentifier::from_item),
-            _ => None,
-        })
+    info_item.with_value(|value| match value {
+        ValueView::Structure(st) => st
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == UNIQUE_IDENTIFIER)
+            .and_then(UniqueIdentifier::from_item),
+        _ => None,
+    })
 }
 
 pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> RequestedKeyWrappingSpec {
     const WRAPPING_METHOD: u32 = 0x0042_009E;
     const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
     const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
+    const ENCODING_OPTION: u32 = 0x0042_00A3;
 
     let mut wrapping_method = None;
     let mut encryption_key_uid = None;
     let mut mac_signature_key_uid = None;
+    let mut encoding_option = None;
     for field in spec.view().children() {
         match field.tag().raw() {
             WRAPPING_METHOD => {
@@ -629,6 +635,12 @@ pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> Requested
             MAC_SIGNATURE_KEY_INFORMATION => {
                 mac_signature_key_uid = extract_key_info_uid(field);
             }
+            ENCODING_OPTION => {
+                encoding_option = field.with_value(|v| match v {
+                    ValueView::Enumeration(raw) => Some(*raw),
+                    _ => None,
+                });
+            }
             _ => {}
         }
     }
@@ -636,6 +648,7 @@ pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> Requested
         wrapping_method,
         encryption_key_uid,
         mac_signature_key_uid,
+        encoding_option,
     }
 }
 
@@ -650,6 +663,9 @@ pub(crate) fn validate_key_wrap_semantics(
     const WRAPPING_METHOD: u32 = 0x0042_009E;
     const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
     const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
+    const ENCODING_OPTION: u32 = 0x0042_00A3;
+    const ENCODING_NO_ENCODING: u32 = 1;
+    const ENCODING_TTLV_ENCODING: u32 = 2;
     const KEY_WRAP_TYPE_NOT_WRAPPED: u32 = 1;
     const METHOD_ENCRYPT: u32 = 1;
     const METHOD_MAC_SIGN: u32 = 2;
@@ -687,94 +703,125 @@ pub(crate) fn validate_key_wrap_semantics(
                                 let Some(wd_item) = wrapping_data_item else {
                                     return false;
                                 };
-                                wd_item
-                                    .with_value(|wd_val| match wd_val {
-                                        ValueView::Structure(wd_struct) => {
-                                            let mut resp_method = None;
-                                            let mut resp_enc_uid = None;
-                                            let mut resp_mac_uid = None;
-                                            let mut has_resp_enc = false;
-                                            let mut has_resp_mac = false;
-                                            for child in wd_struct.children() {
-                                                match child.tag().raw() {
-                                                    WRAPPING_METHOD => {
-                                                        resp_method = child.with_value(|v| match v {
-                                                            ValueView::Enumeration(raw) => Some(*raw),
+                                wd_item.with_value(|wd_val| match wd_val {
+                                    ValueView::Structure(wd_struct) => {
+                                        let mut resp_method = None;
+                                        let mut resp_enc_uid = None;
+                                        let mut resp_mac_uid = None;
+                                        let mut resp_encoding_option = None;
+                                        let mut has_resp_enc = false;
+                                        let mut has_resp_mac = false;
+                                        for child in wd_struct.children() {
+                                            match child.tag().raw() {
+                                                WRAPPING_METHOD => {
+                                                    resp_method = child.with_value(|v| match v {
+                                                        ValueView::Enumeration(raw) => Some(*raw),
+                                                        _ => None,
+                                                    });
+                                                }
+                                                ENCRYPTION_KEY_INFORMATION => {
+                                                    has_resp_enc = true;
+                                                    resp_enc_uid = extract_key_info_uid(child);
+                                                }
+                                                MAC_SIGNATURE_KEY_INFORMATION => {
+                                                    has_resp_mac = true;
+                                                    resp_mac_uid = extract_key_info_uid(child);
+                                                }
+                                                ENCODING_OPTION => {
+                                                    resp_encoding_option =
+                                                        child.with_value(|v| match v {
+                                                            ValueView::Enumeration(raw) => {
+                                                                Some(*raw)
+                                                            }
                                                             _ => None,
                                                         });
-                                                    }
-                                                    ENCRYPTION_KEY_INFORMATION => {
-                                                        has_resp_enc = true;
-                                                        resp_enc_uid = extract_key_info_uid(child);
-                                                    }
-                                                    MAC_SIGNATURE_KEY_INFORMATION => {
-                                                        has_resp_mac = true;
-                                                        resp_mac_uid = extract_key_info_uid(child);
-                                                    }
-                                                    _ => {}
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        match req_spec.encoding_option {
+                                            Some(ENCODING_NO_ENCODING) => {
+                                                if resp_encoding_option
+                                                    != Some(ENCODING_NO_ENCODING)
+                                                {
+                                                    return false;
                                                 }
                                             }
-                                            if let Some(expected_method) = req_spec.wrapping_method
-                                                && resp_method != Some(expected_method)
-                                            {
-                                                return false;
+                                            None | Some(ENCODING_TTLV_ENCODING) => {
+                                                if !matches!(
+                                                    resp_encoding_option,
+                                                    None | Some(ENCODING_TTLV_ENCODING)
+                                                ) {
+                                                    return false;
+                                                }
                                             }
-                                            let effective_method =
-                                                req_spec.wrapping_method.or(resp_method);
-                                            let requires_encryption = matches!(
-                                                effective_method,
-                                                Some(
-                                                    METHOD_ENCRYPT
-                                                        | METHOD_ENCRYPT_THEN_MAC_SIGN
-                                                        | METHOD_MAC_SIGN_THEN_ENCRYPT
-                                                )
-                                            );
-                                            let requires_mac = matches!(
-                                                effective_method,
-                                                Some(
-                                                    METHOD_MAC_SIGN
-                                                        | METHOD_ENCRYPT_THEN_MAC_SIGN
-                                                        | METHOD_MAC_SIGN_THEN_ENCRYPT
-                                                )
-                                            );
-                                            if requires_encryption
-                                                && (!has_resp_enc || !key_value_is_wrapped_bytes)
-                                            {
-                                                return false;
+                                            Some(other) => {
+                                                if resp_encoding_option != Some(other) {
+                                                    return false;
+                                                }
                                             }
-                                            if requires_mac && !has_resp_mac {
-                                                return false;
-                                            }
-                                            if let Some(req_enc_uid) =
-                                                req_spec.encryption_key_uid.as_ref()
-                                                && req_enc_uid
-                                                    .explicit_literal_identifier_text()
-                                                    .is_some()
-                                                && !resp_enc_uid.as_ref().is_some_and(|resp| {
-                                                    resp.matches_explicit_literal_request(Some(
-                                                        req_enc_uid,
-                                                    ))
-                                                })
-                                            {
-                                                return false;
-                                            }
-                                            if let Some(req_mac_uid) =
-                                                req_spec.mac_signature_key_uid.as_ref()
-                                                && req_mac_uid
-                                                    .explicit_literal_identifier_text()
-                                                    .is_some()
-                                                && !resp_mac_uid.as_ref().is_some_and(|resp| {
-                                                    resp.matches_explicit_literal_request(Some(
-                                                        req_mac_uid,
-                                                    ))
-                                                })
-                                            {
-                                                return false;
-                                            }
-                                            true
                                         }
-                                        _ => false,
-                                    })
+                                        if let Some(expected_method) = req_spec.wrapping_method
+                                            && resp_method != Some(expected_method)
+                                        {
+                                            return false;
+                                        }
+                                        let effective_method =
+                                            req_spec.wrapping_method.or(resp_method);
+                                        let requires_encryption = matches!(
+                                            effective_method,
+                                            Some(
+                                                METHOD_ENCRYPT
+                                                    | METHOD_ENCRYPT_THEN_MAC_SIGN
+                                                    | METHOD_MAC_SIGN_THEN_ENCRYPT
+                                            )
+                                        );
+                                        let requires_mac = matches!(
+                                            effective_method,
+                                            Some(
+                                                METHOD_MAC_SIGN
+                                                    | METHOD_ENCRYPT_THEN_MAC_SIGN
+                                                    | METHOD_MAC_SIGN_THEN_ENCRYPT
+                                            )
+                                        );
+                                        if requires_encryption
+                                            && (!has_resp_enc || !key_value_is_wrapped_bytes)
+                                        {
+                                            return false;
+                                        }
+                                        if requires_mac && !has_resp_mac {
+                                            return false;
+                                        }
+                                        if let Some(req_enc_uid) =
+                                            req_spec.encryption_key_uid.as_ref()
+                                            && req_enc_uid
+                                                .explicit_literal_identifier_text()
+                                                .is_some()
+                                            && !resp_enc_uid.as_ref().is_some_and(|resp| {
+                                                resp.matches_explicit_literal_request(Some(
+                                                    req_enc_uid,
+                                                ))
+                                            })
+                                        {
+                                            return false;
+                                        }
+                                        if let Some(req_mac_uid) =
+                                            req_spec.mac_signature_key_uid.as_ref()
+                                            && req_mac_uid
+                                                .explicit_literal_identifier_text()
+                                                .is_some()
+                                            && !resp_mac_uid.as_ref().is_some_and(|resp| {
+                                                resp.matches_explicit_literal_request(Some(
+                                                    req_mac_uid,
+                                                ))
+                                            })
+                                        {
+                                            return false;
+                                        }
+                                        true
+                                    }
+                                    _ => false,
+                                })
                             } else if unwrap_requested {
                                 wrapping_data_item.is_none() && !key_value_is_wrapped_bytes
                             } else {
