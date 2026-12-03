@@ -159,8 +159,11 @@ impl ServerNotifyRequest {
                             if stage == NotifyFieldStage::BeforeUid {
                                 return Err(ServerNotifyError::MalformedPayload);
                             }
-                            crate::AttributeReference::try_from_ttlv_item(field)
-                                .map_err(|_| ServerNotifyError::MalformedPayload)?;
+                            crate::AttributeReference::try_from_ttlv_item_for_version(
+                                field,
+                                Some(version),
+                            )
+                            .map_err(|_| ServerNotifyError::MalformedPayload)?;
                             reference_items.push(
                                 field
                                     .try_clone()

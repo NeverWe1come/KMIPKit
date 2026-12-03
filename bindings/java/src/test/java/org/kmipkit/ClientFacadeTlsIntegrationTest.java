@@ -5551,11 +5551,11 @@ final class ClientFacadeTlsIntegrationTest {
         String operationName = cryptoOperationName(operation);
         byte[] previousPartCorrelation = new byte[] {0x41, 0x00, (byte) 0xf2};
         if ("macVerify".equals(operationName)) {
-            return ClientBatchItem.macVerify(UniqueIdentifier.textString("mac-verify-key"), null, null, null,
+            return ClientBatchItem.macVerify(UniqueIdentifier.textString("response-id-secret"), null, null, null,
                     previousPartCorrelation, Boolean.FALSE, Boolean.TRUE);
         }
         if ("signatureVerify".equals(operationName)) {
-            return ClientBatchItem.signatureVerify(UniqueIdentifier.textString("signature-verify-key"),
+            return ClientBatchItem.signatureVerify(UniqueIdentifier.textString("response-id-secret"),
                     null, null, null, null,
                     previousPartCorrelation, Boolean.FALSE, Boolean.TRUE);
         }

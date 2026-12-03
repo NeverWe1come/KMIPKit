@@ -2203,7 +2203,7 @@ class V3AndS2cParityTest {
 
         byte[] notifyPayload = concat(
                 ttlvTestItem(0x0042_0094, 0x0C, "id-uid-1".getBytes(StandardCharsets.UTF_8)),
-                ttlvTestItem(0x0042_013B, 0x05, intVal(0x0042_000A))
+                ttlvTestItem(0x0042_013B, 0x05, intVal(0x0042_0028))
         );
         byte[] item = concat(
                 ttlvTestItem(0x0042_005C, 0x05, intVal(0x1B)),
@@ -2228,7 +2228,7 @@ class V3AndS2cParityTest {
             }
             List<AttributeReference> parsedRefs = details.deletedAttributeReferenceList();
             assertEquals(1, parsedRefs.size());
-            assertEquals(0x0042_000AL, parsedRefs.get(0).tagValue().orElseThrow());
+            assertEquals(0x0042_0028L, parsedRefs.get(0).tagValue().orElseThrow());
             assertEquals(List.of(), AttributeReference.parseFromStructure(null));
             assertEquals(List.of(), AttributeReference.parseAttributeReferences(null));
             assertEquals(List.of(), AttributeReference.parseAttributeReferences(new byte[0]));
@@ -2302,7 +2302,7 @@ class V3AndS2cParityTest {
                 assertTrue(seenDeleted[0].length > 0);
                 assertNotNull(seenParsedRefs[0]);
                 assertEquals(1, seenParsedRefs[0].size());
-                assertEquals(0x0042_000AL, seenParsedRefs[0].get(0).tagValue().orElseThrow());
+                assertEquals(0x0042_0028L, seenParsedRefs[0].get(0).tagValue().orElseThrow());
             }
         }
     }

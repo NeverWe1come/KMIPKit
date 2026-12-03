@@ -1287,7 +1287,7 @@ def test_s2c_capabilities_v3_and_notify_v2() -> None:
 
     notify_payload = (
         _ttlv_test_item(0x00420094, 0x0C, b"id-uid-py")
-        + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+        + _ttlv_test_item(0x0042013B, 0x05, _int_val(0x00420028))
     )
     item = _ttlv_test_item(0x0042005C, 0x05, _int_val(0x1B)) + _ttlv_test_item(0x00420079, 0x01, notify_payload)
     hdr_pv = _ttlv_test_item(0x0042006A, 0x02, _int_val(3)) + _ttlv_test_item(0x0042006B, 0x02, _int_val(0))
@@ -1399,7 +1399,7 @@ def test_notify_item_v2_preserves_textual_unique_identifier_wire_kinds() -> None
         (0x0E, b"name-reference", UniqueIdentifier.name_reference("name-reference")),
     )
     for wire_type, wire_value, expected in fixtures:
-        deleted_reference = _ttlv_test_item(0x0042013B, 0x05, _int_val(0x0042000A))
+        deleted_reference = _ttlv_test_item(0x0042013B, 0x05, _int_val(0x00420028))
         notify_payload = (
             _ttlv_test_item(0x00420094, wire_type, wire_value)
             + deleted_reference

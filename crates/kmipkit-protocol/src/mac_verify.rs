@@ -139,6 +139,21 @@ impl MacVerifyRequest {
         crate::multipart::is_multipart_init(self.init, self.final_part)
     }
 
+    /// Returns whether this request finalizes a multipart MAC Verify operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation.is_some()
+            && matches!(self.final_part, Some(true))
+            && !matches!(self.init, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    #[doc(hidden)]
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation.as_ref().map(|bytes| bytes.with_bytes(f))
+    }
+
     /// Builds a TTLV payload for Table 262.
     ///
     /// # Errors

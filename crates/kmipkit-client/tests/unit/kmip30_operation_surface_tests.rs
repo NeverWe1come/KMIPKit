@@ -606,6 +606,8 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
         rng_seed_data_len: None,
         expected_existing_uid: None,
         get_key_format_type: None,
+        get_key_wrap_type: None,
+        get_has_key_wrapping_specification: false,
         create_object_type: None,
         terminal_response: false,
         operation: operation.raw(),

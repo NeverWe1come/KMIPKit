@@ -1930,7 +1930,7 @@ fn test_s2c_capabilities_v3_ffi() {
 fn notify_batch_with_discover_versions_item() -> Vec<u8> {
     let notify_payload = [
         ttlv_test_item(0x0042_0094, 0x0C, b"id-uid-ffi"),
-        ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_013B, 0x05, &0x0042_0028_i32.to_be_bytes()),
     ]
     .concat();
     let item = [
@@ -2171,7 +2171,7 @@ fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
     for (wire_type, wire_value, expected_kind, expected_text) in cases {
         let mut limits = ptr::null_mut();
         assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
-        let deleted_reference = ttlv_test_item(0x0042_013B, 0x05, &0x0042_000A_i32.to_be_bytes());
+        let deleted_reference = ttlv_test_item(0x0042_013B, 0x05, &0x0042_0028_i32.to_be_bytes());
         let notify_payload = [
             ttlv_test_item(0x0042_0094, wire_type, &wire_value),
             deleted_reference,

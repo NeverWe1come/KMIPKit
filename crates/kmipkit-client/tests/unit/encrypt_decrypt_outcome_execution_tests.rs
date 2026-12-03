@@ -36,7 +36,7 @@ const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const DATA: u32 = 0x0042_00C2;
 
 const RESULT_MESSAGE_TEXT: &str = "server rejected the cryptographic operation";
-const RESPONSE_IDENTIFIER: &str = "crypto-outcome-object";
+const RESPONSE_IDENTIFIER: &str = "crypto-outcome-request";
 
 #[derive(Clone, Copy)]
 enum CryptoOperation {

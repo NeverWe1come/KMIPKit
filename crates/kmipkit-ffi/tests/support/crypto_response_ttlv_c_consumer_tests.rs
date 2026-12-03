@@ -29,7 +29,7 @@ fn compiled_c_consumer_calls_each_crypto_success_ttlv_getter_and_releases_owned_
             0x23,
             b"c-mac-success",
             vec![
-                ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                 ttlv_item(0x0042_00c6, 0x08, b"mac-data"),
                 unknown.clone(),
             ],
@@ -43,7 +43,7 @@ fn compiled_c_consumer_calls_each_crypto_success_ttlv_getter_and_releases_owned_
             0x24,
             b"c-mac-verify-success",
             vec![
-                ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                 ttlv_enumeration(0x0042_009B, 0xfedc_ba98),
                 unknown.clone(),
             ],
@@ -59,7 +59,7 @@ fn compiled_c_consumer_calls_each_crypto_success_ttlv_getter_and_releases_owned_
             0x21,
             b"c-sign-success",
             vec![
-                ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                 ttlv_item(0x0042_00c3, 0x08, b"signature"),
                 unknown.clone(),
             ],
@@ -73,7 +73,7 @@ fn compiled_c_consumer_calls_each_crypto_success_ttlv_getter_and_releases_owned_
             0x22,
             b"c-signature-verify-success",
             vec![
-                ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                 ttlv_enumeration(0x0042_009B, 0xfedc_ba98),
                 ttlv_item(0x0042_00c2, 0x08, b"recovered"),
                 unknown,

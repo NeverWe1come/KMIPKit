@@ -327,6 +327,10 @@ impl GetResponse {
         let response = Self::try_from_response_item(item)?;
         response
             .validate_request_selectors(request.unique_identifier(), request.key_format_type())?;
+        response.validate_key_wrap_selectors(
+            request.key_wrap_type(),
+            request.key_wrapping_specification().is_some(),
+        )?;
         Ok(response)
     }
 
@@ -353,6 +357,29 @@ impl GetResponse {
         if let Some(expected_fmt) = expected_key_format_type
             && self.object.as_ref().and_then(object_key_format_type) != Some(expected_fmt)
         {
+            return Err(GetError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
+    /// Validates a successful Get response against `Key Wrap Type` and
+    /// `Key Wrapping Specification` selectors.
+    #[doc(hidden)]
+    pub fn validate_key_wrap_selectors(
+        &self,
+        expected_key_wrap_type: Option<KeyWrapType>,
+        has_key_wrapping_specification: bool,
+    ) -> Result<(), GetError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if self.object.as_ref().is_some_and(|object| {
+            !validate_key_wrap_semantics(
+                object,
+                expected_key_wrap_type,
+                has_key_wrapping_specification,
+            )
+        }) {
             return Err(GetError::MalformedSuccessPayload);
         }
         Ok(())
@@ -544,6 +571,58 @@ pub(crate) fn object_key_format_type(object: &Item) -> Option<KeyFormatType> {
             }),
         _ => None,
     })
+}
+
+pub(crate) fn validate_key_wrap_semantics(
+    object: &Item,
+    key_wrap_type: Option<KeyWrapType>,
+    has_key_wrapping_specification: bool,
+) -> bool {
+    const KEY_BLOCK: u32 = 0x0042_0040;
+    const KEY_VALUE: u32 = 0x0042_0045;
+    const KEY_WRAPPING_DATA: u32 = 0x0042_0046;
+    const KEY_WRAP_TYPE_NOT_WRAPPED: u32 = 1;
+
+    let unwrap_requested = !has_key_wrapping_specification
+        && key_wrap_type.is_some_and(|wrap_type| wrap_type.raw() == KEY_WRAP_TYPE_NOT_WRAPPED);
+    if !unwrap_requested && !has_key_wrapping_specification {
+        return true;
+    }
+
+    object
+        .with_value(|value| match value {
+            ValueView::Structure(obj) => obj
+                .children()
+                .iter()
+                .find(|child| child.tag().raw() == KEY_BLOCK)
+                .map(|kb| {
+                    kb.with_value(|kb_val| match kb_val {
+                        ValueView::Structure(kb_struct) => {
+                            let has_wrapping_data = kb_struct
+                                .children()
+                                .iter()
+                                .any(|field| field.tag().raw() == KEY_WRAPPING_DATA);
+                            let key_value_is_wrapped_bytes = kb_struct
+                                .children()
+                                .iter()
+                                .find(|field| field.tag().raw() == KEY_VALUE)
+                                .is_some_and(|kv| {
+                                    kv.item_type() == kmipkit_ttlv::ItemType::ByteString
+                                });
+                            if has_key_wrapping_specification {
+                                has_wrapping_data
+                            } else if unwrap_requested {
+                                !has_wrapping_data && !key_value_is_wrapped_bytes
+                            } else {
+                                true
+                            }
+                        }
+                        _ => false,
+                    })
+                }),
+            _ => None,
+        })
+        .unwrap_or(true)
 }
 
 fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {

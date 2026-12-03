@@ -719,6 +719,32 @@ pub(crate) const fn is_vendor_extension_tag(raw: u32) -> bool {
     raw >= 0x0054_0000 && raw <= 0x0054_ffff
 }
 
+/// Returns `true` when `raw_tag` is a valid KMIP Attribute Reference Enumeration
+/// tag (either a vendor extension tag `0x0054_0000..=0x0054_FFFF` or a catalogued
+/// attribute tag valid for `version` if provided).
+pub(crate) fn is_valid_attribute_reference_tag(
+    raw_tag: u32,
+    version: Option<crate::ProtocolVersion>,
+) -> bool {
+    if is_vendor_extension_tag(raw_tag) {
+        return true;
+    }
+    let Some(policy) = crate::attribute_policy::ATTRIBUTE_POLICIES
+        .iter()
+        .find(|policy| policy.tag == raw_tag)
+    else {
+        return false;
+    };
+    let Some(version) = version else {
+        return true;
+    };
+    let ver = (
+        u8::try_from(version.major()).unwrap_or(u8::MAX),
+        u8::try_from(version.minor()).unwrap_or(u8::MAX),
+    );
+    ver >= policy.min_version && policy.max_version.is_none_or(|max| ver <= max)
+}
+
 /// Validates a KMIP `Attributes` structure using the core nested-structure,
 /// catalogued attribute type, and `Vendor Attribute` rules.
 pub(crate) fn validate_attributes_structure(attrs: &StructureView<'_>) -> bool {

@@ -1603,7 +1603,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x23,
                 b"mac-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_item(0x0042_00c6, 0x08, b"mac-data"),
                     unknown.clone(),
                 ],
@@ -1621,7 +1621,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x24,
                 b"mac-verify-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_enumeration(0x0042_009B, 0xfedc_ba98),
                     unknown.clone(),
                 ],
@@ -1641,7 +1641,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x21,
                 b"sign-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_item(0x0042_00c3, 0x08, b"signature"),
                     unknown.clone(),
                 ],
@@ -1659,7 +1659,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x22,
                 b"signature-verify-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_enumeration(0x0042_009B, 0xfedc_ba98),
                     ttlv_item(0x0042_00c2, 0x08, b"recovered"),
                     unknown,
@@ -1762,7 +1762,7 @@ fn ffi_hash_response_ttlv_omits_pending_response() {
 #[test]
 fn ffi_successful_encrypt_response_getter_returns_typed_fields() {
     let correlation = [0x51, 0x00, 0x52];
-    let identifier = b"encrypt-response-id";
+    let identifier = b"encrypt-request-key";
     let encrypt = successful_cryptographic_item(
         ClientRequest::Encrypt(EncryptRequest::new(
             Some(UniqueIdentifier::TextString(
@@ -1949,7 +1949,7 @@ fn ffi_encrypt_response_getter_rejects_invalid_identifier_output_record() {
 #[test]
 fn ffi_successful_decrypt_response_getter_returns_typed_fields() {
     let correlation = [0x61, 0x00, 0x62];
-    let identifier = b"decrypt-response-id";
+    let identifier = b"decrypt-request-key";
     let decrypt = successful_cryptographic_item(
         ClientRequest::Decrypt(DecryptRequest::new(
             Some(UniqueIdentifier::TextString(
@@ -2038,7 +2038,7 @@ fn ffi_decrypt_response_getter_clears_fields_for_failed_result() {
 #[test]
 fn ffi_successful_mac_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let mac = successful_cryptographic_item(
         ClientRequest::Mac(
             MacRequest::new()
@@ -2089,7 +2089,7 @@ fn ffi_successful_mac_response_getter_returns_typed_fields() {
 #[test]
 fn ffi_successful_mac_verify_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let mac_verify = successful_cryptographic_item(
         ClientRequest::MacVerify(
             MacVerifyRequest::new()
@@ -2137,7 +2137,7 @@ fn ffi_successful_mac_verify_response_getter_returns_typed_fields() {
 #[test]
 fn ffi_successful_sign_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let sign = successful_cryptographic_item(
         ClientRequest::Sign(
             SignRequest::new()
@@ -2191,7 +2191,7 @@ fn ffi_successful_sign_response_getter_returns_typed_fields() {
 #[test]
 fn ffi_successful_signature_verify_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let signature_verify = successful_cryptographic_item(
         ClientRequest::SignatureVerify(
             SignatureVerifyRequest::new()

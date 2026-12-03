@@ -498,3 +498,75 @@ fn notify_validates_attributes_types_and_attribute_references_across_versions() 
         );
     }
 }
+
+#[test]
+fn notify_enforces_strict_attribute_reference_tags_and_non_empty_name_fields() {
+    let tag = |raw| RawTag::new(raw).unwrap().try_checked().unwrap();
+
+    for (major, minor, is_v3) in [
+        (2_i32, 0_i32, false),
+        (2_i32, 1_i32, false),
+        (3_i32, 0_i32, true),
+    ] {
+        let make_uid = || {
+            if is_v3 {
+                Value::identifier("k-1".to_owned())
+            } else {
+                Value::text_string("k-1".to_owned())
+            }
+        };
+
+        // Invalid Enumeration tags: 0, unassigned, non-attribute protocol tags
+        for bad_raw_tag in [0x0000_0000_u32, 0x0042_FFFF, 0x0042_0078, 0x0042_000F, 0x0042_0040] {
+            let mut p = Structure::new();
+            p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
+                .unwrap();
+            p.try_push(Item::new(tag(0x0042_013B), Value::enumeration(bad_raw_tag)).unwrap())
+                .unwrap();
+            let msg = wrap_request_item_version(major, minor, 0x0000_001B, p);
+            assert_eq!(
+                ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
+                    .unwrap_err(),
+                crate::ServerNotifyError::MalformedPayload,
+                "raw tag {bad_raw_tag:#010X} must be rejected in {major}.{minor}"
+            );
+        }
+
+        // Empty Vendor Identification or empty Attribute Name in Structure form
+        for (vendor, attr) in [("", "attr"), ("vendor", ""), ("", "")] {
+            let mut bad_ref = Structure::new();
+            bad_ref
+                .try_push(Item::new(tag(0x0042_009D), Value::text_string(vendor.to_owned())).unwrap())
+                .unwrap();
+            bad_ref
+                .try_push(Item::new(tag(0x0042_000A), Value::text_string(attr.to_owned())).unwrap())
+                .unwrap();
+            let mut p = Structure::new();
+            p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
+                .unwrap();
+            p.try_push(Item::new(tag(0x0042_013B), Value::structure(bad_ref)).unwrap())
+                .unwrap();
+            let msg = wrap_request_item_version(major, minor, 0x0000_001B, p);
+            assert_eq!(
+                ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
+                    .unwrap_err(),
+                crate::ServerNotifyError::MalformedPayload
+            );
+        }
+
+        // Valid standard attribute tag (Cryptographic Algorithm 0x0042_0028) & vendor extension tag
+        for good_raw_tag in [0x0042_0028_u32, 0x0054_0001_u32] {
+            let mut p = Structure::new();
+            p.try_push(Item::new(tag(0x0042_0094), make_uid()).unwrap())
+                .unwrap();
+            p.try_push(Item::new(tag(0x0042_013B), Value::enumeration(good_raw_tag)).unwrap())
+                .unwrap();
+            let msg = wrap_request_item_version(major, minor, 0x0000_001B, p);
+            assert!(
+                ServerNotifyRequest::try_from_request_item(msg.batch_items().next().unwrap())
+                    .is_ok(),
+                "valid tag {good_raw_tag:#010X} must be accepted in {major}.{minor}"
+            );
+        }
+    }
+}

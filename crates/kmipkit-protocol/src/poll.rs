@@ -255,6 +255,29 @@ impl<'a> PollResponse<'a> {
         Ok(Self { item, result })
     }
 
+    /// Validates a terminal `Ephemeral = Unique Identifier` Poll response's
+    /// `Unique Identifier` against an explicit literal request identifier.
+    ///
+    /// # Errors
+    /// Returns [`AsynchronousOperationError::MalformedResponsePayload`] when
+    /// `ephemeral == Some(EphemeralMode::UniqueIdentifier)`, the response is
+    /// successful, and an explicit literal `expected_uid` does not match.
+    #[doc(hidden)]
+    pub fn validate_ephemeral_expected_uid(
+        &self,
+        ephemeral: Option<EphemeralMode>,
+        expected_uid: Option<&UniqueIdentifier>,
+    ) -> Result<(), AsynchronousOperationError> {
+        if ephemeral == Some(EphemeralMode::UniqueIdentifier)
+            && !is_pending(self.result.status())
+            && !is_failure(self.result.status())
+            && !validate_ephemeral_expected_uid(self.item, expected_uid)
+        {
+            return Err(AsynchronousOperationError::MalformedResponsePayload);
+        }
+        Ok(())
+    }
+
     /// Returns the exact Operation code carried by the response.
     ///
     /// # Panics
@@ -371,6 +394,32 @@ pub fn validate_ephemeral_response_payload(
             .iter()
             .all(|field| field.tag().raw() != EPHEMERAL_DATA),
     }
+}
+
+/// Validates that a successful `Ephemeral = Unique Identifier` response's
+/// `Unique Identifier` matches `expected_uid` when `expected_uid` is an
+/// explicit literal identifier (`TextString` / `Identifier`).
+///
+/// Requests with no `expected_uid` (omitted / ID Placeholder / indirect
+/// reference) pass unchanged.
+#[doc(hidden)]
+#[must_use]
+pub fn validate_ephemeral_expected_uid(
+    item: ResponseBatchItemView<'_>,
+    expected_uid: Option<&UniqueIdentifier>,
+) -> bool {
+    let Some(expected) = expected_uid else {
+        return true;
+    };
+    item.with_response_payload(|payload| {
+        payload
+            .children()
+            .iter()
+            .find(|field| field.tag().raw() == EPHEMERAL_UID)
+            .and_then(ephemeral_response_identifier)
+            .is_some_and(|resp_uid| resp_uid.matches_explicit_literal_request(Some(expected)))
+    })
+    .unwrap_or(false)
 }
 
 fn validate_terminal_ephemeral_payload(

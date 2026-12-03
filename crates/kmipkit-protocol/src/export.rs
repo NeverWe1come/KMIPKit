@@ -78,6 +78,13 @@ impl ExportRequest {
         self
     }
 
+    /// Returns the optional Key Wrap Type, including unknown future values.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn key_wrap_type(&self) -> Option<KeyWrapType> {
+        self.selectors.key_wrap_type()
+    }
+
     /// Sets the optional Key Compression Type, including unknown future values.
     #[must_use]
     pub fn with_key_compression_type(mut self, value: KeyCompressionType) -> Self {
@@ -90,6 +97,13 @@ impl ExportRequest {
     pub fn with_key_wrapping_specification(mut self, value: Structure) -> Self {
         self.selectors = self.selectors.with_key_wrapping_specification(value);
         self
+    }
+
+    /// Returns the optional caller-supplied Key Wrapping Specification.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn key_wrapping_specification(&self) -> Option<&Structure> {
+        self.selectors.key_wrapping_specification()
     }
 
     /// Encodes the caller-selected Table 217 request fields in wire order.
@@ -197,6 +211,10 @@ impl ExportResponse {
         let response = Self::try_from_response_item(item)?;
         response
             .validate_request_selectors(request.unique_identifier(), request.key_format_type())?;
+        response.validate_key_wrap_selectors(
+            request.key_wrap_type(),
+            request.key_wrapping_specification().is_some(),
+        )?;
         Ok(response)
     }
 
@@ -227,6 +245,29 @@ impl ExportResponse {
                 .and_then(crate::get::object_key_format_type)
                 != Some(expected_fmt)
         {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
+    /// Validates a successful Export response against `Key Wrap Type` and
+    /// `Key Wrapping Specification` selectors.
+    #[doc(hidden)]
+    pub fn validate_key_wrap_selectors(
+        &self,
+        expected_key_wrap_type: Option<KeyWrapType>,
+        has_key_wrapping_specification: bool,
+    ) -> Result<(), ExportError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if self.object.as_ref().is_some_and(|object| {
+            !crate::get::validate_key_wrap_semantics(
+                object,
+                expected_key_wrap_type,
+                has_key_wrapping_specification,
+            )
+        }) {
             return Err(ExportError::MalformedSuccessPayload);
         }
         Ok(())

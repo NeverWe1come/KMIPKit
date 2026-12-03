@@ -180,6 +180,23 @@ impl DecryptRequest {
         crate::multipart::is_multipart_init(self.init_indicator, self.final_indicator)
     }
 
+    /// Returns whether this request finalizes a multipart Decrypt operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation_value.is_some()
+            && matches!(self.final_indicator, Some(true))
+            && !matches!(self.init_indicator, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    #[doc(hidden)]
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation_value
+            .as_ref()
+            .map(|bytes| bytes.with_bytes(f))
+    }
+
     /// Returns the request-derived response framing context.
     #[must_use]
     pub fn response_context(&self) -> crate::CryptographicOperationResponseContext {

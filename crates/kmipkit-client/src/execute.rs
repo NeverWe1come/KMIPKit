@@ -5484,10 +5484,11 @@ fn take_single_response(
 /// scope, limits, redaction, and transport boundaries.
 const MAX_TRACKED_PENDING_OPERATIONS: usize = 256;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct MultipartEncryptGcmContext {
     tag_bytes: Option<usize>,
     iv_bits: Option<i32>,
+    expected_uid: Option<UniqueIdentifier>,
 }
 
 pub struct Client {
@@ -8826,22 +8827,35 @@ impl Client {
                     }
                     identity.poll_tracked_original = Some(Box::new(tracked.clone()));
                 }
-            } else if identity.operation == ENCRYPT_OPERATION
-                && identity.encrypt_multipart_final
+            } else if is_crypto_operation(identity.operation)
                 && let Some(correlation) = identity.encrypt_correlation.as_deref()
                 && let Some(saved) = self.find_multipart_encrypt_context(correlation)
             {
-                if let (Some(explicit_tag_bytes), Some(tracked_tag_bytes)) =
-                    (identity.gcm_tag_bytes, saved.tag_bytes)
-                    && explicit_tag_bytes != tracked_tag_bytes
-                {
-                    return Err(protocol_failure_at(
-                        protocol_error(ProtocolErrorKind::InvalidValue),
-                        RequestDeliveryState::NotSent,
-                    ));
+                if identity.operation == ENCRYPT_OPERATION && identity.encrypt_multipart_final {
+                    if let (Some(explicit_tag_bytes), Some(tracked_tag_bytes)) =
+                        (identity.gcm_tag_bytes, saved.tag_bytes)
+                        && explicit_tag_bytes != tracked_tag_bytes
+                    {
+                        return Err(protocol_failure_at(
+                            protocol_error(ProtocolErrorKind::InvalidValue),
+                            RequestDeliveryState::NotSent,
+                        ));
+                    }
+                    identity.gcm_tag_bytes = identity.gcm_tag_bytes.or(saved.tag_bytes);
+                    identity.gcm_iv_bits = identity.gcm_iv_bits.or(saved.iv_bits);
                 }
-                identity.gcm_tag_bytes = identity.gcm_tag_bytes.or(saved.tag_bytes);
-                identity.gcm_iv_bits = identity.gcm_iv_bits.or(saved.iv_bits);
+                if let Some(tracked_uid) = saved.expected_uid.as_ref() {
+                    if let Some(explicit_req_uid) = identity.expected_existing_uid.as_ref() {
+                        if !explicit_req_uid.matches_explicit_literal_request(Some(tracked_uid)) {
+                            return Err(protocol_failure_at(
+                                protocol_error(ProtocolErrorKind::InvalidValue),
+                                RequestDeliveryState::NotSent,
+                            ));
+                        }
+                    } else {
+                        identity.expected_existing_uid = Some(tracked_uid.clone());
+                    }
+                }
             }
         }
         Ok(())
@@ -8871,7 +8885,7 @@ impl Client {
             .iter()
             .rev()
             .find(|(stored, _)| stored.as_slice() == correlation)
-            .map(|(_, context)| *context)
+            .map(|(_, context)| context.clone())
     }
 
     fn remove_multipart_encrypt_context(&mut self, correlation: &[u8]) {
@@ -8881,7 +8895,7 @@ impl Client {
 
     fn apply_completed_encrypt_state(&mut self, state: &CompletedEncryptState) {
         if let Some((correlation, context)) = &state.init_gcm {
-            self.record_multipart_encrypt_context(correlation, *context);
+            self.record_multipart_encrypt_context(correlation, context.clone());
         }
         if let Some(correlation) = &state.finished_correlation {
             self.remove_multipart_encrypt_context(correlation);
@@ -10184,6 +10198,8 @@ pub(super) struct BatchIdentity {
     pub(super) rng_seed_data_len: Option<usize>,
     pub(super) expected_existing_uid: Option<UniqueIdentifier>,
     pub(super) get_key_format_type: Option<KeyFormatType>,
+    pub(super) get_key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    pub(super) get_has_key_wrapping_specification: bool,
     pub(super) create_object_type: Option<ObjectType>,
     pub(super) terminal_response: bool,
     pub(super) response_context: Option<CryptographicOperationResponseContext>,
@@ -10225,10 +10241,30 @@ impl BatchIdentity {
             },
             encrypt_multipart_final: match &item.request {
                 ClientRequest::Encrypt(request) => request.is_multipart_final(),
+                ClientRequest::Decrypt(request) => request.is_multipart_final(),
+                ClientRequest::Sign(request) => request.is_multipart_final(),
+                ClientRequest::SignatureVerify(request) => request.is_multipart_final(),
+                ClientRequest::Mac(request) => request.is_multipart_final(),
+                ClientRequest::MacVerify(request) => request.is_multipart_final(),
                 _ => false,
             },
             encrypt_correlation: match &item.request {
                 ClientRequest::Encrypt(request) => {
+                    request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
+                }
+                ClientRequest::Decrypt(request) => {
+                    request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
+                }
+                ClientRequest::Sign(request) => {
+                    request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
+                }
+                ClientRequest::SignatureVerify(request) => {
+                    request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
+                }
+                ClientRequest::Mac(request) => {
+                    request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
+                }
+                ClientRequest::MacVerify(request) => {
                     request.inspect_correlation_value(|bytes| Zeroizing::new(bytes.to_vec()))
                 }
                 _ => None,
@@ -10277,6 +10313,16 @@ impl BatchIdentity {
                 ClientRequest::Export(request) => request.key_format_type(),
                 _ => None,
             },
+            get_key_wrap_type: match &item.request {
+                ClientRequest::Get(request) => request.key_wrap_type(),
+                ClientRequest::Export(request) => request.key_wrap_type(),
+                _ => None,
+            },
+            get_has_key_wrapping_specification: match &item.request {
+                ClientRequest::Get(request) => request.key_wrapping_specification().is_some(),
+                ClientRequest::Export(request) => request.key_wrapping_specification().is_some(),
+                _ => false,
+            },
             create_object_type: match &item.request {
                 ClientRequest::Create(request) => Some(request.object_type()),
                 _ => None,
@@ -10308,6 +10354,8 @@ impl BatchIdentity {
             rng_seed_data_len: None,
             expected_existing_uid: None,
             get_key_format_type: None,
+            get_key_wrap_type: None,
+            get_has_key_wrapping_specification: false,
             create_object_type: None,
             terminal_response: item
                 .result_status()
@@ -10667,17 +10715,31 @@ fn extract_completed_encrypt_state(
     req_identity: &BatchIdentity,
     outcome: &ClientBatchOutcome,
 ) -> Option<CompletedEncryptState> {
-    let ClientBatchOutcome::Encrypt(encrypt_response) = outcome else {
-        return None;
+    let (status_raw, correlation_value) = match outcome {
+        ClientBatchOutcome::Encrypt(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::Decrypt(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::Sign(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::SignatureVerify(r) => {
+            (r.result().status().raw(), r.correlation_value())
+        }
+        ClientBatchOutcome::Mac(r) => (r.result().status().raw(), r.correlation_value()),
+        ClientBatchOutcome::MacVerify(r) => (r.result().status().raw(), r.correlation_value()),
+        _ => return None,
     };
-    if encrypt_response.result().status().raw() != 0 {
+    if status_raw != 0 {
         return None;
     }
-    let init_gcm = if req_identity.encrypt_multipart_init
-        && (req_identity.encrypt_init_gcm_tag_bytes.is_some() || req_identity.gcm_iv_bits.is_some())
+    let has_explicit_uid = req_identity
+        .expected_existing_uid
+        .as_ref()
+        .and_then(UniqueIdentifier::explicit_literal_identifier_text)
+        .is_some();
+    let has_encrypt_gcm = req_identity.operation == ENCRYPT_OPERATION
+        && (req_identity.encrypt_init_gcm_tag_bytes.is_some()
+            || req_identity.gcm_iv_bits.is_some());
+    let init_gcm = if req_identity.encrypt_multipart_init && (has_explicit_uid || has_encrypt_gcm)
     {
-        encrypt_response
-            .correlation_value()
+        correlation_value
             .map(|cv| cv.with_bytes(|bytes| Zeroizing::new(bytes.to_vec())))
             .filter(|bytes| !bytes.is_empty())
             .map(|correlation| {
@@ -10686,6 +10748,7 @@ fn extract_completed_encrypt_state(
                     MultipartEncryptGcmContext {
                         tag_bytes: req_identity.encrypt_init_gcm_tag_bytes,
                         iv_bits: req_identity.gcm_iv_bits,
+                        expected_uid: req_identity.expected_existing_uid.clone(),
                     },
                 )
             })
@@ -10735,6 +10798,14 @@ fn response_outcome_with_poll_state(
             return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
         }
         if mode != kmipkit_protocol::EphemeralMode::Data {
+            if mode == kmipkit_protocol::EphemeralMode::UniqueIdentifier
+                && !kmipkit_protocol::validate_ephemeral_expected_uid(
+                    item,
+                    request.expected_existing_uid.as_ref(),
+                )
+            {
+                return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
+            }
             let operation = ClientOperation::from_raw(operation)
                 .ok_or_else(|| protocol_error(ProtocolErrorKind::UnsupportedValue))?;
             let result = KmipOperationResult::new(
@@ -10757,7 +10828,7 @@ fn response_outcome_with_poll_state(
         } else {
             request.response_context
         };
-        return crypto_response_outcome(
+        let outcome = crypto_response_outcome(
             operation,
             item,
             context,
@@ -10765,8 +10836,9 @@ fn response_outcome_with_poll_state(
             request.gcm_iv_bits,
             request.gcm_tag_bytes,
             request.encrypt_multipart_init,
-        )
-        .map(|outcome| (outcome, None));
+        )?;
+        validate_existing_object_uid(&outcome, request.expected_existing_uid.as_ref())?;
+        return Ok((outcome, None));
     }
     let single = match operation {
         ACTIVATE_OPERATION => read_operation_outcome(
@@ -10783,9 +10855,13 @@ fn response_outcome_with_poll_state(
         operation if is_lifecycle_operation(operation) => {
             lifecycle_response_outcome(operation, item)
         }
-        DERIVE_KEY_OPERATION | EXPORT_OPERATION => {
-            key_material_response_outcome(operation, item, request.get_key_format_type)
-        }
+        DERIVE_KEY_OPERATION | EXPORT_OPERATION => key_material_response_outcome(
+            operation,
+            item,
+            request.get_key_format_type,
+            request.get_key_wrap_type,
+            request.get_has_key_wrapping_specification,
+        ),
         IMPORT_OPERATION => import_response_outcome(item),
         JOIN_SPLIT_KEY_OPERATION => join_split_key_response_outcome(item),
         ARCHIVE_OPERATION => read_operation_outcome(
@@ -10941,7 +11017,12 @@ fn response_outcome_with_poll_state(
             PendingResponse::GetAttributes,
             ClientBatchOutcome::GetAttributes,
         ),
-        GET_OPERATION => get_response_outcome(item, request.get_key_format_type),
+        GET_OPERATION => get_response_outcome(
+            item,
+            request.get_key_format_type,
+            request.get_key_wrap_type,
+            request.get_has_key_wrapping_specification,
+        ),
         LOCATE_OPERATION => locate_response_outcome(item, request.locate_maximum_items),
         GET_ATTRIBUTE_LIST_OPERATION => get_attribute_list_response_outcome(item),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
@@ -11215,10 +11296,17 @@ fn key_material_response_outcome(
     operation: u32,
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
+    key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    has_key_wrapping_specification: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         DERIVE_KEY_OPERATION => derive_key_response_outcome(item),
-        EXPORT_OPERATION => export_response_outcome(item, key_format_type),
+        EXPORT_OPERATION => export_response_outcome(
+            item,
+            key_format_type,
+            key_wrap_type,
+            has_key_wrapping_specification,
+        ),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     }
 }
@@ -11313,6 +11401,8 @@ fn lifecycle_response_outcome(
 fn get_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
+    key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    has_key_wrapping_specification: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Get,
@@ -11320,6 +11410,8 @@ fn get_response_outcome(
         move |item| {
             let response = GetResponse::try_from_response_item(item)?;
             response.validate_request_selectors(None, key_format_type)?;
+            response
+                .validate_key_wrap_selectors(key_wrap_type, has_key_wrapping_specification)?;
             Ok::<_, kmipkit_protocol::GetError>(response)
         },
         GetResponse::result,
@@ -11468,6 +11560,8 @@ fn derive_key_response_outcome(
 fn export_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
+    key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    has_key_wrapping_specification: bool,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
         ClientOperation::Export,
@@ -11475,6 +11569,8 @@ fn export_response_outcome(
         move |item| {
             let response = ExportResponse::try_from_response_item(item)?;
             response.validate_request_selectors(None, key_format_type)?;
+            response
+                .validate_key_wrap_selectors(key_wrap_type, has_key_wrapping_specification)?;
             Ok::<_, kmipkit_protocol::ExportError>(response)
         },
         ExportResponse::result,
@@ -11867,6 +11963,8 @@ fn validate_async_response(
         rng_seed_data_len: None,
         expected_existing_uid: None,
         get_key_format_type: None,
+        get_key_wrap_type: None,
+        get_has_key_wrapping_specification: false,
         create_object_type: None,
         terminal_response: false,
         operation,

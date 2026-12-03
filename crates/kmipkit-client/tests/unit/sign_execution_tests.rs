@@ -220,8 +220,8 @@ fn batch_response_bytes() -> Vec<u8> {
     };
     let tree = test_structure([
         test_item(RESPONSE_HEADER, Value::structure(header)),
-        response_item(b"sign-1", "key-1", b"one"),
-        response_item(b"sign-2", "key-2", b"two"),
+        response_item(b"sign-1", "signing-key", b"one"),
+        response_item(b"sign-2", "signing-key", b"two"),
     ]);
     crate::execute::encode_message_for_test(tree, &CodecLimits::defaults())
         .expect("two Sign batch responses form a valid message")
