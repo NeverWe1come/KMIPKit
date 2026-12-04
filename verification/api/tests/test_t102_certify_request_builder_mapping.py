@@ -178,7 +178,8 @@ KMIPKIT_0096_ATTRIBUTE_POSITION_DECLARATION_IDS = {
 # The reviewed C fluent lifecycle additions extend typed object attributes.
 # Newly synchronized public exports outside Certify are part of this protected
 # non-target snapshot as well.
-DECLARATIONS_SHA256 = "fd7152021ecc2c15d3d44543db415857d97fd2d24b0b4acb076cf2f497dcecd4"
+# KMIPKIT-0043 adds six role-reversed session declarations to the inventory.
+DECLARATIONS_SHA256 = "172aded9d1f6f76f994f803e5e09a40e27208f7a60a3d8e3232a76f5ab8d71d5"
 OPERATIONS_SHA256 = "a145dce290f22a34499485f573c73513698d0d2323d45dcd7a64c86b79a0976f"
 
 
