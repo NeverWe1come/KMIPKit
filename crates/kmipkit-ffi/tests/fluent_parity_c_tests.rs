@@ -499,6 +499,119 @@ unsafe extern "C" {
     ) -> i32;
     fn kmipkit_rng_retrieve_builder_create(data_length: i32, out_builder: *mut *mut c_void) -> i32;
 
+    fn kmipkit_create_credential_object_device(
+        serial: *const kmipkit_byte_span_v1_t,
+        identifier: *const kmipkit_byte_span_v1_t,
+        network: *const kmipkit_byte_span_v1_t,
+        machine: *const kmipkit_byte_span_v1_t,
+        media: *const kmipkit_byte_span_v1_t,
+        out_object: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_create_credential_object_release(object: *mut c_void);
+    fn kmipkit_create_credential_builder_create(
+        attributes: *mut c_void,
+        object: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_create_group_builder_create(
+        attributes: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_create_user_builder_create(
+        attributes: *mut c_void,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_deactivate_builder_create(
+        identifier: *const kmipkit_unique_identifier_v1_t,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_decapsulate_builder_create(
+        identifier: *const kmipkit_unique_identifier_v1_t,
+        ciphertext: *const kmipkit_byte_span_v1_t,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_encapsulate_builder_create(
+        identifier: *const kmipkit_unique_identifier_v1_t,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_obliterate_builder_create(
+        identifier: *const kmipkit_unique_identifier_v1_t,
+        out_builder: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_attributes(
+        builder: *mut c_void,
+        attributes: *mut c_void,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
+        builder: *mut c_void,
+        code: u32,
+        message: *const kmipkit_byte_span_v1_t,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_deactivation_date(
+        builder: *mut c_void,
+        unix_seconds: i64,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_asynchronous_indicator(
+        builder: *mut c_void,
+        indicator: u32,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_ephemeral_v1(builder: *mut c_void, mode: u32) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_unique_batch_item_id_v1(
+        builder: *mut c_void,
+        id: *const kmipkit_byte_span_v1_t,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_protocol_version_v1(
+        builder: *mut c_void,
+        major: i32,
+        minor: i32,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_authentication_v1(
+        builder: *mut c_void,
+        authentication: *mut c_void,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_request_time_stamp_v1(
+        builder: *mut c_void,
+        time_stamp: i64,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_batch_order_option_v1(
+        builder: *mut c_void,
+        enabled: u8,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_add_batch_error_continuation_option_v1(
+        builder: *mut c_void,
+        value: u32,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_client_correlation_value_v1(
+        builder: *mut c_void,
+        value: *const kmipkit_byte_span_v1_t,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_server_correlation_value_v1(
+        builder: *mut c_void,
+        value: *const kmipkit_byte_span_v1_t,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_maximum_response_size_v1(
+        builder: *mut c_void,
+        value: i32,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_set_attestation_capable_indicator_v1(
+        builder: *mut c_void,
+        enabled: u8,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_add_attestation_type_v1(
+        builder: *mut c_void,
+        value: u32,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_validate(builder: *mut c_void) -> i32;
+    fn kmipkit_kmip30_operation_builder_build_batch_item(
+        builder: *mut c_void,
+        out_item: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_build_batch_v1(
+        builder: *mut c_void,
+        out_batch: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_kmip30_operation_builder_release(builder: *mut c_void);
+
     fn kmipkit_client_batch_item_response_get_constraints_structure(
         item: *mut c_void,
         out_present: *mut u8,
@@ -695,6 +808,256 @@ fn defaults_information_c_builder_covers_single_multi_and_group_link_entries() {
 
         kmipkit_ttlv_structure_release(structure);
         kmipkit_defaults_information_builder_release(builder);
+        kmipkit_attribute_set_release(attributes);
+        kmipkit_attribute_set_builder_release(attributes_builder);
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() {
+    unsafe {
+        macro_rules! exercise_builder {
+            ($builder:expr) => {{
+                let builder = $builder;
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_asynchronous_indicator(builder, 1),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_ephemeral_v1(builder, 3),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_unique_batch_item_id_v1(
+                        builder,
+                        &raw const unique_batch_id,
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_protocol_version_v1(builder, 3, 0),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_authentication_v1(
+                        builder,
+                        ptr::null_mut(),
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_request_time_stamp_v1(
+                        builder,
+                        1_700_000_000_000_000,
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_batch_order_option_v1(builder, 1),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_add_batch_error_continuation_option_v1(
+                        builder, 1,
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_client_correlation_value_v1(
+                        builder,
+                        &raw const client_correlation,
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_server_correlation_value_v1(
+                        builder,
+                        &raw const server_correlation,
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_maximum_response_size_v1(builder, 4096),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_set_attestation_capable_indicator_v1(
+                        builder, 1,
+                    ),
+                    0
+                );
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_add_attestation_type_v1(builder, 1),
+                    0
+                );
+                assert_eq!(kmipkit_kmip30_operation_builder_validate(builder), 0);
+
+                let mut item = ptr::null_mut();
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_build_batch_item(builder, &raw mut item),
+                    0
+                );
+                assert!(!item.is_null());
+                kmipkit_client_batch_item_release(item);
+
+                let mut batch = ptr::null_mut();
+                assert_eq!(
+                    kmipkit_kmip30_operation_builder_build_batch_v1(builder, &raw mut batch),
+                    0
+                );
+                assert!(!batch.is_null());
+                kmipkit_client_batch_release(batch);
+                kmipkit_kmip30_operation_builder_release(builder);
+            }};
+        }
+
+        let unique_batch_bytes = b"kmip30-batch-item";
+        let unique_batch_id = kmipkit_byte_span_v1_t {
+            data: unique_batch_bytes.as_ptr(),
+            length: unique_batch_bytes.len() as u64,
+        };
+        let client_bytes = b"kmip30-client";
+        let client_correlation = kmipkit_byte_span_v1_t {
+            data: client_bytes.as_ptr(),
+            length: client_bytes.len() as u64,
+        };
+        let server_bytes = b"kmip30-server";
+        let server_correlation = kmipkit_byte_span_v1_t {
+            data: server_bytes.as_ptr(),
+            length: server_bytes.len() as u64,
+        };
+
+        let mut attributes_builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_create(&raw mut attributes_builder),
+            0
+        );
+        let mut attributes = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_build(attributes_builder, &raw mut attributes),
+            0
+        );
+
+        let identifier_bytes = b"kmip30-operation-id";
+        let identifier = text_identifier(identifier_bytes);
+        let serial_bytes = b"device-serial";
+        let serial = kmipkit_byte_span_v1_t {
+            data: serial_bytes.as_ptr(),
+            length: serial_bytes.len() as u64,
+        };
+        let mut credential_object = ptr::null_mut();
+        assert_eq!(
+            kmipkit_create_credential_object_device(
+                &raw const serial,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                &raw mut credential_object,
+            ),
+            0
+        );
+        let mut credential = ptr::null_mut();
+        assert_eq!(
+            kmipkit_create_credential_builder_create(
+                attributes,
+                credential_object,
+                &raw mut credential,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_attributes(credential, attributes),
+            0
+        );
+        exercise_builder!(credential);
+        kmipkit_create_credential_object_release(credential_object);
+
+        let mut group = ptr::null_mut();
+        assert_eq!(
+            kmipkit_create_group_builder_create(attributes, &raw mut group),
+            0
+        );
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_attributes(group, attributes),
+            0
+        );
+        exercise_builder!(group);
+
+        let mut user = ptr::null_mut();
+        assert_eq!(
+            kmipkit_create_user_builder_create(attributes, &raw mut user),
+            0
+        );
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_attributes(user, attributes),
+            0
+        );
+        exercise_builder!(user);
+
+        let mut deactivate = ptr::null_mut();
+        assert_eq!(
+            kmipkit_deactivate_builder_create(&raw const identifier, &raw mut deactivate),
+            0
+        );
+        let reason_message_bytes = b"retired";
+        let reason_message = kmipkit_byte_span_v1_t {
+            data: reason_message_bytes.as_ptr(),
+            length: reason_message_bytes.len() as u64,
+        };
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
+                deactivate,
+                1,
+                &raw const reason_message,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_deactivation_date(deactivate, 1_700_000_000),
+            0
+        );
+        exercise_builder!(deactivate);
+
+        let ciphertext_bytes = b"ciphertext";
+        let ciphertext = kmipkit_byte_span_v1_t {
+            data: ciphertext_bytes.as_ptr(),
+            length: ciphertext_bytes.len() as u64,
+        };
+        let mut decapsulate = ptr::null_mut();
+        assert_eq!(
+            kmipkit_decapsulate_builder_create(
+                &raw const identifier,
+                &raw const ciphertext,
+                &raw mut decapsulate,
+            ),
+            0
+        );
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_attributes(decapsulate, attributes),
+            0
+        );
+        exercise_builder!(decapsulate);
+
+        let mut encapsulate = ptr::null_mut();
+        assert_eq!(
+            kmipkit_encapsulate_builder_create(&raw const identifier, &raw mut encapsulate),
+            0
+        );
+        assert_eq!(
+            kmipkit_kmip30_operation_builder_set_attributes(encapsulate, attributes),
+            0
+        );
+        exercise_builder!(encapsulate);
+
+        let mut obliterate = ptr::null_mut();
+        assert_eq!(
+            kmipkit_obliterate_builder_create(&raw const identifier, &raw mut obliterate),
+            0
+        );
+        exercise_builder!(obliterate);
+
         kmipkit_attribute_set_release(attributes);
         kmipkit_attribute_set_builder_release(attributes_builder);
     }
