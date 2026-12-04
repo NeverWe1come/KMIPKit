@@ -32,6 +32,22 @@ unsafe extern "C" {
     fn kmipkit_attribute_set_builder_release(builder: *mut c_void);
     fn kmipkit_attribute_set_release(attributes: *mut c_void);
 
+    fn kmipkit_defaults_information_builder_create(out_builder: *mut *mut c_void) -> i32;
+    fn kmipkit_defaults_information_builder_add_object_defaults_v1(
+        builder: *mut c_void,
+        object_types: *const u32,
+        object_type_count: u64,
+        single_object_type: u8,
+        attributes: *mut c_void,
+        group_links: *const kmipkit_unique_identifier_v1_t,
+        group_link_count: u64,
+    ) -> i32;
+    fn kmipkit_defaults_information_builder_build(
+        builder: *mut c_void,
+        out_structure: *mut *mut c_void,
+    ) -> i32;
+    fn kmipkit_defaults_information_builder_release(builder: *mut c_void);
+
     fn kmipkit_key_wrapping_specification_builder_create(
         wrapping_method: u32,
         out_builder: *mut *mut c_void,
@@ -617,6 +633,70 @@ fn typed_c_builders_succeed() {
         assert!(!kws_struct.is_null());
         kmipkit_ttlv_structure_release(kws_struct);
         kmipkit_key_wrapping_specification_builder_release(kws);
+    }
+}
+
+#[test]
+fn defaults_information_c_builder_covers_single_multi_and_group_link_entries() {
+    unsafe {
+        let mut attributes_builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_create(&raw mut attributes_builder),
+            0
+        );
+        let mut attributes = ptr::null_mut();
+        assert_eq!(
+            kmipkit_attribute_set_builder_build(attributes_builder, &raw mut attributes),
+            0
+        );
+
+        let mut builder = ptr::null_mut();
+        assert_eq!(
+            kmipkit_defaults_information_builder_create(&raw mut builder),
+            0
+        );
+
+        let object_type = [2_u32];
+        assert_eq!(
+            kmipkit_defaults_information_builder_add_object_defaults_v1(
+                builder,
+                object_type.as_ptr(),
+                object_type.len() as u64,
+                1,
+                attributes,
+                ptr::null(),
+                0,
+            ),
+            0
+        );
+
+        let object_types = [2_u32, 3];
+        let group_bytes = b"defaults-group";
+        let group_link = text_identifier(group_bytes);
+        assert_eq!(
+            kmipkit_defaults_information_builder_add_object_defaults_v1(
+                builder,
+                object_types.as_ptr(),
+                object_types.len() as u64,
+                0,
+                attributes,
+                &raw const group_link,
+                1,
+            ),
+            0
+        );
+
+        let mut structure = ptr::null_mut();
+        assert_eq!(
+            kmipkit_defaults_information_builder_build(builder, &raw mut structure),
+            0
+        );
+        assert!(!structure.is_null());
+
+        kmipkit_ttlv_structure_release(structure);
+        kmipkit_defaults_information_builder_release(builder);
+        kmipkit_attribute_set_release(attributes);
+        kmipkit_attribute_set_builder_release(attributes_builder);
     }
 }
 
