@@ -41,9 +41,11 @@ T102_BLOCKED_CANDIDATES = 0
 # KMIPKIT-0126 additions.
 # The current reviewed API adds C lifecycle fluent and strict endpoint-role
 # declarations to that inventory.
-T102_PUBLIC_DECLARATIONS = 17_875
+# KMIPKIT-0043 adds six role-reversed session declarations and six approved
+# internal JNI/CFFI bridge exclusions.
+T102_PUBLIC_DECLARATIONS = 17_885
 T102_KMIP30_DRAFT_ROUTE_DECLARATIONS = 41
-T102_APPROVED_EXCLUSIONS = 18_896
+T102_APPROVED_EXCLUSIONS = 18_902
 # The November 1 report remains an immutable historical snapshot.
 T102_HISTORICAL_RUST_AUDIT_MANIFEST = 3_287
 T102_HISTORICAL_RUST_AUDIT_EXCLUDED = 7_176
