@@ -33,6 +33,87 @@ pub const fn is_valid_encoding_option(raw: u32) -> bool {
     matches!(raw, 0x0000_0001..=0x0000_0002 | 0x8000_0000..=0x8FFF_FFFF)
 }
 
+/// Validates `Wrapping Method` coherence against key information and optional `MAC/Signature`
+/// presence/length (`Some(len)` for `Key Wrapping Data`, `None` for `Key Wrapping Specification`).
+pub fn validate_key_wrapping_by_method(
+    wrapping_method: u32,
+    has_encryption_key_info: bool,
+    has_mac_signature_key_info: bool,
+    mac_signature_len: Option<usize>,
+) -> Result<(), ManagedObjectError> {
+    if !is_valid_wrapping_method(wrapping_method) {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+    match wrapping_method {
+        0x0000_0001 => {
+            if !has_encryption_key_info || has_mac_signature_key_info {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            }
+        }
+        0x0000_0005 => {
+            if !has_encryption_key_info {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            }
+        }
+        0x0000_0002 => {
+            if has_encryption_key_info
+                || !has_mac_signature_key_info
+                || mac_signature_len.is_some_and(|len| len == 0)
+            {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            }
+        }
+        0x0000_0003 | 0x0000_0004 => {
+            if !has_encryption_key_info
+                || !has_mac_signature_key_info
+                || mac_signature_len.is_some_and(|len| len == 0)
+            {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            }
+        }
+        _ => {
+            if !has_encryption_key_info && !has_mac_signature_key_info {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validates a `Key Wrapping Specification` Structure against method coherence rules.
+pub fn validate_key_wrapping_specification_structure(
+    spec: &StructureView<'_>,
+) -> Result<(), crate::ProtocolError> {
+    let mut wrapping_method = None;
+    let mut has_enc = false;
+    let mut has_mac = false;
+    for child in spec.children() {
+        match child.tag().raw() {
+            WRAPPING_METHOD => {
+                wrapping_method = child.with_value(|v| match v {
+                    ValueView::Enumeration(raw) => Some(*raw),
+                    _ => None,
+                });
+            }
+            ENCRYPTION_KEY_INFORMATION => has_enc = true,
+            MAC_SIGNATURE_KEY_INFORMATION => has_mac = true,
+            _ => {}
+        }
+    }
+    let Some(wm) = wrapping_method else {
+        return Err(crate::ProtocolError::categorized(
+            crate::ProtocolErrorKind::InvalidSchema,
+            crate::ProtocolCauseCategory::InvalidValue,
+        ));
+    };
+    validate_key_wrapping_by_method(wm, has_enc, has_mac, None).map_err(|_| {
+        crate::ProtocolError::categorized(
+            crate::ProtocolErrorKind::InvalidValue,
+            crate::ProtocolCauseCategory::InvalidValue,
+        )
+    })
+}
+
 /// Returns `true` when `item_type` is permitted for `Unique Identifier` inside
 /// `Encryption Key Information` or `MAC/Signature Key Information` for `version`.
 #[must_use]
@@ -240,6 +321,7 @@ impl KeyWrappingData {
         let mut present = [false; 6];
         let mut last_position = None;
         let mut wrapping_method = None;
+        let mut mac_signature_len = 0_usize;
         item.with_value(|value| {
             let ValueView::Structure(structure) = value else {
                 return Err(ManagedObjectError::InvalidStructure); // COVERAGE-EXCLUDE: ItemType::Structure guarantees this ValueView variant.
@@ -287,6 +369,12 @@ impl KeyWrappingData {
                         version,
                     )?;
                 }
+                if position == 3 {
+                    mac_signature_len = child.with_value(|value| match value {
+                        ValueView::ByteString(bytes) => bytes.len(),
+                        _ => 0,
+                    });
+                }
                 if position == 5 {
                     let encoding = child.with_value(|value| match value {
                         ValueView::Enumeration(raw) => Some(*raw),
@@ -305,10 +393,14 @@ impl KeyWrappingData {
                 Err(ManagedObjectError::MissingRequiredField)
             }
         })?;
-        if !present[1] && !present[2] {
-            return Err(ManagedObjectError::InvalidFieldCombination);
-        }
-        wrapping_method.ok_or(ManagedObjectError::IncorrectFieldType)
+        let wm = wrapping_method.ok_or(ManagedObjectError::IncorrectFieldType)?;
+        validate_key_wrapping_by_method(
+            wm,
+            present[1],
+            present[2],
+            Some(if present[3] { mac_signature_len } else { 0 }),
+        )?;
+        Ok(wm)
     }
 
     /// Lends the current structure for callback-scoped inspection.
@@ -631,10 +723,12 @@ impl KeyWrappingSpecification {
 
     /// Encodes the specification into its ordered TTLV Structure body.
     pub fn into_ttlv(self) -> Result<Structure, ManagedObjectError> {
-        if self.encryption_key_information.is_none() && self.mac_signature_key_information.is_none()
-        {
-            return Err(ManagedObjectError::InvalidFieldCombination);
-        }
+        validate_key_wrapping_by_method(
+            self.wrapping_method,
+            self.encryption_key_information.is_some(),
+            self.mac_signature_key_information.is_some(),
+            None,
+        )?;
         let mut fields = Structure::new();
         fields
             .try_push(make_item(

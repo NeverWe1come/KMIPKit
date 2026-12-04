@@ -194,7 +194,7 @@ fn wrapping_reader_covers_optional_fields_and_key_information_variants() {
         .expect("text Unique Identifier is required")
         .with_cryptographic_parameters(Structure::new())
         .expect("optional parameters follow the identifier");
-    let item = KeyWrappingData::try_new(1)
+    let item = KeyWrappingData::try_new(3)
         .expect("Wrapping Method")
         .with_encryption_key_information(encryption)
         .with_mac_signature_key_information(mac)

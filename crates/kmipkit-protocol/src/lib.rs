@@ -230,6 +230,7 @@ pub use key_wrapping::{
     EncryptionKeyInformation, KeyWrappingData, KeyWrappingSpecification,
     MacSignatureKeyInformation, is_valid_encoding_option,
     is_valid_key_information_identifier_type_for_version, is_valid_wrapping_method,
+    validate_key_wrapping_by_method, validate_key_wrapping_specification_structure,
 };
 pub use kmip30_operations::{
     CreateCredentialObject, CreateCredentialRequest, CreateCredentialResponse, CreateGroupRequest,

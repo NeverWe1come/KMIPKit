@@ -16,7 +16,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import errors, ttlv
+from . import client as _client_mod, errors, extensions as _ext_mod, ttlv
 from ._client_ffi import ffi as _client_ffi, lib as _client_lib
 from ._ffi import ffi, lib, secret_callback_library
 from ._handles import (
@@ -43,6 +43,7 @@ from .client import (
 )
 from .extensions import (
     AttributeReference,
+    AttributeSet,
     ClientExtensionRegistry,
     ExtensionInformation,
     UNIQUE_IDENTIFIER_TEXT_KINDS,
@@ -1316,6 +1317,314 @@ class RoleReversedSession(_S2cHandle):
                     )
             finally:
                 resp_msg.close()
+
+    def set_extension_registry(self, registry: ClientExtensionRegistry | None) -> None:
+        """Install or clear the extension registry used to validate S2C responses."""
+        if registry is not None and not isinstance(registry, ClientExtensionRegistry):
+            errors.raise_for_status(4)
+        reg_ptr = (
+            _client_ffi.NULL
+            if registry is None
+            else _client_ptr("kmipkit_client_extension_registry_t *", registry._pointer())
+        )
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                _client_lib.kmipkit_role_reversed_session_set_extension_registry_v1(
+                    self._pointer(), reg_ptr
+                )
+            )
+
+    def _wrap_s2c_item(self, ptr: Any) -> _client_mod._ClientBatchItemResponse:
+        if ptr == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        cast_ptr = _client_mod.ffi.cast(
+            "kmipkit_client_batch_item_response_t *",
+            int(_client_ffi.cast("uintptr_t", ptr)),
+        )
+        return _wrap_owned_handle(_client_mod._ClientBatchItemResponse, cast_ptr)
+
+    @staticmethod
+    def _extract_s2c_result(item: _client_mod._ClientBatchItemResponse) -> S2cOperationResult:
+        metadata = _client_mod.ffi.new("kmipkit_client_batch_item_metadata_v2_t *")
+        metadata.struct_size = _client_mod.ffi.sizeof("kmipkit_client_batch_item_metadata_v2_t")
+        metadata.abi_version = 2
+        with _NATIVE_CALL_LOCK:
+            _client_mod._raise_abi_status(
+                _client_mod.lib.kmipkit_client_batch_item_response_metadata_v2(item._pointer(), metadata)
+            )
+        reason = int(metadata.result_reason) if metadata.has_result_reason == 1 else None
+        msg_bytes = _client_mod._metadata_result_message(metadata)
+        msg = msg_bytes.decode("utf-8", errors="strict") if msg_bytes is not None else None
+        return S2cOperationResult(
+            result_status=int(metadata.result_status),
+            result_reason=reason,
+            result_message=msg,
+        )
+
+    def send_discover_versions(
+        self,
+        version: ProtocolVersion,
+        protocol_versions: Sequence[ProtocolVersion],
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> tuple[S2cOperationResult, tuple[ProtocolVersion, ...] | None]:
+        """Initiate an S2C Discover Versions request over the reversed session."""
+        if not isinstance(version, ProtocolVersion):
+            errors.raise_for_status(4)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        ver_list = list(protocol_versions)
+        if any(not isinstance(v, ProtocolVersion) for v in ver_list):
+            errors.raise_for_status(4)
+        ver_arr = (
+            _client_ffi.new("kmipkit_protocol_version_v1_t[]", len(ver_list))
+            if ver_list
+            else _client_ffi.NULL
+        )
+        for idx, v in enumerate(ver_list):
+            ver_arr[idx].major = v.major
+            ver_arr[idx].minor = v.minor
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(
+                    _client_lib.kmipkit_role_reversed_session_send_discover_versions_v1(
+                        self._pointer(),
+                        req_ver[0],
+                        ver_arr,
+                        len(ver_list),
+                        limits_ptr,
+                        raw_timeout,
+                        output,
+                    )
+                )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            res = self._extract_s2c_result(item)
+            vers = _client_mod._discover_versions_supported_versions(item)
+            return (res, vers)
+        finally:
+            item.close()
+
+    def send_notify(
+        self,
+        version: ProtocolVersion,
+        unique_identifier: UniqueIdentifier,
+        attributes: AttributeSet | None = None,
+        attribute_references: Sequence[AttributeReference] = (),
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> S2cOperationResult:
+        """Initiate an S2C Notify request over the reversed session."""
+        if not isinstance(version, ProtocolVersion) or not isinstance(unique_identifier, UniqueIdentifier):
+            errors.raise_for_status(4)
+        if attributes is not None and not isinstance(attributes, AttributeSet):
+            errors.raise_for_status(4)
+        refs = list(attribute_references)
+        if any(not isinstance(r, AttributeReference) for r in refs):
+            errors.raise_for_status(4)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            with _ext_mod._staging_buffer_scope() as staging:
+                uid_ptr = _ext_mod._client_native_unique_identifier(unique_identifier, staging)
+                refs_ptr, ref_count = _ext_mod._client_native_attribute_reference_array(refs, staging)
+                attr_ptr = (
+                    _client_ffi.NULL
+                    if attributes is None
+                    else _client_ptr("kmipkit_attribute_set_t *", attributes._pointer())
+                )
+                output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+                limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+                with _NATIVE_CALL_LOCK:
+                    errors.raise_for_status(
+                        _client_lib.kmipkit_role_reversed_session_send_notify_v1(
+                            self._pointer(),
+                            req_ver[0],
+                            uid_ptr,
+                            attr_ptr,
+                            refs_ptr if refs_ptr is not None else _client_ffi.NULL,
+                            ref_count,
+                            limits_ptr,
+                            raw_timeout,
+                            output,
+                        )
+                    )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            return self._extract_s2c_result(item)
+        finally:
+            item.close()
+
+    def send_put(
+        self,
+        version: ProtocolVersion,
+        put_function: int,
+        unique_identifier: UniqueIdentifier,
+        object_item: ttlv.TtlvItem,
+        replaced_unique_identifier: UniqueIdentifier | None = None,
+        attributes: AttributeSet | None = None,
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> S2cOperationResult:
+        """Initiate an S2C Put request over the reversed session."""
+        if not isinstance(version, ProtocolVersion) or not isinstance(unique_identifier, UniqueIdentifier):
+            errors.raise_for_status(4)
+        if replaced_unique_identifier is not None and not isinstance(replaced_unique_identifier, UniqueIdentifier):
+            errors.raise_for_status(4)
+        if not isinstance(object_item, ttlv.TtlvItem):
+            errors.raise_for_status(4)
+        if attributes is not None and not isinstance(attributes, AttributeSet):
+            errors.raise_for_status(4)
+        raw_put_fn = _integer_range(put_function, 0, 0xFFFF_FFFF)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            with _ext_mod._staging_buffer_scope() as staging:
+                uid_ptr = _ext_mod._client_native_unique_identifier(unique_identifier, staging)
+                repl_ptr = _ext_mod._client_native_unique_identifier(replaced_unique_identifier, staging)
+                obj_ptr = _client_ptr("kmipkit_ttlv_item_t *", object_item._pointer())
+                attr_ptr = (
+                    _client_ffi.NULL
+                    if attributes is None
+                    else _client_ptr("kmipkit_attribute_set_t *", attributes._pointer())
+                )
+                output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+                limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+                with _NATIVE_CALL_LOCK:
+                    errors.raise_for_status(
+                        _client_lib.kmipkit_role_reversed_session_send_put_v1(
+                            self._pointer(),
+                            req_ver[0],
+                            raw_put_fn,
+                            uid_ptr,
+                            repl_ptr,
+                            obj_ptr,
+                            attr_ptr,
+                            limits_ptr,
+                            raw_timeout,
+                            output,
+                        )
+                    )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            return self._extract_s2c_result(item)
+        finally:
+            item.close()
+
+    def send_query(
+        self,
+        version: ProtocolVersion,
+        query_functions: Sequence[int],
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> tuple[S2cOperationResult, _client_mod.QueryResponse | None]:
+        """Initiate an S2C Query request over the reversed session."""
+        if not isinstance(version, ProtocolVersion):
+            errors.raise_for_status(4)
+        fns = [_integer_range(f, 0, 0xFFFF_FFFF) for f in query_functions]
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        fn_arr = _client_ffi.new("uint32_t[]", fns) if fns else _client_ffi.NULL
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(
+                    _client_lib.kmipkit_role_reversed_session_send_query_v1(
+                        self._pointer(),
+                        req_ver[0],
+                        fn_arr,
+                        len(fns),
+                        limits_ptr,
+                        raw_timeout,
+                        output,
+                    )
+                )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            res = self._extract_s2c_result(item)
+            payload = _client_mod._query_response(item)
+            if payload is None:
+                return (res, None)
+            fields = _client_mod._query_response_fields(item)
+            if fields is None:
+                payload.close()
+                return (res, None)
+            return (res, _client_mod.QueryResponse(payload, fields))
+        finally:
+            item.close()
+
+    def send_set_endpoint_role(
+        self,
+        version: ProtocolVersion,
+        endpoint_role: int,
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> tuple[S2cOperationResult, SetEndpointRoleResponse | None]:
+        """Initiate an S2C Set Endpoint Role request over the reversed session."""
+        if not isinstance(version, ProtocolVersion):
+            errors.raise_for_status(4)
+        raw_role = _integer_range(endpoint_role, 0, 0xFFFF_FFFF)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(
+                    _client_lib.kmipkit_role_reversed_session_send_set_endpoint_role_v1(
+                        self._pointer(),
+                        req_ver[0],
+                        raw_role,
+                        limits_ptr,
+                        raw_timeout,
+                        output,
+                    )
+                )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            res = self._extract_s2c_result(item)
+            role_resp = _client_mod._set_endpoint_role_response(item)
+            return (res, role_resp)
+        finally:
+            item.close()
 
 
 class IncomingServerBatch(_S2cHandle):

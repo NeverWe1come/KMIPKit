@@ -2704,4 +2704,129 @@ class V3AndS2cParityTest {
             }
         }
     }
+
+    @Test
+    void s2cInitiatorAllOperationsAndLongUidsOverTls() throws Exception {
+        byte[] clientCert = testFixture("client-cert.pem");
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] serverKey = testFixture("server-key.pem");
+        byte[] clientKey = testFixture("client-key.pem");
+        CodecLimits limits = CodecLimits.defaults();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        String longUid = "s2c-uid-" + "x".repeat(300);
+        ListenerTransportConfiguration listenerCfg = ListenerTransportConfiguration.builder()
+                .bind("127.0.0.1", 0)
+                .serverIdentityPem(new byte[][] {serverCert}, serverKey)
+                .trustCertificatesPem(new byte[][] {clientCert})
+                .readTimeout(Duration.ofSeconds(10))
+                .writeTimeout(Duration.ofSeconds(10))
+                .build();
+        SSLContext clientCtx = clientMtlsContext(clientCert, clientKey, serverCert);
+        try (listenerCfg;
+             ClientListener listener = ClientListener.bindRawTls(listenerCfg)) {
+            int port = listener.port();
+            Future<?> peer = executor.submit(() -> {
+                try (SSLSocket socket = (SSLSocket) clientCtx.getSocketFactory().createSocket("127.0.0.1", port)) {
+                    socket.setSoTimeout(10_000);
+                    socket.startHandshake();
+                    InputStream input = socket.getInputStream();
+                    OutputStream output = socket.getOutputStream();
+
+                    ByteArrayOutputStream v30 = new ByteArrayOutputStream();
+                    v30.writeBytes(ttlvTestItem(0x42006A, 2, intVal(3)));
+                    v30.writeBytes(ttlvTestItem(0x42006B, 2, intVal(0)));
+                    ByteArrayOutputStream respHdr30 = new ByteArrayOutputStream();
+                    respHdr30.writeBytes(ttlvTestItem(0x420069, 1, v30.toByteArray()));
+                    respHdr30.writeBytes(ttlvTestItem(0x420092, 9, new byte[8]));
+
+                    int[] ops = {0x1E, 0x1B, 0x1C, 0x18, 0x32};
+                    for (int op : ops) {
+                        byte[] fh = input.readNBytes(8);
+                        assertEquals(8, fh.length);
+                        int flen = ByteBuffer.wrap(fh, 4, 4).getInt();
+                        byte[] fbody = input.readNBytes(flen);
+                        assertEquals(flen, fbody.length);
+                        assertTrue(java.util.HexFormat.of().formatHex(fbody).contains(
+                                java.util.HexFormat.of().formatHex(ttlvTestItem(0x42005C, 5, intVal(op)))));
+                        if (op == 0x1B || op == 0x1C) {
+                            assertTrue(java.util.HexFormat.of().formatHex(fbody).contains(
+                                    java.util.HexFormat.of().formatHex(longUid.getBytes(StandardCharsets.UTF_8))));
+                        }
+                        byte[] payload;
+                        if (op == 0x1E) {
+                            payload = ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420069, 1, v30.toByteArray()));
+                        } else if (op == 0x18) {
+                            payload = ttlvTestItem(0x42007C, 1, ttlvTestItem(0x42005C, 5, intVal(0x01)));
+                        } else if (op == 0x32) {
+                            payload = ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420151, 5, intVal(1)));
+                        } else {
+                            payload = new byte[0];
+                        }
+                        byte[] rItem = ttlvTestItem(0x42000F, 1, concat(
+                                ttlvTestItem(0x42005C, 5, intVal(op)),
+                                ttlvTestItem(0x42007F, 5, intVal(0)),
+                                payload));
+                        output.write(ttlvTestItem(0x42007B, 1, concat(
+                                ttlvTestItem(0x42007A, 1, respHdr30.toByteArray()), rItem)));
+                        output.flush();
+                    }
+                }
+                return null;
+            });
+
+            try (ClientExtensionRegistry s2cRegistry = ClientExtensionRegistry.create(
+                    List.of(), ExtensionRegistryLimits.defaults());
+                 ClientListenerConnection conn = listener.accept(Duration.ofSeconds(10));
+                 RoleReversedSession session = conn.intoRoleReversed()) {
+                session.setExtensionRegistry(s2cRegistry);
+                var v30Ext = org.kmipkit.extensions.ProtocolVersion.V3_0;
+                var v21Ext = org.kmipkit.extensions.ProtocolVersion.V2_1;
+                try (ClientBatchItemResult dv = session.sendDiscoverVersions(
+                        v30Ext, List.of(v30Ext, v21Ext),
+                        limits, Duration.ofSeconds(10))) {
+                    assertEquals(0, dv.resultStatus());
+                    assertEquals(List.of(v30Ext), dv.supportedVersions().orElseThrow());
+                }
+                try (ClientBatchItemResult notify = session.sendNotify(
+                        v30Ext,
+                        UniqueIdentifier.identifier(longUid),
+                        null,
+                        List.of(AttributeReference.tag(0x420028L)),
+                        limits,
+                        Duration.ofSeconds(10))) {
+                    assertEquals(0, notify.resultStatus());
+                }
+                byte[] symKeyBytes = ttlvTestItem(0x42008F, 1, ttlvTestItem(0x420040, 1, concat(
+                        ttlvTestItem(0x420042, 5, intVal(1)),
+                        ttlvTestItem(0x420045, 1, ttlvTestItem(0x420043, 8, new byte[16])),
+                        ttlvTestItem(0x420028, 5, intVal(3)),
+                        ttlvTestItem(0x42002A, 2, intVal(128)))));
+                try (TtlvItem symKeyItem = TtlvCodec.decode(symKeyBytes);
+                     ClientBatchItemResult put = session.sendPut(
+                             v30Ext,
+                             1L,
+                             UniqueIdentifier.identifier(longUid),
+                             null,
+                             symKeyItem,
+                             null,
+                             limits,
+                             Duration.ofSeconds(10))) {
+                    assertEquals(0, put.resultStatus());
+                }
+                try (ClientBatchItemResult query = session.sendQuery(
+                        v30Ext, List.of(1L), limits, Duration.ofSeconds(10))) {
+                    assertEquals(0, query.resultStatus());
+                    assertTrue(query.queryResponse().isPresent());
+                }
+                try (ClientBatchItemResult ser = session.sendSetEndpointRole(
+                        v30Ext, 1L, limits, Duration.ofSeconds(10))) {
+                    assertEquals(0, ser.resultStatus());
+                    assertEquals(1L, ser.setEndpointRoleResponse().orElseThrow().endpointRole());
+                }
+            }
+            peer.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
 }

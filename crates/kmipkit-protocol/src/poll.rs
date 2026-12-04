@@ -258,7 +258,11 @@ impl<'a> PollResponse<'a> {
                 None => true,
             });
             match valid {
-                None => return Err(AsynchronousOperationError::MissingResponsePayload),
+                None => {
+                    if ephemeral != Some(EphemeralMode::Empty) {
+                        return Err(AsynchronousOperationError::MissingResponsePayload);
+                    }
+                }
                 Some(false) => return Err(AsynchronousOperationError::MalformedResponsePayload),
                 Some(true) => {}
             }
@@ -506,11 +510,13 @@ fn validate_terminal_ephemeral_payload(
     mode: EphemeralMode,
 ) -> Result<Option<Result<(), AsynchronousOperationError>>, AsynchronousOperationError> {
     let version = item.protocol_version();
-    let shape_valid = item
-        .with_response_payload(|payload| {
-            validate_ephemeral_response_payload_for_version(operation, mode, &payload, version)
-        })
-        .ok_or(AsynchronousOperationError::MissingResponsePayload)?;
+    let shape_valid = match item.with_response_payload(|payload| {
+        validate_ephemeral_response_payload_for_version(operation, mode, &payload, version)
+    }) {
+        Some(valid) => valid,
+        None if mode == EphemeralMode::Empty => true,
+        None => return Err(AsynchronousOperationError::MissingResponsePayload),
+    };
     if !shape_valid {
         return Err(AsynchronousOperationError::MalformedResponsePayload);
     }

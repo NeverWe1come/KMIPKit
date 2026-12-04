@@ -464,7 +464,7 @@ fn parse_key_block(
         let mut cryptographic_algorithm = None;
         let mut cryptographic_length = None;
         let mut value_type = None;
-        let mut wrapping = false;
+        let mut wrapping_method: Option<u32> = None;
         for child in structure.children() {
             let position = match child.tag().raw() {
                 KEY_FORMAT_TYPE => 0,
@@ -527,8 +527,8 @@ fn parse_key_block(
                     true
                 }
                 (5, ItemType::Structure) => {
-                    KeyWrappingData::validate_item_for_version(child, version)?;
-                    wrapping = true;
+                    wrapping_method =
+                        Some(KeyWrappingData::validate_item_for_version(child, version)?);
                     true
                 }
                 _ => false,
@@ -542,10 +542,18 @@ fn parse_key_block(
         if !present[0] {
             return Err(ManagedObjectError::MissingRequiredField);
         }
-        if present[3] != present[4]
-            || value_type.is_some_and(|kind| (kind == ItemType::ByteString) != wrapping)
-            || (value_type.is_none() && wrapping)
-        {
+        let _wrapping = wrapping_method.is_some();
+        let value_wrapping_ok = match (wrapping_method, value_type) {
+            (None, Some(ItemType::ByteString)) => false,
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(0x0000_0002), Some(_)) => true,
+            (Some(0x0000_0001 | 0x0000_0003 | 0x0000_0004 | 0x0000_0005), Some(kind)) => {
+                kind == ItemType::ByteString
+            }
+            (Some(_), Some(kind)) => kind == ItemType::ByteString,
+        };
+        if present[3] != present[4] || !value_wrapping_ok {
             return Err(ManagedObjectError::InvalidFieldCombination);
         }
         let format = key_format_type.ok_or(ManagedObjectError::IncorrectFieldType)?;
@@ -693,13 +701,16 @@ fn validate_object_key_block_constraints(
     {
         return Err(ManagedObjectError::InvalidFieldCombination);
     }
-    if object_tag == PUBLIC_KEY_TAG
-        && let Some(kct) = parsed.key_compression_type
-    {
+    if object_tag == PUBLIC_KEY_TAG {
+        let (effective_kct, is_explicit) = match parsed.key_compression_type {
+            Some(kct) => (kct.raw(), true),
+            None => (0x0000_0001, false),
+        };
         validate_ec_point_key_compression_coherence(
             item,
             parsed.key_format_type.raw(),
-            kct.raw(),
+            effective_kct,
+            is_explicit,
             effective_alg,
             effective_len,
         )?;
@@ -1190,7 +1201,9 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
             let mut kb_len = None;
             let mut kv_alg = None;
             let mut kv_len = None;
+            let mut kv_item_type: Option<ItemType> = None;
             let mut has_wrapping = false;
+            let mut kwd_wrapping_method: Option<u32> = None;
             for child in kb_fields.children() {
                 match child.tag().raw() {
                     KEY_FORMAT_TYPE => {
@@ -1229,6 +1242,7 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
                         }
                     }
                     KEY_VALUE => {
+                        kv_item_type = Some(child.item_type());
                         if let Ok((alg, len)) =
                             extract_key_value_attribute_crypto_properties(child, None)
                         {
@@ -1238,22 +1252,72 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
                     }
                     KEY_WRAPPING_DATA => {
                         has_wrapping = true;
+                        child.with_value(|kwd_val| {
+                            if let ValueView::Structure(kwd_fields) = kwd_val {
+                                let mut wm = None;
+                                let mut has_enc = false;
+                                let mut has_mac = false;
+                                let mut mac_len = 0_usize;
+                                let mut has_mac_sig = false;
+                                for f in kwd_fields.children() {
+                                    match f.tag().raw() {
+                                        0x0042_009E => {
+                                            wm = f.with_value(|v| match v {
+                                                ValueView::Enumeration(raw) => Some(*raw),
+                                                _ => None,
+                                            });
+                                        }
+                                        0x0042_0036 => has_enc = true,
+                                        0x0042_004E => has_mac = true,
+                                        0x0042_004D => {
+                                            has_mac_sig = true;
+                                            mac_len = f.with_value(|v| match v {
+                                                ValueView::ByteString(b) => b.len(),
+                                                _ => 0,
+                                            });
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                if let Some(method) = wm {
+                                    kwd_wrapping_method = Some(method);
+                                    crate::key_wrapping::validate_key_wrapping_by_method(
+                                        method,
+                                        has_enc,
+                                        has_mac,
+                                        Some(if has_mac_sig { mac_len } else { 0 }),
+                                    )?;
+                                }
+                            }
+                            Ok::<(), ManagedObjectError>(())
+                        })?;
                     }
                     _ => {}
                 }
+            }
+            if let Some(method) = kwd_wrapping_method
+                && matches!(
+                    method,
+                    0x0000_0001 | 0x0000_0003 | 0x0000_0004 | 0x0000_0005
+                )
+                && kv_item_type.is_some_and(|t| t != ItemType::ByteString)
+            {
+                return Err(ManagedObjectError::InvalidFieldCombination);
             }
             let effective_alg = kb_alg.or(kv_alg).or(outer_alg);
             let effective_len = kb_len.or(kv_len);
             if let Some(fmt) = key_format_type {
                 validate_object_format_algorithm_coherence(object_tag, fmt, effective_alg)?;
-                if object_tag == PUBLIC_KEY_TAG
-                    && !has_wrapping
-                    && let Some(kct) = key_compression_type
-                {
+                if object_tag == PUBLIC_KEY_TAG && !has_wrapping {
+                    let (effective_kct, is_explicit) = match key_compression_type {
+                        Some(kct) => (kct, true),
+                        None => (0x0000_0001, false),
+                    };
                     validate_ec_point_key_compression_coherence(
                         kb,
                         fmt,
-                        kct,
+                        effective_kct,
+                        is_explicit,
                         effective_alg,
                         effective_len,
                     )?;
@@ -1399,6 +1463,7 @@ fn validate_ec_point_key_compression_coherence(
     key_block_item: &Item,
     key_format_type: u32,
     key_compression_type: u32,
+    is_explicit_kct: bool,
     effective_alg: Option<u32>,
     effective_len: Option<i32>,
 ) -> Result<(), ManagedObjectError> {
@@ -1412,7 +1477,11 @@ fn validate_ec_point_key_compression_coherence(
     if effective_alg
         .is_some_and(|alg| matches!(alg, 0x0000_0037 | 0x0000_0038 | 0x0000_005A | 0x0000_005B))
     {
-        return Err(ManagedObjectError::InvalidFieldCombination);
+        return if is_explicit_kct {
+            Err(ManagedObjectError::InvalidFieldCombination)
+        } else {
+            Ok(())
+        };
     }
 
     key_block_item.with_value(|kb_val| {
@@ -1496,9 +1565,15 @@ fn validate_ec_point_key_compression_coherence(
             }
 
             if let Some((field_kind, _)) = curve_meta {
+                if field_kind == EcCurveFieldKind::MontgomeryOrEdwards {
+                    return if is_explicit_kct {
+                        Err(ManagedObjectError::InvalidFieldCombination)
+                    } else {
+                        Ok(())
+                    };
+                }
                 match (field_kind, key_compression_type) {
-                    (EcCurveFieldKind::MontgomeryOrEdwards, _)
-                    | (EcCurveFieldKind::Binary, 0x0000_0002)
+                    (EcCurveFieldKind::Binary, 0x0000_0002)
                     | (EcCurveFieldKind::Prime, 0x0000_0003) => {
                         return Err(ManagedObjectError::InvalidFieldCombination);
                     }

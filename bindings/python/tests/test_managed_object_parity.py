@@ -407,7 +407,7 @@ def test_nested_accessors_return_owned_nodes_with_values_and_vendor_order():
 def test_typed_parameters_compose_into_both_key_information_structures():
     vendor_value = b"\xca\xfe"
     with ttlv.codec_limits_defaults() as limits:
-        method = _item(0x0042_009E, ttlv.ttlv_value_enumeration(1), limits)
+        method = _item(0x0042_009E, ttlv.ttlv_value_enumeration(3), limits)
         encryption_id = _item(
             0x0042_0094, ttlv.ttlv_value_text_string(b"encryption-key", limits), limits
         )
@@ -420,12 +420,13 @@ def test_typed_parameters_compose_into_both_key_information_structures():
         )
         mac_parameters = _typed_parameters_item(0x8000_0044, vendor_value, limits)
         mac_info = _structure_with_children(0x0042_004E, limits, [mac_id, mac_parameters])
+        mac_sig = _item(0x0042_004D, ttlv.ttlv_value_byte_string(b"\xaa\xbb", limits), limits)
         sources = [
             method, encryption_id, encryption_parameters, encryption_info,
-            mac_id, mac_parameters, mac_info,
+            mac_id, mac_parameters, mac_info, mac_sig,
         ]
         try:
-            with KeyWrappingData.from_fields([method, encryption_info, mac_info]) as wrapping:
+            with KeyWrappingData.from_fields([method, encryption_info, mac_info, mac_sig]) as wrapping:
                 nested_encryption = wrapping.encryption_key_information_item()
                 nested_mac = wrapping.mac_signature_key_information_item()
                 assert nested_encryption is not None and nested_mac is not None

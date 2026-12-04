@@ -713,28 +713,34 @@ cleanup:
 int32_t kmipkit_0053_key_information_parameters_consumer(void) {
     static const uint8_t encryption_id[] = "encryption-key";
     static const uint8_t mac_id[] = "mac-key";
+    static const uint8_t mac_sig_bytes[] = {0xAA, 0xBB, 0xCC, 0xDD};
     kmipkit_codec_limits_t *limits = NULL;
     kmipkit_ttlv_item_t *method = NULL;
     kmipkit_ttlv_item_t *encryption = NULL;
     kmipkit_ttlv_item_t *mac = NULL;
+    kmipkit_ttlv_item_t *mac_sig = NULL;
     kmipkit_ttlv_item_t *wrapping = NULL;
     kmipkit_ttlv_item_t *nested_encryption = NULL;
     kmipkit_ttlv_item_t *nested_mac = NULL;
-    kmipkit_ttlv_item_t *fields[3] = {NULL, NULL, NULL};
+    kmipkit_ttlv_item_t *fields[4] = {NULL, NULL, NULL, NULL};
     uint8_t present = 0;
     int32_t status = kmipkit_codec_limits_defaults(&limits);
     if (status == 0) status = params_0053_create_item(
-        0x0042009e, KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION, 1, NULL, 0, limits, &method);
+        0x0042009e, KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION, 3, NULL, 0, limits, &method);
     if (status == 0) status = params_0053_key_information_item(
         0x00420036, encryption_id, sizeof(encryption_id) - 1,
         UINT32_C(0x80000033), limits, &encryption);
     if (status == 0) status = params_0053_key_information_item(
         0x0042004e, mac_id, sizeof(mac_id) - 1,
         UINT32_C(0x80000044), limits, &mac);
+    if (status == 0) status = params_0053_create_item(
+        0x0042004d, KMIPKIT_TTLV_ITEM_TYPE_BYTE_STRING, 0,
+        mac_sig_bytes, sizeof(mac_sig_bytes), limits, &mac_sig);
     fields[0] = method;
     fields[1] = encryption;
     fields[2] = mac;
-    if (status == 0) status = kmipkit_key_wrapping_data_from_fields(fields, 3, &wrapping);
+    fields[3] = mac_sig;
+    if (status == 0) status = kmipkit_key_wrapping_data_from_fields(fields, 4, &wrapping);
     if (status == 0) status = kmipkit_managed_value_field_item_read(
         5, 0, wrapping, 0x00420036, &present, &nested_encryption);
     if (status == 0 && (present != 1 || nested_encryption == NULL)) status = -1;
@@ -752,6 +758,7 @@ int32_t kmipkit_0053_key_information_parameters_consumer(void) {
     kmipkit_ttlv_item_release(wrapping);
     kmipkit_ttlv_item_release(method);
     kmipkit_ttlv_item_release(encryption);
+    kmipkit_ttlv_item_release(mac_sig);
     kmipkit_ttlv_item_release(mac);
     kmipkit_codec_limits_release(limits);
     return status;

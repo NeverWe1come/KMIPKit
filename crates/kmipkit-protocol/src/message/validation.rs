@@ -773,12 +773,14 @@ fn validate_response_batch_item(
     // Notify (0x1B) and Put (0x1C) acknowledge success without a Response Payload.
     let s2c_acknowledgement = is_success && matches!(operation, Some(0x1B | 0x1C));
     // Operation Pending and Operation Undone may omit Response Payload.
+    // In KMIP 3.0 (is_v3), Ephemeral = Empty may also omit Response Payload on Success;
+    // operation-level / request-conditioned parsers enforce required Response Payload otherwise.
     let valid_payload_presence = if is_failure {
         !response_payload || check_denial_with_payload
     } else if is_pending || is_undone {
         true
     } else {
-        response_payload || s2c_acknowledgement
+        response_payload || s2c_acknowledgement || is_v3
     };
     if !valid_payload_presence {
         return Err(error(

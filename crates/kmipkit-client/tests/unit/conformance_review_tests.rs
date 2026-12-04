@@ -4429,6 +4429,9 @@ fn get_and_export_validate_key_wrapping_spec_method_and_key_uid_across_versions(
                     Value::structure(test_structure([test_item(0x0042_0094, make_uid_val(id))])),
                 ));
             }
+            if matches!(resp_method, 2 | 3 | 4) {
+                wd_fields.push(test_item(0x0042_004D, Value::byte_string(vec![0xCC; 16])));
+            }
             let obj = test_item(
                 0x0042_008F,
                 Value::structure(test_structure([test_item(
@@ -8769,4 +8772,428 @@ fn conformance_implicit_stop_wrapping_enums_ec_compression_and_key_info_uid() {
             "wrong KeyInfo UniqueIdentifier type must be rejected in {version:?}"
         );
     }
+}
+
+#[test]
+fn wrapping_method_coherence_matrix_enforced_across_versions() {
+    use kmipkit_protocol::{
+        ExportRequest, GetRequest, KeyWrapType, ObjectType, PutFunction, RegisterRequest,
+        ServerPutRequest, UniqueIdentifier,
+    };
+
+    let limits = CodecLimits::defaults();
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let uid_val = |id: &str| {
+            if version.major() >= 3 {
+                Value::identifier(id.to_string())
+            } else {
+                Value::text_string(id.to_string())
+            }
+        };
+        let uid_model = |id: &str| {
+            if version.major() >= 3 {
+                UniqueIdentifier::Identifier(id.to_string())
+            } else {
+                UniqueIdentifier::TextString(id.to_string())
+            }
+        };
+        let make_spec = |method: u32, enc_id: Option<&str>, mac_id: Option<&str>| {
+            let mut fields = vec![test_item(0x0042_009E, Value::enumeration(method))];
+            if let Some(id) = enc_id {
+                fields.push(test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_val(id))])),
+                ));
+            }
+            if let Some(id) = mac_id {
+                fields.push(test_item(
+                    0x0042_004E,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_val(id))])),
+                ));
+            }
+            test_structure(fields)
+        };
+
+        // Outbound Key Wrapping Specification matrix for Get & Export:
+        let bad_specs = [
+            make_spec(1, Some("enc-1"), Some("mac-1")), // Encrypt forbids MAC/Signature Key Info
+            make_spec(2, Some("enc-1"), Some("mac-1")), // MAC/sign forbids Encryption Key Info
+            make_spec(2, None, None),                   // MAC/sign requires MAC/Signature Key Info
+            make_spec(3, Some("enc-1"), None),          // Encrypt then MAC/sign requires both
+            make_spec(4, None, Some("mac-1")),          // MAC/sign then encrypt requires both
+            make_spec(5, None, Some("mac-1")),          // TR-31 requires Encryption Key Info
+        ];
+        for bad_spec in bad_specs {
+            let get_req = GetRequest::new()
+                .with_unique_identifier(uid_model("target-1"))
+                .with_key_wrap_type(KeyWrapType::from_raw(1))
+                .with_key_wrapping_specification(bad_spec.view().try_clone().expect("clone"));
+            let (mut c1, transport1, _) = client_for(fixture(Vec::new()));
+            assert!(
+                c1.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+            assert!(transport1.borrow().retained_request_bytes().is_none());
+
+            let export_req = ExportRequest::new()
+                .with_unique_identifier(uid_model("target-1"))
+                .with_key_wrap_type(KeyWrapType::from_raw(1))
+                .with_key_wrapping_specification(bad_spec);
+            let (mut c2, transport2, _) = client_for(fixture(Vec::new()));
+            assert!(
+                c2.execute(
+                    ClientBatch::new(ClientBatchItem::new(ClientRequest::Export(export_req)))
+                        .with_protocol_version(version),
+                    &limits,
+                )
+                .is_err()
+            );
+            assert!(transport2.borrow().retained_request_bytes().is_none());
+        }
+
+        // Key Wrapping Data coherence in Register and S2C Put:
+        let make_sym_key_item = |method: u32,
+                                 enc_id: Option<&str>,
+                                 mac_id: Option<&str>,
+                                 mac_sig: Option<Vec<u8>>,
+                                 byte_kv: bool| {
+            let kv = if byte_kv {
+                test_item(0x0042_0045, Value::byte_string(vec![0xAB; 16]))
+            } else {
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::byte_string(vec![0xAB; 16]),
+                    )])),
+                )
+            };
+            let mut wd = vec![test_item(0x0042_009E, Value::enumeration(method))];
+            if let Some(id) = enc_id {
+                wd.push(test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_val(id))])),
+                ));
+            }
+            if let Some(id) = mac_id {
+                wd.push(test_item(
+                    0x0042_004E,
+                    Value::structure(test_structure([test_item(0x0042_0094, uid_val(id))])),
+                ));
+            }
+            if let Some(sig) = mac_sig {
+                wd.push(test_item(0x0042_004D, Value::byte_string(sig)));
+            }
+            test_item(
+                0x0042_008F,
+                Value::structure(test_structure([test_item(
+                    0x0042_0040,
+                    Value::structure(test_structure([
+                        test_item(0x0042_0042, Value::enumeration(1)),
+                        kv,
+                        test_item(0x0042_0028, Value::enumeration(3)),
+                        test_item(0x0042_002A, Value::integer(128)),
+                        test_item(0x0042_0046, Value::structure(test_structure(wd))),
+                    ])),
+                )])),
+            )
+        };
+
+        // MAC/sign (2) with Structure Key Value + MAC/Signature Key Info + non-empty MAC/Signature -> valid!
+        let valid_mac_item = make_sym_key_item(2, None, Some("mac-1"), Some(vec![0x11; 16]), false);
+        assert!(
+            ServerPutRequest::new(
+                PutFunction::NEW,
+                "k-mac".to_owned(),
+                None,
+                valid_mac_item.try_clone().expect("clone"),
+                None,
+            )
+            .to_ttlv_payload_for_version(version)
+            .is_ok(),
+            "MAC/sign with Structure Key Value + MAC/Signature must succeed in {version:?}"
+        );
+        let (mut c_reg, _, _) = client_for(fixture(Vec::new()));
+        // Valid Register passes outbound validation and reaches transport (fails only on empty mock response)
+        assert!(matches!(
+            c_reg.execute(
+                ClientBatch::new(ClientBatchItem::new(ClientRequest::Register(
+                    RegisterRequest::new(
+                        ObjectType::from_raw(2),
+                        AttributeSet::new(),
+                        valid_mac_item
+                    ),
+                )))
+                .with_protocol_version(version),
+                &limits,
+            ),
+            Err(_)
+        ));
+
+        // MAC/sign (2) missing MAC/Signature or Encrypt (1) with Structure Key Value -> rejected!
+        for bad_item in [
+            make_sym_key_item(2, None, Some("mac-1"), None, false),
+            make_sym_key_item(2, None, Some("mac-1"), Some(Vec::new()), true),
+            make_sym_key_item(1, Some("enc-1"), None, None, false),
+            make_sym_key_item(3, Some("enc-1"), Some("mac-1"), None, true),
+        ] {
+            assert!(
+                ServerPutRequest::new(
+                    PutFunction::NEW,
+                    "k-bad".to_owned(),
+                    None,
+                    bad_item.try_clone().expect("clone"),
+                    None,
+                )
+                .to_ttlv_payload_for_version(version)
+                .is_err(),
+                "invalid Key Wrapping Data must be rejected in Put for {version:?}"
+            );
+            let (mut c_bad, transport_bad, _) = client_for(fixture(Vec::new()));
+            assert!(
+                c_bad
+                    .execute(
+                        ClientBatch::new(ClientBatchItem::new(ClientRequest::Register(
+                            RegisterRequest::new(
+                                ObjectType::from_raw(2),
+                                AttributeSet::new(),
+                                bad_item
+                            ),
+                        )))
+                        .with_protocol_version(version),
+                        &limits,
+                    )
+                    .is_err()
+            );
+            assert!(transport_bad.borrow().retained_request_bytes().is_none());
+        }
+    }
+}
+
+#[test]
+fn omitted_key_compression_type_defaults_to_uncompressed_and_get_export_enforce_selector() {
+    use kmipkit_protocol::{
+        ExportRequest, GetRequest, KeyCompressionType, PutFunction, ServerPutRequest,
+        UniqueIdentifier,
+    };
+
+    let limits = CodecLimits::defaults();
+    let make_ec_pub = |curve: u32, kct: Option<u32>, q_bytes: Vec<u8>| {
+        let kv_fields = vec![
+            test_item(0x0042_0075, Value::enumeration(curve)),
+            test_item(0x0042_0072, Value::byte_string(q_bytes)),
+        ];
+        let mut kb_fields = vec![test_item(0x0042_0042, Value::enumeration(0x15))];
+        if let Some(k) = kct {
+            kb_fields.push(test_item(0x0042_0041, Value::enumeration(k)));
+        }
+        kb_fields.push(test_item(
+            0x0042_0045,
+            Value::structure(test_structure([test_item(
+                0x0042_0043,
+                Value::structure(test_structure(kv_fields)),
+            )])),
+        ));
+        kb_fields.push(test_item(0x0042_0028, Value::enumeration(6)));
+        kb_fields.push(test_item(0x0042_002A, Value::integer(256)));
+        test_item(
+            0x0042_006D,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure(kb_fields)),
+            )])),
+        )
+    };
+
+    let mut compressed = vec![0x02_u8];
+    compressed.extend_from_slice(&[0x11_u8; 32]);
+    let mut hybrid = vec![0x06_u8];
+    hybrid.extend_from_slice(&[0x22_u8; 64]);
+    let mut uncompressed = vec![0x04_u8];
+    uncompressed.extend_from_slice(&[0x33_u8; 64]);
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // 1. Omitted KCT on P-256 defaults to Uncompressed: rejects 0x02 / 0x06, accepts 0x04.
+        for bad_q in [compressed.clone(), hybrid.clone(), vec![0x00_u8; 65]] {
+            let bad_item = make_ec_pub(7, None, bad_q);
+            assert!(
+                ServerPutRequest::new(PutFunction::NEW, "ec-bad".to_owned(), None, bad_item, None)
+                    .to_ttlv_payload_for_version(version)
+                    .is_err()
+            );
+        }
+        let good_item = make_ec_pub(7, None, uncompressed.clone());
+        assert!(
+            ServerPutRequest::new(
+                PutFunction::NEW,
+                "ec-good".to_owned(),
+                None,
+                good_item,
+                None
+            )
+            .to_ttlv_payload_for_version(version)
+            .is_ok()
+        );
+        // Curve25519 (0x45) with omitted KCT and 32-byte raw point must remain accepted.
+        let ed_item = make_ec_pub(0x45, None, vec![0x55_u8; 32]);
+        assert!(
+            ServerPutRequest::new(PutFunction::NEW, "ed-good".to_owned(), None, ed_item, None)
+                .to_ttlv_payload_for_version(version)
+                .is_ok()
+        );
+
+        // 2. Get and Export Key Compression Type selector compliance:
+        let uid_val = || {
+            if version.major() >= 3 {
+                Value::identifier("ec-1".to_string())
+            } else {
+                Value::text_string("ec-1".to_string())
+            }
+        };
+        let uid_model = if version.major() >= 3 {
+            UniqueIdentifier::Identifier("ec-1".to_string())
+        } else {
+            UniqueIdentifier::TextString("ec-1".to_string())
+        };
+        for op in [0x0A_u32, 0x2B_u32] {
+            let make_resp = |kct: Option<u32>, q_bytes: Vec<u8>| {
+                let mut fields = vec![
+                    test_item(0x0042_0057, Value::enumeration(3)),
+                    test_item(0x0042_0094, uid_val()),
+                ];
+                if op == 0x2B {
+                    fields.push(test_item(0x0042_0125, Value::structure(Structure::new())));
+                }
+                fields.push(make_ec_pub(7, kct, q_bytes));
+                response(version, op, 0, None, None, Some(test_structure(fields)))
+            };
+            let run_req = |resp_bytes: Vec<u8>, req_kct: u32| {
+                let (mut c, _, _) = client_for(fixture(resp_bytes));
+                let item = if op == 0x0A {
+                    ClientRequest::get(
+                        GetRequest::new()
+                            .with_unique_identifier(uid_model.clone())
+                            .with_key_compression_type(KeyCompressionType::from_raw(req_kct)),
+                    )
+                } else {
+                    ClientRequest::export(
+                        ExportRequest::new()
+                            .with_unique_identifier(uid_model.clone())
+                            .with_key_compression_type(KeyCompressionType::from_raw(req_kct)),
+                    )
+                };
+                c.execute(
+                    ClientBatch::new(ClientBatchItem::new(item)).with_protocol_version(version),
+                    &limits,
+                )
+            };
+            // Requested Compressed (2), response omitted KCT (effective 1) -> reject!
+            assert!(run_req(make_resp(None, uncompressed.clone()), 2).is_err());
+            // Requested Compressed (2), response explicit 1 -> reject!
+            assert!(run_req(make_resp(Some(1), uncompressed.clone()), 2).is_err());
+            // Requested Compressed (2), response explicit 2 -> accept!
+            assert!(run_req(make_resp(Some(2), compressed.clone()), 2).is_ok());
+            // Requested Uncompressed (1), response omitted KCT (effective 1) -> accept!
+            assert!(run_req(make_resp(None, uncompressed.clone()), 1).is_ok());
+        }
+    }
+}
+
+#[test]
+fn kmip30_poll_ephemeral_empty_accepts_empty_and_omitted_payload_under_poll_and_original_op() {
+    use kmipkit_protocol::{ActivateRequest, EphemeralMode, PollRequest, UniqueIdentifier};
+
+    struct QueueTransport(std::collections::VecDeque<Vec<u8>>);
+    impl kmipkit_transport::Transport for QueueTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            let bytes = self.0.pop_front().expect("queued response");
+            Ok(kmipkit_transport::TransportResponse::new(bytes))
+        }
+    }
+
+    let limits = CodecLimits::defaults();
+    let v3 = ProtocolVersion::V3_0;
+    let corr = b"corr-eph-empty";
+    let pending_activate = response(v3, 0x12, 2, None, Some(corr), None);
+
+    for (resp_op, payload) in [
+        (0x12_u32, None),
+        (0x12_u32, Some(Structure::new())),
+        (0x1A_u32, None),
+        (0x1A_u32, Some(Structure::new())),
+    ] {
+        let terminal_bytes = response(v3, resp_op, 0, None, None, payload);
+        let mut client = Client::for_test_with_configuration(
+            QueueTransport([pending_activate.clone(), terminal_bytes].into()),
+            crate::execute::empty_test_configuration().with_protocol_version(v3),
+        );
+        let activate_item = ClientBatchItem::new(ClientRequest::activate(ActivateRequest::new(
+            Some(UniqueIdentifier::Identifier("k-eph".to_owned())),
+        )))
+        .with_ephemeral(EphemeralMode::Empty);
+        client
+            .execute(
+                ClientBatch::new(activate_item).with_asynchronous_indicator(1),
+                &limits,
+            )
+            .expect("pending response");
+        let polled = client
+            .execute(
+                ClientBatch::new(ClientBatchItem::poll(PollRequest::new(corr))),
+                &limits,
+            )
+            .expect("KMIP 3.0 Poll with Ephemeral=Empty must succeed");
+        assert_eq!(polled.get(0).unwrap().outcome().result().status().raw(), 0);
+    }
+
+    let bad_terminal = response(
+        v3,
+        0x1A,
+        0,
+        None,
+        None,
+        Some(test_structure([test_item(
+            0x0042_0094,
+            Value::identifier("k-eph".to_owned()),
+        )])),
+    );
+    let mut client = Client::for_test_with_configuration(
+        QueueTransport([pending_activate, bad_terminal].into()),
+        crate::execute::empty_test_configuration().with_protocol_version(v3),
+    );
+    let activate_item = ClientBatchItem::new(ClientRequest::activate(ActivateRequest::new(Some(
+        UniqueIdentifier::Identifier("k-eph".to_owned()),
+    ))))
+    .with_ephemeral(EphemeralMode::Empty);
+    client
+        .execute(
+            ClientBatch::new(activate_item).with_asynchronous_indicator(1),
+            &limits,
+        )
+        .expect("pending response");
+    assert!(
+        client
+            .execute(
+                ClientBatch::new(ClientBatchItem::poll(PollRequest::new(corr))),
+                &limits,
+            )
+            .is_err()
+    );
 }

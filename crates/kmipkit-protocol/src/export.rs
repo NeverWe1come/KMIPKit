@@ -92,6 +92,12 @@ impl ExportRequest {
         self
     }
 
+    /// Returns the optional Key Compression Type, if specified.
+    #[must_use]
+    pub const fn key_compression_type(&self) -> Option<KeyCompressionType> {
+        self.selectors.key_compression_type()
+    }
+
     /// Sets the optional caller-supplied Key Wrapping Specification.
     #[must_use]
     pub fn with_key_wrapping_specification(mut self, value: Structure) -> Self {
@@ -290,6 +296,25 @@ impl ExportResponse {
                 requested_key_wrapping_spec,
             )
         }) {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
+    /// Validates a successful Export response against the requested `Key Compression Type`.
+    #[doc(hidden)]
+    pub fn validate_key_compression_selector(
+        &self,
+        expected_compression: Option<KeyCompressionType>,
+    ) -> Result<(), ExportError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(req_compression) = expected_compression
+            && !self.object.as_ref().is_some_and(|object| {
+                crate::get::validate_key_compression_semantics(object, req_compression)
+            })
+        {
             return Err(ExportError::MalformedSuccessPayload);
         }
         Ok(())

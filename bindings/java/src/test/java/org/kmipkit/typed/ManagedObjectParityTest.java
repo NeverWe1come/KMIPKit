@@ -361,7 +361,7 @@ final class ManagedObjectParityTest {
     void composesTypedParametersIntoBothKeyInformationStructuresWithoutLoss() {
         CodecLimits limits = CodecLimits.defaults();
         byte[] vendorValue = {(byte) 0xca, (byte) 0xfe};
-        try (TtlvItem method = item(0x0042009e, TtlvValue.Enumeration(1), limits);
+        try (TtlvItem method = item(0x0042009e, TtlvValue.Enumeration(3), limits);
                 TtlvItem encryptionId = item(0x00420094,
                         TtlvValue.TextString("encryption-key".getBytes(), limits), limits);
                 TtlvItem encryptionParameters = parametersItem(0x80000033L, vendorValue, limits);
@@ -371,8 +371,10 @@ final class ManagedObjectParityTest {
                         TtlvValue.TextString("mac-key".getBytes(), limits), limits);
                 TtlvItem macParameters = parametersItem(0x80000044L, vendorValue, limits);
                 TtlvItem macInfo = structureItem(0x0042004e, limits, macId, macParameters);
+                TtlvItem macSig = item(0x0042004d,
+                        TtlvValue.ByteString(new byte[] {(byte) 0xaa, (byte) 0xbb}, limits), limits);
                 KeyWrappingData wrapping = KeyWrappingData.fromFields(
-                        List.of(method, encryptionInfo, macInfo));
+                        List.of(method, encryptionInfo, macInfo, macSig));
                 TtlvItem nestedEncryption = wrapping.encryptionKeyInformationItem();
                 TtlvItem nestedMac = wrapping.macSignatureKeyInformationItem()) {
             assertNestedParameters(nestedEncryption, "encryption-key", 0x80000033L, vendorValue);

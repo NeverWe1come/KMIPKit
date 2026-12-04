@@ -951,6 +951,25 @@ public final class NativeExtensionRegistry {
             long dispatcher, byte[] username, long algorithm, byte[] s1, byte[] s2, boolean required);
     public static native long roleReversedSessionRecvBatch(long rawSession, long[] limits, long timeoutMs);
     public static native void roleReversedSessionSendResponse(long rawSession, long rawResponse, long timeoutMs);
+    public static native void roleReversedSessionSetExtensionRegistry(long rawSession, long rawRegistry);
+    public static native long roleReversedSessionSendDiscoverVersions(
+            long rawSession, int major, int minor, int[] protocolVersions, long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendNotify(
+            long rawSession, int major, int minor,
+            int uidKind, byte[] uidText, long uidNumber,
+            long rawAttributes,
+            int[] refKinds, long[] refTags, byte[][] refVendors, byte[][] refNames,
+            long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendPut(
+            long rawSession, int major, int minor, long putFunction,
+            int uidKind, byte[] uidText, long uidNumber,
+            int replacedUidKind, byte[] replacedUidText, long replacedUidNumber,
+            long rawObjectItem, long rawAttributes,
+            long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendQuery(
+            long rawSession, int major, int minor, long[] queryFunctions, long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendSetEndpointRole(
+            long rawSession, int major, int minor, long endpointRole, long[] limits, long timeoutMs);
     public static native void roleReversedSessionClose(long rawSession);
 
     public static native long incomingServerBatchDecode(byte[] data, int encoding, long[] limits);

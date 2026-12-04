@@ -412,6 +412,21 @@ int main(void) {
         }
     }
 
+    {
+        kmipkit_client_batch_item_response_t *s2c_resp = NULL;
+        kmipkit_protocol_version_v1_t pv = {2, 1};
+        uint32_t qfn = 1;
+        if (kmipkit_role_reversed_session_set_extension_registry_v1(NULL, NULL) == 0 ||
+            kmipkit_role_reversed_session_send_discover_versions_v1(NULL, pv, &pv, 1, NULL, 1000, &s2c_resp) == 0 ||
+            kmipkit_role_reversed_session_send_notify_v1(NULL, pv, &identifier, NULL, NULL, 0, NULL, 1000, &s2c_resp) == 0 ||
+            kmipkit_role_reversed_session_send_put_v1(NULL, pv, 1, &identifier, NULL, NULL, NULL, NULL, 1000, &s2c_resp) == 0 ||
+            kmipkit_role_reversed_session_send_query_v1(NULL, pv, &qfn, 1, NULL, 1000, &s2c_resp) == 0 ||
+            kmipkit_role_reversed_session_send_set_endpoint_role_v1(NULL, pv, 1, NULL, 1000, &s2c_resp) == 0) {
+            result = __LINE__;
+            goto cleanup;
+        }
+    }
+
 cleanup:
     kmipkit_ttlv_item_release(f0);
     kmipkit_ttlv_item_release(f1);

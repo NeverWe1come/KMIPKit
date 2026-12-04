@@ -4720,10 +4720,15 @@ int32_t kmipkit_client_reverse_endpoint_role_v1(kmipkit_client_t ** client, kmip
 int32_t kmipkit_client_listener_connection_close(kmipkit_client_listener_connection_t * connection);
 void kmipkit_client_listener_connection_release(kmipkit_client_listener_connection_t * connection);
 
-/* Role-reversed sessions receive and respond to server requests.
- * Originating S2C operations as a server is outside this session API. */
+/* Role-reversed sessions receive/respond to server requests and initiate S2C operations. */
 int32_t kmipkit_role_reversed_session_recv_batch(kmipkit_role_reversed_session_t * session, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_incoming_server_batch_t ** out_batch);
 int32_t kmipkit_role_reversed_session_send_response(kmipkit_role_reversed_session_t * session, kmipkit_response_message_t * response, uint64_t timeout_ms);
+int32_t kmipkit_role_reversed_session_set_extension_registry_v1(kmipkit_role_reversed_session_t * session, kmipkit_client_extension_registry_t * registry);
+int32_t kmipkit_role_reversed_session_send_discover_versions_v1(kmipkit_role_reversed_session_t * session, kmipkit_protocol_version_v1_t version, const kmipkit_protocol_version_v1_t * protocol_versions, uint64_t protocol_version_count, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_client_batch_item_response_t ** out_response);
+int32_t kmipkit_role_reversed_session_send_notify_v1(kmipkit_role_reversed_session_t * session, kmipkit_protocol_version_v1_t version, const kmipkit_unique_identifier_v1_t * unique_identifier, kmipkit_attribute_set_t * attributes, const kmipkit_attribute_reference_v1_t * attribute_references, uint64_t attribute_reference_count, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_client_batch_item_response_t ** out_response);
+int32_t kmipkit_role_reversed_session_send_put_v1(kmipkit_role_reversed_session_t * session, kmipkit_protocol_version_v1_t version, uint32_t put_function, const kmipkit_unique_identifier_v1_t * unique_identifier, const kmipkit_unique_identifier_v1_t * replaced_unique_identifier, kmipkit_ttlv_item_t * object_item, kmipkit_attribute_set_t * attributes, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_client_batch_item_response_t ** out_response);
+int32_t kmipkit_role_reversed_session_send_query_v1(kmipkit_role_reversed_session_t * session, kmipkit_protocol_version_v1_t version, const uint32_t * query_functions, uint64_t query_function_count, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_client_batch_item_response_t ** out_response);
+int32_t kmipkit_role_reversed_session_send_set_endpoint_role_v1(kmipkit_role_reversed_session_t * session, kmipkit_protocol_version_v1_t version, uint32_t endpoint_role, kmipkit_codec_limits_t * limits, uint64_t timeout_ms, kmipkit_client_batch_item_response_t ** out_response);
 int32_t kmipkit_role_reversed_session_close(kmipkit_role_reversed_session_t * session);
 void kmipkit_role_reversed_session_release(kmipkit_role_reversed_session_t * session);
 

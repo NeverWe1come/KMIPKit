@@ -984,6 +984,12 @@ def test_client_set_endpoint_role_end_to_end_local_tls() -> None:
                 _test_ttlv_enumeration(0x42007F, 0), _test_ttlv_structure(0x42007C))))
 
     port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reverse_peer)
+    server_cert_der = ssl.PEM_cert_to_DER_cert((_FIXTURES / "server-cert.pem").read_text())
+    client_cert_der = ssl.PEM_cert_to_DER_cert((_FIXTURES / "client-cert.pem").read_text())
+    client_key_pem = (_FIXTURES / "client-key.pem").read_text()
+    client_key_der = bytearray(base64.b64decode("".join(
+        l for l in client_key_pem.splitlines() if not l.startswith("-----")
+    )))
     with (_critical_extension_registry() as registry,
           extensions.create_client_configuration(registry) as config,
           ttlv.codec_limits_defaults() as limits):
@@ -1740,6 +1746,12 @@ def test_reverse_role_resume_client_verifies_hashed_password_and_emits_proof(acc
             assert bytes.fromhex("42015508") not in confirm
 
     port, failures, peer = start_tls13_mtls_peer(_FIXTURES, reverse_peer)
+    server_cert_der = ssl.PEM_cert_to_DER_cert((_FIXTURES / "server-cert.pem").read_text())
+    client_cert_der = ssl.PEM_cert_to_DER_cert((_FIXTURES / "client-cert.pem").read_text())
+    client_key_pem = (_FIXTURES / "client-key.pem").read_text()
+    client_key_der = bytearray(base64.b64decode("".join(
+        l for l in client_key_pem.splitlines() if not l.startswith("-----")
+    )))
     with (_critical_extension_registry() as registry,
           extensions.create_client_configuration(registry) as config,
           ttlv.codec_limits_defaults() as limits):
@@ -2110,3 +2122,112 @@ def test_pkcs11_fluent_opaque_bytes_roundtrip_without_ttlv() -> None:
     # Verify flat ByteString (0x08) in captured wire request for 0x42015B (42 01 5B 08 00 00 00 01 01 ...)
     assert len(captured) == 1
     assert b"\x42\x01\x5b\x08\x00\x00\x00\x01\x01" in captured[0]
+
+
+def test_role_reversed_session_s2c_initiator_all_operations_and_long_uids() -> None:
+    import socket
+
+    long_uid = "s2c-py-uid-" + ("x" * 300)
+    v30 = _test_ttlv_structure(
+        0x420069, _ttlv_test_item(0x42006A, 2, _int_val(3)), _ttlv_test_item(0x42006B, 2, _int_val(0)),
+    )
+    cfg = (
+        ListenerTransportConfiguration.builder()
+        .add_server_certificate((_FIXTURES / "server-cert.pem").read_bytes())
+        .server_private_key(bytearray((_FIXTURES / "server-key.pem").read_bytes()))
+        .add_trust_certificate((_FIXTURES / "client-cert.pem").read_bytes())
+        .read_timeout_ms(5000)
+        .write_timeout_ms(5000)
+        .build()
+    )
+    with ClientListener.bind_raw_tls("127.0.0.1", 0, cfg, ListenerOptions()) as listener:
+        port = listener.get_port()
+        peer_errors: queue.Queue[Exception] = queue.Queue()
+
+        def client_peer() -> None:
+            try:
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.load_verify_locations(cafile=str(_FIXTURES / "server-cert.pem"))
+                ctx.load_cert_chain(
+                    certfile=str(_FIXTURES / "client-cert.pem"),
+                    keyfile=str(_FIXTURES / "client-key.pem"),
+                )
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as raw_sock:
+                    with ctx.wrap_socket(raw_sock, server_hostname="localhost") as stream:
+                        for op in (0x1E, 0x1B, 0x1C, 0x18, 0x32):
+                            frame = read_ttlv_frame(stream)
+                            assert _test_ttlv_enumeration(0x42005C, op) in frame
+                            if op in (0x1B, 0x1C):
+                                assert long_uid.encode("utf-8") in frame
+                            if op == 0x1E:
+                                payload = _test_ttlv_structure(0x42007C, v30)
+                            elif op == 0x18:
+                                payload = _test_ttlv_structure(0x42007C, _test_ttlv_enumeration(0x42005C, 1))
+                            elif op == 0x32:
+                                payload = _test_ttlv_structure(0x42007C, _test_ttlv_enumeration(0x420151, 1))
+                            else:
+                                payload = b""
+                            stream.sendall(_test_ttlv_structure(0x42007B,
+                                _test_ttlv_structure(0x42007A, v30, _ttlv_test_item(0x420092, 9, bytes(8))),
+                                _test_ttlv_structure(0x42000F, _test_ttlv_enumeration(0x42005C, op),
+                                    _test_ttlv_enumeration(0x42007F, 0), payload)))
+            except Exception as exc:
+                peer_errors.put(exc)
+
+        peer = threading.Thread(target=client_peer, daemon=True)
+        peer.start()
+        sym_key_wire = _test_ttlv_structure(
+            0x42008F,
+            _test_ttlv_structure(
+                0x420040,
+                _test_ttlv_enumeration(0x420042, 1),
+                _test_ttlv_structure(0x420045, _ttlv_test_item(0x420043, 8, bytes(16))),
+                _test_ttlv_enumeration(0x420028, 3),
+                _ttlv_test_item(0x42002A, 2, _int_val(128)),
+            ),
+        )
+        with (_critical_extension_registry() as s2c_registry,
+              ttlv.codec_limits_defaults() as limits,
+              ttlv.ttlv_decode_with_limits(sym_key_wire, limits) as sym_item,
+              listener.accept(timeout_ms=5000) as conn,
+              conn.into_role_reversed() as session):
+            session.set_extension_registry(s2c_registry)
+            dv_res, dv_vers = session.send_discover_versions(
+                ProtocolVersion(3, 0), [ProtocolVersion(3, 0), ProtocolVersion(2, 1)],
+                timeout_ms=5000, limits=limits,
+            )
+            assert dv_res.result_status == 0
+            assert dv_vers == (ProtocolVersion(3, 0),)
+
+            notify_res = session.send_notify(
+                ProtocolVersion(3, 0),
+                extensions.UniqueIdentifier.identifier(long_uid),
+                attribute_references=[extensions.AttributeReference.tag(0x420028)],
+                timeout_ms=5000, limits=limits,
+            )
+            assert notify_res.result_status == 0
+
+            put_res = session.send_put(
+                ProtocolVersion(3, 0),
+                1,
+                extensions.UniqueIdentifier.identifier(long_uid),
+                sym_item,
+                timeout_ms=5000, limits=limits,
+            )
+            assert put_res.result_status == 0
+
+            q_res, q_payload = session.send_query(
+                ProtocolVersion(3, 0), [1], timeout_ms=5000, limits=limits,
+            )
+            assert q_res.result_status == 0
+            assert q_payload is not None
+            q_payload.close()
+
+            ser_res, ser_payload = session.send_set_endpoint_role(
+                ProtocolVersion(3, 0), 1, timeout_ms=5000, limits=limits,
+            )
+            assert ser_res.result_status == 0
+            assert ser_payload is not None and ser_payload.endpoint_role == 1
+        peer.join(timeout=5)
+        assert not peer.is_alive()
+        assert peer_errors.empty()

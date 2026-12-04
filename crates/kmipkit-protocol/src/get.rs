@@ -401,6 +401,26 @@ impl GetResponse {
         Ok(())
     }
 
+    /// Validates a successful Get response against the requested `Key Compression Type`.
+    #[doc(hidden)]
+    pub fn validate_key_compression_selector(
+        &self,
+        expected_compression: Option<KeyCompressionType>,
+    ) -> Result<(), GetError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(req_compression) = expected_compression
+            && !self
+                .object
+                .as_ref()
+                .is_some_and(|object| validate_key_compression_semantics(object, req_compression))
+        {
+            return Err(GetError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
     /// Returns the complete KMIP result, including raw status and optional
     /// reason and redacted Result Message.
     #[must_use]
@@ -752,6 +772,44 @@ pub(crate) fn extract_requested_key_wrapping_spec(spec: &Structure) -> Requested
         mac_signature_crypto_params,
         encoding_option,
     }
+}
+
+pub(crate) fn validate_key_compression_semantics(
+    object: &Item,
+    requested: KeyCompressionType,
+) -> bool {
+    const KEY_BLOCK: u32 = 0x0042_0040;
+    const PUBLIC_KEY: u32 = 0x0042_006D;
+    let is_public_key = object.tag().raw() == PUBLIC_KEY;
+    object.with_value(|value| match value {
+        ValueView::Structure(obj_fields) => obj_fields
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == KEY_BLOCK)
+            .map_or(true, |kb| {
+                kb.with_value(|kb_val| match kb_val {
+                    ValueView::Structure(kb_fields) => {
+                        let explicit = kb_fields
+                            .children()
+                            .iter()
+                            .find(|c| c.tag().raw() == KEY_COMPRESSION_TYPE)
+                            .and_then(|c| {
+                                c.with_value(|v| match v {
+                                    ValueView::Enumeration(raw) => Some(*raw),
+                                    _ => None,
+                                })
+                            });
+                        match explicit {
+                            Some(raw) => raw == requested.raw(),
+                            None if is_public_key => requested.raw() == 1,
+                            None => true,
+                        }
+                    }
+                    _ => false,
+                })
+            }),
+        _ => false,
+    })
 }
 
 pub(crate) fn validate_key_wrap_semantics(

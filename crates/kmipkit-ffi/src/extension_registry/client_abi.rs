@@ -10534,6 +10534,299 @@ pub extern "C" fn kmipkit_role_reversed_session_release(
     ffi_entrypoint(|| release(session, Kind::RoleReversedSession));
 }
 
+fn s2c_timeout_from_ms(timeout_ms: u64) -> Option<std::time::Duration> {
+    if timeout_ms == 0 {
+        None
+    } else {
+        Some(std::time::Duration::from_millis(timeout_ms))
+    }
+}
+
+fn wrap_s2c_outcome_handle(
+    outcome: kmipkit_client::ClientBatchOutcome,
+    out: &mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    let batch_resp = kmipkit_client::ClientBatchResponse::from_single_outcome_for_ffi(outcome);
+    let arc_resp = Arc::new(batch_resp);
+    *out = try_ffi!(try_make_handle(
+        Kind::ClientBatchItemResponse,
+        HandleValue::ClientBatchItemResponse {
+            response: arc_resp,
+            index: 0,
+        },
+    ));
+    SUCCESS
+}
+
+fn inferred_object_type_for_s2c_put(tag_raw: u32) -> ObjectType {
+    match tag_raw {
+        0x0042_0013 => ObjectType::from_raw(1),
+        0x0042_008F => ObjectType::from_raw(2),
+        0x0042_0071 => ObjectType::from_raw(3),
+        0x0042_0065 => ObjectType::from_raw(4),
+        0x0042_0089 => ObjectType::from_raw(5),
+        0x0042_007C => ObjectType::from_raw(7),
+        0x0042_0058 => ObjectType::from_raw(8),
+        0x0042_0063 => ObjectType::from_raw(9),
+        0x0042_0017 => ObjectType::from_raw(10),
+        0x0042_01A1 => ObjectType::from_raw(13),
+        0x0042_01A6 => ObjectType::from_raw(14),
+        0x0042_01A7 => ObjectType::from_raw(15),
+        0x0042_01AF => ObjectType::from_raw(16),
+        _ => ObjectType::from_raw(0),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_set_extension_registry_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    registry: *mut kmipkit_client_extension_registry_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let registry = if registry.is_null() {
+            None
+        } else {
+            Some(try_ffi!(reference_registry(registry)))
+        };
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        session.set_extension_registry(registry);
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_discover_versions_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    protocol_versions: *const kmipkit_protocol_version_v1_t,
+    protocol_version_count: u64,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let raw_versions = try_ffi!(input_array(protocol_versions, protocol_version_count, 1024));
+        let versions: Vec<kmipkit_protocol::ProtocolVersion> = raw_versions
+            .iter()
+            .map(|v| kmipkit_protocol::ProtocolVersion::from_raw(v.major, v.minor))
+            .collect();
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_discover_versions(req_version, &versions, limits_val, timeout) {
+            Ok(resp) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Completed(resp), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_notify_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    attributes: *mut crate::kmipkit_attribute_set_t,
+    attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
+    attribute_reference_count: u64,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(uid) = try_ffi!(copy_optional_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let attrs = try_ffi!(copy_optional_attribute_set_model(attributes));
+        let raw_refs = try_ffi!(input_array(
+            attribute_references,
+            attribute_reference_count,
+            MAX_GET_ATTRIBUTES_REFERENCES,
+        ));
+        let mut refs = Vec::new();
+        try_ffi!(
+            refs.try_reserve_exact(raw_refs.len())
+                .map_err(|_| ERROR_RESOURCE_LIMIT)
+        );
+        for raw_ref in raw_refs {
+            refs.push(try_ffi!(copy_attribute_reference(ptr::from_ref(raw_ref))));
+        }
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_notify_typed(req_version, uid, attrs, refs, limits_val, timeout) {
+            Ok(result) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Notify(result), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_put_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    put_function: u32,
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    replaced_unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    object_item: *mut crate::kmipkit_ttlv_item_t,
+    attributes: *mut crate::kmipkit_attribute_set_t,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(uid) = try_ffi!(copy_optional_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let replaced_uid = try_ffi!(copy_optional_identifier(replaced_unique_identifier));
+        let item = try_ffi!(copy_required_item_handle(object_item));
+        let object_type = inferred_object_type_for_s2c_put(item.tag().raw());
+        let object = try_ffi!(
+            ManagedObject::try_from_item(object_type, item).map_err(|error| match error {
+                ManagedObjectError::TtlvModelLimit => ERROR_RESOURCE_LIMIT,
+                _ => ERROR_INVALID_INPUT,
+            })
+        );
+        let attrs = try_ffi!(copy_optional_attribute_set_model(attributes));
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let put_fn = kmipkit_protocol::PutFunction::from_raw(put_function);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_put_typed(
+            req_version,
+            put_fn,
+            uid,
+            replaced_uid,
+            object,
+            attrs,
+            limits_val,
+            timeout,
+        ) {
+            Ok(result) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Put(result), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_query_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    query_functions: *const u32,
+    query_function_count: u64,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let raw_fns = try_ffi!(input_array(query_functions, query_function_count, 1024));
+        let functions: Vec<kmipkit_protocol::QueryFunction> = raw_fns
+            .iter()
+            .copied()
+            .map(kmipkit_protocol::QueryFunction::from_raw)
+            .collect();
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_query(req_version, &functions, limits_val, timeout) {
+            Ok(resp) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Query(resp), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_set_endpoint_role_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    endpoint_role: u32,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_set_endpoint_role(req_version, role, limits_val, timeout) {
+            Ok(resp) => wrap_s2c_outcome_handle(
+                kmipkit_client::ClientBatchOutcome::SetEndpointRole(resp),
+                out,
+            ),
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_incoming_server_batch_decode(
     data: *const u8,

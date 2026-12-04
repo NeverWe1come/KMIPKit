@@ -2492,6 +2492,10 @@ pub enum ClientOperation {
     QueryAsyncRequests,
     /// Set Endpoint Role (§6.1.54).
     SetEndpointRole,
+    /// Notify (S2C §6.2.2).
+    Notify,
+    /// Put (S2C §6.2.3).
+    Put,
     /// Create Group (KMIP 3.0 §11.37, Table 584).
     CreateGroup,
     /// Obliterate (KMIP 3.0 §11.37, Table 584).
@@ -2568,6 +2572,8 @@ impl ClientOperation {
             ClientOperation::Validate,
             ClientOperation::DelegatedLogin,
             ClientOperation::SetEndpointRole,
+            ClientOperation::Notify,
+            ClientOperation::Put,
             ClientOperation::CreateGroup,
             ClientOperation::Obliterate,
             ClientOperation::CreateUser,
@@ -2647,6 +2653,8 @@ impl ClientOperation {
             Self::Validate => 0x17,
             Self::DelegatedLogin => 0x2f,
             Self::SetEndpointRole => 0x32,
+            Self::Notify => 0x1b,
+            Self::Put => 0x1c,
             Self::CreateGroup => CREATE_GROUP_OPERATION,
             Self::Obliterate => OBLITERATE_OPERATION,
             Self::CreateUser => CREATE_USER_OPERATION,
@@ -3901,6 +3909,10 @@ pub enum ClientBatchOutcome {
     RngSeed(RngSeedResponse),
     /// The server returned a Set Endpoint Role result (§6.1.54).
     SetEndpointRole(SetEndpointRoleResponse),
+    /// The server/client returned a Notify result (§6.2.2).
+    Notify(KmipOperationResult),
+    /// The server/client returned a Put result (§6.2.3).
+    Put(KmipOperationResult),
     /// The server returned a Cancel result (§6.1.5).
     Cancel(KmipOperationResult),
     /// The server returned a Poll result (§6.1.38).
@@ -3981,6 +3993,8 @@ impl ClientBatchOutcome {
             | Self::Poll(_)
             | Self::Process(_)
             | Self::QueryAsyncRequests(_)
+            | Self::Notify(_)
+            | Self::Put(_)
             | Self::Pkcs11(_)
             | Self::Kmip30(_)
             | Self::Ephemeral { .. } => None,
@@ -3997,7 +4011,9 @@ impl ClientBatchOutcome {
             | Self::Cancel(result)
             | Self::Poll(result)
             | Self::Process(result)
-            | Self::QueryAsyncRequests(result) => result,
+            | Self::QueryAsyncRequests(result)
+            | Self::Notify(result)
+            | Self::Put(result) => result,
             Self::DelegatedLogin(response) => response.result(),
             Self::Login(response) => response.result(),
             Self::Logout(response) => response.result(),
@@ -4113,6 +4129,8 @@ impl ClientBatchOutcome {
             Self::RngSeed(_) => ClientOperation::RngSeed,
             Self::Query(_) => ClientOperation::Query,
             Self::SetEndpointRole(_) => ClientOperation::SetEndpointRole,
+            Self::Notify(_) => ClientOperation::Notify,
+            Self::Put(_) => ClientOperation::Put,
             Self::Cancel(_) => ClientOperation::Cancel,
             Self::Poll(_) => ClientOperation::Poll,
             Self::Process(_) => ClientOperation::Process,
@@ -4778,6 +4796,8 @@ impl ClientBatchOutcome {
             | Self::Poll(result)
             | Self::Process(result)
             | Self::QueryAsyncRequests(result)
+            | Self::Notify(result)
+            | Self::Put(result)
             | Self::Ephemeral { result, .. } => {
                 ClientResponseView::new(ClientResponseRef::AsyncResult(result))
             }
@@ -4934,6 +4954,8 @@ impl fmt::Debug for ClientBatchOutcome {
                 .debug_tuple("QueryAsyncRequests")
                 .field(result)
                 .finish(),
+            Self::Notify(result) => formatter.debug_tuple("Notify").field(result).finish(),
+            Self::Put(result) => formatter.debug_tuple("Put").field(result).finish(),
             Self::Kmip30(response) => formatter.debug_tuple("Kmip30").field(response).finish(),
         }
     }
@@ -5050,6 +5072,8 @@ impl fmt::Display for ClientBatchOutcome {
             Self::QueryAsyncRequests(result) => {
                 write!(formatter, "QueryAsyncRequests({result})")
             }
+            Self::Notify(result) => write!(formatter, "Notify({result})"),
+            Self::Put(result) => write!(formatter, "Put({result})"),
             Self::Kmip30(response) => {
                 write!(
                     formatter,
@@ -5409,6 +5433,72 @@ pub struct ClientBatchResponse {
 }
 
 impl ClientBatchResponse {
+    /// Wraps a single [`ClientBatchOutcome`] for FFI handle projection (e.g. S2C initiator results).
+    #[doc(hidden)]
+    #[allow(clippy::missing_panics_doc)]
+    pub fn from_single_outcome_for_ffi(outcome: ClientBatchOutcome) -> Self {
+        let op_raw = outcome.operation().raw();
+        let status_raw = outcome.result().status().raw();
+        let make_tag = |raw: u32| -> Tag {
+            RawTag::new(raw)
+                .and_then(|t| t.try_checked())
+                .expect("valid synthetic tag")
+                .into()
+        };
+        let mut version_struct = Structure::new();
+        let _ = version_struct
+            .try_push(Item::new(make_tag(0x0042_006A), Value::integer(2)).expect("valid item"));
+        let _ = version_struct
+            .try_push(Item::new(make_tag(0x0042_006B), Value::integer(1)).expect("valid item"));
+        let mut header_struct = Structure::new();
+        let _ = header_struct.try_push(
+            Item::new(make_tag(0x0042_0069), Value::structure(version_struct)).expect("valid item"),
+        );
+        let _ = header_struct
+            .try_push(Item::new(make_tag(0x0042_0092), Value::date_time(0)).expect("valid item"));
+        let _ = header_struct
+            .try_push(Item::new(make_tag(0x0042_000D), Value::integer(1)).expect("valid item"));
+        let mut batch_item_struct = Structure::new();
+        let _ = batch_item_struct.try_push(
+            Item::new(make_tag(0x0042_005C), Value::enumeration(op_raw)).expect("valid item"),
+        );
+        let _ = batch_item_struct.try_push(
+            Item::new(make_tag(0x0042_007F), Value::enumeration(status_raw)).expect("valid item"),
+        );
+        if status_raw == 0 && !matches!(op_raw, 0x1b | 0x1c) {
+            let _ = batch_item_struct.try_push(
+                Item::new(make_tag(0x0042_007C), Value::structure(Structure::new()))
+                    .expect("valid item"),
+            );
+        }
+        let mut msg_struct = Structure::new();
+        let _ = msg_struct.try_push(
+            Item::new(make_tag(0x0042_007A), Value::structure(header_struct)).expect("valid item"),
+        );
+        let _ = msg_struct.try_push(
+            Item::new(make_tag(0x0042_000F), Value::structure(batch_item_struct))
+                .expect("valid item"),
+        );
+        let response = Arc::new(
+            ResponseMessage::try_from_ttlv(msg_struct)
+                .expect("synthetic single-outcome response message is valid"),
+        );
+        let wire_response = Arc::new(kmipkit_transport::TransportResponse::new(Vec::new()));
+        Self {
+            items: vec![ClientBatchItemResponse {
+                ephemeral_unique_identifiers: Vec::new(),
+                unique_batch_item_id: None,
+                outcome,
+                extensions: Vec::new(),
+                response,
+                wire_response,
+                response_index: 0,
+                #[cfg(test)]
+                pending_owner_observer: None,
+            }],
+        }
+    }
+
     /// Lends the original complete response bytes when the batch has a result.
     pub fn with_raw_response_bytes<R>(
         &self,
@@ -9436,6 +9526,7 @@ fn validate_outbound_crypto_fields_in_structure(
     const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
     const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
     const KEY_COMPRESSION_TYPE: u32 = 0x0042_0041;
+    const KEY_WRAPPING_SPECIFICATION: u32 = 0x0042_0047;
     const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
     const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
     const WRAPPING_METHOD: u32 = 0x0042_009E;
@@ -9504,6 +9595,15 @@ fn validate_outbound_crypto_fields_in_structure(
                 if !valid {
                     return Err(protocol_error(ProtocolErrorKind::InvalidValue));
                 }
+            }
+            KEY_WRAPPING_SPECIFICATION => {
+                item.with_value(|value| match value {
+                    ValueView::Structure(nested) => {
+                        kmipkit_protocol::validate_key_wrapping_specification_structure(&nested)?;
+                        validate_outbound_crypto_fields_in_structure(&nested, version)
+                    }
+                    _ => Err(protocol_error(ProtocolErrorKind::InvalidSchema)),
+                })?;
             }
             ENCRYPTION_KEY_INFORMATION | MAC_SIGNATURE_KEY_INFORMATION => {
                 item.with_value(|value| match value {
@@ -10335,6 +10435,7 @@ pub(super) struct BatchIdentity {
     pub(super) expected_existing_uid: Option<UniqueIdentifier>,
     pub(super) get_key_format_type: Option<KeyFormatType>,
     pub(super) get_key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    pub(super) get_key_compression_type: Option<kmipkit_protocol::KeyCompressionType>,
     pub(super) get_key_wrapping_spec: Option<kmipkit_protocol::RequestedKeyWrappingSpec>,
     pub(super) pkcs11_function: Option<kmipkit_protocol::Pkcs11Function>,
     pub(super) pkcs11_interface: Option<String>,
@@ -10465,6 +10566,11 @@ impl BatchIdentity {
                 ClientRequest::Export(request) => request.key_wrap_type(),
                 _ => None,
             },
+            get_key_compression_type: match &item.request {
+                ClientRequest::Get(request) => request.key_compression_type(),
+                ClientRequest::Export(request) => request.key_compression_type(),
+                _ => None,
+            },
             get_key_wrapping_spec: match &item.request {
                 ClientRequest::Get(request) => request.requested_key_wrapping_spec(),
                 ClientRequest::Export(request) => request.requested_key_wrapping_spec(),
@@ -10511,6 +10617,7 @@ impl BatchIdentity {
             expected_existing_uid: None,
             get_key_format_type: None,
             get_key_wrap_type: None,
+            get_key_compression_type: None,
             get_key_wrapping_spec: None,
             pkcs11_function: None,
             pkcs11_interface: None,
@@ -11014,7 +11121,14 @@ fn response_outcome_with_poll_state(
         )?;
         return Ok((ClientBatchOutcome::Cancel(result), None));
     }
-    if let Some(mode) = request.ephemeral
+    let effective_ephemeral = request.ephemeral.or_else(|| {
+        request
+            .poll_tracked_original
+            .as_ref()
+            .and_then(|tracked| tracked.ephemeral)
+    });
+    if operation != POLL_OPERATION
+        && let Some(mode) = effective_ephemeral
         && item.result_status().is_some_and(|status| status.raw() == 0)
     {
         let version = item.protocol_version();
@@ -11024,7 +11138,7 @@ fn response_outcome_with_poll_state(
                     operation, mode, &payload, version,
                 )
             })
-            .unwrap_or(false);
+            .unwrap_or(mode == kmipkit_protocol::EphemeralMode::Empty);
         if !shape_valid {
             return Err(protocol_error(ProtocolErrorKind::MalformedMessage));
         }
@@ -11057,7 +11171,7 @@ fn response_outcome_with_poll_state(
             return Ok((ClientBatchOutcome::Ephemeral { operation, result }, None));
         }
     }
-    let omit_data = request.ephemeral == Some(kmipkit_protocol::EphemeralMode::Data);
+    let omit_data = effective_ephemeral == Some(kmipkit_protocol::EphemeralMode::Data);
     if is_crypto_operation(operation) {
         let context = if omit_data && operation == HASH_OPERATION {
             // Hash uses its response context only to determine whether Data is expected.
@@ -11098,6 +11212,7 @@ fn response_outcome_with_poll_state(
             item,
             request.get_key_format_type,
             request.get_key_wrap_type,
+            request.get_key_compression_type,
             request.get_key_wrapping_spec.as_ref(),
         ),
         IMPORT_OPERATION => import_response_outcome(item),
@@ -11272,6 +11387,7 @@ fn response_outcome_with_poll_state(
             item,
             request.get_key_format_type,
             request.get_key_wrap_type,
+            request.get_key_compression_type,
             request.get_key_wrapping_spec.as_ref(),
         ),
         LOCATE_OPERATION => locate_response_outcome(item, request.locate_maximum_items),
@@ -11724,13 +11840,18 @@ fn key_material_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
     key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    key_compression_type: Option<kmipkit_protocol::KeyCompressionType>,
     key_wrapping_spec: Option<&kmipkit_protocol::RequestedKeyWrappingSpec>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     match operation {
         DERIVE_KEY_OPERATION => derive_key_response_outcome(item),
-        EXPORT_OPERATION => {
-            export_response_outcome(item, key_format_type, key_wrap_type, key_wrapping_spec)
-        }
+        EXPORT_OPERATION => export_response_outcome(
+            item,
+            key_format_type,
+            key_wrap_type,
+            key_compression_type,
+            key_wrapping_spec,
+        ),
         _ => Err(protocol_error(ProtocolErrorKind::UnsupportedValue)),
     }
 }
@@ -11826,6 +11947,7 @@ fn get_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
     key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    key_compression_type: Option<kmipkit_protocol::KeyCompressionType>,
     key_wrapping_spec: Option<&kmipkit_protocol::RequestedKeyWrappingSpec>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
@@ -11835,6 +11957,7 @@ fn get_response_outcome(
             let response = GetResponse::try_from_response_item(item)?;
             response.validate_request_selectors(None, key_format_type)?;
             response.validate_key_wrap_selectors(key_wrap_type, key_wrapping_spec)?;
+            response.validate_key_compression_selector(key_compression_type)?;
             Ok::<_, kmipkit_protocol::GetError>(response)
         },
         GetResponse::result,
@@ -11984,6 +12107,7 @@ fn export_response_outcome(
     item: ResponseBatchItemView<'_>,
     key_format_type: Option<KeyFormatType>,
     key_wrap_type: Option<kmipkit_protocol::KeyWrapType>,
+    key_compression_type: Option<kmipkit_protocol::KeyCompressionType>,
     key_wrapping_spec: Option<&kmipkit_protocol::RequestedKeyWrappingSpec>,
 ) -> Result<ClientBatchOutcome, ProtocolError> {
     read_operation_outcome(
@@ -11993,6 +12117,7 @@ fn export_response_outcome(
             let response = ExportResponse::try_from_response_item(item)?;
             response.validate_request_selectors(None, key_format_type)?;
             response.validate_key_wrap_selectors(key_wrap_type, key_wrapping_spec)?;
+            response.validate_key_compression_selector(key_compression_type)?;
             Ok::<_, kmipkit_protocol::ExportError>(response)
         },
         ExportResponse::result,
@@ -12393,6 +12518,7 @@ fn validate_async_response(
         expected_existing_uid: None,
         get_key_format_type: None,
         get_key_wrap_type: None,
+        get_key_compression_type: None,
         get_key_wrapping_spec: None,
         pkcs11_function: None,
         pkcs11_interface: None,

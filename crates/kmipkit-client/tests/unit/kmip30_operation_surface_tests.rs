@@ -607,6 +607,7 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
         rng_seed_data_len: None,
         expected_existing_uid: None,
         get_key_format_type: None,
+        get_key_compression_type: None,
         get_key_wrap_type: None,
         get_key_wrapping_spec: None,
         pkcs11_function: None,
