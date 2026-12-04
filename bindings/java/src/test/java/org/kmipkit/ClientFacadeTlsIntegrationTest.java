@@ -53,6 +53,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.kmipkit.extensions.AttributeReference;
 import org.kmipkit.extensions.AsyncOperationOutcome;
 import org.kmipkit.extensions.AsyncPollResponse;
+import org.kmipkit.extensions.AsyncRequestEntry;
 import org.kmipkit.extensions.BatchOutcomeKind;
 import org.kmipkit.extensions.Client;
 import org.kmipkit.extensions.ClientBatch;
@@ -63,6 +64,7 @@ import org.kmipkit.extensions.ClientConfiguration;
 import org.kmipkit.extensions.ClientExtensionRegistry;
 import org.kmipkit.extensions.ExtensionRegistryLimits;
 import org.kmipkit.extensions.ProtocolVersion;
+import org.kmipkit.extensions.QueryAsyncRequestsRequest;
 import org.kmipkit.extensions.RegisterRequest;
 import org.kmipkit.extensions.RevocationReason;
 import org.kmipkit.extensions.RevokeRequest;
@@ -3710,6 +3712,71 @@ final class ClientFacadeTlsIntegrationTest {
         assertContains(requests.get(2), enumeration(0x42005c, (int) 0xdead_beefL));
         assertContains(requests.get(2), enumeration(0x420007, 2));
         assertTrue(peer.isDone());
+    }
+
+    @Test
+    void queryAsyncRequestsEntriesExposeMetadataAndBatchItemAcrossJni() throws Exception {
+        byte[] serverCertificatePem = testFixture("server-cert.pem");
+        byte[] serverPrivateKeyPem = testFixture("server-key.pem");
+        byte[] clientCertificatePem = testFixture("client-cert.pem");
+        byte[] clientPrivateKeyPem = testFixture("client-key.pem");
+        X509Certificate clientCertificate = testCertificate(clientCertificatePem);
+        SSLServerSocket listener = deterministicMtlsListener(
+                serverCertificatePem, serverPrivateKeyPem, clientCertificate);
+
+        byte[] correlation = {0, (byte) 0xfe, 0x31};
+        byte[] batchItem = structure(0x42000f, enumeration(0x42005c, 0x1a));
+        byte[] entry = structure(0x420173,
+                item(0x420006, TtlvItemType.ByteString.code(), correlation),
+                enumeration(0x42005c, 0x1a),
+                item(0x420174, TtlvItemType.DateTime.code(), longInteger(1)),
+                enumeration(0x420175, 2),
+                enumeration(0x42007f, 1),
+                enumeration(0x42007e, 5),
+                item(0x42007d, TtlvItemType.TextString.code(),
+                        "completed asynchronously".getBytes(StandardCharsets.UTF_8)),
+                batchItem);
+        byte[] payload = structure(0x42007c, entry);
+        FutureTask<byte[]> peer = new FutureTask<>(() -> serveOneResponse(
+                listener, singleAsyncResponseMessage(0x39, 0, null, payload)));
+        Thread peerThread = new Thread(peer, "kmipkit-java-query-async-entries-fixture");
+        peerThread.setDaemon(true);
+        peerThread.start();
+
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                        List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration extensions = ClientConfiguration.create(registry);
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls("127.0.0.1", listener.getLocalPort())
+                        .clientIdentityPem(new byte[][] {clientCertificatePem}, clientPrivateKeyPem)
+                        .trustCertificatesPem(new byte[][] {serverCertificatePem})
+                        .build();
+                Client client = Client.create(extensions, transport);
+                QueryAsyncRequestsRequest query = QueryAsyncRequestsRequest.create();
+                ClientBatchItem queryItem = ClientBatchItem.queryAsyncRequests(query);
+                ClientBatch batch = ClientBatch.create().add(queryItem);
+                ClientBatchResponse response = client.execute(batch, CodecLimits.defaults());
+                ClientBatchItemResult result = response.itemAt(0)) {
+            List<AsyncRequestEntry> entries = result.queryAsyncRequestsEntries().orElseThrow();
+            assertEquals(1, entries.size());
+            try (AsyncRequestEntry asyncEntry = entries.get(0)) {
+                assertEquals(0x1a, asyncEntry.operation());
+                assertEquals(2, asyncEntry.processingStage());
+                assertEquals(1_000_000, asyncEntry.submissionDate());
+                assertEquals(1, asyncEntry.resultStatus().orElseThrow());
+                assertEquals(5, asyncEntry.resultReason().orElseThrow());
+                assertEquals("completed asynchronously", asyncEntry.resultMessage().orElseThrow());
+                assertTrue(asyncEntry.hasBatchItem());
+                assertArrayEquals(correlation, asyncEntry.asynchronousCorrelationValue());
+                try (TtlvStructure ttlv = asyncEntry.batchItemTtlv().orElseThrow();
+                        TtlvStructureView view = ttlv.view()) {
+                    assertEquals(1, view.itemCount());
+                }
+            }
+            assertTrue(peer.get(12, TimeUnit.SECONDS).length > 0);
+        } finally {
+            listener.close();
+        }
     }
 
     @Test
