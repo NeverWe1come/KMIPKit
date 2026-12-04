@@ -16996,11 +16996,11 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSes
                     return static_cast<jlong>(0);
                 }
                 versions.push_back(kmipkit_protocol_version_v1_t{
-                        static_cast<uint32_t>(flat[i]), static_cast<uint32_t>(flat[i + 1])});
+                        static_cast<int32_t>(flat[i]), static_cast<int32_t>(flat[i + 1])});
             }
         }
         kmipkit_protocol_version_v1_t req_ver{
-                static_cast<uint32_t>(major), static_cast<uint32_t>(minor)};
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
         return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
             return kmipkit_role_reversed_session_send_discover_versions_v1(
                     from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
@@ -17099,7 +17099,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSes
             }
         }
         kmipkit_protocol_version_v1_t req_ver{
-                static_cast<uint32_t>(major), static_cast<uint32_t>(minor)};
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
         return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
             return kmipkit_role_reversed_session_send_notify_v1(
                     from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
@@ -17142,7 +17142,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSes
             return static_cast<jlong>(0);
         }
         kmipkit_protocol_version_v1_t req_ver{
-                static_cast<uint32_t>(major), static_cast<uint32_t>(minor)};
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
         return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
             return kmipkit_role_reversed_session_send_put_v1(
                     from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
@@ -17189,7 +17189,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSes
             }
         }
         kmipkit_protocol_version_v1_t req_ver{
-                static_cast<uint32_t>(major), static_cast<uint32_t>(minor)};
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
         return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
             return kmipkit_role_reversed_session_send_query_v1(
                     from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
@@ -17213,7 +17213,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSes
         CodecLimits limits;
         if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
         kmipkit_protocol_version_v1_t req_ver{
-                static_cast<uint32_t>(major), static_cast<uint32_t>(minor)};
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
         return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
             return kmipkit_role_reversed_session_send_set_endpoint_role_v1(
                     from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
