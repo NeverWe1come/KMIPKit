@@ -1065,6 +1065,16 @@ pub fn validate_cryptographic_parameters_for_version(
     Ok(())
 }
 
+pub(crate) fn validate_cryptographic_parameters_for_opt_version(
+    parameters: &StructureView<'_>,
+    version: Option<crate::ProtocolVersion>,
+) -> Result<(), ProtocolError> {
+    validate_cryptographic_parameters_for_version(
+        parameters,
+        version.unwrap_or(crate::ProtocolVersion::V3_0),
+    )
+}
+
 #[allow(clippy::too_many_lines)] // Keep the ordered Table 59 field/type mapping in one validation pass.
 pub(super) fn validate_known_cryptographic_parameters_view(
     parameters: &StructureView<'_>,

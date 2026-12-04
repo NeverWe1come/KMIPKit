@@ -9434,6 +9434,7 @@ fn validate_outbound_crypto_fields_in_structure(
     const CRYPTOGRAPHIC_ALGORITHM: u32 = 0x0042_0028;
     const CRYPTOGRAPHIC_LENGTH: u32 = 0x0042_002A;
     const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
+    const KEY_COMPRESSION_TYPE: u32 = 0x0042_0041;
 
     for item in structure.children() {
         match item.tag().raw() {
@@ -9464,6 +9465,17 @@ fn validate_outbound_crypto_fields_in_structure(
             CRYPTOGRAPHIC_LENGTH => {
                 let valid = item.with_value(|value| match value {
                     ValueView::Integer(len) => *len > 0,
+                    _ => true,
+                });
+                if !valid {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+            }
+            KEY_COMPRESSION_TYPE => {
+                let valid = item.with_value(|value| match value {
+                    ValueView::Enumeration(raw) => {
+                        kmipkit_protocol::is_valid_key_compression_type(*raw)
+                    }
                     _ => true,
                 });
                 if !valid {
@@ -9670,6 +9682,7 @@ fn vendor_attribute_item_is_prohibited(item: &Item, mutation: ClientAttributeMut
 pub(super) struct ValidatedBatchOptions {
     asynchronous_indicator: Option<u32>,
     batch_error_continuation: BatchErrorContinuation,
+    batch_order_option: Option<bool>,
     protocol_version: ProtocolVersion,
 }
 
@@ -9686,6 +9699,7 @@ fn validate_batch_options(
     Ok(ValidatedBatchOptions {
         asynchronous_indicator,
         batch_error_continuation,
+        batch_order_option: batch.batch_order_option,
         protocol_version: effective_version,
     })
 }
@@ -10687,6 +10701,65 @@ fn validate_response(
     }
 }
 
+fn validate_batch_continuation_semantics(
+    resp_ver: ProtocolVersion,
+    options: &ValidatedBatchOptions,
+    response_items: &[kmipkit_protocol::ResponseBatchItemView<'_>],
+    association: &[Option<usize>],
+) -> Result<(), ProtocolError> {
+    let ordered_batch =
+        resp_ver == ProtocolVersion::V3_0 || options.batch_order_option != Some(false);
+    let first_failed_req_idx = association.iter().position(|opt| {
+        opt.is_some_and(|resp_idx| {
+            response_items[resp_idx].result_status()
+                == Some(ResultStatus::from_raw(RESULT_STATUS_OPERATION_FAILED))
+        })
+    });
+
+    match (ordered_batch, options.batch_error_continuation.effective) {
+        (true, BATCH_ERROR_CONTINUATION_UNDO) => {
+            if let Some(failed_idx) = first_failed_req_idx {
+                for resp_opt in &association[..failed_idx] {
+                    let Some(resp_idx) = resp_opt else {
+                        return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                    };
+                    if response_items[*resp_idx].result_status()
+                        != Some(ResultStatus::from_raw(RESULT_STATUS_OPERATION_UNDONE))
+                    {
+                        return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                    }
+                }
+                if association[failed_idx + 1..].iter().any(Option::is_some) {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+            }
+        }
+        (true, BATCH_ERROR_CONTINUATION_STOP)
+            if options.batch_error_continuation.encoded == Some(BATCH_ERROR_CONTINUATION_STOP) =>
+        {
+            if let Some(failed_idx) = first_failed_req_idx
+                && association[failed_idx + 1..].iter().any(Option::is_some)
+            {
+                return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+            }
+        }
+        (false, BATCH_ERROR_CONTINUATION_UNDO) => {
+            let has_undone = response_items.iter().any(|item| {
+                item.result_status() == Some(ResultStatus::from_raw(RESULT_STATUS_OPERATION_UNDONE))
+            });
+            let has_success = response_items
+                .iter()
+                .any(|item| item.result_status() == Some(ResultStatus::from_raw(0)));
+            if has_undone && has_success {
+                return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+            }
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
 fn validate_response_inner(
     request_identities: &[BatchIdentity],
     options: &ValidatedBatchOptions,
@@ -10738,6 +10811,8 @@ fn validate_response_inner(
         )
     }
     .map_err(ProtocolError::from)?;
+
+    validate_batch_continuation_semantics(resp_ver, options, &response_items, &association)?;
 
     let mut ordered = Vec::with_capacity(request_identities.len());
     for (request_index, response_index) in association.into_iter().enumerate() {

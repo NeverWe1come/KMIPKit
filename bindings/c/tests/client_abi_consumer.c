@@ -4505,7 +4505,7 @@ static int execute_request_builders_wire_from_c(
             batch, &item, batch_item_ids[2], strlen((const char *)batch_item_ids[2])) ||
         kmipkit_client_batch_item_get(
             &identifiers[1], 1, UINT32_C(0x81234567), 1, UINT32_C(0xf1234568),
-            1, UINT32_C(0xf1234569), 0, &item) != 0 ||
+            1, UINT32_C(0x81234569), 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[3], strlen((const char *)batch_item_ids[3])) ||
         kmipkit_client_batch_item_get(&identifiers[4], 0, 0, 0, 0, 0, 0, 0, &item) != 0 ||
@@ -4513,7 +4513,7 @@ static int execute_request_builders_wire_from_c(
             batch, &item, batch_item_ids[4], strlen((const char *)batch_item_ids[4])) ||
         kmipkit_client_batch_item_export(
             &identifiers[2], 1, UINT32_C(0x8000ba98), 1, UINT32_C(0xfedcba99),
-            1, UINT32_C(0xfedcba9a), 0, &item) != 0 ||
+            1, UINT32_C(0x8edcba9a), 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[5], strlen((const char *)batch_item_ids[5])) ||
         kmipkit_client_batch_item_export(&identifiers[4], 0, 0, 0, 0, 0, 0, 0, &item) != 0 ||
@@ -5186,7 +5186,7 @@ static int execute_public_tls_request(
                     limits, &wrapping_specification, UINT32_C(0x420036), &value) ||
                 kmipkit_client_batch_item_export(
                     &identifier, 1, UINT32_C(0x8000ba98), 1, UINT32_C(0xfedcba99),
-                    1, UINT32_C(0xfedcba9a), wrapping_specification, &items[index]) != 0 ||
+                    1, UINT32_C(0x8edcba9a), wrapping_specification, &items[index]) != 0 ||
                 items[index] == 0) {
                 kmipkit_ttlv_value_release(value);
                 kmipkit_ttlv_structure_release(key_information);
@@ -8436,7 +8436,131 @@ cleanup:
     return passed;
 }
 
+static int c_make_item(uint32_t raw_tag, kmipkit_ttlv_value_t *val, kmipkit_codec_limits_t *limits, kmipkit_ttlv_item_t **out_item) {
+    kmipkit_raw_tag_t *rt = 0;
+    kmipkit_tag_t *tag = 0;
+    if (!val) return 0;
+    int ok = kmipkit_ttlv_raw_tag_create(raw_tag, &rt) == 0 &&
+        kmipkit_ttlv_raw_tag_try_checked(rt, &tag) == 0 &&
+        kmipkit_ttlv_item_create(tag, val, limits, out_item) == 0;
+    kmipkit_tag_release(tag);
+    kmipkit_raw_tag_release(rt);
+    return ok;
+}
+
+static int c_push_item(kmipkit_ttlv_structure_t **st, uint32_t raw_tag, kmipkit_ttlv_value_t *val, kmipkit_codec_limits_t *limits) {
+    kmipkit_ttlv_item_t *item = 0;
+    kmipkit_ttlv_structure_t *next = 0;
+    if (!c_make_item(raw_tag, val, limits, &item)) {
+        kmipkit_ttlv_value_release(val);
+        return 0;
+    }
+    if (kmipkit_ttlv_structure_with_item(*st, item, limits, &next) != 0) {
+        kmipkit_ttlv_item_release(item);
+        return 0;
+    }
+    *st = next;
+    return 1;
+}
+
+static int conformance_register_coherence_rejected_from_c(void) {
+    kmipkit_codec_limits_t *limits = 0;
+    kmipkit_ttlv_structure_t *attrs = 0;
+    kmipkit_ttlv_structure_t *km_st = 0;
+    kmipkit_ttlv_structure_t *kv_st = 0;
+    kmipkit_ttlv_structure_t *kb_st = 0;
+    kmipkit_ttlv_structure_t *pub_st = 0;
+    kmipkit_ttlv_item_t *pub_obj = 0;
+    kmipkit_ttlv_value_t *v = 0;
+    kmipkit_register_request_t *req = 0;
+    kmipkit_client_batch_item_t *batch_item = 0;
+    static const uint8_t key_bytes[16] = { 0x11 };
+    int passed = 0;
+
+    if (kmipkit_codec_limits_defaults(&limits) != 0 ||
+        kmipkit_ttlv_structure_create(&attrs) != 0 ||
+        kmipkit_ttlv_value_enumeration(3u, &v) != 0 ||
+        !c_push_item(&attrs, 0x00420028u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&km_st) != 0 ||
+        kmipkit_ttlv_value_byte_string(limits, key_bytes, sizeof(key_bytes), &v) != 0 ||
+        !c_push_item(&km_st, 0x00420043u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&kv_st) != 0 ||
+        kmipkit_ttlv_value_structure(km_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    km_st = 0;
+    if (!c_push_item(&kv_st, 0x00420043u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&kb_st) != 0 ||
+        kmipkit_ttlv_value_enumeration(7u, &v) != 0 ||
+        !c_push_item(&kb_st, 0x00420042u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_value_structure(kv_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    kv_st = 0;
+    if (!c_push_item(&kb_st, 0x00420045u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_value_enumeration(3u, &v) != 0 ||
+        !c_push_item(&kb_st, 0x00420028u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&pub_st) != 0 ||
+        kmipkit_ttlv_value_structure(kb_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    kb_st = 0;
+    if (!c_push_item(&pub_st, 0x00420040u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_value_structure(pub_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    pub_st = 0;
+    if (!c_make_item(0x0042006Du, v, limits, &pub_obj)) {
+        kmipkit_ttlv_value_release(v);
+        goto cleanup;
+    }
+    v = 0;
+
+    if (kmipkit_register_request_create(3u, attrs, pub_obj, &req) != 0) {
+        passed = 1;
+        goto cleanup;
+    }
+    attrs = 0;
+    pub_obj = 0;
+    if (kmipkit_client_batch_item_register(req, &batch_item) != 0) {
+        passed = 1;
+    }
+cleanup:
+    kmipkit_client_batch_item_release(batch_item);
+    kmipkit_register_request_release(req);
+    kmipkit_ttlv_item_release(pub_obj);
+    kmipkit_ttlv_structure_release(pub_st);
+    kmipkit_ttlv_structure_release(kb_st);
+    kmipkit_ttlv_structure_release(kv_st);
+    kmipkit_ttlv_structure_release(km_st);
+    kmipkit_ttlv_structure_release(attrs);
+    kmipkit_codec_limits_release(limits);
+    return passed;
+}
+
 int main(int argc, char **argv) {
+    if (!conformance_register_coherence_rejected_from_c()) return 40;
     if (!kmipkit_client_abi_c_consumer_conformance_fluent_requests()) return 39;
     if (!s2c_abi_is_callable_from_c()) {
         return 28;

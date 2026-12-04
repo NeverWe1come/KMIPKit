@@ -448,6 +448,68 @@ final class Phase1ConformanceTest {
         }
     }
 
+    @Test
+    void s2cPutRejectsInvalidKeyCompressionTypeAndCoherence() {
+        int[][] versions = {{2, 0}, {2, 1}, {3, 0}};
+        int[] badCompressions = {0, 5, 0x7FFF_FFFF, 0x9000_0000};
+        CodecLimits limits = CodecLimits.defaults();
+        for (int[] v : versions) {
+                byte[] header = ttlvItem(
+                        0x0042_007A,
+                        0x01,
+                        concat(
+                                ttlvItem(
+                                        0x0042_0069,
+                                        0x01,
+                                        concat(
+                                                ttlvItem(0x0042_006A, 0x02, intVal(v[0])),
+                                                ttlvItem(0x0042_006B, 0x02, intVal(v[1])))),
+                                ttlvItem(0x0042_0092, 0x09, new byte[8]),
+                                v[0] < 3 ? ttlvItem(0x0042_000D, 0x02, intVal(1)) : new byte[0]));
+                byte[] uidItem = ttlvItem(
+                        0x0042_0094,
+                        v[0] >= 3 ? 0x0C : 0x07,
+                        "k-1".getBytes(StandardCharsets.UTF_8));
+                for (int bad : badCompressions) {
+                    byte[] kb = ttlvItem(
+                            0x0042_0040,
+                            0x01,
+                            concat(
+                                    ttlvItem(0x0042_0042, 0x05, intVal(1)),
+                                    ttlvItem(0x0042_0041, 0x05, intVal(bad)),
+                                    ttlvItem(
+                                            0x0042_0045,
+                                            0x01,
+                                            ttlvItem(
+                                                    0x0042_0043,
+                                                    0x01,
+                                                    ttlvItem(0x0042_0043, 0x08, new byte[16]))),
+                                    ttlvItem(0x0042_0028, 0x05, intVal(3)),
+                                    ttlvItem(0x0042_002A, 0x02, intVal(128))));
+                    byte[] putPayload = concat(
+                            uidItem,
+                            ttlvItem(0x0042_0070, 0x05, intVal(1)),
+                            ttlvItem(0x0042_008F, 0x01, kb));
+                    byte[] putWire = ttlvItem(
+                            0x0042_0078,
+                            0x01,
+                            concat(
+                                    header,
+                                    ttlvItem(
+                                            0x0042_000F,
+                                            0x01,
+                                            concat(
+                                                    ttlvItem(0x0042_005C, 0x05, intVal(0x1C)),
+                                                    ttlvItem(0x0042_0079, 0x01, putPayload)))));
+                    assertThrows(org.kmipkit.ProtocolException.class, () -> {
+                        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(putWire, limits)) {
+                            batch.itemPutV2(0);
+                        }
+                    });
+                }
+            }
+    }
+
     private static byte[] concat(byte[]... parts) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (byte[] p : parts) out.writeBytes(p);

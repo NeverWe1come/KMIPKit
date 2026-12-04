@@ -85,8 +85,8 @@ final class ManagedObjectParityTest {
                         item(0x0042001d, TtlvValue.Enumeration(1), limits),
                         item(0x0042001e, TtlvValue.ByteString(new byte[] {1}, limits), limits)),
                 structureItem(0x0042008f, limits, keyBlock(limits)),
-                structureItem(0x0042006d, limits, keyBlock(limits)),
-                structureItem(0x00420064, limits, keyBlock(limits)),
+                structureItem(0x0042006d, limits, asymmetricKeyBlock(limits)),
+                structureItem(0x00420064, limits, asymmetricKeyBlock(limits)),
                 structureItem(0x00420089, limits,
                         item(0x0042008b, TtlvValue.Integer(2), limits),
                         item(0x00420044, TtlvValue.Integer(1), limits),
@@ -300,8 +300,8 @@ final class ManagedObjectParityTest {
             assertEquals(3, secret.secretDataType());
         }
         try (ManagedObject symmetric = ManagedObject.symmetricKey(List.of(keyBlock(limits)));
-                ManagedObject publicKey = ManagedObject.publicKey(List.of(keyBlock(limits)));
-                ManagedObject privateKey = ManagedObject.privateKey(List.of(keyBlock(limits)))) {
+                ManagedObject publicKey = ManagedObject.publicKey(List.of(asymmetricKeyBlock(limits)));
+                ManagedObject privateKey = ManagedObject.privateKey(List.of(asymmetricKeyBlock(limits)))) {
             assertEquals(2, symmetric.objectType());
             assertEquals(3, publicKey.objectType());
             assertEquals(4, privateKey.objectType());
@@ -688,6 +688,13 @@ final class ManagedObjectParityTest {
                 item(0x00420042, TtlvValue.Enumeration(1), limits),
                 item(0x00420028, TtlvValue.Enumeration(3), limits),
                 item(0x0042002a, TtlvValue.Integer(128), limits));
+    }
+
+    private static TtlvItem asymmetricKeyBlock(CodecLimits limits) {
+        return structureItem(0x00420040, limits,
+                item(0x00420042, TtlvValue.Enumeration(1), limits),
+                item(0x00420028, TtlvValue.Enumeration(4), limits),
+                item(0x0042002a, TtlvValue.Integer(2048), limits));
     }
 
     private static TtlvItem secretDataKeyBlock(CodecLimits limits) {

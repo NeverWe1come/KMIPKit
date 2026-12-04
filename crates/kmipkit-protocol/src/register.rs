@@ -151,6 +151,12 @@ impl RegisterRequest {
                 &self.object,
                 self.opaque_object_context,
             )
+            || crate::key_block::validate_outbound_object_key_block_coherence(
+                self.object_type.raw(),
+                &self.object,
+                &self.attributes,
+            )
+            .is_err()
         {
             return Err(invalid_request());
         }

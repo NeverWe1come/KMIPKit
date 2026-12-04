@@ -167,6 +167,12 @@ impl ImportRequest {
                 &self.object,
                 self.key_wrap_type.is_some(),
             )
+            || crate::key_block::validate_outbound_object_key_block_coherence(
+                self.object_type.raw(),
+                &self.object,
+                &self.attributes,
+            )
+            .is_err()
         {
             return Err(invalid_request());
         }

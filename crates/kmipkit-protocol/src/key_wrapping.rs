@@ -189,6 +189,13 @@ impl KeyWrappingData {
     }
 
     pub(crate) fn validate_item(item: &Item) -> Result<u32, ManagedObjectError> {
+        Self::validate_item_for_version(item, None)
+    }
+
+    pub(crate) fn validate_item_for_version(
+        item: &Item,
+        version: Option<crate::ProtocolVersion>,
+    ) -> Result<u32, ManagedObjectError> {
         if item.tag().raw() != KEY_WRAPPING_DATA || item.item_type() != ItemType::Structure {
             return Err(ManagedObjectError::InvalidStructure);
         }
@@ -225,10 +232,18 @@ impl KeyWrappingData {
                     });
                 }
                 if position == 1 {
-                    validate_key_information(child, ENCRYPTION_KEY_INFORMATION)?;
+                    validate_key_information_for_version(
+                        child,
+                        ENCRYPTION_KEY_INFORMATION,
+                        version,
+                    )?;
                 }
                 if position == 2 {
-                    validate_key_information(child, MAC_SIGNATURE_KEY_INFORMATION)?;
+                    validate_key_information_for_version(
+                        child,
+                        MAC_SIGNATURE_KEY_INFORMATION,
+                        version,
+                    )?;
                 }
                 present[position] = true;
                 last_position = Some(position);
@@ -391,6 +406,14 @@ impl KeyWrappingData {
 }
 
 fn validate_key_information(item: &Item, expected_tag: u32) -> Result<(), ManagedObjectError> {
+    validate_key_information_for_version(item, expected_tag, None)
+}
+
+fn validate_key_information_for_version(
+    item: &Item,
+    expected_tag: u32,
+    version: Option<crate::ProtocolVersion>,
+) -> Result<(), ManagedObjectError> {
     if item.tag().raw() != expected_tag || item.item_type() != ItemType::Structure {
         return Err(ManagedObjectError::InvalidStructure);
     }
@@ -422,6 +445,15 @@ fn validate_key_information(item: &Item, expected_tag: u32) -> Result<(), Manage
                 if child.item_type() != ItemType::Structure {
                     return Err(ManagedObjectError::IncorrectFieldType);
                 }
+                child.with_value(|v| match v {
+                    ValueView::Structure(params) => {
+                        crate::cryptographic_parameters::validate_cryptographic_parameters_for_opt_version(
+                            &params, version,
+                        )
+                        .map_err(|_| ManagedObjectError::InvalidFieldCombination)
+                    }
+                    _ => Err(ManagedObjectError::IncorrectFieldType),
+                })?;
                 parameters = true;
             }
             last = Some(position);

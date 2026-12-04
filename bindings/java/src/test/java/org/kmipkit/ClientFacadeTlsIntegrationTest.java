@@ -231,13 +231,13 @@ final class ClientFacadeTlsIntegrationTest {
                     .withUniqueBatchItemId(uniqueBatchItemId(2)));
             batch.add(ClientBatchItem.get(
                     UniqueIdentifier.textString("get-text"), 0x81234567L,
-                    0xf1234568L, 0xf1234569L, null)
+                    0xf1234568L, 0x81234569L, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(3)));
             batch.add(ClientBatchItem.get(UniqueIdentifier.integer(-7), null, null, null, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(4)));
             batch.add(ClientBatchItem.export(
                     UniqueIdentifier.textString("export-text"), 0x8edcba98L,
-                    0xfedcba99L, 0xfedcba9aL, null)
+                    0xfedcba99L, 0x8edcba9aL, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(5)));
             batch.add(ClientBatchItem.export(UniqueIdentifier.integer(-7), null, null, null, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(6)));
@@ -381,7 +381,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 "get-text".getBytes(StandardCharsets.UTF_8)),
                         enumeration(0x420042, 0x81234567),
                         enumeration(0x4200f8, 0xf1234568),
-                        enumeration(0x420041, 0xf1234569))));
+                        enumeration(0x420041, 0x81234569))));
         expectedBatchItems.write(structure(0x42000f,
                 enumeration(0x42005c, 10),
                 item(0x420093, TtlvItemType.ByteString.code(), uniqueBatchItemId(4)),
@@ -394,7 +394,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 "export-text".getBytes(StandardCharsets.UTF_8)),
                         enumeration(0x420042, 0x8edcba98),
                         enumeration(0x4200f8, 0xfedcba99),
-                        enumeration(0x420041, 0xfedcba9a))));
+                        enumeration(0x420041, 0x8edcba9a))));
         expectedBatchItems.write(structure(0x42000f,
                 enumeration(0x42005c, 43),
                 item(0x420093, TtlvItemType.ByteString.code(), uniqueBatchItemId(6)),
@@ -1840,7 +1840,7 @@ final class ClientFacadeTlsIntegrationTest {
                                     0xfeed_beefL, derivationParameters, derivedAttributes)
                             .withUniqueBatchItemId(uniqueBatchItemId(13)))
                     .add(ClientBatchItem.export(UniqueIdentifier.textString("export-secret-id"),
-                                    0x8000_ba98L, 0xfedc_ba99L, 0xfedc_ba9aL, null)
+                                    0x8000_ba98L, 0xfedc_ba99L, 0x8edc_ba9aL, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(14)))
                     .add(ClientBatchItem.export(null, null, null, null, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(15)))

@@ -83,6 +83,13 @@ pub(crate) const fn is_valid_cryptographic_algorithm_for_opt_version(
     }
 }
 
+/// Returns `true` when `raw` is a valid KMIP `Key Compression Type` enumeration
+/// code (`0x0000_0001..=0x0000_0004` or vendor extension `0x8000_0000..=0x8FFF_FFFF`).
+#[must_use]
+pub const fn is_valid_key_compression_type(raw: u32) -> bool {
+    matches!(raw, 0x0000_0001..=0x0000_0004 | 0x8000_0000..=0x8FFF_FFFF)
+}
+
 /// A Key Value encoded as plaintext Structure or wrapped Byte String.
 pub enum KeyBlockValue {
     /// Plaintext Key Value containing Key Material and optional Attributes.
@@ -483,12 +490,16 @@ fn parse_key_block(
                     true
                 }
                 (1, ItemType::Enumeration) => {
-                    key_compression_type = child.with_value(|value| match value {
-                        ValueView::Enumeration(raw) => {
-                            Some(crate::KeyCompressionType::from_raw(*raw))
-                        }
+                    let Some(raw) = child.with_value(|value| match value {
+                        ValueView::Enumeration(raw) => Some(*raw),
                         _ => None, // COVERAGE-EXCLUDE: ItemType::Enumeration guarantees this ValueView variant.
-                    });
+                    }) else {
+                        return Err(ManagedObjectError::IncorrectFieldType);
+                    };
+                    if !is_valid_key_compression_type(raw) {
+                        return Err(ManagedObjectError::InvalidFieldCombination);
+                    }
+                    key_compression_type = Some(crate::KeyCompressionType::from_raw(raw));
                     true
                 }
                 (2, ItemType::Structure | ItemType::ByteString) => {
@@ -516,7 +527,7 @@ fn parse_key_block(
                     true
                 }
                 (5, ItemType::Structure) => {
-                    KeyWrappingData::validate_item(child)?;
+                    KeyWrappingData::validate_item_for_version(child, version)?;
                     wrapping = true;
                     true
                 }
@@ -672,6 +683,11 @@ fn validate_object_key_block_constraints(
         return Ok(());
     }
     let (effective_alg, effective_len) = resolve_effective_crypto_properties(item, parsed)?;
+    validate_object_format_algorithm_coherence(
+        object_tag,
+        parsed.key_format_type.raw(),
+        effective_alg,
+    )?;
     if parsed.key_format_type.raw() == 0x0000_0001
         && (effective_alg.is_none() || !effective_len.is_some_and(|len| len > 0))
     {
@@ -1001,4 +1017,218 @@ fn key_format_accepts_material(format: u32, material_format: u32, item_type: Ite
         return false;
     }
     expected_key_material_item_type(format).is_none_or(|expected| expected == item_type)
+}
+
+const fn is_extension_code(raw: u32) -> bool {
+    raw >= 0x8000_0000 && raw <= 0x8FFF_FFFF
+}
+
+const fn is_symmetric_or_hmac_algorithm(raw: u32) -> bool {
+    matches!(
+        raw,
+        0x0000_0001..=0x0000_0003
+            | 0x0000_0007..=0x0000_000C
+            | 0x0000_0010..=0x0000_0019
+            | 0x0000_001B..=0x0000_002A
+            | 0x0000_002C
+            | 0x0000_002D
+            | 0x0000_002F..=0x0000_0031
+    )
+}
+
+const fn is_asymmetric_algorithm(raw: u32) -> bool {
+    matches!(
+        raw,
+        0x0000_0004..=0x0000_0006
+            | 0x0000_000D..=0x0000_000F
+            | 0x0000_001A
+            | 0x0000_002B
+            | 0x0000_002E
+            | 0x0000_0032..=0x0000_005D
+    )
+}
+
+const fn is_ec_family_algorithm(raw: u32) -> bool {
+    matches!(
+        raw,
+        0x0000_0006
+            | 0x0000_000E
+            | 0x0000_000F
+            | 0x0000_001A
+            | 0x0000_002B
+            | 0x0000_002E
+            | 0x0000_0037
+            | 0x0000_0038
+            | 0x0000_005A
+            | 0x0000_005B
+    )
+}
+
+pub(crate) fn validate_object_format_algorithm_coherence(
+    object_tag: u32,
+    key_format_type: u32,
+    cryptographic_algorithm: Option<u32>,
+) -> Result<(), ManagedObjectError> {
+    if !is_extension_code(key_format_type) {
+        let format_allowed = match object_tag {
+            SYMMETRIC_KEY_TAG => matches!(key_format_type, 0x0000_0001 | 0x0000_0002 | 0x0000_0007),
+            PRIVATE_KEY_TAG => matches!(
+                key_format_type,
+                0x0000_0001
+                    | 0x0000_0002
+                    | 0x0000_0003
+                    | 0x0000_0004
+                    | 0x0000_0006
+                    | 0x0000_0008
+                    | 0x0000_000A
+                    | 0x0000_000C
+                    | 0x0000_0014
+                    | 0x0000_0016
+                    | 0x0000_0018
+            ),
+            PUBLIC_KEY_TAG => matches!(
+                key_format_type,
+                0x0000_0001
+                    | 0x0000_0002
+                    | 0x0000_0003
+                    | 0x0000_0005
+                    | 0x0000_0009
+                    | 0x0000_000B
+                    | 0x0000_000D
+                    | 0x0000_0015
+            ),
+            _ => true,
+        };
+        if !format_allowed {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
+    }
+
+    let Some(alg) = cryptographic_algorithm else {
+        return Ok(());
+    };
+    if is_extension_code(alg) {
+        return Ok(());
+    }
+
+    let alg_allowed_for_object = match object_tag {
+        SYMMETRIC_KEY_TAG => !is_asymmetric_algorithm(alg),
+        PRIVATE_KEY_TAG | PUBLIC_KEY_TAG => !is_symmetric_or_hmac_algorithm(alg),
+        _ => true,
+    };
+    if !alg_allowed_for_object {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+
+    if !is_extension_code(key_format_type) {
+        let alg_allowed_for_format = match key_format_type {
+            0x0000_0007 => is_symmetric_or_hmac_algorithm(alg),
+            0x0000_0003 | 0x0000_000A | 0x0000_000B => alg == 0x0000_0004,
+            0x0000_0008 | 0x0000_0009 => alg == 0x0000_0005,
+            0x0000_000C | 0x0000_000D => alg == 0x0000_000D,
+            0x0000_0006 | 0x0000_0014 | 0x0000_0015 => is_ec_family_algorithm(alg),
+            _ => true,
+        };
+        if !alg_allowed_for_format {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
+    }
+
+    Ok(())
+}
+
+pub(crate) fn validate_outbound_object_key_block_coherence(
+    object_type_raw: u32,
+    object_item: &Item,
+    outer_attributes: &crate::AttributeSet,
+) -> Result<(), ManagedObjectError> {
+    let object_tag = match object_type_raw {
+        2 => SYMMETRIC_KEY_TAG,
+        3 => PUBLIC_KEY_TAG,
+        4 => PRIVATE_KEY_TAG,
+        _ => return Ok(()),
+    };
+    let outer_alg = outer_attributes.as_items().iter().find_map(|item| {
+        if item.tag().raw() == CRYPTOGRAPHIC_ALGORITHM {
+            item.with_value(|v| match v {
+                ValueView::Enumeration(raw) => Some(*raw),
+                _ => None,
+            })
+        } else {
+            None
+        }
+    });
+    object_item.with_value(|value| {
+        let ValueView::Structure(structure) = value else {
+            return Ok(());
+        };
+        let Some(kb) = structure
+            .children()
+            .iter()
+            .find(|child| child.tag().raw() == KEY_BLOCK)
+        else {
+            return Ok(());
+        };
+        kb.with_value(|kb_val| {
+            let ValueView::Structure(kb_fields) = kb_val else {
+                return Ok(());
+            };
+            let mut key_format_type = None;
+            let mut kb_alg = None;
+            let mut kv_alg = None;
+            for child in kb_fields.children() {
+                match child.tag().raw() {
+                    KEY_FORMAT_TYPE => {
+                        if let Some(raw) = child.with_value(|v| match v {
+                            ValueView::Enumeration(raw) => Some(*raw),
+                            _ => None,
+                        }) {
+                            key_format_type = Some(raw);
+                        }
+                    }
+                    KEY_COMPRESSION_TYPE => {
+                        if let Some(raw) = child.with_value(|v| match v {
+                            ValueView::Enumeration(raw) => Some(*raw),
+                            _ => None,
+                        }) && !is_valid_key_compression_type(raw)
+                        {
+                            return Err(ManagedObjectError::InvalidFieldCombination);
+                        }
+                    }
+                    CRYPTOGRAPHIC_ALGORITHM => {
+                        if let Some(raw) = child.with_value(|v| match v {
+                            ValueView::Enumeration(raw) => Some(*raw),
+                            _ => None,
+                        }) {
+                            kb_alg = Some(raw);
+                        }
+                    }
+                    KEY_VALUE => {
+                        if let Ok((alg, _)) =
+                            extract_key_value_attribute_crypto_properties(child, None)
+                        {
+                            kv_alg = alg;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let effective_alg = kb_alg.or(kv_alg).or(outer_alg);
+            if let Some(fmt) = key_format_type {
+                validate_object_format_algorithm_coherence(object_tag, fmt, effective_alg)?;
+            } else if let Some(alg) = effective_alg
+                && !is_extension_code(alg)
+            {
+                let alg_allowed_for_object = match object_tag {
+                    SYMMETRIC_KEY_TAG => !is_asymmetric_algorithm(alg),
+                    PRIVATE_KEY_TAG | PUBLIC_KEY_TAG => !is_symmetric_or_hmac_algorithm(alg),
+                    _ => true,
+                };
+                if !alg_allowed_for_object {
+                    return Err(ManagedObjectError::InvalidFieldCombination);
+                }
+            }
+            Ok(())
+        })
+    })
 }

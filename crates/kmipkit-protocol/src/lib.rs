@@ -218,7 +218,7 @@ pub use kem::{
 };
 pub use key_block::{
     KeyBlock, KeyBlockValue, KeyValue, is_valid_cryptographic_algorithm_for_version,
-    is_valid_key_format_type_for_version,
+    is_valid_key_compression_type, is_valid_key_format_type_for_version,
 };
 pub use key_material::{
     KeyMaterial, SeedPrivateKey, TransparentDhPrivateKey, TransparentDhPublicKey,

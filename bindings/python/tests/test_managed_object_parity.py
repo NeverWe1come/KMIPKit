@@ -476,6 +476,17 @@ def test_dispatches_all_nine_known_object_types_and_reads_key_structures():
                 ],
             )
 
+        def asymmetric_key_block() -> ttlv.TtlvItem:
+            return _structure_with_children(
+                0x0042_0040,
+                limits,
+                [
+                    enum(0x0042_0042, 1),
+                    enum(0x0042_0028, 4),
+                    _item(0x0042_002A, ttlv.ttlv_value_integer(2048), limits),
+                ],
+            )
+
         def secret_data_key_block() -> ttlv.TtlvItem:
             key_value = _structure_with_children(
                 0x0042_0045, limits, [byte_string(0x0042_0043)]
@@ -488,8 +499,8 @@ def test_dispatches_all_nine_known_object_types_and_reads_key_structures():
             _structure_with_children(0x0042_0013, limits,
                                      [enum(0x0042_001D, 1), byte_string(0x0042_001E)]),
             _structure_with_children(0x0042_008F, limits, [key_block()]),
-            _structure_with_children(0x0042_006D, limits, [key_block()]),
-            _structure_with_children(0x0042_0064, limits, [key_block()]),
+            _structure_with_children(0x0042_006D, limits, [asymmetric_key_block()]),
+            _structure_with_children(0x0042_0064, limits, [asymmetric_key_block()]),
             _structure_with_children(0x0042_0089, limits,
                                      [integer(0x0042_008B, 2), integer(0x0042_0044, 1),
                                       integer(0x0042_008C, 2), enum(0x0042_008A, 1), key_block()]),
@@ -715,6 +726,17 @@ def test_named_object_constructors_read_all_object_specific_fields():
                 ],
             )
 
+        def asymmetric_key_block() -> ttlv.TtlvItem:
+            return _structure_with_children(
+                0x0042_0040,
+                limits,
+                [
+                    enum(0x0042_0042, 1),
+                    enum(0x0042_0028, 4),
+                    _item(0x0042_002A, ttlv.ttlv_value_integer(2048), limits),
+                ],
+            )
+
         def secret_data_key_block() -> ttlv.TtlvItem:
             key_value = _structure_with_children(
                 0x0042_0045, limits, [byte_string(0x0042_0043, b"\x01")]
@@ -734,8 +756,8 @@ def test_named_object_constructors_read_all_object_specific_fields():
             enum(0x0042_001D, 0x8000_0042), byte_string(0x0042_001E, b"cert")
         ], 1)
         construct(ManagedObject.symmetric_key, [key_block()], 2)
-        construct(ManagedObject.public_key, [key_block()], 3)
-        construct(ManagedObject.private_key, [key_block()], 4)
+        construct(ManagedObject.public_key, [asymmetric_key_block()], 3)
+        construct(ManagedObject.private_key, [asymmetric_key_block()], 4)
         construct(ManagedObject.split_key, [
             integer(0x0042_008B, 2), integer(0x0042_0044, 1),
             integer(0x0042_008C, 2), enum(0x0042_008A, 1), key_block()
@@ -876,8 +898,8 @@ def test_managed_key_readers_cover_transparent_fields_and_wrapping_metadata():
                         assert key_block.cryptographic_algorithm == 0x8000_0010
                         assert key_block.cryptographic_length == 2048
                         assert not key_block.has_key_wrapping_data
-                        with ManagedObject.symmetric_key([key_block]) as symmetric:
-                            assert symmetric.has_key_block
+                        with ManagedObject.public_key([key_block]) as pub:
+                            assert pub.has_key_block
             finally:
                 attributes.close()
 

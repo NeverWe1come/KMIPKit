@@ -3385,7 +3385,7 @@ const GET_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0041,
-        value: V::Enumeration(0xf123_4569),
+        value: V::Enumeration(0x8123_4569),
     },
 ];
 const EXPORT_VALUES: &[RequestBuilderWireField] = &[
@@ -3403,7 +3403,7 @@ const EXPORT_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0041,
-        value: V::Enumeration(0xfedc_ba9a),
+        value: V::Enumeration(0x8edc_ba9a),
     },
 ];
 const REKEY_VALUES: &[RequestBuilderWireField] = &[
@@ -4465,7 +4465,7 @@ fn c_request_contains_exact_export_selectors(encoded: &[u8]) -> bool {
                     })
                     && children[3].tag().raw() == KEY_COMPRESSION_TYPE
                     && children[3].with_value(|value| {
-                        matches!(value, ValueView::Enumeration(actual) if *actual == 0xfedc_ba9a)
+                        matches!(value, ValueView::Enumeration(actual) if *actual == 0x8edc_ba9a)
                     })
                     && children[4].tag().raw() == KEY_WRAPPING_SPECIFICATION
                     && children[4].with_value(|value| {

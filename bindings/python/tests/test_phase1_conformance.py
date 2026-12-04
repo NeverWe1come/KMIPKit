@@ -464,3 +464,16 @@ def test_python_client_rejects_unassigned_cryptographic_parameters_before_send()
                     .with_data(b"pt") \
                     .build_batch_item() \
                     .encode_request((major, minor))
+
+
+def test_python_client_rejects_unassigned_key_compression_type_before_send() -> None:
+    import kmipkit
+
+    for major, minor in [(2, 0), (2, 1), (3, 0)]:
+        for bad_compression in (0, 5, 0x7FFF_FFFF, 0x9000_0000):
+            with pytest.raises(Exception):
+                kmipkit.GetBuilder() \
+                    .with_unique_identifier("k-1") \
+                    .with_key_compression_type(bad_compression) \
+                    .build_batch_item() \
+                    .encode_request((major, minor))

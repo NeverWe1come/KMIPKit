@@ -7285,7 +7285,24 @@ fn cryptographic_algorithm_validation_enforces_version_and_rejects_unassigned_in
     }
 
     // 0x0000_0039 (ML-KEM-512) rejected in 2.0/2.1, accepted in 3.0; 0x0000_005E rejected in 3.0
-    let ml_kem_obj = build_raw_aes_key_with_alg(0x0000_0039, false);
+    let ml_kem_obj = test_item(
+        0x0042_006D,
+        Value::structure(test_structure([test_item(
+            0x0042_0040,
+            Value::structure(test_structure([
+                test_item(0x0042_0042, Value::enumeration(1)),
+                test_item(
+                    0x0042_0045,
+                    Value::structure(test_structure([test_item(
+                        0x0042_0043,
+                        Value::byte_string(vec![0xAB; 32]),
+                    )])),
+                ),
+                test_item(0x0042_0028, Value::enumeration(0x0000_0039)),
+                test_item(0x0042_002A, Value::integer(128)),
+            ])),
+        )])),
+    );
     assert!(
         ServerPutRequest::new(
             PutFunction::NEW,
@@ -8225,18 +8242,323 @@ fn c2s_operation_undone_requires_undo_batch_with_operation_failed() {
             "Undo without OperationFailed should fail with InvalidValue: {err:?}"
         );
 
-        // 4. Multi-item Undo (3) with OperationFailed + OperationUndone -> accepted
+        // 4. Multi-item ordered Undo (3) with OperationUndone then OperationFailed -> accepted
         let mut batch_undo_ok = ClientBatch::new(make_query(id1))
             .with_protocol_version(version)
             .with_batch_error_continuation_option(3);
         batch_undo_ok.push(make_query(id2));
         let resp_undo_ok = ping_response_with_items(
             version,
-            vec![query_result_item(1, id1), query_result_item(3, id2)],
+            vec![query_result_item(3, id1), query_result_item(1, id2)],
         );
         let (mut client, _, _) = client_for(fixture(resp_undo_ok));
+        client.execute(batch_undo_ok, &limits).expect(
+            "multi-item ordered Undo with OperationUndone + OperationFailed should succeed",
+        );
+
+        // 5. Multi-item ordered Undo (3) with OperationFailed then OperationUndone -> rejected
+        let mut batch_undo_bad_order = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_error_continuation_option(3);
+        batch_undo_bad_order.push(make_query(id2));
+        let resp_undo_bad_order = ping_response_with_items(
+            version,
+            vec![query_result_item(1, id1), query_result_item(3, id2)],
+        );
+        let (mut client, _, _) = client_for(fixture(resp_undo_bad_order));
+        let err = client.execute(batch_undo_bad_order, &limits).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::ClientError::Protocol { ref error, .. }
+                    if error.kind() == ProtocolErrorKind::InvalidValue
+            ),
+            "ordered Undo with item after OperationFailed should fail with InvalidValue: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn conformance_key_wrapping_params_and_key_compression_type_enforced_across_versions() {
+    use kmipkit_protocol::{GetRequest, KeyCompressionType, UniqueIdentifier};
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        // 1. Outbound Get with unassigned KeyCompressionType -> rejected before send.
+        for bad_compression in [0_u32, 5, 0x7FFF_FFFF, 0x9000_0000] {
+            let get = GetRequest::new()
+                .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_string()))
+                .with_key_compression_type(KeyCompressionType::from_raw(bad_compression));
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get)))
+                .with_protocol_version(version);
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            let err = client.execute(batch, &limits).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    crate::ClientError::Validation { .. } | crate::ClientError::Protocol { .. }
+                ),
+                "unassigned KeyCompressionType {bad_compression:#x} in {version:?} must be rejected: {err:?}"
+            );
+        }
+
+        // 2. Inbound Get response with unassigned CryptographicAlgorithm in KeyWrappingData -> rejected.
+        let bad_alg = if version.major() < 3 {
+            0x0000_0039
+        } else {
+            0x0000_005E
+        };
+        let bad_wrap_params = test_structure([test_item(0x0042_0028, Value::enumeration(bad_alg))]);
+        let enc_key_info = test_structure([
+            test_item(0x0042_0094, Value::text_string("kek-1".to_string())),
+            test_item(0x0042_002B, Value::structure(bad_wrap_params)),
+        ]);
+        let kwd = test_structure([
+            test_item(0x0042_009E, Value::enumeration(1)),
+            test_item(0x0042_0036, Value::structure(enc_key_info)),
+        ]);
+        let kb = test_structure([
+            test_item(0x0042_0042, Value::enumeration(1)),
+            test_item(0x0042_0045, Value::byte_string(vec![0xAA; 24])),
+            test_item(0x0042_0028, Value::enumeration(3)),
+            test_item(0x0042_002A, Value::integer(128)),
+            test_item(0x0042_0046, Value::structure(kwd)),
+        ]);
+        let sym = test_structure([test_item(0x0042_0040, Value::structure(kb))]);
+        let uid_val = if version == ProtocolVersion::V3_0 {
+            Value::identifier("k-1".to_string())
+        } else {
+            Value::text_string("k-1".to_string())
+        };
+        let get_resp = test_structure([
+            test_item(0x0042_0057, Value::enumeration(2)),
+            test_item(0x0042_0094, uid_val),
+            test_item(0x0042_008F, Value::structure(sym)),
+        ]);
+        let make_header = || {
+            let mut header_fields = vec![
+                test_item(
+                    0x0042_0069,
+                    Value::structure(test_structure([
+                        test_item(0x0042_006A, Value::integer(i32::from(version.major()))),
+                        test_item(0x0042_006B, Value::integer(i32::from(version.minor()))),
+                    ])),
+                ),
+                test_item(0x0042_0092, Value::date_time(1)),
+            ];
+            if version != ProtocolVersion::V3_0 {
+                header_fields.push(test_item(0x0042_000D, Value::integer(1)));
+            }
+            test_item(0x0042_007A, Value::structure(test_structure(header_fields)))
+        };
+        let resp_msg = crate::execute::encode_message_for_test(
+            test_structure([
+                make_header(),
+                test_item(
+                    0x0042_000F,
+                    Value::structure(test_structure([
+                        test_item(0x0042_005C, Value::enumeration(0x0A)),
+                        test_item(0x0042_007F, Value::enumeration(0)),
+                        test_item(0x0042_007C, Value::structure(get_resp)),
+                    ])),
+                ),
+            ]),
+            &limits,
+        )
+        .unwrap();
+        let get_req = GetRequest::new()
+            .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_string()));
+        let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+            .with_protocol_version(version);
+        let (mut client, _, _) = client_for(fixture(resp_msg));
+        assert!(
+            client.execute(batch, &limits).is_err(),
+            "Get response with invalid KeyWrappingData CryptographicParameters must fail in {version:?}"
+        );
+
+        // 3. Outbound Get with KeyWrappingSpecification containing invalid CryptographicParameters -> rejected.
+        let spec_params = test_structure([test_item(0x0042_0028, Value::enumeration(0))]);
+        let spec_enc = test_structure([
+            test_item(0x0042_0094, Value::text_string("kek-1".to_string())),
+            test_item(0x0042_002B, Value::structure(spec_params)),
+        ]);
+        let spec = test_structure([
+            test_item(0x0042_009E, Value::enumeration(1)),
+            test_item(0x0042_0036, Value::structure(spec_enc)),
+        ]);
+        let get_bad_spec = GetRequest::new()
+            .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_string()))
+            .with_key_wrapping_specification(spec);
+        let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_bad_spec)))
+            .with_protocol_version(version);
+        let (mut client, _, _) = client_for(fixture(Vec::new()));
+        assert!(
+            client.execute(batch, &limits).is_err(),
+            "Get with invalid KeyWrappingSpecification CryptographicParameters must fail in {version:?}"
+        );
+
+        // 4. Inbound Get response with mismatched (ObjectType, KeyFormatType, CryptographicAlgorithm) -> rejected.
+        let bad_km = test_structure([test_item(0x0042_0043, Value::byte_string(vec![0x11; 16]))]);
+        let bad_kv = test_structure([test_item(0x0042_0043, Value::structure(bad_km))]);
+        let bad_kb = test_structure([
+            test_item(0x0042_0042, Value::enumeration(7)),
+            test_item(0x0042_0045, Value::structure(bad_kv)),
+            test_item(0x0042_0028, Value::enumeration(3)),
+            test_item(0x0042_002A, Value::integer(128)),
+        ]);
+        let pub_obj = test_structure([test_item(0x0042_0040, Value::structure(bad_kb))]);
+        let uid_pub = if version == ProtocolVersion::V3_0 {
+            Value::identifier("pub-1".to_string())
+        } else {
+            Value::text_string("pub-1".to_string())
+        };
+        let bad_get_resp = test_structure([
+            test_item(0x0042_0057, Value::enumeration(3)),
+            test_item(0x0042_0094, uid_pub),
+            test_item(0x0042_006D, Value::structure(pub_obj)),
+        ]);
+        let resp_msg = crate::execute::encode_message_for_test(
+            test_structure([
+                make_header(),
+                test_item(
+                    0x0042_000F,
+                    Value::structure(test_structure([
+                        test_item(0x0042_005C, Value::enumeration(0x0A)),
+                        test_item(0x0042_007F, Value::enumeration(0)),
+                        test_item(0x0042_007C, Value::structure(bad_get_resp)),
+                    ])),
+                ),
+            ]),
+            &limits,
+        )
+        .unwrap();
+        let get_req = GetRequest::new()
+            .with_unique_identifier(UniqueIdentifier::TextString("pub-1".to_string()));
+        let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_req)))
+            .with_protocol_version(version);
+        let (mut client, _, _) = client_for(fixture(resp_msg));
+        assert!(
+            client.execute(batch, &limits).is_err(),
+            "PublicKey with TransparentSymmetricKey + AES must fail in {version:?}"
+        );
+    }
+}
+
+#[test]
+fn conformance_ordered_undo_and_stop_batch_validation() {
+    fn resp_with_items(version: ProtocolVersion, batch_items: Vec<kmipkit_ttlv::Item>) -> Vec<u8> {
+        let mut header_fields = vec![
+            test_item(
+                0x0042_0069,
+                Value::structure(test_structure([
+                    test_item(0x0042_006A, Value::integer(i32::from(version.major()))),
+                    test_item(0x0042_006B, Value::integer(i32::from(version.minor()))),
+                ])),
+            ),
+            test_item(0x0042_0092, Value::date_time(1)),
+        ];
+        if version != ProtocolVersion::V3_0 {
+            header_fields.push(test_item(
+                0x0042_000D,
+                Value::integer(batch_items.len() as i32),
+            ));
+        }
+        let mut children = vec![test_item(
+            0x0042_007A,
+            Value::structure(test_structure(header_fields)),
+        )];
+        children.extend(batch_items);
+        let limits = CodecLimits::defaults();
+        crate::execute::encode_message_for_test(test_structure(children), &limits).unwrap()
+    }
+
+    fn query_result(status: u32, batch_id: Option<&[u8]>) -> kmipkit_ttlv::Item {
+        let mut fields = vec![test_item(0x0042_005C, Value::enumeration(0x18))];
+        if let Some(id) = batch_id {
+            fields.push(test_item(0x0042_0093, Value::byte_string(id.to_vec())));
+        }
+        fields.push(test_item(0x0042_007F, Value::enumeration(status)));
+        if status == 1 {
+            fields.push(test_item(0x0042_007E, Value::enumeration(1)));
+        } else if status == 0 {
+            fields.push(test_item(
+                0x0042_007C,
+                Value::structure(test_structure([test_item(
+                    0x0042_005C,
+                    Value::enumeration(0x18),
+                )])),
+            ));
+        }
+        test_item(0x0042_000F, Value::structure(test_structure(fields)))
+    }
+
+    let limits = CodecLimits::defaults();
+    for version in VERSIONS {
+        let make_query = |id: Option<&[u8]>| {
+            let item = ClientBatchItem::new(ClientRequest::Query(QueryRequest::new(vec![
+                QueryFunction::OPERATIONS,
+            ])));
+            if let Some(id_bytes) = id {
+                item.with_unique_batch_item_id(id_bytes.to_vec())
+            } else {
+                item
+            }
+        };
+        let id1: Option<&[u8]> = (version != ProtocolVersion::V3_0).then_some(b"item-1");
+        let id2: Option<&[u8]> = (version != ProtocolVersion::V3_0).then_some(b"item-2");
+        let id3: Option<&[u8]> = (version != ProtocolVersion::V3_0).then_some(b"item-3");
+
+        // Ordered Stop (default) with item after OperationFailed -> rejected.
+        let mut batch_stop = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_error_continuation_option(2);
+        batch_stop.push(make_query(id2));
+        batch_stop.push(make_query(id3));
+        let resp_stop_extra = resp_with_items(
+            version,
+            vec![
+                query_result(0, id1),
+                query_result(1, id2),
+                query_result(0, id3),
+            ],
+        );
+        let (mut client, _, _) = client_for(fixture(resp_stop_extra));
+        assert!(client.execute(batch_stop, &limits).is_err());
+
+        // Ordered Undo with omitted k+1..n -> accepted.
+        let mut batch_undo_prefix = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_error_continuation_option(3);
+        batch_undo_prefix.push(make_query(id2));
+        batch_undo_prefix.push(make_query(id3));
+        let resp_undo_prefix =
+            resp_with_items(version, vec![query_result(3, id1), query_result(1, id2)]);
+        let (mut client, _, _) = client_for(fixture(resp_undo_prefix));
         client
-            .execute(batch_undo_ok, &limits)
-            .expect("multi-item Undo with OperationFailed + OperationUndone should succeed");
+            .execute(batch_undo_prefix, &limits)
+            .expect("ordered Undo with 0..k Undone, k Failed, >k omitted must succeed");
+    }
+
+    // Unordered Undo in 2.0/2.1 (batch_order_option = false) allows [Failed, Undone].
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
+        let id1: Option<&[u8]> = Some(b"item-1");
+        let id2: Option<&[u8]> = Some(b"item-2");
+        let make_query = |id: Option<&[u8]>| {
+            ClientBatchItem::new(ClientRequest::Query(QueryRequest::new(vec![
+                QueryFunction::OPERATIONS,
+            ])))
+            .with_unique_batch_item_id(id.unwrap().to_vec())
+        };
+        let mut batch_unordered = ClientBatch::new(make_query(id1))
+            .with_protocol_version(version)
+            .with_batch_order_option(false)
+            .with_batch_error_continuation_option(3);
+        batch_unordered.push(make_query(id2));
+        let resp_unordered =
+            resp_with_items(version, vec![query_result(1, id1), query_result(3, id2)]);
+        let (mut client, _, _) = client_for(fixture(resp_unordered));
+        client
+            .execute(batch_unordered, &limits)
+            .expect("unordered Undo in 2.x with Failed + Undone must succeed");
     }
 }
