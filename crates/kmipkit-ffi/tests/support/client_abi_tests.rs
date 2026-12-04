@@ -7905,15 +7905,18 @@ fn ffi_pkcs11_bytes_builder_and_scalar_response_getters_work() {
     let input_span = byte_span(&input_bytes);
     let mut builder = ptr::null_mut();
     assert_eq!(
-        super::fluent_parity::kmipkit_pkcs11_builder_create_bytes_v1(
-            5,
-            4,
-            iface_name.as_ptr(),
-            u64::try_from(iface_name.len()).unwrap(),
-            &raw const corr_span,
-            &raw const input_span,
-            &raw mut builder,
-        ),
+        // SAFETY: All spans point to live test buffers and the output slot is writable.
+        unsafe {
+            super::fluent_parity::kmipkit_pkcs11_builder_create_bytes_v1(
+                5,
+                4,
+                iface_name.as_ptr(),
+                u64::try_from(iface_name.len()).unwrap(),
+                &raw const corr_span,
+                &raw const input_span,
+                &raw mut builder,
+            )
+        },
         SUCCESS
     );
     assert!(!builder.is_null());

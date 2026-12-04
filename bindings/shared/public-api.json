@@ -712632,6 +712632,138 @@
       }
     },
     {
+      "declarationId": "Dynamic:kmipkit_role_reversed_session_set_extension_registry_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_role_reversed_session_set_extension_registry_v1",
+      "capabilityId": "endpoint_role_inversion",
+      "requirementIds": ["KMIPKIT-0043-FR-001"],
+      "declarationState": "declared",
+      "parityScope": "language-specific",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_role_reversed_session_set_extension_registry_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_role_reversed_session_send_discover_versions_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_role_reversed_session_send_discover_versions_v1",
+      "capabilityId": "endpoint_role_inversion",
+      "requirementIds": ["KMIPKIT-0043-FR-001"],
+      "declarationState": "declared",
+      "parityScope": "language-specific",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_role_reversed_session_send_discover_versions_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_role_reversed_session_send_notify_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_role_reversed_session_send_notify_v1",
+      "capabilityId": "endpoint_role_inversion",
+      "requirementIds": ["KMIPKIT-0043-FR-001"],
+      "declarationState": "declared",
+      "parityScope": "language-specific",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_role_reversed_session_send_notify_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_role_reversed_session_send_put_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_role_reversed_session_send_put_v1",
+      "capabilityId": "endpoint_role_inversion",
+      "requirementIds": ["KMIPKIT-0043-FR-001"],
+      "declarationState": "declared",
+      "parityScope": "language-specific",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_role_reversed_session_send_put_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_role_reversed_session_send_query_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_role_reversed_session_send_query_v1",
+      "capabilityId": "endpoint_role_inversion",
+      "requirementIds": ["KMIPKIT-0043-FR-001"],
+      "declarationState": "declared",
+      "parityScope": "language-specific",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_role_reversed_session_send_query_v1"
+        }
+      }
+    },
+    {
+      "declarationId": "Dynamic:kmipkit_role_reversed_session_send_set_endpoint_role_v1",
+      "packageId": "c-kmipkit",
+      "kind": "c-symbol",
+      "exportName": "kmipkit_role_reversed_session_send_set_endpoint_role_v1",
+      "capabilityId": "endpoint_role_inversion",
+      "requirementIds": ["KMIPKIT-0043-FR-001"],
+      "declarationState": "declared",
+      "parityScope": "language-specific",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/043-public-api-bindings/spec.md",
+        "status": "Approved",
+        "evidence": "**Status**: Approved for implementation under the maintainer's standing direct authorization to execute the complete KMIPKit plan without further approval requests."
+      },
+      "languageMappings": {
+        "c": {
+          "packageId": "c-kmipkit",
+          "name": "kmipkit_role_reversed_session_send_set_endpoint_role_v1"
+        }
+      }
+    },
+    {
       "declarationId": "Dynamic:kmipkit_s2c_build_response_ttlv",
       "packageId": "c-kmipkit",
       "kind": "c-symbol",
@@ -1062668,6 +1062800,84 @@
       "candidateSpecId": "KMIPKIT-0053"
     },
     {
+      "packageId": "c-kmipkit",
+      "exportName": "kmipkit_add_attribute_builder_set_unique_identifier_v1",
+      "reason": "This exact versioned C ABI helper is called by the Java and Python fluent adapters; the supported C interface exposes the equivalent unversioned builder operation.",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved",
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation."
+      },
+      "evidence": "The helper is called from bindings/java/native/kmipkit_jni.cpp and bindings/python/src/kmipkit/fluent.py; the supported C header exposes kmipkit_add_attribute_builder_set_unique_identifier.",
+      "candidateSpecId": "KMIPKIT-0053"
+    },
+    {
+      "packageId": "c-kmipkit",
+      "exportName": "kmipkit_client_batch_item_response_pkcs11_function",
+      "reason": "This exact scalar getter is an internal bridge for the Java and Python binding adapters; the supported C API exposes the typed PKCS#11 response through its TTLV accessors.",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved",
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation."
+      },
+      "evidence": "The helper is declared in bindings/python/src/kmipkit/_client_ffi.py and called from binding adapters; the supported C header exposes the PKCS#11 response TTLV accessors.",
+      "candidateSpecId": "KMIPKIT-0053"
+    },
+    {
+      "packageId": "c-kmipkit",
+      "exportName": "kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes",
+      "reason": "This exact byte-copy getter is an internal bridge for the Java and Python binding adapters; the supported C API exposes the typed PKCS#11 response through its TTLV accessors.",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved",
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation."
+      },
+      "evidence": "The helper is declared in bindings/python/src/kmipkit/_client_ffi.py and used by the binding adapters; the supported C header exposes the PKCS#11 response TTLV accessors.",
+      "candidateSpecId": "KMIPKIT-0053"
+    },
+    {
+      "packageId": "c-kmipkit",
+      "exportName": "kmipkit_client_batch_item_response_pkcs11_return_code",
+      "reason": "This exact scalar getter is an internal bridge for the Java and Python binding adapters; the supported C API exposes the typed PKCS#11 response through its TTLV accessors.",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved",
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation."
+      },
+      "evidence": "The helper is declared in bindings/python/src/kmipkit/_client_ffi.py and used by the binding adapters; the supported C header exposes the PKCS#11 response TTLV accessors.",
+      "candidateSpecId": "KMIPKIT-0053"
+    },
+    {
+      "packageId": "c-kmipkit",
+      "exportName": "kmipkit_delete_attribute_builder_set_unique_identifier_v1",
+      "reason": "This exact versioned C ABI helper is called by the Java and Python fluent adapters; the supported C interface exposes the equivalent unversioned builder operation.",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved",
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation."
+      },
+      "evidence": "The helper is called from bindings/java/native/kmipkit_jni.cpp and bindings/python/src/kmipkit/fluent.py; the supported C header exposes kmipkit_delete_attribute_builder_set_unique_identifier.",
+      "candidateSpecId": "KMIPKIT-0053"
+    },
+    {
+      "packageId": "c-kmipkit",
+      "exportName": "kmipkit_set_attribute_builder_set_unique_identifier_v1",
+      "reason": "This exact versioned C ABI helper is called by the Java and Python fluent adapters; the supported C interface exposes the equivalent unversioned builder operation.",
+      "approvalSource": {
+        "kind": "feature-specification",
+        "path": "specs/053-api-parity-facade/approval-record.md",
+        "status": "Approved",
+        "evidence": "Direct maintainer instruction approving the complete Phase 5 plan and autonomous implementation."
+      },
+      "evidence": "The helper is called from bindings/java/native/kmipkit_jni.cpp and bindings/python/src/kmipkit/fluent.py; the supported C header exposes kmipkit_set_attribute_builder_set_unique_identifier.",
+      "candidateSpecId": "KMIPKIT-0053"
+    },
+    {
       "packageId": "java-kmipkit",
       "exportName": "org.kmipkit.NativeExtensionRegistry.CRYPTOGRAPHIC_PARAMETERS",
       "reason": "Internal JNI bridge method/constant used by the typed facade; the class is documented as internal and the symbol adds no standalone application capability.",
@@ -1114848,11 +1115058,17 @@
       "mappings": {
         "c": [
           "kmipkit_client_listener_connection_into_role_reversed",
-          "kmipkit_role_reversed_session_close",
-          "kmipkit_role_reversed_session_recv_batch",
-          "kmipkit_role_reversed_session_release",
-          "kmipkit_role_reversed_session_resume_client_v1",
-          "kmipkit_role_reversed_session_send_response",
+        "kmipkit_role_reversed_session_close",
+        "kmipkit_role_reversed_session_recv_batch",
+        "kmipkit_role_reversed_session_release",
+        "kmipkit_role_reversed_session_resume_client_v1",
+        "kmipkit_role_reversed_session_send_discover_versions_v1",
+        "kmipkit_role_reversed_session_send_notify_v1",
+        "kmipkit_role_reversed_session_send_put_v1",
+        "kmipkit_role_reversed_session_send_query_v1",
+        "kmipkit_role_reversed_session_send_response",
+        "kmipkit_role_reversed_session_send_set_endpoint_role_v1",
+        "kmipkit_role_reversed_session_set_extension_registry_v1",
           "kmipkit_role_reversed_session_set_hashed_password_v1"
         ]
       }

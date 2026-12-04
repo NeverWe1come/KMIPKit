@@ -90,6 +90,28 @@ SPEC.loader.exec_module(AUDIT)
 
 
 class BindingExportAuditTests(unittest.TestCase):
+    def test_internal_java_python_c_bridge_exports_are_exactly_excluded(self):
+        manifest_path = Path(__file__).resolve().parents[3] / "bindings/shared/public-api.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        expected = {
+            "kmipkit_add_attribute_builder_set_unique_identifier_v1",
+            "kmipkit_delete_attribute_builder_set_unique_identifier_v1",
+            "kmipkit_set_attribute_builder_set_unique_identifier_v1",
+            "kmipkit_client_batch_item_response_pkcs11_function",
+            "kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes",
+            "kmipkit_client_batch_item_response_pkcs11_return_code",
+        }
+        exclusions = [
+            row for row in manifest["approvedExclusions"]
+            if row.get("packageId") == "c-kmipkit"
+        ]
+        excluded_names = {row["exportName"] for row in exclusions}
+        self.assertTrue(expected <= excluded_names, expected - excluded_names)
+
+        report = AUDIT.audit_c_surface("", sorted(expected), approved_exclusions=exclusions)
+        self.assertTrue(report["complete"], report)
+        self.assertEqual([], report["issues"])
+
     def test_javap_parent_clause_parser_handles_nested_generics_and_multiple_interfaces(self):
         self.assertEqual(
             AUDIT.javap_parent_clauses(

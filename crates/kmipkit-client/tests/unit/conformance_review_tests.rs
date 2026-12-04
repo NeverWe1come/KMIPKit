@@ -6580,7 +6580,7 @@ fn workstreams_1_to_6_conformance_rules_across_versions() {
             );
             assert!(
                 res.is_ok(),
-                "op {op_code:#x} with {uid:?} should succeed in KMIP 3.0: {res:?}"
+                "op {op_code:#x} should succeed in KMIP 3.0: {res:?}"
             );
         }
     }

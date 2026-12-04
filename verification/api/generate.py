@@ -3141,9 +3141,21 @@ def render_c_header(
 
 def _append_unmodeled_c_abi(baseline: str, generated: str) -> str:
     """Append generated C declarations absent from the compatibility baseline."""
+
+    def typedef_alias(declaration: str) -> str | None:
+        if not declaration.startswith("typedef "):
+            return None
+        before_semicolon, separator, remainder = declaration.partition(";")
+        if not separator or remainder.strip():
+            return None
+        tokens = before_semicolon.split()
+        if len(tokens) < 2:
+            return None
+        alias = tokens[-1].lstrip("*")
+        return alias if alias.isidentifier() else None
+
     symbol_patterns = (
         re.compile(r"^#define\s+(\w+)\b", re.MULTILINE),
-        re.compile(r"^typedef[ \t]+[^;\r\n]*\b(\w+)[ \t]*;[ \t]*$", re.MULTILINE),
         re.compile(r"^struct\s+(\w+)\s*\{", re.MULTILINE),
         re.compile(r"^(?:int32_t|void)\s+(\w+)\s*\(", re.MULTILINE),
     )
@@ -3152,6 +3164,11 @@ def _append_unmodeled_c_abi(baseline: str, generated: str) -> str:
         for pattern in symbol_patterns
         for match in pattern.finditer(baseline)
     }
+    existing.update(
+        alias
+        for line in baseline.splitlines()
+        if (alias := typedef_alias(line)) is not None
+    )
     existing_struct_definitions = {
         match.group(1)
         for match in re.finditer(r"^struct\s+(\w+)\s*\{", baseline, re.MULTILINE)
@@ -3178,8 +3195,7 @@ def _append_unmodeled_c_abi(baseline: str, generated: str) -> str:
             match = re.match(r"#define\s+(\w+)\b", stripped)
             declaration_name = match.group(1) if match else None
         elif stripped.startswith("typedef "):
-            match = re.search(r"\b(\w+)\s*;\s*$", stripped)
-            declaration_name = match.group(1) if match else None
+            declaration_name = typedef_alias(stripped)
         elif re.match(r"struct\s+\w+\s*\{", stripped):
             match = re.match(r"struct\s+(\w+)\s*\{", stripped)
             declaration_name = match.group(1) if match else None

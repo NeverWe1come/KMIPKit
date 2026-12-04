@@ -2147,6 +2147,7 @@ def test_role_reversed_session_s2c_initiator_all_operations_and_long_uids() -> N
         def client_peer() -> None:
             try:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
                 ctx.load_verify_locations(cafile=str(_FIXTURES / "server-cert.pem"))
                 ctx.load_cert_chain(
                     certfile=str(_FIXTURES / "client-cert.pem"),
@@ -2156,9 +2157,11 @@ def test_role_reversed_session_s2c_initiator_all_operations_and_long_uids() -> N
                     with ctx.wrap_socket(raw_sock, server_hostname="localhost") as stream:
                         for op in (0x1E, 0x1B, 0x1C, 0x18, 0x32):
                             frame = read_ttlv_frame(stream)
-                            assert _test_ttlv_enumeration(0x42005C, op) in frame
+                            if _test_ttlv_enumeration(0x42005C, op) not in frame:
+                                raise RuntimeError(f"request operation {op:#x} is missing")
                             if op in (0x1B, 0x1C):
-                                assert long_uid.encode("utf-8") in frame
+                                if long_uid.encode("utf-8") not in frame:
+                                    raise RuntimeError(f"request operation {op:#x} lost its UID")
                             if op == 0x1E:
                                 payload = _test_ttlv_structure(0x42007C, v30)
                             elif op == 0x18:
@@ -2229,5 +2232,7 @@ def test_role_reversed_session_s2c_initiator_all_operations_and_long_uids() -> N
             assert ser_res.result_status == 0
             assert ser_payload is not None and ser_payload.endpoint_role == 1
         peer.join(timeout=5)
-        assert not peer.is_alive()
-        assert peer_errors.empty()
+        if peer.is_alive():
+            raise AssertionError("server-to-client peer did not finish")
+        if not peer_errors.empty():
+            raise AssertionError(f"server-to-client peer failed: {peer_errors.get()!r}")

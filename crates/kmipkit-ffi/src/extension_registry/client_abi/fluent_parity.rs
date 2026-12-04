@@ -3653,8 +3653,13 @@ pub extern "C" fn kmipkit_pkcs11_builder_create_function_v1(
 /// Creates a PKCS#11 builder from a function selector, optional interface name,
 /// optional correlation bytes, and optional opaque `ByteString` input parameters
 /// without requiring caller-built TTLV wrappers.
+///
+/// # Safety
+///
+/// Every non-null input pointer must refer to readable, properly aligned memory
+/// for its declared length. `out_builder` must point to a writable output slot.
 #[unsafe(no_mangle)]
-pub extern "C" fn kmipkit_pkcs11_builder_create_bytes_v1(
+pub unsafe extern "C" fn kmipkit_pkcs11_builder_create_bytes_v1(
     function_type: u32,
     function: u32,
     interface_name: *const u8,
