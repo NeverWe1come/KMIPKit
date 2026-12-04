@@ -138,13 +138,6 @@ fn source_says_no(value: &str) -> bool {
     value == "No" || value.starts_with("No,") || value.starts_with("No ")
 }
 
-pub(crate) fn copy_text_string(value: &ValueView<'_>) -> Option<String> {
-    match value {
-        ValueView::TextString(text) => Some((*text).to_owned()),
-        _ => None,
-    }
-}
-
 /// An ordered collection of direct §4 Object Attribute TTLV items.
 ///
 /// Items retain their original tag, typed value, repetitions, and insertion
@@ -595,8 +588,22 @@ fn enumeration_value(items: &[Item], tag: u32) -> Option<u32> {
 }
 
 pub(crate) fn validate_catalogued_item_type(item: &Item) -> Result<(), AttributeSetError> {
-    if crate::attribute_types_generated::expected_types(item.tag().raw())
-        .is_some_and(|expected| !expected.contains(&item.item_type()))
+    let raw_tag = item.tag().raw();
+    let actual_type = item.item_type();
+    if raw_tag == 0x0042_0094 && actual_type == kmipkit_ttlv::ItemType::Identifier {
+        return Ok(());
+    }
+    if matches!(
+        raw_tag,
+        0x0042_0190..=0x0042_019C | 0x0042_01A0 | 0x0042_01B3..=0x0042_01B5
+    ) && matches!(
+        actual_type,
+        kmipkit_ttlv::ItemType::Reference | kmipkit_ttlv::ItemType::NameReference
+    ) {
+        return Ok(());
+    }
+    if crate::attribute_types_generated::expected_types(raw_tag)
+        .is_some_and(|expected| !expected.contains(&actual_type))
     {
         Err(AttributeSetError::AttributeTtlvTypeMismatch)
     } else {
@@ -705,5 +712,344 @@ fn validate_attribute_name(field: &Item) -> Result<(), AttributeSetError> {
         Ok(())
     } else {
         Err(AttributeSetError::AttributeNameMustBeTextString)
+    }
+}
+
+pub(crate) const fn is_vendor_extension_tag(raw: u32) -> bool {
+    raw >= 0x0054_0000 && raw <= 0x0054_ffff
+}
+
+/// Returns `true` when `raw_tag` is a valid KMIP Attribute Reference Enumeration
+/// tag (either a vendor extension tag `0x0054_0000..=0x0054_FFFF` or a catalogued
+/// attribute tag valid for `version` if provided).
+pub(crate) fn is_valid_attribute_reference_tag(
+    raw_tag: u32,
+    version: Option<crate::ProtocolVersion>,
+) -> bool {
+    if is_vendor_extension_tag(raw_tag) {
+        return true;
+    }
+    let Some(policy) = crate::attribute_policy::ATTRIBUTE_POLICIES
+        .iter()
+        .find(|policy| policy.tag == raw_tag)
+    else {
+        return false;
+    };
+    let Some(version) = version else {
+        return true;
+    };
+    let ver = (
+        u8::try_from(version.major()).unwrap_or(u8::MAX),
+        u8::try_from(version.minor()).unwrap_or(u8::MAX),
+    );
+    ver >= policy.min_version && policy.max_version.is_none_or(|max| ver <= max)
+}
+
+/// Returns `true` when `item` (or any descendant) uses a KMIP 3.0-only TTLV
+/// `ItemType` (`Identifier` `0x0C`, `Reference` `0x0D`, `Name Reference` `0x0E`).
+pub(crate) fn item_contains_v3_only_type(item: &Item) -> bool {
+    if matches!(
+        item.item_type(),
+        kmipkit_ttlv::ItemType::Identifier
+            | kmipkit_ttlv::ItemType::Reference
+            | kmipkit_ttlv::ItemType::NameReference
+    ) {
+        return true;
+    }
+    item.with_value(|value| match value {
+        ValueView::Structure(st) => st.children().iter().any(item_contains_v3_only_type),
+        _ => false,
+    })
+}
+
+/// Validates that any `Unique Identifier` attribute (`0x0042_0094`) inside a
+/// response `Attributes` structure uses the exact TTLV type required by
+/// `version` (`Text String` in 2.0/2.1; `Identifier` in 3.0+).
+pub(crate) fn validate_attributes_uid_for_version(
+    attrs: &[Item],
+    version: crate::ProtocolVersion,
+) -> bool {
+    const UNIQUE_IDENTIFIER_TAG: u32 = 0x0042_0094;
+    let expected = if version.major() >= 3 {
+        kmipkit_ttlv::ItemType::Identifier
+    } else {
+        kmipkit_ttlv::ItemType::TextString
+    };
+    attrs
+        .iter()
+        .all(|field| field.tag().raw() != UNIQUE_IDENTIFIER_TAG || field.item_type() == expected)
+}
+
+/// Validates a KMIP `Attributes` structure using the core nested-structure,
+/// catalogued attribute type, and `Vendor Attribute` rules.
+pub(crate) fn validate_attributes_structure(attrs: &StructureView<'_>) -> bool {
+    if !crate::validate_structure(
+        attrs,
+        Some(crate::ValidationSchema::Nested(
+            crate::NestedStructureSchema::Attributes,
+        )),
+    )
+    .is_valid()
+    {
+        return false;
+    }
+
+    for field in attrs.children() {
+        if validate_catalogued_item_type(field).is_err() {
+            return false;
+        }
+        if field.tag().raw() == 0x0042_0008
+            && !field
+                .as_structure()
+                .is_some_and(|st| validate_vendor_attribute(&st).is_ok())
+        {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// Validates parsed `Attributes` items against `version`, enforcing strict
+/// catalogued types, `Unique Identifier` wire type, KMIP 3.0-only `ItemType`
+/// rejection in 2.0/2.1, and `VersionGate` attribute tag availability.
+pub(crate) fn clone_structure(
+    structure: &kmipkit_ttlv::StructureView<'_>,
+) -> Result<kmipkit_ttlv::Structure, crate::ProtocolError> {
+    let mut cloned = kmipkit_ttlv::Structure::new();
+    for child in structure.children() {
+        let item = child.try_clone().map_err(|e| {
+            crate::ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+        cloned.try_push(item).map_err(|e| {
+            crate::ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+    }
+    Ok(cloned)
+}
+
+pub(crate) fn validate_attributes_items_for_version(
+    items: &[Item],
+    version: crate::ProtocolVersion,
+) -> bool {
+    if !validate_attributes_uid_for_version(items, version) {
+        return false;
+    }
+    if version.major() < 3 && items.iter().any(item_contains_v3_only_type) {
+        return false;
+    }
+    for field in items {
+        if validate_catalogued_item_type(field).is_err() {
+            return false;
+        }
+        let tag = field.tag().raw();
+        if tag == 0x0042_0008 {
+            if !field
+                .as_structure()
+                .is_some_and(|st| validate_vendor_attribute(&st).is_ok())
+            {
+                return false;
+            }
+            continue;
+        }
+        if !is_vendor_extension_tag(tag) && crate::VersionGate::validate_tag(version, tag).is_err()
+        {
+            return false;
+        }
+        if tag == 0x0042_0028 {
+            let valid_alg = field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_cryptographic_algorithm_for_version(*raw, version))
+            });
+            if !valid_alg {
+                return false;
+            }
+        }
+        if tag == 0x0042_002A {
+            let valid_len = field.with_value(|v| matches!(v, ValueView::Integer(len) if *len > 0));
+            if !valid_len {
+                return false;
+            }
+        }
+        if tag == 0x0042_002B {
+            let valid_params = field.with_value(|v| match v {
+                ValueView::Structure(st) => {
+                    crate::cryptographic_parameters::validate_cryptographic_parameters_for_version(
+                        &st, version,
+                    )
+                    .is_ok()
+                }
+                _ => false,
+            });
+            if !valid_params {
+                return false;
+            }
+        }
+        if tag == 0x0042_0042 {
+            let valid_kft = field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_key_format_type_for_version(*raw, version))
+            });
+            if !valid_kft {
+                return false;
+            }
+        }
+        if tag == 0x0042_0034 {
+            let valid_digest = field.with_value(|v| match v {
+                ValueView::Structure(st) => st.children().iter().all(|child| {
+                    child.tag().raw() != 0x0042_0042
+                        || child.with_value(|cv| {
+                            matches!(cv, ValueView::Enumeration(raw) if crate::key_block::is_valid_key_format_type_for_version(*raw, version))
+                        })
+                }),
+                _ => false,
+            });
+            if !valid_digest {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Validates a KMIP `Attributes` structure strictly against `version`.
+pub(crate) fn validate_attributes_structure_for_version(
+    attrs: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> bool {
+    validate_attributes_structure(attrs)
+        && validate_attributes_items_for_version(attrs.children(), version)
+}
+
+pub(crate) fn is_empty_or_extension_only_payload(payload: &StructureView<'_>) -> bool {
+    payload
+        .children()
+        .iter()
+        .all(|field| is_vendor_extension_tag(field.tag().raw()))
+}
+
+pub(crate) fn parse_single_uid_response_payload(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<crate::UniqueIdentifier> {
+    let mut non_ext = payload
+        .children()
+        .iter()
+        .filter(|field| !is_vendor_extension_tag(field.tag().raw()));
+    let field = non_ext.next()?;
+    if non_ext.next().is_some() || field.tag().raw() != 0x0042_0094 {
+        return None;
+    }
+    crate::UniqueIdentifier::from_response_item_for_version(field, version)
+}
+
+/// Typed representation of KMIP `Protection Storage Masks` (`0x0042_015F`).
+///
+/// Each entry encodes one `Protection Storage Mask` (`0x0042_015E`) Integer
+/// bitmask in caller order.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ProtectionStorageMasks {
+    masks: Vec<i32>,
+}
+
+impl ProtectionStorageMasks {
+    const PROTECTION_STORAGE_MASK_TAG: u32 = 0x0042_015E;
+
+    /// Creates an empty Protection Storage Masks collection.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { masks: Vec::new() }
+    }
+
+    /// Creates a collection from raw bitmask integers in order.
+    #[must_use]
+    pub fn from_masks(masks: impl IntoIterator<Item = i32>) -> Self {
+        Self {
+            masks: masks.into_iter().collect(),
+        }
+    }
+
+    /// Appends one `Protection Storage Mask` Integer value.
+    #[must_use]
+    pub fn with_mask(mut self, mask: i32) -> Self {
+        self.masks.push(mask);
+        self
+    }
+
+    /// Returns the raw bitmask integers in order.
+    #[must_use]
+    pub fn masks(&self) -> &[i32] {
+        &self.masks
+    }
+
+    /// Encodes the collection into an ordered TTLV `Structure`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if the mask list exceeds TTLV bounds.
+    pub fn into_ttlv(self) -> Result<kmipkit_ttlv::Structure, crate::ProtocolError> {
+        let tag = kmipkit_ttlv::Tag::from(kmipkit_ttlv::KmipTag::ProtectionStorageMask);
+        let mut structure = kmipkit_ttlv::Structure::new();
+        for mask in self.masks {
+            let item = Item::new(tag, Value::integer(mask)).map_err(|error| {
+                crate::ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    error,
+                )
+            })?;
+            structure.try_push(item).map_err(|error| {
+                crate::ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    error,
+                )
+            })?;
+        }
+        Ok(structure)
+    }
+
+    /// Parses a TTLV `Protection Storage Masks` structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if any known child has an unexpected
+    /// type or tag.
+    pub fn try_from_ttlv(
+        structure: &kmipkit_ttlv::Structure,
+    ) -> Result<Self, crate::ProtocolError> {
+        let mut masks = Vec::new();
+        for child in structure.view().children() {
+            if is_vendor_extension_tag(child.tag().raw()) {
+                continue;
+            }
+            if child.tag().raw() != Self::PROTECTION_STORAGE_MASK_TAG {
+                return Err(crate::ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    AttributeSetError::DuplicateSingleInstanceAttribute,
+                ));
+            }
+            let value = child
+                .with_value(|v| match v {
+                    ValueView::Integer(mask) => Some(*mask),
+                    _ => None,
+                })
+                .ok_or_else(|| {
+                    crate::ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        AttributeSetError::DuplicateSingleInstanceAttribute,
+                    )
+                })?;
+            masks.push(value);
+        }
+        Ok(Self { masks })
     }
 }

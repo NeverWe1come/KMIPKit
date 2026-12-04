@@ -81,9 +81,6 @@ abstract class AttributeRequest implements AutoCloseable {
             AttributeReference reference,
             long adjustmentType,
             TtlvValue adjustmentValue) {
-        if (identifier != null && identifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException("attribute request identifier must be text");
-        }
         if (adjustmentType < 0 || adjustmentType > 0xffff_ffffL) {
             throw new InvalidInputException("Adjustment Type is outside uint32");
         }
@@ -105,9 +102,6 @@ abstract class AttributeRequest implements AutoCloseable {
 
     static long createReadNative(
             int operation, UniqueIdentifier identifier, List<AttributeReference> references) {
-        if (identifier != null && identifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException("attribute request identifier must be text");
-        }
         if (references == null) {
             throw new InvalidInputException("Attribute References are required");
         }

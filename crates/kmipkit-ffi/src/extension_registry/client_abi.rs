@@ -7,8 +7,10 @@ use crate::{
     kmipkit_listener_options_v1_t, kmipkit_protocol_version_v1_t, kmipkit_s2c_operation_result_v1_t,
 };
 use crate::{
-    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_capabilities_v2_t,
+    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_capabilities_v2_t, kmipkit_s2c_capabilities_v3_t,
     kmipkit_server_request_handler_v5_t, kmipkit_server_request_handler_v6_t,
+    kmipkit_server_request_handler_v7_t, kmipkit_server_request_handler_v8_t,
+    kmipkit_server_request_handler_v9_t,
 };
 use crate::{kmipkit_server_request_handler_v3_t, kmipkit_server_request_handler_v4_t};
 use zeroize::{Zeroize, Zeroizing};
@@ -21,6 +23,9 @@ mod fluent_crypto;
 
 #[path = "client_abi/fluent_kmip30.rs"]
 pub(super) mod fluent_kmip30;
+
+#[path = "client_abi/fluent_parity.rs"]
+pub(super) mod fluent_parity;
 
 fn c_abi_struct_size<T>() -> u32 {
     u32::try_from(std::mem::size_of::<T>()).unwrap_or(u32::MAX)
@@ -40,6 +45,34 @@ fn batch_response_item_from_handle(
         return Err(ERROR_INVALID_INPUT);
     };
     response.get(*index).ok_or(ERROR_INTERNAL)
+}
+
+fn copy_response_payload_ttlv(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response_ttlv: *mut *mut kmipkit_ttlv_structure_t,
+    payload: impl FnOnce(&kmipkit_client::ClientBatchItemResponse) -> Option<FfiResult<Structure>>,
+) -> i32 {
+    if out_present.is_null()
+        || out_response_ttlv.is_null()
+        || ffi_output_ranges_overlap(out_present, out_response_ttlv)
+    {
+        return record_ffi_error(ERROR_INVALID_INPUT);
+    }
+    let present = scalar_out!(out_present);
+    let response_ttlv = out_slot!(out_response_ttlv);
+    *present = 0;
+    let response_handle = read_handle!(item, ClientBatchItemResponse);
+    let item = try_ffi!(batch_response_item_from_handle(&response_handle));
+    if let Some(cloned) = payload(item) {
+        let structure = try_ffi!(cloned);
+        *response_ttlv = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(structure),
+        ));
+        *present = 1;
+    }
+    SUCCESS
 }
 
 fn copy_attribute_set_model(
@@ -291,7 +324,94 @@ pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_correlation_v
     })
 }
 
-/// Copies the optional PKCS#11 Output Parameters Structure from a result.
+/// Borrows the optional PKCS#11 Output Parameters opaque bytes from a result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_value: *mut crate::kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let present = scalar_out!(out_present);
+        *present = 0;
+        if out_value.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: `out_value` is checked non-null and is the caller's writable output slot.
+        let value = unsafe { &mut *out_value };
+        *value = crate::kmipkit_byte_span_v1_t {
+            data: ptr::null(),
+            length: 0,
+        };
+        let item = read_handle!(item, ClientBatchItemResponse);
+        let Some(pkcs11) = try_ffi!(pkcs11_response_from_handle(&item)) else {
+            return SUCCESS;
+        };
+        let Some(status) = pkcs11
+            .with_output_parameter_bytes(|bytes| set_borrowed_span(present, value, Some(bytes)))
+        else {
+            return SUCCESS;
+        };
+        try_ffi!(status);
+        SUCCESS
+    })
+}
+
+/// Reads the PKCS#11 Function (`function_type`: `5` Enumeration or `2` Integer) from a result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_function(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_function_type: *mut u32,
+    out_function_value: *mut u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let present = scalar_out!(out_present);
+        let function_type = scalar_out!(out_function_type);
+        let function_value = scalar_out!(out_function_value);
+        *present = 0;
+        *function_type = 0;
+        *function_value = 0;
+        let item = read_handle!(item, ClientBatchItemResponse);
+        let Some(pkcs11) = try_ffi!(pkcs11_response_from_handle(&item)) else {
+            return SUCCESS;
+        };
+        if let Some(code) = pkcs11.function_code() {
+            *function_type = 5;
+            *function_value = code;
+            *present = 1;
+        } else if let Some(vendor) = pkcs11.vendor_function() {
+            *function_type = 2;
+            *function_value = vendor.cast_unsigned();
+            *present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads the PKCS#11 Return Code Enumeration from a result.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_pkcs11_return_code(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_return_code: *mut u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let present = scalar_out!(out_present);
+        let return_code = scalar_out!(out_return_code);
+        *present = 0;
+        *return_code = 0;
+        let item = read_handle!(item, ClientBatchItemResponse);
+        let Some(pkcs11) = try_ffi!(pkcs11_response_from_handle(&item)) else {
+            return SUCCESS;
+        };
+        if let Some(code) = pkcs11.return_code() {
+            *return_code = code;
+            *present = 1;
+        }
+        SUCCESS
+    })
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_response_pkcs11_output_parameters_ttlv(
     item: *mut kmipkit_client_batch_item_response_t,
@@ -983,11 +1103,7 @@ pub extern "C" fn kmipkit_client_create(
         if let Err(status) = reference_handle(transport_handle, Kind::TransportConfig) {
             return record_ffi_error(status);
         }
-        let client_configuration = client_extension::ClientConfiguration::from_shared_registry(
-            configuration.shared_extension_registry(),
-        )
-        .with_wire_encoding(configuration.wire_encoding())
-        .with_protocol_version(configuration.protocol_version());
+        let client_configuration = configuration.clone();
         let transport_configuration = match owned_payload(transport_handle, Kind::TransportConfig) {
             Ok(HandleValue::TransportConfig(configuration)) => *configuration,
             Ok(_) => return record_ffi_error(ERROR_INVALID_INPUT),
@@ -1356,6 +1472,104 @@ pub extern "C" fn kmipkit_client_batch_set_order_option(
     })
 }
 
+/// Sets the Request Header Maximum Response Size.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_maximum_response_size(
+    batch: *mut kmipkit_client_batch_t,
+    value: i32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.maximum_response_size = Some(value);
+        SUCCESS
+    })
+}
+
+/// Sets the Request Header Server Correlation Value (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_server_correlation_value(
+    batch: *mut kmipkit_client_batch_t,
+    value: *const u8,
+    value_length: u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = try_ffi!(input_span(
+            value,
+            value_length,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        let value = try_ffi!(std::str::from_utf8(value).map_err(|_| ERROR_INVALID_INPUT));
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.server_correlation_value = Some(value.to_owned());
+        SUCCESS
+    })
+}
+
+/// Sets the Attestation Capable Indicator; the default is to send true.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_attestation_capable_indicator(
+    batch: *mut kmipkit_client_batch_t,
+    value: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if value > 1 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.attestation_capable_indicator = Some(value == 1);
+        SUCCESS
+    })
+}
+
+/// Appends one Attestation Type Enumeration value to the Request Header.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_add_attestation_type(
+    batch: *mut kmipkit_client_batch_t,
+    value: u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.attestation_types.push(value);
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_add_error_continuation_value(
     batch: *mut kmipkit_client_batch_t,
@@ -1390,11 +1604,39 @@ pub extern "C" fn kmipkit_client_batch_add_error_continuation_value(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_set_protocol_version(
+    batch: *mut kmipkit_client_batch_t,
+    major: u16,
+    minor: u16,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let version =
+            kmipkit_protocol::ProtocolVersion::from_raw(i32::from(major), i32::from(minor));
+        if !version.is_catalogued() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let batch = read_handle!(batch, ClientBatch);
+        let HandleValue::ClientBatch(batch) = &batch.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut batch) = batch.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let Some(batch) = batch.as_mut() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        batch.protocol_version = Some(version);
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_set_asynchronous_indicator(
     batch: *mut kmipkit_client_batch_t,
     indicator: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let indicator = try_ffi!(validate_asynchronous_indicator(indicator));
         let batch = read_handle!(batch, ClientBatch);
         let HandleValue::ClientBatch(batch) = &batch.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -1544,9 +1786,14 @@ pub extern "C" fn kmipkit_add_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = AddAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = AddAttributeRequest::new(None, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            AddAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(try_make_handle(
             Kind::AddAttributeRequest,
             HandleValue::AddAttributeRequest(Box::new(request)),
@@ -1569,7 +1816,7 @@ pub extern "C" fn kmipkit_add_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -1657,7 +1904,7 @@ pub extern "C" fn kmipkit_client_batch_item_add_attribute_from_request(
 
 /// Creates a standalone KMIP 2.1 §6.1.3 Adjust Attribute request.
 ///
-/// The optional Text String Unique Identifier, versioned Attribute Reference,
+/// The optional Unique Identifier (any KMIP wire encoding), versioned Attribute Reference,
 /// raw Adjustment Type, and optional Value are copied and owned by the model.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_adjust_attribute_request_create(
@@ -1669,14 +1916,19 @@ pub extern "C" fn kmipkit_adjust_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let attribute_reference = try_ffi!(copy_attribute_reference(attribute_reference));
         let adjustment_value = try_ffi!(copy_optional_value_handle(adjustment_value));
         let request = AdjustAttributeRequest::new(
-            unique_identifier,
+            None,
             attribute_reference,
             AdjustmentType::from_raw(adjustment_type),
             adjustment_value,
+        );
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            AdjustAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::AdjustAttributeRequest,
@@ -1700,7 +1952,7 @@ pub extern "C" fn kmipkit_adjust_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -1847,7 +2099,7 @@ pub extern "C" fn kmipkit_delete_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
@@ -1859,9 +2111,14 @@ pub extern "C" fn kmipkit_delete_attribute_request_create(
             Some(try_ffi!(copy_attribute_reference(attribute_reference)))
         };
         let request = DeleteAttributeRequest::new(
-            unique_identifier,
+            None,
             current_attribute.map(CurrentAttribute::new),
             attribute_reference,
+        );
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            DeleteAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::DeleteAttributeRequest,
@@ -1885,7 +2142,7 @@ pub extern "C" fn kmipkit_delete_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2028,7 +2285,7 @@ pub extern "C" fn kmipkit_modify_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
@@ -2036,9 +2293,14 @@ pub extern "C" fn kmipkit_modify_attribute_request_create(
         };
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
         let request = ModifyAttributeRequest::new(
-            unique_identifier,
+            None,
             current_attribute.map(CurrentAttribute::new),
             NewAttribute::new(new_attribute),
+        );
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            ModifyAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(try_make_handle(
             Kind::ModifyAttributeRequest,
@@ -2062,7 +2324,7 @@ pub extern "C" fn kmipkit_modify_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2188,7 +2450,7 @@ pub extern "C" fn kmipkit_client_batch_item_modify_attribute_from_request(
 
 /// Creates a standalone KMIP 2.1 §6.1.51 Set Attribute request.
 ///
-/// The optional Text String Unique Identifier and required New Attribute Item
+/// The optional Unique Identifier (any KMIP wire encoding) and required New Attribute Item
 /// are borrowed and copied into the owned model.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_set_attribute_request_create(
@@ -2198,9 +2460,14 @@ pub extern "C" fn kmipkit_set_attribute_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = SetAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = SetAttributeRequest::new(None, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            request,
+            unique_identifier,
+            SetAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(try_make_handle(
             Kind::SetAttributeRequest,
             HandleValue::SetAttributeRequest(Box::new(request)),
@@ -2223,7 +2490,7 @@ pub extern "C" fn kmipkit_set_attribute_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2317,8 +2584,13 @@ pub extern "C" fn kmipkit_get_attribute_list_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
-        let request = GetAttributeListRequest::new(identifier);
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = GetAttributeListRequest::new(None);
+        let request = with_optional_identifier(
+            request,
+            identifier,
+            GetAttributeListRequest::with_unique_identifier,
+        );
         *out = try_ffi!(try_make_handle(
             Kind::GetAttributeListRequest,
             HandleValue::GetAttributeListRequest(Box::new(request)),
@@ -2341,7 +2613,7 @@ pub extern "C" fn kmipkit_get_attribute_list_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -2393,6 +2665,32 @@ pub extern "C" fn kmipkit_client_batch_item_get_attribute_list_from_request(
     })
 }
 
+fn copy_get_attributes_request(
+    identifier: Option<UniqueIdentifier>,
+    attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
+    attribute_reference_count: u64,
+) -> FfiResult<GetAttributesRequest> {
+    let source_references = input_array(
+        attribute_references,
+        attribute_reference_count,
+        MAX_GET_ATTRIBUTES_REFERENCES,
+    )?;
+    let mut references = Vec::new();
+    references
+        .try_reserve_exact(source_references.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    for reference in source_references {
+        references.push(copy_attribute_reference(ptr::from_ref(reference))?);
+    }
+    let request =
+        GetAttributesRequest::try_new(None, references).map_err(|_| ERROR_INVALID_INPUT)?;
+    Ok(with_optional_identifier(
+        request,
+        identifier,
+        GetAttributesRequest::with_unique_identifier,
+    ))
+}
+
 /// Creates a standalone KMIP 2.1 §6.1.20 Get Attributes request.
 /// Inputs are borrowed and copied; duplicate Attribute References are rejected.
 #[unsafe(no_mangle)]
@@ -2404,24 +2702,12 @@ pub extern "C" fn kmipkit_get_attributes_request_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_request);
-        let identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
-        let source_references = try_ffi!(input_array(
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+        let request = try_ffi!(copy_get_attributes_request(
+            identifier,
             attribute_references,
             attribute_reference_count,
-            MAX_GET_ATTRIBUTES_REFERENCES,
         ));
-        let mut references = Vec::new();
-        try_ffi!(
-            references
-                .try_reserve_exact(source_references.len())
-                .map_err(|_| ERROR_RESOURCE_LIMIT)
-        );
-        for reference in source_references {
-            references.push(try_ffi!(copy_attribute_reference(ptr::from_ref(reference))));
-        }
-        let request = try_ffi!(
-            GetAttributesRequest::try_new(identifier, references).map_err(|_| ERROR_INVALID_INPUT)
-        );
         *out = try_ffi!(try_make_handle(
             Kind::GetAttributesRequest,
             HandleValue::GetAttributesRequest(Box::new(request)),
@@ -2444,7 +2730,7 @@ pub extern "C" fn kmipkit_get_attributes_request_unique_identifier(
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, request.unique_identifier())
+            write_unique_identifier_v1(out_unique_identifier, request.unique_identifier_value())
         {
             return record_ffi_error(status);
         }
@@ -3089,21 +3375,11 @@ pub extern "C" fn kmipkit_client_batch_item_set_endpoint_role(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
-        let mut request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
-        if !vendor_identification.is_null() && vendor_identification_length > 0 {
-            let span = try_ffi!(input_span(
-                vendor_identification,
-                vendor_identification_length,
-                MAX_FFI_INPUT_BYTES,
-            ));
-            let Ok(text) = std::str::from_utf8(span) else {
-                return record_ffi_error(ERROR_INVALID_INPUT);
-            };
-            request = request.with_vendor_identification(text);
-        } else if !vendor_identification.is_null() || vendor_identification_length != 0 {
+        if !vendor_identification.is_null() || vendor_identification_length != 0 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
+        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
+        let request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
         *out = try_ffi!(batch_item_handle(ClientRequest::set_endpoint_role(request)));
         SUCCESS
     })
@@ -3184,7 +3460,13 @@ pub extern "C" fn kmipkit_client_execute_process(
         if has_asynchronous_indicator > 1 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_process(
                 kmipkit_protocol::ProcessRequest::new(correlation_value),
@@ -3239,7 +3521,13 @@ pub extern "C" fn kmipkit_client_execute_query_async_requests(
         if has_operations == 1 {
             request = request.with_operations(operation_values.iter().copied());
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_query_async_requests(request, indicator, limits)
         })
@@ -3324,7 +3612,13 @@ pub extern "C" fn kmipkit_client_execute_process_with_options_v1(
         if has_asynchronous_indicator > 1 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         let request_options = try_ffi!(request_options_from_pointer_v1(options));
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_process_with_options(
@@ -3382,7 +3676,13 @@ pub extern "C" fn kmipkit_client_execute_query_async_requests_with_options_v1(
         if has_operations == 1 {
             request = request.with_operations(operation_values.iter().copied());
         }
-        let indicator = (has_asynchronous_indicator == 1).then_some(asynchronous_indicator);
+        let indicator = if has_asynchronous_indicator == 1 {
+            Some(try_ffi!(validate_asynchronous_indicator(
+                asynchronous_indicator
+            )))
+        } else {
+            None
+        };
         let request_options = try_ffi!(request_options_from_pointer_v1(options));
         execute_async_client_operation(client, limits, out, |client, limits| {
             client.execute_query_async_requests_with_options(
@@ -3526,6 +3826,139 @@ fn cancel_response_echo_is_exposed(result_status: u32, has_cancellation_result: 
     result_status == 0 && has_cancellation_result
 }
 
+pub(in crate::extension_registry) struct AsyncRequestEntryState {
+    asynchronous_correlation_value: Vec<u8>,
+    operation: u32,
+    submission_date: i64,
+    processing_stage: u32,
+    result_status: Option<u32>,
+    result_reason: Option<u32>,
+    result_message: Option<Vec<u8>>,
+    batch_item: Option<Structure>,
+}
+
+impl Drop for AsyncRequestEntryState {
+    fn drop(&mut self) {
+        self.asynchronous_correlation_value.zeroize();
+        if let Some(message) = &mut self.result_message {
+            message.zeroize();
+        }
+    }
+}
+
+fn wipe_async_request_entry(entry: &mut kmipkit_protocol::AsynchronousRequestEntry) {
+    entry.asynchronous_correlation_value.zeroize();
+    if let Some(message) = &mut entry.result_message {
+        message.zeroize();
+    }
+}
+
+fn build_cancel_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::CancelResponse<'_>,
+    has_response_payload: bool,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let expose_echo = cancel_response_echo_is_exposed(
+        response.result().status().raw(),
+        response.cancellation_result().is_some(),
+    );
+    let (has_correlation, correlation) = if expose_echo {
+        async_response_correlation_span(
+            response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+        )?
+    } else {
+        (0, kmipkit_byte_span_v1_t::default())
+    };
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: 0,
+        has_cancellation_result: u32::from(response.cancellation_result().is_some()),
+        cancellation_result: response
+            .cancellation_result()
+            .map_or(0, kmipkit_protocol::CancellationResult::raw),
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(has_response_payload),
+        reserved: 0,
+        response_payload_member_count: 0,
+    })
+}
+
+fn build_poll_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::PollResponse<'_>,
+    has_response_payload: bool,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let (has_correlation, correlation) = async_response_correlation_span(
+        response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+    )?;
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: u32::from(response.is_pending()),
+        has_cancellation_result: 0,
+        cancellation_result: 0,
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(has_response_payload),
+        reserved: 0,
+        response_payload_member_count: 0,
+    })
+}
+
+fn build_process_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::ProcessResponse<'_>,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let (has_correlation, correlation) = async_response_correlation_span(
+        response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+    )?;
+    let payload_member_count = response.payload_member_count();
+    let response_payload_member_count =
+        u64::try_from(payload_member_count.unwrap_or(0)).map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: u32::from(response.is_pending()),
+        has_cancellation_result: 0,
+        cancellation_result: 0,
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(payload_member_count.is_some()),
+        reserved: 0,
+        response_payload_member_count,
+    })
+}
+
+fn build_query_async_requests_response_v1(
+    operation: u32,
+    response: &kmipkit_protocol::QueryAsyncRequestsResponse<'_>,
+    correlation_span: Option<(*const u8, usize)>,
+) -> FfiResult<kmipkit_client_async_operation_response_v1_t> {
+    let (has_correlation, correlation) = async_response_correlation_span(correlation_span)?;
+    Ok(kmipkit_client_async_operation_response_v1_t {
+        struct_size: async_response_v1_struct_size()?,
+        abi_version: 1,
+        operation,
+        result_status: response.result().status().raw(),
+        is_pending: u32::from(response.result().status().raw() == 2),
+        has_cancellation_result: 0,
+        cancellation_result: 0,
+        has_asynchronous_correlation_value: has_correlation,
+        asynchronous_correlation_value: correlation,
+        has_response_payload: u32::from(response.with_response_payload(|_| ()).is_some()),
+        reserved: 0,
+        response_payload_member_count: 0,
+    })
+}
+
 /// Initializes the two output slots used by the typed asynchronous response exports.
 ///
 /// # Safety
@@ -3579,33 +4012,11 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_cancel_response_
         let Some(response) = outcome.cancel_response() else {
             return SUCCESS;
         };
-        let expose_echo = cancel_response_echo_is_exposed(
-            response.result().status().raw(),
-            response.cancellation_result().is_some(),
-        );
-        let (has_correlation, correlation) = if expose_echo {
-            try_ffi!(async_response_correlation_span(
-                response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
-            ))
-        } else {
-            (0, kmipkit_byte_span_v1_t::default())
-        };
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: 0,
-            has_cancellation_result: u32::from(response.cancellation_result().is_some()),
-            cancellation_result: response
-                .cancellation_result()
-                .map_or(0, kmipkit_protocol::CancellationResult::raw),
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(outcome.raw().is_some()),
-            reserved: 0,
-            response_payload_member_count: 0,
-        };
+        let output = try_ffi!(build_cancel_response_v1(
+            outcome.operation().raw(),
+            &response,
+            outcome.raw().is_some(),
+        ));
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3643,23 +4054,11 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_poll_response_v1
         let Some(response) = outcome.poll_response() else {
             return SUCCESS;
         };
-        let (has_correlation, correlation) = try_ffi!(async_response_correlation_span(
-            response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+        let output = try_ffi!(build_poll_response_v1(
+            outcome.operation().raw(),
+            &response,
+            outcome.raw().is_some(),
         ));
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: u32::from(response.is_pending()),
-            has_cancellation_result: 0,
-            cancellation_result: 0,
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(outcome.raw().is_some()),
-            reserved: 0,
-            response_payload_member_count: 0,
-        };
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3697,28 +4096,10 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_process_response
         let Some(response) = outcome.process_response() else {
             return SUCCESS;
         };
-        let (has_correlation, correlation) = try_ffi!(async_response_correlation_span(
-            response.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
+        let output = try_ffi!(build_process_response_v1(
+            outcome.operation().raw(),
+            &response
         ));
-        let payload_member_count = response.payload_member_count();
-        let Ok(response_payload_member_count) = u64::try_from(payload_member_count.unwrap_or(0))
-        else {
-            return record_ffi_error(ERROR_RESOURCE_LIMIT);
-        };
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: u32::from(response.is_pending()),
-            has_cancellation_result: 0,
-            cancellation_result: 0,
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(payload_member_count.is_some()),
-            reserved: 0,
-            response_payload_member_count,
-        };
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3756,23 +4137,11 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_query_async_requ
         let Some(response) = outcome.query_async_requests_response() else {
             return SUCCESS;
         };
-        let (has_correlation, correlation) = try_ffi!(async_response_correlation_span(
+        let output = try_ffi!(build_query_async_requests_response_v1(
+            outcome.operation().raw(),
+            &response,
             outcome.with_asynchronous_correlation_value(|bytes| (bytes.as_ptr(), bytes.len())),
         ));
-        let output = kmipkit_client_async_operation_response_v1_t {
-            struct_size: try_ffi!(async_response_v1_struct_size()),
-            abi_version: 1,
-            operation: outcome.operation().raw(),
-            result_status: response.result().status().raw(),
-            is_pending: u32::from(response.result().status().raw() == 2),
-            has_cancellation_result: 0,
-            cancellation_result: 0,
-            has_asynchronous_correlation_value: has_correlation,
-            asynchronous_correlation_value: correlation,
-            has_response_payload: u32::from(response.with_response_payload(|_| ()).is_some()),
-            reserved: 0,
-            response_payload_member_count: 0,
-        };
         // SAFETY: the caller guarantees valid output storage; the helper checked null and overlap.
         unsafe {
             *out_response = output;
@@ -3780,6 +4149,372 @@ pub unsafe extern "C" fn kmipkit_client_async_operation_outcome_query_async_requ
         }
         SUCCESS
     })
+}
+
+/// Reads a typed Cancel response view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_cancel_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.cancel_response() else {
+            return SUCCESS;
+        };
+        let output = try_ffi!(build_cancel_response_v1(
+            item.outcome().operation().raw(),
+            &response,
+            item.raw().is_some(),
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads a typed Poll response view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_poll_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.poll_response() else {
+            return SUCCESS;
+        };
+        let output = try_ffi!(build_poll_response_v1(
+            item.outcome().operation().raw(),
+            &response,
+            item.raw().is_some(),
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads a typed Process response view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_process_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.process_response() else {
+            return SUCCESS;
+        };
+        let output = try_ffi!(build_process_response_v1(
+            item.outcome().operation().raw(),
+            &response
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Reads a typed Query Asynchronous Requests view from a batch item response.
+///
+/// # Safety
+///
+/// `item` must be a live batch item response handle. `out_present` and `out_response` must point to
+/// aligned, writable storage and must not overlap each other or the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_batch_item_response_query_async_requests_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_response: *mut kmipkit_client_async_operation_response_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        // SAFETY: the export's caller must satisfy the documented pointer preconditions.
+        let output_initialization = unsafe { async_response_v1_output(out_present, out_response) };
+        try_ffi!(output_initialization);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.query_async_requests_response() else {
+            return SUCCESS;
+        };
+        let correlation = item
+            .outcome()
+            .asynchronous_correlation_value()
+            .map(|bytes| (bytes.as_ptr(), bytes.len()));
+        let output = try_ffi!(build_query_async_requests_response_v1(
+            item.outcome().operation().raw(),
+            &response,
+            correlation,
+        ));
+        // SAFETY: caller guarantees aligned non-overlapping writable output storage.
+        unsafe {
+            *out_response = output;
+            *out_present = 1;
+        }
+        SUCCESS
+    })
+}
+
+/// Counts typed Asynchronous Request entries in a Query Asynchronous Requests batch item response.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_present: *mut u8,
+    out_count: *mut u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || !out_present.is_aligned()
+            || out_count.is_null()
+            || !out_count.is_aligned()
+            || ffi_output_ranges_overlap(out_present, out_count)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let count = scalar_out!(out_count);
+        *present = 0;
+        *count = 0;
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.query_async_requests_response() else {
+            return SUCCESS;
+        };
+        let mut entries = match response.asynchronous_requests() {
+            Ok(entries) => entries,
+            Err(_) => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let entry_count = u64::try_from(entries.len()).map_err(|_| ERROR_RESOURCE_LIMIT);
+        for entry in &mut entries {
+            wipe_async_request_entry(entry);
+        }
+        *count = try_ffi!(entry_count);
+        *present = 1;
+        SUCCESS
+    })
+}
+
+/// Extracts one owned Asynchronous Request entry from a Query Asynchronous Requests response.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    index: u64,
+    out_present: *mut u8,
+    out_entry: *mut *mut kmipkit_async_request_entry_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || !out_present.is_aligned()
+            || out_entry.is_null()
+            || !out_entry.is_aligned()
+            || ffi_output_ranges_overlap(out_present, out_entry)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let entry_out = out_slot!(out_entry);
+        *present = 0;
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let item = try_ffi!(batch_response_item_from_handle(&handle));
+        let Some(response) = item.query_async_requests_response() else {
+            return SUCCESS;
+        };
+        let mut entries = match response.asynchronous_requests() {
+            Ok(entries) => entries,
+            Err(_) => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let Ok(index) = usize::try_from(index) else {
+            for entry in &mut entries {
+                wipe_async_request_entry(entry);
+            }
+            return SUCCESS;
+        };
+        if index >= entries.len() {
+            for entry in &mut entries {
+                wipe_async_request_entry(entry);
+            }
+            return SUCCESS;
+        }
+        let chosen = entries.swap_remove(index);
+        for entry in &mut entries {
+            wipe_async_request_entry(entry);
+        }
+        let state = AsyncRequestEntryState {
+            asynchronous_correlation_value: chosen.asynchronous_correlation_value,
+            operation: chosen.operation,
+            submission_date: chosen.submission_date,
+            processing_stage: chosen.processing_stage,
+            result_status: chosen
+                .result_status
+                .map(kmipkit_protocol::ResultStatus::raw),
+            result_reason: chosen
+                .result_reason
+                .map(kmipkit_protocol::ResultReason::raw),
+            result_message: chosen.result_message.map(String::into_bytes),
+            batch_item: chosen.batch_item,
+        };
+        *entry_out = try_ffi!(try_make_handle(
+            Kind::AsyncRequestEntry,
+            HandleValue::AsyncRequestEntry(state),
+        ));
+        *present = 1;
+        SUCCESS
+    })
+}
+
+/// Reads scalar and borrowed span metadata from an Async Request entry handle.
+///
+/// # Safety
+///
+/// `entry` must be null or a live entry handle. `out_entry` must point to aligned,
+/// writable storage that does not overlap the handle storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_async_request_entry_metadata_v1(
+    entry: *mut kmipkit_async_request_entry_t,
+    out_entry: *mut kmipkit_async_request_entry_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_entry.is_null() || !out_entry.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: caller guarantees aligned, writable output slot; initialized before return.
+        unsafe {
+            *out_entry = kmipkit_async_request_entry_v1_t::default();
+        }
+        let handle = read_handle!(entry, AsyncRequestEntry);
+        let HandleValue::AsyncRequestEntry(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let struct_size = try_ffi!(
+            u32::try_from(std::mem::size_of::<kmipkit_async_request_entry_v1_t>())
+                .map_err(|_| ERROR_INTERNAL)
+        );
+        let corr_len = try_ffi!(
+            u64::try_from(state.asynchronous_correlation_value.len())
+                .map_err(|_| ERROR_RESOURCE_LIMIT)
+        );
+        let msg_span = match &state.result_message {
+            Some(bytes) => kmipkit_byte_span_v1_t {
+                data: if bytes.is_empty() {
+                    ptr::null()
+                } else {
+                    bytes.as_ptr()
+                },
+                length: try_ffi!(u64::try_from(bytes.len()).map_err(|_| ERROR_RESOURCE_LIMIT)),
+            },
+            None => kmipkit_byte_span_v1_t::default(),
+        };
+        let output = kmipkit_async_request_entry_v1_t {
+            struct_size,
+            abi_version: 1,
+            operation: state.operation,
+            processing_stage: state.processing_stage,
+            submission_date: state.submission_date,
+            has_result_status: u32::from(state.result_status.is_some()),
+            result_status: state.result_status.unwrap_or(0),
+            has_result_reason: u32::from(state.result_reason.is_some()),
+            result_reason: state.result_reason.unwrap_or(0),
+            has_batch_item: u32::from(state.batch_item.is_some()),
+            has_result_message: u32::from(state.result_message.is_some()),
+            asynchronous_correlation_value: kmipkit_byte_span_v1_t {
+                data: if state.asynchronous_correlation_value.is_empty() {
+                    ptr::null()
+                } else {
+                    state.asynchronous_correlation_value.as_ptr()
+                },
+                length: corr_len,
+            },
+            result_message: msg_span,
+        };
+        // SAFETY: caller guarantees aligned, writable storage.
+        unsafe {
+            *out_entry = output;
+        }
+        SUCCESS
+    })
+}
+
+/// Copies the optional Batch Item TTLV Structure from an Async Request entry.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_async_request_entry_batch_item_ttlv_v1(
+    entry: *mut kmipkit_async_request_entry_t,
+    out_present: *mut u8,
+    out_batch_item: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_present.is_null()
+            || !out_present.is_aligned()
+            || out_batch_item.is_null()
+            || !out_batch_item.is_aligned()
+            || ffi_output_ranges_overlap(out_present, out_batch_item)
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let present = scalar_out!(out_present);
+        let batch_item_out = out_slot!(out_batch_item);
+        *present = 0;
+        let handle = read_handle!(entry, AsyncRequestEntry);
+        let HandleValue::AsyncRequestEntry(state) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(structure) = &state.batch_item else {
+            return SUCCESS;
+        };
+        let cloned = try_ffi!(clone_structure_view(&structure.view()));
+        *batch_item_out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(cloned),
+        ));
+        *present = 1;
+        SUCCESS
+    })
+}
+
+/// Releases an Async Request entry handle and zeroizes sensitive buffers.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_async_request_entry_release(entry: *mut kmipkit_async_request_entry_t) {
+    ffi_entrypoint(|| {
+        release(entry, Kind::AsyncRequestEntry);
+    });
 }
 
 /// Borrows the exact asynchronous correlation bytes while the outcome remains open.
@@ -4087,6 +4822,8 @@ pub extern "C" fn kmipkit_client_execute_guarded_protection_item_with_asynchrono
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let asynchronous_indicator =
+            try_ffi!(validate_asynchronous_indicator(asynchronous_indicator));
         execute_guarded_client_item(
             client,
             context,
@@ -5264,6 +6001,9 @@ pub(super) fn write_unique_identifier_v1(
     out_identifier: *mut kmipkit_unique_identifier_v1_t,
     identifier: Option<&kmipkit_protocol::UniqueIdentifier>,
 ) -> FfiResult<()> {
+    if out_identifier.is_null() || !out_identifier.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
     let mut output = empty_unique_identifier_v1(out_identifier)?;
     if let Some(identifier) = identifier {
         match identifier {
@@ -5285,23 +6025,18 @@ pub(super) fn write_unique_identifier_v1(
                 output.text_data = text.as_ptr();
                 output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
             }
+            kmipkit_protocol::UniqueIdentifier::Reference(text) => {
+                output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE;
+                output.text_data = text.as_ptr();
+                output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            }
+            kmipkit_protocol::UniqueIdentifier::NameReference(text) => {
+                output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE;
+                output.text_data = text.as_ptr();
+                output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            }
             _ => return Err(ERROR_INVALID_INPUT),
         }
-    }
-    // SAFETY: the caller supplied a writable record with the checked v1 size.
-    unsafe { out_identifier.write(output) };
-    Ok(())
-}
-
-fn write_unique_identifier_text_v1(
-    out_identifier: *mut kmipkit_unique_identifier_v1_t,
-    text: Option<&str>,
-) -> FfiResult<()> {
-    let mut output = empty_unique_identifier_v1(out_identifier)?;
-    if let Some(text) = text {
-        output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING;
-        output.text_data = text.as_ptr();
-        output.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
     }
     // SAFETY: the caller supplied a writable record with the checked v1 size.
     unsafe { out_identifier.write(output) };
@@ -5451,10 +6186,6 @@ pub extern "C" fn kmipkit_client_batch_item_response_set_endpoint_role(
             *present = 1;
             if let Some(r) = resp.endpoint_role() {
                 *role = r.raw();
-            }
-            if let Some(vid) = resp.vendor_identification() {
-                vendor_id.data = vid.as_ptr();
-                vendor_id.length = u64::try_from(vid.len()).unwrap_or(u64::MAX);
             }
         }
         SUCCESS
@@ -6926,7 +7657,7 @@ pub extern "C" fn kmipkit_client_batch_item_response_get_attributes(
         let kmipkit_client::ClientBatchOutcome::GetAttributes(result) = item.outcome() else {
             return SUCCESS;
         };
-        let Some(value) = result.unique_identifier() else {
+        let Some(value) = result.unique_identifier_value() else {
             return SUCCESS;
         };
 
@@ -6949,7 +7680,7 @@ pub extern "C" fn kmipkit_client_batch_item_response_get_attributes(
             } else {
                 ptr::null_mut()
             };
-        if let Err(status) = write_unique_identifier_text_v1(unique_identifier, Some(value)) {
+        if let Err(status) = write_unique_identifier_v1(unique_identifier, Some(value)) {
             if !attributes_handle.is_null() {
                 release(attributes_handle, Kind::Structure);
             }
@@ -6973,28 +7704,28 @@ enum AttributeMutationResponseKind {
 fn attribute_mutation_response_identifier(
     outcome: &kmipkit_client::ClientBatchOutcome,
     expected: AttributeMutationResponseKind,
-) -> Option<&str> {
+) -> Option<&kmipkit_protocol::UniqueIdentifier> {
     match (expected, outcome) {
         (
             AttributeMutationResponseKind::Add,
             kmipkit_client::ClientBatchOutcome::AddAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Adjust,
             kmipkit_client::ClientBatchOutcome::AdjustAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Delete,
             kmipkit_client::ClientBatchOutcome::DeleteAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Modify,
             kmipkit_client::ClientBatchOutcome::ModifyAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         (
             AttributeMutationResponseKind::Set,
             kmipkit_client::ClientBatchOutcome::SetAttribute(response),
-        ) => response.unique_identifier(),
+        ) => response.unique_identifier_value(),
         _ => None,
     }
 }
@@ -7025,7 +7756,7 @@ fn attribute_mutation_response_identifier_impl(
     let Some(value) = attribute_mutation_response_identifier(item.outcome(), kind) else {
         return SUCCESS;
     };
-    if let Err(status) = write_unique_identifier_text_v1(unique_identifier, Some(value)) {
+    if let Err(status) = write_unique_identifier_v1(unique_identifier, Some(value)) {
         return record_ffi_error(status);
     }
     *present = 1;
@@ -7208,7 +7939,7 @@ pub unsafe extern "C" fn kmipkit_client_batch_item_response_get_attribute_list(
         let kmipkit_client::ClientBatchOutcome::GetAttributeList(result) = item.outcome() else {
             return SUCCESS;
         };
-        let Some(unique_identifier) = result.unique_identifier() else {
+        let Some(unique_identifier) = result.unique_identifier_value() else {
             return SUCCESS;
         };
         let Some(references) = result.attribute_references() else {
@@ -7220,7 +7951,7 @@ pub unsafe extern "C" fn kmipkit_client_batch_item_response_get_attribute_list(
         *present = 1;
         *count = reference_count;
         if let Err(status) =
-            write_unique_identifier_text_v1(out_unique_identifier, Some(unique_identifier))
+            write_unique_identifier_v1(out_unique_identifier, Some(unique_identifier))
         {
             return record_ffi_error(status);
         }
@@ -7749,6 +8480,55 @@ pub extern "C" fn kmipkit_client_batch_item_response_locate(
         }
         *identifier_count = // COVERAGE-EXCLUDE: LLVM records the macro invocation's hit on its evaluated expression.
             try_ffi!(u64::try_from(locate.unique_identifiers().len()).map_err(|_| ERROR_RESOURCE_LIMIT));
+        SUCCESS
+    })
+}
+
+/// Counts the typed identifiers retained by a KMIP 3.0 Ephemeral response.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_ephemeral_identifier_count_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    out_count: *mut u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let count = scalar_out!(out_count);
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let HandleValue::ClientBatchItemResponse { response, index } = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(item) = response.get(*index) else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        *count = item.ephemeral_unique_identifiers().len() as u64;
+        SUCCESS
+    })
+}
+
+/// Borrows one validated Ephemeral identifier until the item owner is released.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(
+    item: *mut kmipkit_client_batch_item_response_t,
+    index: u64,
+    out: *mut kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(write_unique_identifier_v1(out, None));
+        let handle = read_handle!(item, ClientBatchItemResponse);
+        let HandleValue::ClientBatchItemResponse {
+            response,
+            index: item_index,
+        } = &handle.value
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(identifier) = response.get(*item_index).and_then(|item| {
+            usize::try_from(index)
+                .ok()
+                .and_then(|index| item.ephemeral_unique_identifiers().get(index))
+        }) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(write_unique_identifier_v1(out, Some(identifier)));
         SUCCESS
     })
 }
@@ -9405,6 +10185,30 @@ pub extern "C" fn kmipkit_client_listener_bind_https_with_options_v1(
     })
 }
 
+/// Sets the registry for subsequently accepted connections. A null registry clears it.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_listener_set_extension_registry_v1(
+    listener: *mut kmipkit_client_listener_t,
+    registry: *mut kmipkit_client_extension_registry_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let registry = if registry.is_null() {
+            None
+        } else {
+            Some(try_ffi!(reference_registry(registry)))
+        };
+        let handle = read_handle!(listener, ClientListener);
+        let HandleValue::ClientListener(listener) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut listener) = listener.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        listener.set_extension_registry(registry);
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_listener_get_port(
     listener: *mut kmipkit_client_listener_t,
@@ -9601,6 +10405,41 @@ pub extern "C" fn kmipkit_client_listener_connection_release(
     ffi_entrypoint(|| release(connection, Kind::ClientListenerConnection));
 }
 
+/// Acknowledges a role return on this connection and returns an owned client.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_resume_client_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_client: *mut *mut kmipkit_client_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_client);
+        let handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut session) = session.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        let timeout = (timeout_ms != 0).then(|| std::time::Duration::from_millis(timeout_ms));
+        match session.resume_client(limits, timeout) {
+            Ok(client) => {
+                *out = try_ffi!(try_make_handle(
+                    Kind::Client,
+                    HandleValue::Client(Box::new(Mutex::new(client)))
+                ));
+                SUCCESS
+            }
+            Err(error) => record_client_error(&error),
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_role_reversed_session_recv_batch(
     session: *mut kmipkit_role_reversed_session_t,
@@ -9695,6 +10534,299 @@ pub extern "C" fn kmipkit_role_reversed_session_release(
     ffi_entrypoint(|| release(session, Kind::RoleReversedSession));
 }
 
+fn s2c_timeout_from_ms(timeout_ms: u64) -> Option<std::time::Duration> {
+    if timeout_ms == 0 {
+        None
+    } else {
+        Some(std::time::Duration::from_millis(timeout_ms))
+    }
+}
+
+fn wrap_s2c_outcome_handle(
+    outcome: kmipkit_client::ClientBatchOutcome,
+    out: &mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    let batch_resp = kmipkit_client::ClientBatchResponse::from_single_outcome_for_ffi(outcome);
+    let arc_resp = Arc::new(batch_resp);
+    *out = try_ffi!(try_make_handle(
+        Kind::ClientBatchItemResponse,
+        HandleValue::ClientBatchItemResponse {
+            response: arc_resp,
+            index: 0,
+        },
+    ));
+    SUCCESS
+}
+
+fn inferred_object_type_for_s2c_put(tag_raw: u32) -> ObjectType {
+    match tag_raw {
+        0x0042_0013 => ObjectType::from_raw(1),
+        0x0042_008F => ObjectType::from_raw(2),
+        0x0042_0071 => ObjectType::from_raw(3),
+        0x0042_0065 => ObjectType::from_raw(4),
+        0x0042_0089 => ObjectType::from_raw(5),
+        0x0042_007C => ObjectType::from_raw(7),
+        0x0042_0058 => ObjectType::from_raw(8),
+        0x0042_0063 => ObjectType::from_raw(9),
+        0x0042_0017 => ObjectType::from_raw(10),
+        0x0042_01A1 => ObjectType::from_raw(13),
+        0x0042_01A6 => ObjectType::from_raw(14),
+        0x0042_01A7 => ObjectType::from_raw(15),
+        0x0042_01AF => ObjectType::from_raw(16),
+        _ => ObjectType::from_raw(0),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_set_extension_registry_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    registry: *mut kmipkit_client_extension_registry_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let registry = if registry.is_null() {
+            None
+        } else {
+            Some(try_ffi!(reference_registry(registry)))
+        };
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        session.set_extension_registry(registry);
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_discover_versions_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    protocol_versions: *const kmipkit_protocol_version_v1_t,
+    protocol_version_count: u64,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let raw_versions = try_ffi!(input_array(protocol_versions, protocol_version_count, 1024));
+        let versions: Vec<kmipkit_protocol::ProtocolVersion> = raw_versions
+            .iter()
+            .map(|v| kmipkit_protocol::ProtocolVersion::from_raw(v.major, v.minor))
+            .collect();
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_discover_versions(req_version, &versions, limits_val, timeout) {
+            Ok(resp) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Completed(resp), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_notify_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    attributes: *mut crate::kmipkit_attribute_set_t,
+    attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
+    attribute_reference_count: u64,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(uid) = try_ffi!(copy_optional_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let attrs = try_ffi!(copy_optional_attribute_set_model(attributes));
+        let raw_refs = try_ffi!(input_array(
+            attribute_references,
+            attribute_reference_count,
+            MAX_GET_ATTRIBUTES_REFERENCES,
+        ));
+        let mut refs = Vec::new();
+        try_ffi!(
+            refs.try_reserve_exact(raw_refs.len())
+                .map_err(|_| ERROR_RESOURCE_LIMIT)
+        );
+        for raw_ref in raw_refs {
+            refs.push(try_ffi!(copy_attribute_reference(ptr::from_ref(raw_ref))));
+        }
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_notify_typed(req_version, uid, attrs, refs, limits_val, timeout) {
+            Ok(result) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Notify(result), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_put_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    put_function: u32,
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    replaced_unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    object_item: *mut crate::kmipkit_ttlv_item_t,
+    attributes: *mut crate::kmipkit_attribute_set_t,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Some(uid) = try_ffi!(copy_optional_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let replaced_uid = try_ffi!(copy_optional_identifier(replaced_unique_identifier));
+        let item = try_ffi!(copy_required_item_handle(object_item));
+        let object_type = inferred_object_type_for_s2c_put(item.tag().raw());
+        let object = try_ffi!(
+            ManagedObject::try_from_item(object_type, item).map_err(|error| match error {
+                ManagedObjectError::TtlvModelLimit => ERROR_RESOURCE_LIMIT,
+                _ => ERROR_INVALID_INPUT,
+            })
+        );
+        let attrs = try_ffi!(copy_optional_attribute_set_model(attributes));
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let put_fn = kmipkit_protocol::PutFunction::from_raw(put_function);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_put_typed(
+            req_version,
+            put_fn,
+            uid,
+            replaced_uid,
+            object,
+            attrs,
+            limits_val,
+            timeout,
+        ) {
+            Ok(result) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Put(result), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_query_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    query_functions: *const u32,
+    query_function_count: u64,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let raw_fns = try_ffi!(input_array(query_functions, query_function_count, 1024));
+        let functions: Vec<kmipkit_protocol::QueryFunction> = raw_fns
+            .iter()
+            .copied()
+            .map(kmipkit_protocol::QueryFunction::from_raw)
+            .collect();
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_query(req_version, &functions, limits_val, timeout) {
+            Ok(resp) => {
+                wrap_s2c_outcome_handle(kmipkit_client::ClientBatchOutcome::Query(resp), out)
+            }
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_send_set_endpoint_role_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    version: kmipkit_protocol_version_v1_t,
+    endpoint_role: u32,
+    limits: *mut kmipkit_codec_limits_t,
+    timeout_ms: u64,
+    out_response: *mut *mut kmipkit_client_batch_item_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let session_handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session_arc) = &session_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let req_version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
+        let timeout = s2c_timeout_from_ms(timeout_ms);
+        let Ok(mut session) = session_arc.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match session.send_set_endpoint_role(req_version, role, limits_val, timeout) {
+            Ok(resp) => wrap_s2c_outcome_handle(
+                kmipkit_client::ClientBatchOutcome::SetEndpointRole(resp),
+                out,
+            ),
+            Err(err) => record_client_error(&err),
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_incoming_server_batch_decode(
     data: *const u8,
@@ -9704,7 +10836,34 @@ pub extern "C" fn kmipkit_incoming_server_batch_decode(
     out_batch: *mut *mut kmipkit_incoming_server_batch_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        kmipkit_incoming_server_batch_decode_with_registry_v1(
+            data,
+            length,
+            encoding,
+            limits,
+            ptr::null_mut(),
+            out_batch,
+        )
+    })
+}
+
+/// Decodes an incoming batch and retains the optional registry for dispatch.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_decode_with_registry_v1(
+    data: *const u8,
+    length: u64,
+    encoding: u32,
+    limits: *mut kmipkit_codec_limits_t,
+    registry: *mut kmipkit_client_extension_registry_t,
+    out_batch: *mut *mut kmipkit_incoming_server_batch_t,
+) -> i32 {
+    ffi_entrypoint(|| {
         let out = out_slot!(out_batch);
+        let registry = if registry.is_null() {
+            None
+        } else {
+            Some(try_ffi!(reference_registry(registry)))
+        };
         let span = try_ffi!(input_span(data, length, MAX_FFI_INPUT_BYTES));
         let limits_handle = read_handle!(limits, CodecLimits);
         let HandleValue::CodecLimits(limits_val) = &limits_handle.value else {
@@ -9720,7 +10879,10 @@ pub extern "C" fn kmipkit_incoming_server_batch_decode(
             Ok(batch) => {
                 *out = try_ffi!(try_make_handle(
                     Kind::IncomingServerBatch,
-                    HandleValue::IncomingServerBatch(Arc::new(batch)),
+                    HandleValue::IncomingServerBatch(Arc::new(match registry {
+                        Some(registry) => batch.with_extension_registry(registry),
+                        None => batch,
+                    })),
                 ));
                 SUCCESS
             }
@@ -9920,6 +11082,99 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_notify(
     })
 }
 
+/// Reads an incoming S2C Notify item with its exact Unique Identifier encoding,
+/// optional Attributes structure, and ordered Attribute Reference items (both
+/// Enumeration tag form and Structure vendor form).
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_incoming_server_batch_item_notify_v2(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    item_index: u32,
+    out_unique_identifier: *mut kmipkit_unique_identifier_v1_t,
+    out_attributes: *mut *mut kmipkit_ttlv_structure_t,
+    out_deleted_references: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_unique_identifier.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let batch_handle = read_handle!(batch, IncomingServerBatch);
+        let HandleValue::IncomingServerBatch(batch) = &batch_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let items = batch.items();
+        let idx = item_index as usize;
+        if idx >= items.len() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let Some(req) = items[idx].as_notify() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if !out_attributes.is_null() {
+            unsafe { *out_attributes = ptr::null_mut() };
+        }
+        if !out_deleted_references.is_null() {
+            unsafe { *out_deleted_references = ptr::null_mut() };
+        }
+        if let Some(uid_value) = req.unique_identifier_value() {
+            try_ffi!(write_unique_identifier_v1(
+                out_unique_identifier,
+                Some(uid_value)
+            ));
+        } else {
+            let mut output = try_ffi!(empty_unique_identifier_v1(out_unique_identifier));
+            output.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING;
+            output.text_data = req.unique_identifier().as_ptr();
+            output.text_length = u64::try_from(req.unique_identifier().len()).unwrap_or(u64::MAX);
+            unsafe { out_unique_identifier.write(output) };
+        }
+        if !out_attributes.is_null()
+            && let Some(attrs) = req.attributes()
+        {
+            let cloned = try_ffi!(clone_structure(attrs));
+            unsafe {
+                *out_attributes = try_ffi!(try_make_handle(
+                    Kind::Structure,
+                    HandleValue::Structure(cloned),
+                ));
+            }
+        }
+        if !out_deleted_references.is_null() {
+            let mut deleted = kmipkit_ttlv::Structure::new();
+            if req.attribute_reference_items().is_empty() {
+                for reference in req.deleted_attribute_references() {
+                    let cloned = try_ffi!(clone_structure(reference));
+                    let tag = kmipkit_ttlv::Tag::from(kmipkit_ttlv::KmipTag::AttributeReference);
+                    let item = try_ffi!(
+                        kmipkit_ttlv::Item::new(tag, kmipkit_ttlv::Value::structure(cloned))
+                            .map_err(model_status)
+                    );
+                    if deleted.try_push(item).is_err() {
+                        return record_ffi_error(ERROR_RESOURCE_LIMIT);
+                    }
+                }
+            } else {
+                for item in req.attribute_reference_items() {
+                    let cloned = try_ffi!(clone_item(item));
+                    if deleted.try_push(cloned).is_err() {
+                        return record_ffi_error(ERROR_RESOURCE_LIMIT);
+                    }
+                }
+            }
+            unsafe {
+                *out_deleted_references = try_ffi!(try_make_handle(
+                    Kind::Structure,
+                    HandleValue::Structure(deleted),
+                ));
+            }
+        }
+        SUCCESS
+    })
+}
+
 fn write_ttlv_header(out: &mut Vec<u8>, tag_bytes: [u8; 3], item_type: u8, len: usize) {
     out.extend_from_slice(&tag_bytes);
     out.push(item_type);
@@ -10021,6 +11276,246 @@ fn encode_ttlv_item_bytes(item: &kmipkit_ttlv::Item, out: &mut Vec<u8>) {
         }
         _ => {}
     });
+}
+
+fn ttlv_identifier_type(uid: Option<&kmipkit_protocol::UniqueIdentifier>) -> u32 {
+    use kmipkit_protocol::UniqueIdentifier;
+    match uid {
+        Some(UniqueIdentifier::TextString(_)) => 7,
+        Some(UniqueIdentifier::Identifier(_)) => 12,
+        Some(UniqueIdentifier::Reference(_)) => 13,
+        Some(UniqueIdentifier::NameReference(_)) => 14,
+        Some(UniqueIdentifier::Enumeration(_)) => 5,
+        Some(UniqueIdentifier::Integer(_)) => 2,
+        _ => 0,
+    }
+}
+
+fn put_identifier_type(request: &kmipkit_protocol::ServerPutRequest) -> u32 {
+    ttlv_identifier_type(request.unique_identifier_value())
+}
+
+fn put_replaced_identifier_type(request: &kmipkit_protocol::ServerPutRequest) -> u32 {
+    ttlv_identifier_type(request.replaced_unique_identifier_value().as_ref())
+}
+
+fn lookup_put_identifier_type_inner(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    index: u32,
+    out_type: *mut u32,
+    extract: fn(&kmipkit_protocol::ServerPutRequest) -> u32,
+) -> i32 {
+    let out = scalar_out!(out_type);
+    let handle = read_handle!(batch, IncomingServerBatch);
+    let HandleValue::IncomingServerBatch(batch) = &handle.value else {
+        return record_ffi_error(ERROR_INVALID_INPUT);
+    };
+    let items = batch.items();
+    let Some(put) = items
+        .get(index as usize)
+        .and_then(kmipkit_client::ServerRequestItemView::as_put)
+    else {
+        return record_ffi_error(ERROR_INVALID_INPUT);
+    };
+    *out = extract(put);
+    SUCCESS
+}
+
+/// Returns the TTLV type of the Put primary Unique Identifier, or zero if absent.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_item_put_identifier_type_v1(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    index: u32,
+    out_type: *mut u32,
+) -> i32 {
+    ffi_entrypoint(|| lookup_put_identifier_type_inner(batch, index, out_type, put_identifier_type))
+}
+
+/// Returns the TTLV type of the Replaced Unique Identifier, or zero if absent.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    index: u32,
+    out_type: *mut u32,
+) -> i32 {
+    ffi_entrypoint(|| {
+        lookup_put_identifier_type_inner(batch, index, out_type, put_replaced_identifier_type)
+    })
+}
+
+fn write_put_uids_v1(
+    request: &kmipkit_protocol::ServerPutRequest,
+    out_uid: *mut kmipkit_unique_identifier_v1_t,
+    out_replaced_present: *mut u8,
+    out_replaced_uid: *mut kmipkit_unique_identifier_v1_t,
+) -> FfiResult<()> {
+    if !out_uid.is_null() {
+        if let Some(uid_val) = request.unique_identifier_value() {
+            write_unique_identifier_v1(out_uid, Some(uid_val))?;
+        } else {
+            let mut rec = empty_unique_identifier_v1(out_uid)?;
+            let text = request.unique_identifier();
+            if !text.is_empty() {
+                rec.kind = crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING;
+                rec.text_data = text.as_ptr();
+                rec.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            }
+            unsafe { out_uid.write(rec) };
+        }
+    }
+    let rep_val = request.replaced_unique_identifier_value_ref();
+    let rep_text = request.replaced_unique_identifier();
+    let has_rep = rep_val.is_some() || rep_text.is_some();
+    if !out_replaced_present.is_null() {
+        unsafe { *out_replaced_present = u8::from(has_rep) };
+    }
+    if !out_replaced_uid.is_null() {
+        if let Some(rep) = rep_val {
+            write_unique_identifier_v1(out_replaced_uid, Some(rep))?;
+        } else if let Some(text) = rep_text {
+            let mut rec = empty_unique_identifier_v1(out_replaced_uid)?;
+            rec.kind = match put_replaced_identifier_type(request) {
+                12 => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
+                13 => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+                14 => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+                _ => crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+            };
+            rec.text_data = text.as_ptr();
+            rec.text_length = u64::try_from(text.len()).unwrap_or(u64::MAX);
+            unsafe { out_replaced_uid.write(rec) };
+        } else {
+            write_unique_identifier_v1(out_replaced_uid, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads the full typed primary Unique Identifier and optional Replaced Unique Identifier
+/// (preserving Text, Identifier, Reference, Name Reference, Enumeration, and signed Integer)
+/// for an incoming Put batch item.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_incoming_server_batch_item_put_uids_v1(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    index: u32,
+    out_uid: *mut kmipkit_unique_identifier_v1_t,
+    out_replaced_present: *mut u8,
+    out_replaced_uid: *mut kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(batch, IncomingServerBatch);
+        let HandleValue::IncomingServerBatch(batch) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let items = batch.items();
+        let Some(put) = items
+            .get(index as usize)
+            .and_then(kmipkit_client::ServerRequestItemView::as_put)
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(write_put_uids_v1(
+            put,
+            out_uid,
+            out_replaced_present,
+            out_replaced_uid
+        ));
+        SUCCESS
+    })
+}
+
+type PutCallbackView = (
+    *const kmipkit_server_request_item_view_v1_t,
+    *const kmipkit_protocol::ServerPutRequest,
+);
+
+thread_local! {
+    static ACTIVE_PUT_CALLBACK: std::cell::Cell<Option<PutCallbackView>> = const { std::cell::Cell::new(None) };
+}
+
+fn with_put_callback_view(
+    view: &kmipkit_server_request_item_view_v1_t,
+    request: &kmipkit_protocol::ServerPutRequest,
+    callback: impl FnOnce() -> u32,
+) -> u32 {
+    ACTIVE_PUT_CALLBACK.with(|active| {
+        struct Restore<'a> {
+            active: &'a std::cell::Cell<Option<PutCallbackView>>,
+            previous: Option<PutCallbackView>,
+        }
+
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.active.set(self.previous);
+            }
+        }
+
+        let _restore = Restore {
+            active,
+            previous: active.replace(Some((view, &raw const *request))),
+        };
+        callback()
+    })
+}
+
+/// Returns the type of the primary Unique Identifier for the original view
+/// pointer on the dispatching thread during a Put callback. Other views return zero.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_put_item_view_identifier_type_v1(
+    view: *const kmipkit_server_request_item_view_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        ACTIVE_PUT_CALLBACK
+            .try_with(|active| active.get().filter(|(current, _)| *current == view))
+            .ok()
+            .flatten()
+            .map_or(0, |(_, req)| {
+                put_identifier_type(unsafe { &*req }).cast_signed()
+            })
+    })
+}
+
+/// Returns the type of the Replaced Unique Identifier for the original view
+/// pointer on the dispatching thread during a Put callback. Other views return zero.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_put_item_view_replaced_identifier_type_v1(
+    view: *const kmipkit_server_request_item_view_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        ACTIVE_PUT_CALLBACK
+            .try_with(|active| active.get().filter(|(current, _)| *current == view))
+            .ok()
+            .flatten()
+            .map_or(0, |(_, req)| {
+                put_replaced_identifier_type(unsafe { &*req }).cast_signed()
+            })
+    })
+}
+
+/// Populates the full typed primary Unique Identifier and optional Replaced Unique Identifier
+/// for the original view pointer on the dispatching thread during a Put callback.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_put_item_view_uids_v1(
+    view: *const kmipkit_server_request_item_view_v1_t,
+    out_uid: *mut kmipkit_unique_identifier_v1_t,
+    out_replaced_present: *mut u8,
+    out_replaced_uid: *mut kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some((_, req)) = ACTIVE_PUT_CALLBACK
+            .try_with(|active| active.get().filter(|(current, _)| *current == view))
+            .ok()
+            .flatten()
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(write_put_uids_v1(
+            unsafe { &*req },
+            out_uid,
+            out_replaced_present,
+            out_replaced_uid
+        ));
+        SUCCESS
+    })
 }
 
 /// Returns the Put request's identifiers, object, and attributes when present.
@@ -10204,6 +11699,59 @@ pub extern "C" fn kmipkit_incoming_server_batch_item_query(
     })
 }
 
+/// Returns all raw `QueryFunction` codes from an incoming Server-to-Client Query batch item
+/// without 32-bit bitmask truncation.
+///
+/// # Safety
+/// `batch` must be a live handle; `out_count` must be non-null/aligned; when `capacity > 0`,
+/// `out_query_functions` must point to writable storage for `capacity` `u32` entries.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_incoming_server_batch_item_query_functions_v1(
+    batch: *mut kmipkit_incoming_server_batch_t,
+    item_index: u32,
+    out_query_functions: *mut u32,
+    capacity: u64,
+    out_count: *mut u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let count_out = scalar_out!(out_count);
+        let batch_handle = read_handle!(batch, IncomingServerBatch);
+        let HandleValue::IncomingServerBatch(batch) = &batch_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let items = batch.items();
+        let idx = item_index as usize;
+        if idx >= items.len() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let Some(req) = items[idx].as_query() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let functions = req.query_functions();
+        let total = try_ffi!(u64::try_from(functions.len()).map_err(|_| ERROR_RESOURCE_LIMIT));
+        *count_out = total;
+        if out_query_functions.is_null() {
+            if capacity != 0 {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+            return SUCCESS;
+        }
+        if !out_query_functions.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        if capacity < total {
+            return record_ffi_error(ERROR_RESOURCE_LIMIT);
+        }
+        for (i, qf) in functions.iter().enumerate() {
+            // SAFETY: non-null aligned caller buffer has capacity >= total > i.
+            unsafe {
+                *out_query_functions.add(i) = qf.raw();
+            }
+        }
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_incoming_server_batch_item_set_endpoint_role(
     batch: *mut kmipkit_incoming_server_batch_t,
@@ -10350,6 +11898,135 @@ fn parse_s2c_capabilities_v2(
         .collect::<FfiResult<Vec<_>>>()?;
     base.set_extension_information(information);
     Ok(base)
+}
+
+fn copy_s2c_structure_list(
+    ptr: *const *mut kmipkit_ttlv_structure_t,
+    count: u32,
+) -> FfiResult<Vec<kmipkit_ttlv::Structure>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    if count > MAX_S2C_CAPABILITY_ITEMS {
+        return Err(ERROR_RESOURCE_LIMIT);
+    }
+    if ptr.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let handles = unsafe { std::slice::from_raw_parts(ptr, count as usize) };
+    handles
+        .iter()
+        .map(|&pointer| copy_required_structure_handle(pointer))
+        .collect()
+}
+
+fn copy_s2c_u32_list(ptr: *const u32, count: u32) -> FfiResult<Vec<u32>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    if count > MAX_S2C_CAPABILITY_ITEMS {
+        return Err(ERROR_RESOURCE_LIMIT);
+    }
+    if ptr.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    Ok(unsafe { std::slice::from_raw_parts(ptr, count as usize) }.to_vec())
+}
+
+fn parse_s2c_capabilities_v3(
+    capabilities: *const kmipkit_s2c_capabilities_v3_t,
+) -> FfiResult<kmipkit_protocol::ServerCapabilities> {
+    if capabilities.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let capabilities = unsafe { &*capabilities };
+    if capabilities.struct_size != c_abi_struct_size::<kmipkit_s2c_capabilities_v3_t>()
+        || capabilities.abi_version != 3
+        || capabilities.reserved != 0
+        || capabilities.reserved2 != 0
+    {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let mut caps = parse_s2c_capabilities_v2(&raw const capabilities.base)?;
+    if !capabilities.server_information.is_null() {
+        caps.set_server_information(copy_required_structure_handle(
+            capabilities.server_information,
+        )?);
+    }
+    if capabilities.application_namespaces_count > 0 {
+        if capabilities.application_namespaces_count > MAX_S2C_CAPABILITY_ITEMS {
+            return Err(ERROR_RESOURCE_LIMIT);
+        }
+        if capabilities.application_namespaces.is_null() {
+            return Err(ERROR_INVALID_INPUT);
+        }
+        let spans = unsafe {
+            std::slice::from_raw_parts(
+                capabilities.application_namespaces,
+                capabilities.application_namespaces_count as usize,
+            )
+        };
+        let mut namespaces = Vec::with_capacity(spans.len());
+        for span in spans {
+            let bytes = input_span(span.data, span.length, MAX_FFI_INPUT_BYTES)?;
+            let text = std::str::from_utf8(bytes).map_err(|_| ERROR_INVALID_INPUT)?;
+            namespaces.push(text.to_owned());
+        }
+        caps.set_application_namespaces(namespaces);
+    }
+    if capabilities.attestation_types_count > 0 {
+        caps.set_attestation_types(copy_s2c_u32_list(
+            capabilities.attestation_types,
+            capabilities.attestation_types_count,
+        )?);
+    }
+    if capabilities.rng_parameters_count > 0 {
+        caps.set_rng_parameters(copy_s2c_structure_list(
+            capabilities.rng_parameters,
+            capabilities.rng_parameters_count,
+        )?);
+    }
+    if capabilities.profile_information_count > 0 {
+        caps.set_profile_information(copy_s2c_structure_list(
+            capabilities.profile_information,
+            capabilities.profile_information_count,
+        )?);
+    }
+    if capabilities.validation_information_count > 0 {
+        caps.set_validation_information(copy_s2c_structure_list(
+            capabilities.validation_information,
+            capabilities.validation_information_count,
+        )?);
+    }
+    if capabilities.capability_information_count > 0 {
+        caps.set_capability_information(copy_s2c_structure_list(
+            capabilities.capability_information,
+            capabilities.capability_information_count,
+        )?);
+    }
+    if capabilities.client_registration_methods_count > 0 {
+        caps.set_client_registration_methods(copy_s2c_u32_list(
+            capabilities.client_registration_methods,
+            capabilities.client_registration_methods_count,
+        )?);
+    }
+    if !capabilities.defaults_information.is_null() {
+        caps.set_defaults_information(copy_required_structure_handle(
+            capabilities.defaults_information,
+        )?);
+    }
+    if !capabilities.protection_storage_masks.is_null() {
+        caps.set_protection_storage_masks(copy_required_structure_handle(
+            capabilities.protection_storage_masks,
+        )?);
+    }
+    if capabilities.credential_information_count > 0 {
+        caps.set_credential_information(copy_s2c_structure_list(
+            capabilities.credential_information,
+            capabilities.credential_information_count,
+        )?);
+    }
+    Ok(caps)
 }
 
 fn parse_s2c_operation_result_v1(
@@ -10529,7 +12206,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV1 {
         let view = server_request_item_view_v1(0x0000_001C, self.current_batch_item_id.as_deref());
         let mut obj_bytes = Vec::new();
         encode_ttlv_item_bytes(request.object_item(), &mut obj_bytes);
-        let code = unsafe {
+        let code = with_put_callback_view(&view, request, || unsafe {
             callback(
                 self.handler.user_data,
                 &raw const view,
@@ -10538,7 +12215,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV1 {
                 obj_bytes.as_ptr(),
                 obj_bytes.len() as u64,
             )
-        };
+        });
         if code != 0 {
             return Err(s2c_failure_result());
         }
@@ -10594,7 +12271,6 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV1 {
         }
         Ok(kmipkit_protocol::SetEndpointRoleResponse::success(
             request.endpoint_role(),
-            None,
         ))
     }
 }
@@ -10700,7 +12376,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV2 {
             (ptr::null(), 0)
         };
 
-        let code = unsafe {
+        let code = with_put_callback_view(&view, request, || unsafe {
             callback(
                 self.handler.user_data,
                 &raw const view,
@@ -10714,7 +12390,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV2 {
                 attr_ptr,
                 attr_len,
             )
-        };
+        });
         if code != 0 {
             return Err(s2c_failure_result());
         }
@@ -10789,7 +12465,6 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV2 {
         }
         Ok(kmipkit_protocol::SetEndpointRoleResponse::success(
             request.endpoint_role(),
-            None,
         ))
     }
 }
@@ -10799,10 +12474,42 @@ struct CServerRequestHandlerAdapterV3 {
     handler_v4: Option<kmipkit_server_request_handler_v4_t>,
     handler_v5: Option<kmipkit_server_request_handler_v5_t>,
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
+    handler_v7: Option<kmipkit_server_request_handler_v7_t>,
+    handler_v8: Option<kmipkit_server_request_handler_v8_t>,
+    handler_v9: Option<kmipkit_server_request_handler_v9_t>,
     current_batch_item_id: Option<Vec<u8>>,
 }
 
 impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
+    fn begin_undo_batch(&mut self) -> bool {
+        self.handler_v8
+            .and_then(|handler| handler.begin_undo_batch)
+            .is_some_and(|callback| {
+                // SAFETY: the callback and user data are valid for this dispatch.
+                unsafe { callback(self.handler.user_data) == 1 }
+            })
+    }
+
+    fn commit_undo_batch(&mut self) {
+        if let Some(callback) = self
+            .handler_v8
+            .and_then(|handler| handler.commit_undo_batch)
+        {
+            // SAFETY: the callback and user data are valid for this dispatch.
+            unsafe { callback(self.handler.user_data) };
+        }
+    }
+
+    fn rollback_undo_batch(&mut self) {
+        if let Some(callback) = self
+            .handler_v8
+            .and_then(|handler| handler.rollback_undo_batch)
+        {
+            // SAFETY: the callback and user data are valid for this dispatch.
+            unsafe { callback(self.handler.user_data) };
+        }
+    }
+
     fn set_current_batch_item(&mut self, item: &kmipkit_client::ServerRequestItemView<'_>) {
         self.current_batch_item_id = item.unique_batch_item_id().map(<[u8]>::to_vec);
     }
@@ -10904,6 +12611,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
         ))
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle_notify(
         &mut self,
         request: &kmipkit_protocol::ServerNotifyRequest,
@@ -10937,16 +12645,22 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             result_message_length: 0,
         };
         let mut deleted_content = Vec::new();
-        for reference in request.deleted_attribute_references() {
-            let mut content = Vec::new();
-            encode_structure_view_bytes(&reference.view(), &mut content);
-            write_ttlv_header(
-                &mut deleted_content,
-                [0x42, 0x01, 0x3b],
-                0x01,
-                content.len(),
-            );
-            deleted_content.extend_from_slice(&content);
+        if request.attribute_reference_items().is_empty() {
+            for reference in request.deleted_attribute_references() {
+                let mut content = Vec::new();
+                encode_structure_view_bytes(&reference.view(), &mut content);
+                write_ttlv_header(
+                    &mut deleted_content,
+                    [0x42, 0x01, 0x3b],
+                    0x01,
+                    content.len(),
+                );
+                deleted_content.extend_from_slice(&content);
+            }
+        } else {
+            for item in request.attribute_reference_items() {
+                encode_ttlv_item_bytes(item, &mut deleted_content);
+            }
         }
         let mut deleted = Vec::new();
         write_ttlv_header(
@@ -10956,7 +12670,38 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             deleted_content.len(),
         );
         deleted.extend_from_slice(&deleted_content);
-        let code = if let Some(handler) = self.handler_v5 {
+        let code = if let Some(callback) = self.handler_v7.and_then(|h| h.handle_notify_v2) {
+            let mut uid_record = kmipkit_unique_identifier_v1_t {
+                struct_size: c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+                abi_version: 1,
+                kind: crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+                reserved: 0,
+                text_data: uid.as_ptr(),
+                text_length: uid.len() as u64,
+                enumeration_value: 0,
+                integer_value: 0,
+            };
+            if let Some(uid_value) = request.unique_identifier_value()
+                && write_unique_identifier_v1(&raw mut uid_record, Some(uid_value)).is_err()
+            {
+                return Err(s2c_failure_result());
+            }
+            let user_data = self
+                .handler_v7
+                .map_or(self.handler.user_data, |h| h.base.base.user_data);
+            unsafe {
+                callback(
+                    user_data,
+                    &raw const view,
+                    &raw const uid_record,
+                    attr_ptr,
+                    attr_len,
+                    deleted.as_ptr(),
+                    deleted.len() as u64,
+                    &raw mut out_result,
+                )
+            }
+        } else if let Some(handler) = self.handler_v5 {
             let Some(callback) = handler.handle_notify else {
                 return Err(s2c_failure_result());
             };
@@ -11044,7 +12789,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             result_message_data: ptr::null(),
             result_message_length: 0,
         };
-        let code = unsafe {
+        let code = with_put_callback_view(&view, request, || unsafe {
             callback(
                 self.handler.user_data,
                 &raw const view,
@@ -11059,7 +12804,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
                 attr_len,
                 &raw mut out_result,
             )
-        };
+        });
         if code != 0 {
             let err_result = match parse_s2c_operation_result_v1(&raw const out_result) {
                 Ok(r) if r.status().raw() != 0 => r,
@@ -11070,6 +12815,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
         Ok(kmipkit_protocol::ServerPutResponse::new())
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle_query(
         &mut self,
         request: &kmipkit_protocol::ServerQueryRequest,
@@ -11105,22 +12851,77 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             result_message_data: ptr::null(),
             result_message_length: 0,
         };
-        let mut out_caps = kmipkit_s2c_capabilities_v2_t {
-            struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v2_t>(),
-            abi_version: 2,
-            base,
-            extension_information: ptr::null(),
-            extension_information_count: 0,
+        let mut out_caps = kmipkit_s2c_capabilities_v3_t {
+            struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v3_t>(),
+            abi_version: 3,
+            base: kmipkit_s2c_capabilities_v2_t {
+                struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v2_t>(),
+                abi_version: 2,
+                base,
+                extension_information: ptr::null(),
+                extension_information_count: 0,
+                reserved: 0,
+            },
+            server_information: ptr::null_mut(),
+            application_namespaces: ptr::null(),
+            application_namespaces_count: 0,
+            attestation_types_count: 0,
+            attestation_types: ptr::null(),
+            rng_parameters: ptr::null(),
+            rng_parameters_count: 0,
+            profile_information_count: 0,
+            profile_information: ptr::null(),
+            validation_information: ptr::null(),
+            validation_information_count: 0,
+            capability_information_count: 0,
+            capability_information: ptr::null(),
+            client_registration_methods: ptr::null(),
+            client_registration_methods_count: 0,
             reserved: 0,
+            defaults_information: ptr::null_mut(),
+            protection_storage_masks: ptr::null_mut(),
+            credential_information: ptr::null(),
+            credential_information_count: 0,
+            reserved2: 0,
         };
+        let v4_query = self.handler_v9.and_then(|handler| handler.handle_query_v4);
+        let v3_query = self.handler_v7.and_then(|handler| handler.handle_query_v3);
         let rich_query = self.handler_v6.and_then(|handler| handler.handle_query);
-        let code = if let Some(callback) = rich_query {
+        let raw_functions: Vec<u32> = request.query_functions().iter().map(|q| q.raw()).collect();
+        let code = if let Some(callback) = v4_query {
+            let user_data = self
+                .handler_v9
+                .map_or(self.handler.user_data, |h| h.base.base.base.base.user_data);
+            unsafe {
+                callback(
+                    user_data,
+                    &raw const view,
+                    raw_functions.as_ptr(),
+                    u64::try_from(raw_functions.len()).unwrap_or(u64::MAX),
+                    &raw mut out_caps,
+                    &raw mut out_result,
+                )
+            }
+        } else if let Some(callback) = v3_query {
+            let user_data = self
+                .handler_v7
+                .map_or(self.handler.user_data, |h| h.base.base.user_data);
+            unsafe {
+                callback(
+                    user_data,
+                    &raw const view,
+                    flags,
+                    &raw mut out_caps,
+                    &raw mut out_result,
+                )
+            }
+        } else if let Some(callback) = rich_query {
             unsafe {
                 callback(
                     self.handler.user_data,
                     &raw const view,
                     flags,
-                    &raw mut out_caps,
+                    &raw mut out_caps.base,
                     &raw mut out_result,
                 )
             }
@@ -11130,7 +12931,7 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
                     self.handler.user_data,
                     &raw const view,
                     flags,
-                    &raw mut out_caps.base,
+                    &raw mut out_caps.base.base,
                     &raw mut out_result,
                 )
             }
@@ -11144,10 +12945,12 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             };
             return Err(err_result);
         }
-        let caps = if rich_query.is_some() {
-            parse_s2c_capabilities_v2(&raw const out_caps)
+        let caps = if v4_query.is_some() || v3_query.is_some() {
+            parse_s2c_capabilities_v3(&raw const out_caps)
+        } else if rich_query.is_some() {
+            parse_s2c_capabilities_v2(&raw const out_caps.base)
         } else {
-            parse_s2c_capabilities_v1(&raw const out_caps.base)
+            parse_s2c_capabilities_v1(&raw const out_caps.base.base)
         }
         .map_err(|_| s2c_failure_result())?;
         Ok(kmipkit_protocol::ServerQueryResponse::respond(
@@ -11180,14 +12983,13 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             let Some(callback) = handler.handle_set_endpoint_role else {
                 return Err(s2c_failure_result());
             };
-            let vendor = request.vendor_identification();
             unsafe {
                 callback(
                     handler.user_data,
                     &raw const view,
                     request.endpoint_role().raw(),
-                    vendor.map_or(ptr::null(), str::as_ptr),
-                    vendor.map_or(0, |v| v.len() as u64),
+                    ptr::null(),
+                    0,
                     &raw mut response_role,
                     &raw mut response_vendor,
                     &raw mut out_result,
@@ -11213,27 +13015,11 @@ impl kmipkit_client::ServerRequestHandler for CServerRequestHandlerAdapterV3 {
             };
             return Err(err_result);
         }
-        let vendor = if response_vendor.data.is_null() {
-            if response_vendor.length != 0 {
-                return Err(s2c_failure_result());
-            }
-            None
-        } else {
-            let bytes = input_span(
-                response_vendor.data,
-                response_vendor.length,
-                MAX_FFI_INPUT_BYTES,
-            )
-            .map_err(|_| s2c_failure_result())?;
-            Some(
-                std::str::from_utf8(bytes)
-                    .map_err(|_| s2c_failure_result())?
-                    .to_owned(),
-            )
-        };
+        if !response_vendor.data.is_null() || response_vendor.length != 0 {
+            return Err(s2c_failure_result());
+        }
         Ok(kmipkit_protocol::SetEndpointRoleResponse::success(
             kmipkit_protocol::EndpointRole::from_raw(response_role),
-            vendor,
         ))
     }
 }
@@ -11251,6 +13037,143 @@ pub extern "C" fn kmipkit_server_request_dispatcher_create(
             ))),
         ));
         SUCCESS
+    })
+}
+
+/// Creates an S2C dispatcher that uses the standard Set Endpoint Role payload.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(
+    out_dispatcher: *mut *mut kmipkit_server_request_dispatcher_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_dispatcher);
+        *out = try_ffi!(try_make_handle(
+            Kind::ServerRequestDispatcher,
+            HandleValue::ServerRequestDispatcher(Arc::new(Mutex::new(
+                kmipkit_client::ServerRequestDispatcher::new_strict_endpoint_role(),
+            ))),
+        ));
+        SUCCESS
+    })
+}
+
+struct ParsedHashedPasswordConfig {
+    username: zeroize::Zeroizing<String>,
+    s1: kmipkit_protocol::SecretBytes,
+    s2: kmipkit_protocol::SecretBytes,
+    required: bool,
+}
+
+fn parse_hashed_password_config(
+    username: *const u8,
+    username_len: u64,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    required: u8,
+) -> FfiResult<ParsedHashedPasswordConfig> {
+    if required > 1 {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let raw_username = zeroize::Zeroizing::new(copy_transport_span(username, username_len, 4096)?);
+    let username = String::from_utf8(raw_username.to_vec()).map_err(|_| ERROR_INVALID_INPUT)?;
+    let username = zeroize::Zeroizing::new(username);
+    let s1 = kmipkit_protocol::SecretBytes::new(copy_transport_span(s1, s1_len, 64)?);
+    let s2 = kmipkit_protocol::SecretBytes::new(copy_transport_span(s2, s2_len, 64)?);
+    Ok(ParsedHashedPasswordConfig {
+        username,
+        s1,
+        s2,
+        required: required != 0,
+    })
+}
+
+/// Copies the username and derived Hashed Password secrets for incoming S2C requests.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_server_request_dispatcher_set_hashed_password_v1(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    username: *const u8,
+    username_len: u64,
+    algorithm: u32,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    required: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(dispatcher, ServerRequestDispatcher);
+        let HandleValue::ServerRequestDispatcher(dispatcher) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let mut parsed = try_ffi!(parse_hashed_password_config(
+            username,
+            username_len,
+            s1,
+            s1_len,
+            s2,
+            s2_len,
+            required,
+        ));
+        let Ok(mut dispatcher) = dispatcher.try_lock() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let username = std::mem::take(&mut *parsed.username);
+        match dispatcher.set_hashed_password(
+            username,
+            algorithm,
+            parsed.s1,
+            parsed.s2,
+            parsed.required,
+        ) {
+            Ok(()) => SUCCESS,
+            Err(error) => record_client_error(&error),
+        }
+    })
+}
+
+/// Copies the username and derived Hashed Password secrets verified when resuming client role.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_role_reversed_session_set_hashed_password_v1(
+    session: *mut kmipkit_role_reversed_session_t,
+    username: *const u8,
+    username_len: u64,
+    algorithm: u32,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    required: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let handle = read_handle!(session, RoleReversedSession);
+        let HandleValue::RoleReversedSession(session) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let mut parsed = try_ffi!(parse_hashed_password_config(
+            username,
+            username_len,
+            s1,
+            s1_len,
+            s2,
+            s2_len,
+            required,
+        ));
+        let Ok(mut session) = session.try_lock() else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let username = std::mem::take(&mut *parsed.username);
+        match session.set_hashed_password(
+            username,
+            algorithm,
+            parsed.s1,
+            parsed.s2,
+            parsed.required,
+        ) {
+            Ok(()) => SUCCESS,
+            Err(error) => record_client_error(&error),
+        }
     })
 }
 
@@ -11377,6 +13300,9 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v3(
             handler_v4: None,
             handler_v5: None,
             handler_v6: None,
+            handler_v7: None,
+            handler_v8: None,
+            handler_v9: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -11434,6 +13360,9 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v4(
             handler_v4: Some(*handler_ref),
             handler_v5: None,
             handler_v6: None,
+            handler_v7: None,
+            handler_v8: None,
+            handler_v9: None,
             current_batch_item_id: None,
         };
         match disp.dispatch(batch_val, &mut adapter) {
@@ -11466,7 +13395,7 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v5(
         if handler_ref.abi_version != 5 || handler_ref.struct_size != req_size {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, out)
+        dispatch_server_request_v5(dispatcher, batch, handler_ref, None, None, None, None, out)
     })
 }
 
@@ -11491,7 +13420,184 @@ pub extern "C" fn kmipkit_server_request_dispatcher_dispatch_v6(
         {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        dispatch_server_request_v5(dispatcher, batch, &handler.base, Some(*handler), out)
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &handler.base,
+            Some(*handler),
+            None,
+            None,
+            None,
+            out,
+        )
+    })
+}
+
+/// Dispatches an incoming Server-to-Client batch with a v7 handler supporting
+/// full v3 Query capabilities and UID-typed Notify callbacks.
+///
+/// # Safety
+/// Every non-null pointer must be aligned and valid for the reads or writes
+/// performed by this function for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v7(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    batch: *mut kmipkit_incoming_server_batch_t,
+    handler: *const kmipkit_server_request_handler_v7_t,
+    out_response: *mut *mut kmipkit_response_message_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        if handler.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let handler = unsafe { &*handler };
+        if handler.abi_version != 7
+            || handler.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v7_t>()
+            || handler.base.abi_version != 6
+            || handler.base.struct_size
+                != c_abi_struct_size::<kmipkit_server_request_handler_v6_t>()
+            || handler.base.base.abi_version != 5
+            || handler.base.base.struct_size
+                != c_abi_struct_size::<kmipkit_server_request_handler_v5_t>()
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &handler.base.base,
+            Some(handler.base),
+            Some(*handler),
+            None,
+            None,
+            out,
+        )
+    })
+}
+
+/// Dispatches a batch with optional transactional Undo callbacks.
+///
+/// # Safety
+/// Handler pointers, callbacks, user data and output must remain valid throughout dispatch.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v8(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    batch: *mut kmipkit_incoming_server_batch_t,
+    handler: *const kmipkit_server_request_handler_v8_t,
+    out_response: *mut *mut kmipkit_response_message_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        if handler.is_null() || !handler.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller initializes these fields even when using a different
+        // record version. Check the header before accessing the rest of the record.
+        let (struct_size, abi_version) = unsafe {
+            (
+                ptr::addr_of!((*handler).struct_size).read(),
+                ptr::addr_of!((*handler).abi_version).read(),
+            )
+        };
+        if abi_version != 8
+            || struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v8_t>()
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let handler = unsafe { &*handler };
+        let v7 = handler.base;
+        let v6 = v7.base;
+        let v5 = v6.base;
+        let callbacks = [
+            handler.begin_undo_batch.is_some(),
+            handler.commit_undo_batch.is_some(),
+            handler.rollback_undo_batch.is_some(),
+        ];
+        if v7.abi_version != 7
+            || v7.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v7_t>()
+            || v6.abi_version != 6
+            || v6.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v6_t>()
+            || v5.abi_version != 5
+            || v5.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v5_t>()
+            || callbacks.iter().any(|present| *present != callbacks[0])
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &v5,
+            Some(v6),
+            Some(v7),
+            Some(*handler),
+            None,
+            out,
+        )
+    })
+}
+
+/// Dispatches an incoming Server-to-Client batch with a v9 handler delivering the complete
+/// array of raw `QueryFunction` codes (including values `> 32` and `0x8xxxxxxx`).
+///
+/// # Safety
+/// Handler pointers, callbacks, user data and output must remain valid throughout dispatch.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_server_request_dispatcher_dispatch_v9(
+    dispatcher: *mut kmipkit_server_request_dispatcher_t,
+    batch: *mut kmipkit_incoming_server_batch_t,
+    handler: *const kmipkit_server_request_handler_v9_t,
+    out_response: *mut *mut kmipkit_response_message_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        if handler.is_null() || !handler.is_aligned() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: check the v9 ABI header before reading the full record.
+        let (struct_size, abi_version) = unsafe {
+            (
+                ptr::addr_of!((*handler).struct_size).read(),
+                ptr::addr_of!((*handler).abi_version).read(),
+            )
+        };
+        if abi_version != 9
+            || struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v9_t>()
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let handler = unsafe { &*handler };
+        let v8 = handler.base;
+        let v7 = v8.base;
+        let v6 = v7.base;
+        let v5 = v6.base;
+        let callbacks = [
+            v8.begin_undo_batch.is_some(),
+            v8.commit_undo_batch.is_some(),
+            v8.rollback_undo_batch.is_some(),
+        ];
+        if v8.abi_version != 8
+            || v8.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v8_t>()
+            || v7.abi_version != 7
+            || v7.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v7_t>()
+            || v6.abi_version != 6
+            || v6.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v6_t>()
+            || v5.abi_version != 5
+            || v5.struct_size != c_abi_struct_size::<kmipkit_server_request_handler_v5_t>()
+            || callbacks.iter().any(|present| *present != callbacks[0])
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        dispatch_server_request_v5(
+            dispatcher,
+            batch,
+            &v5,
+            Some(v6),
+            Some(v7),
+            Some(v8),
+            Some(*handler),
+            out,
+        )
     })
 }
 
@@ -11500,6 +13606,9 @@ fn dispatch_server_request_v5(
     batch: *mut kmipkit_incoming_server_batch_t,
     handler_ref: &kmipkit_server_request_handler_v5_t,
     handler_v6: Option<kmipkit_server_request_handler_v6_t>,
+    handler_v7: Option<kmipkit_server_request_handler_v7_t>,
+    handler_v8: Option<kmipkit_server_request_handler_v8_t>,
+    handler_v9: Option<kmipkit_server_request_handler_v9_t>,
     out: &mut *mut kmipkit_response_message_t,
 ) -> i32 {
     let disp_handle = read_handle!(dispatcher, ServerRequestDispatcher);
@@ -11536,6 +13645,9 @@ fn dispatch_server_request_v5(
         }),
         handler_v5: Some(*handler_ref),
         handler_v6,
+        handler_v7,
+        handler_v8,
+        handler_v9,
         current_batch_item_id: None,
     };
     match disp.dispatch(batch_val, &mut adapter) {
@@ -11711,6 +13823,52 @@ pub extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v2(
     })
 }
 
+/// Builds a KMIP 2.1/3.0 S2C Query response payload with full capabilities
+/// (including Server Information, RNG Parameters, Profile/Validation/Capability/Credential
+/// Information, Application Namespaces, Attestation Types, Client Registration Methods,
+/// Defaults Information, and Protection Storage Masks).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v3(
+    query_function_flags: u32,
+    version: kmipkit_protocol_version_v1_t,
+    capabilities: *const kmipkit_s2c_capabilities_v3_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_structure);
+        let version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let caps = try_ffi!(parse_s2c_capabilities_v3(capabilities));
+        build_s2c_query_response(query_function_flags, version, &caps, out)
+    })
+}
+
+/// Builds a KMIP 2.1/3.0 S2C Query response payload with full capabilities from an array of
+/// raw `QueryFunction` values (supporting `> 32` and vendor extensions `0x8xxxxxxx`).
+///
+/// # Safety
+/// `query_functions` must reference `query_function_count` aligned `u32` values when count > 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_s2c_query_respond_with_capabilities_v4(
+    query_functions: *const u32,
+    query_function_count: u64,
+    version: kmipkit_protocol_version_v1_t,
+    capabilities: *const kmipkit_s2c_capabilities_v3_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_structure);
+        let raw_functions = try_ffi!(input_array(query_functions, query_function_count, 100_000));
+        let functions: Vec<kmipkit_protocol::QueryFunction> = raw_functions
+            .iter()
+            .copied()
+            .map(kmipkit_protocol::QueryFunction::from_raw)
+            .collect();
+        let version = kmipkit_protocol::ProtocolVersion::from_raw(version.major, version.minor);
+        let caps = try_ffi!(parse_s2c_capabilities_v3(capabilities));
+        build_s2c_query_response_for_functions(functions, version, &caps, out)
+    })
+}
+
 fn build_s2c_query_response(
     query_function_flags: u32,
     version: kmipkit_protocol::ProtocolVersion,
@@ -11721,6 +13879,15 @@ fn build_s2c_query_response(
         .filter(|raw| query_function_flags & (1 << (raw - 1)) != 0)
         .map(kmipkit_protocol::QueryFunction::from_raw)
         .collect();
+    build_s2c_query_response_for_functions(functions, version, caps, out)
+}
+
+fn build_s2c_query_response_for_functions(
+    functions: Vec<kmipkit_protocol::QueryFunction>,
+    version: kmipkit_protocol::ProtocolVersion,
+    caps: &kmipkit_protocol::ServerCapabilities,
+    out: &mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
     let request = kmipkit_protocol::ServerQueryRequest::new(functions);
     let response = kmipkit_protocol::ServerQueryResponse::respond(&request, caps);
     let structure = try_ffi!(
@@ -11814,21 +13981,11 @@ pub extern "C" fn kmipkit_client_set_endpoint_role_with_options_v1(
                 Err(status) => return record_ffi_error(status),
             }
         };
-        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
-        let mut request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
-        if !vendor_identification.is_null() && vendor_identification_length > 0 {
-            let span = try_ffi!(input_span(
-                vendor_identification,
-                vendor_identification_length,
-                MAX_FFI_INPUT_BYTES,
-            ));
-            let Ok(text) = std::str::from_utf8(span) else {
-                return record_ffi_error(ERROR_INVALID_INPUT);
-            };
-            request = request.with_vendor_identification(text);
-        } else if !vendor_identification.is_null() || vendor_identification_length != 0 {
+        if !vendor_identification.is_null() || vendor_identification_length != 0 {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
+        let role = kmipkit_protocol::EndpointRole::from_raw(endpoint_role);
+        let request = kmipkit_protocol::SetEndpointRoleRequest::new(role);
         let Ok(mut client) = client.lock() else {
             return record_ffi_error(ERROR_INTERNAL);
         };
@@ -11936,6 +14093,110 @@ pub extern "C" fn kmipkit_version_gate_validate_attribute_mutation(
         match kmipkit_protocol::VersionGate::validate_attribute_mutation(pv, attribute_tag) {
             Ok(()) => SUCCESS,
             Err(_) => record_ffi_error(ERROR_INVALID_INPUT),
+        }
+    })
+}
+
+/// Returns a client configuration that uses standard Set Endpoint Role payloads.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_configuration_with_strict_endpoint_role_v1(
+    configuration: *mut kmipkit_client_configuration_t,
+    out_configuration: *mut *mut kmipkit_client_configuration_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_configuration);
+        let handle = read_handle!(configuration, Configuration);
+        let HandleValue::Configuration(configuration) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::Configuration,
+            HandleValue::Configuration(configuration.clone().with_strict_endpoint_role()),
+        ));
+        SUCCESS
+    })
+}
+
+/// Copies S1 and S2 and returns a new immutable client configuration.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_configuration_with_server_hashed_password_secrets_v1(
+    configuration: *mut kmipkit_client_configuration_t,
+    s1: *const u8,
+    s1_len: u64,
+    s2: *const u8,
+    s2_len: u64,
+    out_configuration: *mut *mut kmipkit_client_configuration_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_configuration);
+        let configuration = read_handle!(configuration, Configuration);
+        let HandleValue::Configuration(configuration) = &configuration.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if s1_len == 0 || s2_len == 0 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let s1 = kmipkit_protocol::SecretBytes::new(try_ffi!(copy_transport_span(s1, s1_len, 64)));
+        let s2 = kmipkit_protocol::SecretBytes::new(try_ffi!(copy_transport_span(s2, s2_len, 64)));
+        let configuration = configuration
+            .clone()
+            .with_server_hashed_password_secrets(s1, s2);
+        *out = try_ffi!(try_make_handle(
+            Kind::Configuration,
+            HandleValue::Configuration(configuration)
+        ));
+        SUCCESS
+    })
+}
+
+/// Negotiates role reversal on the current raw TLS connection.
+///
+/// Once the client is consumed, its slot is cleared even if negotiation fails.
+///
+/// # Safety
+///
+/// `client` and `out_session` must point to writable pointer slots. `limits`
+/// must be a valid codec limits handle. `options` must be null or point to a
+/// readable v1 request options structure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_client_reverse_endpoint_role_v1(
+    client: *mut *mut kmipkit_client_t,
+    limits: *mut kmipkit_codec_limits_t,
+    options: *const kmipkit_request_options_v1_t,
+    out_session: *mut *mut kmipkit_role_reversed_session_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_session);
+        let options = if options.is_null() {
+            RequestOptions::default()
+        } else {
+            try_ffi!(request_options_from_pointer_v1(options))
+        };
+        let limits = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits) = &limits.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if client.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller supplies its writable, owned client slot.
+        let client_slot = unsafe { &mut *client };
+        let HandleValue::Client(owner) = try_ffi!(owned_payload(*client_slot, Kind::Client)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *client_slot = ptr::null_mut();
+        let Ok(client) = owner.into_inner() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match client.reverse_endpoint_role(limits, &options) {
+            Ok(session) => {
+                *out = try_ffi!(try_make_handle(
+                    Kind::RoleReversedSession,
+                    HandleValue::RoleReversedSession(Arc::new(Mutex::new(session)))
+                ));
+                SUCCESS
+            }
+            Err(error) => record_client_error(&error),
         }
     })
 }

@@ -71,7 +71,6 @@ impl_typed_request_validation! {
     GetAttributeListRequest => GetAttributeList,
     GetConstraintsRequest => GetConstraints,
     GetUsageAllocationRequest => GetUsageAllocation,
-    LocateRequest => Locate,
     LogoutRequest => Logout,
     ObtainLeaseRequest => ObtainLease,
     PingRequest => Ping,
@@ -79,8 +78,63 @@ impl_typed_request_validation! {
     ProcessRequest => Process,
     QueryAsyncRequestsRequest => QueryAsyncRequests,
     RecoverRequest => Recover,
-    RngRetrieveRequest => RngRetrieve,
     RngSeedRequest => RngSeed,
+}
+
+impl ValidateKmipRequest for RngRetrieveRequest {
+    const SCHEMA: RequestPayloadSchema = RequestPayloadSchema::RngRetrieve;
+
+    fn validate(&self) -> ValidationReport {
+        let mut report = ValidationReport::default();
+        if self.data_length() < 0 {
+            report.push(crate::ValidationIssue::new(
+                crate::ValidationCode::new("RNG-RETRIEVE-DATA-LENGTH"),
+                crate::ValidationPath::root()
+                    .field("Request Payload")
+                    .field("Data Length"),
+                crate::ValidationSeverity::Error,
+                crate::ValidationSourceRef::ProjectRule("RNG-RETRIEVE-DATA-LENGTH"),
+            ));
+        }
+        report
+    }
+}
+
+impl ValidateKmipRequest for LocateRequest {
+    const SCHEMA: RequestPayloadSchema = RequestPayloadSchema::Locate;
+
+    fn validate(&self) -> ValidationReport {
+        let mut report = ValidationReport::default();
+        if self.maximum_items().is_some_and(|v| v < 0) {
+            report.push(crate::ValidationIssue::new(
+                crate::ValidationCode::new("LOCATE-MAXIMUM-ITEMS"),
+                crate::ValidationPath::root()
+                    .field("Request Payload")
+                    .field("Maximum Items"),
+                crate::ValidationSeverity::Error,
+                crate::ValidationSourceRef::ProjectRule("LOCATE-MAXIMUM-ITEMS"),
+            ));
+        }
+        if self.offset_items().is_some_and(|v| v < 0) {
+            report.push(crate::ValidationIssue::new(
+                crate::ValidationCode::new("LOCATE-OFFSET-ITEMS"),
+                crate::ValidationPath::root()
+                    .field("Request Payload")
+                    .field("Offset Items"),
+                crate::ValidationSeverity::Error,
+                crate::ValidationSourceRef::ProjectRule("LOCATE-OFFSET-ITEMS"),
+            ));
+        }
+        super::nested::validate_attribute_cardinality(
+            self.attributes().as_items(),
+            &crate::ValidationPath::root()
+                .field("Request Payload")
+                .field("Attributes"),
+            &mut report,
+            true,
+        );
+        report
+    }
 }
 
 impl ValidateKmipRequest for crate::AdjustAttributeRequest {
@@ -587,6 +641,9 @@ impl ValidateKmipRequest for crate::EncryptRequest {
                 "Cryptographic Parameters",
             ));
         }
+        if let Err(member) = self.validate_gcm_parameters() {
+            super::schema::push_gcm_parameter_issue(&mut report, member);
+        }
         report
     }
 }
@@ -633,6 +690,9 @@ impl ValidateKmipRequest for crate::DecryptRequest {
                 crate::NestedStructureSchema::CryptographicParameters,
                 "Cryptographic Parameters",
             ));
+        }
+        if let Err(member) = self.validate_gcm_parameters() {
+            super::schema::push_gcm_parameter_issue(&mut report, member);
         }
         report
     }

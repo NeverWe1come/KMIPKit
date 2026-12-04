@@ -79,7 +79,7 @@ def _query_response_message() -> bytes:
         _ttlv_item(0x420092, 9, struct.pack(">q", 1)),
         _ttlv_item(0x42000D, 2, struct.pack(">i", 1)),
     )
-    response_payload = _ttlv_structure(0x42007C, _ttlv_structure(0x42015F))
+    response_payload = _ttlv_structure(0x42007C, _ttlv_item(0x42005C, 5, struct.pack(">I", 0x18)), _ttlv_structure(0x42015F))
     response_item = _ttlv_structure(
         0x42000F,
         _ttlv_item(0x42005C, 5, struct.pack(">I", 0x18)),

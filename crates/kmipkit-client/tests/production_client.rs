@@ -1116,3 +1116,1634 @@ fn ttlv_item(tag: u32, item_type: u8, value: &[u8]) -> Vec<u8> {
     encoded.resize(8 + value.len().div_ceil(8) * 8, 0);
     encoded
 }
+
+#[test]
+#[allow(clippy::too_many_lines)] // Keep the complete bidirectional TLS session contract together.
+fn endpoint_role_reversal_uses_the_same_tls_connection() {
+    let pki = EphemeralPki::generate().unwrap();
+    let listener = LoopbackTcpListener::bind().unwrap().into_inner();
+    let port = listener.local_addr().unwrap().port();
+    let server = server_configuration(&pki);
+    let peer = thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(PEER_TIMEOUT)).unwrap();
+        socket.set_write_timeout(Some(PEER_TIMEOUT)).unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(server).unwrap(), socket);
+        assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
+
+        let version = ttlv_item(
+            0x0042_0069,
+            1,
+            &[
+                ttlv_item(0x0042_006A, 2, &2_u32.to_be_bytes()),
+                ttlv_item(0x0042_006B, 2, &1_u32.to_be_bytes()),
+            ]
+            .concat(),
+        );
+        let batch_count = ttlv_item(0x0042_000D, 2, &1_u32.to_be_bytes());
+        let response_header = ttlv_item(
+            0x0042_007A,
+            1,
+            &[
+                version.clone(),
+                ttlv_item(0x0042_0092, 9, &0_i64.to_be_bytes()),
+                batch_count.clone(),
+            ]
+            .concat(),
+        );
+        let response_item = ttlv_item(
+            0x0042_000F,
+            1,
+            &[
+                ttlv_item(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
+                ttlv_item(0x0042_007F, 5, &0_u32.to_be_bytes()),
+                ttlv_item(
+                    0x0042_007C,
+                    1,
+                    &ttlv_item(0x0042_0151, 5, &1_u32.to_be_bytes()),
+                ),
+            ]
+            .concat(),
+        );
+        let response = ttlv_item(0x0042_007B, 1, &[response_header, response_item].concat());
+        let notification = ttlv_item(
+            0x0042_0078,
+            1,
+            &[
+                ttlv_item(
+                    0x0042_0077,
+                    1,
+                    &[version.clone(), batch_count.clone()].concat(),
+                ),
+                ttlv_item(
+                    0x0042_000F,
+                    1,
+                    &[
+                        ttlv_item(0x0042_005C, 5, &0x1B_u32.to_be_bytes()),
+                        ttlv_item(0x0042_0079, 1, &ttlv_item(0x0042_0094, 7, b"test-object")),
+                    ]
+                    .concat(),
+                ),
+            ]
+            .concat(),
+        );
+        tls.write_all(&[response, notification].concat()).unwrap();
+        tls.flush().unwrap();
+        let acknowledgement = kmipkit_ttlv::codec::decode(&read_ttlv_frame(&mut tls)).unwrap();
+        let acknowledgement = kmipkit_protocol::ResponseMessage::try_from_ttlv(
+            acknowledgement.as_structure().unwrap().try_clone().unwrap(),
+        )
+        .unwrap();
+        let item = acknowledgement.batch_items().next().unwrap();
+        assert_eq!(item.operation(), Some(0x1B));
+        assert!(item.raw().is_none());
+        let restore = ttlv_item(
+            0x0042_0078,
+            1,
+            &[
+                ttlv_item(0x0042_0077, 1, &[version, batch_count].concat()),
+                ttlv_item(
+                    0x0042_000F,
+                    1,
+                    &[
+                        ttlv_item(0x0042_005C, 5, &0x32_u32.to_be_bytes()),
+                        ttlv_item(
+                            0x0042_0079,
+                            1,
+                            &ttlv_item(0x0042_0151, 5, &1_u32.to_be_bytes()),
+                        ),
+                    ]
+                    .concat(),
+                ),
+            ]
+            .concat(),
+        );
+        tls.write_all(&restore).unwrap();
+        tls.flush().unwrap();
+        assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
+        assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x1E);
+        tls.write_all(&discover_versions_response()).unwrap();
+        tls.flush().unwrap();
+    });
+
+    let client = Client::new(
+        empty_client_configuration(),
+        transport_configuration(
+            &pki,
+            Endpoint::raw_tls("127.0.0.1", port),
+            TimeoutPolicy::default(),
+        ),
+    )
+    .unwrap();
+    let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+    let mut session = client
+        .reverse_endpoint_role(&limits, &RequestOptions::default())
+        .unwrap();
+    let notification = session.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+    assert_eq!(notification.items()[0].operation(), 0x1B);
+
+    let mut acknowledgement = kmipkit_protocol::ServerResponseBuilder::new();
+    acknowledgement.add_acknowledgement(0x1B, None).unwrap();
+    session
+        .send_response(&acknowledgement.build().unwrap(), Some(PEER_TIMEOUT))
+        .unwrap();
+    let mut client = session.resume_client(&limits, Some(PEER_TIMEOUT)).unwrap();
+    session.close().unwrap();
+    client
+        .discover_versions(kmipkit_protocol::DiscoverVersionsRequest::new(), &limits)
+        .unwrap();
+    peer.join().unwrap();
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn reverse_role_resume_client_verifies_hashed_password_and_emits_server_proof() {
+    use openssl::hash::{Hasher, MessageDigest};
+
+    let s1 = [0xA5_u8; 32];
+    let s2 = [0x73_u8; 32];
+    let req_timestamp = 1234_i64;
+    let mut prefix_hasher = Hasher::new(MessageDigest::sha256()).unwrap();
+    prefix_hasher.update(&s1).unwrap();
+    prefix_hasher.update(&req_timestamp.to_be_bytes()).unwrap();
+    let req_prefix = prefix_hasher.finish().unwrap();
+    let valid_hash = [req_prefix.as_ref(), &s2].concat();
+    let invalid_hash = vec![0x11_u8; 64];
+
+    for accept in [false, true] {
+        let pki = EphemeralPki::generate().unwrap();
+        let listener = LoopbackTcpListener::bind().unwrap().into_inner();
+        let port = listener.local_addr().unwrap().port();
+        let server = server_configuration(&pki);
+        let cred_hash = if accept {
+            valid_hash.clone()
+        } else {
+            invalid_hash.clone()
+        };
+        let peer = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(PEER_TIMEOUT)).unwrap();
+            socket.set_write_timeout(Some(PEER_TIMEOUT)).unwrap();
+            let mut tls = StreamOwned::new(ServerConnection::new(server).unwrap(), socket);
+            assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x32);
+
+            let version = structure(
+                0x0042_0069,
+                [integer(0x0042_006A, 2), integer(0x0042_006B, 1)],
+            );
+            let batch_count = ttlv_item(0x0042_000D, 2, &1_u32.to_be_bytes());
+            let response_header = structure(
+                0x0042_007A,
+                [
+                    version.clone(),
+                    date_time(0x0042_0092, 0),
+                    batch_count.clone(),
+                ],
+            );
+            let response_item = structure(
+                0x0042_000F,
+                [
+                    enumeration(0x0042_005C, 0x32),
+                    enumeration(0x0042_007F, 0),
+                    structure(0x0042_007C, [enumeration(0x0042_0151, 1)]),
+                ],
+            );
+            let role_ok = structure(0x0042_007B, [response_header, response_item]);
+            let notify = structure(
+                0x0042_0078,
+                [
+                    structure(0x0042_0077, [version.clone(), batch_count.clone()]),
+                    structure(
+                        0x0042_000F,
+                        [
+                            enumeration(0x0042_005C, 0x1B),
+                            structure(0x0042_0079, [ttlv_item(0x0042_0094, 7, b"test-object")]),
+                        ],
+                    ),
+                ],
+            );
+            tls.write_all(&[role_ok, notify].concat()).unwrap();
+            tls.flush().unwrap();
+
+            let ack = kmipkit_ttlv::codec::decode(&read_ttlv_frame(&mut tls)).unwrap();
+            let ack = kmipkit_protocol::ResponseMessage::try_from_ttlv(
+                ack.as_structure().unwrap().try_clone().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(ack.batch_items().next().unwrap().operation(), Some(0x1B));
+
+            let auth = structure(
+                0x0042_000C,
+                [structure(
+                    0x0042_0023,
+                    [
+                        enumeration(0x0042_0024, 5),
+                        structure(
+                            0x0042_0025,
+                            [
+                                ttlv_item(0x0042_0099, 7, b"test-peer"),
+                                ttlv_item(0x0042_0092, 0x0B, &req_timestamp.to_be_bytes()),
+                                ttlv_item(0x0042_0157, 8, &cred_hash),
+                            ],
+                        ),
+                    ],
+                )],
+            );
+            let restore = structure(
+                0x0042_0078,
+                [
+                    ttlv_item(0x0042_0077, 1, &[version, auth, batch_count].concat()),
+                    structure(
+                        0x0042_000F,
+                        [
+                            enumeration(0x0042_005C, 0x32),
+                            structure(0x0042_0079, [enumeration(0x0042_0151, 1)]),
+                        ],
+                    ),
+                ],
+            );
+            tls.write_all(&restore).unwrap();
+            tls.flush().unwrap();
+
+            let confirm_raw = kmipkit_ttlv::codec::decode(&read_ttlv_frame(&mut tls)).unwrap();
+            let confirm = kmipkit_protocol::ResponseMessage::try_from_ttlv(
+                confirm_raw.as_structure().unwrap().try_clone().unwrap(),
+            )
+            .unwrap();
+            let confirm_item = confirm.batch_items().next().unwrap();
+            assert_eq!(confirm_item.operation(), Some(0x32));
+            if accept {
+                assert_eq!(confirm_item.result_status().unwrap().raw(), 0);
+                let header = confirm.header();
+                let ts = header.time_stamp();
+                let mut s2_hash = Hasher::new(MessageDigest::sha256()).unwrap();
+                s2_hash.update(&s2).unwrap();
+                let s2_digest = s2_hash.finish().unwrap();
+                let mut proof_hash = Hasher::new(MessageDigest::sha256()).unwrap();
+                proof_hash.update(&ts.to_be_bytes()).unwrap();
+                proof_hash.update(&s1).unwrap();
+                proof_hash.update(&s2_digest).unwrap();
+                let expected = proof_hash.finish().unwrap();
+                assert_eq!(
+                    header.with_server_hashed_password(|val| val == expected.as_ref()),
+                    Some(true)
+                );
+
+                assert_ttlv_operation(&read_ttlv_frame(&mut tls), 0x1E);
+                tls.write_all(&discover_versions_response()).unwrap();
+                tls.flush().unwrap();
+            } else {
+                assert_eq!(confirm_item.result_status().unwrap().raw(), 1);
+                assert_eq!(confirm_item.result_reason().unwrap().raw(), 3);
+                assert_eq!(confirm.header().with_server_hashed_password(|_| true), None);
+            }
+        });
+
+        let client = Client::new(
+            empty_client_configuration(),
+            transport_configuration(
+                &pki,
+                Endpoint::raw_tls("127.0.0.1", port),
+                TimeoutPolicy::default(),
+            ),
+        )
+        .unwrap();
+        let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+        let mut session = client
+            .reverse_endpoint_role(&limits, &RequestOptions::default())
+            .unwrap();
+        session
+            .set_hashed_password(
+                "test-peer".to_owned(),
+                6,
+                kmipkit_protocol::SecretBytes::new(s1.to_vec()),
+                kmipkit_protocol::SecretBytes::new(s2.to_vec()),
+                true,
+            )
+            .unwrap();
+        let notification = session.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+        assert_eq!(notification.items()[0].operation(), 0x1B);
+
+        let mut acknowledgement = kmipkit_protocol::ServerResponseBuilder::new();
+        acknowledgement.add_acknowledgement(0x1B, None).unwrap();
+        session
+            .send_response(&acknowledgement.build().unwrap(), Some(PEER_TIMEOUT))
+            .unwrap();
+        let resumed = session.resume_client(&limits, Some(PEER_TIMEOUT));
+        if accept {
+            let mut client = resumed.unwrap();
+            session.close().unwrap();
+            client
+                .discover_versions(kmipkit_protocol::DiscoverVersionsRequest::new(), &limits)
+                .unwrap();
+        } else {
+            assert!(resumed.is_err());
+            session.close().unwrap();
+        }
+        peer.join().unwrap();
+    }
+}
+
+#[test]
+fn s2c_initiator_e2e_all_five_operations_and_return_to_c2s() {
+    use kmipkit_client::{ClientListener, ServerRequestDispatcher, ServerRequestHandler};
+    use kmipkit_protocol::server_to_client::{
+        PutFunction, ServerCapabilities, ServerDiscoverVersionsRequest,
+        ServerDiscoverVersionsResponse, ServerNotifyRequest, ServerNotifyResponse,
+        ServerPutRequest, ServerPutResponse, ServerQueryRequest, ServerQueryResponse,
+    };
+    use kmipkit_protocol::{
+        EndpointRole, KmipOperationResult, OperationCode, ProtocolVersion, QueryFunction,
+        ServerResponseBuilder, SetEndpointRoleRequest, SetEndpointRoleResponse,
+    };
+    use kmipkit_transport::{
+        CertificateInput, ClientIdentity, ListenerTransportConfig, PrivateKeyInput, TrustSource,
+    };
+    use kmipkit_ttlv::{Item, RawTag, Structure, Value};
+
+    let item = |raw: u32, v: Value| {
+        Item::new(RawTag::new(raw).unwrap().try_checked().unwrap(), v).unwrap()
+    };
+    let structure = |items: Vec<Item>| {
+        let mut s = Structure::new();
+        for i in items {
+            s.try_push(i).unwrap();
+        }
+        s
+    };
+
+    let pki = EphemeralPki::generate().unwrap();
+    let server = pki.server_identity();
+    let listener_cfg = ListenerTransportConfig::builder("127.0.0.1", 0)
+        .listener_identity(ClientIdentity::new(
+            CertificateInput::from_der(vec![server.certificate_der().to_vec()]),
+            PrivateKeyInput::from_der(server.private_key_der().to_vec()),
+        ))
+        .trust_source(TrustSource::certificate_authorities(vec![
+            CertificateInput::from_der(vec![pki.authority_certificate_der().to_vec()]),
+        ]))
+        .build()
+        .unwrap();
+    let mut listener = ClientListener::bind_raw_tls(listener_cfg).unwrap();
+    let port = listener.port().unwrap();
+
+    let server_thread = std::thread::spawn(move || {
+        let mut conn = listener.accept(Some(PEER_TIMEOUT)).unwrap();
+        let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+        let batch = conn.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+        let items = batch.items();
+        let req_item = &items[0];
+        assert_eq!(req_item.operation(), 0x0000_0032);
+        let resp_payload = SetEndpointRoleResponse::success(EndpointRole::CLIENT)
+            .to_ttlv_payload_strict()
+            .unwrap();
+        let mut builder = ServerResponseBuilder::new();
+        builder
+            .add_success_item(
+                0x0000_0032,
+                req_item.unique_batch_item_id().map(<[u8]>::to_vec),
+                resp_payload,
+            )
+            .unwrap();
+        let resp = builder.build().unwrap();
+        conn.send_response(&resp, Some(PEER_TIMEOUT)).unwrap();
+
+        let mut initiator = conn.into_role_reversed().unwrap();
+        for version in [
+            ProtocolVersion::V2_0,
+            ProtocolVersion::V2_1,
+            ProtocolVersion::V3_0,
+        ] {
+            let dv = initiator
+                .send_discover_versions(version, &[version], &limits, Some(PEER_TIMEOUT))
+                .unwrap();
+            assert_eq!(dv.result().status().raw(), 0);
+
+            let notify_res = initiator
+                .send_notify(
+                    version,
+                    &ServerNotifyRequest::new("n-uid".to_owned(), None, Vec::new()),
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .unwrap();
+            assert_eq!(notify_res.status().raw(), 0);
+
+            let sym_obj = item(
+                0x0042_008F,
+                Value::structure(structure(vec![item(
+                    0x0042_0040,
+                    Value::structure(structure(vec![
+                        item(0x0042_0042, Value::enumeration(1)),
+                        item(
+                            0x0042_0045,
+                            Value::structure(structure(vec![item(
+                                0x0042_0043,
+                                Value::byte_string(vec![0xAB; 16]),
+                            )])),
+                        ),
+                        item(0x0042_0028, Value::enumeration(3)),
+                        item(0x0042_002A, Value::integer(128)),
+                    ])),
+                )])),
+            );
+            let put_res = initiator
+                .send_put(
+                    version,
+                    &ServerPutRequest::new(
+                        PutFunction::NEW,
+                        "put-uid".to_owned(),
+                        None,
+                        sym_obj,
+                        None,
+                    ),
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .unwrap();
+            assert_eq!(put_res.status().raw(), 0);
+
+            let q_res = initiator
+                .send_query(
+                    version,
+                    &[QueryFunction::OPERATIONS],
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .unwrap();
+            assert_eq!(q_res.result().status().raw(), 0);
+        }
+
+        let role_res = initiator
+            .send_set_endpoint_role(
+                ProtocolVersion::V2_1,
+                EndpointRole::CLIENT,
+                &limits,
+                Some(PEER_TIMEOUT),
+            )
+            .unwrap();
+        assert_eq!(role_res.result().status().raw(), 0);
+    });
+
+    let client = Client::new(
+        empty_client_configuration(),
+        transport_configuration(
+            &pki,
+            Endpoint::raw_tls("127.0.0.1", port),
+            TimeoutPolicy::default(),
+        ),
+    )
+    .unwrap();
+    let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+    let mut session = client
+        .reverse_endpoint_role(&limits, &RequestOptions::default())
+        .unwrap();
+
+    struct Handler(ServerCapabilities);
+    impl ServerRequestHandler for Handler {
+        fn handle_discover_versions(
+            &mut self,
+            request: &ServerDiscoverVersionsRequest,
+        ) -> Result<ServerDiscoverVersionsResponse, KmipOperationResult> {
+            Ok(ServerDiscoverVersionsResponse::negotiate(
+                request,
+                &[
+                    ProtocolVersion::V2_0,
+                    ProtocolVersion::V2_1,
+                    ProtocolVersion::V3_0,
+                ],
+            ))
+        }
+        fn handle_notify(
+            &mut self,
+            _request: &ServerNotifyRequest,
+        ) -> Result<ServerNotifyResponse, KmipOperationResult> {
+            Ok(ServerNotifyResponse::new())
+        }
+        fn handle_put(
+            &mut self,
+            _request: &ServerPutRequest,
+        ) -> Result<ServerPutResponse, KmipOperationResult> {
+            Ok(ServerPutResponse::new())
+        }
+        fn handle_query(
+            &mut self,
+            request: &ServerQueryRequest,
+        ) -> Result<ServerQueryResponse, KmipOperationResult> {
+            Ok(ServerQueryResponse::respond(request, &self.0))
+        }
+        fn handle_set_endpoint_role(
+            &mut self,
+            request: &SetEndpointRoleRequest,
+        ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
+            Ok(SetEndpointRoleResponse::success(request.endpoint_role()))
+        }
+    }
+
+    let mut caps = ServerCapabilities::new();
+    caps.set_operations(vec![OperationCode::Query.as_u32()]);
+    let mut handler = Handler(caps);
+    let mut dispatcher = ServerRequestDispatcher::new();
+    for _ in 0..12 {
+        let batch = session.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+        let resp = dispatcher.dispatch(&batch, &mut handler).unwrap();
+        session.send_response(&resp, Some(PEER_TIMEOUT)).unwrap();
+    }
+    let mut resumed = session.resume_client(&limits, Some(PEER_TIMEOUT)).unwrap();
+    session.close().unwrap();
+    let _ = resumed.discover_versions(kmipkit_protocol::DiscoverVersionsRequest::new(), &limits);
+    server_thread.join().unwrap();
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn s2c_initiator_enforces_critical_extensions_empty_notify_put_payloads_query_server_info_and_v3_put_replace()
+ {
+    use kmipkit_client::ClientListener;
+    use kmipkit_protocol::server_to_client::{PutFunction, ServerNotifyRequest, ServerPutRequest};
+    use kmipkit_protocol::{
+        EndpointRole, ProtocolVersion, QueryFunction, ServerResponseBuilder,
+        SetEndpointRoleResponse, UniqueIdentifier,
+    };
+    use kmipkit_transport::{
+        CertificateInput, ClientIdentity, ListenerTransportConfig, PrivateKeyInput, TrustSource,
+    };
+    use kmipkit_ttlv::codec::CodecLimits;
+    use rustls::pki_types::ServerName;
+    use rustls::{ClientConfig, ClientConnection};
+
+    let pki = EphemeralPki::generate().unwrap();
+    let server_id = pki.server_identity();
+    let listener_cfg = ListenerTransportConfig::builder("127.0.0.1", 0)
+        .listener_identity(ClientIdentity::new(
+            CertificateInput::from_der(vec![server_id.certificate_der().to_vec()]),
+            PrivateKeyInput::from_der(server_id.private_key_der().to_vec()),
+        ))
+        .trust_source(TrustSource::certificate_authorities(vec![
+            CertificateInput::from_der(vec![pki.authority_certificate_der().to_vec()]),
+        ]))
+        .build()
+        .unwrap();
+    let mut listener = ClientListener::bind_raw_tls(listener_cfg).unwrap();
+    let port = listener.port().unwrap();
+
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(
+            pki.authority_certificate_der().to_vec(),
+        ))
+        .unwrap();
+    let client_id = pki.client_identity();
+    let client_certs: Vec<CertificateDer<'static>> = client_id
+        .certificate_chain_der()
+        .into_iter()
+        .map(|d| CertificateDer::from(d.to_vec()))
+        .collect();
+    let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        client_id.private_key_der().to_vec(),
+    ));
+    let client_cfg = Arc::new(
+        ClientConfig::builder_with_provider(rustls_openssl::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(client_certs, client_key)
+            .unwrap(),
+    );
+
+    let peer = thread::spawn(move || {
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(PEER_TIMEOUT)).unwrap();
+        tcp.set_write_timeout(Some(PEER_TIMEOUT)).unwrap();
+        let conn = ClientConnection::new(
+            client_cfg,
+            ServerName::try_from("server.kmipkit.test").unwrap(),
+        )
+        .unwrap();
+        let mut tls = StreamOwned::new(conn, tcp);
+
+        // Send initial SetEndpointRole request to enter role reversal
+        let ver = structure(
+            0x0042_0069,
+            [integer(0x0042_006A, 2), integer(0x0042_006B, 1)],
+        );
+        let req_hdr = structure(0x0042_0077, [ver, integer(0x0042_000D, 1)]);
+        let req_bi = structure(
+            0x0042_000F,
+            [
+                enumeration(0x0042_005C, 0x32),
+                structure(0x0042_0079, [enumeration(0x0042_0157, 2)]),
+            ],
+        );
+        tls.write_all(&structure(0x0042_0078, [req_hdr, req_bi]))
+            .unwrap();
+        tls.flush().unwrap();
+        let _role_resp = read_ttlv_frame(&mut tls);
+
+        let build_raw_resp =
+            |version: ProtocolVersion, op: u32, extra_batch_items: Vec<Vec<u8>>| {
+                let ver = structure(
+                    0x0042_0069,
+                    [
+                        integer(0x0042_006A, version.major()),
+                        integer(0x0042_006B, version.minor()),
+                    ],
+                );
+                let hdr = if version.major() >= 3 {
+                    structure(0x0042_007A, [ver, date_time(0x0042_0092, 1)])
+                } else {
+                    structure(
+                        0x0042_007A,
+                        [ver, date_time(0x0042_0092, 1), integer(0x0042_000D, 1)],
+                    )
+                };
+                let mut bi = vec![enumeration(0x0042_005C, op), enumeration(0x0042_007F, 0)];
+                bi.extend(extra_batch_items);
+                structure(
+                    0x0042_007B,
+                    [hdr, ttlv_item(0x0042_000F, 0x01, &bi.concat())],
+                )
+            };
+        let msg_ext = |critical: bool| {
+            let vendor = ttlv_item(0x0042_009D, 0x07, b"Vendor");
+            let crit = ttlv_item(
+                0x0042_0026,
+                0x06,
+                &[0, 0, 0, 0, 0, 0, 0, u8::from(critical)],
+            );
+            let v_ext = structure(0x0042_009C, [integer(0x0054_0001, 1)]);
+            structure(0x0042_0051, [vendor, crit, v_ext])
+        };
+
+        // 1. Notify with critical extension -> rejected
+        let _ = read_ttlv_frame(&mut tls);
+        tls.write_all(&build_raw_resp(
+            ProtocolVersion::V2_1,
+            0x1B,
+            vec![msg_ext(true)],
+        ))
+        .unwrap();
+        tls.flush().unwrap();
+
+        // 2. Notify with non-critical extension -> accepted
+        let _ = read_ttlv_frame(&mut tls);
+        tls.write_all(&build_raw_resp(
+            ProtocolVersion::V2_1,
+            0x1B,
+            vec![msg_ext(false)],
+        ))
+        .unwrap();
+        tls.flush().unwrap();
+
+        // 3. Notify with empty <ResponsePayload/> -> rejected
+        let _ = read_ttlv_frame(&mut tls);
+        tls.write_all(&build_raw_resp(
+            ProtocolVersion::V2_1,
+            0x1B,
+            vec![structure(0x0042_007C, [])],
+        ))
+        .unwrap();
+        tls.flush().unwrap();
+
+        // 4. Put with empty <ResponsePayload/> -> rejected
+        let _ = read_ttlv_frame(&mut tls);
+        tls.write_all(&build_raw_resp(
+            ProtocolVersion::V2_1,
+            0x1C,
+            vec![structure(0x0042_007C, [])],
+        ))
+        .unwrap();
+        tls.flush().unwrap();
+
+        // 5. Query Server Information with VendorIdentification only -> rejected
+        let _ = read_ttlv_frame(&mut tls);
+        tls.write_all(&build_raw_resp(
+            ProtocolVersion::V2_1,
+            0x18,
+            vec![structure(
+                0x0042_007C,
+                [ttlv_item(0x0042_009D, 0x07, b"ClientVendor")],
+            )],
+        ))
+        .unwrap();
+        tls.flush().unwrap();
+
+        // 6. Query Server Information with both VendorIdentification and ServerInformation -> accepted
+        let _ = read_ttlv_frame(&mut tls);
+        tls.write_all(&build_raw_resp(
+            ProtocolVersion::V2_1,
+            0x18,
+            vec![structure(
+                0x0042_007C,
+                [
+                    ttlv_item(0x0042_009D, 0x07, b"ClientVendor"),
+                    structure(0x0042_0088, [integer(0x0054_0001, 1)]),
+                ],
+            )],
+        ))
+        .unwrap();
+        tls.flush().unwrap();
+
+        // 7. Put Replace in KMIP 3.0 with ReplacedUniqueIdentifier = Reference (0x0D)
+        let req_bytes = read_ttlv_frame(&mut tls);
+        assert!(
+            req_bytes.windows(4).any(|w| w == [0x42, 0x00, 0x76, 0x0D]),
+            "Put Replace in KMIP 3.0 must emit Replaced Unique Identifier with ItemType Reference (0x0D)"
+        );
+        tls.write_all(&build_raw_resp(ProtocolVersion::V3_0, 0x1C, vec![]))
+            .unwrap();
+        tls.flush().unwrap();
+    });
+
+    let limits = CodecLimits::defaults();
+    let mut conn = listener.accept(Some(PEER_TIMEOUT)).unwrap();
+    let batch = conn.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+    let req_item = &batch.items()[0];
+    let resp_payload = SetEndpointRoleResponse::success(EndpointRole::CLIENT)
+        .to_ttlv_payload_strict()
+        .unwrap();
+    let mut builder = ServerResponseBuilder::new();
+    builder
+        .add_success_item(
+            0x0000_0032,
+            req_item.unique_batch_item_id().map(<[u8]>::to_vec),
+            resp_payload,
+        )
+        .unwrap();
+    conn.send_response(&builder.build().unwrap(), Some(PEER_TIMEOUT))
+        .unwrap();
+
+    let mut session = conn.into_role_reversed().unwrap();
+    let notify = ServerNotifyRequest::new("obj-1".to_owned(), None, Vec::new());
+    // 1. Critical extension rejected
+    assert!(
+        session
+            .send_notify(ProtocolVersion::V2_1, &notify, &limits, Some(PEER_TIMEOUT))
+            .is_err()
+    );
+    // 2. Non-critical extension accepted
+    assert!(
+        session
+            .send_notify(ProtocolVersion::V2_1, &notify, &limits, Some(PEER_TIMEOUT))
+            .is_ok()
+    );
+    // 3. Notify empty ResponsePayload rejected
+    assert!(
+        session
+            .send_notify(ProtocolVersion::V2_1, &notify, &limits, Some(PEER_TIMEOUT))
+            .is_err()
+    );
+
+    let mut opaque_struct = Structure::new();
+    opaque_struct
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0059).unwrap().try_checked().unwrap(),
+                Value::enumeration(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    opaque_struct
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_005A).unwrap().try_checked().unwrap(),
+                Value::byte_string(vec![1, 2]),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let opaque_obj = Item::new(
+        RawTag::new(0x0042_005B).unwrap().try_checked().unwrap(),
+        Value::structure(opaque_struct),
+    )
+    .unwrap();
+    let put_new = ServerPutRequest::new(
+        PutFunction::NEW,
+        "obj-1".to_owned(),
+        None,
+        opaque_obj.try_clone().unwrap(),
+        None,
+    );
+    // 4. Put empty ResponsePayload rejected
+    assert!(
+        session
+            .send_put(ProtocolVersion::V2_1, &put_new, &limits, Some(PEER_TIMEOUT))
+            .is_err()
+    );
+
+    // 5 & 6. Query Server Information requires both VendorIdentification and ServerInformation
+    assert!(
+        session
+            .send_query(
+                ProtocolVersion::V2_1,
+                &[QueryFunction::SERVER_INFORMATION],
+                &limits,
+                Some(PEER_TIMEOUT)
+            )
+            .is_err()
+    );
+    session
+        .send_query(
+            ProtocolVersion::V2_1,
+            &[QueryFunction::SERVER_INFORMATION],
+            &limits,
+            Some(PEER_TIMEOUT),
+        )
+        .unwrap_or_else(|e| panic!("step 6 failed: {e}"));
+
+    // 7. Put Replace Reference in KMIP 3.0
+    let put_replace = ServerPutRequest::new(
+        PutFunction::REPLACE,
+        "obj-2".to_owned(),
+        None,
+        opaque_obj,
+        None,
+    )
+    .with_replaced_unique_identifier_value(UniqueIdentifier::Reference("ref-1".to_owned()));
+    assert!(
+        session
+            .send_put(
+                ProtocolVersion::V3_0,
+                &put_replace,
+                &limits,
+                Some(PEER_TIMEOUT)
+            )
+            .is_ok()
+    );
+
+    session.close().unwrap();
+    peer.join().unwrap();
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn s2c_initiator_handles_recognized_critical_extensions_rejects_pending_empty_query_and_v3_notify_uids()
+ {
+    use kmipkit_client::ClientListener;
+    use kmipkit_protocol::server_to_client::ServerNotifyRequest;
+    use kmipkit_protocol::{
+        EndpointRole, ProtocolVersion, QueryFunction, ServerResponseBuilder,
+        SetEndpointRoleResponse, UniqueIdentifier,
+    };
+    use kmipkit_transport::{
+        CertificateInput, ClientIdentity, ListenerTransportConfig, PrivateKeyInput, TrustSource,
+    };
+    use kmipkit_ttlv::codec::{CodecLimits, decode_with_limits};
+    use kmipkit_ttlv::{ItemType, Value};
+    use rustls::pki_types::ServerName;
+    use rustls::{ClientConfig, ClientConnection};
+
+    let identity =
+        extension::extension_identity(VENDOR_IDENTIFIER, EXTENSION_NAME, EXTENSION_VERSION)
+            .unwrap();
+    let compatibility = extension::compatibility(2, 0, 3, 0, "0.0.0", "99.0.0").unwrap();
+    let tag = vendor_extension_tag(EXTENSION_DISCRIMINATOR_TAG);
+    let path = extension::ttlv_path(tag).unwrap();
+    let discriminator =
+        extension::discriminator(path, Value::text_string(EXTENSION_PAYLOAD.to_owned())).unwrap();
+    let schema = extension::structure(
+        vec![extension::required(tag, extension::scalar(ItemType::TextString).unwrap()).unwrap()],
+        Vec::new(),
+        false,
+    )
+    .unwrap();
+    let def =
+        extension::extension_definition(identity, compatibility, discriminator, schema).unwrap();
+    let registry = Arc::new(client_extension_registry(vec![def], extension::defaults()).unwrap());
+
+    let pki = EphemeralPki::generate().unwrap();
+    let server_id = pki.server_identity();
+    let listener_cfg = ListenerTransportConfig::builder("127.0.0.1", 0)
+        .listener_identity(ClientIdentity::new(
+            CertificateInput::from_der(vec![server_id.certificate_der().to_vec()]),
+            PrivateKeyInput::from_der(server_id.private_key_der().to_vec()),
+        ))
+        .trust_source(TrustSource::certificate_authorities(vec![
+            CertificateInput::from_der(vec![pki.authority_certificate_der().to_vec()]),
+        ]))
+        .build()
+        .unwrap();
+    let mut listener = ClientListener::bind_raw_tls(listener_cfg).unwrap();
+    listener.set_extension_registry(Some(registry));
+    let port = listener.port().unwrap();
+
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(
+            pki.authority_certificate_der().to_vec(),
+        ))
+        .unwrap();
+    let client_id = pki.client_identity();
+    let client_certs: Vec<CertificateDer<'static>> = client_id
+        .certificate_chain_der()
+        .into_iter()
+        .map(|d| CertificateDer::from(d.to_vec()))
+        .collect();
+    let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        client_id.private_key_der().to_vec(),
+    ));
+    let client_cfg = Arc::new(
+        ClientConfig::builder_with_provider(rustls_openssl::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(client_certs, client_key)
+            .unwrap(),
+    );
+
+    let limits = CodecLimits::defaults();
+    let peer = thread::spawn(move || {
+        let peer_limits = CodecLimits::defaults();
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let conn = ClientConnection::new(
+            client_cfg,
+            ServerName::try_from("server.kmipkit.test").unwrap(),
+        )
+        .unwrap();
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+
+        let read_frame = |s: &mut rustls::StreamOwned<ClientConnection, std::net::TcpStream>| {
+            let mut hdr = [0u8; 8];
+            s.read_exact(&mut hdr).unwrap();
+            let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+            let pad = (8 - (len % 8)) % 8;
+            let mut body = vec![0u8; len + pad];
+            s.read_exact(&mut body).unwrap();
+            let mut full = Vec::with_capacity(8 + body.len());
+            full.extend_from_slice(&hdr);
+            full.extend_from_slice(&body);
+            full
+        };
+        let encode_resp = |version: ProtocolVersion, op: u32, status: u32, extra_bytes: Vec<u8>| {
+            let pv = [
+                ttlv_item(0x0042_006A, 0x02, &i32::from(version.major()).to_be_bytes()),
+                ttlv_item(0x0042_006B, 0x02, &i32::from(version.minor()).to_be_bytes()),
+            ]
+            .concat();
+            let mut header = ttlv_item(0x0042_0069, 0x01, &pv);
+            header.extend_from_slice(&ttlv_item(0x0042_0092, 0x09, &1i64.to_be_bytes()));
+            if version.major() < 3 {
+                header.extend_from_slice(&ttlv_item(0x0042_000D, 0x02, &1i32.to_be_bytes()));
+            }
+            let mut bi = Vec::new();
+            bi.extend_from_slice(&ttlv_item(0x0042_005C, 0x05, &op.to_be_bytes()));
+            bi.extend_from_slice(&ttlv_item(0x0042_007F, 0x05, &status.to_be_bytes()));
+            bi.extend_from_slice(&extra_bytes);
+            let body = [
+                ttlv_item(0x0042_007A, 0x01, &header),
+                ttlv_item(0x0042_000F, 0x01, &bi),
+            ]
+            .concat();
+            ttlv_item(0x0042_007B, 0x01, &body)
+        };
+        let make_msg_ext = |vendor: &str, critical: bool| {
+            let v_ext = ttlv_item(
+                EXTENSION_DISCRIMINATOR_TAG,
+                0x07,
+                EXTENSION_PAYLOAD.as_bytes(),
+            );
+            let ext = [
+                ttlv_item(0x0042_009D, 0x07, vendor.as_bytes()),
+                ttlv_item(
+                    0x0042_0026,
+                    0x06,
+                    &u64::from(u8::from(critical)).to_be_bytes(),
+                ),
+                ttlv_item(0x0042_009C, 0x01, &v_ext),
+            ]
+            .concat();
+            ttlv_item(0x0042_0051, 0x01, &ext)
+        };
+
+        // Initial SetEndpointRole(Client) handshake to enter RoleReversedSession
+        let pv = [
+            ttlv_item(0x0042_006A, 0x02, &2i32.to_be_bytes()),
+            ttlv_item(0x0042_006B, 0x02, &1i32.to_be_bytes()),
+        ]
+        .concat();
+        let req_hdr = [
+            ttlv_item(0x0042_0069, 0x01, &pv),
+            ttlv_item(0x0042_000D, 0x02, &1i32.to_be_bytes()),
+        ]
+        .concat();
+        let ser_bi = [
+            ttlv_item(0x0042_005C, 0x05, &0x32u32.to_be_bytes()),
+            ttlv_item(
+                0x0042_0079,
+                0x01,
+                &ttlv_item(0x0042_00DB, 0x05, &2u32.to_be_bytes()),
+            ),
+        ]
+        .concat();
+        let req_bytes = ttlv_item(
+            0x0042_0078,
+            0x01,
+            &[
+                ttlv_item(0x0042_0077, 0x01, &req_hdr),
+                ttlv_item(0x0042_000F, 0x01, &ser_bi),
+            ]
+            .concat(),
+        );
+        tls.write_all(&req_bytes).unwrap();
+        tls.flush().unwrap();
+        let _ = read_frame(&mut tls);
+
+        for version in [
+            ProtocolVersion::V2_0,
+            ProtocolVersion::V2_1,
+            ProtocolVersion::V3_0,
+        ] {
+            // 1. Recognized critical extension on Notify -> accepted
+            let _ = read_frame(&mut tls);
+            tls.write_all(&encode_resp(
+                version,
+                0x1B,
+                0,
+                make_msg_ext(VENDOR_IDENTIFIER, true),
+            ))
+            .unwrap();
+            tls.flush().unwrap();
+
+            // 2. Unknown critical extension on Notify -> rejected
+            let _ = read_frame(&mut tls);
+            tls.write_all(&encode_resp(
+                version,
+                0x1B,
+                0,
+                make_msg_ext("com.example.unknown.s2c", true),
+            ))
+            .unwrap();
+            tls.flush().unwrap();
+
+            // 3. Unknown non-critical extension on Notify -> accepted
+            let _ = read_frame(&mut tls);
+            tls.write_all(&encode_resp(
+                version,
+                0x1B,
+                0,
+                make_msg_ext("com.example.unknown.s2c", false),
+            ))
+            .unwrap();
+            tls.flush().unwrap();
+
+            // 4. Synchronous Notify receiving Operation Pending (with & without correlation) -> rejected
+            let _ = read_frame(&mut tls);
+            tls.write_all(&encode_resp(
+                version,
+                0x1B,
+                2,
+                ttlv_item(0x0042_0006, 0x08, &[1, 2, 3]),
+            ))
+            .unwrap();
+            tls.flush().unwrap();
+
+            let _ = read_frame(&mut tls);
+            tls.write_all(&encode_resp(version, 0x1B, 2, Vec::new()))
+                .unwrap();
+            tls.flush().unwrap();
+
+            // 5. Synchronous SetEndpointRole / Query / DiscoverVersions receiving Operation Pending -> rejected
+            for op in [0x32u32, 0x18u32, 0x1Eu32] {
+                let _ = read_frame(&mut tls);
+                tls.write_all(&encode_resp(
+                    version,
+                    op,
+                    2,
+                    ttlv_item(0x0042_0006, 0x08, &[9]),
+                ))
+                .unwrap();
+                tls.flush().unwrap();
+            }
+        }
+
+        // 6. KMIP 3.0 Notify end-to-end with Identifier (0x0C), Reference (0x0D), NameReference (0x0E)
+        for expected_type in [
+            ItemType::Identifier,
+            ItemType::Reference,
+            ItemType::NameReference,
+        ] {
+            let req_bytes = read_frame(&mut tls);
+            let decoded = decode_with_limits(&req_bytes, &peer_limits).unwrap();
+            let mut found_type = None;
+            decoded.with_value(|v| {
+                if let kmipkit_ttlv::ValueView::Structure(msg) = v {
+                    for child in msg.children() {
+                        if child.tag().raw() == 0x0042_000F {
+                            child.with_value(|bi| {
+                                if let kmipkit_ttlv::ValueView::Structure(bi_st) = bi {
+                                    for f in bi_st.children() {
+                                        if f.tag().raw() == 0x0042_0079 {
+                                            f.with_value(|rp| {
+                                                if let kmipkit_ttlv::ValueView::Structure(rp_st) =
+                                                    rp
+                                                {
+                                                    for pf in rp_st.children() {
+                                                        if pf.tag().raw() == 0x0042_0094 {
+                                                            found_type = Some(pf.item_type());
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
+            });
+            assert_eq!(found_type, Some(expected_type));
+            tls.write_all(&encode_resp(ProtocolVersion::V3_0, 0x1B, 0, Vec::new()))
+                .unwrap();
+            tls.flush().unwrap();
+        }
+    });
+
+    let mut conn = listener.accept(Some(PEER_TIMEOUT)).unwrap();
+    let batch = conn.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+    let req_item = &batch.items()[0];
+    let resp_payload = SetEndpointRoleResponse::success(EndpointRole::CLIENT)
+        .to_ttlv_payload_strict()
+        .unwrap();
+    let mut builder = ServerResponseBuilder::new();
+    builder
+        .add_success_item(
+            0x0000_0032,
+            req_item.unique_batch_item_id().map(<[u8]>::to_vec),
+            resp_payload,
+        )
+        .unwrap();
+    conn.send_response(&builder.build().unwrap(), Some(PEER_TIMEOUT))
+        .unwrap();
+
+    let mut session = conn.into_role_reversed().unwrap();
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // Empty Query rejected locally before touching socket
+        assert!(
+            session
+                .send_query(version, &[], &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+
+        let notify_ok = ServerNotifyRequest::new("obj-1".to_owned(), None, Vec::new());
+        session
+            .send_notify(version, &notify_ok, &limits, Some(PEER_TIMEOUT))
+            .unwrap_or_else(|e| panic!("recognized critical ext failed for {version:?}: {e}"));
+        assert!(
+            session
+                .send_notify(version, &notify_ok, &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+        assert!(
+            session
+                .send_notify(version, &notify_ok, &limits, Some(PEER_TIMEOUT))
+                .is_ok()
+        );
+        assert!(
+            session
+                .send_notify(version, &notify_ok, &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+        assert!(
+            session
+                .send_notify(version, &notify_ok, &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+        assert!(
+            session
+                .send_set_endpoint_role(version, EndpointRole::SERVER, &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+        assert!(
+            session
+                .send_query(
+                    version,
+                    &[QueryFunction::OPERATIONS],
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .send_discover_versions(version, &[version], &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+    }
+
+    for uid in [
+        UniqueIdentifier::Identifier("id-v3".to_owned()),
+        UniqueIdentifier::Reference("ref-v3".to_owned()),
+        UniqueIdentifier::NameReference("name-v3".to_owned()),
+    ] {
+        let req = ServerNotifyRequest::new("fallback".to_owned(), None, Vec::new())
+            .with_unique_identifier_value(uid);
+        assert!(
+            session
+                .send_notify(ProtocolVersion::V3_0, &req, &limits, Some(PEER_TIMEOUT))
+                .is_ok()
+        );
+    }
+
+    session.close().unwrap();
+    peer.join().unwrap();
+}
+
+#[test]
+fn s2c_typed_put_notify_endpoint_role_and_operation_undone_end_to_end() {
+    use kmipkit_client::ClientListener;
+    use kmipkit_protocol::{
+        AttributeReference, AttributeSet, EndpointRole, ManagedObject, ObjectType, OpaqueObject,
+        ProtocolVersion, PutFunction, QueryFunction, ServerResponseBuilder,
+        SetEndpointRoleResponse, UniqueIdentifier,
+    };
+    use kmipkit_transport::ListenerTransportConfig;
+    use kmipkit_ttlv::codec::{CodecLimits, decode as decode_ttlv};
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
+    use rustls::{ClientConfig, ClientConnection, RootCertStore};
+    use std::io::{Read as _, Write as _};
+    use std::thread;
+
+    let pki = EphemeralPki::generate().unwrap();
+    let server_id = pki.server_identity();
+    let listener_cfg = ListenerTransportConfig::builder("127.0.0.1", 0)
+        .listener_identity(ClientIdentity::new(
+            CertificateInput::from_der(vec![server_id.certificate_der().to_vec()]),
+            PrivateKeyInput::from_der(server_id.private_key_der().to_vec()),
+        ))
+        .trust_source(TrustSource::certificate_authorities(vec![
+            CertificateInput::from_der(vec![pki.authority_certificate_der().to_vec()]),
+        ]))
+        .build()
+        .unwrap();
+    let mut listener = ClientListener::bind_raw_tls(listener_cfg).unwrap();
+    let port = listener.port().unwrap();
+
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(
+            pki.authority_certificate_der().to_vec(),
+        ))
+        .unwrap();
+    let client_id = pki.client_identity();
+    let client_certs: Vec<CertificateDer<'static>> = client_id
+        .certificate_chain_der()
+        .into_iter()
+        .map(|d| CertificateDer::from(d.to_vec()))
+        .collect();
+    let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        client_id.private_key_der().to_vec(),
+    ));
+    let client_cfg = Arc::new(
+        ClientConfig::builder_with_provider(rustls_openssl::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(client_certs, client_key)
+            .unwrap(),
+    );
+
+    let limits = CodecLimits::defaults();
+    let peer = thread::spawn(move || {
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let conn = ClientConnection::new(
+            client_cfg,
+            ServerName::try_from("server.kmipkit.test").unwrap(),
+        )
+        .unwrap();
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+
+        let read_frame = |s: &mut rustls::StreamOwned<ClientConnection, std::net::TcpStream>| {
+            let mut hdr = [0u8; 8];
+            s.read_exact(&mut hdr).unwrap();
+            let len = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+            let pad = (8 - (len % 8)) % 8;
+            let mut body = vec![0u8; len + pad];
+            s.read_exact(&mut body).unwrap();
+            let mut full = Vec::with_capacity(8 + body.len());
+            full.extend_from_slice(&hdr);
+            full.extend_from_slice(&body);
+            full
+        };
+        let encode_resp = |version: ProtocolVersion, op: u32, status: u32, extra_bytes: Vec<u8>| {
+            let pv = [
+                ttlv_item(0x0042_006A, 0x02, &i32::from(version.major()).to_be_bytes()),
+                ttlv_item(0x0042_006B, 0x02, &i32::from(version.minor()).to_be_bytes()),
+            ]
+            .concat();
+            let mut header = ttlv_item(0x0042_0069, 0x01, &pv);
+            header.extend_from_slice(&ttlv_item(0x0042_0092, 0x09, &1i64.to_be_bytes()));
+            if version.major() < 3 {
+                header.extend_from_slice(&ttlv_item(0x0042_000D, 0x02, &1i32.to_be_bytes()));
+            }
+            let mut bi = Vec::new();
+            bi.extend_from_slice(&ttlv_item(0x0042_005C, 0x05, &op.to_be_bytes()));
+            bi.extend_from_slice(&ttlv_item(0x0042_007F, 0x05, &status.to_be_bytes()));
+            bi.extend_from_slice(&extra_bytes);
+            let body = [
+                ttlv_item(0x0042_007A, 0x01, &header),
+                ttlv_item(0x0042_000F, 0x01, &bi),
+            ]
+            .concat();
+            ttlv_item(0x0042_007B, 0x01, &body)
+        };
+
+        // Initial SetEndpointRole(Client) handshake
+        let pv = [
+            ttlv_item(0x0042_006A, 0x02, &2i32.to_be_bytes()),
+            ttlv_item(0x0042_006B, 0x02, &1i32.to_be_bytes()),
+        ]
+        .concat();
+        let req_hdr = [
+            ttlv_item(0x0042_0069, 0x01, &pv),
+            ttlv_item(0x0042_000D, 0x02, &1i32.to_be_bytes()),
+        ]
+        .concat();
+        let ser_bi = [
+            ttlv_item(0x0042_005C, 0x05, &0x32u32.to_be_bytes()),
+            ttlv_item(
+                0x0042_0079,
+                0x01,
+                &ttlv_item(0x0042_0151, 0x05, &2u32.to_be_bytes()),
+            ),
+        ]
+        .concat();
+        let req_bytes = ttlv_item(
+            0x0042_0078,
+            0x01,
+            &[
+                ttlv_item(0x0042_0077, 0x01, &req_hdr),
+                ttlv_item(0x0042_000F, 0x01, &ser_bi),
+            ]
+            .concat(),
+        );
+        tls.write_all(&req_bytes).unwrap();
+        tls.flush().unwrap();
+        let _ = read_frame(&mut tls);
+
+        for version in [
+            ProtocolVersion::V2_0,
+            ProtocolVersion::V2_1,
+            ProtocolVersion::V3_0,
+        ] {
+            // 1. Valid EndpointRole (SERVER = 2) -> Success
+            let _ = read_frame(&mut tls);
+            tls.write_all(&encode_resp(
+                version,
+                0x32,
+                0,
+                ttlv_item(
+                    0x0042_007C,
+                    0x01,
+                    &ttlv_item(0x0042_0151, 0x05, &2u32.to_be_bytes()),
+                ),
+            ))
+            .unwrap();
+            tls.flush().unwrap();
+
+            // 2. Single S2C OperationUndone (status=3) rejected on all 5 S2C operations
+            for op in [0x1Bu32, 0x1Cu32, 0x18u32, 0x1Eu32, 0x32u32] {
+                let _ = read_frame(&mut tls);
+                tls.write_all(&encode_resp(version, op, 3, Vec::new()))
+                    .unwrap();
+                tls.flush().unwrap();
+            }
+
+            // 3. send_put_typed (New & Replace) -> verify decoded wire request & return Success
+            for _ in 0..2 {
+                let frame = read_frame(&mut tls);
+                let decoded = decode_ttlv(&frame).unwrap();
+                assert_eq!(decoded.tag().raw(), 0x0042_0078);
+                tls.write_all(&encode_resp(version, 0x1C, 0, Vec::new()))
+                    .unwrap();
+                tls.flush().unwrap();
+            }
+
+            // 4. send_notify_typed -> verify decoded wire request & return Success
+            let frame = read_frame(&mut tls);
+            let decoded = decode_ttlv(&frame).unwrap();
+            assert_eq!(decoded.tag().raw(), 0x0042_0078);
+            tls.write_all(&encode_resp(version, 0x1B, 0, Vec::new()))
+                .unwrap();
+            tls.flush().unwrap();
+        }
+    });
+
+    let mut conn = listener.accept(Some(PEER_TIMEOUT)).unwrap();
+    let batch = conn.recv_batch(&limits, Some(PEER_TIMEOUT)).unwrap();
+    let req_item = &batch.items()[0];
+    let resp_payload = SetEndpointRoleResponse::success(EndpointRole::CLIENT)
+        .to_ttlv_payload_strict()
+        .unwrap();
+    let mut builder = ServerResponseBuilder::new();
+    builder
+        .add_success_item(
+            0x0000_0032,
+            req_item.unique_batch_item_id().map(<[u8]>::to_vec),
+            resp_payload,
+        )
+        .unwrap();
+    conn.send_response(&builder.build().unwrap(), Some(PEER_TIMEOUT))
+        .unwrap();
+
+    let mut session = conn.into_role_reversed().unwrap();
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        // 1. EndpointRole validation: 0 and 3 rejected locally before socket; SERVER (2) succeeds
+        assert!(
+            session
+                .send_set_endpoint_role(
+                    version,
+                    EndpointRole::from_raw(0),
+                    &limits,
+                    Some(PEER_TIMEOUT)
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .send_set_endpoint_role(
+                    version,
+                    EndpointRole::from_raw(3),
+                    &limits,
+                    Some(PEER_TIMEOUT)
+                )
+                .is_err()
+        );
+        session
+            .send_set_endpoint_role(version, EndpointRole::SERVER, &limits, Some(PEER_TIMEOUT))
+            .unwrap();
+
+        let uid = if version == ProtocolVersion::V3_0 {
+            UniqueIdentifier::Identifier("obj-s2c".to_owned())
+        } else {
+            UniqueIdentifier::TextString("obj-s2c".to_owned())
+        };
+        let make_opaque = || {
+            ManagedObject::try_from_item(
+                ObjectType::from_raw(8),
+                OpaqueObject::try_new(0x8000_0001, vec![0xAA, 0xBB])
+                    .unwrap()
+                    .into_item(),
+            )
+            .unwrap()
+        };
+
+        // 2. Single S2C OperationUndone rejected on Notify, Put, Query, DiscoverVersions, SetEndpointRole
+        assert!(
+            session
+                .send_notify_typed(
+                    version,
+                    uid.clone(),
+                    None,
+                    Vec::new(),
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .send_put_typed(
+                    version,
+                    PutFunction::NEW,
+                    uid.clone(),
+                    None,
+                    make_opaque(),
+                    None,
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .send_query(
+                    version,
+                    &[QueryFunction::OPERATIONS],
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .is_err()
+        );
+        assert!(
+            session
+                .send_discover_versions(version, &[version], &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+        assert!(
+            session
+                .send_set_endpoint_role(version, EndpointRole::SERVER, &limits, Some(PEER_TIMEOUT))
+                .is_err()
+        );
+
+        // 3. send_put_typed (New with AttributeSet & Replace with ReplacedUniqueIdentifier)
+        let mut put_attrs = AttributeSet::new();
+        put_attrs
+            .try_push_typed(
+                kmipkit_protocol::Attribute::<
+                    kmipkit_protocol::attribute::typed::CryptographicUsageMask,
+                >::new(0x0C)
+                .unwrap(),
+            )
+            .unwrap();
+        session
+            .send_put_typed(
+                version,
+                PutFunction::NEW,
+                uid.clone(),
+                None,
+                make_opaque(),
+                Some(put_attrs),
+                &limits,
+                Some(PEER_TIMEOUT),
+            )
+            .unwrap();
+
+        let rep_uid = if version == ProtocolVersion::V3_0 {
+            UniqueIdentifier::Reference("rep-s2c".to_owned())
+        } else {
+            UniqueIdentifier::TextString("rep-s2c".to_owned())
+        };
+        session
+            .send_put_typed(
+                version,
+                PutFunction::REPLACE,
+                uid.clone(),
+                Some(rep_uid),
+                make_opaque(),
+                None,
+                &limits,
+                Some(PEER_TIMEOUT),
+            )
+            .unwrap();
+
+        // 4. send_notify_typed: missing LastChangeDate rejected locally; with LastChangeDate + AttributeReference succeeds
+        let mut bad_notify_attrs = AttributeSet::new();
+        bad_notify_attrs
+            .try_push_typed(
+                kmipkit_protocol::Attribute::<
+                    kmipkit_protocol::attribute::typed::CryptographicUsageMask,
+                >::new(0x04)
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(
+            session
+                .send_notify_typed(
+                    version,
+                    uid.clone(),
+                    Some(bad_notify_attrs),
+                    Vec::new(),
+                    &limits,
+                    Some(PEER_TIMEOUT),
+                )
+                .is_err()
+        );
+
+        let mut ok_notify_attrs = AttributeSet::new();
+        ok_notify_attrs
+            .try_push_typed(
+                kmipkit_protocol::Attribute::<kmipkit_protocol::attribute::typed::LastChangeDate>::new(
+                    1_700_000_000,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        ok_notify_attrs
+            .try_push_typed(
+                kmipkit_protocol::Attribute::<
+                    kmipkit_protocol::attribute::typed::CryptographicUsageMask,
+                >::new(0x04)
+                .unwrap(),
+            )
+            .unwrap();
+        let attr_refs = vec![
+            AttributeReference::tag(0x0042_002A),
+            AttributeReference::name("x", "custom-attr"),
+        ];
+        session
+            .send_notify_typed(
+                version,
+                uid,
+                Some(ok_notify_attrs),
+                attr_refs,
+                &limits,
+                Some(PEER_TIMEOUT),
+            )
+            .unwrap();
+    }
+
+    session.close().unwrap();
+    peer.join().unwrap();
+}

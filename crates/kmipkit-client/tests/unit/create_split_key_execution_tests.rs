@@ -341,7 +341,7 @@ fn request_operation(request: &[u8]) -> u32 {
 fn empty_request() -> CreateSplitKeyRequest {
     CreateSplitKeyRequest::new(
         ObjectType::from_raw(7),
-        3,
+        2,
         2,
         SplitKeyMethod::XOR,
         AttributeSet::new(),
@@ -397,7 +397,7 @@ fn create_split_key_preserves_more_than_one_hundred_thousand_response_identifier
     let payload = test_structure((0..identifier_count).map(|index| {
         test_item(
             UNIQUE_IDENTIFIER,
-            Value::integer(i32::try_from(index).expect("fixture index fits in Integer")),
+            Value::text_string(format!("split-{index}")),
         )
     }));
     let response = response_bytes_with_limits(
@@ -414,19 +414,32 @@ fn create_split_key_preserves_more_than_one_hundred_thousand_response_identifier
     let (transport, _) = bounded_transport(response);
     let mut client = Client::for_test(transport);
 
+    let request = CreateSplitKeyRequest::new(
+        ObjectType::from_raw(7),
+        i32::try_from(identifier_count).expect("identifier count fits i32"),
+        2,
+        SplitKeyMethod::XOR,
+        AttributeSet::new(),
+    );
     let response = client
-        .create_split_key(empty_request(), &limits)
+        .create_split_key(request, &limits)
         .expect("Rust client preserves all identifiers accepted by configured decoder limits");
     let ClientBatchOutcome::CreateSplitKeyCompleted(typed) = response.outcome() else {
         panic!("successful Create Split Key has its typed result");
     };
     let identifiers = typed.unique_identifiers();
     assert_eq!(identifiers.len(), identifier_count);
-    assert_eq!(identifiers[0], UniqueIdentifier::Integer(0));
-    assert_eq!(identifiers[50_000], UniqueIdentifier::Integer(50_000));
+    assert_eq!(
+        identifiers[0],
+        UniqueIdentifier::TextString("split-0".to_owned())
+    );
+    assert_eq!(
+        identifiers[50_000],
+        UniqueIdentifier::TextString("split-50000".to_owned())
+    );
     assert_eq!(
         identifiers[identifier_count - 1],
-        UniqueIdentifier::Integer(100_000)
+        UniqueIdentifier::TextString(format!("split-{}", identifier_count - 1))
     );
 }
 

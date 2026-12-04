@@ -235,7 +235,7 @@ fn kem_requests_emit_optional_members_in_table_order_and_preserve_unknown_parame
 fn response_parsers_extract_success_fields_and_reject_another_operation() {
     let group_payload = structure([item(
         UNIQUE_IDENTIFIER,
-        Value::text_string("created-group".to_owned()),
+        Value::identifier("created-group".to_owned()),
     )]);
     let group_message = successful_response(0x3C, group_payload);
     let group_item = group_message
@@ -247,7 +247,7 @@ fn response_parsers_extract_success_fields_and_reject_another_operation() {
     assert_eq!(group_response.result().status().raw(), 0);
     assert_eq!(
         group_response.unique_identifier(),
-        Some(&UniqueIdentifier::TextString("created-group".to_owned()))
+        Some(&UniqueIdentifier::Identifier("created-group".to_owned()))
     );
     assert!(matches!(
         CreateUserResponse::try_from_response_item(group_item),
@@ -255,7 +255,10 @@ fn response_parsers_extract_success_fields_and_reject_another_operation() {
     ));
 
     let encapsulate_payload = structure([
-        item(UNIQUE_IDENTIFIER, Value::enumeration(0x8000_0001)),
+        item(
+            UNIQUE_IDENTIFIER,
+            Value::identifier("encap-secret".to_owned()),
+        ),
         item(DATA, Value::byte_string(vec![0xAA, 0xBB])),
     ]);
     let encapsulate_message = successful_response(0x41, encapsulate_payload);
@@ -311,7 +314,7 @@ fn decapsulate_response_rejects_data_and_retains_unknown_extensions() {
     let valid_payload = structure([
         item(
             UNIQUE_IDENTIFIER,
-            Value::text_string("secret-object".to_owned()),
+            Value::identifier("secret-object".to_owned()),
         ),
         item(extension_tag, Value::byte_string(vec![0xA5])),
     ]);

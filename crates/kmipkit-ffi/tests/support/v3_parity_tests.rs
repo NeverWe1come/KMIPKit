@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
-    KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER, KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
-    kmipkit_s2c_capabilities_v1_t, kmipkit_s2c_operation_result_v1_t,
-    kmipkit_server_request_handler_v1_t, kmipkit_server_request_handler_v2_t,
-    kmipkit_server_request_handler_v3_t,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION, KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+    KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING, kmipkit_s2c_capabilities_v1_t,
+    kmipkit_s2c_operation_result_v1_t, kmipkit_server_request_handler_v1_t,
+    kmipkit_server_request_handler_v2_t, kmipkit_server_request_handler_v3_t,
 };
 use std::ptr;
 
@@ -50,6 +51,64 @@ fn test_unique_identifier_v1_identifier_roundtrip() {
         std::slice::from_raw_parts(output.text_data, test_c_abi_usize(output.text_length))
     };
     assert_eq!(output_slice, text);
+}
+
+#[test]
+fn test_unique_identifier_v1_reference_kinds_roundtrip() {
+    let text = b"key-reference";
+    for (kind, expected) in [
+        (
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+            kmipkit_protocol::UniqueIdentifier::Reference("key-reference".to_owned()),
+        ),
+        (
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+            kmipkit_protocol::UniqueIdentifier::NameReference("key-reference".to_owned()),
+        ),
+    ] {
+        let input = kmipkit_unique_identifier_v1_t {
+            struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+            abi_version: 1,
+            kind,
+            reserved: 0,
+            text_data: text.as_ptr(),
+            text_length: text.len() as u64,
+            enumeration_value: 0,
+            integer_value: 0,
+        };
+        let parsed = copy_unique_identifier(&raw const input)
+            .expect("valid identifier")
+            .expect("some identifier");
+        assert_eq!(parsed, expected);
+
+        let mut output: kmipkit_unique_identifier_v1_t = unsafe { std::mem::zeroed() };
+        output.struct_size = test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>();
+        output.abi_version = 1;
+        client_abi::write_unique_identifier_v1(&raw mut output, Some(&parsed))
+            .expect("write succeeds");
+        assert_eq!(output.kind, kind);
+    }
+}
+
+#[test]
+fn test_attribute_operations_accept_an_id_placeholder_identifier() {
+    let placeholder = kmipkit_unique_identifier_v1_t {
+        struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+        abi_version: 1,
+        kind: KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION,
+        reserved: 0,
+        text_data: ptr::null(),
+        text_length: 0,
+        enumeration_value: 1,
+        integer_value: 0,
+    };
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_batch_item_get_attribute_list(&raw const placeholder, &raw mut item),
+        SUCCESS
+    );
+    assert!(!item.is_null());
+    kmipkit_client_batch_item_release(item);
 }
 
 #[test]
@@ -276,6 +335,120 @@ fn test_cryptographic_parameters_v2_ffi() {
 }
 
 #[test]
+fn test_cryptographic_parameters_v3_ffi() {
+    let mut fields: kmipkit_cryptographic_parameters_fields_v3_t = unsafe { std::mem::zeroed() };
+    fields.struct_size = test_c_abi_struct_size::<kmipkit_cryptographic_parameters_fields_v3_t>();
+    fields.abi_version = 3;
+    fields.kem_algorithm_present = 1;
+    fields.kem_algorithm = 2;
+    fields.internal_present = 1;
+    fields.internal = 1;
+    fields.external_mu_present = 1;
+    fields.external_mu = 0;
+    let random = [0xAA_u8, 0xBB, 0xCC, 0xDD];
+    fields.random_present = 1;
+    fields.random = random.as_ptr();
+    fields.random_length = random.len() as u64;
+
+    let mut params = ptr::null_mut();
+    assert_eq!(
+        unsafe {
+            cryptographic_parameters::kmipkit_cryptographic_parameters_from_fields_v3(
+                &raw const fields,
+                &raw mut params,
+            )
+        },
+        SUCCESS
+    );
+    assert!(!params.is_null());
+
+    let mut out_fields: kmipkit_cryptographic_parameters_fields_v3_t =
+        unsafe { std::mem::zeroed() };
+    out_fields.struct_size =
+        test_c_abi_struct_size::<kmipkit_cryptographic_parameters_fields_v3_t>();
+    out_fields.abi_version = 3;
+    assert_eq!(
+        unsafe {
+            cryptographic_parameters::kmipkit_cryptographic_parameters_read_fields_v3(
+                params,
+                &raw mut out_fields,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(out_fields.kem_algorithm_present, 1);
+    assert_eq!(out_fields.kem_algorithm, 2);
+    assert_eq!(out_fields.internal_present, 1);
+    assert_eq!(out_fields.internal, 1);
+    assert_eq!(out_fields.external_mu_present, 1);
+    assert_eq!(out_fields.external_mu, 0);
+    assert_eq!(out_fields.random_present, 1);
+    assert_eq!(out_fields.random_length, 4);
+    let read_random = unsafe {
+        std::slice::from_raw_parts(
+            out_fields.random,
+            usize::try_from(out_fields.random_length).expect("random length fits in usize"),
+        )
+    };
+    assert_eq!(read_random, &random);
+
+    cryptographic_parameters::kmipkit_cryptographic_parameters_release(params);
+}
+
+#[test]
+fn test_revoke_request_without_reason_v2_ffi() {
+    let uid_text = b"kmip30-revoke-key";
+    let uid = kmipkit_unique_identifier_v1_t {
+        struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+        abi_version: 1,
+        kind: 1,
+        reserved: 0,
+        text_data: uid_text.as_ptr(),
+        text_length: uid_text.len() as u64,
+        enumeration_value: 0,
+        integer_value: 0,
+    };
+    let mut req = ptr::null_mut();
+    assert_eq!(
+        crate::extension_registry::kmipkit_revoke_request_create_v2(
+            &raw const uid,
+            ptr::null_mut(),
+            0,
+            0,
+            &raw mut req,
+        ),
+        SUCCESS
+    );
+    assert!(!req.is_null());
+
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        crate::extension_registry::kmipkit_client_batch_item_revoke(req, &raw mut item),
+        SUCCESS
+    );
+    assert!(!item.is_null());
+    crate::extension_registry::kmipkit_client_batch_item_release(item);
+
+    let mut bad_req = ptr::null_mut();
+    assert_eq!(
+        crate::extension_registry::kmipkit_revoke_request_create_v2(
+            &raw const uid,
+            ptr::null_mut(),
+            1,
+            1_700_000_000,
+            &raw mut bad_req,
+        ),
+        SUCCESS
+    );
+    let mut bad_item = ptr::null_mut();
+    assert_ne!(
+        crate::extension_registry::kmipkit_client_batch_item_revoke(bad_req, &raw mut bad_item),
+        SUCCESS
+    );
+    assert!(bad_item.is_null());
+}
+
+#[test]
 fn cryptographic_parameters_v2_rejects_oversized_optional_material() {
     for (context_string, input_key_material) in [(true, false), (false, true)] {
         let mut fields: kmipkit_cryptographic_parameters_fields_v2_t =
@@ -422,6 +595,17 @@ fn test_set_endpoint_role_item_ffi() {
             1, // Client
             vendor.as_ptr(),
             vendor.len() as u64,
+            &raw mut item,
+        ),
+        ERROR_INVALID_INPUT
+    );
+    assert!(item.is_null());
+
+    assert_eq!(
+        client_abi::kmipkit_client_batch_item_set_endpoint_role(
+            1, // Client
+            ptr::null(),
+            0,
             &raw mut item,
         ),
         SUCCESS
@@ -580,7 +764,6 @@ static PUT_V1_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 static QUERY_V1_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static PUT_V3_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static QUERY_V3_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 static FAIL_MSG: &[u8] = b"Custom Failure From C Handler";
 
 unsafe extern "C" fn test_put_callback_v3(
@@ -753,9 +936,9 @@ fn test_s2c_put_and_query_callbacks_with_real_payloads() {
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0070, 0x05, &2u32.to_be_bytes())); // PutFunction Replace
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0094, 0x07, b"sym-key-uid"));
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0076, 0x07, b"replaced-sym-uid"));
-    // Managed Object: SymmetricKey (0x0042_008F)
-    let sym_obj = ttlv_test_item(0x0042_0057, 0x05, &2u32.to_be_bytes()); // ObjectType: SymmetricKey
-    put_payload.extend_from_slice(&ttlv_test_item(0x0042_008F, 0x01, &sym_obj));
+    let mut opaque = ttlv_test_item(0x0042_0059, 0x05, &0x8000_0001u32.to_be_bytes());
+    opaque.extend_from_slice(&ttlv_test_item(0x0042_005a, 0x08, &[1]));
+    put_payload.extend_from_slice(&ttlv_test_item(0x0042_005b, 0x01, &opaque));
     // Attributes (0x0042_0125)
     let attr_inner = ttlv_test_item(0x0042_0030, 0x07, b"TestKey");
     put_payload.extend_from_slice(&ttlv_test_item(0x0042_0125, 0x01, &attr_inner));
@@ -1047,7 +1230,7 @@ fn test_s2c_put_and_query_callbacks_with_real_payloads() {
         panic!("expected ResponseMessage");
     };
     let items: Vec<_> = resp_msg.batch_items().collect();
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 1);
     assert_eq!(
         items[0].result_status(),
         Some(kmipkit_protocol::ResultStatus::from_raw(1))
@@ -1282,10 +1465,24 @@ fn test_s2c_query_deliberately_empty_capabilities() {
     };
 
     let mut st = ptr::null_mut();
-    // Request Operations (0x01) and Objects (0x02)
+    // Operations (0x01), Objects (0x02), and Server Information (0x04) must not emit empty Success
+    for mask in [0x01u32, 0x02, 0x03, 0x04] {
+        st = ptr::null_mut();
+        assert_eq!(
+            client_abi::kmipkit_s2c_query_respond_with_capabilities_v1(
+                mask,
+                &raw const caps,
+                &raw mut st
+            ),
+            ERROR_INVALID_SCHEMA
+        );
+        assert!(st.is_null());
+    }
+
+    // Request Application Namespaces (0x08) with empty capabilities: no injected fallbacks
     assert_eq!(
         client_abi::kmipkit_s2c_query_respond_with_capabilities_v1(
-            0x03,
+            0x08,
             &raw const caps,
             &raw mut st
         ),
@@ -1438,6 +1635,8 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
         kmipkit_protocol_version_v1_t as Version, kmipkit_s2c_capabilities_v2_t as Capabilities,
         kmipkit_server_request_handler_v5_t as HandlerV5,
         kmipkit_server_request_handler_v6_t as HandlerV6,
+        kmipkit_server_request_handler_v7_t as HandlerV7,
+        kmipkit_server_request_handler_v8_t as HandlerV8,
     };
     let name = b"TenantLabel";
     let mut named = ptr::null_mut();
@@ -1591,10 +1790,473 @@ fn c_abi_extension_query_supports_v2_0_v2_1_and_v3_0() {
                 .unwrap();
         }
         kmipkit_response_message_release(reply);
+
+        let handler_v7 = HandlerV7 {
+            struct_size: test_c_abi_struct_size::<HandlerV7>(),
+            abi_version: 7,
+            base: handler,
+            handle_query_v3: None,
+            handle_notify_v2: None,
+        };
+        let mut reply_v7 = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                client_abi::kmipkit_server_request_dispatcher_dispatch_v7(
+                    dispatcher,
+                    batch,
+                    &raw const handler_v7,
+                    &raw mut reply_v7,
+                )
+            },
+            SUCCESS
+        );
+        kmipkit_response_message_release(reply_v7);
+
+        let handler_v8 = HandlerV8 {
+            struct_size: test_c_abi_struct_size::<HandlerV8>(),
+            abi_version: 8,
+            base: handler_v7,
+            begin_undo_batch: None,
+            commit_undo_batch: None,
+            rollback_undo_batch: None,
+        };
+        let mut reply_v8 = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                client_abi::kmipkit_server_request_dispatcher_dispatch_v8(
+                    dispatcher,
+                    batch,
+                    &raw const handler_v8,
+                    &raw mut reply_v8,
+                )
+            },
+            SUCCESS
+        );
+        kmipkit_response_message_release(reply_v8);
         client_abi::kmipkit_incoming_server_batch_release(batch);
     }
 
     client_abi::kmipkit_server_request_dispatcher_release(dispatcher);
     kmipkit_codec_limits_release(limits);
     kmipkit_extension_information_release(mapped);
+}
+
+#[test]
+fn test_s2c_capabilities_v3_ffi() {
+    let mut limits = ptr::null_mut();
+    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+    let mut empty_info = ptr::null_mut();
+    assert_eq!(kmipkit_ttlv_structure_create(&raw mut empty_info), SUCCESS);
+    let mut raw_tag = ptr::null_mut();
+    let mut tag = ptr::null_mut();
+    let mut val = ptr::null_mut();
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        kmipkit_ttlv_raw_tag_create(0x0042_009D, &raw mut raw_tag),
+        SUCCESS
+    );
+    assert_eq!(
+        kmipkit_ttlv_raw_tag_try_checked(raw_tag, &raw mut tag),
+        SUCCESS
+    );
+    kmipkit_raw_tag_release(raw_tag);
+    let vendor_bytes = b"ffi-vendor";
+    assert_eq!(
+        kmipkit_ttlv_value_text_string(
+            limits,
+            vendor_bytes.as_ptr(),
+            vendor_bytes.len() as u64,
+            &raw mut val
+        ),
+        SUCCESS
+    );
+    assert_eq!(
+        kmipkit_ttlv_item_create(tag, val, limits, &raw mut item),
+        SUCCESS
+    );
+    kmipkit_tag_release(tag);
+    let mut server_info = ptr::null_mut();
+    assert_eq!(
+        kmipkit_ttlv_structure_with_item(empty_info, item, limits, &raw mut server_info),
+        SUCCESS
+    );
+    kmipkit_ttlv_structure_release(empty_info);
+    kmipkit_ttlv_item_release(item);
+
+    let mut caps_v3: crate::kmipkit_s2c_capabilities_v3_t = unsafe { std::mem::zeroed() };
+    caps_v3.struct_size = test_c_abi_struct_size::<crate::kmipkit_s2c_capabilities_v3_t>();
+    caps_v3.abi_version = 3;
+    caps_v3.base.struct_size = test_c_abi_struct_size::<crate::kmipkit_s2c_capabilities_v2_t>();
+    caps_v3.base.abi_version = 2;
+    caps_v3.base.base.struct_size =
+        test_c_abi_struct_size::<crate::kmipkit_s2c_capabilities_v1_t>();
+    caps_v3.base.base.abi_version = 1;
+    let ops = [0x18_u32];
+    let obj_types = [1_u32];
+    caps_v3.base.base.operations = ops.as_ptr();
+    caps_v3.base.base.operations_count = 1;
+    caps_v3.base.base.object_types = obj_types.as_ptr();
+    caps_v3.base.base.object_types_count = 1;
+    caps_v3.base.base.vendor_identification_data = vendor_bytes.as_ptr();
+    caps_v3.base.base.vendor_identification_length = vendor_bytes.len() as u64;
+    caps_v3.server_information = server_info;
+    let ns = b"urn:example:ffi";
+    let ns_spans = [kmipkit_byte_span_v1_t {
+        data: ns.as_ptr(),
+        length: ns.len() as u64,
+    }];
+    caps_v3.application_namespaces = ns_spans.as_ptr();
+    caps_v3.application_namespaces_count = 1;
+    let att_types = [1_u32];
+    caps_v3.attestation_types = att_types.as_ptr();
+    caps_v3.attestation_types_count = 1;
+
+    let mut query_resp = ptr::null_mut();
+    assert_eq!(
+        client_abi::kmipkit_s2c_query_respond_with_capabilities_v3(
+            0x7FF,
+            crate::kmipkit_protocol_version_v1_t { major: 3, minor: 0 },
+            &raw const caps_v3,
+            &raw mut query_resp,
+        ),
+        SUCCESS
+    );
+    assert!(!query_resp.is_null());
+    kmipkit_ttlv_structure_release(query_resp);
+    kmipkit_ttlv_structure_release(server_info);
+    kmipkit_codec_limits_release(limits);
+}
+
+fn notify_batch_with_discover_versions_item() -> Vec<u8> {
+    let notify_payload = [
+        ttlv_test_item(0x0042_0094, 0x0C, b"id-uid-ffi"),
+        ttlv_test_item(0x0042_013B, 0x05, &0x0042_0028_i32.to_be_bytes()),
+    ]
+    .concat();
+    let item = [
+        ttlv_test_item(0x0042_005C, 0x05, &0x1B_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_0079, 0x01, &notify_payload),
+    ]
+    .concat();
+    let pv = [
+        ttlv_test_item(0x0042_006A, 2, &3_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 2, &0_i32.to_be_bytes()),
+    ]
+    .concat();
+    let header = ttlv_test_item(0x0042_0069, 1, &pv);
+    let discover_version = [
+        ttlv_test_item(0x0042_006A, 0x02, &3_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 0x02, &0_i32.to_be_bytes()),
+    ]
+    .concat();
+    let discover_payload = ttlv_test_item(0x0042_0069, 0x01, &discover_version);
+    let discover_item = [
+        ttlv_test_item(0x0042_005C, 0x05, &0x1E_i32.to_be_bytes()),
+        ttlv_test_item(0x0042_0079, 0x01, &discover_payload),
+    ]
+    .concat();
+    ttlv_test_item(
+        0x0042_0078,
+        1,
+        &[
+            ttlv_test_item(0x0042_0077, 1, &header),
+            ttlv_test_item(0x0042_000F, 1, &item),
+            ttlv_test_item(0x0042_000F, 1, &discover_item),
+        ]
+        .concat(),
+    )
+}
+
+#[test]
+fn test_s2c_notify_v2_ffi() {
+    let mut limits = ptr::null_mut();
+    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+    let bytes = notify_batch_with_discover_versions_item();
+    let mut batch = ptr::null_mut();
+    assert_eq!(
+        client_abi::kmipkit_incoming_server_batch_decode_ttlv(
+            bytes.as_ptr(),
+            bytes.len() as u64,
+            limits,
+            &raw mut batch
+        ),
+        SUCCESS
+    );
+    let mut uid_out: kmipkit_unique_identifier_v1_t = unsafe { std::mem::zeroed() };
+    uid_out.struct_size = test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>();
+    uid_out.abi_version = 1;
+    let mut attrs_out = ptr::null_mut();
+    let mut deleted_out = ptr::null_mut();
+    // SAFETY: the batch is live and the null output exercises the documented input check.
+    assert_ne!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                0,
+                ptr::null_mut(),
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
+    // SAFETY: all output slots are writable and the index is deliberately out of bounds.
+    assert_ne!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                u32::MAX,
+                &raw mut uid_out,
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
+    // SAFETY: index 1 is a valid Discover Versions item, not a Notify item.
+    assert_ne!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                1,
+                &raw mut uid_out,
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
+    // SAFETY: all non-null arguments are live, aligned local values or valid ABI handles.
+    assert_eq!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                0,
+                &raw mut uid_out,
+                &raw mut attrs_out,
+                &raw mut deleted_out,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(
+        uid_out.kind,
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+    );
+    assert!(!deleted_out.is_null());
+    {
+        let deleted_ref = reference_handle(deleted_out, Kind::Structure).unwrap();
+        let HandleValue::Structure(st) = &deleted_ref.value else {
+            unreachable!()
+        };
+        assert_eq!(st.view().children().len(), 1);
+    }
+    kmipkit_ttlv_structure_release(deleted_out);
+    if !attrs_out.is_null() {
+        kmipkit_ttlv_structure_release(attrs_out);
+    }
+    client_abi::kmipkit_incoming_server_batch_release(batch);
+    kmipkit_codec_limits_release(limits);
+}
+
+#[test]
+fn test_s2c_notify_v2_preserves_identifier_and_optional_structures() {
+    let mut limits = ptr::null_mut();
+    assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+    let payload = [
+        ttlv_test_item(0x0042_0094, 0x0C, b"identifier-uid"),
+        ttlv_test_item(
+            0x0042_0125,
+            0x01,
+            &ttlv_test_item(0x0042_0048, 0x09, &1_700_000_000i64.to_be_bytes()),
+        ),
+    ]
+    .concat();
+    let item = [
+        ttlv_test_item(0x0042_005C, 0x05, &0x1Bu32.to_be_bytes()),
+        ttlv_test_item(0x0042_0079, 0x01, &payload),
+    ]
+    .concat();
+    let pv = [
+        ttlv_test_item(0x0042_006A, 0x02, &3i32.to_be_bytes()),
+        ttlv_test_item(0x0042_006B, 0x02, &0i32.to_be_bytes()),
+    ]
+    .concat();
+    let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
+    let bytes = ttlv_test_item(
+        0x0042_0078,
+        0x01,
+        &[
+            ttlv_test_item(0x0042_0077, 0x01, &header),
+            ttlv_test_item(0x0042_000F, 0x01, &item),
+        ]
+        .concat(),
+    );
+    let mut batch = ptr::null_mut();
+    assert_eq!(
+        client_abi::kmipkit_incoming_server_batch_decode_ttlv(
+            bytes.as_ptr(),
+            bytes.len() as u64,
+            limits,
+            &raw mut batch,
+        ),
+        SUCCESS
+    );
+    let mut uid = kmipkit_unique_identifier_v1_t {
+        struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+        abi_version: 1,
+        kind: 0,
+        reserved: 0,
+        text_data: ptr::null(),
+        text_length: 0,
+        enumeration_value: 0,
+        integer_value: 0,
+    };
+    let mut attributes = ptr::null_mut();
+    let mut deleted = ptr::null_mut();
+    // SAFETY: all non-null arguments are live, aligned local values or valid ABI handles.
+    assert_eq!(
+        unsafe {
+            client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                batch,
+                0,
+                &raw mut uid,
+                &raw mut attributes,
+                &raw mut deleted,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(uid.kind, KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER);
+    assert!(!uid.text_data.is_null());
+    let uid_length = usize::try_from(uid.text_length).unwrap();
+    assert_eq!(
+        unsafe { std::slice::from_raw_parts(uid.text_data, uid_length) },
+        b"identifier-uid"
+    );
+    assert!(!attributes.is_null());
+    assert!(!deleted.is_null());
+    assert!(reference_handle(attributes, Kind::Structure).is_ok());
+    let deleted_owner = reference_handle(deleted, Kind::Structure).unwrap();
+    let HandleValue::Structure(deleted_structure) = &deleted_owner.value else {
+        panic!("deleted reference output is a Structure handle");
+    };
+    assert!(deleted_structure.view().children().is_empty());
+    kmipkit_ttlv_structure_release(attributes);
+    kmipkit_ttlv_structure_release(deleted);
+    client_abi::kmipkit_incoming_server_batch_release(batch);
+    kmipkit_codec_limits_release(limits);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // Keep both textual identifier wire-type cases in one ABI parity scenario.
+fn test_s2c_notify_v2_preserves_textual_unique_identifier_wire_types() {
+    let cases = [
+        (
+            0x0C,
+            b"identifier-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER,
+            Some(b"identifier-uid".as_slice()),
+        ),
+        (
+            0x0D,
+            b"reference-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE,
+            Some(b"reference-uid".as_slice()),
+        ),
+        (
+            0x0E,
+            b"name-reference-uid".to_vec(),
+            KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE,
+            Some(b"name-reference-uid".as_slice()),
+        ),
+    ];
+
+    for (wire_type, wire_value, expected_kind, expected_text) in cases {
+        let mut limits = ptr::null_mut();
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), SUCCESS);
+        let deleted_reference = ttlv_test_item(0x0042_013B, 0x05, &0x0042_0028_i32.to_be_bytes());
+        let notify_payload = [
+            ttlv_test_item(0x0042_0094, wire_type, &wire_value),
+            deleted_reference,
+        ]
+        .concat();
+        let item = [
+            ttlv_test_item(0x0042_005C, 0x05, &0x1B_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_0079, 0x01, &notify_payload),
+        ]
+        .concat();
+        let pv = [
+            ttlv_test_item(0x0042_006A, 0x02, &3_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_006B, 0x02, &0_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_000E, 0x05, &1_i32.to_be_bytes()),
+            ttlv_test_item(0x0042_000D, 0x02, &1_i32.to_be_bytes()),
+        ]
+        .concat();
+        let header = ttlv_test_item(0x0042_0069, 0x01, &pv);
+        let bytes = ttlv_test_item(
+            0x0042_0078,
+            0x01,
+            &[
+                ttlv_test_item(0x0042_0077, 0x01, &header),
+                ttlv_test_item(0x0042_000F, 0x01, &item),
+            ]
+            .concat(),
+        );
+        let mut batch = ptr::null_mut();
+        assert_eq!(
+            client_abi::kmipkit_incoming_server_batch_decode_ttlv(
+                bytes.as_ptr(),
+                bytes.len() as u64,
+                limits,
+                &raw mut batch,
+            ),
+            SUCCESS
+        );
+        let mut uid = kmipkit_unique_identifier_v1_t {
+            struct_size: test_c_abi_struct_size::<kmipkit_unique_identifier_v1_t>(),
+            abi_version: 1,
+            kind: 0,
+            reserved: 0,
+            text_data: ptr::null(),
+            text_length: 0,
+            enumeration_value: 0,
+            integer_value: 0,
+        };
+        let mut attrs = ptr::null_mut();
+        let mut deleted = ptr::null_mut();
+        // SAFETY: the input bytes and all output handles remain live for the synchronous call.
+        assert_eq!(
+            unsafe {
+                client_abi::kmipkit_incoming_server_batch_item_notify_v2(
+                    batch,
+                    0,
+                    &raw mut uid,
+                    &raw mut attrs,
+                    &raw mut deleted,
+                )
+            },
+            SUCCESS
+        );
+        assert_eq!(uid.kind, expected_kind);
+        if let Some(expected) = expected_text {
+            assert_eq!(
+                unsafe {
+                    std::slice::from_raw_parts(
+                        uid.text_data,
+                        usize::try_from(uid.text_length)
+                            .expect("the FFI UID text length fits this target"),
+                    )
+                },
+                expected
+            );
+        }
+        assert!(!deleted.is_null());
+        kmipkit_ttlv_structure_release(deleted);
+        if !attrs.is_null() {
+            kmipkit_ttlv_structure_release(attrs);
+        }
+        client_abi::kmipkit_incoming_server_batch_release(batch);
+        kmipkit_codec_limits_release(limits);
+    }
 }

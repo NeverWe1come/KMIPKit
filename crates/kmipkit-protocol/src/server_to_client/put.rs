@@ -2,9 +2,12 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{Item, Structure, ValueView};
+use kmipkit_ttlv::{Item, ItemType, Structure, ValueView};
 
-use crate::{ProtocolError, RequestBatchItemView};
+use crate::{
+    ManagedObject, ObjectType, ProtocolError, ProtocolVersion, RequestBatchItemView,
+    UniqueIdentifier,
+};
 
 /// The KMIP operation code for Put (`0x0000_001C`).
 pub const PUT_OPERATION: u32 = 0x0000_001C;
@@ -78,9 +81,52 @@ impl fmt::Display for PutFunction {
 pub struct ServerPutRequest {
     put_function: PutFunction,
     unique_identifier: String,
+    unique_identifier_value: Option<UniqueIdentifier>,
     replaced_unique_identifier: Option<String>,
+    replaced_unique_identifier_value: Option<UniqueIdentifier>,
+    replaced_identifier_type: ItemType,
     object_item: Item,
     attributes: Option<Structure>,
+}
+
+fn uid_text_or_empty(uid: &UniqueIdentifier) -> String {
+    match uid {
+        UniqueIdentifier::TextString(s)
+        | UniqueIdentifier::Identifier(s)
+        | UniqueIdentifier::Reference(s)
+        | UniqueIdentifier::NameReference(s) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn validate_s2c_uid_for_version(
+    uid: &UniqueIdentifier,
+    version: ProtocolVersion,
+) -> Result<(), &'static str> {
+    let valid_type = if version.major() >= 3 {
+        matches!(
+            uid,
+            UniqueIdentifier::Identifier(_)
+                | UniqueIdentifier::Reference(_)
+                | UniqueIdentifier::NameReference(_)
+                | UniqueIdentifier::Enumeration(_)
+                | UniqueIdentifier::Integer(_)
+        )
+    } else {
+        matches!(
+            uid,
+            UniqueIdentifier::TextString(_)
+                | UniqueIdentifier::Enumeration(_)
+                | UniqueIdentifier::Integer(_)
+        )
+    };
+    if !valid_type {
+        return Err("Unique Identifier encoding is invalid for KMIP version");
+    }
+    if uid.as_text().is_some_and(str::is_empty) {
+        return Err("Unique Identifier cannot be empty");
+    }
+    Ok(())
 }
 
 impl ServerPutRequest {
@@ -96,10 +142,92 @@ impl ServerPutRequest {
         Self {
             put_function,
             unique_identifier,
+            unique_identifier_value: None,
             replaced_unique_identifier,
+            replaced_unique_identifier_value: None,
+            replaced_identifier_type: ItemType::TextString,
             object_item,
             attributes,
         }
+    }
+
+    /// Creates a typed Server Put request from a [`ManagedObject`] and optional
+    /// [`AttributeSet`](crate::AttributeSet) without constructing raw TTLV items.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolError`] if building the attributes structure fails.
+    pub fn from_managed_object(
+        put_function: PutFunction,
+        unique_identifier: UniqueIdentifier,
+        replaced_unique_identifier: Option<UniqueIdentifier>,
+        object: ManagedObject,
+        attributes: Option<crate::AttributeSet>,
+    ) -> Result<Self, ProtocolError> {
+        let attrs_struct = match attributes {
+            Some(attr_set) => {
+                let mut st = Structure::new();
+                for item in attr_set.into_items() {
+                    st.try_push(item).map_err(|e| {
+                        ProtocolError::new(
+                            crate::ProtocolErrorKind::InvalidValue,
+                            crate::ProtocolCauseCategory::InvalidValue,
+                            e,
+                        )
+                    })?;
+                }
+                Some(st)
+            }
+            None => None,
+        };
+        let mut req = Self::new(
+            put_function,
+            uid_text_or_empty(&unique_identifier),
+            None,
+            object.into_item(),
+            attrs_struct,
+        )
+        .with_unique_identifier_value(unique_identifier);
+        if let Some(replaced) = replaced_unique_identifier {
+            req = req.with_replaced_unique_identifier_value(replaced);
+        }
+        Ok(req)
+    }
+
+    /// Sets the explicit typed `Unique Identifier` (preserving KMIP 3.0 `Identifier` /
+    /// `Reference` / `Name Reference` or indirect forms).
+    #[must_use]
+    pub fn with_unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        let text = uid_text_or_empty(&value);
+        if !text.is_empty() {
+            self.unique_identifier = text;
+        }
+        self.unique_identifier_value = Some(value);
+        self
+    }
+
+    /// Sets the explicit typed `Replaced Unique Identifier` (preserving KMIP 3.0
+    /// `Identifier` / `Reference` / `Name Reference` or indirect forms).
+    #[must_use]
+    pub fn with_replaced_unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.replaced_identifier_type = match &value {
+            UniqueIdentifier::Identifier(_) => ItemType::Identifier,
+            UniqueIdentifier::Reference(_) => ItemType::Reference,
+            UniqueIdentifier::NameReference(_) => ItemType::NameReference,
+            UniqueIdentifier::Enumeration(_) => ItemType::Enumeration,
+            UniqueIdentifier::Integer(_) => ItemType::Integer,
+            UniqueIdentifier::TextString(_) => ItemType::TextString,
+        };
+        let text = uid_text_or_empty(&value);
+        self.replaced_unique_identifier = if text.is_empty() { None } else { Some(text) };
+        self.replaced_unique_identifier_value = Some(value);
+        self
+    }
+
+    /// Returns the explicit typed `Unique Identifier`, if supplied or parsed.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier_value.as_ref()
     }
 
     /// Returns the indicated Put Function.
@@ -114,10 +242,188 @@ impl ServerPutRequest {
         &self.unique_identifier
     }
 
+    /// Encodes the Put request payload for `version` (§6.2.3), validating the
+    /// Managed Object, Attributes, and Unique Identifiers against `version`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ProtocolError` if any field is invalid for `version` or TTLV
+    /// structure construction fails.
+    pub fn to_ttlv_payload_for_version(
+        &self,
+        version: ProtocolVersion,
+    ) -> Result<Structure, ProtocolError> {
+        let invalid = |msg: &'static str| {
+            ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidSchema,
+                crate::ProtocolCauseCategory::InvalidValue,
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, msg),
+            )
+        };
+        if self.unique_identifier_value.is_none() && self.unique_identifier.is_empty() {
+            return Err(invalid("Put request requires non-empty Unique Identifier"));
+        }
+        if !self.put_function.is_known() && !self.put_function.is_extension() {
+            return Err(invalid("Put Function is invalid"));
+        }
+        if self.put_function == PutFunction::REPLACE
+            && self.replaced_unique_identifier.is_none()
+            && self.replaced_unique_identifier_value.is_none()
+        {
+            return Err(invalid(
+                "Put Function Replace requires Replaced Unique Identifier",
+            ));
+        }
+        let object_type = put_object_type(self.object_item.tag().raw(), version)
+            .ok_or_else(|| invalid("Put Managed Object type is not supported for version"))?;
+        ManagedObject::validate_item_for_version(object_type, &self.object_item, version)
+            .map_err(|_| invalid("Put Managed Object violates KMIP schema constraints"))?;
+
+        let uid = if let Some(explicit) = &self.unique_identifier_value {
+            validate_s2c_uid_for_version(explicit, version).map_err(invalid)?;
+            explicit.clone()
+        } else if version.major() >= 3 {
+            UniqueIdentifier::Identifier(self.unique_identifier.clone())
+        } else {
+            UniqueIdentifier::TextString(self.unique_identifier.clone())
+        };
+        let mut structure = Structure::new();
+        structure
+            .try_push(crate::asynchronous::item(
+                UNIQUE_IDENTIFIER,
+                uid.into_value(),
+            )?)
+            .map_err(|e| {
+                ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    e,
+                )
+            })?;
+        structure
+            .try_push(crate::asynchronous::item(
+                PUT_FUNCTION,
+                kmipkit_ttlv::Value::enumeration(self.put_function.raw()),
+            )?)
+            .map_err(|e| {
+                ProtocolError::new(
+                    crate::ProtocolErrorKind::InvalidValue,
+                    crate::ProtocolCauseCategory::InvalidValue,
+                    e,
+                )
+            })?;
+        if let Some(explicit_replaced) = &self.replaced_unique_identifier_value {
+            validate_s2c_uid_for_version(explicit_replaced, version).map_err(invalid)?;
+            structure
+                .try_push(crate::asynchronous::item(
+                    REPLACED_UNIQUE_IDENTIFIER,
+                    explicit_replaced.clone().into_value(),
+                )?)
+                .map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+        } else if let Some(replaced) = &self.replaced_unique_identifier {
+            if replaced.is_empty() {
+                return Err(invalid("Replaced Unique Identifier cannot be empty"));
+            }
+            let replaced_uid = if version.major() >= 3 {
+                match self.replaced_identifier_type {
+                    ItemType::Reference => UniqueIdentifier::Reference(replaced.clone()),
+                    ItemType::NameReference => UniqueIdentifier::NameReference(replaced.clone()),
+                    _ => UniqueIdentifier::Identifier(replaced.clone()),
+                }
+            } else {
+                if matches!(
+                    self.replaced_identifier_type,
+                    ItemType::Identifier | ItemType::Reference | ItemType::NameReference
+                ) {
+                    return Err(invalid(
+                        "KMIP 3.0 Replaced Unique Identifier encoding is invalid for KMIP 2.x",
+                    ));
+                }
+                UniqueIdentifier::TextString(replaced.clone())
+            };
+            structure
+                .try_push(crate::asynchronous::item(
+                    REPLACED_UNIQUE_IDENTIFIER,
+                    replaced_uid.into_value(),
+                )?)
+                .map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+        }
+        if let Some(attributes) = &self.attributes {
+            if !crate::attribute::validate_attributes_structure_for_version(
+                &attributes.view(),
+                version,
+            ) {
+                return Err(invalid("Put Attributes violate version constraints"));
+            }
+            let cloned = crate::attribute::clone_structure(&attributes.view())?;
+            structure
+                .try_push(crate::asynchronous::item(
+                    ATTRIBUTES,
+                    kmipkit_ttlv::Value::structure(cloned),
+                )?)
+                .map_err(|e| {
+                    ProtocolError::new(
+                        crate::ProtocolErrorKind::InvalidValue,
+                        crate::ProtocolCauseCategory::InvalidValue,
+                        e,
+                    )
+                })?;
+        }
+        let cloned_obj = self.object_item.try_clone().map_err(|e| {
+            ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+        structure.try_push(cloned_obj).map_err(|e| {
+            ProtocolError::new(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+                e,
+            )
+        })?;
+        Ok(structure)
+    }
+
     /// Returns the Replaced Unique Identifier if Put Function is Replace.
     #[must_use]
     pub fn replaced_unique_identifier(&self) -> Option<&str> {
         self.replaced_unique_identifier.as_deref()
+    }
+
+    /// Returns the exact wire representation of the identifier being replaced.
+    #[must_use]
+    pub fn replaced_unique_identifier_value(&self) -> Option<UniqueIdentifier> {
+        if let Some(explicit) = &self.replaced_unique_identifier_value {
+            return Some(explicit.clone());
+        }
+        let value = self.replaced_unique_identifier.clone()?;
+        Some(match self.replaced_identifier_type {
+            ItemType::Reference => UniqueIdentifier::Reference(value),
+            ItemType::NameReference => UniqueIdentifier::NameReference(value),
+            ItemType::Identifier => UniqueIdentifier::Identifier(value),
+            _ => UniqueIdentifier::TextString(value),
+        })
+    }
+
+    /// Returns a borrowed reference to the explicit typed Replaced Unique
+    /// Identifier when present without cloning.
+    #[must_use]
+    pub const fn replaced_unique_identifier_value_ref(&self) -> Option<&UniqueIdentifier> {
+        self.replaced_unique_identifier_value.as_ref()
     }
 
     /// Returns the Managed Object item being pushed to the client.
@@ -155,82 +461,129 @@ impl ServerPutRequest {
             return Err(ServerPutError::UnexpectedOperation);
         }
 
-        let parsed = item
-            .with_request_payload(|payload| {
-                let mut put_fn = None;
-                let mut uid = None;
-                let mut replaced_uid = None;
-                let mut object_item = None;
-                let mut attrs = None;
-
-                for field in payload.children() {
-                    match field.tag().raw() {
-                        PUT_FUNCTION => {
-                            if let Some(raw) = field.with_value(|v| match v {
-                                ValueView::Enumeration(e) => Some(*e),
-                                _ => None,
-                            }) {
-                                put_fn = Some(PutFunction::from_raw(raw));
-                            }
-                        }
-                        UNIQUE_IDENTIFIER => {
-                            if let Some(text) = field.with_value(|v| match v {
-                                ValueView::TextString(s) | ValueView::Identifier(s) => {
-                                    Some(s.to_string())
-                                }
-                                _ => None,
-                            }) {
-                                uid = Some(text);
-                            }
-                        }
-                        REPLACED_UNIQUE_IDENTIFIER => {
-                            if let Some(text) = field.with_value(|v| match v {
-                                ValueView::TextString(s) | ValueView::Identifier(s) => {
-                                    Some(s.to_string())
-                                }
-                                _ => None,
-                            }) {
-                                replaced_uid = Some(text);
-                            }
-                        }
-                        ATTRIBUTES => {
-                            attrs = field.with_value(|v| match v {
-                                ValueView::Structure(st) => st.try_clone().ok(),
-                                _ => None,
-                            });
-                        }
-                        _ => {
-                            // Any other item is the Managed Object
-                            if object_item.is_none() {
-                                let cloned = field.try_clone().ok()?;
-                                object_item = Some(cloned);
-                            }
-                        }
-                    }
+        let version = item.protocol_version();
+        item.with_request_payload(|payload| {
+            let mut put_function = None;
+            let mut unique_identifier = None;
+            let mut unique_identifier_value = None;
+            let mut replaced_unique_identifier = None;
+            let mut replaced_unique_identifier_value = None;
+            let mut object_item = None;
+            let mut attributes = None;
+            for field in payload.children() {
+                if version.major() < 3 && crate::attribute::item_contains_v3_only_type(field) {
+                    return Err(ServerPutError::MalformedPayload);
                 }
-                Some((put_fn, uid, replaced_uid, object_item, attrs))
+                match field.tag().raw() {
+                    PUT_FUNCTION if put_function.is_none() => {
+                        put_function = Some(field.with_value(|value| match value {
+                            ValueView::Enumeration(raw)
+                                if PutFunction::from_raw(*raw).is_known() =>
+                            {
+                                Ok(PutFunction::from_raw(*raw))
+                            }
+                            _ => Err(ServerPutError::MalformedPayload),
+                        })?);
+                    }
+                    UNIQUE_IDENTIFIER if unique_identifier_value.is_none() => {
+                        let uid = UniqueIdentifier::from_item(field)
+                            .ok_or(ServerPutError::MalformedPayload)?;
+                        validate_s2c_uid_for_version(&uid, version)
+                            .map_err(|_| ServerPutError::MalformedPayload)?;
+                        unique_identifier = Some(uid_text_or_empty(&uid));
+                        unique_identifier_value = Some(uid);
+                    }
+                    REPLACED_UNIQUE_IDENTIFIER if replaced_unique_identifier_value.is_none() => {
+                        let uid = UniqueIdentifier::from_item(field)
+                            .ok_or(ServerPutError::MalformedPayload)?;
+                        validate_s2c_uid_for_version(&uid, version)
+                            .map_err(|_| ServerPutError::MalformedPayload)?;
+                        replaced_unique_identifier =
+                            Some((uid_text_or_empty(&uid), field.item_type()));
+                        replaced_unique_identifier_value = Some(uid);
+                    }
+                    ATTRIBUTES if attributes.is_none() => {
+                        let st = field
+                            .as_structure()
+                            .ok_or(ServerPutError::MalformedPayload)?;
+                        if !crate::attribute::validate_attributes_structure_for_version(
+                            &st, version,
+                        ) {
+                            return Err(ServerPutError::MalformedPayload);
+                        }
+                        attributes = Some(
+                            st.try_clone()
+                                .map_err(|_| ServerPutError::MalformedPayload)?,
+                        );
+                    }
+                    tag if object_item.is_none() => {
+                        let object_type = put_object_type(tag, version)
+                            .ok_or(ServerPutError::MalformedPayload)?;
+                        crate::ManagedObject::validate_item_for_version(
+                            object_type,
+                            field,
+                            version,
+                        )
+                        .map_err(|_| ServerPutError::MalformedPayload)?;
+                        let object = field
+                            .try_clone()
+                            .map_err(|_| ServerPutError::MalformedPayload)?;
+                        object_item = Some(
+                            ManagedObject::try_from_item(object_type, object)
+                                .map_err(|_| ServerPutError::MalformedPayload)?
+                                .into_item(),
+                        );
+                    }
+                    _ => return Err(ServerPutError::MalformedPayload),
+                }
+            }
+            let unique_identifier =
+                unique_identifier.ok_or(ServerPutError::MissingUniqueIdentifier)?;
+            let put_function = put_function.ok_or(ServerPutError::MalformedPayload)?;
+            if put_function == PutFunction::REPLACE && replaced_unique_identifier.is_none() {
+                return Err(ServerPutError::MissingReplacedUniqueIdentifier);
+            }
+            if put_function == PutFunction::NEW && replaced_unique_identifier.is_some() {
+                return Err(ServerPutError::MalformedPayload);
+            }
+            let (replaced_unique_identifier, replaced_identifier_type) =
+                match replaced_unique_identifier {
+                    Some((text, kind)) => (Some(text), kind),
+                    None => (None, ItemType::TextString),
+                };
+            Ok(Self {
+                put_function,
+                unique_identifier,
+                unique_identifier_value,
+                replaced_unique_identifier,
+                replaced_unique_identifier_value,
+                replaced_identifier_type,
+                object_item: object_item.ok_or(ServerPutError::MissingManagedObject)?,
+                attributes,
             })
-            .ok_or(ServerPutError::MissingPayload)?
-            .ok_or(ServerPutError::MalformedPayload)?;
-
-        let put_function = parsed.0.unwrap_or(PutFunction::NEW);
-        let unique_identifier = parsed.1.ok_or(ServerPutError::MissingUniqueIdentifier)?;
-        let replaced_unique_identifier = parsed.2;
-        let object_item = parsed.3.ok_or(ServerPutError::MissingManagedObject)?;
-        let attributes = parsed.4;
-
-        if put_function == PutFunction::REPLACE && replaced_unique_identifier.is_none() {
-            return Err(ServerPutError::MissingReplacedUniqueIdentifier);
-        }
-
-        Ok(Self {
-            put_function,
-            unique_identifier,
-            replaced_unique_identifier,
-            object_item,
-            attributes,
         })
+        .ok_or(ServerPutError::MissingPayload)?
     }
+}
+
+fn put_object_type(tag: u32, version: ProtocolVersion) -> Option<ObjectType> {
+    let raw = match tag {
+        0x0042_0013 => 1,
+        0x0042_008f => 2,
+        0x0042_006d => 3,
+        0x0042_0064 => 4,
+        0x0042_0089 => 5,
+        0x0042_0085 => 7,
+        0x0042_005b => 8,
+        0x0042_00bd => 9,
+        0x0042_0018 => 10,
+        0x0042_01a1 if version == ProtocolVersion::V3_0 => 13,
+        0x0042_01a6 if version == ProtocolVersion::V3_0 => 14,
+        0x0042_01a7 if version == ProtocolVersion::V3_0 => 15,
+        0x0042_01af if version == ProtocolVersion::V3_0 => 16,
+        _ => return None,
+    };
+    Some(ObjectType::from_raw(raw))
 }
 
 /// A server-to-client Put response payload (§6.2.3, Table 343).

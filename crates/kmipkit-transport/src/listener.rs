@@ -4,6 +4,9 @@
 //! supporting OASIS KMIP 2.1 Server-to-Client operations (§6.2.1–§6.2.5) and role
 //! inversion (§6.1.54, Profiles §5.3.1) with mutual TLS 1.3.
 
+pub use crate::raw_tls::RawTlsRoleReversedStream;
+use crate::raw_tls::RoleReversedChannel;
+
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -644,9 +647,7 @@ impl RawTlsServerConnection {
             .stream
             .take()
             .expect("stream is present before into_role_reversed");
-        RawTlsRoleReversedStream {
-            channel: Box::new(ServerRoleReversedChannel { stream }),
-        }
+        RawTlsRoleReversedStream::from_channel(ServerRoleReversedChannel { stream })
     }
 
     /// Gracefully closes this connection.
@@ -949,16 +950,6 @@ impl HttpsServerConnection {
     }
 }
 
-trait RoleReversedChannel: Send {
-    fn recv(
-        &mut self,
-        max_bytes: usize,
-        timeout: Option<Duration>,
-    ) -> Result<TransportResponse, TransportError>;
-    fn send(&mut self, bytes: &[u8], timeout: Option<Duration>) -> Result<(), TransportError>;
-    fn close(&mut self) -> Result<(), TransportError>;
-}
-
 struct ServerRoleReversedChannel {
     stream: StreamOwned<ServerConnection, TcpStream>,
 }
@@ -1035,50 +1026,5 @@ impl RoleReversedChannel for ServerRoleReversedChannel {
         let _ = self.stream.flush();
         let _ = self.stream.sock.shutdown(std::net::Shutdown::Both);
         Ok(())
-    }
-}
-
-/// An established TLS connection operating in role-reversed mode.
-///
-/// In this mode, the client listens for incoming Server-to-Client requests
-/// over the established TLS channel and returns responses.
-pub struct RawTlsRoleReversedStream {
-    channel: Box<dyn RoleReversedChannel>,
-}
-
-impl RawTlsRoleReversedStream {
-    /// Reads one incoming server request from the stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TransportError`] if reading fails.
-    pub fn recv_server_request(
-        &mut self,
-        max_bytes: usize,
-        timeout: Option<Duration>,
-    ) -> Result<TransportResponse, TransportError> {
-        self.channel.recv(max_bytes, timeout)
-    }
-
-    /// Sends a client response to the server.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TransportError`] if writing fails.
-    pub fn send_client_response(
-        &mut self,
-        response_bytes: &[u8],
-        timeout: Option<Duration>,
-    ) -> Result<(), TransportError> {
-        self.channel.send(response_bytes, timeout)
-    }
-
-    /// Closes the role-reversed stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TransportError`] if closing fails.
-    pub fn close(&mut self) -> Result<(), TransportError> {
-        self.channel.close()
     }
 }

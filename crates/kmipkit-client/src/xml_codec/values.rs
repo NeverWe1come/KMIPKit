@@ -204,18 +204,18 @@ fn parse_datetime(text: &str) -> Result<i64, WireCodecError> {
     };
     let (h, rest) = clock.split_once(':').ok_or(INVALID_VALUE)?;
     let (m, second) = rest.split_once(':').ok_or(INVALID_VALUE)?;
-    let second = if let Some((s, fraction)) = second.split_once('.') {
-        if fraction.is_empty() || !fraction.bytes().all(|c| c == b'0') {
+    let (second, fraction_nonzero) = if let Some((s, fraction)) = second.split_once('.') {
+        if fraction.is_empty() || !fraction.bytes().all(|c| c.is_ascii_digit()) {
             return Err(INVALID_VALUE);
         }
-        s
+        (s, fraction.bytes().any(|c| c != b'0'))
     } else {
-        second
+        (second, false)
     };
     let h = two_digits(h)?;
     let m = two_digits(m)?;
     let s = two_digits(second)?;
-    if h > 24 || m > 59 || s > 59 || (h == 24 && (m != 0 || s != 0)) {
+    if h > 24 || m > 59 || s > 59 || (h == 24 && (m != 0 || s != 0 || fraction_nonzero)) {
         return Err(INVALID_VALUE);
     }
     let seconds = days_from_civil(astronomical, month, day) * 86_400 + h * 3600 + m * 60 + s - zone;

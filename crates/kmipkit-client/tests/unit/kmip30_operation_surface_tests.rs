@@ -169,16 +169,17 @@ fn all_seven_kmip30_direct_client_methods_follow_the_configured_version() {
 fn direct_response_bytes(operation: u32) -> Vec<u8> {
     let payload = match operation {
         0x3D => Structure::new(),
+        0x40 => test_structure([test_item(0x0042_0094, Value::identifier("uid".to_owned()))]),
         0x41 => test_structure([
             test_item(
                 0x0042_0094,
-                Value::text_string("new-secret-object".to_owned()),
+                Value::identifier("new-secret-object".to_owned()),
             ),
             test_item(0x0042_00C2, Value::byte_string(vec![0xCA, 0xFE])),
         ]),
         _ => test_structure([test_item(
             0x0042_0094,
-            Value::text_string("created-object".to_owned()),
+            Value::identifier("created-object".to_owned()),
         )]),
     };
     response_bytes(operation, payload)
@@ -250,16 +251,17 @@ fn all_kmip30_requests_use_the_table_584_wire_code_and_preserve_typed_response()
         assert!(!request_debug.contains("sentinel"));
         let payload = match operation {
             0x3D => Structure::new(),
+            0x40 => test_structure([test_item(0x0042_0094, Value::identifier("uid".to_owned()))]),
             0x41 => test_structure([
                 test_item(
                     0x0042_0094,
-                    Value::text_string("new-secret-object".to_owned()),
+                    Value::identifier("new-secret-object".to_owned()),
                 ),
                 test_item(0x0042_00C2, Value::byte_string(vec![0xCA, 0xFE])),
             ]),
             _ => test_structure([test_item(
                 0x0042_0094,
-                Value::text_string("created-object".to_owned()),
+                Value::identifier("created-object".to_owned()),
             )]),
         };
         let (mut client, transport, captured) =
@@ -305,7 +307,7 @@ fn all_kmip30_requests_use_the_table_584_wire_code_and_preserve_typed_response()
             };
             assert_eq!(
                 response.unique_identifier(),
-                Some(&kmipkit_protocol::UniqueIdentifier::TextString(
+                Some(&kmipkit_protocol::UniqueIdentifier::Identifier(
                     "new-secret-object".to_owned()
                 ))
             );
@@ -591,10 +593,37 @@ fn kmip30_response_association_checks_operations_and_allows_only_a_missing_suffi
     use super::{BatchIdentity, ResponseAssociationError, associate_v3_batch_items};
 
     let identity = |operation: ClientOperation| BatchIdentity {
+        query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
+        gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
+        encrypt_multipart_init: false,
+        encrypt_init_gcm_tag_bytes: None,
+        encrypt_multipart_final: false,
+        encrypt_correlation: None,
+        locate_maximum_items: None,
+        rng_retrieve_data_length: None,
+        rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        get_key_compression_type: None,
+        get_key_wrap_type: None,
+        get_key_wrapping_spec: None,
+        pkcs11_function: None,
+        pkcs11_interface: None,
+        create_object_type: None,
+        split_key_parts: None,
+        terminal_response: false,
         operation: operation.raw(),
         unique_batch_item_id: None,
         response_context: None,
         offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation: None,
+        poll_tracked_original: None,
     };
     let requests = [
         identity(ClientOperation::Ping),

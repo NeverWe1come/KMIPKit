@@ -132,14 +132,18 @@ fn successful_response_preserves_non_text_uid_encodings_and_unknown_fields() {
         ]);
         let message = response_message(DECRYPT_OPERATION, SUCCESS, None, None, Some(payload));
         let item = response_item(&message);
-        let response = DecryptResponse::try_from_response_item(item)
-            .expect("Decrypt preserves supported UID encodings and tolerates future fields");
-
-        assert_eq!(response.unique_identifier(), Some(&identifier));
-        assert_eq!(
-            response_payload_tags(item),
-            Some(vec![UNIQUE_IDENTIFIER_TAG, UNKNOWN_VENDOR_TAG])
-        );
+        let parsed = DecryptResponse::try_from_response_item(item);
+        if matches!(identifier, UniqueIdentifier::TextString(_)) {
+            let response = parsed
+                .expect("Decrypt preserves TextString UID in 2.x and tolerates future fields");
+            assert_eq!(response.unique_identifier(), Some(&identifier));
+            assert_eq!(
+                response_payload_tags(item),
+                Some(vec![UNIQUE_IDENTIFIER_TAG, UNKNOWN_VENDOR_TAG])
+            );
+        } else {
+            assert!(parsed.is_err());
+        }
     }
 }
 

@@ -19,6 +19,8 @@ import org.kmipkit.credentials.CredentialType;
 import org.kmipkit.internal.NativeHandle;
 import org.kmipkit.protocol.CryptographicParameters;
 import org.kmipkit.ttlv.CodecLimits;
+import org.kmipkit.ttlv.RawTag;
+import org.kmipkit.ttlv.Tag;
 import org.kmipkit.ttlv.TtlvItem;
 import org.kmipkit.ttlv.TtlvValue;
 import org.kmipkit.ttlv.TtlvStructure;
@@ -70,6 +72,22 @@ public final class ClientBatchItem implements AutoCloseable {
     public static ClientBatchItem discoverVersions() {
         NativeExtensionRegistry.ensureLoaded();
         return new ClientBatchItem(NativeExtensionRegistry.clientBatchItemDiscoverVersions(), List.of());
+    }
+
+    /**
+     * Creates a Discover Versions request listing the client's Protocol Versions in decreasing
+     * order of preference (KMIP §6.1.16). An empty list sends the empty request.
+     */
+    public static ClientBatchItem discoverVersions(List<ProtocolVersion> versions) {
+        if (versions == null || versions.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new InvalidInputException("Discover Versions Protocol Versions are invalid");
+        }
+        int[] majors = versions.stream().mapToInt(ProtocolVersion::major).toArray();
+        int[] minors = versions.stream().mapToInt(ProtocolVersion::minor).toArray();
+        NativeExtensionRegistry.ensureLoaded();
+        return new ClientBatchItem(
+                NativeExtensionRegistry.clientBatchItemDiscoverVersionsWithVersions(majors, minors),
+                List.of());
     }
 
     /** Creates an empty client-initiated KMIP Ping request batch item. */
@@ -486,6 +504,29 @@ public final class ClientBatchItem implements AutoCloseable {
                 handleOrNull(publicKeyAttributes), handleOrNull(commonProtectionStorageMasks),
                 handleOrNull(privateProtectionStorageMasks), handleOrNull(publicProtectionStorageMasks)));
         return new ClientBatchItem(value, List.of());
+    }
+
+    /** Creates a Create Key Pair request with the optional KMIP 3.0 Seed (§6.1.11). */
+    public static ClientBatchItem createKeyPair(
+            TtlvStructure commonAttributes,
+            TtlvStructure privateKeyAttributes,
+            TtlvStructure publicKeyAttributes,
+            TtlvStructure commonProtectionStorageMasks,
+            TtlvStructure privateProtectionStorageMasks,
+            TtlvStructure publicProtectionStorageMasks,
+            @Nullable byte[] seed) {
+        NativeExtensionRegistry.ensureLoaded();
+        byte[] seedCopy = seed == null ? null : seed.clone();
+        try {
+            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemCreateKeyPairV2(
+                    handleOrNull(commonAttributes), handleOrNull(privateKeyAttributes),
+                    handleOrNull(publicKeyAttributes), handleOrNull(commonProtectionStorageMasks),
+                    handleOrNull(privateProtectionStorageMasks), handleOrNull(publicProtectionStorageMasks),
+                    seedCopy));
+            return new ClientBatchItem(value, List.of());
+        } finally {
+            clearNativeCopies(seedCopy);
+        }
     }
 
     /** Creates a Create Split Key request, preserving signed fields and optional byte strings. */
@@ -963,6 +1004,31 @@ public final class ClientBatchItem implements AutoCloseable {
         return new ClientBatchItem(value, List.of());
     }
 
+    /**
+     * Creates a KMIP 3.0 Locate request with the optional Object Class Mask (§6.1.34), which
+     * replaces the KMIP 2.x Object Group Member.
+     */
+    public static ClientBatchItem locateWithObjectClassMask(
+            @Nullable Integer maximumItems,
+            @Nullable Integer offsetItems,
+            @Nullable Long storageStatusMask,
+            @Nullable Long objectClassMask,
+            TtlvStructure attributes) {
+        requireStructure(attributes, "Locate Attributes");
+        if (storageStatusMask != null) requireU32(storageStatusMask, "Storage Status Mask");
+        if (objectClassMask != null) requireU32(objectClassMask, "Object Class Mask");
+        NativeExtensionRegistry.ensureLoaded();
+        long value = NativeHandle.withNativeHandles(() ->
+                NativeExtensionRegistry.clientBatchItemLocateV2(
+                        maximumItems != null, maximumItems == null ? 0 : maximumItems,
+                        offsetItems != null, offsetItems == null ? 0 : offsetItems,
+                        storageStatusMask != null, storageStatusMask == null ? 0 : storageStatusMask,
+                        false, 0,
+                        objectClassMask != null, objectClassMask == null ? 0 : objectClassMask,
+                        handleOrNull(attributes)));
+        return new ClientBatchItem(value, List.of());
+    }
+
     /** Creates the empty Get Constraints request from KMIP 2.1 §6.1.22, Table 229. */
     public static ClientBatchItem getConstraints() {
         NativeExtensionRegistry.ensureLoaded();
@@ -977,11 +1043,6 @@ public final class ClientBatchItem implements AutoCloseable {
 
     /** Creates Get Attribute List with its optional Text String Unique Identifier. */
     public static ClientBatchItem getAttributeList(@Nullable UniqueIdentifier uniqueIdentifier) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attribute List Unique Identifier must be a Text String");
-        }
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         try {
             NativeExtensionRegistry.ensureLoaded();
@@ -997,11 +1058,6 @@ public final class ClientBatchItem implements AutoCloseable {
     /** Creates a KMIP 2.1 §6.1.20 Get Attributes request with ordered references. */
     public static ClientBatchItem getAttributes(
             @Nullable UniqueIdentifier uniqueIdentifier, List<AttributeReference> attributeReferences) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attributes Unique Identifier must be a Text String");
-        }
         if (attributeReferences == null) {
             throw new InvalidInputException("Get Attributes Attribute References are required");
         }
@@ -1050,11 +1106,6 @@ public final class ClientBatchItem implements AutoCloseable {
     /** Creates a KMIP 2.1 §6.1.2 Add Attribute item from a borrowed New Attribute Item. */
     public static ClientBatchItem addAttribute(
             @Nullable UniqueIdentifier uniqueIdentifier, TtlvItem newAttribute) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Add Attribute Unique Identifier must be a Text String");
-        }
         if (newAttribute == null) {
             throw new InvalidInputException("Add Attribute New Attribute is required");
         }
@@ -1081,11 +1132,6 @@ public final class ClientBatchItem implements AutoCloseable {
             AttributeReference attributeReference,
             long adjustmentType,
             @Nullable TtlvValue adjustmentValue) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Adjust Attribute Unique Identifier must be a Text String");
-        }
         if (attributeReference == null) {
             throw new InvalidInputException("Adjust Attribute Reference is required");
         }
@@ -1134,11 +1180,6 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable UniqueIdentifier uniqueIdentifier,
             @Nullable TtlvItem currentAttribute,
             @Nullable AttributeReference attributeReference) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Delete Attribute Unique Identifier must be a Text String");
-        }
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         byte[] vendorIdentification = attributeReference == null
                 ? null : attributeReference.nativeVendorIdentification();
@@ -1171,11 +1212,6 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable UniqueIdentifier uniqueIdentifier,
             @Nullable TtlvItem currentAttribute,
             TtlvItem newAttribute) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Modify Attribute Unique Identifier must be a Text String");
-        }
         if (newAttribute == null) {
             throw new InvalidInputException("Modify Attribute New Attribute is required");
         }
@@ -1207,11 +1243,6 @@ public final class ClientBatchItem implements AutoCloseable {
     /** Creates a KMIP 2.1 §6.1.51 Set Attribute request with an optional Text String identifier. */
     public static ClientBatchItem setAttribute(
             @Nullable UniqueIdentifier uniqueIdentifier, TtlvItem newAttribute) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Set Attribute Unique Identifier must be a Text String");
-        }
         if (newAttribute == null) {
             throw new InvalidInputException("Set Attribute New Attribute is required");
         }
@@ -1323,6 +1354,81 @@ public final class ClientBatchItem implements AutoCloseable {
         }
     }
 
+    /**
+     * Creates a PKCS#11 item from a standard Enumeration function code and optional opaque
+     * interface name, correlation bytes, and input parameter bytes without requiring caller-built TTLV.
+     */
+    public static ClientBatchItem pkcs11(
+            int functionCode,
+            @Nullable String interfaceName,
+            @Nullable byte[] correlationValue,
+            @Nullable byte[] inputParameters) {
+        return pkcs11WithFunction(
+                false, functionCode, interfaceName, correlationValue, inputParameters, List.of());
+    }
+
+    /**
+     * Creates a PKCS#11 item from a vendor-defined Integer function code and optional opaque
+     * interface name, correlation bytes, and input parameter bytes without requiring caller-built TTLV.
+     */
+    public static ClientBatchItem pkcs11Vendor(
+            int vendorFunction,
+            @Nullable String interfaceName,
+            @Nullable byte[] correlationValue,
+            @Nullable byte[] inputParameters) {
+        return pkcs11WithFunction(
+                true, vendorFunction, interfaceName, correlationValue, inputParameters, List.of());
+    }
+
+    private static ClientBatchItem pkcs11WithFunction(
+            boolean vendor,
+            int functionCode,
+            @Nullable String interfaceName,
+            @Nullable byte[] correlationValue,
+            @Nullable byte[] inputParameters,
+            List<TtlvItem> payloadExtensions) {
+        CodecLimits limits = CodecLimits.defaults();
+        try (TtlvStructure emptyFn = TtlvStructure.create();
+                RawTag fnRaw = RawTag.fromRaw(0x0042_015A);
+                Tag fnTag = fnRaw.checked();
+                TtlvValue fnVal = vendor
+                        ? TtlvValue.Integer(functionCode)
+                        : TtlvValue.Enumeration(Integer.toUnsignedLong(functionCode));
+                TtlvItem fnItem = TtlvItem.create(fnTag, fnVal, limits);
+                TtlvStructure functionStruct = TtlvStructure.withItem(emptyFn, fnItem, limits)) {
+            TtlvStructure interfaceStruct = null;
+            if (interfaceName != null) {
+                try (TtlvStructure emptyIface = TtlvStructure.create();
+                        RawTag ifaceRaw = RawTag.fromRaw(0x0042_0159);
+                        Tag ifaceTag = ifaceRaw.checked();
+                        TtlvValue ifaceVal = TtlvValue.TextString(
+                                interfaceName.getBytes(StandardCharsets.UTF_8), limits);
+                        TtlvItem ifaceItem = TtlvItem.create(ifaceTag, ifaceVal, limits)) {
+                    interfaceStruct = TtlvStructure.withItem(emptyIface, ifaceItem, limits);
+                }
+            }
+            TtlvStructure inputStruct = null;
+            if (inputParameters != null) {
+                try (TtlvStructure emptyIn = TtlvStructure.create();
+                        RawTag inRaw = RawTag.fromRaw(0x0042_015B);
+                        Tag inTag = inRaw.checked();
+                        TtlvValue inVal = TtlvValue.ByteString(inputParameters, limits);
+                        TtlvItem inItem = TtlvItem.create(inTag, inVal, limits)) {
+                    inputStruct = TtlvStructure.withItem(emptyIn, inItem, limits);
+                }
+            }
+            try (TtlvStructure ifaceOwned = interfaceStruct;
+                    TtlvStructure inputOwned = inputStruct) {
+                return pkcs11(
+                        functionStruct,
+                        ifaceOwned,
+                        correlationValue,
+                        inputOwned,
+                        payloadExtensions);
+            }
+        }
+    }
+
     /** Creates a §6.1.29 Log item with a required UTF-8 message. */
     public static ClientBatchItem log(byte[] logMessage) {
         if (logMessage == null) {
@@ -1380,7 +1486,7 @@ public final class ClientBatchItem implements AutoCloseable {
             if (identifier == null) {
                 throw new InvalidInputException("Validate Unique Identifier is invalid");
             }
-            if (identifier.kind() == UniqueIdentifier.Kind.TEXT_STRING) {
+            if (identifier.isText()) {
                 totalTextBytes += utf8Length(identifier.text());
                 if (totalTextBytes > MAX_OPERATION_INPUT_BYTES) {
                     throw new ResourceLimitException("Validate identifier bytes exceed the configured limit");
@@ -1507,7 +1613,7 @@ public final class ClientBatchItem implements AutoCloseable {
             if (identifier == null) {
                 throw new InvalidInputException("Derive Key source identifiers contain a null value"); // COVERAGE-EXCLUDE: List.copyOf above rejects null entries before this immutable loop.
             }
-            if (identifier.kind() == UniqueIdentifier.Kind.TEXT_STRING) {
+            if (identifier.isText()) {
                 totalTextBytes += utf8Length(identifier.text());
                 if (totalTextBytes > MAX_OPERATION_INPUT_BYTES) {
                     throw new ResourceLimitException("Derive Key source identifiers exceed the configured limit");
@@ -1535,6 +1641,22 @@ public final class ClientBatchItem implements AutoCloseable {
                 clearNativeCopies(text);
             }
         }
+    }
+
+    /** Creates a KMIP 3.0 Derive Key request referencing ID_PLACEHOLDER instead of explicit source IDs. */
+    public static ClientBatchItem deriveKeyWithIdPlaceholder(
+            long objectType,
+            long derivationMethod,
+            TtlvStructure derivationParameters,
+            TtlvStructure attributes) {
+        requireU32(objectType, "Object Type");
+        requireU32(derivationMethod, "Derivation Method");
+        requireStructure(derivationParameters, "Derivation Parameters");
+        requireStructure(attributes, "Derive Key Attributes");
+        NativeExtensionRegistry.ensureLoaded();
+        long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemDeriveKeyWithIdPlaceholder(
+                objectType, derivationMethod, derivationParameters.handle(), attributes.handle()));
+        return new ClientBatchItem(value, List.of());
     }
 
     /** Creates an Encrypt request without performing local cryptography. */
@@ -1667,19 +1789,42 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable byte[] correlationValue,
             @Nullable Boolean initIndicator,
             @Nullable Boolean finalIndicator) {
+        return sign(uniqueIdentifier, parameters, data, digestedData, correlationValue,
+                initIndicator, finalIndicator, null, null, null, null);
+    }
+
+    /** Creates a Sign request including KMIP 3.0 PQC fields. */
+    public static ClientBatchItem sign(
+            @Nullable UniqueIdentifier uniqueIdentifier,
+            @Nullable TtlvStructure parameters,
+            @Nullable TtlvValue data,
+            @Nullable byte[] digestedData,
+            @Nullable byte[] correlationValue,
+            @Nullable Boolean initIndicator,
+            @Nullable Boolean finalIndicator,
+            @Nullable Boolean deterministic,
+            @Nullable byte[] contextString,
+            @Nullable Boolean externalMu,
+            @Nullable byte[] random) {
         requireOperationInputWithinLimit(digestedData);
+        requireOperationInputWithinLimit(contextString);
+        requireOperationInputWithinLimit(random);
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         byte[] digestedCopy = copyForNative(digestedData);
         byte[] correlationCopy = copyForNative(correlationValue);
+        byte[] contextCopy = copyForNative(contextString);
+        byte[] randomCopy = copyForNative(random);
         try {
             NativeExtensionRegistry.ensureLoaded();
-            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSign(
+            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSignV2(
                     identifierKind(uniqueIdentifier), identifierText, identifierNumber(uniqueIdentifier),
                     handleOrNull(parameters), handleOrNull(data), digestedCopy, correlationCopy,
-                    optionalIndicator(initIndicator), optionalIndicator(finalIndicator)));
+                    optionalIndicator(initIndicator), optionalIndicator(finalIndicator),
+                    optionalIndicator(deterministic), contextCopy,
+                    optionalIndicator(externalMu), randomCopy));
             return new ClientBatchItem(value, List.of());
         } finally {
-            clearNativeCopies(identifierText, digestedCopy, correlationCopy);
+            clearNativeCopies(identifierText, digestedCopy, correlationCopy, contextCopy, randomCopy);
         }
     }
 
@@ -1693,21 +1838,45 @@ public final class ClientBatchItem implements AutoCloseable {
             @Nullable byte[] correlationValue,
             @Nullable Boolean initIndicator,
             @Nullable Boolean finalIndicator) {
+        return signatureVerify(uniqueIdentifier, parameters, data, digestedData, signatureData,
+                correlationValue, initIndicator, finalIndicator, null, null, null, null);
+    }
+
+    /** Creates a Signature Verify request including KMIP 3.0 PQC fields. */
+    public static ClientBatchItem signatureVerify(
+            @Nullable UniqueIdentifier uniqueIdentifier,
+            @Nullable TtlvStructure parameters,
+            @Nullable TtlvValue data,
+            @Nullable byte[] digestedData,
+            @Nullable byte[] signatureData,
+            @Nullable byte[] correlationValue,
+            @Nullable Boolean initIndicator,
+            @Nullable Boolean finalIndicator,
+            @Nullable Boolean deterministic,
+            @Nullable byte[] contextString,
+            @Nullable Boolean externalMu,
+            @Nullable byte[] random) {
         requireOperationInputWithinLimit(digestedData);
         requireOperationInputWithinLimit(signatureData);
+        requireOperationInputWithinLimit(contextString);
+        requireOperationInputWithinLimit(random);
         byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
         byte[] digestedCopy = copyForNative(digestedData);
         byte[] signatureCopy = copyForNative(signatureData);
         byte[] correlationCopy = copyForNative(correlationValue);
+        byte[] contextCopy = copyForNative(contextString);
+        byte[] randomCopy = copyForNative(random);
         try {
             NativeExtensionRegistry.ensureLoaded();
-            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSignatureVerify(
+            long value = NativeHandle.withNativeHandles(() -> NativeExtensionRegistry.clientBatchItemSignatureVerifyV2(
                     identifierKind(uniqueIdentifier), identifierText, identifierNumber(uniqueIdentifier),
                     handleOrNull(parameters), handleOrNull(data), digestedCopy, signatureCopy,
-                    correlationCopy, optionalIndicator(initIndicator), optionalIndicator(finalIndicator)));
+                    correlationCopy, optionalIndicator(initIndicator), optionalIndicator(finalIndicator),
+                    optionalIndicator(deterministic), contextCopy,
+                    optionalIndicator(externalMu), randomCopy));
             return new ClientBatchItem(value, List.of());
         } finally {
-            clearNativeCopies(identifierText, digestedCopy, signatureCopy, correlationCopy);
+            clearNativeCopies(identifierText, digestedCopy, signatureCopy, correlationCopy, contextCopy, randomCopy);
         }
     }
 
@@ -1810,6 +1979,32 @@ public final class ClientBatchItem implements AutoCloseable {
         return new ClientBatchItem(nextHandle, extensions);
     }
 
+    /**
+     * Returns a new item carrying the Ephemeral field. {@code mode} is a KMIP 3.0 Ephemeral
+     * value ({@link org.kmipkit.protocol.EphemeralMode}); under KMIP 2.x only {@code DATA} is
+     * encodable, as the Boolean {@code true}.
+     */
+    public ClientBatchItem withEphemeral(long mode) {
+        requireMutable();
+        requireU32(mode, "Ephemeral");
+        NativeExtensionRegistry.ensureLoaded();
+        long consumedItem = handle.transfer();
+        long nextHandle = NativeExtensionRegistry.clientBatchItemWithEphemeral(consumedItem, mode);
+        return new ClientBatchItem(nextHandle, extensions);
+    }
+
+    /**
+     * Returns a new item with opt-in legacy KMIP 2.x {@code Object Group} compatibility in KMIP 3.0.
+     */
+    public ClientBatchItem withKmip30GroupCompatibility(boolean allowLegacyObjectGroups) {
+        requireMutable();
+        NativeExtensionRegistry.ensureLoaded();
+        long consumedItem = handle.transfer();
+        long nextHandle = NativeExtensionRegistry.clientBatchItemWithKmip30GroupCompatibility(
+                consumedItem, allowLegacyObjectGroups);
+        return new ClientBatchItem(nextHandle, extensions);
+    }
+
     /** Returns a copy of this request item's Unique Batch Item ID, preserving absence. */
     public Optional<byte[]> uniqueBatchItemId() {
         NativeExtensionRegistry.ensureLoaded();
@@ -1856,6 +2051,18 @@ public final class ClientBatchItem implements AutoCloseable {
         NativeExtensionRegistry.ensureLoaded();
         return handle.withValue(value -> ValidationReport.fromNativeHandle(
                 NativeExtensionRegistry.validationRequest(value)));
+    }
+
+    /** Returns the shared Rust validation report for this typed request at the given protocol version. */
+    public ValidationReport validationReportForVersion(int major, int minor) {
+        NativeExtensionRegistry.ensureLoaded();
+        return handle.withValue(value -> ValidationReport.fromNativeHandle(
+                NativeExtensionRegistry.validationRequestForVersion(value, major, minor)));
+    }
+
+    /** Creates a normative SetEndpointRole batch item. */
+    public static ClientBatchItem setEndpointRole(long endpointRole) {
+        return setEndpointRole(endpointRole, null);
     }
 
     /** Creates a typed batch item for SetEndpointRole. */

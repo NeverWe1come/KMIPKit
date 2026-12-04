@@ -174,6 +174,25 @@ fn request_can_omit_identifier_for_batch_id_placeholder() {
 }
 
 #[test]
+fn kmip_3_0_request_can_omit_revocation_reason() {
+    let request = RevokeRequest::without_reason()
+        .with_unique_identifier(UniqueIdentifier::TextString("k".to_owned()));
+    assert!(!request.has_revocation_reason());
+    let payload = request
+        .into_ttlv_payload()
+        .expect("KMIP 3.0 makes Revocation Reason optional");
+    assert_eq!(field_tags(&payload), [UNIQUE_IDENTIFIER]);
+
+    assert!(
+        RevokeRequest::without_reason()
+            .with_compromise_occurrence_date(1)
+            .into_ttlv_payload()
+            .is_err(),
+        "Compromise Occurrence Date needs a compromise reason"
+    );
+}
+
+#[test]
 fn request_debug_does_not_expose_identifier_or_request_values() {
     let request = RevokeRequest::new(RevocationReason::from_raw(KEY_COMPROMISE))
         .with_unique_identifier(UniqueIdentifier::TextString(

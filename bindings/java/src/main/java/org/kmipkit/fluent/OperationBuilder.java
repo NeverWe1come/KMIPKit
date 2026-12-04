@@ -9,7 +9,7 @@ import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.CodecLimits;
 
 /** Typed Get or Destroy request for one explicit Unique Identifier. */
-public final class OperationBuilder {
+public final class OperationBuilder implements AutoCloseable {
     private final KmipClient client;
     private final UniqueIdentifier id;
     private final Kind kind;
@@ -19,7 +19,7 @@ public final class OperationBuilder {
         this(client, id, destroy ? Kind.DESTROY : Kind.GET);
     }
     OperationBuilder(KmipClient client, UniqueIdentifier id, Kind kind) {
-        if (client == null || id == null) throw new InvalidInputException("operation inputs are invalid");
+        if (id == null && kind != Kind.DESTROY) throw new InvalidInputException("operation inputs are invalid");
         if (kind == null) throw new InvalidInputException("operation kind is invalid");
         this.client = client; this.id = id; this.kind = kind;
     }
@@ -50,6 +50,10 @@ public final class OperationBuilder {
     public void validate() { try (ClientBatchItem ignored = build()) { } }
     public ClientBatchResponse execute(CodecLimits limits) throws org.kmipkit.ClientOperationException {
         if (limits == null) throw new InvalidInputException("codec limits are invalid");
+        if (client == null) throw new InvalidInputException("client is required to execute");
         return BatchExecution.execute(client, build(), limits, options, asynchronousIndicator);
     }
+
+    @Override
+    public void close() {}
 }

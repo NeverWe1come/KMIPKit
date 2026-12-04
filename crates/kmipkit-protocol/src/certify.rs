@@ -146,20 +146,8 @@ impl CertifyRequest {
         ) {
             return report;
         }
-        let has_explicit_public_key_identifier = self
-            .unique_identifier
-            .as_ref()
-            .is_some_and(|identifier| !matches!(identifier, UniqueIdentifier::Enumeration(1)));
-        if !has_request_value && !has_explicit_public_key_identifier {
-            return crate::validation::request_issue_report(
-                "PAYLOAD-POLICY-P005",
-                "Unique Identifier",
-                ValidationSourceRef::Oasis {
-                    document: "KMIP v2.1",
-                    reference: "§6.1.6, Table 179",
-                },
-            );
-        }
+        // §6.1.6 Table 179: with neither Unique Identifier nor Certificate
+        // Request the server certifies the ID Placeholder object.
         if !has_request_value
             && self.certificate_request_type.is_none()
             && !self
@@ -245,11 +233,12 @@ impl CertifyResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(CertifyError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let (response_ttlv, unique_identifier) = if status.raw() == SUCCESS {
             let response_ttlv = common::clone_response_item(item, "Certify")
                 .map_err(|_| CertifyError::MalformedResponseItem)?;
             let unique_identifier = item
-                .with_response_payload(|payload| successful_identifier(&payload))
+                .with_response_payload(|payload| successful_identifier(&payload, version))
                 .ok_or(CertifyError::MalformedSuccessPayload)??;
             (Some(response_ttlv), Some(unique_identifier))
         } else {
@@ -336,8 +325,11 @@ fn contains_certificate_type(attributes: &Structure) -> bool {
     })
 }
 
-fn successful_identifier(payload: &StructureView<'_>) -> Result<UniqueIdentifier, CertifyError> {
-    super::lifecycle::successful_response_identifier(payload)
+fn successful_identifier(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, CertifyError> {
+    super::lifecycle::successful_response_identifier(payload, version)
         .ok_or(CertifyError::MalformedSuccessPayload)
 }
 

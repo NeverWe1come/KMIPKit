@@ -279,10 +279,47 @@ def formatted_render() -> str:
         temporary.unlink(missing_ok=True)
 
 
-def main() -> int:
+KMIP30_SCHEMA_SYMBOLS = (
+    "SET_ENDPOINT_ROLE_FIELDS",
+    "CREATE_GROUP_FIELDS",
+    "OBLITERATE_FIELDS",
+    "CREATE_USER_FIELDS",
+    "DEACTIVATE_FIELDS",
+    "ENCAPSULATE_FIELDS",
+    "DECAPSULATE_FIELDS",
+    "REKEY_KEY_PAIR_V30_FIELDS",
+    "validate_structure_for_version",
+    "validate_operation_payload_for_version",
+)
+KMIP30_SCHEMA_PATH = ROOT / "crates/kmipkit-protocol/src/validation/schema.rs"
+KMIP30_SPEC_PATH = ROOT / "verification/conformance/oasis/kmip-3.0/upstream/kmip-spec-v3.0.html"
+
+
+def verify_kmip30_schemas() -> list[str]:
+    if not KMIP30_SPEC_PATH.is_file():
+        raise FileNotFoundError(f"missing KMIP 3.0 specification input: {KMIP30_SPEC_PATH}")
+    schema_text = KMIP30_SCHEMA_PATH.read_text(encoding="utf-8")
+    missing = [symbol for symbol in KMIP30_SCHEMA_SYMBOLS if symbol not in schema_text]
+    if missing:
+        raise ValueError(f"KMIP 3.0 validation schema is missing symbols: {', '.join(missing)}")
+    return list(KMIP30_SCHEMA_SYMBOLS)
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--version",
+        choices=("2.1", "3.0"),
+        default="2.1",
+        help="Target KMIP specification version (default: 2.1).",
+    )
+    args = parser.parse_args(argv)
+    if args.version == "3.0":
+        symbols = verify_kmip30_schemas()
+        if not args.check:
+            print("\n".join(symbols))
+        return 0
     generated = formatted_render()
     if args.check:
         if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != generated:

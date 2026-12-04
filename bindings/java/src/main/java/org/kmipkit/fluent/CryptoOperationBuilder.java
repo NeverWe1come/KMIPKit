@@ -31,8 +31,12 @@ abstract class CryptoOperationBuilder<B extends CryptoOperationBuilder<B>> imple
     static final int SIGNATURE_DATA = 5;
     static final int MAC_DATA = 6;
     static final int CORRELATION_VALUE = 7;
+    static final int CONTEXT_STRING = 8;
+    static final int RANDOM = 9;
     static final int INITIAL_INDICATOR = 0;
     static final int FINAL_INDICATOR = 1;
+    static final int DETERMINISTIC_INDICATOR = 2;
+    static final int EXTERNAL_MU_INDICATOR = 3;
 
     private final NativeHandle handle;
     private final KmipClient client;

@@ -6,21 +6,25 @@ use std::fmt;
 
 use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Tag, Value, ValueView};
 
+use crate::UniqueIdentifier;
 use crate::{
     AttributeReference, AttributeSet, AttributeSetError, KmipOperationResult,
     ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ResponseBatchItemView, ResultMessage,
-    ResultValidationError, attribute::copy_text_string,
+    ResultValidationError,
 };
 
 const GET_ATTRIBUTES_OPERATION: u32 = 0x0000_000B;
 const UNIQUE_IDENTIFIER_TAG: u32 = 0x0042_0094;
 const ATTRIBUTES_TAG: u32 = 0x0042_0125;
+const VENDOR_ATTRIBUTE_TAG: u32 = 0x0042_0008;
+const VENDOR_IDENTIFICATION_TAG: u32 = 0x0042_009D;
+const ATTRIBUTE_NAME_TAG: u32 = 0x0042_000A;
 const SUCCESS: u32 = 0;
 
 /// A client-to-server Get Attributes request from OASIS KMIP v2.1 §6.1.20.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GetAttributesRequest {
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_references: Vec<AttributeReference>,
 }
 
@@ -47,7 +51,7 @@ impl GetAttributesRequest {
         }
 
         Ok(Self {
-            unique_identifier,
+            unique_identifier: unique_identifier.map(UniqueIdentifier::TextString),
             attribute_references: references,
         })
     }
@@ -55,7 +59,23 @@ impl GetAttributesRequest {
     /// Returns the optional object identifier selected by this request.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Replaces the Unique Identifier with an exact wire encoding, such as
+    /// [`UniqueIdentifier::id_placeholder`] or a KMIP 3.0 Identifier.
+    #[must_use]
+    pub fn with_unique_identifier(mut self, unique_identifier: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(unique_identifier);
+        self
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns the ordered, unique Attribute References selected by this request.
@@ -78,7 +98,7 @@ impl GetAttributesRequest {
             payload
                 .try_push(item(
                     UNIQUE_IDENTIFIER_TAG,
-                    Value::text_string(unique_identifier.clone()),
+                    unique_identifier.clone().into_value(),
                 )?)
                 .map_err(model_error)?;
         }
@@ -105,7 +125,7 @@ impl GetAttributesRequest {
 /// payload.
 pub struct GetAttributesResponse {
     result: KmipOperationResult,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attributes: Option<AttributeSet>,
 }
 
@@ -149,6 +169,15 @@ impl GetAttributesResponse {
         let (unique_identifier, attributes) = item
             .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(GetAttributesError::MissingSuccessPayload)??;
+        let version = item.protocol_version();
+        if !unique_identifier.is_valid_response_identifier_for_version(version) {
+            return Err(GetAttributesError::MalformedSuccessPayload);
+        }
+        if let Some(attrs) = &attributes
+            && !crate::attribute::validate_attributes_items_for_version(attrs.as_items(), version)
+        {
+            return Err(GetAttributesError::MalformedSuccessPayload);
+        }
 
         Ok(Self {
             result,
@@ -166,7 +195,15 @@ impl GetAttributesResponse {
     /// Returns the required successful-response Unique Identifier, if present.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns the ordered direct attributes when the response contains the
@@ -178,6 +215,77 @@ impl GetAttributesResponse {
     pub const fn attributes(&self) -> Option<&AttributeSet> {
         self.attributes.as_ref()
     }
+
+    /// Validates that every attribute returned in a successful `Attributes`
+    /// Structure matches `requested_references` when `requested_references`
+    /// is non-empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GetAttributesError::MalformedSuccessPayload`] if `Attributes`
+    /// contains any standard/extension tag or `Vendor Attribute` not present in
+    /// `requested_references`.
+    pub fn validate_requested_references(
+        &self,
+        requested_references: &[AttributeReference],
+    ) -> Result<(), GetAttributesError> {
+        if self.result.status().raw() != SUCCESS || requested_references.is_empty() {
+            return Ok(());
+        }
+        let Some(attrs) = &self.attributes else {
+            return Ok(());
+        };
+        for item in attrs.as_items() {
+            if !attribute_matches_selection(item, requested_references) {
+                return Err(GetAttributesError::MalformedSuccessPayload);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn attribute_matches_selection(item: &Item, requested_references: &[AttributeReference]) -> bool {
+    let raw_tag = item.tag().raw();
+    if raw_tag != VENDOR_ATTRIBUTE_TAG {
+        return requested_references
+            .iter()
+            .any(|reference| reference.tag_value() == Some(raw_tag));
+    }
+    let Some((vendor, name)) = vendor_attribute_identity(item) else {
+        return false;
+    };
+    requested_references.iter().any(|reference| {
+        reference.tag_value() == Some(VENDOR_ATTRIBUTE_TAG)
+            || reference.name_parts() == Some((vendor.as_str(), name.as_str()))
+    })
+}
+
+fn vendor_attribute_identity(item: &Item) -> Option<(String, String)> {
+    item.with_value(|value| {
+        let ValueView::Structure(fields) = value else {
+            return None;
+        };
+        let mut vendor = None;
+        let mut name = None;
+        for child in fields.children() {
+            match child.tag().raw() {
+                VENDOR_IDENTIFICATION_TAG => {
+                    vendor = child.with_value(|v| match v {
+                        ValueView::TextString(s) => Some((*s).to_owned()),
+                        _ => None,
+                    });
+                }
+                ATTRIBUTE_NAME_TAG => {
+                    name = child.with_value(|v| match v {
+                        ValueView::TextString(s) => Some((*s).to_owned()),
+                        _ => None,
+                    });
+                }
+                _ => {}
+            }
+        }
+        Some((vendor?, name?))
+    })
 }
 
 impl fmt::Debug for GetAttributesResponse {
@@ -262,14 +370,17 @@ impl Error for GetAttributesError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
-) -> Result<(String, Option<AttributeSet>), GetAttributesError> {
-    let fields = payload.children();
+) -> Result<(UniqueIdentifier, Option<AttributeSet>), GetAttributesError> {
+    let fields: Vec<&Item> = payload
+        .children()
+        .iter()
+        .filter(|item| !(0x0054_0000..=0x0054_ffff).contains(&item.tag().raw()))
+        .collect();
     if !(fields.len() == 1 || fields.len() == 2) || fields[0].tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return Err(GetAttributesError::MalformedSuccessPayload);
     }
 
-    let unique_identifier = fields[0]
-        .with_value(|value| copy_text_string(&value))
+    let unique_identifier = UniqueIdentifier::from_item(fields[0])
         .ok_or(GetAttributesError::MalformedSuccessPayload)?;
 
     if fields.len() == 1 {
@@ -329,6 +440,9 @@ fn clone_value(value: ValueView<'_>) -> Result<Value, GetAttributesError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier(value.to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference(value.to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference(value.to_owned())),
         _ => Err(GetAttributesError::MalformedSuccessPayload),
     }
 }

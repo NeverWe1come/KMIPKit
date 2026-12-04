@@ -528,6 +528,7 @@ fn cryptographic_builder_expert_parameter_paths_validate() {
         .request()
         .encrypt()
         .cryptographic_parameters_structure(typed_aes_gcm_parameters().into_ttlv())
+        .iv_counter_nonce(vec![0; 12])
         .data(b"plaintext".to_vec())
         .build()
         .expect("Encrypt accepts an explicitly typed expert parameter structure");
@@ -548,6 +549,7 @@ fn cryptographic_builder_expert_parameter_paths_validate() {
         .request()
         .decrypt()
         .cryptographic_parameters(typed_aes_gcm_parameters())
+        .iv_counter_nonce(vec![0; 12])
         .data(b"ciphertext".to_vec())
         .build()
         .expect("Decrypt accepts caller-selected cryptographic parameters");

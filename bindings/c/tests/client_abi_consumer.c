@@ -204,17 +204,24 @@ int32_t kmipkit_client_abi_consumer_query_typed_fields(
             field_ok = query_ttlv_text_matches(field, expected_tags[index], "vendor-extension");
         } else if (index == 5) {
             kmipkit_ttlv_structure_view_t *nested = NULL;
-            kmipkit_ttlv_item_view_t *nested_field = NULL;
+            kmipkit_ttlv_item_view_t *nested_vendor_field = NULL;
+            kmipkit_ttlv_item_view_t *nested_server_field = NULL;
             uint64_t nested_count = 0;
             if (item_type == KMIPKIT_TTLV_ITEM_TYPE_STRUCTURE &&
                     kmipkit_ttlv_value_view_structure(value, &nested) == 0 && nested != NULL &&
                     kmipkit_ttlv_structure_view_item_count(nested, &nested_count) == 0 &&
-                    nested_count == 1 && kmipkit_ttlv_structure_view_item_at(
-                            nested, UINT64_C(0), &nested_field) == 0 && nested_field != NULL) {
+                    nested_count == 2 && kmipkit_ttlv_structure_view_item_at(
+                            nested, UINT64_C(0), &nested_vendor_field) == 0 &&
+                    nested_vendor_field != NULL && kmipkit_ttlv_structure_view_item_at(
+                            nested, UINT64_C(1), &nested_server_field) == 0 &&
+                    nested_server_field != NULL) {
                 field_ok = query_ttlv_text_matches(
-                        nested_field, UINT32_C(0x00540001), "server-extension");
+                        nested_vendor_field, UINT32_C(0x0042009d), "vendor-a") &&
+                        query_ttlv_text_matches(
+                                nested_server_field, UINT32_C(0x00540001), "server-extension");
             }
-            kmipkit_ttlv_item_view_release(nested_field);
+            kmipkit_ttlv_item_view_release(nested_vendor_field);
+            kmipkit_ttlv_item_view_release(nested_server_field);
             kmipkit_ttlv_structure_view_release(nested);
         } else if (index == 6) {
             field_ok = query_ttlv_text_matches(field, expected_tags[index], "namespace-b");
@@ -1844,7 +1851,7 @@ cleanup:
 
 static int export_response_is_readable_from_c(
     kmipkit_client_batch_item_response_t *item) {
-    static const uint8_t expected_identifier[] = "exported-key";
+    static const uint8_t expected_identifier[] = "export-key";
     static const uint32_t response_tags[] = {
         UINT32_C(0x42005c), UINT32_C(0x420093), UINT32_C(0x42007f), UINT32_C(0x42007c)};
     static const uint32_t attribute_tags[] = {UINT32_C(0x42001d)};
@@ -1885,7 +1892,7 @@ static int export_response_is_readable_from_c(
     if (kmipkit_client_batch_item_response_export(
             item, &present, &payload_present, &object_type, &identifier,
             &attributes, &any_object) != 0 || present != 1 || payload_present != 1 ||
-        object_type != UINT32_C(0xf1234567) ||
+        object_type != UINT32_C(2) ||
         !response_identifier_matches(
             &identifier, expected_identifier, (uint64_t)(sizeof(expected_identifier) - 1)) ||
         attributes == 0 || any_object == 0 ||
@@ -1956,7 +1963,7 @@ static int append_create_key_pair_fixture_attribute(
     kmipkit_ttlv_structure_t **attributes,
     uint32_t raw_tag_value) {
     kmipkit_ttlv_value_t *value = 0;
-    if (kmipkit_ttlv_value_enumeration(UINT32_C(0xdeadbeef), &value) != 0) {
+    if (kmipkit_ttlv_value_enumeration(UINT32_C(0x80000001), &value) != 0) {
         return 0;
     }
     if (!append_derive_key_parameter(limits, attributes, raw_tag_value, &value)) {
@@ -2973,7 +2980,7 @@ static int creation_create_split_key_matches_shared_fixture(void) {
     if (kmipkit_ttlv_structure_create(&attributes) != 0 ||
         kmipkit_ttlv_structure_create(&masks) != 0 ||
         kmipkit_client_batch_item_create_split_key(
-            0xf0000000U, &identifier, -3, 4, 0xdeadbeefU, 0, 0, 0, attributes, masks, &item) != 0) {
+            0xf0000000U, &identifier, 4, 4, 0xdeadbeefU, 0, 0, 0, attributes, masks, &item) != 0) {
         goto cleanup;
     }
     result = metadata.struct_size == sizeof(metadata) && metadata.abi_version == 2;
@@ -3972,13 +3979,16 @@ static int create_split_key_fixture_response_matches(
             &identifier, expected_text, (uint64_t)(sizeof(expected_text) - 1))) {
         return 0;
     }
+    static const uint8_t expected_text_b[] = "part-b";
+    static const uint8_t expected_text_c[] = "part-c";
     identifier = (kmipkit_unique_identifier_v1_t){0};
     identifier.struct_size = (uint32_t)sizeof(identifier);
     identifier.abi_version = 1;
     if (kmipkit_client_batch_item_response_create_split_key_unique_identifier_at(
             response_item, 1, &identifier) != 0 ||
-        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION ||
-        identifier.enumeration_value != UINT32_MAX) {
+        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+        !response_identifier_matches(
+            &identifier, expected_text_b, (uint64_t)(sizeof(expected_text_b) - 1))) {
         return 0;
     }
     identifier = (kmipkit_unique_identifier_v1_t){0};
@@ -3986,10 +3996,12 @@ static int create_split_key_fixture_response_matches(
     identifier.abi_version = 1;
     if (kmipkit_client_batch_item_response_create_split_key_unique_identifier_at(
             response_item, 2, &identifier) != 0 ||
-        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-        identifier.integer_value != -7) {
+        identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+        !response_identifier_matches(
+            &identifier, expected_text_c, (uint64_t)(sizeof(expected_text_c) - 1))) {
         return 0;
     }
+    static const uint8_t expected_text_d[] = "part-d";
     identifier = (kmipkit_unique_identifier_v1_t){0};
     identifier.struct_size = (uint32_t)sizeof(identifier);
     identifier.abi_version = 1;
@@ -3997,7 +4009,7 @@ static int create_split_key_fixture_response_matches(
                response_item, 3, &identifier) == 0 &&
         identifier.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING &&
         response_identifier_matches(
-            &identifier, expected_text, (uint64_t)(sizeof(expected_text) - 1));
+            &identifier, expected_text_d, (uint64_t)(sizeof(expected_text_d) - 1));
 }
 
 static int execute_create_split_key_fixture_request_from_c(
@@ -4033,7 +4045,7 @@ static int execute_create_split_key_fixture_request_from_c(
     identifier.integer_value = -7;
     for (uint64_t index = 0; index < UINT64_C(2); ++index) {
         if (kmipkit_client_batch_item_create_split_key(
-                UINT32_C(0xf0000000), &identifier, -3, 4, UINT32_C(0xdeadbeef),
+                UINT32_C(0xf0000000), &identifier, 4, 3, UINT32_C(0xdeadbeef),
                 0, 0, 0, attributes, masks, &items[index]) != 0 || items[index] == 0 ||
             kmipkit_client_batch_item_with_unique_batch_item_id(
                 items[index], batch_item_ids[index], batch_item_id_lengths[index],
@@ -4492,16 +4504,16 @@ static int execute_request_builders_wire_from_c(
         !append_request_builder_item(
             batch, &item, batch_item_ids[2], strlen((const char *)batch_item_ids[2])) ||
         kmipkit_client_batch_item_get(
-            &identifiers[1], 1, UINT32_C(0xf1234567), 1, UINT32_C(0xf1234568),
-            1, UINT32_C(0xf1234569), 0, &item) != 0 ||
+            &identifiers[1], 1, UINT32_C(0x81234567), 1, UINT32_C(0xf1234568),
+            1, UINT32_C(0x81234569), 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[3], strlen((const char *)batch_item_ids[3])) ||
         kmipkit_client_batch_item_get(&identifiers[4], 0, 0, 0, 0, 0, 0, 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[4], strlen((const char *)batch_item_ids[4])) ||
         kmipkit_client_batch_item_export(
-            &identifiers[2], 1, UINT32_C(0xfedcba98), 1, UINT32_C(0xfedcba99),
-            1, UINT32_C(0xfedcba9a), 0, &item) != 0 ||
+            &identifiers[2], 1, UINT32_C(0x8000ba98), 1, UINT32_C(0xfedcba99),
+            1, UINT32_C(0x8edcba9a), 0, &item) != 0 ||
         !append_request_builder_item(
             batch, &item, batch_item_ids[5], strlen((const char *)batch_item_ids[5])) ||
         kmipkit_client_batch_item_export(&identifiers[4], 0, 0, 0, 0, 0, 0, 0, &item) != 0 ||
@@ -4621,7 +4633,8 @@ static int execute_request_builders_wire_from_c(
     }
 
     /* The fake peer supplies ID Placeholder context and success/failure batch results. */
-    if (kmipkit_client_execute(client, &batch, limits, &response) != 0 || response == 0 ||
+    if (kmipkit_client_batch_add_error_continuation_value(batch, 1) != 0 ||
+        kmipkit_client_execute(client, &batch, limits, &response) != 0 || response == 0 ||
         kmipkit_client_batch_response_item_count(response, &response_count) != 0 ||
         response_count != 28) {
         result = 22;
@@ -4686,6 +4699,113 @@ cleanup:
     kmipkit_ttlv_value_release(certify_mask_value);
     kmipkit_ttlv_value_release(wrapping_value);
     kmipkit_ttlv_value_release(wrapped_key_value);
+    return result;
+}
+
+static uint32_t role_return_notify(void *user_data,
+        const kmipkit_server_request_item_view_v1_t *item,
+        const uint8_t *identifier, uint64_t length) {
+    (void)user_data;
+    return item != NULL && item->operation == 0x1B && length == 2 &&
+        identifier != NULL && memcmp(identifier, "id", 2) == 0 ? 0 : 1;
+}
+
+static int execute_bilateral_role_return_from_c(
+        kmipkit_client_t **client, kmipkit_codec_limits_t *limits) {
+    kmipkit_role_reversed_session_t *session = NULL;
+    kmipkit_incoming_server_batch_t *incoming = NULL;
+    kmipkit_response_message_t *acknowledgement = NULL;
+    kmipkit_server_request_dispatcher_t *dispatcher = NULL;
+    kmipkit_client_batch_t *batch = NULL;
+    kmipkit_client_batch_item_t *item = NULL;
+    kmipkit_client_batch_response_t *response = NULL;
+    kmipkit_server_request_handler_v1_t handler = {0};
+    handler.struct_size = (uint32_t)sizeof(handler);
+    handler.abi_version = 1;
+    handler.handle_notify = role_return_notify;
+    int result = 1;
+    uint64_t count = 0;
+
+    if (kmipkit_client_reverse_endpoint_role_v1(client, limits, NULL, &session) != 0 ||
+            kmipkit_role_reversed_session_recv_batch(session, limits, 3000, &incoming) != 0 ||
+            kmipkit_server_request_dispatcher_create(&dispatcher) != 0 ||
+            kmipkit_server_request_dispatcher_dispatch_v1(dispatcher, incoming, &handler,
+                &acknowledgement) != 0 ||
+            kmipkit_role_reversed_session_send_response(session, acknowledgement, 3000) != 0 ||
+            kmipkit_role_reversed_session_resume_client_v1(session, limits, 3000, client) != 0 ||
+            kmipkit_client_batch_create(&batch) != 0 ||
+            kmipkit_client_batch_item_ping(&item) != 0 ||
+            kmipkit_client_batch_add_item(batch, &item) != 0 ||
+            kmipkit_client_execute(*client, &batch, limits, &response) != 0 ||
+            kmipkit_client_batch_response_item_count(response, &count) != 0 || count != 1) {
+        goto cleanup;
+    }
+    result = 0;
+
+cleanup:
+    kmipkit_client_batch_response_release(response);
+    kmipkit_client_batch_item_release(item);
+    kmipkit_client_batch_release(batch);
+    kmipkit_response_message_release(acknowledgement);
+    kmipkit_server_request_dispatcher_release(dispatcher);
+    kmipkit_incoming_server_batch_release(incoming);
+    kmipkit_role_reversed_session_release(session);
+    return result;
+}
+
+static int execute_ephemeral_get_from_c(kmipkit_client_t *client, kmipkit_codec_limits_t *limits) {
+    kmipkit_client_batch_item_t *get = NULL;
+    kmipkit_client_batch_item_t *ephemeral = NULL;
+    kmipkit_client_batch_t *batch = NULL;
+    kmipkit_client_batch_response_t *response = NULL;
+    kmipkit_client_batch_item_response_t *item = NULL;
+    static const uint8_t identifier[] = "retained";
+    const kmipkit_unique_identifier_v1_t request_id = {
+        sizeof(request_id), 1, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE, 0,
+        identifier, sizeof(identifier) - 1, 0, 0
+    };
+    kmipkit_unique_identifier_v1_t retained = {0};
+    retained.struct_size = sizeof(retained);
+    retained.abi_version = 1;
+    uint64_t count = 0;
+    int result = 43;
+    if (kmipkit_client_batch_item_get(&request_id, 0, 0, 0, 0, 0, 0, NULL, &get) != 0) goto cleanup;
+    int32_t status = kmipkit_client_batch_item_with_ephemeral(get, 3, &ephemeral);
+    get = NULL;
+    if (status != 0 ||
+            kmipkit_client_batch_create(&batch) != 0 ||
+            kmipkit_client_batch_add_item(batch, &ephemeral) != 0 ||
+            kmipkit_client_execute(client, &batch, limits, &response) != 0 ||
+            kmipkit_client_batch_response_item_at(response, 0, &item) != 0 ||
+            kmipkit_client_batch_item_response_ephemeral_identifier_count_v1(item, &count) != 0 || count != 1 ||
+            kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(item, 0, &retained) != 0 ||
+            retained.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER ||
+            retained.text_length != 8 || memcmp(retained.text_data, "retained", 8) != 0) {
+        goto cleanup;
+    }
+    result = 0;
+cleanup:
+    kmipkit_client_batch_item_response_release(item);
+    kmipkit_client_batch_response_release(response);
+    kmipkit_client_batch_release(batch);
+    kmipkit_client_batch_item_release(ephemeral);
+    kmipkit_client_batch_item_release(get);
+    return result;
+}
+
+static int prepare_conformance_fluent_requests(kmipkit_client_batch_t *batch, int major);
+
+static int execute_conformance_fluent_requests_from_c(
+        kmipkit_client_t *client, int major, kmipkit_codec_limits_t *limits) {
+    kmipkit_client_batch_t *batch = NULL;
+    kmipkit_client_batch_response_t *response = NULL;
+    int result = 44;
+    if (kmipkit_client_batch_create(&batch) == 0 && prepare_conformance_fluent_requests(batch, major) &&
+            kmipkit_client_execute(client, &batch, limits, &response) == KMIPKIT_ERROR_TRANSPORT) {
+        result = 0;
+    }
+    kmipkit_client_batch_response_release(response);
+    kmipkit_client_batch_release(batch);
     return result;
 }
 
@@ -4852,6 +4972,14 @@ static int execute_public_tls_request(
         goto cleanup;
     }
     registry = 0; /* consumed by client configuration */
+    if (request_builders_wire_only == 3 || request_builders_wire_only == 5) {
+        kmipkit_client_configuration_t *versioned = NULL;
+        if (kmipkit_client_configuration_with_protocol_version(configuration, 3, 0, &versioned) != 0) {
+            goto cleanup;
+        }
+        kmipkit_client_configuration_release(configuration);
+        configuration = versioned;
+    }
     if (kmipkit_transport_config_create_v1(&transport_input, &transport) != 0) {
         goto cleanup;
     }
@@ -4890,6 +5018,18 @@ static int execute_public_tls_request(
         }
         result = execute_cancel_payload_request_from_c(
             client, limits, correlation, correlation_length);
+        goto cleanup;
+    }
+    if (request_builders_wire_only == 3) {
+        result = execute_ephemeral_get_from_c(client, limits);
+        goto cleanup;
+    }
+    if (request_builders_wire_only == 4 || request_builders_wire_only == 5) {
+        result = execute_conformance_fluent_requests_from_c(client, request_builders_wire_only - 2, limits);
+        goto cleanup;
+    }
+    if (request_builders_wire_only == 2) {
+        result = execute_bilateral_role_return_from_c(&client, limits);
         goto cleanup;
     }
     if (request_builders_wire_only) {
@@ -4931,7 +5071,7 @@ static int execute_public_tls_request(
             if (kmipkit_ttlv_structure_create(&attributes) != 0 ||
                 kmipkit_ttlv_structure_create(&masks) != 0 ||
                 kmipkit_client_batch_item_create_split_key(
-                    0xf0000000U, 0, -3, 4, 3, 1, prime_field_size, sizeof(prime_field_size),
+                    0xf0000000U, 0, 100001, 4, 3, 1, prime_field_size, sizeof(prime_field_size),
                     attributes, masks, &items[index]) != 0 || items[index] == 0) {
                 kmipkit_ttlv_structure_release(masks);
                 kmipkit_ttlv_structure_release(attributes);
@@ -5046,8 +5186,8 @@ static int execute_public_tls_request(
             if (!append_derive_key_parameter(
                     limits, &wrapping_specification, UINT32_C(0x420036), &value) ||
                 kmipkit_client_batch_item_export(
-                    &identifier, 1, UINT32_C(0xfedcba98), 1, UINT32_C(0xfedcba99),
-                    1, UINT32_C(0xfedcba9a), wrapping_specification, &items[index]) != 0 ||
+                    &identifier, 1, UINT32_C(0x8000ba98), 1, UINT32_C(0xfedcba99),
+                    1, UINT32_C(0x8edcba9a), wrapping_specification, &items[index]) != 0 ||
                 items[index] == 0) {
                 kmipkit_ttlv_value_release(value);
                 kmipkit_ttlv_structure_release(key_information);
@@ -5137,7 +5277,7 @@ static int execute_public_tls_request(
             static const uint8_t iv_bytes[] = {0x11, 0x12};
             static const uint8_t tag_bytes[] = {0x31, 0x32};
             static const uint8_t aad_bytes[] = {0x51, 0x52};
-            static const uint8_t request_identifier[] = "cryptographic-key";
+            static const uint8_t request_identifier[] = "c-response-key";
             kmipkit_unique_identifier_v1_t identifier = {0};
             kmipkit_byte_span_v1_t iv = {iv_bytes, sizeof(iv_bytes)};
             kmipkit_byte_span_v1_t tag = {tag_bytes, sizeof(tag_bytes)};
@@ -5226,6 +5366,9 @@ static int execute_public_tls_request(
     if (kmipkit_client_execute(client, &batch, (kmipkit_codec_limits_t *)client, &response)
             != T076_ERROR_INVALID_INPUT ||
         batch == 0 || response != 0) {
+        goto cleanup;
+    }
+    if (kmipkit_client_batch_add_error_continuation_value(batch, 1) != 0) {
         goto cleanup;
     }
     const int32_t execute_status = kmipkit_client_execute(client, &batch, limits, &response);
@@ -5341,9 +5484,9 @@ static int execute_public_tls_request(
                 metadata_v2.result_message_length != 0 || metadata_v2.result_message_data != 0 ||
                 kmipkit_client_batch_item_response_create(
                     response_item, &create_present, &object_type, &identifier) != 0 ||
-                create_present != 1 || object_type != 7 ||
-                identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                identifier.integer_value != -8) {
+                create_present != 1 || object_type != UINT32_MAX ||
+                identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&identifier, (const uint8_t *)"created-object-1", 16)) {
                 goto cleanup;
             }
         }
@@ -5412,8 +5555,8 @@ static int execute_public_tls_request(
                 kmipkit_client_batch_item_response_create_key_pair(
                     response_item, &pair_present, &private_identifier, &public_identifier) != 0 ||
                 pair_present != 1 ||
-                private_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION ||
-                private_identifier.enumeration_value != UINT32_MAX ||
+                private_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&private_identifier, (const uint8_t *)"private-key-1", 13) ||
                 public_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
                 public_identifier.text_length != sizeof(expected_public_identifier) ||
                 public_identifier.text_data == 0 ||
@@ -5464,12 +5607,12 @@ static int execute_public_tls_request(
                     response_item, UINT64_C(50000), &middle_identifier) != 0 ||
                 kmipkit_client_batch_item_response_create_split_key_unique_identifier_at(
                     response_item, split_count - 1, &last_identifier) != 0 ||
-                first_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                first_identifier.integer_value != 0 ||
-                middle_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                middle_identifier.integer_value != 50000 ||
-                last_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER ||
-                last_identifier.integer_value != 100000) {
+                first_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&first_identifier, (const uint8_t *)"split-0", 7) ||
+                middle_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&middle_identifier, (const uint8_t *)"split-50000", 11) ||
+                last_identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
+                !response_identifier_matches(&last_identifier, (const uint8_t *)"split-100000", 12)) {
                 goto cleanup;
             }
         }
@@ -5511,8 +5654,8 @@ static int execute_public_tls_request(
                     &identifier, &get_any_object) != 0 ||
                 present != 1 || payload_present != 1 || object_type != UINT32_C(0xf1234567) ||
                 identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
-                identifier.text_length != 6 || identifier.text_data == 0 ||
-                memcmp(identifier.text_data, "get-id", 6) != 0 || get_any_object == 0) {
+                identifier.text_length != 10 || identifier.text_data == 0 ||
+                memcmp(identifier.text_data, "get-source", 10) != 0 || get_any_object == 0) {
                 result = 230;
                 goto cleanup;
             }
@@ -6996,97 +7139,82 @@ cleanup:
     return matches;
 }
 
-static int pkcs11_nested_integer_matches(
+static int pkcs11_integer_item_matches(
     kmipkit_ttlv_structure_view_t *parent,
     uint64_t index,
     uint32_t expected_tag,
     int32_t expected_value) {
-    kmipkit_ttlv_item_view_t *outer_item = 0;
-    kmipkit_ttlv_value_view_t *outer_value = 0;
-    kmipkit_ttlv_structure_view_t *nested = 0;
-    kmipkit_ttlv_item_view_t *inner_item = 0;
-    kmipkit_ttlv_value_view_t *inner_value = 0;
-    kmipkit_tag_t *outer_tag = 0;
-    kmipkit_tag_t *inner_tag = 0;
-    uint32_t actual_outer_tag = 0;
-    uint32_t actual_inner_tag = 0;
-    uint64_t count = 0;
+    kmipkit_ttlv_item_view_t *item = 0;
+    kmipkit_ttlv_value_view_t *value = 0;
     uint8_t type = 0;
+    uint32_t actual_tag = 0;
     int32_t actual_value = 0;
     int result = 0;
-    if (parent == 0 ||
-        kmipkit_ttlv_structure_view_item_at(parent, index, &outer_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(outer_item, &outer_tag) != 0 ||
-        kmipkit_ttlv_tag_value(outer_tag, &actual_outer_tag) != 0 ||
-        actual_outer_tag != expected_tag ||
-        kmipkit_ttlv_item_view_value(outer_item, &outer_value) != 0 ||
-        kmipkit_ttlv_value_view_structure(outer_value, &nested) != 0 ||
-        kmipkit_ttlv_structure_view_item_count(nested, &count) != 0 || count != 1 ||
-        kmipkit_ttlv_structure_view_item_at(nested, 0, &inner_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(inner_item, &inner_tag) != 0 ||
-        kmipkit_ttlv_tag_value(inner_tag, &actual_inner_tag) != 0 ||
-        actual_inner_tag != expected_tag ||
-        kmipkit_ttlv_item_view_type(inner_item, &type) != 0 ||
-        type != KMIPKIT_TTLV_ITEM_TYPE_INTEGER ||
-        kmipkit_ttlv_item_view_value(inner_item, &inner_value) != 0 ||
-        kmipkit_ttlv_value_view_integer(inner_value, &actual_value) != 0 ||
+    if (parent == 0 || !pkcs11_view_item_tag(parent, index, &actual_tag) ||
+        actual_tag != expected_tag ||
+        kmipkit_ttlv_structure_view_item_at(parent, index, &item) != 0 ||
+        kmipkit_ttlv_item_view_type(item, &type) != 0 || type != KMIPKIT_TTLV_ITEM_TYPE_INTEGER ||
+        kmipkit_ttlv_item_view_value(item, &value) != 0 ||
+        kmipkit_ttlv_value_view_integer(value, &actual_value) != 0 ||
         actual_value != expected_value) {
         goto cleanup;
     }
     result = 1;
 cleanup:
-    kmipkit_tag_release(inner_tag);
-    kmipkit_tag_release(outer_tag);
-    kmipkit_ttlv_value_view_release(inner_value);
-    kmipkit_ttlv_item_view_release(inner_item);
-    kmipkit_ttlv_structure_view_release(nested);
-    kmipkit_ttlv_value_view_release(outer_value);
-    kmipkit_ttlv_item_view_release(outer_item);
+    kmipkit_ttlv_value_view_release(value);
+    kmipkit_ttlv_item_view_release(item);
     return result;
 }
 
-static int pkcs11_nested_bytes_match(
+static int pkcs11_enumeration_item_matches(
+    kmipkit_ttlv_structure_view_t *parent,
+    uint64_t index,
+    uint32_t expected_tag,
+    uint32_t expected_value) {
+    kmipkit_ttlv_item_view_t *item = 0;
+    kmipkit_ttlv_value_view_t *value = 0;
+    uint8_t type = 0;
+    uint32_t actual_value = 0;
+    int result = 0;
+    uint32_t actual_tag = 0;
+    if (parent == 0 || !pkcs11_view_item_tag(parent, index, &actual_tag) ||
+        actual_tag != expected_tag ||
+        kmipkit_ttlv_structure_view_item_at(parent, index, &item) != 0 ||
+        kmipkit_ttlv_item_view_type(item, &type) != 0 ||
+        type != KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION ||
+        kmipkit_ttlv_item_view_value(item, &value) != 0 ||
+        kmipkit_ttlv_value_view_enumeration(value, &actual_value) != 0 ||
+        actual_value != expected_value) {
+        goto cleanup;
+    }
+    result = 1;
+cleanup:
+    kmipkit_ttlv_value_view_release(value);
+    kmipkit_ttlv_item_view_release(item);
+    return result;
+}
+
+static int pkcs11_bytes_item_matches(
     kmipkit_ttlv_structure_view_t *parent,
     uint64_t index,
     uint32_t expected_tag,
     const uint8_t *expected,
     uint64_t expected_length) {
-    kmipkit_ttlv_item_view_t *outer_item = 0;
-    kmipkit_ttlv_value_view_t *outer_value = 0;
-    kmipkit_ttlv_structure_view_t *nested = 0;
-    kmipkit_ttlv_item_view_t *inner_item = 0;
-    kmipkit_ttlv_value_view_t *inner_value = 0;
-    kmipkit_tag_t *outer_tag = 0;
-    kmipkit_tag_t *inner_tag = 0;
-    uint32_t actual_outer_tag = 0;
-    uint32_t actual_inner_tag = 0;
-    uint64_t count = 0;
+    kmipkit_ttlv_item_view_t *item = 0;
+    kmipkit_ttlv_value_view_t *value = 0;
+    uint32_t actual_tag = 0;
     int result = 0;
-    if (parent == 0 ||
-        kmipkit_ttlv_structure_view_item_at(parent, index, &outer_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(outer_item, &outer_tag) != 0 ||
-        kmipkit_ttlv_tag_value(outer_tag, &actual_outer_tag) != 0 ||
-        actual_outer_tag != expected_tag ||
-        kmipkit_ttlv_item_view_value(outer_item, &outer_value) != 0 ||
-        kmipkit_ttlv_value_view_structure(outer_value, &nested) != 0 ||
-        kmipkit_ttlv_structure_view_item_count(nested, &count) != 0 || count != 1 ||
-        kmipkit_ttlv_structure_view_item_at(nested, 0, &inner_item) != 0 ||
-        kmipkit_ttlv_item_view_tag(inner_item, &inner_tag) != 0 ||
-        kmipkit_ttlv_tag_value(inner_tag, &actual_inner_tag) != 0 ||
-        actual_inner_tag != expected_tag ||
-        kmipkit_ttlv_item_view_value(inner_item, &inner_value) != 0 ||
-        !pkcs11_bytes_match(inner_value, expected, expected_length)) {
+    if (parent == 0 || !pkcs11_view_item_tag(parent, index, &actual_tag) ||
+        actual_tag != expected_tag ||
+        kmipkit_ttlv_structure_view_item_at(parent, index, &item) != 0 ||
+        kmipkit_ttlv_item_view_value(item, &value) != 0 ||
+        !pkcs11_bytes_match(value, expected, expected_length)) {
         goto cleanup;
     }
     result = 1;
 cleanup:
-    kmipkit_tag_release(inner_tag);
-    kmipkit_tag_release(outer_tag);
-    kmipkit_ttlv_value_view_release(inner_value);
-    kmipkit_ttlv_item_view_release(inner_item);
-    kmipkit_ttlv_structure_view_release(nested);
-    kmipkit_ttlv_value_view_release(outer_value);
-    kmipkit_ttlv_item_view_release(outer_item);
+    kmipkit_ttlv_value_view_release(value);
+    kmipkit_ttlv_item_view_release(item);
     return result;
 }
 
@@ -7208,16 +7336,9 @@ static int pkcs11_response_matches_fixture(
     kmipkit_ttlv_value_view_t *correlation_value = 0;
     kmipkit_tag_t *correlation_tag = 0;
     kmipkit_tag_t *payload_tag = 0;
-    kmipkit_ttlv_item_view_t *return_item = 0;
-    kmipkit_ttlv_value_view_t *return_value = 0;
-    kmipkit_ttlv_structure_view_t *return_code_view = 0;
-    kmipkit_ttlv_item_view_t *code_item = 0;
-    kmipkit_ttlv_value_view_t *code_value = 0;
     kmipkit_ttlv_item_view_t *vendor_item = 0;
     kmipkit_ttlv_value_view_t *vendor_value = 0;
     kmipkit_tag_t *vendor_tag = 0;
-    uint64_t nested_count = 0;
-    uint32_t actual_return_code = 0;
     uint32_t actual_vendor_tag = 0;
     uint32_t actual_nested_tag = 0;
     uint32_t actual_operation = 0;
@@ -7265,22 +7386,12 @@ static int pkcs11_response_matches_fixture(
         !check_view_tags(payload_view, filtered_expected_tags, filtered_expected_tag_count) ||
         pkcs11_view_contains_tag(payload_view, UINT32_C(0x420159)) ||
         pkcs11_view_contains_tag(payload_view, UINT32_C(0x42015b)) ||
-        !pkcs11_nested_integer_matches(payload_view, 0, expected_function_tag,
+        !pkcs11_integer_item_matches(payload_view, 0, expected_function_tag,
             expected_function_value) ||
-        !pkcs11_nested_bytes_match(payload_view, output_index, expected_output_tag, expected_output,
+        !pkcs11_bytes_item_matches(payload_view, output_index, expected_output_tag, expected_output,
             expected_output_length) ||
-        kmipkit_ttlv_structure_view_item_at(payload_view, return_code_index, &return_item) != 0 ||
-        kmipkit_ttlv_item_view_value(return_item, &return_value) != 0 ||
-        kmipkit_ttlv_value_view_structure(return_value, &return_code_view) != 0 ||
-        kmipkit_ttlv_structure_view_item_count(return_code_view, &nested_count) != 0 ||
-        nested_count != 1 || !pkcs11_view_item_tag(return_code_view, 0, &actual_nested_tag) ||
-        actual_nested_tag != expected_return_code_tag ||
-        kmipkit_ttlv_structure_view_item_at(return_code_view, 0, &code_item) != 0 ||
-        kmipkit_ttlv_item_view_type(code_item, &actual_type) != 0 ||
-        actual_type != KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION ||
-        kmipkit_ttlv_item_view_value(code_item, &code_value) != 0 ||
-        kmipkit_ttlv_value_view_enumeration(code_value, &actual_return_code) != 0 ||
-        actual_return_code != expected_return_code ||
+        !pkcs11_enumeration_item_matches(
+            payload_view, return_code_index, expected_return_code_tag, expected_return_code) ||
         kmipkit_ttlv_structure_view_item_at(payload_view, vendor_index, &vendor_item) != 0 ||
         kmipkit_ttlv_item_view_tag(vendor_item, &vendor_tag) != 0 ||
         kmipkit_ttlv_tag_value(vendor_tag, &actual_vendor_tag) != 0 ||
@@ -7313,11 +7424,6 @@ cleanup:
     kmipkit_ttlv_value_view_release(vendor_value);
     kmipkit_tag_release(vendor_tag);
     kmipkit_ttlv_item_view_release(vendor_item);
-    kmipkit_ttlv_value_view_release(code_value);
-    kmipkit_ttlv_item_view_release(code_item);
-    kmipkit_ttlv_structure_view_release(return_code_view);
-    kmipkit_ttlv_value_view_release(return_value);
-    kmipkit_ttlv_item_view_release(return_item);
     kmipkit_ttlv_value_view_release(correlation_value);
     kmipkit_tag_release(correlation_tag);
     kmipkit_ttlv_item_view_release(correlation_item);
@@ -7338,7 +7444,7 @@ int kmipkit_client_abi_c_consumer_execute_pkcs11_tls(
     int argc, char **argv, kmipkit_codec_limits_t *limits) {
     static const uint8_t host[] = "127.0.0.1";
     static const uint8_t server_name[] = "server.kmipkit.test";
-    static const uint8_t interface_text[] = "test-interface";
+    static const uint8_t interface_text[] = "PKCS 11";
     static const uint8_t input_bytes[] = "opaque-input";
     static const uint8_t correlation_bytes[] = "pkcs11-correlation";
     kmipkit_transport_input_v1_t client_certificates[2] = {{0}};
@@ -7768,6 +7874,16 @@ int kmipkit_client_abi_c_consumer_execute_tls(
     } else if (argc == 7 && argv[6] != 0 &&
                strcmp(argv[6], "request-builders-wire") == 0) {
         request_builders_wire_only = 1;
+    } else if (argc == 7 && argv[6] != 0 &&
+               strcmp(argv[6], "role-return") == 0) {
+        request_builders_wire_only = 2;
+    } else if (argc == 7 && argv[6] != 0 &&
+               strcmp(argv[6], "ephemeral-get") == 0) {
+        request_builders_wire_only = 3;
+    } else if (argc == 7 && argv[6] != 0 && strcmp(argv[6], "fluent-wire-v2") == 0) {
+        request_builders_wire_only = 4;
+    } else if (argc == 7 && argv[6] != 0 && strcmp(argv[6], "fluent-wire-v3") == 0) {
+        request_builders_wire_only = 5;
     } else if (argc < 16) {
         return 22;
     }
@@ -7968,13 +8084,12 @@ static int set_endpoint_role_abi_is_callable_from_c(void) {
     kmipkit_client_batch_item_release(item);
     item = NULL;
 
-    /* Valid constructor call with vendor ID */
+    /* Non-normative Vendor Identification rejection (KMIP 2.0/2.1/3.0 Set Endpoint Role payload is Endpoint Role only) */
     const uint8_t vendor[] = "AcmeCorp";
-    if (kmipkit_client_batch_item_set_endpoint_role(1, vendor, sizeof(vendor) - 1U, &item) != 0 || item == NULL) {
+    if (kmipkit_client_batch_item_set_endpoint_role(1, vendor, sizeof(vendor) - 1U, &item) !=
+            KMIPKIT_ERROR_INVALID_INPUT || item != NULL) {
         return 0;
     }
-    kmipkit_client_batch_item_release(item);
-    item = NULL;
 
     /* Response accessor null checks */
     uint8_t present = 0;
@@ -7987,7 +8102,470 @@ static int set_endpoint_role_abi_is_callable_from_c(void) {
     return 1;
 }
 
+static int verify_or_add_conformance_item(kmipkit_client_batch_t *batch, int major, uint8_t id,
+        kmipkit_client_batch_item_t **item, uint32_t operation) {
+    if (batch == NULL) return test_encoded_operation_and_consume(item, operation);
+    if (major == 2) {
+        kmipkit_client_batch_item_t *identified = NULL;
+        int32_t status = kmipkit_client_batch_item_with_unique_batch_item_id(*item, &id, 1, &identified);
+        *item = identified;
+        if (status != 0) return 0;
+    }
+    return kmipkit_client_batch_add_item(batch, item) == 0;
+}
+
+static int prepare_conformance_fluent_requests(kmipkit_client_batch_t *batch, int major) {
+    kmipkit_fluent_builder_t *builder = NULL;
+    kmipkit_revoke_builder_t *revoke = NULL;
+    kmipkit_create_key_pair_builder_t *pair = NULL;
+    kmipkit_locate_builder_t *locate = NULL;
+    kmipkit_ttlv_structure_t *attributes = NULL;
+    kmipkit_client_batch_item_t *item = NULL;
+    const uint8_t seed[] = {1, 2, 3, 4};
+    const uint8_t group_name[] = "example-group";
+    const kmipkit_byte_span_v1_t groups[] = {{group_name, sizeof(group_name) - 1}};
+    const uint32_t object_types[] = {2, 3};
+    const uint32_t operations[] = {0x0A, 0x12};
+    static const uint8_t object[] = "object";
+    const kmipkit_unique_identifier_v1_t revoke_id = {
+        sizeof(revoke_id), 1, KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE, 0,
+        object, sizeof(object) - 1, 0, 0
+    };
+    int passed = 0;
+
+    if (kmipkit_ttlv_structure_create(&attributes) != 0) goto cleanup;
+    if (major == 2 &&
+            (kmipkit_client_batch_item_locate(0, 0, 0, 0, 0, 0, 0, 0, attributes, &item) != 0 ||
+             !verify_or_add_conformance_item(batch, major, 0, &item, 0x08))) goto cleanup;
+    if (major != 3) {
+        if (kmipkit_destroy_builder_create_v1(NULL, &builder) != 0 ||
+                kmipkit_fluent_builder_build_batch_item(builder, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 1, &item, 0x14)) goto cleanup;
+        kmipkit_fluent_builder_release(builder);
+        builder = NULL;
+
+    }
+    if (major != 2) {
+        if (kmipkit_revoke_builder_create_without_reason_v1(&revoke) != 0 ||
+                kmipkit_revoke_builder_set_unique_identifier(revoke, &revoke_id) != 0 ||
+                kmipkit_revoke_builder_build_batch_item(revoke, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 2, &item, 0x13)) goto cleanup;
+
+        if (kmipkit_locate_builder_create(attributes, &locate) != 0 ||
+                kmipkit_locate_builder_set_object_class_mask_v1(locate, 1) != 0 ||
+                kmipkit_locate_builder_build_batch_item(locate, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 3, &item, 0x08)) goto cleanup;
+
+        if (kmipkit_create_key_pair_builder_create(&pair) != 0 ||
+                kmipkit_create_key_pair_builder_set_algorithm(pair, 3) != 0 ||
+                kmipkit_create_key_pair_builder_set_length(pair, 2048) != 0 ||
+                kmipkit_create_key_pair_builder_set_seed_v1(pair, seed, sizeof(seed)) != 0 ||
+                kmipkit_create_key_pair_builder_build_batch_item(pair, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 4, &item, 0x02)) goto cleanup;
+
+    }
+    if (major != 3) {
+        if (kmipkit_pkcs11_builder_create_function_v1(KMIPKIT_TTLV_ITEM_TYPE_ENUMERATION,
+                1, NULL, NULL, NULL, &builder) != 0 ||
+                kmipkit_fluent_builder_build_batch_item(builder, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 2, &item, 0x33)) goto cleanup;
+        kmipkit_fluent_builder_release(builder);
+        builder = NULL;
+
+        if (kmipkit_pkcs11_builder_create_function_v1(KMIPKIT_TTLV_ITEM_TYPE_INTEGER,
+                (uint32_t)-42, NULL, NULL, NULL, &builder) != 0 ||
+                kmipkit_fluent_builder_build_batch_item(builder, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 3, &item, 0x33)) goto cleanup;
+        kmipkit_fluent_builder_release(builder);
+        builder = NULL;
+
+        if (kmipkit_set_constraints_builder_create(NULL, &builder) != 0 ||
+                kmipkit_set_constraints_builder_add_constraint_v1(builder, object_types, 2, groups, 1, NULL) != 0 ||
+                kmipkit_fluent_builder_build_batch_item(builder, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 4, &item, 0x37)) goto cleanup;
+        kmipkit_fluent_builder_release(builder);
+        builder = NULL;
+
+        if (kmipkit_delegated_login_builder_create(NULL, 0, 0, 0, 0, 0, 0, NULL, &builder) != 0 ||
+                kmipkit_delegated_login_builder_add_right_v1(builder, operations, 2, NULL, 0, groups, 1, 1, 5, 3, 1) != 0 ||
+                kmipkit_fluent_builder_build_batch_item(builder, &item) != 0 ||
+                !verify_or_add_conformance_item(batch, major, 5, &item, 0x2F)) goto cleanup;
+    }
+    passed = 1;
+
+cleanup:
+    kmipkit_client_batch_item_release(item);
+    kmipkit_fluent_builder_release(builder);
+    kmipkit_revoke_builder_release(revoke);
+    kmipkit_locate_builder_release(locate);
+    kmipkit_create_key_pair_builder_release(pair);
+    kmipkit_ttlv_structure_release(attributes);
+    return passed;
+}
+
+int kmipkit_client_abi_c_consumer_conformance_fluent_requests(void) {
+    return prepare_conformance_fluent_requests(NULL, 0);
+}
+
+struct conformance_put_state {
+    int32_t expected_type;
+    int observed;
+};
+
+static uint32_t conformance_put_callback(void *data,
+        const kmipkit_server_request_item_view_v1_t *view, uint32_t function,
+        const uint8_t *uid, uint64_t uid_len, const uint8_t *replaced, uint64_t replaced_len,
+        const uint8_t *object, uint64_t object_len, const uint8_t *attributes, uint64_t attributes_len) {
+    struct conformance_put_state *state = data;
+    (void)uid;
+    (void)uid_len;
+    (void)object;
+    (void)object_len;
+    (void)attributes;
+    (void)attributes_len;
+    kmipkit_server_request_item_view_v1_t copy = *view;
+    state->observed = function == 2 && replaced != NULL && replaced_len == 7 &&
+        memcmp(replaced, "same-id", 7) == 0 &&
+        kmipkit_server_put_item_view_replaced_identifier_type_v1(view) == state->expected_type &&
+        kmipkit_server_put_item_view_replaced_identifier_type_v1(&copy) == 0;
+    return state->observed ? 0 : 1;
+}
+
+int kmipkit_client_abi_c_consumer_distinguishes_put_references(
+        const uint8_t *fixture, uint64_t length, uint32_t expected_type,
+        kmipkit_codec_limits_t *limits) {
+    kmipkit_incoming_server_batch_t *batch = NULL;
+    kmipkit_response_message_t *response = NULL;
+    kmipkit_server_request_dispatcher_t *dispatcher = NULL;
+    kmipkit_server_request_handler_v2_t handler = {0};
+    struct conformance_put_state state = {(int32_t)expected_type, 0};
+    uint32_t decoded_type = 0;
+    int passed = 0;
+    handler.struct_size = (uint32_t)sizeof(handler);
+    handler.abi_version = 2;
+    handler.user_data = &state;
+    handler.handle_put = conformance_put_callback;
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(fixture, length,
+            KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &batch) != 0 ||
+            kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(batch, 0, &decoded_type) != 0 ||
+            decoded_type != expected_type ||
+            kmipkit_server_request_dispatcher_create(&dispatcher) != 0 ||
+            kmipkit_server_request_dispatcher_dispatch_v2(dispatcher, batch, &handler, &response) != 0) {
+        goto cleanup;
+    }
+    passed = state.observed;
+cleanup:
+    kmipkit_response_message_release(response);
+    kmipkit_server_request_dispatcher_release(dispatcher);
+    kmipkit_incoming_server_batch_release(batch);
+    return passed;
+}
+
+struct primary_uid_state {
+    int32_t expected_put_type;
+    uint32_t expected_notify_kind;
+    int put_observed;
+    int notify_observed;
+};
+
+static uint32_t primary_uid_put_callback(void *data,
+        const kmipkit_server_request_item_view_v1_t *view, uint32_t function,
+        const uint8_t *uid, uint64_t uid_len, const uint8_t *replaced, uint64_t replaced_len,
+        const uint8_t *object, uint64_t object_len, const uint8_t *attributes, uint64_t attributes_len,
+        kmipkit_s2c_operation_result_v1_t *out_result) {
+    struct primary_uid_state *state = data;
+    (void)function;
+    (void)replaced;
+    (void)replaced_len;
+    (void)object;
+    (void)object_len;
+    (void)attributes;
+    (void)attributes_len;
+    kmipkit_server_request_item_view_v1_t copy = *view;
+    state->put_observed = uid != NULL && uid_len == 6 && memcmp(uid, "uid-v3", 6) == 0 &&
+        kmipkit_server_put_item_view_identifier_type_v1(view) == state->expected_put_type &&
+        kmipkit_server_put_item_view_identifier_type_v1(&copy) == 0;
+    if (out_result != NULL) {
+        out_result->result_status = state->put_observed ? 0u : 1u;
+    }
+    return state->put_observed ? 0u : 1u;
+}
+
+static uint32_t primary_uid_notify_v2_callback(void *data,
+        const kmipkit_server_request_item_view_v1_t *view,
+        const kmipkit_unique_identifier_v1_t *uid,
+        const uint8_t *attributes, uint64_t attributes_len,
+        const uint8_t *deleted, uint64_t deleted_len,
+        kmipkit_s2c_operation_result_v1_t *out_result) {
+    struct primary_uid_state *state = data;
+    (void)view;
+    (void)attributes;
+    (void)attributes_len;
+    (void)deleted;
+    (void)deleted_len;
+    state->notify_observed = uid != NULL && uid->kind == state->expected_notify_kind &&
+        uid->text_data != NULL && uid->text_length == 6 && memcmp(uid->text_data, "uid-v3", 6) == 0;
+    if (out_result != NULL) {
+        out_result->result_status = state->notify_observed ? 0u : 1u;
+    }
+    return state->notify_observed ? 0u : 1u;
+}
+
+int kmipkit_client_abi_c_consumer_distinguishes_put_and_notify_primary_identifiers(
+        const uint8_t *put_fixture, uint64_t put_length,
+        const uint8_t *notify_fixture, uint64_t notify_length,
+        uint32_t expected_put_type, uint32_t expected_notify_kind,
+        kmipkit_codec_limits_t *limits) {
+    kmipkit_incoming_server_batch_t *put_batch = NULL;
+    kmipkit_incoming_server_batch_t *notify_batch = NULL;
+    kmipkit_response_message_t *put_resp = NULL;
+    kmipkit_response_message_t *notify_resp = NULL;
+    kmipkit_server_request_dispatcher_t *dispatcher = NULL;
+    kmipkit_server_request_handler_v7_t handler = {0};
+    struct primary_uid_state state = {(int32_t)expected_put_type, expected_notify_kind, 0, 0};
+    uint32_t decoded_put_type = 0;
+    kmipkit_unique_identifier_v1_t decoded_notify_uid = {0};
+    kmipkit_ttlv_structure_t *notify_attrs = NULL;
+    kmipkit_ttlv_structure_t *notify_deleted = NULL;
+    int passed = 0;
+
+    decoded_notify_uid.struct_size = (uint32_t)sizeof(decoded_notify_uid);
+    decoded_notify_uid.abi_version = 1;
+
+    handler.struct_size = (uint32_t)sizeof(handler);
+    handler.abi_version = 7;
+    handler.base.struct_size = (uint32_t)sizeof(handler.base);
+    handler.base.abi_version = 6;
+    handler.base.base.struct_size = (uint32_t)sizeof(handler.base.base);
+    handler.base.base.abi_version = 5;
+    handler.base.base.user_data = &state;
+    handler.base.base.handle_put = primary_uid_put_callback;
+    handler.handle_notify_v2 = primary_uid_notify_v2_callback;
+
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(put_fixture, put_length,
+            KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &put_batch) != 0 ||
+            kmipkit_incoming_server_batch_decode_with_registry_v1(notify_fixture, notify_length,
+            KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &notify_batch) != 0 ||
+            kmipkit_incoming_server_batch_item_put_identifier_type_v1(put_batch, 0, &decoded_put_type) != 0 ||
+            decoded_put_type != expected_put_type ||
+            kmipkit_incoming_server_batch_item_notify_v2(notify_batch, 0, &decoded_notify_uid, &notify_attrs, &notify_deleted) != 0 ||
+            decoded_notify_uid.kind != expected_notify_kind ||
+            decoded_notify_uid.text_data == NULL || decoded_notify_uid.text_length != 6 ||
+            memcmp(decoded_notify_uid.text_data, "uid-v3", 6) != 0 ||
+            kmipkit_server_request_dispatcher_create(&dispatcher) != 0 ||
+            kmipkit_server_request_dispatcher_dispatch_v7(dispatcher, put_batch, &handler, &put_resp) != 0 ||
+            kmipkit_server_request_dispatcher_dispatch_v7(dispatcher, notify_batch, &handler, &notify_resp) != 0) {
+        goto cleanup;
+    }
+    passed = state.put_observed && state.notify_observed;
+cleanup:
+    kmipkit_ttlv_structure_release(notify_attrs);
+    kmipkit_ttlv_structure_release(notify_deleted);
+    kmipkit_response_message_release(put_resp);
+    kmipkit_response_message_release(notify_resp);
+    kmipkit_server_request_dispatcher_release(dispatcher);
+    kmipkit_incoming_server_batch_release(put_batch);
+    kmipkit_incoming_server_batch_release(notify_batch);
+    return passed;
+}
+
+static uint32_t conformance_hashed_password_notify(void *data,
+        const kmipkit_server_request_item_view_v1_t *view, const uint8_t *uid, uint64_t uid_len) {
+    (void)view;
+    (void)uid;
+    (void)uid_len;
+    ++*(unsigned *)data;
+    return 0;
+}
+
+int kmipkit_client_abi_c_consumer_authenticates_hashed_password(
+        const uint8_t *fixture, uint64_t length, uint32_t expected_status,
+        kmipkit_codec_limits_t *limits) {
+    kmipkit_incoming_server_batch_t *batch = NULL;
+    kmipkit_server_request_dispatcher_t *dispatcher = NULL;
+    kmipkit_response_message_t *response = NULL;
+    kmipkit_response_batch_item_view_t *item = NULL;
+    kmipkit_response_header_view_t *header = NULL;
+    kmipkit_ttlv_structure_t *header_ttlv = NULL;
+    kmipkit_ttlv_structure_view_t *view = NULL;
+    kmipkit_ttlv_item_view_t *proof = NULL;
+    kmipkit_ttlv_value_view_t *proof_value = NULL;
+    kmipkit_server_request_handler_v1_t handler = {0};
+    unsigned calls = 0;
+    uint8_t status_present = 0;
+    uint32_t status = 0;
+    uint8_t first_secret[32], second_secret[32];
+    uint64_t proof_length = 0;
+    int passed = 0;
+    memset(first_secret, 1, sizeof(first_secret));
+    memset(second_secret, 2, sizeof(second_secret));
+    handler.struct_size = (uint32_t)sizeof(handler);
+    handler.abi_version = 1;
+    handler.user_data = &calls;
+    handler.handle_notify = conformance_hashed_password_notify;
+
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(fixture, length,
+            KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &batch) != 0 ||
+            kmipkit_server_request_dispatcher_create(&dispatcher) != 0 ||
+            kmipkit_server_request_dispatcher_set_hashed_password_v1(dispatcher,
+                (const uint8_t *)"test-peer", 9, 6, first_secret, sizeof(first_secret),
+                second_secret, sizeof(second_secret), 1) != 0 ||
+            kmipkit_server_request_dispatcher_dispatch_v1(dispatcher, batch, &handler, &response) != 0 ||
+            kmipkit_response_message_batch_item_at(response, 0, &item) != 0 ||
+            kmipkit_response_batch_item_view_result_status(item, &status_present, &status) != 0 ||
+            !status_present || status != expected_status || calls != (unsigned)(expected_status == 0)) {
+        goto cleanup;
+    }
+    if (expected_status == 0 &&
+            (kmipkit_response_message_header(response, &header) != 0 ||
+            kmipkit_response_header_view_ttlv(header, &header_ttlv) != 0 ||
+            kmipkit_ttlv_structure_view(header_ttlv, &view) != 0 ||
+            kmipkit_ttlv_structure_view_item_at(view, 2, &proof) != 0 ||
+            kmipkit_ttlv_item_view_value(proof, &proof_value) != 0 ||
+            kmipkit_ttlv_value_view_byte_length(proof_value, &proof_length) != 0 || proof_length != 32)) {
+        goto cleanup;
+    }
+    passed = 1;
+
+cleanup:
+    kmipkit_ttlv_value_view_release(proof_value);
+    kmipkit_ttlv_item_view_release(proof);
+    kmipkit_ttlv_structure_view_release(view);
+    kmipkit_ttlv_structure_release(header_ttlv);
+    kmipkit_response_header_view_release(header);
+    kmipkit_response_batch_item_release(item);
+    kmipkit_response_message_release(response);
+    kmipkit_server_request_dispatcher_release(dispatcher);
+    kmipkit_incoming_server_batch_release(batch);
+    return passed;
+}
+
+static int c_make_item(uint32_t raw_tag, kmipkit_ttlv_value_t *val, kmipkit_codec_limits_t *limits, kmipkit_ttlv_item_t **out_item) {
+    kmipkit_raw_tag_t *rt = 0;
+    kmipkit_tag_t *tag = 0;
+    if (!val) return 0;
+    int ok = kmipkit_ttlv_raw_tag_create(raw_tag, &rt) == 0 &&
+        kmipkit_ttlv_raw_tag_try_checked(rt, &tag) == 0 &&
+        kmipkit_ttlv_item_create(tag, val, limits, out_item) == 0;
+    kmipkit_tag_release(tag);
+    kmipkit_raw_tag_release(rt);
+    return ok;
+}
+
+static int c_push_item(kmipkit_ttlv_structure_t **st, uint32_t raw_tag, kmipkit_ttlv_value_t *val, kmipkit_codec_limits_t *limits) {
+    kmipkit_ttlv_item_t *item = 0;
+    kmipkit_ttlv_structure_t *next = 0;
+    if (!c_make_item(raw_tag, val, limits, &item)) {
+        kmipkit_ttlv_value_release(val);
+        return 0;
+    }
+    if (kmipkit_ttlv_structure_with_item(*st, item, limits, &next) != 0) {
+        kmipkit_ttlv_item_release(item);
+        return 0;
+    }
+    *st = next;
+    return 1;
+}
+
+static int conformance_register_coherence_rejected_from_c(void) {
+    kmipkit_codec_limits_t *limits = 0;
+    kmipkit_ttlv_structure_t *attrs = 0;
+    kmipkit_ttlv_structure_t *km_st = 0;
+    kmipkit_ttlv_structure_t *kv_st = 0;
+    kmipkit_ttlv_structure_t *kb_st = 0;
+    kmipkit_ttlv_structure_t *pub_st = 0;
+    kmipkit_ttlv_item_t *pub_obj = 0;
+    kmipkit_ttlv_value_t *v = 0;
+    kmipkit_register_request_t *req = 0;
+    kmipkit_client_batch_item_t *batch_item = 0;
+    static const uint8_t key_bytes[16] = { 0x11 };
+    int passed = 0;
+
+    if (kmipkit_codec_limits_defaults(&limits) != 0 ||
+        kmipkit_ttlv_structure_create(&attrs) != 0 ||
+        kmipkit_ttlv_value_enumeration(3u, &v) != 0 ||
+        !c_push_item(&attrs, 0x00420028u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&km_st) != 0 ||
+        kmipkit_ttlv_value_byte_string(limits, key_bytes, sizeof(key_bytes), &v) != 0 ||
+        !c_push_item(&km_st, 0x00420043u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&kv_st) != 0 ||
+        kmipkit_ttlv_value_structure(km_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    km_st = 0;
+    if (!c_push_item(&kv_st, 0x00420043u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&kb_st) != 0 ||
+        kmipkit_ttlv_value_enumeration(7u, &v) != 0 ||
+        !c_push_item(&kb_st, 0x00420042u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_value_structure(kv_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    kv_st = 0;
+    if (!c_push_item(&kb_st, 0x00420045u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_value_enumeration(3u, &v) != 0 ||
+        !c_push_item(&kb_st, 0x00420028u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_structure_create(&pub_st) != 0 ||
+        kmipkit_ttlv_value_structure(kb_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    kb_st = 0;
+    if (!c_push_item(&pub_st, 0x00420040u, v, limits)) {
+        goto cleanup;
+    }
+    v = 0;
+    if (kmipkit_ttlv_value_structure(pub_st, limits, &v) != 0) {
+        goto cleanup;
+    }
+    pub_st = 0;
+    if (!c_make_item(0x0042006Du, v, limits, &pub_obj)) {
+        kmipkit_ttlv_value_release(v);
+        goto cleanup;
+    }
+    v = 0;
+
+    if (kmipkit_register_request_create(3u, attrs, pub_obj, &req) != 0) {
+        passed = 1;
+        goto cleanup;
+    }
+    attrs = 0;
+    pub_obj = 0;
+    if (kmipkit_client_batch_item_register(req, &batch_item) != 0) {
+        passed = 1;
+    }
+cleanup:
+    kmipkit_client_batch_item_release(batch_item);
+    kmipkit_register_request_release(req);
+    kmipkit_ttlv_item_release(pub_obj);
+    kmipkit_ttlv_structure_release(pub_st);
+    kmipkit_ttlv_structure_release(kb_st);
+    kmipkit_ttlv_structure_release(kv_st);
+    kmipkit_ttlv_structure_release(km_st);
+    kmipkit_ttlv_structure_release(attrs);
+    kmipkit_codec_limits_release(limits);
+    return passed;
+}
+
 int main(int argc, char **argv) {
+    if (!conformance_register_coherence_rejected_from_c()) return 40;
+    if (!kmipkit_client_abi_c_consumer_conformance_fluent_requests()) return 39;
     if (!s2c_abi_is_callable_from_c()) {
         return 28;
     }
@@ -11639,4 +12217,194 @@ cleanup:
     kmipkit_client_batch_item_release(item);
     kmipkit_create_builder_release(builder);
     return result;
+}
+
+struct large_numeric_uid_state {
+    uint32_t expected_kind;
+    uint32_t expected_enum;
+    int32_t expected_int;
+    const uint8_t *expected_text;
+    uint64_t expected_text_len;
+    uint32_t expected_rep_kind;
+    uint32_t expected_rep_enum;
+    int32_t expected_rep_int;
+    int put_ok;
+    int notify_ok;
+};
+
+static uint32_t large_numeric_uid_put_cb(
+        void *user_data,
+        const kmipkit_server_request_item_view_v1_t *item_view,
+        uint32_t put_function,
+        const uint8_t *uid_data, uint64_t uid_len,
+        const uint8_t *rep_uid_data, uint64_t rep_uid_len,
+        const uint8_t *obj_data, uint64_t obj_len,
+        const uint8_t *attrs_data, uint64_t attrs_len,
+        kmipkit_s2c_operation_result_v1_t *out_result) {
+    (void)put_function;
+    (void)uid_data;
+    (void)uid_len;
+    (void)rep_uid_data;
+    (void)rep_uid_len;
+    (void)obj_data;
+    (void)obj_len;
+    (void)attrs_data;
+    (void)attrs_len;
+    if (out_result != NULL) {
+        out_result->result_status = UINT32_C(0);
+    }
+    struct large_numeric_uid_state *state = (struct large_numeric_uid_state *)user_data;
+    kmipkit_unique_identifier_v1_t uid = {0};
+    kmipkit_unique_identifier_v1_t rep_uid = {0};
+    uid.struct_size = (uint32_t)sizeof(uid);
+    uid.abi_version = 1;
+    rep_uid.struct_size = (uint32_t)sizeof(rep_uid);
+    rep_uid.abi_version = 1;
+    uint8_t rep_present = 0;
+    int ok = kmipkit_server_put_item_view_uids_v1(item_view, &uid, &rep_present, &rep_uid) == 0 &&
+             uid.kind == state->expected_kind &&
+             uid.enumeration_value == state->expected_enum &&
+             uid.integer_value == state->expected_int &&
+             rep_present != 0 &&
+             rep_uid.kind == state->expected_rep_kind &&
+             rep_uid.enumeration_value == state->expected_rep_enum &&
+             rep_uid.integer_value == state->expected_rep_int;
+    if (ok && state->expected_text != NULL) {
+        ok = uid.text_data != NULL &&
+             uid.text_length == state->expected_text_len &&
+             memcmp(uid.text_data, state->expected_text, (size_t)state->expected_text_len) == 0;
+    }
+    state->put_ok = ok ? 1 : 0;
+    return UINT32_C(0);
+}
+
+static uint32_t large_numeric_uid_notify_v2_cb(
+        void *user_data,
+        const kmipkit_server_request_item_view_v1_t *item_view,
+        const kmipkit_unique_identifier_v1_t *uid,
+        const uint8_t *attrs_data, uint64_t attrs_len,
+        const uint8_t *deleted_refs_data, uint64_t deleted_refs_len,
+        kmipkit_s2c_operation_result_v1_t *out_result) {
+    (void)item_view;
+    (void)attrs_data;
+    (void)attrs_len;
+    (void)deleted_refs_data;
+    (void)deleted_refs_len;
+    if (out_result != NULL) {
+        out_result->result_status = UINT32_C(0);
+    }
+    struct large_numeric_uid_state *state = (struct large_numeric_uid_state *)user_data;
+    int ok = uid != NULL &&
+             uid->kind == state->expected_kind &&
+             uid->enumeration_value == state->expected_enum &&
+             uid->integer_value == state->expected_int;
+    if (ok && state->expected_text != NULL) {
+        ok = uid->text_data != NULL &&
+             uid->text_length == state->expected_text_len &&
+             memcmp(uid->text_data, state->expected_text, (size_t)state->expected_text_len) == 0;
+    }
+    state->notify_ok = ok ? 1 : 0;
+    return UINT32_C(0);
+}
+
+int kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+        const uint8_t *put_fixture, uint64_t put_length,
+        const uint8_t *notify_fixture, uint64_t notify_length,
+        uint32_t expected_kind, uint32_t expected_enum, int32_t expected_int,
+        const uint8_t *expected_text, uint64_t expected_text_len,
+        uint32_t expected_rep_kind, uint32_t expected_rep_enum, int32_t expected_rep_int,
+        kmipkit_codec_limits_t *limits) {
+    kmipkit_incoming_server_batch_t *put_batch = NULL;
+    kmipkit_incoming_server_batch_t *notify_batch = NULL;
+    kmipkit_response_message_t *put_resp = NULL;
+    kmipkit_response_message_t *notify_resp = NULL;
+    kmipkit_server_request_dispatcher_t *dispatcher = NULL;
+    kmipkit_server_request_handler_v7_t handler = {0};
+    struct large_numeric_uid_state state = {
+        expected_kind, expected_enum, expected_int, expected_text, expected_text_len,
+        expected_rep_kind, expected_rep_enum, expected_rep_int, 0, 0
+    };
+    kmipkit_unique_identifier_v1_t put_uid = {0};
+    kmipkit_unique_identifier_v1_t put_rep_uid = {0};
+    kmipkit_unique_identifier_v1_t notify_uid = {0};
+    kmipkit_ttlv_structure_t *notify_attrs = NULL;
+    kmipkit_ttlv_structure_t *notify_deleted = NULL;
+    uint8_t rep_present = 0;
+    int passed = 0;
+
+    put_uid.struct_size = (uint32_t)sizeof(put_uid);
+    put_uid.abi_version = 1;
+    put_rep_uid.struct_size = (uint32_t)sizeof(put_rep_uid);
+    put_rep_uid.abi_version = 1;
+    notify_uid.struct_size = (uint32_t)sizeof(notify_uid);
+    notify_uid.abi_version = 1;
+
+    handler.struct_size = (uint32_t)sizeof(handler);
+    handler.abi_version = 7;
+    handler.base.struct_size = (uint32_t)sizeof(handler.base);
+    handler.base.abi_version = 6;
+    handler.base.base.struct_size = (uint32_t)sizeof(handler.base.base);
+    handler.base.base.abi_version = 5;
+    handler.base.base.user_data = &state;
+    handler.base.base.handle_put = large_numeric_uid_put_cb;
+    handler.handle_notify_v2 = large_numeric_uid_notify_v2_cb;
+
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(
+            put_fixture, put_length, KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &put_batch) != 0) {
+        passed = -1;
+        goto cleanup;
+    }
+    if (kmipkit_incoming_server_batch_decode_with_registry_v1(
+            notify_fixture, notify_length, KMIPKIT_WIRE_ENCODING_XML, limits, NULL, &notify_batch) != 0) {
+        passed = -2;
+        goto cleanup;
+    }
+    if (kmipkit_incoming_server_batch_item_put_uids_v1(
+            put_batch, 0, &put_uid, &rep_present, &put_rep_uid) != 0 ||
+        put_uid.kind != expected_kind ||
+        put_uid.enumeration_value != expected_enum ||
+        put_uid.integer_value != expected_int ||
+        rep_present == 0 ||
+        put_rep_uid.kind != expected_rep_kind ||
+        put_rep_uid.enumeration_value != expected_rep_enum ||
+        put_rep_uid.integer_value != expected_rep_int) {
+        passed = -3;
+        goto cleanup;
+    }
+    if (expected_text != NULL && (put_uid.text_data == NULL ||
+            put_uid.text_length != expected_text_len ||
+            memcmp(put_uid.text_data, expected_text, (size_t)expected_text_len) != 0)) {
+        passed = -4;
+        goto cleanup;
+    }
+    if (expected_text != NULL) {
+        if (kmipkit_incoming_server_batch_item_notify_v2(
+                notify_batch, 0, &notify_uid, &notify_attrs, &notify_deleted) != 0 ||
+            notify_uid.kind != expected_kind ||
+            notify_uid.enumeration_value != expected_enum ||
+            notify_uid.integer_value != expected_int) {
+            passed = -5;
+            goto cleanup;
+        }
+    } else {
+        state.notify_ok = 1;
+    }
+    if (kmipkit_server_request_dispatcher_create(&dispatcher) != 0 ||
+        kmipkit_server_request_dispatcher_dispatch_v7(dispatcher, put_batch, &handler, &put_resp) != 0 ||
+        (expected_text != NULL &&
+            kmipkit_server_request_dispatcher_dispatch_v7(dispatcher, notify_batch, &handler, &notify_resp) != 0)) {
+        passed = -6;
+        goto cleanup;
+    }
+    passed = (state.put_ok && state.notify_ok) ? 1 : -7;
+
+cleanup:
+    kmipkit_ttlv_structure_release(notify_attrs);
+    kmipkit_ttlv_structure_release(notify_deleted);
+    kmipkit_response_message_release(put_resp);
+    kmipkit_response_message_release(notify_resp);
+    kmipkit_server_request_dispatcher_release(dispatcher);
+    kmipkit_incoming_server_batch_release(put_batch);
+    kmipkit_incoming_server_batch_release(notify_batch);
+    return passed;
 }

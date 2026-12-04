@@ -51,6 +51,14 @@ public final class ManagedObject extends ManagedTtlvValue {
     public static ManagedObject pgpKey(List<TtlvItem> fields) { return fromFields(9, fields); }
     /** Builds a Certificate Request from its typed table fields. */
     public static ManagedObject certificateRequest(List<TtlvItem> fields) { return fromFields(10, fields); }
+    /** Builds a KMIP 3.0 Password Credential Object from its typed table fields. */
+    public static ManagedObject passwordCredential(List<TtlvItem> fields) { return fromFields(13, fields); }
+    /** Builds a KMIP 3.0 Device Credential Object from its typed table fields. */
+    public static ManagedObject deviceCredential(List<TtlvItem> fields) { return fromFields(14, fields); }
+    /** Builds a KMIP 3.0 One-Time Password Credential Object from its typed table fields. */
+    public static ManagedObject oneTimePasswordCredential(List<TtlvItem> fields) { return fromFields(15, fields); }
+    /** Builds a KMIP 3.0 Hashed Password Credential Object from its typed table fields. */
+    public static ManagedObject hashedPasswordCredential(List<TtlvItem> fields) { return fromFields(16, fields); }
 
     /** Returns the source-preserving KMIP Object Type raw value. */
     public long objectType() {

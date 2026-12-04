@@ -1,12 +1,47 @@
 package org.kmipkit;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
 final class JniBoundaryCoverageTest {
+    @Test
+    void versionTwoCryptographicParametersBridgeRoundTripsSensitiveByteFields() {
+        NativeExtensionRegistry.ensureLoaded();
+        boolean[] present = new boolean[23];
+        present[16] = true;
+        present[20] = true;
+        present[21] = true;
+        present[22] = true;
+        long[] values = new long[23];
+        byte[] pSource = new byte[] {1, 2, 3};
+        byte[] contextString = new byte[] {4, 5};
+        byte[] seed = new byte[] {6, 7, 8, 9};
+        byte[] inputKeyMaterial = new byte[] {10, 11, 12};
+        long parameters = NativeExtensionRegistry.cryptographicParametersFromFieldsV2(
+                present, values, pSource, contextString, seed, inputKeyMaterial);
+        try {
+            boolean[] outPresent = new boolean[23];
+            long[] outValues = new long[23];
+            byte[][] byteFields = NativeExtensionRegistry.cryptographicParametersReadFieldsV2(
+                    parameters, outPresent, outValues);
+
+            assertArrayEquals(present, outPresent);
+            assertArrayEquals(values, outValues);
+            assertEquals(4, byteFields.length);
+            assertArrayEquals(pSource, byteFields[0]);
+            assertArrayEquals(contextString, byteFields[1]);
+            assertArrayEquals(seed, byteFields[2]);
+            assertArrayEquals(inputKeyMaterial, byteFields[3]);
+        } finally {
+            NativeExtensionRegistry.release(
+                    NativeExtensionRegistry.CRYPTOGRAPHIC_PARAMETERS, parameters);
+        }
+    }
+
     @Test
     void nativeBridgeRejectsInvalidTypedInputsAndHandles() {
         assertThrows(RuntimeException.class,

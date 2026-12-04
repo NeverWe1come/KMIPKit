@@ -4,33 +4,39 @@ use std::error::Error;
 use std::fmt;
 use std::ops::BitOr;
 
+pub use kmipkit_protocol::RightUsageLimits;
+
 use kmipkit_protocol::attribute::typed;
 use kmipkit_protocol::named_values_generated::values::bitmask::cryptographic_usage_mask;
 use kmipkit_protocol::{
     ActivateRequest, AddAttributeRequest, AdjustAttributeRequest, AdjustmentType, ArchiveRequest,
     Attribute, AttributeDefinition, AttributeReference, AttributeSet, AttributeSetError,
-    CheckRequest, CreateCredentialObject, CreateCredentialRequest, CreateGroupRequest,
-    CreateKeyPairRequest, CreateRequest, CreateSplitKeyRequest, CreateUserRequest,
-    CryptographicAlgorithm, CryptographicParameters, CurrentAttribute, DeactivateRequest,
-    DecapsulateRequest, DecryptRequest, DeleteAttributeRequest, DerivationMethod,
-    DerivationParameters, DeriveKeyRequest, DestroyRequest, DiscoverVersionsRequest,
-    EncapsulateRequest, EncryptRequest, GetAttributeListRequest, GetAttributesRequest,
-    GetConstraintsRequest, GetRequest, GetUsageAllocationRequest, HashRequest, KeyCompressionType,
-    KeyFormatType, KeyWrapType, LocateRequest, MacRequest, MacVerifyRequest, ManagedObject,
+    Authentication, CheckRequest, CreateCredentialObject, CreateCredentialRequest,
+    CreateGroupRequest, CreateKeyPairRequest, CreateRequest, CreateSplitKeyRequest,
+    CreateUserRequest, CryptographicAlgorithm, CryptographicParameters, CurrentAttribute,
+    DeactivateRequest, DeactivationReason, DecapsulateRequest, DecryptRequest,
+    DeleteAttributeRequest, DerivationMethod, DerivationParameters, DeriveKeyRequest,
+    DestroyRequest, DiscoverVersionsRequest, EncapsulateRequest, EncryptRequest, EphemeralMode,
+    GetAttributeListRequest, GetAttributesRequest, GetConstraintsRequest, GetRequest,
+    GetUsageAllocationRequest, HashRequest, KeyCompressionType, KeyFormatType, KeyWrapType,
+    KeyWrappingSpecification, LocateRequest, MacRequest, MacVerifyRequest, ManagedObject,
     ModifyAttributeRequest, NewAttribute, ObjectClassMask, ObjectGroupMember, ObjectType,
     ObliterateRequest, ObtainLeaseRequest, OpaqueObjectContext, OperationData, PingRequest,
-    ProtocolVersion, QueryFunction, QueryRequest, RecertifyRequest, RecoverRequest,
-    RegisterRequest, RekeyKeyPairRequest, RekeyRequest, RevocationReason, RevokeRequest,
-    RngRetrieveRequest, RngSeedRequest, SecretBytes, SetAttributeRequest, SignRequest,
-    SignatureVerifyRequest, SplitKeyMethod, StorageStatusMask, UniqueIdentifier,
+    ProtectionStorageMasks, ProtocolVersion, QueryFunction, QueryRequest, RecertifyRequest,
+    RecoverRequest, RegisterRequest, RekeyKeyPairRequest, RekeyRequest, RevocationReason,
+    RevokeRequest, RngRetrieveRequest, RngSeedRequest, SecretBytes, SetAttributeRequest,
+    SignRequest, SignatureVerifyRequest, SplitKeyMethod, StorageStatusMask, UniqueIdentifier,
     ValidateKmipRequest, ValidationReport,
 };
 use kmipkit_transport::{RequestDeliveryState, RequestOptions};
 use kmipkit_ttlv::{Item, KmipTag, RawTag, Structure, Tag, Value, ValueView};
+use zeroize::Zeroize;
+
+use crate::extension_registry::ClientRequestMessageExtension;
 
 use crate::{
-    Client, ClientBatchItem, ClientBatchItemResponse, ClientCauseCategory, ClientError,
-    ClientRequest,
+    Client, ClientBatch, ClientBatchItem, ClientBatchItemResponse, ClientCauseCategory,
+    ClientError, ClientRequest,
 };
 
 macro_rules! fluent_option_field_setters {
@@ -66,6 +72,101 @@ macro_rules! fluent_option_field_setters {
     };
 }
 
+macro_rules! fluent_envelope_setter_methods {
+    ($($envelope_path:ident).+) => {
+            /// Sets the Request Batch Item Ephemeral mode.
+            #[must_use]
+            pub fn with_ephemeral(mut self, mode: EphemeralMode) -> Self {
+                self.$($envelope_path).+.set_ephemeral(mode);
+                self
+            }
+
+            /// Sets the Request Batch Item Unique Batch Item ID.
+            #[must_use]
+            pub fn with_unique_batch_item_id(mut self, id: SecretBytes) -> Self {
+                self.$($envelope_path).+.set_unique_batch_item_id(id);
+                self
+            }
+
+            /// Appends one schema-validated Request Batch Item Message Extension.
+            #[must_use]
+            pub fn with_message_extension(mut self, extension: ClientRequestMessageExtension) -> Self {
+                self.$($envelope_path).+.push_message_extension(extension);
+                self
+            }
+
+            /// Sets the Request Header Authentication for this exchange.
+            #[must_use]
+            pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+                self.$($envelope_path).+.set_authentication(authentication);
+                self
+            }
+
+            /// Sets the Request Header Client Correlation Value for this exchange.
+            #[must_use]
+            pub fn with_client_correlation_value(mut self, value: String) -> Self {
+                self.$($envelope_path).+.set_client_correlation_value(value);
+                self
+            }
+
+            /// Sets the Request Header Server Correlation Value for this exchange.
+            #[must_use]
+            pub fn with_server_correlation_value(mut self, value: String) -> Self {
+                self.$($envelope_path).+.set_server_correlation_value(value);
+                self
+            }
+
+            /// Sets the Request Header Maximum Response Size for this exchange.
+            #[must_use]
+            pub fn with_maximum_response_size(mut self, size: i32) -> Self {
+                self.$($envelope_path).+.set_maximum_response_size(size);
+                self
+            }
+
+            /// Sets the Request Header Attestation Capable Indicator for this exchange.
+            #[must_use]
+            pub fn with_attestation_capable_indicator(mut self, value: Option<bool>) -> Self {
+                self.$($envelope_path).+.set_attestation_capable_indicator(value);
+                self
+            }
+
+            /// Appends one Request Header Attestation Type Enumeration value.
+            #[must_use]
+            pub fn with_attestation_type(mut self, value: u32) -> Self {
+                self.$($envelope_path).+.push_attestation_type(value);
+                self
+            }
+
+            /// Sets the Request Header Protocol Version override for this exchange.
+            #[must_use]
+            pub fn with_protocol_version(mut self, version: ProtocolVersion) -> Self {
+                self.$($envelope_path).+.set_protocol_version(version);
+                self
+            }
+
+            /// Sets the Request Header Time Stamp for this exchange.
+            #[must_use]
+            pub fn with_request_time_stamp(mut self, time_stamp: i64) -> Self {
+                self.$($envelope_path).+.set_request_time_stamp(time_stamp);
+                self
+            }
+
+            /// Sets the Request Header Batch Order Option for this exchange.
+            #[must_use]
+            pub fn with_batch_order_option(mut self, value: bool) -> Self {
+                self.$($envelope_path).+.set_batch_order_option(value);
+                self
+            }
+
+            /// Appends one Request Header Batch Error Continuation Option value.
+            #[must_use]
+            pub fn with_batch_error_continuation_option(mut self, value: u32) -> Self {
+                self.$($envelope_path).+.push_batch_error_continuation_option(value);
+                self
+            }
+    };
+}
+
 const SYMMETRIC_KEY_OBJECT_TYPE: u32 = 2;
 const MESSAGE_EXTENSION_TAG_START: u32 = 0x0054_0000;
 const MESSAGE_EXTENSION_TAG_END: u32 = 0x0054_FFFF;
@@ -76,6 +177,167 @@ const VENDOR_ATTRIBUTE_TAG: u32 = KmipTag::Attribute.as_u32();
 const VENDOR_IDENTIFICATION_TAG: u32 = KmipTag::VendorIdentification.as_u32();
 const ATTRIBUTE_NAME_TAG: u32 = KmipTag::AttributeName.as_u32();
 const ATTRIBUTE_VALUE_TAG: u32 = KmipTag::AttributeValue.as_u32();
+
+#[derive(Default)]
+pub(super) struct FluentEnvelope {
+    ephemeral: Option<EphemeralMode>,
+    unique_batch_item_id: Option<Vec<u8>>,
+    message_extensions: Vec<ClientRequestMessageExtension>,
+    kmip30_group_compatibility: Option<kmipkit_protocol::Kmip30GroupCompatibility>,
+    authentication: Option<Authentication>,
+    client_correlation_value: Option<String>,
+    server_correlation_value: Option<String>,
+    maximum_response_size: Option<i32>,
+    attestation_capable_indicator: Option<Option<bool>>,
+    attestation_types: Vec<u32>,
+    protocol_version: Option<ProtocolVersion>,
+    request_time_stamp: Option<i64>,
+    batch_order_option: Option<bool>,
+    batch_error_continuation_values: Vec<u32>,
+}
+
+impl Drop for FluentEnvelope {
+    fn drop(&mut self) {
+        if let Some(id) = &mut self.unique_batch_item_id {
+            id.zeroize();
+        }
+        if let Some(value) = &mut self.client_correlation_value {
+            value.zeroize();
+        }
+        if let Some(value) = &mut self.server_correlation_value {
+            value.zeroize();
+        }
+    }
+}
+
+impl FluentEnvelope {
+    pub(super) fn apply_to_batch_item(&mut self, mut item: ClientBatchItem) -> ClientBatchItem {
+        if let Some(mode) = self.ephemeral.take() {
+            item = item.with_ephemeral(mode);
+        }
+        if let Some(compatibility) = self.kmip30_group_compatibility.take() {
+            item = item.with_kmip30_group_compatibility(compatibility);
+        }
+        if let Some(mut id) = self.unique_batch_item_id.take() {
+            let owned = std::mem::take(&mut id);
+            item = item.with_unique_batch_item_id(owned);
+        }
+        for extension in std::mem::take(&mut self.message_extensions) {
+            item = item.with_extension(extension);
+        }
+        item
+    }
+
+    pub(super) fn into_batch(
+        mut self,
+        item: ClientBatchItem,
+        asynchronous_indicator: Option<u32>,
+    ) -> ClientBatch {
+        let mut batch = ClientBatch::new(self.apply_to_batch_item(item));
+        if let Some(value) = asynchronous_indicator {
+            batch = batch.with_asynchronous_indicator(value);
+        }
+        if let Some(auth) = self.authentication.take() {
+            batch = batch.with_authentication(auth);
+        }
+        if let Some(value) = self.client_correlation_value.take() {
+            batch = batch.with_client_correlation_value(value);
+        }
+        if let Some(value) = self.server_correlation_value.take() {
+            batch = batch.with_server_correlation_value(value);
+        }
+        if let Some(size) = self.maximum_response_size.take() {
+            batch = batch.with_maximum_response_size(size);
+        }
+        if let Some(capable) = self.attestation_capable_indicator.take() {
+            batch = batch.with_attestation_capable_indicator(capable);
+        }
+        for kind in std::mem::take(&mut self.attestation_types) {
+            batch = batch.with_attestation_type(kind);
+        }
+        if let Some(version) = self.protocol_version.take() {
+            batch = batch.with_protocol_version(version);
+        }
+        if let Some(ts) = self.request_time_stamp.take() {
+            batch = batch.with_request_time_stamp(ts);
+        }
+        if let Some(order) = self.batch_order_option.take() {
+            batch = batch.with_batch_order_option(order);
+        }
+        for val in std::mem::take(&mut self.batch_error_continuation_values) {
+            batch = batch.with_batch_error_continuation_option(val);
+        }
+        batch
+    }
+
+    pub(super) const fn set_ephemeral(&mut self, mode: EphemeralMode) {
+        self.ephemeral = Some(mode);
+    }
+
+    pub(super) fn set_unique_batch_item_id(&mut self, id: SecretBytes) {
+        self.unique_batch_item_id = Some(id.with_bytes(<[u8]>::to_vec));
+    }
+
+    pub(super) fn push_message_extension(&mut self, extension: ClientRequestMessageExtension) {
+        self.message_extensions.push(extension);
+    }
+
+    pub(super) fn set_authentication(&mut self, authentication: Authentication) {
+        self.authentication = Some(authentication);
+    }
+
+    pub(super) fn set_client_correlation_value(&mut self, value: String) {
+        self.client_correlation_value = Some(value);
+    }
+
+    pub(super) fn set_server_correlation_value(&mut self, value: String) {
+        self.server_correlation_value = Some(value);
+    }
+
+    pub(super) const fn set_maximum_response_size(&mut self, size: i32) {
+        self.maximum_response_size = Some(size);
+    }
+
+    pub(super) const fn set_attestation_capable_indicator(&mut self, value: Option<bool>) {
+        self.attestation_capable_indicator = Some(value);
+    }
+
+    pub(super) fn push_attestation_type(&mut self, value: u32) {
+        self.attestation_types.push(value);
+    }
+
+    pub(super) const fn set_protocol_version(&mut self, version: ProtocolVersion) {
+        self.protocol_version = Some(version);
+    }
+
+    pub(super) const fn protocol_version(&self) -> Option<ProtocolVersion> {
+        self.protocol_version
+    }
+
+    pub(super) const fn set_kmip30_group_compatibility(
+        &mut self,
+        compatibility: kmipkit_protocol::Kmip30GroupCompatibility,
+    ) {
+        self.kmip30_group_compatibility = Some(compatibility);
+    }
+
+    pub(super) fn kmip30_group_compatibility(&self) -> kmipkit_protocol::Kmip30GroupCompatibility {
+        self.kmip30_group_compatibility
+            .unwrap_or(kmipkit_protocol::Kmip30GroupCompatibility::Standard)
+    }
+
+    pub(super) const fn set_request_time_stamp(&mut self, time_stamp: i64) {
+        self.request_time_stamp = Some(time_stamp);
+    }
+
+    pub(super) const fn set_batch_order_option(&mut self, value: bool) {
+        self.batch_order_option = Some(value);
+    }
+
+    pub(super) fn push_batch_error_continuation_option(&mut self, value: u32) {
+        self.batch_error_continuation_values.push(value);
+    }
+}
 
 /// KMIP Cryptographic Usage Mask bits encoded as a signed TTLV Integer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,6 +388,12 @@ impl CryptographicUsageMask {
     #[must_use]
     pub const fn raw(self) -> i32 {
         self.0
+    }
+}
+
+impl From<i32> for CryptographicUsageMask {
+    fn from(raw: i32) -> Self {
+        Self::from_raw(raw)
     }
 }
 
@@ -367,9 +635,23 @@ impl AttributeAdjustmentValue {
     }
 }
 
-/// A scoped fluent namespace borrowed from a mutable client.
+/// A scoped fluent namespace borrowed from a mutable client, or detached
+/// for offline request and batch construction via [`Self::detached`].
 pub struct RequestBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
+}
+
+impl RequestBuilder<'static> {
+    /// Creates an offline fluent builder namespace with no attached client.
+    ///
+    /// Builders created from [`Self::detached`] support `.validate()`,
+    /// `.build()`, `.build_request()`, `.to_batch_item()`, and `.to_batch()`.
+    /// Calling `.execute(...)` fails locally with
+    /// [`FluentBuildError::MissingClientForExecution`].
+    #[must_use]
+    pub const fn detached() -> Self {
+        Self { client: None }
+    }
 }
 
 impl<'a> RequestBuilder<'a> {
@@ -465,19 +747,21 @@ impl<'a> RequestBuilder<'a> {
         ObliterateBuilder::new(self.client, unique_identifier)
     }
     pub(crate) const fn new(client: &'a mut Client) -> Self {
-        Self { client }
+        Self {
+            client: Some(client),
+        }
     }
 
     /// Begins constructing a Create Symmetric Key request.
     #[must_use]
     pub fn create_symmetric_key(self) -> CreateSymmetricKeyBuilder<'a> {
-        CreateSymmetricKeyBuilder::new(Some(self.client))
+        CreateSymmetricKeyBuilder::new(self.client)
     }
 
     /// Begins constructing a typed Create Key Pair request.
     #[must_use]
     pub fn create_key_pair(self) -> CreateKeyPairBuilder<'a> {
-        CreateKeyPairBuilder::new(Some(self.client))
+        CreateKeyPairBuilder::new(self.client)
     }
 
     /// Begins constructing a typed Create Split Key request.
@@ -514,31 +798,26 @@ impl<'a> RequestBuilder<'a> {
     /// Begins a Get request with all selectors unset, including the identifier.
     #[must_use]
     pub fn get_request(self) -> GetBuilder<'a> {
-        GetBuilder {
-            client: self.client,
-            request: GetRequest::new(),
-            options: None,
-            asynchronous_indicator: None,
-        }
+        GetBuilder::new(self.client, GetRequest::new())
     }
 
     /// Begins a typed Set Attribute request with its optional identifier
     /// omitted.
     #[must_use]
     pub fn set_attribute(self) -> SetAttributeBuilder<'a> {
-        SetAttributeBuilder::new(Some(self.client))
+        SetAttributeBuilder::new(self.client)
     }
 
     /// Begins constructing an Add Attribute request with no Unique Identifier.
     #[must_use]
     pub fn add_attribute(self) -> AddAttributeBuilder<'a> {
-        AddAttributeBuilder::new(Some(self.client))
+        AddAttributeBuilder::new(self.client)
     }
 
     /// Begins a typed Delete Attribute request with all optional fields omitted.
     #[must_use]
     pub fn delete_attribute(self) -> DeleteAttributeBuilder<'a> {
-        DeleteAttributeBuilder::new(Some(self.client))
+        DeleteAttributeBuilder::new(self.client)
     }
 
     /// Begins a typed Get Attributes request with no Attribute References.
@@ -590,12 +869,13 @@ impl<'a> RequestBuilder<'a> {
     /// Begins constructing a typed Destroy request for an explicit identifier.
     #[must_use]
     pub fn destroy(self, unique_identifier: UniqueIdentifier) -> DestroyBuilder<'a> {
-        DestroyBuilder {
-            client: self.client,
-            request: DestroyRequest::new(Some(unique_identifier)),
-            options: None,
-            asynchronous_indicator: None,
-        }
+        DestroyBuilder::new(self.client, DestroyRequest::new(Some(unique_identifier)))
+    }
+
+    /// Begins a KMIP 2.x Destroy request using the batch ID Placeholder.
+    #[must_use]
+    pub fn destroy_without_identifier(self) -> DestroyBuilder<'a> {
+        DestroyBuilder::new(self.client, DestroyRequest::new(None))
     }
 
     /// Begins an Activate request with its optional identifier omitted.
@@ -620,6 +900,12 @@ impl<'a> RequestBuilder<'a> {
     #[must_use]
     pub fn revoke(self, reason: RevocationReason) -> RevokeBuilder<'a> {
         RevokeBuilder::new(self.client, reason)
+    }
+
+    /// Begins a KMIP 3.0 Revoke request without a Revocation Reason.
+    #[must_use]
+    pub fn revoke_without_reason(self) -> RevokeBuilder<'a> {
+        RevokeBuilder::from_request(self.client, RevokeRequest::without_reason())
     }
 
     /// Begins a Locate request with the caller's required Attributes criteria.
@@ -691,9 +977,181 @@ impl<'a> RequestBuilder<'a> {
     /// Begins an empty typed Ping request (OASIS KMIP v2.1 §6.1.36).
     #[must_use]
     pub fn ping(self) -> PingBuilder<'a> {
-        PingBuilder {
-            execution: FluentBuilderExecution::new(self.client),
-        }
+        PingBuilder::new(self.client)
+    }
+
+    /// Begins a typed Cancel request (`0x19`).
+    #[must_use]
+    pub fn cancel(self, asynchronous_correlation_value: SecretBytes) -> CancelBuilder<'a> {
+        CancelBuilder::new(self.client, asynchronous_correlation_value)
+    }
+
+    /// Begins a typed Certify request (`0x06`).
+    #[must_use]
+    pub fn certify(self) -> CertifyBuilder<'a> {
+        CertifyBuilder::new(self.client)
+    }
+
+    /// Begins a typed Delegated Login request (`0x2F`).
+    #[must_use]
+    pub fn delegated_login(self, rights: Structure) -> DelegatedLoginBuilder<'a> {
+        DelegatedLoginBuilder::new(self.client, rights)
+    }
+
+    /// Begins a Delegated Login with no Rights entries.
+    #[must_use]
+    pub fn delegated_login_with_rights(self) -> DelegatedLoginBuilder<'a> {
+        self.delegated_login(Structure::new())
+    }
+
+    /// Begins a typed Export request (`0x2B`).
+    #[must_use]
+    pub fn export(self) -> ExportBuilder<'a> {
+        ExportBuilder::new(self.client)
+    }
+
+    /// Begins a typed Import request (`0x2A`).
+    #[must_use]
+    pub fn import(
+        self,
+        unique_identifier: UniqueIdentifier,
+        object_type: ObjectType,
+        attributes: AttributeSet,
+        object: Item,
+    ) -> ImportBuilder<'a> {
+        ImportBuilder::new(
+            self.client,
+            unique_identifier,
+            object_type,
+            attributes,
+            object,
+        )
+    }
+
+    /// Begins a typed Import request (`0x2A`) from a typed [`ManagedObject`].
+    #[must_use]
+    pub fn import_managed_object(
+        self,
+        unique_identifier: UniqueIdentifier,
+        object: ManagedObject,
+        attributes: AttributeSet,
+    ) -> ImportManagedObjectBuilder<'a> {
+        ImportManagedObjectBuilder::new(self.client, unique_identifier, object, attributes)
+    }
+
+    /// Begins a typed Interop request (`0x34`).
+    #[must_use]
+    pub fn interop(
+        self,
+        interop_function: u32,
+        interop_identifier: kmipkit_protocol::SecretText,
+    ) -> InteropBuilder<'a> {
+        InteropBuilder::new(self.client, interop_function, interop_identifier)
+    }
+
+    /// Begins a typed Join Split Key request (`0x29`).
+    #[must_use]
+    pub fn join_split_key(
+        self,
+        object_type: ObjectType,
+        references: Vec<kmipkit_protocol::SplitKeyReference>,
+    ) -> JoinSplitKeyBuilder<'a> {
+        JoinSplitKeyBuilder::new(self.client, object_type, references)
+    }
+
+    /// Begins a typed Log request (`0x2C`).
+    #[must_use]
+    pub fn log(self, log_message: kmipkit_protocol::SecretText) -> LogBuilder<'a> {
+        LogBuilder::new(self.client, log_message)
+    }
+
+    /// Begins a typed Login request (`0x2D`).
+    #[must_use]
+    pub fn login(self) -> LoginBuilder<'a> {
+        LoginBuilder::new(self.client)
+    }
+
+    /// Begins a typed Logout request (`0x2E`).
+    #[must_use]
+    pub fn logout(self, ticket: kmipkit_protocol::Ticket) -> LogoutBuilder<'a> {
+        LogoutBuilder::new(self.client, ticket)
+    }
+
+    /// Begins a typed PKCS#11 request (`0x33`) with an explicit Function Structure.
+    #[must_use]
+    pub fn pkcs11(self, function: Structure) -> Pkcs11Builder<'a> {
+        Pkcs11Builder::new(self.client, function)
+    }
+
+    /// Begins a typed PKCS#11 request (`0x33`) for a standard Function code.
+    #[must_use]
+    pub fn pkcs11_code(self, function: u32) -> Pkcs11Builder<'a> {
+        Pkcs11Builder::with_function_code(self.client, function)
+    }
+
+    /// Begins a typed PKCS#11 request (`0x33`) for a vendor Function Integer.
+    #[must_use]
+    pub fn pkcs11_vendor(self, function: i32) -> Pkcs11Builder<'a> {
+        Pkcs11Builder::with_vendor_function(self.client, function)
+    }
+
+    /// Begins a typed Poll request (`0x1A`).
+    #[must_use]
+    pub fn poll(self, asynchronous_correlation_value: SecretBytes) -> PollBuilder<'a> {
+        PollBuilder::new(self.client, asynchronous_correlation_value)
+    }
+
+    /// Begins a typed Process request (`0x3A`).
+    #[must_use]
+    pub fn process(self, asynchronous_correlation_value: SecretBytes) -> ProcessBuilder<'a> {
+        ProcessBuilder::new(self.client, asynchronous_correlation_value)
+    }
+
+    /// Begins a typed Query Asynchronous Requests request (`0x39`).
+    #[must_use]
+    pub fn query_async_requests(self) -> QueryAsyncRequestsBuilder<'a> {
+        QueryAsyncRequestsBuilder::new(self.client)
+    }
+
+    /// Begins a typed Re-Provision request (`0x35`).
+    #[must_use]
+    pub fn reprovision(self) -> ReProvisionBuilder<'a> {
+        ReProvisionBuilder::new(self.client)
+    }
+
+    /// Begins a typed Set Constraints request (`0x37`).
+    #[must_use]
+    pub fn set_constraints(self, constraints: Structure) -> SetConstraintsBuilder<'a> {
+        SetConstraintsBuilder::new(self.client, constraints)
+    }
+
+    /// Begins Set Constraints with no Constraint entries.
+    #[must_use]
+    pub fn set_constraints_with_entries(self) -> SetConstraintsBuilder<'a> {
+        self.set_constraints(Structure::new())
+    }
+
+    /// Begins a typed Set Defaults request (`0x36`).
+    #[must_use]
+    pub fn set_defaults(self) -> SetDefaultsBuilder<'a> {
+        SetDefaultsBuilder::new(self.client)
+    }
+
+    /// Begins a typed Set Endpoint Role request (`0x32`).
+    /// This builder only exchanges a message. Use [`Client::reverse_endpoint_role`]
+    /// to change the transport role on the existing TLS connection.
+    #[must_use]
+    pub fn set_endpoint_role(
+        self,
+        endpoint_role: kmipkit_protocol::EndpointRole,
+    ) -> SetEndpointRoleBuilder<'a> {
+        SetEndpointRoleBuilder::new(self.client, endpoint_role)
+    }
+
+    /// Begins a typed Validate request (`0x17`).
+    #[must_use]
+    pub fn validate(self) -> ValidateBuilder<'a> {
+        ValidateBuilder::new(self.client)
     }
 }
 
@@ -705,16 +1163,24 @@ pub struct CreateBuilder<'a> {
     object_type: Option<ObjectType>,
     attributes: AttributeSet,
     protection_storage_masks: Option<Structure>,
+    mask_error: Option<FluentBuildError>,
 }
 
 impl<'a> CreateBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             object_type: None,
             attributes: AttributeSet::new(),
             protection_storage_masks: None,
+            mask_error: None,
         }
+    }
+
+    /// Creates a detached Create builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects the caller's explicit KMIP Object Type.
@@ -741,6 +1207,19 @@ impl<'a> CreateBuilder<'a> {
         self
     }
 
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(mut self, masks: ProtectionStorageMasks) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.mask_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
     /// Sets exchange-local options without changing client policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -751,13 +1230,16 @@ impl<'a> CreateBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
     fn into_request_and_execution(
         self,
     ) -> Result<(CreateRequest, FluentBuilderExecution<'a>), FluentBuildError> {
+        if let Some(error) = self.mask_error {
+            return Err(error);
+        }
         let request = create_typed_request(
             self.object_type
                 .ok_or(FluentBuildError::MissingCreateObjectType)?,
@@ -780,6 +1262,9 @@ impl<'a> CreateBuilder<'a> {
     /// is absent, or [`FluentBuildError::InvalidRequest`] when typed validation
     /// fails.
     pub fn build_request(&self) -> Result<CreateRequest, FluentBuildError> {
+        if let Some(error) = self.mask_error {
+            return Err(error);
+        }
         let object_type = self
             .object_type
             .ok_or(FluentBuildError::MissingCreateObjectType)?;
@@ -836,8 +1321,17 @@ impl<'a> CreateBuilder<'a> {
     /// Returns a local builder error if a required field is absent or typed
     /// request validation fails.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.into_request_and_execution()
-            .map(|(request, _execution)| ClientBatchItem::new(ClientRequest::Create(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::Create(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] when request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::Create(request))))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -866,21 +1360,29 @@ pub struct DeriveKeyBuilder<'a> {
     execution: FluentBuilderExecution<'a>,
     object_type: Option<ObjectType>,
     unique_identifiers: Vec<UniqueIdentifier>,
+    id_placeholder: bool,
     derivation_method: Option<DerivationMethod>,
     derivation_parameters: Option<DerivationParameters>,
     attributes: Option<AttributeSet>,
 }
 
 impl<'a> DeriveKeyBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             object_type: None,
             unique_identifiers: Vec::new(),
+            id_placeholder: false,
             derivation_method: None,
             derivation_parameters: None,
             attributes: None,
         }
+    }
+
+    /// Creates a detached Derive Key builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects the caller's explicit output Object Type.
@@ -891,12 +1393,18 @@ impl<'a> DeriveKeyBuilder<'a> {
     }
 
     /// Appends one explicit source Unique Identifier in request order.
-    ///
-    /// §6.1.14 permits repeated identifiers but prohibits substituting the ID
-    /// Placeholder. The existing typed request validator enforces that rule.
     #[must_use]
     pub fn unique_identifier(mut self, identifier: UniqueIdentifier) -> Self {
+        self.id_placeholder = false;
         self.unique_identifiers.push(identifier);
+        self
+    }
+
+    /// Uses the KMIP 3.0 batch ID Placeholder as the source Unique Identifier (§6.1.19).
+    #[must_use]
+    pub fn with_id_placeholder(mut self) -> Self {
+        self.unique_identifiers.clear();
+        self.id_placeholder = true;
         self
     }
 
@@ -931,7 +1439,7 @@ impl<'a> DeriveKeyBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -939,7 +1447,7 @@ impl<'a> DeriveKeyBuilder<'a> {
         if self.object_type.is_none() {
             return Err(FluentBuildError::MissingDeriveKeyObjectType);
         }
-        if self.unique_identifiers.is_empty() {
+        if !self.id_placeholder && self.unique_identifiers.is_empty() {
             return Err(FluentBuildError::MissingDeriveKeyUniqueIdentifier);
         }
         if self.derivation_method.is_none() {
@@ -954,37 +1462,90 @@ impl<'a> DeriveKeyBuilder<'a> {
         Ok(())
     }
 
+    fn build_validated_request(
+        object_type: ObjectType,
+        unique_identifiers: Vec<UniqueIdentifier>,
+        id_placeholder: bool,
+        derivation_method: DerivationMethod,
+        derivation_parameters: DerivationParameters,
+        attributes: AttributeSet,
+    ) -> Result<DeriveKeyRequest, FluentBuildError> {
+        let request = if id_placeholder {
+            DeriveKeyRequest::with_id_placeholder(
+                object_type,
+                derivation_method,
+                derivation_parameters,
+                attributes,
+            )
+        } else {
+            DeriveKeyRequest::new(
+                object_type,
+                unique_identifiers,
+                derivation_method,
+                derivation_parameters,
+                attributes,
+            )
+        };
+        if !request.validate().is_valid() {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        Ok(request)
+    }
+
     fn into_request_and_execution(
         self,
     ) -> Result<(DeriveKeyRequest, FluentBuilderExecution<'a>), FluentBuildError> {
         self.validate_required_fields()?;
-        let request = DeriveKeyRequest::new(
+        let request = Self::build_validated_request(
             self.object_type
                 .ok_or(FluentBuildError::MissingDeriveKeyObjectType)?,
             self.unique_identifiers,
+            self.id_placeholder,
             self.derivation_method
                 .ok_or(FluentBuildError::MissingDeriveKeyMethod)?,
             self.derivation_parameters
                 .ok_or(FluentBuildError::MissingDeriveKeyParameters)?,
             self.attributes
                 .ok_or(FluentBuildError::MissingDeriveKeyAttributes)?,
-        );
-        if !request.validate().is_valid() {
-            return Err(FluentBuildError::InvalidRequest);
-        }
+        )?;
         Ok((request, self.execution))
     }
 
-    /// Checks that every required Table 205 field has been supplied.
-    ///
-    /// The typed request validation also runs in [`Self::build`],
-    /// [`Self::to_batch_item`], and [`Self::execute`].
+    /// Checks that every required Table 205 field has been supplied and validates the typed request.
     ///
     /// # Errors
-    /// Returns the specific missing-field error for the first absent required
-    /// field.
+    /// Returns the specific missing-field or validation error.
     pub fn validate(&self) -> Result<(), FluentBuildError> {
-        self.validate_required_fields()
+        self.validate_required_fields()?;
+        let attributes_clone = self
+            .attributes
+            .as_ref()
+            .ok_or(FluentBuildError::MissingDeriveKeyAttributes)?
+            .as_items()
+            .iter()
+            .map(Item::try_clone)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| FluentBuildError::InvalidTtlvValue)?;
+        let attributes = AttributeSet::try_new(attributes_clone)
+            .map_err(|_| FluentBuildError::InvalidAttributeValue)?;
+        let derivation_parameters = self
+            .derivation_parameters
+            .as_ref()
+            .ok_or(FluentBuildError::MissingDeriveKeyParameters)?;
+        let cloned_params = derivation_parameters
+            .try_clone()
+            .map_err(|_| FluentBuildError::InvalidTtlvValue)?;
+        Self::build_validated_request(
+            self.object_type
+                .ok_or(FluentBuildError::MissingDeriveKeyObjectType)?,
+            self.unique_identifiers.clone(),
+            self.id_placeholder,
+            self.derivation_method
+                .ok_or(FluentBuildError::MissingDeriveKeyMethod)?,
+            cloned_params,
+            attributes,
+        )?;
+        Ok(())
     }
 
     /// Builds the existing typed Derive Key request without sending it.
@@ -1006,8 +1567,17 @@ impl<'a> DeriveKeyBuilder<'a> {
     /// Returns a payload-free error when a required field is absent or the
     /// typed request validation rejects the selected values.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.into_request_and_execution()
-            .map(|(request, _execution)| ClientBatchItem::new(ClientRequest::DeriveKey(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::DeriveKey(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] when request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::DeriveKey(request))))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -1048,7 +1618,19 @@ pub struct PingBuilder<'a> {
     execution: FluentBuilderExecution<'a>,
 }
 
-impl PingBuilder<'_> {
+impl<'a> PingBuilder<'a> {
+    fn new(client: Option<&'a mut Client>) -> Self {
+        Self {
+            execution: FluentBuilderExecution::new(client),
+        }
+    }
+
+    /// Creates a detached Ping builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
+    }
+
     /// Sets exchange-local options without changing client policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -1059,7 +1641,7 @@ impl PingBuilder<'_> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -1075,7 +1657,7 @@ impl PingBuilder<'_> {
 
     /// Builds the empty typed Ping request without sending it.
     #[must_use]
-    pub const fn build(self) -> PingRequest {
+    pub fn build(self) -> PingRequest {
         PingRequest::new()
     }
 
@@ -1096,7 +1678,17 @@ impl PingBuilder<'_> {
     /// header and are not retained in an individual batch item.
     #[must_use]
     pub fn to_batch_item(self) -> ClientBatchItem {
-        ClientBatchItem::new(ClientRequest::Ping(self.build()))
+        self.execution.into_batch_item(ClientBatchItem::new(
+            ClientRequest::Ping(PingRequest::new()),
+        ))
+    }
+
+    /// Converts the empty request into a single-item [`ClientBatch`] with Request Header metadata.
+    #[must_use]
+    pub fn to_batch(self) -> ClientBatch {
+        self.execution.into_batch(ClientBatchItem::new(
+            ClientRequest::Ping(PingRequest::new()),
+        ))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -1122,10 +1714,16 @@ pub struct GetConstraintsBuilder<'a> {
 }
 
 impl<'a> GetConstraintsBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
         }
+    }
+
+    /// Creates a detached Get Constraints builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets exchange-local options without changing client policy.
@@ -1138,7 +1736,7 @@ impl<'a> GetConstraintsBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -1152,7 +1750,7 @@ impl<'a> GetConstraintsBuilder<'a> {
 
     /// Builds the empty typed Get Constraints request without sending it.
     #[must_use]
-    pub const fn build(self) -> GetConstraintsRequest {
+    pub fn build(self) -> GetConstraintsRequest {
         GetConstraintsRequest::new()
     }
 
@@ -1173,7 +1771,19 @@ impl<'a> GetConstraintsBuilder<'a> {
     /// header and are not retained in an individual batch item.
     #[must_use]
     pub fn to_batch_item(self) -> ClientBatchItem {
-        ClientBatchItem::new(ClientRequest::GetConstraints(self.build()))
+        self.execution
+            .into_batch_item(ClientBatchItem::new(ClientRequest::GetConstraints(
+                GetConstraintsRequest::new(),
+            )))
+    }
+
+    /// Converts the empty request into a single-item [`ClientBatch`] with Request Header metadata.
+    #[must_use]
+    pub fn to_batch(self) -> ClientBatch {
+        self.execution
+            .into_batch(ClientBatchItem::new(ClientRequest::GetConstraints(
+                GetConstraintsRequest::new(),
+            )))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -1201,12 +1811,18 @@ pub struct GetUsageAllocationBuilder<'a> {
 }
 
 impl<'a> GetUsageAllocationBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             unique_identifier: None,
             usage_limits_count: None,
         }
+    }
+
+    /// Creates a detached Get Usage Allocation builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects the object whose protection usage should be allocated.
@@ -1236,7 +1852,7 @@ impl<'a> GetUsageAllocationBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -1287,9 +1903,23 @@ impl<'a> GetUsageAllocationBuilder<'a> {
     /// Returns a build error when a required field is absent or typed request
     /// validation fails.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::get_usage_allocation(
-            self.build()?,
+        let request = self.typed_request()?;
+        Ok(self.execution.into_batch_item(ClientBatchItem::new(
+            ClientRequest::get_usage_allocation(request),
         )))
+    }
+
+    /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns a build error when a required field is absent or typed request validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.typed_request()?;
+        Ok(self
+            .execution
+            .into_batch(ClientBatchItem::new(ClientRequest::get_usage_allocation(
+                request,
+            ))))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -1321,11 +1951,17 @@ pub struct RngRetrieveBuilder<'a> {
 }
 
 impl<'a> RngRetrieveBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             data_length: None,
         }
+    }
+
+    /// Creates a detached RNG Retrieve builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the caller-selected number of random output bytes to request.
@@ -1348,7 +1984,7 @@ impl<'a> RngRetrieveBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -1386,9 +2022,21 @@ impl<'a> RngRetrieveBuilder<'a> {
     /// Returns a build error when Data Length is absent or typed validation
     /// fails.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::rng_retrieve(
-            self.build()?,
-        )))
+        let request = self.typed_request()?;
+        Ok(self
+            .execution
+            .into_batch_item(ClientBatchItem::new(ClientRequest::rng_retrieve(request))))
+    }
+
+    /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns a build error when a required field is absent or typed request validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.typed_request()?;
+        Ok(self
+            .execution
+            .into_batch(ClientBatchItem::new(ClientRequest::rng_retrieve(request))))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -1418,11 +2066,17 @@ pub struct RngSeedBuilder<'a> {
 }
 
 impl<'a> RngSeedBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             data: None,
         }
+    }
+
+    /// Creates a detached RNG Seed builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Moves caller-supplied seed bytes into `KMIPKit`'s zeroizing secret owner.
@@ -1442,7 +2096,7 @@ impl<'a> RngSeedBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -1478,7 +2132,17 @@ impl<'a> RngSeedBuilder<'a> {
     /// # Errors
     /// Returns [`FluentBuildError::MissingRngSeedData`] when Data is absent.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::rng_seed(self.build()?)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::rng_seed(request))))
+    }
+
+    /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError::MissingRngSeedData`] when Data is absent.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::rng_seed(request))))
     }
 
     /// Executes at most one exchange through the existing typed client path.
@@ -1500,17 +2164,19 @@ impl<'a> RngSeedBuilder<'a> {
 }
 
 struct FluentBuilderExecution<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> FluentBuilderExecution<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
@@ -1519,9 +2185,12 @@ impl<'a> FluentBuilderExecution<'a> {
         self
     }
 
-    const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.asynchronous_indicator = Some(value);
-        self
+    fn into_batch_item(mut self, item: ClientBatchItem) -> ClientBatchItem {
+        self.envelope.apply_to_batch_item(item)
+    }
+
+    fn into_batch(self, item: ClientBatchItem) -> ClientBatch {
+        self.envelope.into_batch(item, self.asynchronous_indicator)
     }
 
     fn run(
@@ -1534,6 +2203,7 @@ impl<'a> FluentBuilderExecution<'a> {
             request,
             self.asynchronous_indicator,
             self.options,
+            self.envelope,
             limits,
         )
     }
@@ -1548,7 +2218,7 @@ struct CryptoRequestState<'a, R> {
 }
 
 impl<'a, R: ValidateKmipRequest> CryptoRequestState<'a, R> {
-    fn new(client: &'a mut Client, request: R) -> Self {
+    fn new(client: Option<&'a mut Client>, request: R) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             request,
@@ -1790,11 +2460,17 @@ pub struct EncryptBuilder<'a> {
 }
 
 impl<'a> EncryptBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             core: CipherBuilderCore::new(),
         }
+    }
+
+    /// Creates a detached Encrypt builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional key identifier without converting its representation.
@@ -1875,7 +2551,7 @@ impl<'a> EncryptBuilder<'a> {
     /// Sets the Request Header Asynchronous Indicator for this exchange.
     #[must_use]
     pub const fn with_asynchronous_indicator(mut self, value: u32) -> Self {
-        self.execution = self.execution.with_asynchronous_indicator(value);
+        self.execution.asynchronous_indicator = Some(value);
         self
     }
 
@@ -1911,8 +2587,17 @@ impl<'a> EncryptBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::Encrypt(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::Encrypt(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] when request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::Encrypt(request))))
     }
 
     /// Executes one typed Encrypt exchange without retrying it.
@@ -1938,12 +2623,18 @@ pub struct DecryptBuilder<'a> {
 }
 
 impl<'a> DecryptBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             core: CipherBuilderCore::new(),
             authenticated_encryption_tag: None,
         }
+    }
+
+    /// Creates a detached Decrypt builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional key identifier without converting its representation.
@@ -2074,8 +2765,17 @@ impl<'a> DecryptBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::Decrypt(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::Decrypt(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] when request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::Decrypt(request))))
     }
 
     /// Executes one typed Decrypt exchange without retrying it.
@@ -2099,10 +2799,16 @@ pub struct SignBuilder<'a> {
 }
 
 impl<'a> SignBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             state: CryptoRequestState::new(client, SignRequest::new()),
         }
+    }
+
+    /// Creates a detached Sign builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional signing key identifier.
@@ -2208,8 +2914,17 @@ impl<'a> SignBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::Sign(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::Sign(request))))
+    }
+
+    /// Converts the typed request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns an error if required fields are missing or the request is invalid.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::Sign(request))))
     }
 
     /// Executes one typed Sign exchange without retrying it.
@@ -2233,10 +2948,16 @@ pub struct SignatureVerifyBuilder<'a> {
 }
 
 impl<'a> SignatureVerifyBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             state: CryptoRequestState::new(client, SignatureVerifyRequest::new()),
         }
+    }
+
+    /// Creates a detached Signature Verify builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional verification key identifier.
@@ -2359,8 +3080,25 @@ impl<'a> SignatureVerifyBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::SignatureVerify(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(
+            execution.into_batch_item(ClientBatchItem::new(ClientRequest::SignatureVerify(
+                request,
+            ))),
+        )
+    }
+
+    /// Converts the typed request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns an error if required fields are missing or the request is invalid.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(
+            execution.into_batch(ClientBatchItem::new(ClientRequest::SignatureVerify(
+                request,
+            ))),
+        )
     }
 
     /// Executes one typed Signature Verify exchange without retrying it.
@@ -2384,10 +3122,16 @@ pub struct MacBuilder<'a> {
 }
 
 impl<'a> MacBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             state: CryptoRequestState::new(client, MacRequest::new()),
         }
+    }
+
+    /// Creates a detached MAC builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional MAC key identifier.
@@ -2484,8 +3228,17 @@ impl<'a> MacBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::Mac(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::Mac(request))))
+    }
+
+    /// Converts the typed request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns an error if required fields are missing or the request is invalid.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::Mac(request))))
     }
 
     /// Executes one typed MAC exchange without retrying it.
@@ -2509,10 +3262,16 @@ pub struct MacVerifyBuilder<'a> {
 }
 
 impl<'a> MacVerifyBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             state: CryptoRequestState::new(client, MacVerifyRequest::new()),
         }
+    }
+
+    /// Creates a detached MAC Verify builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional MAC verification key identifier.
@@ -2624,8 +3383,17 @@ impl<'a> MacVerifyBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::MacVerify(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::MacVerify(request))))
+    }
+
+    /// Converts the typed request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns an error if required fields are missing or the request is invalid.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::MacVerify(request))))
     }
 
     /// Executes one typed MAC Verify exchange without retrying it.
@@ -2656,11 +3424,17 @@ impl CryptoFieldsOwner for HashBuilder<'_> {
 }
 
 impl<'a> HashBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             execution: FluentBuilderExecution::new(client),
             fields: CryptoRequestFields::default(),
         }
+    }
+
+    /// Creates a detached Hash builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets caller-selected typed Cryptographic Parameters.
@@ -2771,8 +3545,17 @@ impl<'a> HashBuilder<'a> {
     /// # Errors
     /// Returns an error if required fields are missing or the request is invalid.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build()
-            .map(|request| ClientBatchItem::new(ClientRequest::Hash(request)))
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch_item(ClientBatchItem::new(ClientRequest::Hash(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] when request construction or validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        let (request, execution) = self.into_request_and_execution()?;
+        Ok(execution.into_batch(ClientBatchItem::new(ClientRequest::Hash(request))))
     }
 
     /// Executes one typed Hash exchange without retrying it.
@@ -2792,7 +3575,7 @@ impl<'a> HashBuilder<'a> {
 
 /// A Register builder that validates and executes the existing typed request.
 pub struct RegisterBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     object: Option<(ObjectType, Item)>,
     attributes: AttributeSet,
     protection_storage_masks: Option<Structure>,
@@ -2801,10 +3584,11 @@ pub struct RegisterBuilder<'a> {
     attribute_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> RegisterBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             object: None,
@@ -2815,7 +3599,14 @@ impl<'a> RegisterBuilder<'a> {
             attribute_error: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Register builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets a typed object and derives its KMIP Object Type.
@@ -2899,6 +3690,19 @@ impl<'a> RegisterBuilder<'a> {
     #[must_use]
     pub fn protection_storage_masks(mut self, masks: Structure) -> Self {
         self.protection_storage_masks = Some(masks);
+        self
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(mut self, masks: ProtectionStorageMasks) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
         self
     }
 
@@ -2995,9 +3799,25 @@ impl<'a> RegisterBuilder<'a> {
     ///
     /// Returns [`FluentBuildError`] when the object is missing, its local
     /// Register validation fails, or an attribute cannot be represented.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Register(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.build_request()?;
+        Ok(self
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::Register(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.build_request()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Register(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Register exchange through the existing client.
@@ -3017,11 +3837,13 @@ impl<'a> RegisterBuilder<'a> {
                 error,
             )
         })?;
-        self.client.execute_one_typed_request_with_async_indicator(
+        execute_fluent_request(
+            self.client,
             ClientRequest::Register(request),
             self.asynchronous_indicator,
+            self.options,
+            self.envelope,
             limits,
-            &self.options.unwrap_or_default(),
         )
     }
 
@@ -3038,10 +3860,12 @@ pub struct CreateSymmetricKeyBuilder<'a> {
     usage_mask: Option<CryptographicUsageMask>,
     name: Option<String>,
     attributes: AttributeSet,
+    protection_storage_masks: Option<Structure>,
     positioned_attributes: Vec<(usize, Item)>,
     attribute_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> CreateSymmetricKeyBuilder<'a> {
@@ -3053,10 +3877,12 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
             usage_mask: None,
             name: None,
             attributes: AttributeSet::new(),
+            protection_storage_masks: None,
             positioned_attributes: Vec::new(),
             attribute_error: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
@@ -3194,6 +4020,29 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
         self
     }
 
+    /// Sets the optional Protection Storage Masks Structure.
+    #[must_use]
+    pub fn protection_storage_masks(mut self, value: Structure) -> Self {
+        self.protection_storage_masks = Some(value);
+        self
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
     /// Sets exchange-local options without changing client or batch policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -3233,9 +4082,25 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
     /// # Errors
     ///
     /// Returns [`FluentBuildError`] when request construction fails.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request_inner()
-            .map(|request| ClientBatchItem::new(ClientRequest::Create(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.build_request_inner()?;
+        Ok(self
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::Create(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.build_request_inner()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Create(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Create exchange and returns its existing response.
@@ -3255,19 +4120,13 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
                 error,
             )
         })?;
-        let Some(client) = self.client else {
-            return Err(ClientError::validation(
-                ClientCauseCategory::InvalidInput,
-                RequestDeliveryState::NotSent,
-                FluentBuildError::MissingClientForExecution,
-            ));
-        };
-        let options = self.options.unwrap_or_default();
-        client.execute_one_typed_request_with_async_indicator(
+        execute_fluent_request(
+            self.client,
             ClientRequest::Create(request),
             self.asynchronous_indicator,
+            self.options,
+            self.envelope,
             limits,
-            &options,
         )
     }
 
@@ -3323,8 +4182,15 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
 
         let attributes = insert_positioned_attributes(attributes, &self.positioned_attributes)?;
 
-        let request =
+        let mut request =
             CreateRequest::new(ObjectType::from_raw(SYMMETRIC_KEY_OBJECT_TYPE), attributes);
+        if let Some(masks) = &self.protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_protection_storage_masks(cloned);
+        }
         if !request.validate().is_valid() {
             return Err(FluentBuildError::InvalidRequest);
         }
@@ -3354,7 +4220,7 @@ impl<'a> CreateSymmetricKeyBuilder<'a> {
 
 /// A Create Split Key builder that preserves the caller's explicit split inputs.
 pub struct CreateSplitKeyBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     object_type: Option<ObjectType>,
     method: Option<SplitKeyMethod>,
     parts: Option<i32>,
@@ -3367,10 +4233,11 @@ pub struct CreateSplitKeyBuilder<'a> {
     attribute_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> CreateSplitKeyBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             object_type: None,
@@ -3385,7 +4252,14 @@ impl<'a> CreateSplitKeyBuilder<'a> {
             attribute_error: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Create Split Key builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects the explicit KMIP Object Type of the split input.
@@ -3434,6 +4308,19 @@ impl<'a> CreateSplitKeyBuilder<'a> {
     #[must_use]
     pub fn protection_storage_masks(mut self, masks: Structure) -> Self {
         self.protection_storage_masks = Some(masks);
+        self
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(mut self, masks: ProtectionStorageMasks) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
         self
     }
 
@@ -3592,9 +4479,25 @@ impl<'a> CreateSplitKeyBuilder<'a> {
     /// # Errors
     ///
     /// Returns [`FluentBuildError`] if the request cannot be built.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::CreateSplitKey(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.build_request()?;
+        Ok(self
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::CreateSplitKey(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.build_request()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::CreateSplitKey(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Create Split Key exchange.
@@ -3613,11 +4516,13 @@ impl<'a> CreateSplitKeyBuilder<'a> {
                 error,
             )
         })?;
-        self.client.execute_one_typed_request_with_async_indicator(
+        execute_fluent_request(
+            self.client,
             ClientRequest::CreateSplitKey(request),
             self.asynchronous_indicator,
+            self.options,
+            self.envelope,
             limits,
-            &self.options.unwrap_or_default(),
         )
     }
 }
@@ -3635,9 +4540,13 @@ pub struct CreateKeyPairBuilder<'a> {
     common_attributes: AttributeSet,
     private_attributes: AttributeSet,
     public_attributes: AttributeSet,
+    common_protection_storage_masks: Option<Structure>,
+    private_protection_storage_masks: Option<Structure>,
+    public_protection_storage_masks: Option<Structure>,
     attribute_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> CreateKeyPairBuilder<'a> {
@@ -3654,9 +4563,13 @@ impl<'a> CreateKeyPairBuilder<'a> {
             common_attributes: AttributeSet::new(),
             private_attributes: AttributeSet::new(),
             public_attributes: AttributeSet::new(),
+            common_protection_storage_masks: None,
+            private_protection_storage_masks: None,
+            public_protection_storage_masks: None,
             attribute_error: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
@@ -3815,6 +4728,54 @@ impl<'a> CreateKeyPairBuilder<'a> {
         self
     }
 
+    /// Sets the optional Common Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn common_protection_storage_masks(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.common_protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
+    /// Sets the optional Private Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn private_protection_storage_masks(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.private_protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
+    /// Sets the optional Public Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn public_protection_storage_masks(
+        mut self,
+        masks: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match masks.into_ttlv() {
+            Ok(structure) => self.public_protection_storage_masks = Some(structure),
+            Err(_) => {
+                self.attribute_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
     /// Sets exchange-local options without changing client or batch policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -3862,9 +4823,6 @@ impl<'a> CreateKeyPairBuilder<'a> {
         let algorithm = self
             .algorithm
             .ok_or(FluentBuildError::MissingCreateKeyPairAlgorithm)?;
-        let length = self
-            .length
-            .ok_or(FluentBuildError::MissingCreateKeyPairLength)?;
         let mut common = AttributeSet::new();
         common
             .try_push_typed(
@@ -3872,12 +4830,14 @@ impl<'a> CreateKeyPairBuilder<'a> {
                     .map_err(|_| FluentBuildError::InvalidAttributeValue)?, // COVERAGE-EXCLUDE: static tag and Enumeration are valid.
             )
             .map_err(|_| FluentBuildError::InvalidAttributeValue)?; // COVERAGE-EXCLUDE: typed Item matches its catalog marker.
-        common
-            .try_push_typed(
-                Attribute::<typed::CryptographicLength>::new(length)
-                    .map_err(|_| FluentBuildError::InvalidAttributeValue)?, // COVERAGE-EXCLUDE: static tag and Integer are valid.
-            )
-            .map_err(|_| FluentBuildError::InvalidAttributeValue)?; // COVERAGE-EXCLUDE: typed Item matches its catalog marker.
+        if let Some(length) = self.length {
+            common
+                .try_push_typed(
+                    Attribute::<typed::CryptographicLength>::new(length)
+                        .map_err(|_| FluentBuildError::InvalidAttributeValue)?, // COVERAGE-EXCLUDE: static tag and Integer are valid.
+                )
+                .map_err(|_| FluentBuildError::InvalidAttributeValue)?; // COVERAGE-EXCLUDE: typed Item matches its catalog marker.
+        }
         append_key_pair_attributes(&mut common, &self.common_attributes)?;
         let private = key_pair_attributes(
             self.private_usage_mask,
@@ -3896,6 +4856,27 @@ impl<'a> CreateKeyPairBuilder<'a> {
         if !public.is_empty() {
             request = request.with_public_key_attributes(public);
         }
+        if let Some(masks) = &self.common_protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_common_protection_storage_masks(cloned);
+        }
+        if let Some(masks) = &self.private_protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_private_protection_storage_masks(cloned);
+        }
+        if let Some(masks) = &self.public_protection_storage_masks {
+            let cloned = masks
+                .view()
+                .try_clone()
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+            request = request.with_public_protection_storage_masks(cloned);
+        }
         if let Some(seed) = &self.seed {
             request = request.with_seed(seed.with_bytes(|bytes| SecretBytes::new(bytes.to_vec())));
         }
@@ -3910,9 +4891,25 @@ impl<'a> CreateKeyPairBuilder<'a> {
     /// # Errors
     ///
     /// Returns [`FluentBuildError`] when request construction fails.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::CreateKeyPair(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.build_request()?;
+        Ok(self
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::CreateKeyPair(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.build_request()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::CreateKeyPair(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Create Key Pair exchange using the existing response.
@@ -3931,18 +4928,13 @@ impl<'a> CreateKeyPairBuilder<'a> {
                 error,
             )
         })?;
-        let Some(client) = self.client else {
-            return Err(ClientError::validation(
-                ClientCauseCategory::InvalidInput,
-                RequestDeliveryState::NotSent,
-                FluentBuildError::MissingClientForExecution,
-            ));
-        };
-        client.execute_one_typed_request_with_async_indicator(
+        execute_fluent_request(
+            self.client,
             ClientRequest::CreateKeyPair(request),
             self.asynchronous_indicator,
+            self.options,
+            self.envelope,
             limits,
-            &self.options.unwrap_or_default(),
         )
     }
 
@@ -3996,13 +4988,41 @@ fn append_key_pair_attributes(
 
 /// A fluent builder for an existing typed Get request.
 pub struct GetBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: GetRequest,
+    build_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
-impl GetBuilder<'_> {
+impl<'a> GetBuilder<'a> {
+    fn new(client: Option<&'a mut Client>, request: GetRequest) -> Self {
+        Self {
+            client,
+            request,
+            build_error: None,
+            options: None,
+            asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
+        }
+    }
+
+    /// Creates a detached Get builder for an explicit Unique Identifier.
+    #[must_use]
+    pub fn detached(unique_identifier: UniqueIdentifier) -> Self {
+        Self::new(
+            None,
+            GetRequest::new().with_unique_identifier(unique_identifier),
+        )
+    }
+
+    /// Creates a detached Get builder with all selectors unset, including Unique Identifier.
+    #[must_use]
+    pub fn detached_request() -> Self {
+        Self::new(None, GetRequest::new())
+    }
+
     /// Sets exchange-local options.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -4070,10 +5090,36 @@ impl GetBuilder<'_> {
         self
     }
 
+    /// Sets the optional typed [`KeyWrappingSpecification`].
+    #[must_use]
+    pub fn key_wrapping_specification_typed(mut self, value: KeyWrappingSpecification) -> Self {
+        match value.into_ttlv() {
+            Ok(structure) => self.request = self.request.with_key_wrapping_specification(structure),
+            Err(_) => {
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidRequest);
+            }
+        }
+        self
+    }
+
     /// Checks the request payload locally using the same validator as execution.
     #[must_use]
     pub fn validate(&self) -> ValidationReport {
         self.request.validate()
+    }
+
+    /// Builds and validates the typed Get request without consuming the builder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FluentBuildError::InvalidRequest`] when construction or validation fails.
+    pub fn build_request(self) -> Result<GetRequest, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
+        validate_fluent_request(&self.request)?;
+        Ok(self.request)
     }
 
     /// Builds the existing typed Get request without sending it.
@@ -4084,8 +5130,18 @@ impl GetBuilder<'_> {
 
     /// Converts the request to an existing typed batch item.
     #[must_use]
-    pub fn to_batch_item(self) -> ClientBatchItem {
-        ClientBatchItem::new(ClientRequest::Get(self.request))
+    pub fn to_batch_item(mut self) -> ClientBatchItem {
+        self.envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::Get(self.request)))
+    }
+
+    /// Converts the request to a single-item [`ClientBatch`] with Request Header metadata.
+    #[must_use]
+    pub fn to_batch(self) -> ClientBatch {
+        self.envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Get(self.request)),
+            self.asynchronous_indicator,
+        )
     }
 
     /// Executes one typed Get exchange and returns its existing response.
@@ -4098,22 +5154,27 @@ impl GetBuilder<'_> {
         self,
         limits: &kmipkit_ttlv::codec::CodecLimits,
     ) -> Result<ClientBatchItemResponse, ClientError> {
-        let options = self.options.unwrap_or_default();
-        self.client.execute_one_typed_request_with_async_indicator(
+        if let Some(error) = self.build_error {
+            return Err(fluent_client_validation_error(error));
+        }
+        execute_fluent_request(
+            self.client,
             ClientRequest::Get(self.request),
             self.asynchronous_indicator,
+            self.options,
+            self.envelope,
             limits,
-            &options,
         )
     }
 }
 
 /// A fluent builder for an existing typed Destroy request.
 pub struct DestroyBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: DestroyRequest,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 #[derive(Default)]
@@ -4164,10 +5225,11 @@ impl NewAttributeBuilderState {
 
 struct AttributeMutationBuilderState<'a> {
     client: Option<&'a mut Client>,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute: NewAttributeBuilderState,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> AttributeMutationBuilderState<'a> {
@@ -4178,11 +5240,12 @@ impl<'a> AttributeMutationBuilderState<'a> {
             attribute: NewAttributeBuilderState::default(),
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
-    fn set_unique_identifier(&mut self, value: &str) {
-        self.unique_identifier = Some(value.to_owned());
+    fn set_unique_identifier(&mut self, value: UniqueIdentifier) {
+        self.unique_identifier = Some(value);
     }
 
     fn set_catalogued_attribute<D: AttributeDefinition>(&mut self, attribute: Attribute<D>) {
@@ -4216,10 +5279,14 @@ fn build_attribute_mutation_request<T>(
     state: &AttributeMutationBuilderState<'_>,
     missing_attribute_error: FluentBuildError,
     build: impl FnOnce(Option<String>, NewAttribute) -> T,
+    with_uid: impl FnOnce(T, UniqueIdentifier) -> T,
     validate: impl FnOnce(&T) -> Result<(), FluentBuildError>,
 ) -> Result<T, FluentBuildError> {
     let item = state.attribute.build_item(missing_attribute_error)?;
-    let request = build(state.unique_identifier.clone(), NewAttribute::new(item));
+    let mut request = build(None, NewAttribute::new(item));
+    if let Some(uid) = state.unique_identifier.clone() {
+        request = with_uid(request, uid);
+    }
     validate(&request)?;
     Ok(request)
 }
@@ -4230,19 +5297,16 @@ fn execute_attribute_mutation<T>(
     make_client_request: impl FnOnce(T) -> ClientRequest,
     asynchronous_indicator: Option<u32>,
     options: Option<RequestOptions>,
+    envelope: FluentEnvelope,
     limits: &kmipkit_ttlv::codec::CodecLimits,
 ) -> Result<ClientBatchItemResponse, ClientError> {
     let request = request.map_err(fluent_client_validation_error)?;
-    let Some(client) = client else {
-        return Err(fluent_client_validation_error(
-            FluentBuildError::MissingClientForExecution,
-        ));
-    };
     execute_fluent_request(
         client,
         make_client_request(request),
         asynchronous_indicator,
         options,
+        envelope,
         limits,
     )
 }
@@ -4265,12 +5329,13 @@ pub struct AddAttributeBuilder<'a> {
 /// require an explicitly typed TTLV Item.
 pub struct DeleteAttributeBuilder<'a> {
     client: Option<&'a mut Client>,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     current_attribute: Option<Item>,
     current_attribute_error: Option<FluentBuildError>,
     attribute_reference: Option<AttributeReference>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> DeleteAttributeBuilder<'a> {
@@ -4283,6 +5348,7 @@ impl<'a> DeleteAttributeBuilder<'a> {
             attribute_reference: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
@@ -4294,8 +5360,14 @@ impl<'a> DeleteAttributeBuilder<'a> {
 
     /// Sets the optional exact text Unique Identifier.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets the optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -4371,11 +5443,11 @@ impl<'a> DeleteAttributeBuilder<'a> {
             .transpose()
             .map_err(|_| FluentBuildError::InvalidTtlvValue)?
             .map(CurrentAttribute::new);
-        let request = DeleteAttributeRequest::new(
-            self.unique_identifier.clone(),
-            current_attribute,
-            self.attribute_reference.clone(),
-        );
+        let mut request =
+            DeleteAttributeRequest::new(None, current_attribute, self.attribute_reference.clone());
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -4413,10 +5485,27 @@ impl<'a> DeleteAttributeBuilder<'a> {
     /// # Errors
     ///
     /// Returns an error when local selector or typed request validation fails.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::DeleteAttribute(
-            self.construct_request()?,
-        )))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.construct_request()?;
+        Ok(self
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::DeleteAttribute(
+                request,
+            ))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.construct_request()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::DeleteAttribute(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Delete Attribute exchange through the existing client.
@@ -4432,16 +5521,12 @@ impl<'a> DeleteAttributeBuilder<'a> {
         let request = self
             .construct_request()
             .map_err(fluent_client_validation_error)?;
-        let Some(client) = self.client else {
-            return Err(fluent_client_validation_error(
-                FluentBuildError::MissingClientForExecution,
-            ));
-        };
         execute_fluent_request(
-            client,
+            self.client,
             ClientRequest::DeleteAttribute(request),
             self.asynchronous_indicator,
             self.options,
+            self.envelope,
             limits,
         )
     }
@@ -4453,6 +5538,7 @@ impl AddAttributeBuilder<'_> {
             &self.state,
             FluentBuildError::MissingAddAttributeAttribute,
             AddAttributeRequest::new,
+            AddAttributeRequest::with_unique_identifier,
             validate_fluent_request,
         )
     }
@@ -4490,10 +5576,25 @@ impl AddAttributeBuilder<'_> {
     /// # Errors
     ///
     /// Returns an error when local attribute or typed request validation fails.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::AddAttribute(
-            self.construct_request()?,
-        )))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.construct_request()?;
+        Ok(self
+            .state
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::AddAttribute(request))))
+    }
+
+    /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns an error when local attribute or typed request validation fails.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.construct_request()?;
+        let envelope = std::mem::take(&mut self.state.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::AddAttribute(request)),
+            self.state.asynchronous_indicator,
+        ))
     }
 
     /// Executes one typed Add Attribute exchange through the existing client.
@@ -4513,6 +5614,7 @@ impl AddAttributeBuilder<'_> {
             ClientRequest::AddAttribute,
             self.state.asynchronous_indicator,
             self.state.options,
+            self.state.envelope,
             limits,
         )
     }
@@ -4526,7 +5628,7 @@ pub struct SetAttributeBuilder<'a> {
 trait AttributeMutationBuilderMethods<'client>: Sized {
     fn state_mut(&mut self) -> &mut AttributeMutationBuilderState<'client>;
 
-    fn update_unique_identifier(mut self, value: &str) -> Self {
+    fn update_unique_identifier(mut self, value: UniqueIdentifier) -> Self {
         self.state_mut().set_unique_identifier(value);
         self
     }
@@ -4594,6 +5696,12 @@ impl<'a> AddAttributeBuilder<'a> {
     /// Sets an optional exact text Unique Identifier.
     #[must_use]
     pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets an optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(self, value: UniqueIdentifier) -> Self {
         <AddAttributeBuilder<'a> as AttributeMutationBuilderMethods<'a>>::update_unique_identifier(
             self, value,
         )
@@ -4665,6 +5773,12 @@ impl<'a> SetAttributeBuilder<'a> {
     /// Sets an optional exact text Unique Identifier.
     #[must_use]
     pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets an optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(self, value: UniqueIdentifier) -> Self {
         <SetAttributeBuilder<'a> as AttributeMutationBuilderMethods<'a>>::update_unique_identifier(
             self, value,
         )
@@ -4724,6 +5838,7 @@ impl SetAttributeBuilder<'_> {
             &self.state,
             FluentBuildError::MissingSetAttributeAttribute,
             SetAttributeRequest::new,
+            SetAttributeRequest::with_unique_identifier,
             validate_fluent_request,
         )
     }
@@ -4756,10 +5871,25 @@ impl SetAttributeBuilder<'_> {
     ///
     /// # Errors
     /// Returns an error if the required attribute or typed request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::SetAttribute(
-            self.construct_request()?,
-        )))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.construct_request()?;
+        Ok(self
+            .state
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::SetAttribute(request))))
+    }
+
+    /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns an error when local attribute or typed request validation fails.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.construct_request()?;
+        let envelope = std::mem::take(&mut self.state.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::SetAttribute(request)),
+            self.state.asynchronous_indicator,
+        ))
     }
 
     /// Executes one typed Set Attribute exchange.
@@ -4778,6 +5908,7 @@ impl SetAttributeBuilder<'_> {
             ClientRequest::SetAttribute,
             self.state.asynchronous_indicator,
             self.state.options,
+            self.state.envelope,
             limits,
         )
     }
@@ -4785,29 +5916,43 @@ impl SetAttributeBuilder<'_> {
 
 /// A fluent builder for the existing typed Get Attributes request.
 pub struct GetAttributesBuilder<'a> {
-    client: &'a mut Client,
-    unique_identifier: Option<String>,
+    client: Option<&'a mut Client>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_references: Vec<AttributeReference>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> GetAttributesBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             unique_identifier: None,
             attribute_references: Vec::new(),
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Get Attributes builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects a text Unique Identifier. Omit this method to preserve the
     /// protocol's optional identifier or batch placeholder behavior.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Selects a KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -4833,11 +5978,12 @@ impl<'a> GetAttributesBuilder<'a> {
     }
 
     fn construct_request(&self) -> Result<GetAttributesRequest, FluentBuildError> {
-        let request = GetAttributesRequest::try_new(
-            self.unique_identifier.clone(),
-            self.attribute_references.iter().cloned(),
-        )
-        .map_err(|_| FluentBuildError::InvalidRequest)?;
+        let mut request =
+            GetAttributesRequest::try_new(None, self.attribute_references.iter().cloned())
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -4870,10 +6016,25 @@ impl<'a> GetAttributesBuilder<'a> {
     ///
     /// # Errors
     /// Returns an error if the typed request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::GetAttributes(
-            self.construct_request()?,
-        )))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.construct_request()?;
+        Ok(self
+            .envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::GetAttributes(request))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.construct_request()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::GetAttributes(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Get Attributes exchange and returns its operation-
@@ -4895,6 +6056,7 @@ impl<'a> GetAttributesBuilder<'a> {
             ClientRequest::GetAttributes(request),
             self.asynchronous_indicator,
             self.options,
+            self.envelope,
             limits,
         )
     }
@@ -4902,27 +6064,41 @@ impl<'a> GetAttributesBuilder<'a> {
 
 /// A fluent builder for the existing typed Get Attribute List request.
 pub struct GetAttributeListBuilder<'a> {
-    client: &'a mut Client,
-    unique_identifier: Option<String>,
+    client: Option<&'a mut Client>,
+    unique_identifier: Option<UniqueIdentifier>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> GetAttributeListBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             unique_identifier: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Get Attribute List builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects a text Unique Identifier. Omit this method to preserve the
     /// protocol's optional identifier or batch placeholder behavior.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Selects a KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -4941,7 +6117,10 @@ impl<'a> GetAttributeListBuilder<'a> {
     }
 
     fn construct_request(&self) -> Result<GetAttributeListRequest, FluentBuildError> {
-        let request = GetAttributeListRequest::new(self.unique_identifier.clone());
+        let mut request = GetAttributeListRequest::new(None);
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -4974,10 +6153,25 @@ impl<'a> GetAttributeListBuilder<'a> {
     ///
     /// # Errors
     /// Returns an error if the typed request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        Ok(ClientBatchItem::new(ClientRequest::GetAttributeList(
-            self.construct_request()?,
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let request = self.construct_request()?;
+        Ok(self.envelope.apply_to_batch_item(ClientBatchItem::new(
+            ClientRequest::GetAttributeList(request),
         )))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let request = self.construct_request()?;
+        let async_ind = self.asynchronous_indicator;
+        let envelope = std::mem::take(&mut self.envelope);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::GetAttributeList(request)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed Get Attribute List exchange and returns its
@@ -4999,12 +6193,35 @@ impl<'a> GetAttributeListBuilder<'a> {
             ClientRequest::GetAttributeList(request),
             self.asynchronous_indicator,
             self.options,
+            self.envelope,
             limits,
         )
     }
 }
 
-impl DestroyBuilder<'_> {
+impl<'a> DestroyBuilder<'a> {
+    fn new(client: Option<&'a mut Client>, request: DestroyRequest) -> Self {
+        Self {
+            client,
+            request,
+            options: None,
+            asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
+        }
+    }
+
+    /// Creates a detached Destroy builder for an explicit Unique Identifier.
+    #[must_use]
+    pub fn detached(unique_identifier: UniqueIdentifier) -> Self {
+        Self::new(None, DestroyRequest::new(Some(unique_identifier)))
+    }
+
+    /// Creates a detached KMIP 2.x Destroy builder using the batch ID Placeholder.
+    #[must_use]
+    pub fn detached_without_identifier() -> Self {
+        Self::new(None, DestroyRequest::new(None))
+    }
+
     /// Sets exchange-local options.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -5027,8 +6244,18 @@ impl DestroyBuilder<'_> {
 
     /// Converts the request to an existing typed batch item.
     #[must_use]
-    pub fn to_batch_item(self) -> ClientBatchItem {
-        ClientBatchItem::new(ClientRequest::Destroy(self.request))
+    pub fn to_batch_item(mut self) -> ClientBatchItem {
+        self.envelope
+            .apply_to_batch_item(ClientBatchItem::new(ClientRequest::Destroy(self.request)))
+    }
+
+    /// Converts the request to a single-item [`ClientBatch`] with Request Header metadata.
+    #[must_use]
+    pub fn to_batch(self) -> ClientBatch {
+        self.envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Destroy(self.request)),
+            self.asynchronous_indicator,
+        )
     }
 
     /// Executes one typed Destroy exchange and returns its existing response.
@@ -5041,12 +6268,13 @@ impl DestroyBuilder<'_> {
         self,
         limits: &kmipkit_ttlv::codec::CodecLimits,
     ) -> Result<ClientBatchItemResponse, ClientError> {
-        let options = self.options.unwrap_or_default();
-        self.client.execute_one_typed_request_with_async_indicator(
+        execute_fluent_request(
+            self.client,
             ClientRequest::Destroy(self.request),
             self.asynchronous_indicator,
+            self.options,
+            self.envelope,
             limits,
-            &options,
         )
     }
 }
@@ -5059,7 +6287,7 @@ fn validate_fluent_request<R: ValidateKmipRequest>(request: &R) -> Result<(), Fl
     }
 }
 
-fn fluent_client_validation_error(error: FluentBuildError) -> ClientError {
+pub(super) fn fluent_client_validation_error(error: FluentBuildError) -> ClientError {
     ClientError::validation(
         ClientCauseCategory::InvalidInput,
         RequestDeliveryState::NotSent,
@@ -5068,37 +6296,47 @@ fn fluent_client_validation_error(error: FluentBuildError) -> ClientError {
 }
 
 fn execute_fluent_request(
-    client: &mut Client,
+    client: Option<&mut Client>,
     request: ClientRequest,
     asynchronous_indicator: Option<u32>,
     options: Option<RequestOptions>,
+    envelope: FluentEnvelope,
     limits: &kmipkit_ttlv::codec::CodecLimits,
 ) -> Result<ClientBatchItemResponse, ClientError> {
+    let Some(client) = client else {
+        return Err(fluent_client_validation_error(
+            FluentBuildError::MissingClientForExecution,
+        ));
+    };
     let options = options.unwrap_or_default();
-    client.execute_one_typed_request_with_async_indicator(
-        request,
-        asynchronous_indicator,
-        limits,
-        &options,
-    )
+    let batch = envelope.into_batch(ClientBatchItem::new(request), asynchronous_indicator);
+    client.execute_one_typed_batch(batch, limits, &options)
 }
 
 /// A fluent builder for an existing typed Activate request.
 pub struct ActivateBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: ActivateRequest,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> ActivateBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             request: ActivateRequest::new(None),
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Activate builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Unique Identifier in the typed request.
@@ -5141,14 +6379,43 @@ impl<'a> ActivateBuilder<'a> {
         Ok(self.request)
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<ActivateRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Activate(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Activate(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Activate(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes exactly one typed request exchange.
@@ -5166,6 +6433,7 @@ impl<'a> ActivateBuilder<'a> {
             request,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
@@ -5173,6 +6441,7 @@ impl<'a> ActivateBuilder<'a> {
             ClientRequest::Activate(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -5180,20 +6449,28 @@ impl<'a> ActivateBuilder<'a> {
 
 /// A fluent builder for an existing typed Archive request.
 pub struct ArchiveBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: ArchiveRequest,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> ArchiveBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             request: ArchiveRequest::new(None),
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Archive builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Unique Identifier in the typed request.
@@ -5236,14 +6513,43 @@ impl<'a> ArchiveBuilder<'a> {
         Ok(self.request)
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<ArchiveRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Archive(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Archive(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Archive(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes exactly one typed request exchange.
@@ -5261,6 +6567,7 @@ impl<'a> ArchiveBuilder<'a> {
             request,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
@@ -5268,6 +6575,7 @@ impl<'a> ArchiveBuilder<'a> {
             ClientRequest::Archive(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -5275,20 +6583,28 @@ impl<'a> ArchiveBuilder<'a> {
 
 /// A fluent builder for an existing typed Recover request.
 pub struct RecoverBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: RecoverRequest,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> RecoverBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             request: RecoverRequest::new(None),
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Recover builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional Unique Identifier in the typed request.
@@ -5331,14 +6647,43 @@ impl<'a> RecoverBuilder<'a> {
         Ok(self.request)
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<RecoverRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Recover(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Recover(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Recover(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes exactly one typed request exchange.
@@ -5356,6 +6701,7 @@ impl<'a> RecoverBuilder<'a> {
             request,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
@@ -5363,6 +6709,7 @@ impl<'a> RecoverBuilder<'a> {
             ClientRequest::Recover(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -5370,20 +6717,38 @@ impl<'a> RecoverBuilder<'a> {
 
 /// A fluent builder for an existing typed Revoke request.
 pub struct RevokeBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: RevokeRequest,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> RevokeBuilder<'a> {
-    fn new(client: &'a mut Client, reason: RevocationReason) -> Self {
+    fn new(client: Option<&'a mut Client>, reason: RevocationReason) -> Self {
+        Self::from_request(client, RevokeRequest::new(reason))
+    }
+
+    fn from_request(client: Option<&'a mut Client>, request: RevokeRequest) -> Self {
         Self {
             client,
-            request: RevokeRequest::new(reason),
+            request,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Revoke builder with an explicit Revocation Reason.
+    #[must_use]
+    pub fn detached(reason: RevocationReason) -> Self {
+        Self::new(None, reason)
+    }
+
+    /// Creates a detached KMIP 3.0 Revoke builder without a Revocation Reason.
+    #[must_use]
+    pub fn detached_without_reason() -> Self {
+        Self::from_request(None, RevokeRequest::without_reason())
     }
 
     /// Sets the optional Unique Identifier in the typed request.
@@ -5442,15 +6807,44 @@ impl<'a> RevokeBuilder<'a> {
         Ok(self.request)
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<RevokeRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed request
     /// validator rejects the supplied reason, identifier, or date combination.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Revoke(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Revoke(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Revoke(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes exactly one typed Revoke exchange.
@@ -5468,6 +6862,7 @@ impl<'a> RevokeBuilder<'a> {
             request,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
@@ -5475,6 +6870,7 @@ impl<'a> RevokeBuilder<'a> {
             ClientRequest::Revoke(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -5494,6 +6890,7 @@ impl<'a> RevokeBuilder<'a> {
             client,
             request,
             asynchronous_indicator,
+            envelope,
             ..
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
@@ -5502,6 +6899,7 @@ impl<'a> RevokeBuilder<'a> {
             ClientRequest::Revoke(request),
             asynchronous_indicator,
             Some(options),
+            envelope,
             limits,
         )
     }
@@ -5509,20 +6907,28 @@ impl<'a> RevokeBuilder<'a> {
 
 /// A fluent builder for an existing typed Locate request.
 pub struct LocateBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: LocateRequest,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> LocateBuilder<'a> {
-    fn new(client: &'a mut Client, attributes: AttributeSet) -> Self {
+    fn new(client: Option<&'a mut Client>, attributes: AttributeSet) -> Self {
         Self {
             client,
             request: LocateRequest::new(attributes),
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Locate builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(attributes: AttributeSet) -> Self {
+        Self::new(None, attributes)
     }
 
     /// Sets the complete ordered Attributes filter set.
@@ -5602,15 +7008,44 @@ impl<'a> LocateBuilder<'a> {
         Ok(self.request)
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<LocateRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed Locate request
     /// validator rejects the supplied filters or attributes.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Locate(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Locate(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            validate_fluent_request(&self.request)?;
+            Ok(self.request)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Locate(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes exactly one typed Locate exchange.
@@ -5628,6 +7063,7 @@ impl<'a> LocateBuilder<'a> {
             request,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
@@ -5635,6 +7071,7 @@ impl<'a> LocateBuilder<'a> {
             ClientRequest::Locate(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -5654,6 +7091,7 @@ impl<'a> LocateBuilder<'a> {
             client,
             request,
             asynchronous_indicator,
+            envelope,
             ..
         } = self;
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
@@ -5662,6 +7100,7 @@ impl<'a> LocateBuilder<'a> {
             ClientRequest::Locate(request),
             asynchronous_indicator,
             Some(options),
+            envelope,
             limits,
         )
     }
@@ -5720,20 +7159,28 @@ impl ReplacementRequest for RecertifyRequest {
 }
 
 struct ReplacementBuilderState<'a, R> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: R,
+    build_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a, R: ReplacementRequest> ReplacementBuilderState<'a, R> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             request: R::new(),
+            build_error: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    fn record_error(&mut self, error: FluentBuildError) {
+        self.build_error.get_or_insert(error);
     }
 
     fn offset(mut self, value: u32) -> Self {
@@ -5762,18 +7209,34 @@ impl<'a, R: ReplacementRequest> ReplacementBuilderState<'a, R> {
     }
 
     fn validate(&self) -> Result<(), FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         validate_fluent_request(&self.request)
     }
 
     fn build_request(self) -> Result<R, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         validate_fluent_request(&self.request)?;
         Ok(self.request)
     }
 
-    fn into_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(ReplacementRequest::into_client_request)
-            .map(ClientBatchItem::new)
+    fn into_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = self.build_request()?;
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(request.into_client_request())))
+    }
+
+    fn into_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = self.build_request()?;
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(request.into_client_request()),
+            async_ind,
+        ))
     }
 
     fn run(
@@ -5783,15 +7246,21 @@ impl<'a, R: ReplacementRequest> ReplacementBuilderState<'a, R> {
         let Self {
             client,
             request,
+            build_error,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
+        if let Some(error) = build_error {
+            return Err(fluent_client_validation_error(error));
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,
             request.into_client_request(),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -5803,10 +7272,16 @@ pub struct RekeyBuilder<'a> {
 }
 
 impl<'a> RekeyBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             state: ReplacementBuilderState::new(client),
         }
+    }
+
+    /// Creates a detached Re-key builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional source key identifier in the typed request.
@@ -5830,11 +7305,45 @@ impl<'a> RekeyBuilder<'a> {
         self
     }
 
+    /// Sets the ordered Attributes from a typed [`AttributeSet`].
+    #[must_use]
+    pub fn attribute_set(mut self, value: AttributeSet) -> Self {
+        let mut structure = Structure::new();
+        for item in value.into_items() {
+            if structure.try_push(item).is_err() {
+                self.state
+                    .record_error(FluentBuildError::InvalidAttributeValue);
+                return self;
+            }
+        }
+        self.state.request = std::mem::take(&mut self.state.request).with_attributes(structure);
+        self
+    }
+
     /// Sets the optional Protection Storage Masks Structure.
     #[must_use]
     pub fn protection_storage_masks(mut self, value: Structure) -> Self {
         self.state.request =
             std::mem::take(&mut self.state.request).with_protection_storage_masks(value);
+        self
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(
+        mut self,
+        value: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.state.request = std::mem::take(&mut self.state.request)
+                    .with_protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.state
+                    .record_error(FluentBuildError::InvalidAttributeValue);
+            }
+        }
         self
     }
 
@@ -5858,7 +7367,7 @@ impl<'a> RekeyBuilder<'a> {
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if typed validation fails.
     pub fn validate(&self) -> Result<(), FluentBuildError> {
-        validate_fluent_request(&self.state.request)
+        self.state.validate()
     }
 
     /// Builds the existing typed request without sending it.
@@ -5870,6 +7379,14 @@ impl<'a> RekeyBuilder<'a> {
         self.state.build_request()
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<RekeyRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
@@ -5877,6 +7394,14 @@ impl<'a> RekeyBuilder<'a> {
     /// Returns [`FluentBuildError::InvalidRequest`] if typed validation fails.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
         self.state.into_batch_item()
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        self.state.into_batch()
     }
 
     /// Executes exactly one typed request exchange.
@@ -5895,20 +7420,30 @@ impl<'a> RekeyBuilder<'a> {
 
 /// A fluent builder for an existing typed Re-key Key Pair request.
 pub struct RekeyKeyPairBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     request: RekeyKeyPairRequest,
+    build_error: Option<FluentBuildError>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> RekeyKeyPairBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             request: RekeyKeyPairRequest::new(),
+            build_error: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Re-key Key Pair builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional source Private Key identifier in the typed request.
@@ -5970,6 +7505,54 @@ impl<'a> RekeyKeyPairBuilder<'a> {
         self
     }
 
+    /// Sets typed masks shared by both replacement keys.
+    #[must_use]
+    pub fn common_protection_storage_masks_typed(mut self, value: ProtectionStorageMasks) -> Self {
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.request = std::mem::take(&mut self.request)
+                    .with_common_protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
+    /// Sets typed masks for the replacement private key.
+    #[must_use]
+    pub fn private_protection_storage_masks_typed(mut self, value: ProtectionStorageMasks) -> Self {
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.request = std::mem::take(&mut self.request)
+                    .with_private_protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
+    /// Sets typed masks for the replacement public key.
+    #[must_use]
+    pub fn public_protection_storage_masks_typed(mut self, value: ProtectionStorageMasks) -> Self {
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.request = std::mem::take(&mut self.request)
+                    .with_public_protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.build_error
+                    .get_or_insert(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
+    }
+
     /// Sets exchange-local options without changing client policy.
     #[must_use]
     pub fn with_options(mut self, options: RequestOptions) -> Self {
@@ -5990,6 +7573,9 @@ impl<'a> RekeyKeyPairBuilder<'a> {
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
     pub fn validate(&self) -> Result<(), FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         validate_fluent_request(&self.request)
     }
 
@@ -5998,7 +7584,19 @@ impl<'a> RekeyKeyPairBuilder<'a> {
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
+    pub fn build(self) -> Result<RekeyKeyPairRequest, FluentBuildError> {
+        self.build_request()
+    }
+
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
     pub fn build_request(self) -> Result<RekeyKeyPairRequest, FluentBuildError> {
+        if let Some(error) = self.build_error {
+            return Err(error);
+        }
         validate_fluent_request(&self.request)?;
         Ok(self.request)
     }
@@ -6008,9 +7606,28 @@ impl<'a> RekeyKeyPairBuilder<'a> {
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::RekeyKeyPair(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = self.build_request()?;
+        Ok(
+            envelope
+                .apply_to_batch_item(ClientBatchItem::new(ClientRequest::RekeyKeyPair(request))),
+        )
+    }
+
+    /// Converts this request to a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FluentBuildError::InvalidRequest`] if the typed validator rejects the fields.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = self.build_request()?;
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::RekeyKeyPair(request)),
+            async_ind,
+        ))
     }
 
     /// Executes exactly one typed request exchange.
@@ -6026,15 +7643,21 @@ impl<'a> RekeyKeyPairBuilder<'a> {
         let Self {
             client,
             request,
+            build_error,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
+        if let Some(error) = build_error {
+            return Err(fluent_client_validation_error(error));
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,
             ClientRequest::RekeyKeyPair(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -6046,10 +7669,16 @@ pub struct RecertifyBuilder<'a> {
 }
 
 impl<'a> RecertifyBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             state: ReplacementBuilderState::new(client),
         }
+    }
+
+    /// Creates a detached Re-certify builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects the existing certificate to renew.
@@ -6099,12 +7728,45 @@ impl<'a> RecertifyBuilder<'a> {
         }
     }
 
+    /// Sets the ordered Attributes from a typed [`AttributeSet`].
+    #[must_use]
+    pub fn attribute_set(mut self, value: AttributeSet) -> Self {
+        let mut structure = Structure::new();
+        for item in value.into_items() {
+            if structure.try_push(item).is_err() {
+                self.state
+                    .record_error(FluentBuildError::InvalidAttributeValue);
+                return self;
+            }
+        }
+        self.state = self.state.attributes(structure);
+        self
+    }
+
     /// Sets the optional Protection Storage Masks Structure.
     #[must_use]
     pub fn protection_storage_masks(self, value: Structure) -> Self {
         Self {
             state: self.state.protection_storage_masks(value),
         }
+    }
+
+    /// Sets the optional Protection Storage Masks from a typed builder.
+    #[must_use]
+    pub fn protection_storage_masks_typed(
+        mut self,
+        value: kmipkit_protocol::ProtectionStorageMasks,
+    ) -> Self {
+        match value.into_ttlv() {
+            Ok(structure) => {
+                self.state = self.state.protection_storage_masks(structure);
+            }
+            Err(_) => {
+                self.state
+                    .record_error(FluentBuildError::InvalidAttributeValue);
+            }
+        }
+        self
     }
 
     /// Sets exchange-local options without changing client policy.
@@ -6142,14 +7804,29 @@ impl<'a> RecertifyBuilder<'a> {
         Ok(self.state.request)
     }
 
+    /// Builds the existing typed request without sending it.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn build(self) -> Result<RecertifyRequest, FluentBuildError> {
+        self.build_request()
+    }
+
     /// Converts this request to its typed batch item.
     ///
     /// # Errors
     ///
     /// Returns [`FluentBuildError::InvalidRequest`] if typed validation fails.
     pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Recertify(request)))
+        self.state.into_batch_item()
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if typed validation fails.
+    pub fn to_batch(self) -> Result<ClientBatch, FluentBuildError> {
+        self.state.into_batch()
     }
 
     /// Executes exactly one typed request exchange.
@@ -6212,6 +7889,9 @@ fn clone_value(value: ValueView<'_>) -> Result<Value, FluentBuildError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier(value.to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference(value.to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference(value.to_owned())),
         _ => Err(FluentBuildError::InvalidTtlvValue),
     }
 }
@@ -6342,17 +8022,18 @@ impl From<AttributeSetError> for FluentBuildError {
 
 /// A fluent builder for typed Check requests.
 pub struct CheckBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     unique_identifier: Option<UniqueIdentifier>,
     usage_limits_count: Option<i64>,
     cryptographic_usage_mask: Option<i32>,
     lease_time: Option<u32>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> CheckBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             unique_identifier: None,
@@ -6361,7 +8042,14 @@ impl<'a> CheckBuilder<'a> {
             lease_time: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Check builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the optional object identifier. Omit it only when the request is
@@ -6380,10 +8068,24 @@ impl<'a> CheckBuilder<'a> {
         self
     }
 
-    /// Sets the optional raw Cryptographic Usage Mask, preserving unknown bits.
+    /// Sets the optional typed [`CryptographicUsageMask`].
     #[must_use]
-    pub const fn cryptographic_usage_mask(mut self, value: i32) -> Self {
+    pub const fn cryptographic_usage_mask(mut self, value: CryptographicUsageMask) -> Self {
+        self.cryptographic_usage_mask = Some(value.raw());
+        self
+    }
+
+    /// Sets the optional raw Cryptographic Usage Mask bits, preserving unknown bits.
+    #[must_use]
+    pub const fn cryptographic_usage_mask_bits(mut self, value: i32) -> Self {
         self.cryptographic_usage_mask = Some(value);
+        self
+    }
+
+    /// Sets the optional typed [`CryptographicUsageMask`].
+    #[must_use]
+    pub const fn usage_mask(mut self, value: CryptographicUsageMask) -> Self {
+        self.cryptographic_usage_mask = Some(value.raw());
         self
     }
 
@@ -6440,9 +8142,42 @@ impl<'a> CheckBuilder<'a> {
     /// # Errors
     ///
     /// Returns a sanitized construction error if request validation fails.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Check(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            let req = check_request(
+                self.unique_identifier,
+                self.usage_limits_count,
+                self.cryptographic_usage_mask,
+                self.lease_time,
+            );
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Check(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            let req = check_request(
+                self.unique_identifier,
+                self.usage_limits_count,
+                self.cryptographic_usage_mask,
+                self.lease_time,
+            );
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Check(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes one Check exchange and returns the existing operation result.
@@ -6463,6 +8198,7 @@ impl<'a> CheckBuilder<'a> {
             lease_time,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         let request = check_request(
             unique_identifier,
@@ -6476,6 +8212,7 @@ impl<'a> CheckBuilder<'a> {
             ClientRequest::Check(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -6505,22 +8242,30 @@ fn check_request(
 
 /// A fluent builder for typed Query requests.
 pub struct QueryBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     functions: Vec<QueryFunction>,
     object_groups: Option<Vec<String>>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> QueryBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             functions: Vec::new(),
             object_groups: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Query builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the ordered Query Functions explicitly.
@@ -6577,9 +8322,32 @@ impl<'a> QueryBuilder<'a> {
     /// # Errors
     ///
     /// Returns a sanitized construction error when the request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::Query(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            let req = query_request(self.functions, self.object_groups);
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::Query(request?))))
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            let req = query_request(self.functions, self.object_groups);
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::Query(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed exchange and returns the existing operation result.
@@ -6598,6 +8366,7 @@ impl<'a> QueryBuilder<'a> {
             object_groups,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         let request = query_request(functions, object_groups);
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
@@ -6606,6 +8375,7 @@ impl<'a> QueryBuilder<'a> {
             ClientRequest::Query(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -6624,20 +8394,28 @@ fn query_request(
 
 /// A fluent builder for typed Discover Versions requests.
 pub struct DiscoverVersionsBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     protocol_versions: Option<Vec<ProtocolVersion>>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> DiscoverVersionsBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             protocol_versions: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Discover Versions builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Sets the explicit ordered protocol versions to offer.
@@ -6690,9 +8468,36 @@ impl<'a> DiscoverVersionsBuilder<'a> {
     /// # Errors
     ///
     /// Returns a sanitized construction error when the request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::DiscoverVersions(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            let req = discover_versions_request(self.protocol_versions)?;
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(
+            envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::DiscoverVersions(
+                request?,
+            ))),
+        )
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            let req = discover_versions_request(self.protocol_versions)?;
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::DiscoverVersions(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed exchange and returns the existing operation result.
@@ -6710,6 +8515,7 @@ impl<'a> DiscoverVersionsBuilder<'a> {
             protocol_versions,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         let request =
             discover_versions_request(protocol_versions).map_err(fluent_client_validation_error)?;
@@ -6719,6 +8525,7 @@ impl<'a> DiscoverVersionsBuilder<'a> {
             ClientRequest::DiscoverVersions(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -6737,20 +8544,28 @@ fn discover_versions_request(
 /// A fluent builder for Get Usage Allocation requests.
 /// A fluent builder for the existing typed Obtain Lease request.
 pub struct ObtainLeaseBuilder<'a> {
-    client: &'a mut Client,
+    client: Option<&'a mut Client>,
     unique_identifier: Option<UniqueIdentifier>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> ObtainLeaseBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             unique_identifier: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
+    }
+
+    /// Creates a detached Obtain Lease builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached() -> Self {
+        Self::new(None)
     }
 
     /// Selects the object by its explicit identifier.
@@ -6797,9 +8612,27 @@ impl<'a> ObtainLeaseBuilder<'a> {
     /// # Errors
     ///
     /// Returns a sanitized construction error if protocol validation fails.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::ObtainLease(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = validated_obtain_lease_request(self.unique_identifier);
+        Ok(
+            envelope
+                .apply_to_batch_item(ClientBatchItem::new(ClientRequest::ObtainLease(request?))),
+        )
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = validated_obtain_lease_request(self.unique_identifier);
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::ObtainLease(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed exchange and returns the existing operation result.
@@ -6817,6 +8650,7 @@ impl<'a> ObtainLeaseBuilder<'a> {
             unique_identifier,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         let request = validated_obtain_lease_request(unique_identifier)
             .map_err(fluent_client_validation_error)?;
@@ -6825,6 +8659,7 @@ impl<'a> ObtainLeaseBuilder<'a> {
             ClientRequest::ObtainLease(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -6864,16 +8699,17 @@ fn copy_adjustment_value(
 
 /// A fluent builder for the existing typed Modify Attribute request.
 pub struct ModifyAttributeBuilder<'a> {
-    client: &'a mut Client,
-    unique_identifier: Option<String>,
+    client: Option<&'a mut Client>,
+    unique_identifier: Option<UniqueIdentifier>,
     current_attribute: Option<CurrentAttribute>,
     new_attribute: Option<NewAttribute>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> ModifyAttributeBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             unique_identifier: None,
@@ -6881,13 +8717,26 @@ impl<'a> ModifyAttributeBuilder<'a> {
             new_attribute: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
-    /// Sets the optional KMIP Unique Identifier as caller-supplied text.
+    /// Creates a detached Modify Attribute builder for offline request or batch construction.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn detached() -> Self {
+        Self::new(None)
+    }
+
+    /// Sets the optional exact text Unique Identifier.
+    #[must_use]
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets the optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -6929,11 +8778,14 @@ impl<'a> ModifyAttributeBuilder<'a> {
                     .map_err(|_| FluentBuildError::InvalidTtlvValue)
             })
             .transpose()?;
-        let request = ModifyAttributeRequest::new(
-            self.unique_identifier.clone(),
+        let mut request = ModifyAttributeRequest::new(
+            None,
             current_attribute,
             copy_new_attribute(new_attribute)?,
         );
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)
     }
 
@@ -6957,11 +8809,10 @@ impl<'a> ModifyAttributeBuilder<'a> {
         let new_attribute = self
             .new_attribute
             .ok_or(FluentBuildError::MissingModifyAttributeValue)?;
-        let request = ModifyAttributeRequest::new(
-            self.unique_identifier,
-            self.current_attribute,
-            new_attribute,
-        );
+        let mut request = ModifyAttributeRequest::new(None, self.current_attribute, new_attribute);
+        if let Some(uid) = self.unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -6971,9 +8822,48 @@ impl<'a> ModifyAttributeBuilder<'a> {
     /// # Errors
     ///
     /// Returns a sanitized construction error when the request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::ModifyAttribute(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            let new_attribute = self
+                .new_attribute
+                .ok_or(FluentBuildError::MissingModifyAttributeValue)?;
+            let mut req = ModifyAttributeRequest::new(None, self.current_attribute, new_attribute);
+            if let Some(uid) = self.unique_identifier {
+                req = req.with_unique_identifier(uid);
+            }
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(
+            envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::ModifyAttribute(
+                request?,
+            ))),
+        )
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            let new_attribute = self
+                .new_attribute
+                .ok_or(FluentBuildError::MissingModifyAttributeValue)?;
+            let mut req = ModifyAttributeRequest::new(None, self.current_attribute, new_attribute);
+            if let Some(uid) = self.unique_identifier {
+                req = req.with_unique_identifier(uid);
+            }
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::ModifyAttribute(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed exchange and returns the existing operation result.
@@ -6993,18 +8883,22 @@ impl<'a> ModifyAttributeBuilder<'a> {
             new_attribute,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         let new_attribute = new_attribute
             .ok_or(FluentBuildError::MissingModifyAttributeValue)
             .map_err(fluent_client_validation_error)?;
-        let request =
-            ModifyAttributeRequest::new(unique_identifier, current_attribute, new_attribute);
+        let mut request = ModifyAttributeRequest::new(None, current_attribute, new_attribute);
+        if let Some(uid) = unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,
             ClientRequest::ModifyAttribute(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
@@ -7012,17 +8906,18 @@ impl<'a> ModifyAttributeBuilder<'a> {
 
 /// A fluent builder for the existing typed Adjust Attribute request.
 pub struct AdjustAttributeBuilder<'a> {
-    client: &'a mut Client,
-    unique_identifier: Option<String>,
+    client: Option<&'a mut Client>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_reference: Option<AttributeReference>,
     adjustment_type: Option<AdjustmentType>,
     adjustment_value: Option<AttributeAdjustmentValue>,
     options: Option<RequestOptions>,
     asynchronous_indicator: Option<u32>,
+    envelope: FluentEnvelope,
 }
 
 impl<'a> AdjustAttributeBuilder<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             unique_identifier: None,
@@ -7031,13 +8926,26 @@ impl<'a> AdjustAttributeBuilder<'a> {
             adjustment_value: None,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
-    /// Sets the optional KMIP Unique Identifier as caller-supplied text.
+    /// Creates a detached Adjust Attribute builder for offline request or batch construction.
     #[must_use]
-    pub fn unique_identifier(mut self, value: &str) -> Self {
-        self.unique_identifier = Some(value.to_owned());
+    pub fn detached() -> Self {
+        Self::new(None)
+    }
+
+    /// Sets the optional exact text Unique Identifier.
+    #[must_use]
+    pub fn unique_identifier(self, value: &str) -> Self {
+        self.unique_identifier_value(UniqueIdentifier::TextString(value.to_owned()))
+    }
+
+    /// Sets the optional KMIP Unique Identifier with explicit wire encoding.
+    #[must_use]
+    pub fn unique_identifier_value(mut self, value: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(value);
         self
     }
 
@@ -7083,12 +8991,15 @@ impl<'a> AdjustAttributeBuilder<'a> {
             .as_ref()
             .map(copy_adjustment_value)
             .transpose()?;
-        let request = AdjustAttributeRequest::new(
-            self.unique_identifier.clone(),
+        let mut request = AdjustAttributeRequest::new(
+            None,
             attribute_reference.clone(),
             adjustment_type,
             adjustment_value.map(AttributeAdjustmentValue::into_value),
         );
+        if let Some(uid) = self.unique_identifier.clone() {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)
     }
 
@@ -7115,13 +9026,16 @@ impl<'a> AdjustAttributeBuilder<'a> {
         let adjustment_type = self
             .adjustment_type
             .ok_or(FluentBuildError::MissingAdjustAttributeType)?;
-        let request = AdjustAttributeRequest::new(
-            self.unique_identifier,
+        let mut request = AdjustAttributeRequest::new(
+            None,
             attribute_reference,
             adjustment_type,
             self.adjustment_value
                 .map(AttributeAdjustmentValue::into_value),
         );
+        if let Some(uid) = self.unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request)?;
         Ok(request)
     }
@@ -7131,9 +9045,66 @@ impl<'a> AdjustAttributeBuilder<'a> {
     /// # Errors
     ///
     /// Returns a sanitized construction error when the request is invalid.
-    pub fn to_batch_item(self) -> Result<ClientBatchItem, FluentBuildError> {
-        self.build_request()
-            .map(|request| ClientBatchItem::new(ClientRequest::AdjustAttribute(request)))
+    pub fn to_batch_item(mut self) -> Result<ClientBatchItem, FluentBuildError> {
+        let mut envelope = std::mem::take(&mut self.envelope);
+        let request = (|| -> Result<_, FluentBuildError> {
+            let attr_ref = self
+                .attribute_reference
+                .ok_or(FluentBuildError::MissingAdjustAttributeReference)?;
+            let adj_type = self
+                .adjustment_type
+                .ok_or(FluentBuildError::MissingAdjustAttributeType)?;
+            let mut req = AdjustAttributeRequest::new(
+                None,
+                attr_ref,
+                adj_type,
+                self.adjustment_value
+                    .map(AttributeAdjustmentValue::into_value),
+            );
+            if let Some(uid) = self.unique_identifier {
+                req = req.with_unique_identifier(uid);
+            }
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(
+            envelope.apply_to_batch_item(ClientBatchItem::new(ClientRequest::AdjustAttribute(
+                request?,
+            ))),
+        )
+    }
+
+    /// Converts this request into a single-item [`ClientBatch`] with Request Header metadata.
+    ///
+    /// # Errors
+    /// Returns [`FluentBuildError`] if the request cannot be built or validated.
+    pub fn to_batch(mut self) -> Result<ClientBatch, FluentBuildError> {
+        let envelope = std::mem::take(&mut self.envelope);
+        let async_ind = self.asynchronous_indicator;
+        let request = (|| -> Result<_, FluentBuildError> {
+            let attr_ref = self
+                .attribute_reference
+                .ok_or(FluentBuildError::MissingAdjustAttributeReference)?;
+            let adj_type = self
+                .adjustment_type
+                .ok_or(FluentBuildError::MissingAdjustAttributeType)?;
+            let mut req = AdjustAttributeRequest::new(
+                None,
+                attr_ref,
+                adj_type,
+                self.adjustment_value
+                    .map(AttributeAdjustmentValue::into_value),
+            );
+            if let Some(uid) = self.unique_identifier {
+                req = req.with_unique_identifier(uid);
+            }
+            validate_fluent_request(&req)?;
+            Ok(req)
+        })();
+        Ok(envelope.into_batch(
+            ClientBatchItem::new(ClientRequest::AdjustAttribute(request?)),
+            async_ind,
+        ))
     }
 
     /// Executes one typed exchange and returns the existing operation result.
@@ -7154,6 +9125,7 @@ impl<'a> AdjustAttributeBuilder<'a> {
             adjustment_value,
             options,
             asynchronous_indicator,
+            envelope,
         } = self;
         let attribute_reference = attribute_reference
             .ok_or(FluentBuildError::MissingAdjustAttributeReference)
@@ -7161,40 +9133,90 @@ impl<'a> AdjustAttributeBuilder<'a> {
         let adjustment_type = adjustment_type
             .ok_or(FluentBuildError::MissingAdjustAttributeType)
             .map_err(fluent_client_validation_error)?;
-        let request = AdjustAttributeRequest::new(
-            unique_identifier,
+        let mut request = AdjustAttributeRequest::new(
+            None,
             attribute_reference,
             adjustment_type,
             adjustment_value.map(AttributeAdjustmentValue::into_value),
         );
+        if let Some(uid) = unique_identifier {
+            request = request.with_unique_identifier(uid);
+        }
         validate_fluent_request(&request).map_err(fluent_client_validation_error)?;
         execute_fluent_request(
             client,
             ClientRequest::AdjustAttribute(request),
             asynchronous_indicator,
             options,
+            envelope,
             limits,
         )
     }
 }
 
-/// A fluent builder for an existing typed Activate request.
-struct Kmip30BuilderExecution<'a> {
-    client: &'a mut Client,
-    options: Option<RequestOptions>,
-    asynchronous_indicator: Option<u32>,
+pub(super) struct Kmip30BuilderExecution<'a> {
+    client: Option<&'a mut Client>,
+    pub(super) options: Option<RequestOptions>,
+    pub(super) asynchronous_indicator: Option<u32>,
+    pub(super) envelope: FluentEnvelope,
 }
 
 impl<'a> Kmip30BuilderExecution<'a> {
-    fn new(client: &'a mut Client) -> Self {
+    pub(super) fn new(client: Option<&'a mut Client>) -> Self {
         Self {
             client,
             options: None,
             asynchronous_indicator: None,
+            envelope: FluentEnvelope::default(),
         }
     }
 
-    fn execute(
+    pub(super) fn into_batch_item(mut self, item: ClientBatchItem) -> ClientBatchItem {
+        self.envelope.apply_to_batch_item(item)
+    }
+
+    pub(super) fn into_batch(self, item: ClientBatchItem) -> ClientBatch {
+        self.envelope.into_batch(item, self.asynchronous_indicator)
+    }
+
+    pub(super) fn effective_protocol_version(&self) -> ProtocolVersion {
+        self.envelope
+            .protocol_version()
+            .or_else(|| {
+                self.options
+                    .as_ref()
+                    .and_then(RequestOptions::protocol_version)
+            })
+            .or_else(|| {
+                self.client
+                    .as_ref()
+                    .map(|c| c.configured_protocol_version())
+            })
+            .unwrap_or(ProtocolVersion::V3_0)
+    }
+
+    pub(super) fn validate_group_compatibility(
+        &self,
+        request: &ClientRequest,
+    ) -> Result<(), FluentBuildError> {
+        if !request.validation_report().is_valid() {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        let version = self.effective_protocol_version();
+        if version.major() >= 3
+            && !request
+                .validation_report_for_version_with_group_compatibility(
+                    version,
+                    self.envelope.kmip30_group_compatibility(),
+                )
+                .is_valid()
+        {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        Ok(())
+    }
+
+    pub(super) fn run(
         self,
         request: ClientRequest,
         limits: &kmipkit_ttlv::codec::CodecLimits,
@@ -7204,14 +9226,39 @@ impl<'a> Kmip30BuilderExecution<'a> {
             request,
             self.asynchronous_indicator,
             self.options,
+            self.envelope,
             limits,
         )
     }
 }
 
-trait Kmip30BuilderParts<'a> {
+trait Kmip30BuilderParts<'a>: Sized {
     fn into_parts(self) -> (Kmip30BuilderExecution<'a>, ClientRequest);
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a>;
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        Ok(())
+    }
+}
+
+fn kmip30_to_batch_item<'a, B: Kmip30BuilderParts<'a>>(builder: B) -> ClientBatchItem {
+    let (execution, request) = builder.into_parts();
+    execution.into_batch_item(ClientBatchItem::new(request))
+}
+
+fn kmip30_to_batch<'a, B: Kmip30BuilderParts<'a>>(builder: B) -> ClientBatch {
+    let (execution, request) = builder.into_parts();
+    execution.into_batch(ClientBatchItem::new(request))
+}
+
+fn kmip30_execute<'a, B: Kmip30BuilderParts<'a>>(
+    builder: B,
+    limits: &kmipkit_ttlv::codec::CodecLimits,
+) -> Result<ClientBatchItemResponse, ClientError> {
+    if let Err(error) = builder.validate_request() {
+        return Err(fluent_client_validation_error(error));
+    }
+    let (execution, request) = builder.into_parts();
+    execution.run(request, limits)
 }
 
 macro_rules! impl_kmip30_builder_methods {
@@ -7232,14 +9279,23 @@ macro_rules! impl_kmip30_builder_methods {
             }
 
             /// Validates the semantic inputs held by the builder without sending.
-            /// The selected protocol version and typed request are checked again before transport.
             ///
             /// # Errors
             ///
-            /// This operation currently has no local failure case because the
-            /// builder accepts only required, already typed request fields.
+            /// Returns [`FluentBuildError::InvalidRequest`] when locally decidable
+            /// KMIP 3.0 payload invariants fail.
             pub fn validate(&self) -> Result<(), FluentBuildError> {
-                Ok(())
+                self.validate_request()
+            }
+
+            /// Validates the builder inputs and builds the existing typed request variant.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`FluentBuildError::InvalidRequest`] when validation fails.
+            pub fn build_request(self) -> Result<ClientRequest, FluentBuildError> {
+                self.validate_request()?;
+                Ok(self.into_parts().1)
             }
 
             /// Builds the existing typed request variant.
@@ -7251,8 +9307,13 @@ macro_rules! impl_kmip30_builder_methods {
             /// Converts the request to one typed batch item for explicit batching.
             #[must_use]
             pub fn to_batch_item(self) -> ClientBatchItem {
-                let (_, request) = self.into_parts();
-                ClientBatchItem::new(request)
+                kmip30_to_batch_item(self)
+            }
+
+            /// Converts the request into a single-item [`ClientBatch`] with Request Header metadata.
+            #[must_use]
+            pub fn to_batch(self) -> ClientBatch {
+                kmip30_to_batch(self)
             }
 
             /// Executes exactly one typed exchange.
@@ -7263,48 +9324,113 @@ macro_rules! impl_kmip30_builder_methods {
                 self,
                 limits: &kmipkit_ttlv::codec::CodecLimits,
             ) -> Result<ClientBatchItemResponse, ClientError> {
-                let (execution, request) = self.into_parts();
-                execution.execute(request, limits)
+                kmip30_execute(self, limits)
             }
         }
     };
 }
 
+fn validate_attribute_set_for_fluent(attributes: &AttributeSet) -> Result<(), FluentBuildError> {
+    let mut structure = Structure::new();
+    for item in attributes.as_items() {
+        let cloned = item
+            .try_clone()
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+        structure
+            .try_push(cloned)
+            .map_err(|_| FluentBuildError::InvalidRequest)?;
+    }
+    let report = kmipkit_protocol::validate_structure(
+        &structure.view(),
+        Some(kmipkit_protocol::ValidationSchema::Nested(
+            kmipkit_protocol::NestedStructureSchema::Attributes,
+        )),
+    );
+    if report.is_valid() {
+        Ok(())
+    } else {
+        Err(FluentBuildError::InvalidRequest)
+    }
+}
+
+fn validate_cryptographic_parameters_for_fluent(
+    parameters: &CryptographicParameters,
+) -> Result<(), FluentBuildError> {
+    let report = parameters.with_ttlv(|view| {
+        kmipkit_protocol::validate_structure(
+            &view,
+            Some(kmipkit_protocol::ValidationSchema::Nested(
+                kmipkit_protocol::NestedStructureSchema::CryptographicParameters,
+            )),
+        )
+    });
+    if report.is_valid() {
+        Ok(())
+    } else {
+        Err(FluentBuildError::InvalidRequest)
+    }
+}
+
 /// A KMIP 3.0 Create Credential fluent builder.
 pub struct CreateCredentialBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
+    credential_type: Option<kmipkit_protocol::CredentialType>,
     attributes: AttributeSet,
     object: CreateCredentialObject,
 }
 
 impl<'a> CreateCredentialBuilder<'a> {
     fn new(
-        client: &'a mut Client,
+        client: Option<&'a mut Client>,
         attributes: AttributeSet,
         object: CreateCredentialObject,
     ) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
+            credential_type: None,
             attributes,
             object,
         }
     }
+
+    /// Creates a detached Create Credential builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(attributes: AttributeSet, object: CreateCredentialObject) -> Self {
+        Self::new(None, attributes, object)
+    }
+
+    /// Sets an explicit Credential Type (must match the Credential Object variant).
+    #[must_use]
+    pub const fn credential_type(mut self, value: kmipkit_protocol::CredentialType) -> Self {
+        self.credential_type = Some(value);
+        self
+    }
 }
 impl<'a> Kmip30BuilderParts<'a> for CreateCredentialBuilder<'a> {
     fn into_parts(self) -> (Kmip30BuilderExecution<'a>, ClientRequest) {
-        (
-            self.execution,
-            ClientRequest::create_credential(CreateCredentialRequest::new(
+        let request = match self.credential_type {
+            Some(credential_type) => CreateCredentialRequest::with_credential_type(
+                credential_type,
                 self.attributes,
                 self.object,
-            )),
-        )
+            ),
+            None => CreateCredentialRequest::new(self.attributes, self.object),
+        };
+        (self.execution, ClientRequest::create_credential(request))
     }
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(credential_type) = self.credential_type
+            && credential_type != self.object.credential_type()
+        {
+            return Err(FluentBuildError::InvalidRequest);
+        }
+        validate_attribute_set_for_fluent(&self.attributes)?;
+        Ok(())
+    }
 }
-impl_kmip30_builder_methods!(CreateCredentialBuilder);
 
 /// A KMIP 3.0 Create Group fluent builder.
 pub struct CreateGroupBuilder<'a> {
@@ -7312,11 +9438,17 @@ pub struct CreateGroupBuilder<'a> {
     attributes: AttributeSet,
 }
 impl<'a> CreateGroupBuilder<'a> {
-    fn new(client: &'a mut Client, attributes: AttributeSet) -> Self {
+    fn new(client: Option<&'a mut Client>, attributes: AttributeSet) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             attributes,
         }
+    }
+
+    /// Creates a detached Create Group builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(attributes: AttributeSet) -> Self {
+        Self::new(None, attributes)
     }
 }
 impl<'a> Kmip30BuilderParts<'a> for CreateGroupBuilder<'a> {
@@ -7329,8 +9461,10 @@ impl<'a> Kmip30BuilderParts<'a> for CreateGroupBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        validate_attribute_set_for_fluent(&self.attributes)
+    }
 }
-impl_kmip30_builder_methods!(CreateGroupBuilder);
 
 /// A KMIP 3.0 Create User fluent builder.
 pub struct CreateUserBuilder<'a> {
@@ -7338,11 +9472,17 @@ pub struct CreateUserBuilder<'a> {
     attributes: AttributeSet,
 }
 impl<'a> CreateUserBuilder<'a> {
-    fn new(client: &'a mut Client, attributes: AttributeSet) -> Self {
+    fn new(client: Option<&'a mut Client>, attributes: AttributeSet) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             attributes,
         }
+    }
+
+    /// Creates a detached Create User builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(attributes: AttributeSet) -> Self {
+        Self::new(None, attributes)
     }
 }
 impl<'a> Kmip30BuilderParts<'a> for CreateUserBuilder<'a> {
@@ -7355,31 +9495,59 @@ impl<'a> Kmip30BuilderParts<'a> for CreateUserBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        validate_attribute_set_for_fluent(&self.attributes)
+    }
 }
-impl_kmip30_builder_methods!(CreateUserBuilder);
 
 /// A KMIP 3.0 Deactivate fluent builder.
 pub struct DeactivateBuilder<'a> {
     execution: Kmip30BuilderExecution<'a>,
     unique_identifier: UniqueIdentifier,
     reason: Option<Structure>,
+    reason_error: Option<FluentBuildError>,
     date: Option<i64>,
 }
 impl<'a> DeactivateBuilder<'a> {
-    fn new(client: &'a mut Client, unique_identifier: UniqueIdentifier) -> Self {
+    fn new(client: Option<&'a mut Client>, unique_identifier: UniqueIdentifier) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             unique_identifier,
             reason: None,
+            reason_error: None,
             date: None,
         }
     }
-    /// Sets the optional typed Deactivation Reason Structure.
+
+    /// Creates a detached Deactivate builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(unique_identifier: UniqueIdentifier) -> Self {
+        Self::new(None, unique_identifier)
+    }
+
+    /// Sets the optional Deactivation Reason Structure.
     #[must_use]
     pub fn deactivation_reason(mut self, reason: Structure) -> Self {
         self.reason = Some(reason);
+        self.reason_error = None;
         self
     }
+
+    /// Sets the optional typed [`DeactivationReason`].
+    #[must_use]
+    pub fn deactivation_reason_typed(mut self, reason: DeactivationReason) -> Self {
+        match reason.into_ttlv() {
+            Ok(structure) => {
+                self.reason = Some(structure);
+                self.reason_error = None;
+            }
+            Err(_) => {
+                self.reason_error = Some(FluentBuildError::InvalidRequest);
+            }
+        }
+        self
+    }
+
     /// Sets the optional Deactivation Date as seconds since the Unix epoch.
     #[must_use]
     pub const fn deactivation_date(mut self, unix_seconds: i64) -> Self {
@@ -7401,8 +9569,17 @@ impl<'a> Kmip30BuilderParts<'a> for DeactivateBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(error) = self.reason_error {
+            return Err(error);
+        }
+        if let Some(reason) = &self.reason {
+            DeactivateRequest::validate_deactivation_reason(&reason.view())
+                .map_err(|_| FluentBuildError::InvalidRequest)?;
+        }
+        Ok(())
+    }
 }
-impl_kmip30_builder_methods!(DeactivateBuilder);
 
 /// A KMIP 3.0 Decapsulate fluent builder.
 pub struct DecapsulateBuilder<'a> {
@@ -7414,7 +9591,7 @@ pub struct DecapsulateBuilder<'a> {
 }
 impl<'a> DecapsulateBuilder<'a> {
     fn new(
-        client: &'a mut Client,
+        client: Option<&'a mut Client>,
         unique_identifier: UniqueIdentifier,
         ciphertext: Vec<u8>,
     ) -> Self {
@@ -7426,6 +9603,17 @@ impl<'a> DecapsulateBuilder<'a> {
             attributes: None,
         }
     }
+
+    /// Creates a detached Decapsulate builder using a zeroizing secret ciphertext buffer.
+    #[must_use]
+    pub fn detached(unique_identifier: UniqueIdentifier, ciphertext: SecretBytes) -> Self {
+        Self::new(
+            None,
+            unique_identifier,
+            ciphertext.with_bytes(<[u8]>::to_vec),
+        )
+    }
+
     /// Sets caller-selected typed Cryptographic Parameters.
     #[must_use]
     pub fn cryptographic_parameters(mut self, value: CryptographicParameters) -> Self {
@@ -7453,8 +9641,16 @@ impl<'a> Kmip30BuilderParts<'a> for DecapsulateBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(parameters) = &self.parameters {
+            validate_cryptographic_parameters_for_fluent(parameters)?;
+        }
+        if let Some(attributes) = &self.attributes {
+            validate_attribute_set_for_fluent(attributes)?;
+        }
+        Ok(())
+    }
 }
-impl_kmip30_builder_methods!(DecapsulateBuilder);
 
 /// A KMIP 3.0 Encapsulate fluent builder.
 pub struct EncapsulateBuilder<'a> {
@@ -7464,7 +9660,7 @@ pub struct EncapsulateBuilder<'a> {
     attributes: Option<AttributeSet>,
 }
 impl<'a> EncapsulateBuilder<'a> {
-    fn new(client: &'a mut Client, unique_identifier: UniqueIdentifier) -> Self {
+    fn new(client: Option<&'a mut Client>, unique_identifier: UniqueIdentifier) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             unique_identifier,
@@ -7472,6 +9668,13 @@ impl<'a> EncapsulateBuilder<'a> {
             attributes: None,
         }
     }
+
+    /// Creates a detached Encapsulate builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(unique_identifier: UniqueIdentifier) -> Self {
+        Self::new(None, unique_identifier)
+    }
+
     /// Sets caller-selected typed Cryptographic Parameters.
     #[must_use]
     pub fn cryptographic_parameters(mut self, value: CryptographicParameters) -> Self {
@@ -7499,8 +9702,16 @@ impl<'a> Kmip30BuilderParts<'a> for EncapsulateBuilder<'a> {
     fn execution(&mut self) -> &mut Kmip30BuilderExecution<'a> {
         &mut self.execution
     }
+    fn validate_request(&self) -> Result<(), FluentBuildError> {
+        if let Some(parameters) = &self.parameters {
+            validate_cryptographic_parameters_for_fluent(parameters)?;
+        }
+        if let Some(attributes) = &self.attributes {
+            validate_attribute_set_for_fluent(attributes)?;
+        }
+        Ok(())
+    }
 }
-impl_kmip30_builder_methods!(EncapsulateBuilder);
 
 /// A KMIP 3.0 Obliterate fluent builder.
 pub struct ObliterateBuilder<'a> {
@@ -7508,11 +9719,17 @@ pub struct ObliterateBuilder<'a> {
     unique_identifier: UniqueIdentifier,
 }
 impl<'a> ObliterateBuilder<'a> {
-    fn new(client: &'a mut Client, unique_identifier: UniqueIdentifier) -> Self {
+    fn new(client: Option<&'a mut Client>, unique_identifier: UniqueIdentifier) -> Self {
         Self {
             execution: Kmip30BuilderExecution::new(client),
             unique_identifier,
         }
+    }
+
+    /// Creates a detached Obliterate builder for offline request or batch construction.
+    #[must_use]
+    pub fn detached(unique_identifier: UniqueIdentifier) -> Self {
+        Self::new(None, unique_identifier)
     }
 }
 impl<'a> Kmip30BuilderParts<'a> for ObliterateBuilder<'a> {
@@ -7526,4 +9743,165 @@ impl<'a> Kmip30BuilderParts<'a> for ObliterateBuilder<'a> {
         &mut self.execution
     }
 }
+
+impl_kmip30_builder_methods!(CreateCredentialBuilder);
+
+impl_kmip30_builder_methods!(CreateGroupBuilder);
+
+impl_kmip30_builder_methods!(CreateUserBuilder);
+
+impl_kmip30_builder_methods!(DeactivateBuilder);
+
+impl_kmip30_builder_methods!(DecapsulateBuilder);
+
+impl_kmip30_builder_methods!(EncapsulateBuilder);
+
 impl_kmip30_builder_methods!(ObliterateBuilder);
+
+impl CreateBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl DeriveKeyBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl PingBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl GetConstraintsBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl GetUsageAllocationBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl RngRetrieveBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl RngSeedBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl EncryptBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl DecryptBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl SignBuilder<'_> {
+    fluent_envelope_setter_methods!(state.execution.envelope);
+}
+impl SignatureVerifyBuilder<'_> {
+    fluent_envelope_setter_methods!(state.execution.envelope);
+}
+impl MacBuilder<'_> {
+    fluent_envelope_setter_methods!(state.execution.envelope);
+}
+impl MacVerifyBuilder<'_> {
+    fluent_envelope_setter_methods!(state.execution.envelope);
+}
+impl HashBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl RegisterBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl CreateSymmetricKeyBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl CreateSplitKeyBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl CreateKeyPairBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl GetBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl DestroyBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl AddAttributeBuilder<'_> {
+    fluent_envelope_setter_methods!(state.envelope);
+}
+impl DeleteAttributeBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl SetAttributeBuilder<'_> {
+    fluent_envelope_setter_methods!(state.envelope);
+}
+impl GetAttributesBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl GetAttributeListBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl ActivateBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl ArchiveBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl RecoverBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl RevokeBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl LocateBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl RekeyBuilder<'_> {
+    fluent_envelope_setter_methods!(state.envelope);
+}
+impl RekeyKeyPairBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl RecertifyBuilder<'_> {
+    fluent_envelope_setter_methods!(state.envelope);
+}
+impl CheckBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl QueryBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl DiscoverVersionsBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl ObtainLeaseBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl ModifyAttributeBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl AdjustAttributeBuilder<'_> {
+    fluent_envelope_setter_methods!(envelope);
+}
+impl CreateCredentialBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl CreateGroupBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl CreateUserBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl DeactivateBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl DecapsulateBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl EncapsulateBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+impl ObliterateBuilder<'_> {
+    fluent_envelope_setter_methods!(execution.envelope);
+}
+#[path = "fluent_remaining.rs"]
+mod fluent_remaining;
+pub use fluent_remaining::{
+    CancelBuilder, CertifyBuilder, DelegatedLoginBuilder, ExportBuilder, ImportBuilder,
+    ImportManagedObjectBuilder, InteropBuilder, JoinSplitKeyBuilder, LogBuilder, LoginBuilder,
+    LogoutBuilder, Pkcs11Builder, PollBuilder, ProcessBuilder, QueryAsyncRequestsBuilder,
+    ReProvisionBuilder, SetConstraintsBuilder, SetDefaultsBuilder, SetEndpointRoleBuilder,
+    ValidateBuilder,
+};

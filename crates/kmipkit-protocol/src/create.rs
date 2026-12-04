@@ -66,14 +66,18 @@ impl ObjectType {
     }
 }
 
-/// A Table 187 Unique Identifier value in its original TTLV wire form.
+/// A Unique Identifier value in its original TTLV wire form.
+///
+/// KMIP 2.x (§4.58, Table 187) encodes it as Text String, Enumeration or
+/// Integer. KMIP 3.0 (§4.68) replaces Text String with Identifier and, inside
+/// protocol messages, also allows Reference and Name Reference.
 ///
 /// Its [`Debug`] representation redacts the wire value because identifiers can
 /// appear in lifecycle operation requests and responses.
 #[non_exhaustive]
 #[derive(Clone, Eq, PartialEq)]
 pub enum UniqueIdentifier {
-    /// A KMIP Text String identifier.
+    /// A KMIP Text String identifier (KMIP 2.x).
     TextString(String),
     /// A raw unsigned KMIP Enumeration identifier, including unknown values.
     Enumeration(u32),
@@ -81,6 +85,165 @@ pub enum UniqueIdentifier {
     Integer(i32),
     /// A KMIP 3.0 Identifier primitive (0x0C).
     Identifier(String),
+    /// A KMIP 3.0 Reference primitive (0x0D).
+    Reference(String),
+    /// A KMIP 3.0 Name Reference primitive (0x0E).
+    NameReference(String),
+}
+
+impl UniqueIdentifier {
+    /// The Unique Identifier Enumeration value `ID Placeholder` (§11.60 in KMIP 3.0).
+    pub const ID_PLACEHOLDER: u32 = 0x0000_0001;
+
+    /// Returns the `ID Placeholder` Enumeration identifier.
+    #[must_use]
+    pub const fn id_placeholder() -> Self {
+        Self::Enumeration(Self::ID_PLACEHOLDER)
+    }
+
+    /// Returns `true` for the `ID Placeholder` Enumeration identifier.
+    #[must_use]
+    pub const fn is_id_placeholder(&self) -> bool {
+        matches!(self, Self::Enumeration(Self::ID_PLACEHOLDER))
+    }
+
+    /// Returns `true` when this encoding exists only in KMIP 3.0.
+    #[must_use]
+    pub const fn requires_kmip_3_0(&self) -> bool {
+        matches!(
+            self,
+            Self::Identifier(_) | Self::Reference(_) | Self::NameReference(_)
+        )
+    }
+
+    /// Returns `true` when KMIP 3.0 no longer allows this encoding.
+    #[must_use]
+    pub const fn is_kmip_2_only(&self) -> bool {
+        matches!(self, Self::TextString(_))
+    }
+
+    /// Returns the same identifier with a textual value re-encoded for the
+    /// target major version: Identifier for KMIP 3.0, Text String for 2.x.
+    #[must_use]
+    pub fn for_major_version(self, major: i32) -> Self {
+        match (major >= 3, self) {
+            (true, Self::TextString(value)) => Self::Identifier(value),
+            (false, Self::Identifier(value)) => Self::TextString(value),
+            (_, other) => other,
+        }
+    }
+
+    /// Returns the textual value of a Text String or Identifier encoding.
+    #[must_use]
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::TextString(value) | Self::Identifier(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Encodes the identifier as its TTLV value.
+    #[must_use]
+    pub fn into_value(self) -> Value {
+        match self {
+            Self::TextString(value) => Value::text_string(value),
+            Self::Enumeration(value) => Value::enumeration(value),
+            Self::Integer(value) => Value::integer(value),
+            Self::Identifier(value) => Value::identifier(value),
+            Self::Reference(value) => Value::reference(value),
+            Self::NameReference(value) => Value::name_reference(value),
+        }
+    }
+
+    /// Decodes an identifier from any TTLV encoding allowed by KMIP 2.x or 3.0.
+    #[must_use]
+    pub fn from_value_view(value: &ValueView<'_>) -> Option<Self> {
+        match value {
+            ValueView::TextString(value) => Some(Self::TextString((*value).to_owned())),
+            ValueView::Enumeration(value) => Some(Self::Enumeration(**value)),
+            ValueView::Integer(value) => Some(Self::Integer(**value)),
+            ValueView::Identifier(value) => Some(Self::Identifier((*value).to_owned())),
+            ValueView::Reference(value) => Some(Self::Reference((*value).to_owned())),
+            ValueView::NameReference(value) => Some(Self::NameReference((*value).to_owned())),
+            _ => None,
+        }
+    }
+
+    /// Decodes an identifier from a TTLV item, regardless of its tag.
+    #[must_use]
+    pub fn from_item(item: &Item) -> Option<Self> {
+        item.with_value(|value| Self::from_value_view(&value))
+    }
+
+    /// Returns the literal identifier text when this value is an explicit
+    /// `Text String`, KMIP 3.0 `Identifier`, or KMIP 3.0 `Reference`
+    /// (excluding `Name Reference`, `Enumeration`, and `Integer` batch references).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn explicit_literal_identifier_text(&self) -> Option<&str> {
+        match self {
+            Self::TextString(text) | Self::Identifier(text) | Self::Reference(text) => {
+                Some(text.as_str())
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns `true` when `requested` is absent or indirect, or when `self`
+    /// carries the exact same literal identifier text as `requested`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn matches_explicit_literal_request(&self, requested: Option<&Self>) -> bool {
+        let Some(expected) = requested.and_then(Self::explicit_literal_identifier_text) else {
+            return true;
+        };
+        self.explicit_literal_identifier_text() == Some(expected)
+    }
+
+    /// Returns `true` when `self` uses the exact `Unique Identifier` TTLV wire
+    /// encoding required for a server response in `version` (`Text String` in
+    /// KMIP 2.0/2.1; `Identifier` in KMIP 3.0+).
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_valid_response_identifier_for_version(
+        &self,
+        version: crate::ProtocolVersion,
+    ) -> bool {
+        if version.major() >= 3 {
+            matches!(self, Self::Identifier(_))
+        } else {
+            matches!(self, Self::TextString(_))
+        }
+    }
+
+    pub(crate) fn from_response_value_for_version(
+        value: &ValueView<'_>,
+        version: crate::ProtocolVersion,
+    ) -> Option<Self> {
+        Self::from_value_view(value)
+            .filter(|uid| uid.is_valid_response_identifier_for_version(version))
+    }
+
+    pub(crate) fn from_response_item_for_version(
+        item: &Item,
+        version: crate::ProtocolVersion,
+    ) -> Option<Self> {
+        Self::from_item(item).filter(|uid| uid.is_valid_response_identifier_for_version(version))
+    }
+
+    /// Returns `true` when the TTLV value uses a Unique Identifier encoding.
+    #[must_use]
+    pub const fn is_wire_encoding(value: &ValueView<'_>) -> bool {
+        matches!(
+            value,
+            ValueView::TextString(_)
+                | ValueView::Enumeration(_)
+                | ValueView::Integer(_)
+                | ValueView::Identifier(_)
+                | ValueView::Reference(_)
+                | ValueView::NameReference(_)
+        )
+    }
 }
 
 impl fmt::Debug for UniqueIdentifier {
@@ -266,14 +429,50 @@ impl CreateResponse {
             });
         }
 
+        let version = item.protocol_version();
         let (object_type, unique_identifier) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(CreateError::MissingSuccessPayload)??;
         Ok(Self {
             result,
             object_type: Some(object_type),
             unique_identifier: Some(unique_identifier),
         })
+    }
+
+    /// Converts one completed Create response batch item and validates that the
+    /// created `Object Type` matches `request.object_type()`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CreateError`] if response parsing fails or the returned
+    /// `Object Type` differs from `request.object_type()`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &CreateRequest,
+    ) -> Result<Self, CreateError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_object_type(Some(request.object_type()))?;
+        Ok(response)
+    }
+
+    /// Validates that a successful Create response's `Object Type` matches `expected`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CreateError::MalformedSuccessPayload`] if `expected` is `Some`
+    /// on a successful response and does not match `self.object_type`.
+    #[doc(hidden)]
+    pub fn validate_object_type(&self, expected: Option<ObjectType>) -> Result<(), CreateError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(expected_type) = expected
+            && self.object_type != Some(expected_type)
+        {
+            return Err(CreateError::MalformedSuccessPayload);
+        }
+        Ok(())
     }
 
     /// Returns the exact KMIP operation result.
@@ -337,6 +536,7 @@ impl Error for CreateError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(ObjectType, UniqueIdentifier), CreateError> {
     let mut object_type = None;
     let mut unique_identifier = None;
@@ -356,7 +556,7 @@ fn parse_success_payload(
                 if unique_identifier.is_some() {
                     return Err(CreateError::MalformedSuccessPayload);
                 }
-                unique_identifier = parse_unique_identifier(field);
+                unique_identifier = parse_unique_identifier(field, version);
                 if unique_identifier.is_none() {
                     return Err(CreateError::MalformedSuccessPayload);
                 }
@@ -380,14 +580,11 @@ fn parse_object_type(field: &Item) -> Option<ObjectType> {
     })
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        ValueView::Identifier(value) => Some(UniqueIdentifier::Identifier(value.to_owned())),
-        _ => None,
-    })
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn item(raw_tag: u32, value: Value) -> Result<Item, ProtocolError> {

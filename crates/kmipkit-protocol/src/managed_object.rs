@@ -188,7 +188,20 @@ pub(crate) fn validate_structure(
     expected_tag: u32,
     schema: &[(u32, ItemType, bool)],
 ) -> Result<(), ManagedObjectError> {
+    validate_structure_for_version(item, expected_tag, schema, None)
+}
+
+pub(crate) fn validate_structure_for_version(
+    item: &Item,
+    expected_tag: u32,
+    schema: &[(u32, ItemType, bool)],
+    version: Option<crate::ProtocolVersion>,
+) -> Result<(), ManagedObjectError> {
     if item.tag().raw() != expected_tag || item.item_type() != ItemType::Structure {
+        return Err(ManagedObjectError::InvalidStructure);
+    }
+    if version.is_some_and(|v| v.major() < 3 && crate::attribute::item_contains_v3_only_type(item))
+    {
         return Err(ManagedObjectError::InvalidStructure);
     }
 
@@ -211,7 +224,7 @@ pub(crate) fn validate_structure(
                 return Err(ManagedObjectError::IncorrectFieldType);
             }
             if field.tag().raw() == KEY_BLOCK {
-                KeyBlock::validate_item(field)?;
+                KeyBlock::validate_item_for_object_for_version(field, expected_tag, version)?;
             }
             if present[position] {
                 return Err(ManagedObjectError::DuplicateField);
@@ -357,6 +370,13 @@ macro_rules! object_wrapper {
                 Ok(Self { item })
             }
 
+            pub(crate) fn validate_item_for_version(
+                item: &Item,
+                version: crate::ProtocolVersion,
+            ) -> Result<(), ManagedObjectError> {
+                validate_structure_for_version(item, $tag, $schema, Some(version))
+            }
+
             /// Consumes this typed object into its exact object-specific TTLV Item.
             #[must_use]
             pub fn into_item(self) -> Item {
@@ -369,6 +389,14 @@ macro_rules! object_wrapper {
                 callback: impl for<'a> FnOnce(StructureView<'a>) -> R,
             ) -> Result<R, ManagedObjectError> {
                 with_structure(&self.item, callback)
+            }
+
+            /// Copies this typed object into its source-ordered TTLV Structure.
+            pub fn to_structure(&self) -> Result<Structure, ManagedObjectError> {
+                self.with_raw(|view| {
+                    view.try_clone()
+                        .map_err(|_| ManagedObjectError::TtlvModelLimit)
+                })?
             }
         }
 
@@ -686,6 +714,40 @@ impl ManagedObject {
                     return Err(ManagedObjectError::MismatchedObjectType);
                 }
                 Ok(Self::Unknown { object_type, item })
+            }
+        }
+    }
+
+    pub(crate) fn validate_item_for_version(
+        object_type: ObjectType,
+        item: &Item,
+        version: crate::ProtocolVersion,
+    ) -> Result<(), ManagedObjectError> {
+        if version.major() < 3 && crate::attribute::item_contains_v3_only_type(item) {
+            return Err(ManagedObjectError::InvalidStructure);
+        }
+        match object_type.raw() {
+            1 => Certificate::validate_item_for_version(item, version),
+            2 => SymmetricKey::validate_item_for_version(item, version),
+            3 => PublicKey::validate_item_for_version(item, version),
+            4 => PrivateKey::validate_item_for_version(item, version),
+            5 => SplitKey::validate_item_for_version(item, version),
+            7 => SecretData::validate_item_for_version(item, version),
+            8 => OpaqueObject::validate_item_for_version(item, version),
+            9 => PgpKey::validate_item_for_version(item, version),
+            10 => CertificateRequest::validate_item_for_version(item, version),
+            13..=16 => {
+                let cloned = item
+                    .try_clone()
+                    .map_err(|_| ManagedObjectError::TtlvModelLimit)?;
+                Self::try_from_item(object_type, cloned).map(|_| ())
+            }
+            _ => {
+                validate_any_structure(item)?;
+                if known_object_tag(item.tag().raw()) {
+                    return Err(ManagedObjectError::MismatchedObjectType);
+                }
+                Ok(())
             }
         }
     }

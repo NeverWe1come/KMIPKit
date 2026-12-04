@@ -123,6 +123,28 @@ impl MacRequest {
         )
     }
 
+    /// Returns whether this request initializes a multipart MAC operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        crate::multipart::is_multipart_init(self.init, self.final_part)
+    }
+
+    /// Returns whether this request finalizes a multipart MAC operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation.is_some()
+            && matches!(self.final_part, Some(true))
+            && !matches!(self.init, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    #[doc(hidden)]
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation.as_ref().map(|bytes| bytes.with_bytes(f))
+    }
+
     /// Builds a TTLV payload for Table 259.
     ///
     /// # Errors
@@ -235,7 +257,12 @@ impl MacResponse {
 
         let parsed = item
             .with_response_payload(|payload| {
-                common::parse_operation_output_payload(&payload, common::MAC_DATA, "MAC")
+                common::parse_operation_output_payload(
+                    &payload,
+                    common::MAC_DATA,
+                    "MAC",
+                    item.protocol_version(),
+                )
             })
             .ok_or_else(|| {
                 CryptographicOperationError::new(

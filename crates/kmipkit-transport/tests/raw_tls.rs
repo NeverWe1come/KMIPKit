@@ -39,6 +39,7 @@ use hot_reload::{TempFile, pem};
 #[allow(dead_code)]
 mod config;
 #[path = "../src/raw_tls.rs"]
+#[allow(dead_code)]
 mod raw_tls;
 #[path = "../src/resolver.rs"]
 #[allow(dead_code)]

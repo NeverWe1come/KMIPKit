@@ -317,14 +317,14 @@ final class SharedCapabilityParityFixtureTest {
     @Test
     void creationSplitKeyMatchesSharedFixture() throws IOException {
         String item = caseById(Files.readString(sharedFixturePath()), "creation.split-key.request-response.v1");
-        assertTrue(item.contains("\"splitKeyParts\": -3"));
+        assertTrue(item.contains("\"splitKeyParts\": 4"));
         assertTrue(item.contains("\"correlationValueHex\": \"00ff80\""));
         assertTrue(item.contains("\"resultMessage\": null"));
         assertTrue(item.contains("\"status\": 2"));
         try (TtlvStructure attributes = TtlvStructure.create();
                 TtlvStructure masks = TtlvStructure.create();
                 ClientBatchItem request = ClientBatchItem.createSplitKey(
-                        0xf000_0000L, UniqueIdentifier.integer(-7), -3, 4, 0xdead_beefL,
+                        0xf000_0000L, UniqueIdentifier.integer(-7), 4, 3, 0xdead_beefL,
                         null, attributes, masks)) {
             assertNotNull(request);
         }

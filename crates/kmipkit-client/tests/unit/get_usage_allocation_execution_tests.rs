@@ -312,12 +312,15 @@ fn get_usage_allocation_outcome_exposes_typed_views_and_safe_diagnostics() {
         ),
         request_write_chunks: Vec::new(),
     });
-    let response = client
-        .execute(
-            request_batch(request_with_identifier(1)),
-            &CodecLimits::defaults(),
-        )
-        .expect("Get Usage Allocation succeeds");
+    let response =
+        client
+            .execute(
+                request_batch(GetUsageAllocationRequest::new(1).with_unique_identifier(
+                    UniqueIdentifier::TextString(DEBUG_SENTINEL.to_owned()),
+                )),
+                &CodecLimits::defaults(),
+            )
+            .expect("Get Usage Allocation succeeds");
     let outcome = response.get(0).expect("one response").outcome();
     let view = outcome.response();
 

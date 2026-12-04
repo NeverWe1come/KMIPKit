@@ -11,6 +11,7 @@ use crate::managed_object::{make_item, make_structure_item, validate_structure};
 
 const KEY_MATERIAL: u32 = 0x0042_0043;
 const KEY: u32 = 0x0042_003F;
+const SEED: u32 = 0x0042_01C6;
 const P: u32 = 0x0042_005E;
 const Q: u32 = 0x0042_0071;
 const G: u32 = 0x0042_0037;
@@ -123,7 +124,9 @@ fn format_accepts_type(format: u32, item_type: ItemType) -> bool {
 pub const fn expected_key_material_item_type(format: u32) -> Option<ItemType> {
     match format {
         0x0000_0001..=0x0000_0006 | 0x0000_0016..=0x0000_0017 => Some(ItemType::ByteString),
-        0x0000_0007..=0x0000_000D | 0x0000_0014..=0x0000_0015 => Some(ItemType::Structure),
+        0x0000_0007..=0x0000_000D | 0x0000_0014..=0x0000_0015 | 0x0000_0018 => {
+            Some(ItemType::Structure)
+        }
         _ => None,
     }
 }
@@ -143,9 +146,10 @@ pub(crate) fn validate_key_material_item(
         11 => TransparentRsaPublicKey::validate_item(item),
         12 => TransparentDhPrivateKey::validate_item(item),
         13 => TransparentDhPublicKey::validate_item(item),
-        // KMIP 2.1 §11.25, Table 461 encodes these Enumeration values in hex.
+        // KMIP 2.1 §11.25, Table 461 and KMIP 3.0 §11.26 encode these Enumeration values in hex.
         0x14 => TransparentEcPrivateKey::validate_item(item),
         0x15 => TransparentEcPublicKey::validate_item(item),
+        0x18 => SeedPrivateKey::validate_item(item),
         _ => Ok(()),
     }
 }
@@ -280,6 +284,14 @@ transparent_key!(
         (RECOMMENDED_CURVE, ItemType::Enumeration, true),
         (Q_STRING, ItemType::ByteString, true)
     ]
+);
+transparent_key!(
+    SeedPrivateKey,
+    &[
+        (SEED, ItemType::ByteString, false),
+        (KEY, ItemType::ByteString, false)
+    ],
+    validate_seed_private_key
 );
 
 impl TransparentSymmetricKey {
@@ -452,5 +464,46 @@ impl TransparentEcPublicKey {
             enum_item(RECOMMENDED_CURVE, curve)?,
             make_item(Q_STRING, Value::byte_string(q_string))?,
         ])?)
+    }
+}
+
+fn validate_seed_private_key(item: &Item) -> Result<(), ManagedObjectError> {
+    let has_seed = crate::managed_object::with_field(item, SEED, |_| ()).is_some();
+    let has_key = crate::managed_object::with_field(item, KEY, |_| ()).is_some();
+    if has_seed || has_key {
+        Ok(())
+    } else {
+        Err(ManagedObjectError::InvalidFieldCombination)
+    }
+}
+
+impl SeedPrivateKey {
+    /// Constructs KMIP 3.0 Seed Private Key material (§3.4, Table 38).
+    ///
+    /// At least one of `seed` or `key` must be specified; caller buffers are
+    /// zeroized via `Zeroizing` before encoding.
+    pub fn try_new(
+        seed: Option<Vec<u8>>,
+        key: Option<Vec<u8>>,
+    ) -> Result<Self, ManagedObjectError> {
+        let mut seed = seed.map(Zeroizing::new);
+        let mut key = key.map(Zeroizing::new);
+        if seed.is_none() && key.is_none() {
+            return Err(ManagedObjectError::InvalidFieldCombination);
+        }
+        let mut fields = Vec::with_capacity(2);
+        if let Some(mut seed_bytes) = seed.take() {
+            fields.push(make_item(
+                SEED,
+                Value::byte_string(std::mem::take(&mut *seed_bytes)),
+            )?);
+        }
+        if let Some(mut key_bytes) = key.take() {
+            fields.push(make_item(
+                KEY,
+                Value::byte_string(std::mem::take(&mut *key_bytes)),
+            )?);
+        }
+        Self::try_from_item(key_material_structure(fields)?)
     }
 }

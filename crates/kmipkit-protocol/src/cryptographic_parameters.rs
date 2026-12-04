@@ -29,6 +29,9 @@ const DETERMINISTIC: u32 = 0x0042_01C4;
 const CONTEXT_STRING: u32 = 0x0042_01C5;
 const SEED: u32 = 0x0042_01C6;
 const INPUT_KEY_MATERIAL: u32 = 0x0042_01C7;
+const INTERNAL: u32 = 0x0042_01C8;
+const EXTERNAL_MU: u32 = 0x0042_01C9;
+const RANDOM: u32 = 0x0042_01CA;
 
 // OASIS KMIP v2.1 §11.6, Table 436. NIST SP 800-38C Appendix A.1 supports
 // classifying CCM as variable-IV through its permitted example nonce lengths.
@@ -224,6 +227,23 @@ impl CryptographicParameters {
     ) -> Option<R> {
         byte_string(&self.structure, INPUT_KEY_MATERIAL, callback)
     }
+
+    /// Returns the Internal Boolean (KMIP 3.0), if present.
+    #[must_use]
+    pub fn internal(&self) -> Option<bool> {
+        boolean(&self.structure, INTERNAL)
+    }
+
+    /// Returns the External Mu Boolean (KMIP 3.0), if present.
+    #[must_use]
+    pub fn external_mu(&self) -> Option<bool> {
+        boolean(&self.structure, EXTERNAL_MU)
+    }
+
+    /// Lends the Random bytes (KMIP 3.0), if present.
+    pub fn with_random<R>(&self, callback: impl for<'a> FnOnce(&'a [u8]) -> R) -> Option<R> {
+        byte_string(&self.structure, RANDOM, callback)
+    }
 }
 
 impl fmt::Debug for CryptographicParameters {
@@ -263,6 +283,9 @@ pub struct CryptographicParametersBuilder {
     context_string: Option<Vec<u8>>,
     seed: Option<SecretBytes>,
     input_key_material: Option<SecretBytes>,
+    internal: Option<bool>,
+    external_mu: Option<bool>,
+    random: Option<SecretBytes>,
     extensions: Vec<Item>,
 }
 
@@ -294,6 +317,9 @@ impl CryptographicParametersBuilder {
             context_string: None,
             seed: None,
             input_key_material: None,
+            internal: None,
+            external_mu: None,
+            random: None,
             extensions: Vec::new(),
         }
     }
@@ -424,7 +450,13 @@ impl CryptographicParametersBuilder {
         self.context_string = Some(value);
         self
     }
-    /// Takes ownership of Seed bytes (KMIP 3.0).
+    /// Takes ownership of Seed bytes.
+    ///
+    /// KMIP 3.0 §4.18 does not list Seed as a Cryptographic Parameters member;
+    /// Seed is a Create Key Pair request field (§6.1.11).
+    #[deprecated(
+        note = "Seed is not a KMIP 3.0 Cryptographic Parameters member; use CreateKeyPairRequest::with_seed"
+    )]
     #[must_use]
     pub fn with_seed(mut self, value: Vec<u8>) -> Self {
         self.seed = Some(SecretBytes::new(value));
@@ -434,6 +466,24 @@ impl CryptographicParametersBuilder {
     #[must_use]
     pub fn with_input_key_material(mut self, value: Vec<u8>) -> Self {
         self.input_key_material = Some(SecretBytes::new(value));
+        self
+    }
+    /// Sets the Internal Boolean (KMIP 3.0).
+    #[must_use]
+    pub const fn with_internal(mut self, value: bool) -> Self {
+        self.internal = Some(value);
+        self
+    }
+    /// Sets the External Mu Boolean (KMIP 3.0).
+    #[must_use]
+    pub const fn with_external_mu(mut self, value: bool) -> Self {
+        self.external_mu = Some(value);
+        self
+    }
+    /// Takes ownership of Random bytes (KMIP 3.0).
+    #[must_use]
+    pub fn with_random(mut self, value: Vec<u8>) -> Self {
+        self.random = Some(SecretBytes::new(value));
         self
     }
 
@@ -502,6 +552,11 @@ impl CryptographicParametersBuilder {
         }
         if let Some(ikm) = self.input_key_material {
             push(&mut structure, INPUT_KEY_MATERIAL, ikm.into_ttlv_value())?;
+        }
+        push_boolean(&mut structure, INTERNAL, self.internal)?;
+        push_boolean(&mut structure, EXTERNAL_MU, self.external_mu)?;
+        if let Some(random) = self.random {
+            push(&mut structure, RANDOM, random.into_ttlv_value())?;
         }
         for extension in self.extensions {
             structure.try_push(extension).map_err(model_error)?;
@@ -664,8 +719,8 @@ fn push_boolean(
 ///
 /// The supplied tree is never rebuilt or reordered. Unknown members, unknown
 /// mode values, and the original encoded values remain intact. This validator
-/// recognizes CTR (6), CCM (8), and GCM (9) as variable-IV modes requiring IV
-/// Length. GCM also requires Tag Length; CCM does not. Other mode values are
+/// requires an explicit IV Length for CTR (6) and CCM (8). GCM requires Tag
+/// Length and resolves IV Length from the operation context. Other modes are
 /// preserved without inferred requirements. An omitted operation-level value
 /// remains omitted, because the server may obtain parameters from object
 /// attributes that the client cannot inspect.
@@ -677,7 +732,7 @@ fn push_boolean(
 /// # Errors
 ///
 /// Returns a sanitized `InvalidValue` error when supplied parameters identify
-/// CTR, CCM, or GCM without IV Length, or GCM without Tag Length. The error
+/// CTR or CCM without IV Length, or GCM without Tag Length. The error
 /// contains no member values or raw parameter data.
 pub(crate) fn validate_cryptographic_parameters(
     parameters: Option<Structure>,
@@ -711,7 +766,6 @@ pub(crate) fn validate_cryptographic_parameters_view(
                 match mode {
                     Some(CTR_MODE | CCM_MODE) => requires_iv_length = true,
                     Some(GCM_MODE) => {
-                        requires_iv_length = true;
                         requires_tag_length = true;
                     }
                     Some(_) | None => {}
@@ -733,13 +787,299 @@ pub(crate) fn validate_cryptographic_parameters_view(
     Ok(())
 }
 
+fn field<'a>(structure: &'a StructureView<'_>, tag: u32) -> Option<&'a Item> {
+    structure
+        .children()
+        .iter()
+        .find(|item| item.tag().raw() == tag)
+}
+
+/// Resolves GCM IV length from the request, leaving generation and multipart
+/// state to the KMIP server.
+pub(crate) fn validate_gcm_request(payload: &StructureView<'_>) -> Result<(), &'static str> {
+    let Some(parameters) = field(payload, 0x0042_002b).and_then(kmipkit_ttlv::Item::as_structure)
+    else {
+        return Ok(());
+    };
+    let byte_length = |tag| {
+        field(payload, tag).and_then(|item| {
+            item.with_value(|value| match value {
+                ValueView::ByteString(bytes) => Some(bytes.len()),
+                _ => None,
+            })
+        })
+    };
+    let enabled = |structure: &StructureView<'_>, tag| {
+        field(structure, tag)
+            .is_some_and(|item| item.with_value(|value| matches!(value, ValueView::Boolean(true))))
+    };
+
+    validate_gcm_parameters(
+        &parameters,
+        byte_length(0x0042_003d),
+        byte_length(0x0042_00ff),
+        byte_length(0x0042_00d6).is_some_and(|length| length > 0) && !enabled(payload, 0x0042_00d7),
+    )
+}
+
+pub(crate) const DEFAULT_GCM_IV_LENGTH_BITS: i32 = 96;
+
+pub(crate) fn gcm_iv_length(
+    parameters: &StructureView<'_>,
+    explicit_nonce_bytes: Option<usize>,
+) -> Option<i32> {
+    let gcm = field(parameters, BLOCK_CIPHER_MODE).is_some_and(|item| {
+        item.with_value(|v| matches!(v, ValueView::Enumeration(code) if *code == GCM_MODE))
+    });
+    if !gcm {
+        return None;
+    }
+    let declared = field(parameters, IV_LENGTH).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Integer(bits) => Some(*bits),
+            _ => None,
+        })
+    });
+    declared.or_else(|| {
+        if let Some(bytes) = explicit_nonce_bytes {
+            return bytes
+                .checked_mul(8)
+                .and_then(|bits| i32::try_from(bits).ok());
+        }
+        field(parameters, RANDOM_IV)
+            .is_some_and(|item| item.with_value(|v| matches!(v, ValueView::Boolean(true))))
+            .then_some(DEFAULT_GCM_IV_LENGTH_BITS)
+    })
+}
+
+pub(crate) fn gcm_random_iv_length(parameters: &StructureView<'_>) -> Option<i32> {
+    let gcm = field(parameters, BLOCK_CIPHER_MODE).is_some_and(|item| {
+        item.with_value(|v| matches!(v, ValueView::Enumeration(code) if *code == GCM_MODE))
+    });
+    if !gcm {
+        return None;
+    }
+    let random = field(parameters, RANDOM_IV)
+        .is_some_and(|item| item.with_value(|v| matches!(v, ValueView::Boolean(true))));
+    if !random {
+        return None;
+    }
+    let declared = field(parameters, IV_LENGTH).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Integer(bits) => Some(*bits),
+            _ => None,
+        })
+    });
+    Some(declared.unwrap_or(DEFAULT_GCM_IV_LENGTH_BITS))
+}
+
+pub(crate) fn gcm_tag_length_bytes(parameters: &StructureView<'_>) -> Option<usize> {
+    let mode = field(parameters, BLOCK_CIPHER_MODE).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Enumeration(code) => Some(*code),
+            _ => None,
+        })
+    });
+    if mode.is_some() && mode != Some(GCM_MODE) {
+        return None;
+    }
+    field(parameters, TAG_LENGTH).and_then(|item| {
+        item.with_value(|v| match v {
+            ValueView::Integer(bytes) => usize::try_from(*bytes).ok().filter(|value| *value > 0),
+            _ => None,
+        })
+    })
+}
+
+pub(crate) fn with_gcm_default_iv_length(
+    parameters: Structure,
+) -> Result<Structure, ProtocolError> {
+    let view = parameters.view();
+    if gcm_iv_length(&view, None).is_none() || field(&view, IV_LENGTH).is_some() {
+        return Ok(parameters);
+    }
+    let mut result = Structure::new();
+    // IV Length follows Random IV in the standard field order.
+    for child in view.children() {
+        result
+            .try_push(child.try_clone().map_err(model_error)?)
+            .map_err(model_error)?;
+        if child.tag().raw() == RANDOM_IV {
+            push_integer(&mut result, IV_LENGTH, Some(DEFAULT_GCM_IV_LENGTH_BITS))?;
+        }
+    }
+    Ok(result)
+}
+
+pub(crate) fn validate_gcm_parameters(
+    parameters: &StructureView<'_>,
+    iv_bytes: Option<usize>,
+    tag_bytes: Option<usize>,
+    inherited: bool,
+) -> Result<(), &'static str> {
+    let mode = field(parameters, BLOCK_CIPHER_MODE).and_then(|item| {
+        item.with_value(|value| match value {
+            ValueView::Enumeration(value) => Some(*value),
+            _ => None,
+        })
+    });
+    if mode != Some(GCM_MODE) {
+        return Ok(());
+    }
+
+    let length = |tag| {
+        field(parameters, tag).and_then(|item| {
+            item.with_value(|value| match value {
+                ValueView::Integer(value) => Some(*value),
+                _ => None,
+            })
+        })
+    };
+    let random = field(parameters, RANDOM_IV)
+        .is_some_and(|item| item.with_value(|value| matches!(value, ValueView::Boolean(true))));
+    let iv_length_bits = length(IV_LENGTH);
+    let effective_bits = match iv_bytes {
+        Some(bytes) => {
+            let bits = bytes
+                .checked_mul(8)
+                .and_then(|bits| i32::try_from(bits).ok())
+                .ok_or("IV Length")?;
+            if iv_length_bits.is_some_and(|length| length != bits) {
+                return Err("IV Length");
+            }
+            Some(bits)
+        }
+        None if random => Some(iv_length_bits.unwrap_or(DEFAULT_GCM_IV_LENGTH_BITS)),
+        None if inherited => iv_length_bits,
+        None => return Err("IV Length"),
+    };
+    if effective_bits.is_some_and(|bits| bits <= 0) {
+        return Err("IV Length");
+    }
+
+    if length(TAG_LENGTH).is_some_and(|tag_length| {
+        tag_length <= 0 || tag_bytes.is_some_and(|bytes| usize::try_from(tag_length) != Ok(bytes))
+    }) {
+        return Err("Tag Length");
+    }
+    Ok(())
+}
+
 /// Validates Table 59 member types, singleton cardinality, and known-member
 /// order while retaining the original Structure and every unknown member.
+const fn is_extension_enum(raw: u32) -> bool {
+    raw >= 0x8000_0000 && raw <= 0x8FFF_FFFF
+}
+
+pub(crate) const fn is_valid_block_cipher_mode_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0012) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_padding_method_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_000A) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_hashing_algorithm_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0011) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_key_role_type_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0018) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_digital_signature_algorithm_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    (raw >= 0x0000_0001 && raw <= 0x0000_0013) || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_mask_generator_for_version(
+    raw: u32,
+    _version: crate::ProtocolVersion,
+) -> bool {
+    raw == 0x0000_0001 || is_extension_enum(raw)
+}
+
+pub(crate) const fn is_valid_kem_algorithm_for_version(
+    raw: u32,
+    version: crate::ProtocolVersion,
+) -> bool {
+    version.major() >= 3 && ((raw >= 0x0000_0001 && raw <= 0x0000_0003) || is_extension_enum(raw))
+}
+
+/// Validates a `Cryptographic Parameters` structure against `version`, ensuring
+/// all enumeration fields use assigned codes for `version` or vendor extensions.
+pub fn validate_cryptographic_parameters_for_version(
+    parameters: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<(), ProtocolError> {
+    validate_known_cryptographic_parameters_view(parameters)?;
+    for field in parameters.children() {
+        let valid = match field.tag().raw() {
+            BLOCK_CIPHER_MODE => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_block_cipher_mode_for_version(*raw, version))
+            }),
+            PADDING_METHOD => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_padding_method_for_version(*raw, version))
+            }),
+            HASHING_ALGORITHM | MASK_GENERATOR_HASHING_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_hashing_algorithm_for_version(*raw, version))
+            }),
+            KEY_ROLE_TYPE => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_key_role_type_for_version(*raw, version))
+            }),
+            DIGITAL_SIGNATURE_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_digital_signature_algorithm_for_version(*raw, version))
+            }),
+            CRYPTOGRAPHIC_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if crate::key_block::is_valid_cryptographic_algorithm_for_version(*raw, version))
+            }),
+            MASK_GENERATOR => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_mask_generator_for_version(*raw, version))
+            }),
+            KEM_ALGORITHM => field.with_value(|v| {
+                matches!(v, ValueView::Enumeration(raw) if is_valid_kem_algorithm_for_version(*raw, version))
+            }),
+            _ => true,
+        };
+        if !valid {
+            return Err(ProtocolError::categorized(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_cryptographic_parameters_for_opt_version(
+    parameters: &StructureView<'_>,
+    version: Option<crate::ProtocolVersion>,
+) -> Result<(), ProtocolError> {
+    validate_cryptographic_parameters_for_version(
+        parameters,
+        version.unwrap_or(crate::ProtocolVersion::V3_0),
+    )
+}
+
 #[allow(clippy::too_many_lines)] // Keep the ordered Table 59 field/type mapping in one validation pass.
 pub(super) fn validate_known_cryptographic_parameters_view(
     parameters: &StructureView<'_>,
 ) -> Result<(), ProtocolError> {
-    let mut seen = [false; 23];
+    let mut seen = [false; 26];
     let mut last_position = None;
     for field in parameters.children() {
         let (index, valid_type) = match field.tag().raw() {
@@ -833,6 +1173,18 @@ pub(super) fn validate_known_cryptographic_parameters_view(
             ),
             INPUT_KEY_MATERIAL => (
                 Some(22),
+                field.with_value(|value| matches!(value, ValueView::ByteString(_))),
+            ),
+            INTERNAL => (
+                Some(23),
+                field.with_value(|value| matches!(value, ValueView::Boolean(_))),
+            ),
+            EXTERNAL_MU => (
+                Some(24),
+                field.with_value(|value| matches!(value, ValueView::Boolean(_))),
+            ),
+            RANDOM => (
+                Some(25),
                 field.with_value(|value| matches!(value, ValueView::ByteString(_))),
             ),
             _ => (None, true),

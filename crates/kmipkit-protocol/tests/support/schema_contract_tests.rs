@@ -5,7 +5,7 @@ use super::{
     validate_structure_with_descriptor,
 };
 
-const SUPPORTED_SCHEMAS: [RequestPayloadSchema; 56] = [
+const SUPPORTED_SCHEMAS: [RequestPayloadSchema; 57] = [
     RequestPayloadSchema::Activate,
     RequestPayloadSchema::AddAttribute,
     RequestPayloadSchema::AdjustAttribute,
@@ -59,6 +59,7 @@ const SUPPORTED_SCHEMAS: [RequestPayloadSchema; 56] = [
     RequestPayloadSchema::SetAttribute,
     RequestPayloadSchema::SetConstraints,
     RequestPayloadSchema::SetDefaults,
+    RequestPayloadSchema::SetEndpointRole,
     RequestPayloadSchema::Sign,
     RequestPayloadSchema::SignatureVerify,
     RequestPayloadSchema::Validate,
@@ -253,7 +254,7 @@ fn every_supported_payload_field_enforces_its_descriptor_contract() {
         ordered_pair_count += assert_ordered_fields(schema, &descriptor);
     }
 
-    assert_eq!(field_count, 189, "all operation field rules are visited");
+    assert_eq!(field_count, 190, "all operation field rules are visited");
     assert!(required_count > 0);
     assert!(singleton_count > 0);
     assert!(repeated_count > 0);

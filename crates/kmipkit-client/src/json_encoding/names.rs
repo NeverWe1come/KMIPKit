@@ -97,12 +97,20 @@ fn metadata() -> &'static Names {
                             &mut family.masks
                         };
                         values.by_name.insert(normalize(source), raw);
-                        values.by_raw.insert(raw, source);
+                        let canonical = crate::wire_codec_common::profile_enum_name(first, source);
+                        values.by_name.insert(normalize(canonical), raw);
+                        values.by_raw.insert(raw, canonical);
                     }
                 }
                 _ => (),
             }
         }
+        // KMIP 3.0 §11.58 Table 605 spells §4.35.5 "Derivation Base Object Link"
+        // (0x420192) as "Derivation Object Link". Accept both normalized names.
+        names
+            .tags_by_name
+            .entry("DerivationObjectLink".to_owned())
+            .or_insert(0x0042_0192);
         names
     })
 }

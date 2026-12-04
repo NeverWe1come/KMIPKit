@@ -433,6 +433,8 @@ fn scalar(tag: u32, ty: &str, source: &str) -> Result<Value, WireCodecError> {
             let n = if let Some(s) = string {
                 if s.starts_with("0x") {
                     u32::try_from(hex_u64(s, 4)?).map_err(|_| invalid())?
+                } else if tag == 0x0042_013B {
+                    tag_value(s).ok_or_else(invalid)?
                 } else {
                     family(tag, NameKind::Enumeration)
                         .and_then(|f| named_value(f, s, NameKind::Enumeration))

@@ -131,3 +131,7 @@ fn clone_value_view(value: ValueView<'_>) -> Result<Value, kmipkit_ttlv::ModelEr
         _ => clone_scalar_value_view(&value),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/generated_attribute_definitions_tests.rs"]
+mod tests;

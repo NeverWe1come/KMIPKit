@@ -5,7 +5,7 @@ use std::{error::Error, fmt};
 use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Tag, Value, ValueView};
 
 use crate::{
-    KmipOperationResult, ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, ProtocolVersion,
+    KmipOperationResult, ProtocolCauseCategory, ProtocolError, ProtocolErrorKind,
     ResponseBatchItemView, ResultMessage, ResultValidationError,
 };
 
@@ -77,6 +77,7 @@ impl QueryFunction {
     /// Query Credential Information (15, KMIP 3.0 §11.46).
     pub const CREDENTIAL_INFORMATION: Self = Self(15);
     /// Historical name for code 15. Use `CREDENTIAL_INFORMATION` in new code.
+    #[deprecated(note = "KMIP 3.0 §11.46 names value 15 Query Credential Information")]
     pub const PERFORMS_CRL_CHECKS: Self = Self::CREDENTIAL_INFORMATION;
 
     /// Constructs a Query Function from its exact raw Enumeration value.
@@ -400,6 +401,7 @@ impl QueryResponseField {
 /// The typed result of one KMIP Query response.
 pub struct QueryResponse {
     result: KmipOperationResult,
+    version: crate::ProtocolVersion,
     empty_payload: bool,
     fields: Vec<QueryResponseField>,
 }
@@ -426,22 +428,29 @@ impl QueryResponse {
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(QueryError::InvalidOperationResult)?;
 
+        let version = item.protocol_version();
         if status.raw() != SUCCESS {
             return Ok(Self {
                 result,
+                version,
                 empty_payload: false,
                 fields: Vec::new(),
             });
         }
 
         let parsed = item
-            .with_response_payload(|payload| {
-                let legacy_masks_required = item.protocol_version() != ProtocolVersion::V3_0;
-                parse_response_payload(&payload, legacy_masks_required)
-            })
+            .with_response_payload(|payload| parse_response_payload(&payload, version))
             .ok_or(QueryError::MissingResponsePayload)??;
+        for field in &parsed.fields {
+            if let QueryResponseField::DefaultsInformation(di) = field
+                && !validate_defaults_information_attributes(di, version)
+            {
+                return Err(QueryError::MalformedResponsePayload);
+            }
+        }
         Ok(Self {
             result,
+            version,
             empty_payload: parsed.empty_payload,
             fields: parsed.fields,
         })
@@ -494,6 +503,46 @@ impl QueryResponse {
                 .map_err(QueryError::TtlvModel)?;
         }
         Ok(payload)
+    }
+
+    /// Checks fields required by the Query Functions in the originating request.
+    ///
+    /// # Errors
+    ///
+    /// A successful response may omit only fields for which there can be no values.
+    pub fn validate_requested_functions(
+        &self,
+        functions: &[QueryFunction],
+    ) -> Result<(), QueryError> {
+        if self.result.status().raw() != 0 {
+            return Ok(());
+        }
+        for function in functions {
+            let present = match *function {
+                QueryFunction::OPERATIONS => self.operations().next().is_some(),
+                QueryFunction::OBJECTS => self.object_types().next().is_some(),
+                QueryFunction::SERVER_INFORMATION => {
+                    self.vendor_identification().is_some_and(|v| !v.is_empty())
+                }
+                QueryFunction::RNGS => self.rng_parameters().next().is_some(),
+                QueryFunction::STORAGE_PROTECTION_MASKS => {
+                    self.protection_storage_masks().is_some()
+                }
+                QueryFunction::CREDENTIAL_INFORMATION => {
+                    self.credential_information().next().is_some()
+                }
+                QueryFunction::EXTENSION_MAP => self.extension_information().all(|item| {
+                    item.with_value(|v| {
+                        extension_information_is_well_formed_for_version(&v, true, self.version)
+                    })
+                }),
+                _ => true,
+            };
+            if !present {
+                return Err(QueryError::MalformedResponsePayload);
+            }
+        }
+        Ok(())
     }
 
     /// Returns all Operation values in their original order.
@@ -613,6 +662,14 @@ impl QueryResponse {
         })
     }
 
+    /// Returns KMIP 3.0 Credential Information structures (`0x004201B2`, §6.1.48) in order.
+    pub fn credential_information(&self) -> impl Iterator<Item = &Item> + '_ {
+        self.fields.iter().filter_map(|field| match field {
+            QueryResponseField::Unknown(value) if value.tag().raw() == 0x0042_01b2 => Some(value),
+            _ => None,
+        })
+    }
+
     /// Returns unknown and extension Items in their original order.
     pub fn unknown_items(&self) -> impl Iterator<Item = &Item> + '_ {
         self.fields.iter().filter_map(|field| match field {
@@ -638,9 +695,12 @@ struct ParsedResponsePayload {
     fields: Vec<QueryResponseField>,
 }
 
+// Table 283 lists Protection Storage Masks as REQUIRED, but the official
+// KMIP 2.0, 2.1 and 3.0 Query test cases (e.g. QS-M-1-21) omit it, so its
+// absence is tolerated.
 fn parse_response_payload(
     payload: &StructureView<'_>,
-    legacy_masks_required: bool,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedResponsePayload, QueryError> {
     if payload.children().is_empty() {
         return Ok(ParsedResponsePayload {
@@ -665,13 +725,10 @@ fn parse_response_payload(
             return Err(QueryError::RepeatedSingletonField);
         }
 
-        let parsed = field.with_value(|value| parse_known_response_field(tag, value))?;
+        let parsed = field.with_value(|value| parse_known_response_field(tag, value, version))?;
         fields.push(parsed);
     }
 
-    if legacy_masks_required && counts[13] == 0 {
-        return Err(QueryError::MissingProtectionStorageMasks);
-    }
     Ok(ParsedResponsePayload {
         empty_payload: false,
         fields,
@@ -681,6 +738,7 @@ fn parse_response_payload(
 fn parse_known_response_field(
     tag: u32,
     value: ValueView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<QueryResponseField, QueryError> {
     let invalid = || QueryError::MalformedResponsePayload;
     let enumeration = || match value {
@@ -708,6 +766,9 @@ fn parse_known_response_field(
         APPLICATION_NAMESPACE => Ok(QueryResponseField::ApplicationNamespace(text()?)),
         EXTENSION_INFORMATION => {
             structure()?;
+            if !extension_information_is_well_formed_for_version(&value, false, version) {
+                return Err(invalid());
+            }
             Ok(QueryResponseField::ExtensionInformation(clone_item(
                 tag, value,
             )?))
@@ -715,6 +776,9 @@ fn parse_known_response_field(
         ATTESTATION_TYPE => Ok(QueryResponseField::AttestationType(enumeration()?)),
         RNG_PARAMETERS => {
             structure()?;
+            if !rng_parameters_is_well_formed(&value) {
+                return Err(invalid());
+            }
             Ok(QueryResponseField::RngParameters(clone_item(tag, value)?))
         }
         PROFILE_INFORMATION => {
@@ -755,6 +819,143 @@ fn parse_known_response_field(
         }
         _ => unreachable!("only assigned response field tags are parsed"),
     }
+}
+
+fn validate_defaults_information_attributes(
+    defaults_info: &Item,
+    version: crate::ProtocolVersion,
+) -> bool {
+    const OBJECT_DEFAULTS: u32 = 0x0042_0153;
+    const ATTRIBUTES: u32 = 0x0042_0125;
+    defaults_info.with_value(|v| match v {
+        ValueView::Structure(st) => st.children().iter().all(|child| {
+            if child.tag().raw() != OBJECT_DEFAULTS {
+                return true;
+            }
+            child.with_value(|od| match od {
+                ValueView::Structure(od_st) => od_st.children().iter().all(|od_child| {
+                    od_child.tag().raw() != ATTRIBUTES
+                        || od_child.with_value(|av| match av {
+                            ValueView::Structure(attrs_st) => {
+                                crate::attribute::validate_attributes_structure_for_version(
+                                    &attrs_st, version,
+                                )
+                            }
+                            _ => false,
+                        })
+                }),
+                _ => false,
+            })
+        }),
+        _ => false,
+    })
+}
+
+pub(crate) fn extension_information_is_well_formed_for_version(
+    value: &ValueView<'_>,
+    require_map_fields: bool,
+    version: crate::ProtocolVersion,
+) -> bool {
+    const EXTENSION_NAME: u32 = 0x0042_00A5;
+    const EXTENSION_TAG: u32 = 0x0042_00A6;
+    const EXTENSION_TYPE: u32 = 0x0042_00A7;
+    const EXTENSION_ENUMERATION: u32 = 0x0042_0129;
+    const EXTENSION_ATTRIBUTE: u32 = 0x0042_012A;
+    const EXTENSION_PARENT_STRUCTURE_TAG: u32 = 0x0042_012B;
+    const EXTENSION_DESCRIPTION: u32 = 0x0042_012C;
+    let ValueView::Structure(ext) = value else {
+        return false;
+    };
+    let mut name_count = 0usize;
+    let mut tag_count = 0usize;
+    let mut type_count = 0usize;
+    let mut enumeration_count = 0usize;
+    let mut attribute_count = 0usize;
+    let mut parent_tag_count = 0usize;
+    let mut description_count = 0usize;
+    for field in ext.children() {
+        match field.tag().raw() {
+            EXTENSION_NAME => {
+                let is_non_empty = field
+                    .with_value(|v| matches!(v, ValueView::TextString(text) if !text.is_empty()));
+                if !is_non_empty || name_count >= 1 {
+                    return false;
+                }
+                name_count += 1;
+            }
+            EXTENSION_TAG => {
+                let valid_tag = field.with_value(|v| {
+                    matches!(v, ValueView::Integer(raw) if (0x0054_0000..=0x0054_FFFF).contains(raw))
+                });
+                if !valid_tag || tag_count >= 1 {
+                    return false;
+                }
+                tag_count += 1;
+            }
+            EXTENSION_TYPE => {
+                let max_type = if version.major() >= 3 {
+                    0x0000_000E
+                } else {
+                    0x0000_000B
+                };
+                let valid_type = field.with_value(|v| {
+                    matches!(v, ValueView::Enumeration(raw) if (0x0000_0001..=max_type).contains(raw))
+                });
+                if !valid_type || type_count >= 1 {
+                    return false;
+                }
+                type_count += 1;
+            }
+            EXTENSION_ENUMERATION => {
+                let valid_int = field.with_value(|v| matches!(v, ValueView::Integer(_)));
+                if !valid_int || enumeration_count >= 1 {
+                    return false;
+                }
+                enumeration_count += 1;
+            }
+            EXTENSION_ATTRIBUTE => {
+                let valid_bool = field.with_value(|v| matches!(v, ValueView::Boolean(_)));
+                if !valid_bool || attribute_count >= 1 {
+                    return false;
+                }
+                attribute_count += 1;
+            }
+            EXTENSION_PARENT_STRUCTURE_TAG => {
+                let valid_int = field.with_value(|v| matches!(v, ValueView::Integer(_)));
+                if !valid_int || parent_tag_count >= 1 {
+                    return false;
+                }
+                parent_tag_count += 1;
+            }
+            EXTENSION_DESCRIPTION => {
+                let valid_text = field.with_value(|v| matches!(v, ValueView::TextString(_)));
+                if !valid_text || description_count >= 1 {
+                    return false;
+                }
+                description_count += 1;
+            }
+            _ => {}
+        }
+    }
+    name_count == 1 && (!require_map_fields || (tag_count == 1 && type_count == 1))
+}
+
+pub(crate) fn rng_parameters_is_well_formed(value: &ValueView<'_>) -> bool {
+    const RNG_ALGORITHM: u32 = 0x0042_00DA;
+    let ValueView::Structure(rng_parameters) = value else {
+        return false;
+    };
+    let mut rng_algorithm_count = 0usize;
+    for field in rng_parameters.children() {
+        if field.tag().raw() == RNG_ALGORITHM {
+            let valid = field.with_value(|v| matches!(v, ValueView::Enumeration(_)));
+            if !valid {
+                return false;
+            }
+            rng_algorithm_count += 1;
+        }
+    }
+    rng_algorithm_count == 1
 }
 
 pub(crate) fn profile_information_is_well_formed(value: &ValueView<'_>) -> bool {
@@ -885,6 +1086,9 @@ fn clone_value(value: ValueView<'_>) -> Result<Value, QueryError> {
         ValueView::DateTime(value) => Ok(Value::date_time(*value)),
         ValueView::Interval(value) => Ok(Value::interval(*value)),
         ValueView::DateTimeExtended(value) => Ok(Value::date_time_extended(*value)),
+        ValueView::Identifier(value) => Ok(Value::identifier(value.to_owned())),
+        ValueView::Reference(value) => Ok(Value::reference(value.to_owned())),
+        ValueView::NameReference(value) => Ok(Value::name_reference(value.to_owned())),
         _ => Err(QueryError::MalformedResponsePayload),
     }
 }
@@ -925,6 +1129,8 @@ pub enum QueryError {
     /// A known response member has an invalid Item Type or shape.
     MalformedResponsePayload,
     /// A structured successful response omitted its Table 283 required member.
+    ///
+    /// No longer produced: the official KMIP test cases omit this member.
     MissingProtectionStorageMasks,
     /// A singleton Table 283 member occurred more than once.
     RepeatedSingletonField,

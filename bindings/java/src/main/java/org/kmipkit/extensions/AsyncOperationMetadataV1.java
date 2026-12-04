@@ -42,6 +42,15 @@ public final class AsyncOperationMetadataV1 {
         resultMessage = values[7] == 0 ? Optional.empty() : Optional.of(decodeUtf8(messageBytes));
     }
 
+    AsyncOperationMetadataV1(ClientBatchItemMetadataV2 metadata, OptionalLong cancellationResult) {
+        this.operation = metadata.operation();
+        this.outcomeKind = metadata.outcomeKind();
+        this.resultStatus = metadata.resultStatus();
+        this.resultReason = metadata.resultReason();
+        this.cancellationResult = cancellationResult;
+        this.resultMessage = metadata.resultMessage();
+    }
+
     /** Returns the raw unsigned KMIP operation value, preserving future values. */
     public long operation() { return operation; }
 

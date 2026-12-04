@@ -997,7 +997,9 @@ fn ffi_rng_request_builders_preserve_signed_length_and_required_seed_presence() 
 fn ffi_rng_retrieve_response_exposes_success_data_and_generic_ttlv() {
     let secret = b"KMIP_RNG_RETRIEVE_SECRET_SENTINEL";
     let item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(
+            i32::try_from(secret.len()).expect("secret length fits i32"),
+        )),
         0x25,
         b"rng-retrieve-success",
         vec![ttlv_item(0x0042_00c2, 0x08, secret)],
@@ -1097,7 +1099,7 @@ fn ffi_rng_response_getters_fail_closed_for_mismatched_handles_and_operations() 
         HandleValue::Structure(Structure::new()),
     );
     let retrieve_item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(8)),
         0x25,
         b"rng-retrieve-getter-mismatch",
         vec![ttlv_item(0x0042_00c2, 0x08, b"retrieve")],
@@ -1181,7 +1183,7 @@ fn ffi_rng_response_getters_fail_closed_for_mismatched_handles_and_operations() 
 #[test]
 fn ffi_rng_response_getters_hide_fields_from_the_other_operation() {
     let retrieve_item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(8)),
         0x25,
         b"rng-retrieve-getter-cross-operation",
         vec![ttlv_item(0x0042_00c2, 0x08, b"retrieve")],
@@ -1272,7 +1274,7 @@ fn ffi_rng_response_getters_hide_fields_from_the_other_operation() {
 #[test]
 fn ffi_rng_response_c_consumer_rejects_overlapping_output_regions() {
     let retrieve_item = successful_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(8)),
         0x25,
         b"rng-retrieve-overlapping-output-consumer",
         vec![ttlv_item(0x0042_00c2, 0x08, b"seedless")],
@@ -1301,7 +1303,7 @@ fn ffi_rng_response_c_consumer_rejects_overlapping_output_regions() {
 #[test]
 fn ffi_rng_response_c_consumer_hides_failures_and_exposes_pending_typed_responses() {
     let failure_retrieve = failed_cryptographic_item(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(16)),
         0x25,
         b"rng-retrieve-failure",
     );
@@ -1313,7 +1315,7 @@ fn ffi_rng_response_c_consumer_hides_failures_and_exposes_pending_typed_response
     let retrieve_correlation = b"retrieve-pending-correlation";
     let seed_correlation = b"seed-pending-correlation";
     let pending_retrieve_response = execute_single_abi_response_with_async(
-        ClientRequest::RngRetrieve(RngRetrieveRequest::new(-17)),
+        ClientRequest::RngRetrieve(RngRetrieveRequest::new(16)),
         b"rng-retrieve-pending",
         pending_response_for_operation(0x25, b"rng-retrieve-pending", retrieve_correlation),
         Some(1),
@@ -1601,7 +1603,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x23,
                 b"mac-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_item(0x0042_00c6, 0x08, b"mac-data"),
                     unknown.clone(),
                 ],
@@ -1619,7 +1621,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x24,
                 b"mac-verify-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_enumeration(0x0042_009B, 0xfedc_ba98),
                     unknown.clone(),
                 ],
@@ -1639,7 +1641,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x21,
                 b"sign-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_item(0x0042_00c3, 0x08, b"signature"),
                     unknown.clone(),
                 ],
@@ -1657,7 +1659,7 @@ fn successful_crypto_response_ttlv_cases() -> [SuccessfulCryptoResponseTtlvCase;
                 0x22,
                 b"signature-verify-ttlv-success",
                 vec![
-                    ttlv_item(0x0042_0094, 0x07, b"response-id"),
+                    ttlv_item(0x0042_0094, 0x07, RESPONSE_FIXTURE_UID.as_bytes()),
                     ttlv_enumeration(0x0042_009B, 0xfedc_ba98),
                     ttlv_item(0x0042_00c2, 0x08, b"recovered"),
                     unknown,
@@ -1760,7 +1762,7 @@ fn ffi_hash_response_ttlv_omits_pending_response() {
 #[test]
 fn ffi_successful_encrypt_response_getter_returns_typed_fields() {
     let correlation = [0x51, 0x00, 0x52];
-    let identifier = b"encrypt-response-id";
+    let identifier = b"encrypt-request-key";
     let encrypt = successful_cryptographic_item(
         ClientRequest::Encrypt(EncryptRequest::new(
             Some(UniqueIdentifier::TextString(
@@ -1947,7 +1949,7 @@ fn ffi_encrypt_response_getter_rejects_invalid_identifier_output_record() {
 #[test]
 fn ffi_successful_decrypt_response_getter_returns_typed_fields() {
     let correlation = [0x61, 0x00, 0x62];
-    let identifier = b"decrypt-response-id";
+    let identifier = b"decrypt-request-key";
     let decrypt = successful_cryptographic_item(
         ClientRequest::Decrypt(DecryptRequest::new(
             Some(UniqueIdentifier::TextString(
@@ -2036,7 +2038,7 @@ fn ffi_decrypt_response_getter_clears_fields_for_failed_result() {
 #[test]
 fn ffi_successful_mac_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let mac = successful_cryptographic_item(
         ClientRequest::Mac(
             MacRequest::new()
@@ -2087,7 +2089,7 @@ fn ffi_successful_mac_response_getter_returns_typed_fields() {
 #[test]
 fn ffi_successful_mac_verify_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let mac_verify = successful_cryptographic_item(
         ClientRequest::MacVerify(
             MacVerifyRequest::new()
@@ -2135,7 +2137,7 @@ fn ffi_successful_mac_verify_response_getter_returns_typed_fields() {
 #[test]
 fn ffi_successful_sign_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let sign = successful_cryptographic_item(
         ClientRequest::Sign(
             SignRequest::new()
@@ -2189,7 +2191,7 @@ fn ffi_successful_sign_response_getter_returns_typed_fields() {
 #[test]
 fn ffi_successful_signature_verify_response_getter_returns_typed_fields() {
     let correlation = [0x41, 0x00, 0x42];
-    let response_identifier = b"response-id";
+    let response_identifier = RESPONSE_FIXTURE_UID.as_bytes();
     let signature_verify = successful_cryptographic_item(
         ClientRequest::SignatureVerify(
             SignatureVerifyRequest::new()
@@ -4119,7 +4121,7 @@ fn create_key_pair_success_response() -> Result<ClientBatchResponse, ClientError
                     ttlv_structure(
                         0x0042_007c,
                         [
-                            ttlv_integer(0x0042_0066, -17),
+                            ttlv_item(0x0042_0066, 0x07, b"private-key-abi-test"),
                             ttlv_item(0x0042_006f, 0x07, b"public-key-abi-test"),
                         ],
                     ),
@@ -4158,7 +4160,7 @@ fn create_split_key_success_response() -> Result<ClientBatchResponse, ClientErro
                     ttlv_structure(
                         0x0042_007c,
                         [
-                            ttlv_integer(0x0042_0094, 101),
+                            ttlv_item(0x0042_0094, 0x07, b"split-part-one"),
                             ttlv_item(0x0042_0094, 0x07, b"split-part-two"),
                         ],
                     ),
@@ -4501,9 +4503,23 @@ fn ffi_create_key_pair_getter_copies_successful_typed_identifiers() {
     assert_eq!(present, 1);
     assert_eq!(
         private_identifier.kind,
-        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
     );
-    assert_eq!(private_identifier.integer_value, -17);
+    assert_eq!(
+        private_identifier.text_length,
+        u64::try_from(b"private-key-abi-test".len()).expect("test identifier length fits u64")
+    );
+    // SAFETY: the live response-item handle retains the Arc-backed response containing this text.
+    assert_eq!(
+        unsafe {
+            std::slice::from_raw_parts(
+                private_identifier.text_data,
+                usize::try_from(private_identifier.text_length)
+                    .expect("response identifier length fits this test target"),
+            )
+        },
+        b"private-key-abi-test"
+    );
     assert_eq!(
         public_identifier.kind,
         crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
@@ -4670,23 +4686,26 @@ fn ffi_derive_key_response_ttlv_returns_owned_success_copy_only() {
 fn ffi_export_response_preserves_success_fields_and_owned_ttlv() {
     let attributes = ttlv_structure(0x0042_0125, [ttlv_enumeration(0x0042_001d, 0xf123_4567)]);
     let any_object = ttlv_structure(
-        0x0042_008f,
+        0x0054_0001,
         [ttlv_structure(
             0x0042_0040,
             [ttlv_item(0x0042_0045, 0x08, b"export-secret-material")],
         )],
     );
-    let successful_item = successful_cryptographic_item(
-        ClientRequest::export(ExportRequest::new().with_unique_identifier(response_fixture_uid())),
-        0x2b,
-        b"export-success",
-        vec![
-            ttlv_enumeration(0x0042_0057, 0xfedc_ba98),
-            ttlv_item(0x0042_0094, 0x07, b"export-secret-id"),
-            attributes,
-            any_object,
-        ],
-    );
+    let successful_item =
+        successful_cryptographic_item(
+            ClientRequest::export(ExportRequest::new().with_unique_identifier(
+                UniqueIdentifier::TextString("export-secret-id".to_owned()),
+            )),
+            0x2b,
+            b"export-success",
+            vec![
+                ttlv_enumeration(0x0042_0057, 0xfedc_ba98),
+                ttlv_item(0x0042_0094, 0x07, b"export-secret-id"),
+                attributes,
+                any_object,
+            ],
+        );
     let mut present = 0;
     let mut payload_present = 0;
     let mut object_type = 0;
@@ -5354,14 +5373,17 @@ fn ffi_locate_constructor_rejects_non_boolean_flags_and_preserves_omitted_option
 fn ffi_get_response_copies_the_secret_any_object() {
     // OASIS KMIP Specification v2.1 §6.1.19, Tables 221–222.
     let any_object = ttlv_structure(
-        0x0042_008f,
+        0x0054_0001,
         [ttlv_structure(
             0x0042_0040,
             [ttlv_item(0x0042_0045, 0x08, b"get-secret-material")],
         )],
     );
     let item = successful_cryptographic_item(
-        ClientRequest::Get(GetRequest::new().with_unique_identifier(response_fixture_uid())),
+        ClientRequest::Get(
+            GetRequest::new()
+                .with_unique_identifier(UniqueIdentifier::TextString("get-secret-id".to_owned())),
+        ),
         0x0a,
         b"get-success",
         vec![
@@ -5588,13 +5610,22 @@ fn ffi_locate_response_clears_payload_for_failure_and_wrong_operation() {
     kmipkit_client_batch_item_response_release(failed);
 
     let get = successful_cryptographic_item(
-        ClientRequest::Get(GetRequest::new().with_unique_identifier(response_fixture_uid())),
+        ClientRequest::Get(
+            GetRequest::new()
+                .with_unique_identifier(UniqueIdentifier::TextString("object-id".to_owned())),
+        ),
         0x0a,
         b"get-for-locate",
         vec![
-            ttlv_enumeration(0x0042_0057, 1),
+            ttlv_enumeration(0x0042_0057, 2),
             ttlv_item(0x0042_0094, 0x07, b"object-id"),
-            ttlv_structure(0x0042_008f, []),
+            ttlv_structure(
+                0x0042_008f,
+                [ttlv_structure(
+                    0x0042_0040,
+                    [ttlv_enumeration(0x0042_0042, 2)],
+                )],
+            ),
         ],
     );
     present = u8::MAX;
@@ -5762,7 +5793,9 @@ fn ffi_get_usage_allocation_getter_borrows_successful_identifier_and_clears_fail
     let response_identifier = b"allocation-object";
     let successful_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation",
@@ -5812,7 +5845,9 @@ fn ffi_get_usage_allocation_getter_borrows_successful_identifier_and_clears_fail
 
     let failed_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation-failure",
@@ -5839,7 +5874,9 @@ fn ffi_get_usage_allocation_getter_borrows_successful_identifier_and_clears_fail
 fn ffi_get_usage_allocation_ttlv_copies_success_and_excludes_failure_responses() {
     let successful_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation",
@@ -5861,7 +5898,9 @@ fn ffi_get_usage_allocation_ttlv_copies_success_and_excludes_failure_responses()
 
     let failed_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation-failure",
@@ -5884,7 +5923,9 @@ fn ffi_get_usage_allocation_ttlv_copies_success_and_excludes_failure_responses()
 fn ffi_usage_allocation_context_copies_successful_response_metadata() {
     let response_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context",
@@ -5935,7 +5976,9 @@ fn ffi_usage_allocation_context_copies_successful_response_metadata() {
 fn ffi_usage_allocation_context_rejects_non_success_and_nonpositive_counts() {
     let failed_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context-failure",
@@ -5950,7 +5993,9 @@ fn ffi_usage_allocation_context_rejects_non_success_and_nonpositive_counts() {
 
     let successful_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context-nonpositive",
@@ -6057,7 +6102,9 @@ fn ffi_usage_allocation_identifier_getter_rejects_an_invalid_output_record() {
 fn ffi_guarded_execution_rejects_empty_slots_and_validation_without_transport() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-validation-allocation",
@@ -6148,7 +6195,9 @@ fn ffi_guarded_execution_rejects_empty_slots_and_validation_without_transport() 
 fn ffi_guarded_execution_rejects_wrong_handle_kinds_without_consuming_the_item() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-handle-kind-allocation",
@@ -6222,7 +6271,9 @@ fn ffi_guarded_execution_rejects_wrong_handle_kinds_without_consuming_the_item()
 
     let wrong_item = failed_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"not-a-batch-request-item",
@@ -6254,7 +6305,9 @@ fn ffi_guarded_execution_rejects_wrong_handle_kinds_without_consuming_the_item()
 fn ffi_guarded_execution_rejects_a_retained_item_owner_before_transport() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-owner-allocation",
@@ -6475,6 +6528,20 @@ fn ffi_get_constraints_ttlv_copies_success_and_excludes_failure_responses() {
     assert_eq!(present, 1);
     assert!(!response_ttlv.is_null());
     kmipkit_ttlv_structure_release(response_ttlv);
+
+    let mut structure_present = 0;
+    let mut constraints_structure = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_client_batch_item_response_get_constraints_structure(
+            successful_item,
+            &raw mut structure_present,
+            &raw mut constraints_structure,
+        ),
+        SUCCESS
+    );
+    assert_eq!(structure_present, 1);
+    assert!(!constraints_structure.is_null());
+    kmipkit_ttlv_structure_release(constraints_structure);
     kmipkit_client_batch_item_response_release(successful_item);
 
     let failed_item = failed_cryptographic_item(
@@ -7145,7 +7212,7 @@ fn ffi_revoke_request_and_response_are_available_to_compiled_c_consumer() {
     let item = successful_cryptographic_item(
         ClientRequest::Revoke(
             RevokeRequest::new(RevocationReason::from_raw(2)).with_unique_identifier(
-                UniqueIdentifier::TextString("revoke-request-id".to_owned()),
+                UniqueIdentifier::TextString("c-revoke-success".to_owned()),
             ),
         ),
         0x13,
@@ -7830,6 +7897,97 @@ fn ffi_reprovision_rejects_scalar_output_overlapping_identifier_struct() {
 }
 
 #[test]
+fn ffi_pkcs11_bytes_builder_and_scalar_response_getters_work() {
+    let iface_name = b"PKCS#11";
+    let corr_bytes = b"c-corr";
+    let corr_span = byte_span(corr_bytes);
+    let input_bytes = [0x11_u8, 0x22, 0x33];
+    let input_span = byte_span(&input_bytes);
+    let mut builder = ptr::null_mut();
+    assert_eq!(
+        // SAFETY: All spans point to live test buffers and the output slot is writable.
+        unsafe {
+            super::fluent_parity::kmipkit_pkcs11_builder_create_bytes_v1(
+                5,
+                4,
+                iface_name.as_ptr(),
+                u64::try_from(iface_name.len()).unwrap(),
+                &raw const corr_span,
+                &raw const input_span,
+                &raw mut builder,
+            )
+        },
+        SUCCESS
+    );
+    assert!(!builder.is_null());
+    super::fluent_parity::kmipkit_fluent_builder_release(builder);
+
+    let item = successful_cryptographic_item(
+        ClientRequest::Pkcs11(Pkcs11Request::with_function_code(4)),
+        0x33,
+        b"pkcs11-bytes-abi",
+        vec![
+            ttlv_item(0x0042_0159, 0x07, b"PKCS#11"),
+            ttlv_enumeration(0x0042_015A, 4),
+            ttlv_item(0x0042_015C, 0x08, &[0xDE, 0xAD, 0xBE, 0xEF]),
+            ttlv_enumeration(0x0042_015D, 0),
+        ],
+    );
+    let mut present = 0_u8;
+    let mut out_bytes = byte_span(&[]);
+    assert_eq!(
+        test_pointer_ffi_call!(
+            client_abi::kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes(
+                item,
+                &raw mut present,
+                &raw mut out_bytes,
+            )
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_bytes.length, 4);
+    // SAFETY: out_bytes borrows from the live response item handle.
+    assert_eq!(
+        unsafe { std::slice::from_raw_parts(out_bytes.data, 4) },
+        &[0xDE, 0xAD, 0xBE, 0xEF]
+    );
+
+    let mut fn_type = 0_u32;
+    let mut fn_val = 0_u32;
+    assert_eq!(
+        test_pointer_ffi_call!(
+            client_abi::kmipkit_client_batch_item_response_pkcs11_function(
+                item,
+                &raw mut present,
+                &raw mut fn_type,
+                &raw mut fn_val,
+            )
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(fn_type, 5);
+    assert_eq!(fn_val, 4);
+
+    let mut rc = u32::MAX;
+    assert_eq!(
+        test_pointer_ffi_call!(
+            client_abi::kmipkit_client_batch_item_response_pkcs11_return_code(
+                item,
+                &raw mut present,
+                &raw mut rc,
+            )
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(rc, 0);
+
+    kmipkit_client_batch_item_response_release(item);
+}
+
+#[test]
 fn ffi_reprovision_failure_exposes_neither_success_identifier_nor_ttlv() {
     let item = failed_cryptographic_item(
         ClientRequest::ReProvision(ReProvisionRequest::new()),
@@ -7940,7 +8098,9 @@ fn ffi_usage_allocation_ttlv_is_a_complete_ordered_caller_owned_copy() {
     let unknown_value = [0xde, 0xad, 0x00, 0xff];
     let item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"usage-allocation",
@@ -7978,7 +8138,9 @@ fn ffi_usage_allocation_ttlv_is_a_complete_ordered_caller_owned_copy() {
 fn ffi_usage_allocation_context_survives_source_item_release_in_c() {
     let item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(12).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(12).with_unique_identifier(
+                UniqueIdentifier::TextString("allocation-object".to_owned()),
+            ),
         ),
         0x11,
         b"usage-context-c-consumer",
@@ -8138,7 +8300,9 @@ fn ffi_c_consumer_executes_guarded_encrypt_over_mtls_and_reserves_cost() {
 fn ffi_guarded_encrypt_pending_retains_context_and_returns_pending_metadata() {
     let allocation_item = successful_cryptographic_item(
         ClientRequest::GetUsageAllocation(
-            GetUsageAllocationRequest::new(5).with_unique_identifier(response_fixture_uid()),
+            GetUsageAllocationRequest::new(5).with_unique_identifier(UniqueIdentifier::TextString(
+                "allocation-object".to_owned(),
+            )),
         ),
         0x11,
         b"guarded-pending-allocation",
@@ -8684,8 +8848,25 @@ fn ffi_create_split_key_getters_copy_nonempty_identifiers_and_reject_out_of_rang
         ),
         SUCCESS
     );
-    assert_eq!(first.kind, crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER);
-    assert_eq!(first.integer_value, 101);
+    assert_eq!(
+        first.kind,
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+    );
+    assert_eq!(
+        first.text_length,
+        u64::try_from(b"split-part-one".len()).expect("test identifier length fits u64")
+    );
+    // SAFETY: the live response-item handle retains the Arc-backed response containing this text.
+    assert_eq!(
+        unsafe {
+            std::slice::from_raw_parts(
+                first.text_data,
+                usize::try_from(first.text_length)
+                    .expect("response identifier length fits this test target"),
+            )
+        },
+        b"split-part-one"
+    );
 
     let mut second = empty_unique_identifier_output_v1();
     assert_eq!(
@@ -9015,17 +9196,11 @@ fn successful_pkcs11_response_item() -> *mut kmipkit_client_batch_item_response_
         0x33,
         b"pkcs11-ffi-response",
         vec![
-            ttlv_structure(
-                0x0042_0159,
-                [ttlv_item(0x0054_1234, 0x08, b"opaque-interface")],
-            ),
-            ttlv_structure(0x0042_015A, [ttlv_enumeration(0x0042_015A, 0xFFFF_1234)]),
+            ttlv_item(0x0042_0159, 0x07, b"opaque-interface"),
+            ttlv_enumeration(0x0042_015A, 0xFFFF_1234),
             ttlv_item(0x0042_00D6, 0x08, correlation),
-            ttlv_structure(
-                0x0042_015C,
-                [ttlv_item(0x0054_1235, 0x08, b"opaque-output")],
-            ),
-            ttlv_structure(0x0042_015D, [ttlv_enumeration(0x0042_015D, 0x8FFF_1234)]),
+            ttlv_item(0x0042_015C, 0x08, b"opaque-output"),
+            ttlv_enumeration(0x0042_015D, 0x8FFF_1234),
         ],
     )
 }
@@ -9681,6 +9856,10 @@ fn client_batch_readback_and_options_cover_valid_and_invalid_states() {
     );
     assert_eq!(
         kmipkit_client_batch_set_asynchronous_indicator(batch, 7),
+        ERROR_INVALID_INPUT
+    );
+    assert_eq!(
+        kmipkit_client_batch_set_asynchronous_indicator(batch, 2),
         SUCCESS
     );
 
@@ -10163,13 +10342,138 @@ fn create_result_wire_fixture() -> Vec<u8> {
                         0x0042_007c,
                         [
                             ttlv_enumeration(0x0042_0057, 2),
-                            ttlv_integer(0x0042_0094, -17),
+                            ttlv_item(0x0042_0094, 0x07, b"certified-key-abi-test"),
                         ],
                     ),
                 ],
             ),
         ],
     )
+}
+
+fn lifecycle_attribute_response_wire(operation: u32, reference_tag: u32) -> Vec<u8> {
+    let mut payload = vec![ttlv_item(0x0042_0094, 0x07, b"fluent-object")];
+    if operation == 0x0c {
+        payload.push(ttlv_enumeration(0x0042_013b, reference_tag));
+    }
+    ttlv_structure(
+        0x0042_007b,
+        [
+            ttlv_structure(
+                0x0042_007a,
+                [
+                    ttlv_structure(
+                        0x0042_0069,
+                        [ttlv_integer(0x0042_006a, 2), ttlv_integer(0x0042_006b, 1)],
+                    ),
+                    ttlv_datetime(0x0042_0092, 1),
+                    ttlv_integer(0x0042_000d, 1),
+                ],
+            ),
+            ttlv_structure(
+                0x0042_000f,
+                [
+                    ttlv_enumeration(0x0042_005c, operation),
+                    ttlv_enumeration(0x0042_007f, 0),
+                    ttlv_structure_vec(0x0042_007c, payload),
+                ],
+            ),
+        ],
+    )
+}
+
+fn execute_lifecycle_builder_over_tls(
+    builder: *mut crate::kmipkit_fluent_builder_t,
+    operation: u32,
+    limits: *mut crate::kmipkit_codec_limits_t,
+    options: *const crate::kmipkit_request_options_v1_t,
+    wire: Vec<u8>,
+) {
+    use super::fluent_parity::*;
+
+    let (client, peer) = client_with_one_response(wire);
+    let client = make_handle(
+        Kind::Client,
+        HandleValue::Client(Box::new(Mutex::new(client))),
+    );
+    let mut response = ptr::null_mut();
+    let status = if operation == 0x0b {
+        kmipkit_fluent_builder_execute_with_options_v1(
+            builder,
+            client,
+            limits,
+            options,
+            &raw mut response,
+        )
+    } else {
+        kmipkit_fluent_builder_execute_v1(builder, client, limits, &raw mut response)
+    };
+    kmipkit_client_release(client);
+    kmipkit_fluent_builder_release(builder);
+    assert_eq!(status, SUCCESS, "operation {operation:#x}");
+    peer.join().expect("peer served one response");
+    let mut item = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_batch_response_item_at(response, 0, &raw mut item),
+        SUCCESS
+    );
+    kmipkit_client_batch_item_response_release(item);
+    kmipkit_client_batch_response_release(response);
+}
+
+#[test]
+fn ffi_lifecycle_and_attribute_builders_execute_over_tls() {
+    use super::fluent_parity::*;
+
+    let identifier = import_test_identifier(b"fluent-object");
+    let reference = crate::kmipkit_attribute_reference_v1_t {
+        struct_size: c_abi_struct_size::<crate::kmipkit_attribute_reference_v1_t>(),
+        abi_version: 1,
+        kind: crate::KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+        reserved: 0,
+        tag_value: 0x0042_0057,
+        reserved2: 0,
+        vendor_identification_data: ptr::null(),
+        vendor_identification_length: 0,
+        attribute_name_data: ptr::null(),
+        attribute_name_length: 0,
+    };
+    let mut attributes_builder = ptr::null_mut();
+    assert_eq!(
+        kmipkit_get_attributes_builder_create_v1(
+            &raw const identifier,
+            &raw const reference,
+            1,
+            &raw mut attributes_builder,
+        ),
+        SUCCESS
+    );
+
+    let inherit = || timeout(0, 0, 0);
+    let options = request_options(inherit(), inherit(), inherit(), inherit());
+    let limits = default_codec_limits_handle();
+    for (operation, constructor) in [
+        (
+            0x12,
+            Some(kmipkit_activate_builder_create_v1 as extern "C" fn(_, _) -> _),
+        ),
+        (0x15, Some(kmipkit_archive_builder_create_v1)),
+        (0x14, Some(kmipkit_destroy_builder_create_v1)),
+        (0x16, Some(kmipkit_recover_builder_create_v1)),
+        (0x0b, None),
+        (0x0c, Some(kmipkit_get_attribute_list_builder_create_v1)),
+    ] {
+        let builder = if let Some(create) = constructor {
+            let mut builder = ptr::null_mut();
+            assert_eq!(create(&raw const identifier, &raw mut builder), SUCCESS);
+            builder
+        } else {
+            attributes_builder
+        };
+        let wire = lifecycle_attribute_response_wire(operation, reference.tag_value);
+        execute_lifecycle_builder_over_tls(builder, operation, limits, &raw const options, wire);
+    }
+    kmipkit_codec_limits_release(limits);
 }
 
 #[test]
@@ -10249,8 +10553,24 @@ fn ffi_create_builders_return_owned_result_with_original_wire_bytes() {
             SUCCESS
         );
         assert_eq!(
-            (present, object_type, identifier.integer_value),
-            (1, 2, -17)
+            (present, object_type, identifier.kind),
+            (1, 2, crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING)
+        );
+        assert_eq!(
+            identifier.text_length,
+            u64::try_from(b"certified-key-abi-test".len())
+                .expect("test identifier length fits u64")
+        );
+        // SAFETY: the live response-item handle retains the Arc-backed response containing this text.
+        assert_eq!(
+            unsafe {
+                std::slice::from_raw_parts(
+                    identifier.text_data,
+                    usize::try_from(identifier.text_length)
+                        .expect("response identifier length fits this test target"),
+                )
+            },
+            b"certified-key-abi-test"
         );
         let mut span = byte_span(&[]);
         assert_eq!(
@@ -11852,7 +12172,7 @@ fn client_response_extension_abi_returns_ordered_generic_ttlv_copy() {
                     ttlv_structure(
                         0x0042_007c,
                         [
-                            ttlv_integer(0x0042_0066, -17),
+                            ttlv_item(0x0042_0066, 0x07, b"private-key-abi-test"),
                             ttlv_item(0x0042_006f, 0x07, b"public-key-abi-test"),
                         ],
                     ),
@@ -12051,6 +12371,18 @@ fn listener_transport_config_v1_parses_default_and_optional_settings() {
         .expect("valid listener v1 settings parse");
     assert_eq!(configured.bind_host(), "127.0.0.1");
 
+    let mut listener = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_listener_bind_raw_tls(&raw const config, &raw mut listener),
+        SUCCESS
+    );
+    assert!(!listener.is_null());
+    assert_eq!(
+        kmipkit_client_listener_set_extension_registry_v1(listener, ptr::null_mut()),
+        SUCCESS
+    );
+    kmipkit_client_listener_release(listener);
+
     let defaults = kmipkit_listener_transport_config_v1_t {
         flags: 0,
         bind_host: byte_span(&[]),
@@ -12062,6 +12394,52 @@ fn listener_transport_config_v1_parses_default_and_optional_settings() {
     let configured = listener_transport_config_from_v1(&raw const defaults, ptr::null())
         .expect("platform trust and default listener settings parse");
     assert_eq!(configured.bind_host(), "127.0.0.1");
+}
+
+#[test]
+fn key_wrapping_information_copies_optional_cryptographic_parameters() {
+    let mut fields: crate::kmipkit_cryptographic_parameters_fields_v1_t =
+        // SAFETY: every field in this versioned record has a valid zero representation.
+        unsafe { std::mem::zeroed() };
+    fields.struct_size = u32::try_from(std::mem::size_of::<
+        crate::kmipkit_cryptographic_parameters_fields_v1_t,
+    >())
+    .expect("cryptographic parameter record size fits the ABI field");
+    fields.abi_version = 1;
+    let mut parameters = ptr::null_mut();
+    // SAFETY: `fields` is an initialized, aligned input record and `parameters` is writable.
+    assert_eq!(
+        unsafe {
+            super::super::cryptographic_parameters::kmipkit_cryptographic_parameters_from_fields_v1(
+                &raw const fields,
+                &raw mut parameters,
+            )
+        },
+        SUCCESS
+    );
+
+    let uid_value = UniqueIdentifier::TextString("wrapping-key".to_owned());
+    let mut uid = empty_unique_identifier_output_v1();
+    assert!(super::write_unique_identifier_v1(&raw mut uid, Some(&uid_value)).is_ok());
+    let mut builder = ptr::null_mut();
+    assert_eq!(
+        super::fluent_parity::kmipkit_key_wrapping_specification_builder_create(
+            1,
+            &raw mut builder,
+        ),
+        SUCCESS
+    );
+    assert_eq!(
+        super::fluent_parity::kmipkit_key_wrapping_specification_builder_set_key_information_v1(
+            builder,
+            1,
+            &raw const uid,
+            parameters,
+        ),
+        SUCCESS
+    );
+    super::fluent_parity::kmipkit_key_wrapping_specification_builder_release(builder);
+    super::super::cryptographic_parameters::kmipkit_cryptographic_parameters_release(parameters);
 }
 
 unsafe extern "C" fn coverage_discover_versions_v1(
@@ -12271,7 +12649,6 @@ fn server_request_handler_adapters_v1_and_v2_cover_all_operations() {
 }
 
 static COVERAGE_SUPPORTED_VERSIONS: [u32; 1] = [0x0002_0001];
-static COVERAGE_VENDOR_IDENTIFICATION: &[u8] = b"KMIPKit";
 
 fn assert_v1_v2_missing_callbacks_are_rejected(
     v1: &mut CServerRequestHandlerAdapterV1,
@@ -12434,8 +12811,8 @@ unsafe extern "C" fn coverage_set_role_v5(
     unsafe {
         output_role.write(target_role);
         output_vendor.write(kmipkit_byte_span_v1_t {
-            data: COVERAGE_VENDOR_IDENTIFICATION.as_ptr(),
-            length: COVERAGE_VENDOR_IDENTIFICATION.len() as u64,
+            data: ptr::null(),
+            length: 0,
         });
     }
     0
@@ -12499,8 +12876,7 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
     );
     let discover = ServerDiscoverVersionsRequest::new(vec![ProtocolVersion::V2_1]);
     let query = ServerQueryRequest::new(vec![QueryFunction::from_raw(1)]);
-    let role = SetEndpointRoleRequest::new(EndpointRole::CLIENT)
-        .with_vendor_identification("request-vendor");
+    let role = SetEndpointRoleRequest::new(EndpointRole::CLIENT);
 
     let v3 = kmipkit_server_request_handler_v3_t {
         struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v3_t>(),
@@ -12537,6 +12913,9 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
         handler_v4: Some(v4),
         handler_v5: Some(v5),
         handler_v6: None,
+        handler_v7: None,
+        handler_v8: None,
+        handler_v9: None,
         current_batch_item_id: None,
     };
 
@@ -12552,7 +12931,6 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
     assert!(adapter.handle_query(&query).is_ok());
     let response = adapter.handle_set_endpoint_role(&role).unwrap();
     assert_eq!(response.endpoint_role(), Some(EndpointRole::CLIENT));
-    assert_eq!(response.vendor_identification(), Some("KMIPKit"));
 
     adapter
         .handler_v4
@@ -12573,4 +12951,537 @@ fn server_request_handler_adapter_v3_exercises_v4_and_v5_callbacks() {
     assert!(adapter.handle_put(&put).is_err());
     assert!(adapter.handle_query(&query).is_err());
     assert!(adapter.handle_set_endpoint_role(&role).is_err());
+}
+
+#[test]
+fn ffi_async_response_v1_and_entry_accessors_cover_all_async_ops() {
+    use kmipkit_protocol::{CancelRequest, PollRequest, ProcessRequest, QueryAsyncRequestsRequest};
+
+    fn response_with_payload(
+        operation: u32,
+        unique_id: &[u8],
+        result_status: u32,
+        extra_item_fields: &[Vec<u8>],
+        payload_fields: Option<Vec<Vec<u8>>>,
+    ) -> Vec<u8> {
+        let protocol_version = ttlv_structure(
+            0x0042_0069,
+            [ttlv_integer(0x0042_006A, 2), ttlv_integer(0x0042_006B, 1)],
+        );
+        let header = ttlv_structure(
+            0x0042_007A,
+            [
+                protocol_version,
+                ttlv_datetime(0x0042_0092, 1),
+                ttlv_integer(0x0042_000D, 1),
+            ],
+        );
+        let mut fields = vec![
+            ttlv_enumeration(0x0042_005C, operation),
+            ttlv_item(0x0042_0093, 0x08, unique_id),
+            ttlv_enumeration(0x0042_007F, result_status),
+        ];
+        fields.extend(extra_item_fields.iter().cloned());
+        if let Some(payload) = payload_fields {
+            fields.push(ttlv_structure_vec(0x0042_007C, payload));
+        }
+        let item = ttlv_structure_vec(0x0042_000F, fields);
+        ttlv_structure(0x0042_007B, [header, item])
+    }
+
+    // 1. Cancel v1
+    let cancel_wire = response_with_payload(
+        0x19,
+        b"cancel-id",
+        0,
+        &[],
+        Some(vec![
+            ttlv_item(0x0042_0006, 0x08, b"corr-cancel"),
+            ttlv_enumeration(0x0042_0012, 1),
+        ]),
+    );
+    let cancel_resp = execute_single_abi_response(
+        ClientRequest::Cancel(CancelRequest::new(b"corr-cancel")),
+        b"cancel-id",
+        cancel_wire,
+    )
+    .expect("Cancel response executes cleanly");
+    let cancel_item = client_batch_item_response_from(cancel_resp);
+    let mut present = 0u8;
+    let mut out_async = crate::kmipkit_client_async_operation_response_v1_t::default();
+    // SAFETY: valid owned response item handle and aligned non-overlapping outputs.
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_cancel_v1(
+                cancel_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x19);
+    assert_eq!(out_async.has_cancellation_result, 1);
+    assert_eq!(out_async.cancellation_result, 1);
+    assert_eq!(out_async.has_asynchronous_correlation_value, 1);
+    // Calling poll_v1 on a Cancel item leaves out_present = 0
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_poll_v1(
+                cancel_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(present, 0);
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_cancel_v1(
+                cancel_item,
+                ptr::null_mut(),
+                &raw mut out_async,
+            )
+        },
+        ERROR_INVALID_INPUT
+    );
+    kmipkit_client_batch_item_response_release(cancel_item);
+
+    // 2. Poll v1 (Pending + correlation)
+    let poll_wire = response_with_payload(
+        0x1A,
+        b"poll-id",
+        2,
+        &[ttlv_item(0x0042_0006, 0x08, b"corr-poll")],
+        None,
+    );
+    let poll_resp = execute_single_abi_response(
+        ClientRequest::Poll(PollRequest::new(b"corr-poll")),
+        b"poll-id",
+        poll_wire,
+    )
+    .expect("Pending Poll response maps cleanly");
+    let poll_item = client_batch_item_response_from(poll_resp);
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_poll_v1(
+                poll_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x1A);
+    assert_eq!(out_async.is_pending, 1);
+    assert_eq!(out_async.has_asynchronous_correlation_value, 1);
+    kmipkit_client_batch_item_response_release(poll_item);
+
+    // 3. Process v1 (Completed with empty Response Payload per §6.1.39 Table 279)
+    let process_wire = response_with_payload(0x3A, b"proc-id", 0, &[], Some(vec![]));
+    let process_resp = execute_single_abi_response(
+        ClientRequest::Process(ProcessRequest::new(b"corr-proc")),
+        b"proc-id",
+        process_wire,
+    )
+    .expect("Completed Process response maps cleanly");
+    let process_item = client_batch_item_response_from(process_resp);
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_process_v1(
+                process_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x3A);
+    assert_eq!(out_async.is_pending, 0);
+    assert_eq!(out_async.has_response_payload, 1);
+    assert_eq!(out_async.response_payload_member_count, 0);
+    kmipkit_client_batch_item_response_release(process_item);
+
+    // 4. Query Asynchronous Requests v1 + entries + entry_metadata_v1 + entry_batch_item_ttlv_v1
+    let entry_corr = kmipkit_ttlv::KmipTag::AsynchronousCorrelationValue.as_u32();
+    let entry_op = kmipkit_ttlv::KmipTag::Operation.as_u32();
+    let entry_sub = kmipkit_ttlv::KmipTag::SubmissionDate.as_u32();
+    let entry_stage = kmipkit_ttlv::KmipTag::ProcessingStage.as_u32();
+    let entry_status = kmipkit_ttlv::KmipTag::ResultStatus.as_u32();
+    let entry_reason = kmipkit_ttlv::KmipTag::ResultReason.as_u32();
+    let entry_msg = kmipkit_ttlv::KmipTag::ResultMessage.as_u32();
+    let async_entry_tag = kmipkit_ttlv::KmipTag::AsynchronousRequest.as_u32();
+
+    let mut sub_bytes = [0u8; 8];
+    sub_bytes.copy_from_slice(&1_700_000_000i64.to_be_bytes());
+    let entry_payload = ttlv_structure(
+        async_entry_tag,
+        [
+            ttlv_item(entry_corr, 0x08, b"job-42"),
+            ttlv_enumeration(entry_op, 0x01),
+            ttlv_item(entry_sub, 0x0B, &sub_bytes),
+            ttlv_enumeration(entry_stage, 2),
+            ttlv_enumeration(entry_status, 0),
+            ttlv_enumeration(entry_reason, 1),
+            ttlv_item(entry_msg, 0x07, b"ready"),
+            ttlv_structure(
+                0x0042_000F,
+                [
+                    ttlv_enumeration(entry_op, 0x01),
+                    ttlv_enumeration(entry_status, 0),
+                ],
+            ),
+        ],
+    );
+    let qar_wire = response_with_payload(0x39, b"qar-id", 0, &[], Some(vec![entry_payload]));
+    let qar_resp = execute_single_abi_response(
+        ClientRequest::QueryAsynchronousRequests(QueryAsyncRequestsRequest::new()),
+        b"qar-id",
+        qar_wire,
+    )
+    .expect("QueryAsynchronousRequests response maps cleanly");
+    let qar_item = client_batch_item_response_from(qar_resp);
+
+    assert_eq!(
+        unsafe {
+            kmipkit_client_batch_item_response_query_async_requests_v1(
+                qar_item,
+                &raw mut present,
+                &raw mut out_async,
+            )
+        },
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(out_async.operation, 0x39);
+    assert_eq!(out_async.is_pending, 0);
+
+    let mut count = 0u64;
+    assert_eq!(
+        kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+            qar_item,
+            &raw mut present,
+            &raw mut count,
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert_eq!(count, 1);
+
+    let mut entry = ptr::null_mut();
+    assert_eq!(
+        kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+            qar_item,
+            0,
+            &raw mut present,
+            &raw mut entry,
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert!(!entry.is_null());
+
+    let mut meta = crate::kmipkit_async_request_entry_v1_t::default();
+    assert_eq!(
+        unsafe { kmipkit_async_request_entry_metadata_v1(entry, &raw mut meta) },
+        SUCCESS
+    );
+    assert_eq!(meta.operation, 0x01);
+    assert_eq!(meta.processing_stage, 2);
+    assert_eq!(meta.submission_date, 1_700_000_000);
+    assert_eq!(meta.has_result_status, 1);
+    assert_eq!(meta.result_status, 0);
+    assert_eq!(meta.has_result_reason, 1);
+    assert_eq!(meta.result_reason, 1);
+    assert_eq!(meta.has_result_message, 1);
+    assert_eq!(meta.has_batch_item, 1);
+    assert_eq!(meta.asynchronous_correlation_value.length, 6);
+
+    let mut bi_struct = ptr::null_mut();
+    assert_eq!(
+        kmipkit_async_request_entry_batch_item_ttlv_v1(entry, &raw mut present, &raw mut bi_struct),
+        SUCCESS
+    );
+    assert_eq!(present, 1);
+    assert!(!bi_struct.is_null());
+    kmipkit_ttlv_structure_release(bi_struct);
+    kmipkit_async_request_entry_release(entry);
+
+    // Out-of-bounds entry_at_v1 returns present = 0 with SUCCESS
+    assert_eq!(
+        kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+            qar_item,
+            99,
+            &raw mut present,
+            &raw mut entry,
+        ),
+        SUCCESS
+    );
+    assert_eq!(present, 0);
+    kmipkit_client_batch_item_response_release(qar_item);
+}
+
+unsafe extern "C" fn coverage_query_v7(
+    _user_data: *mut core::ffi::c_void,
+    _item: *const kmipkit_server_request_item_view_v1_t,
+    _flags: u32,
+    output: *mut kmipkit_s2c_capabilities_v3_t,
+    _result: *mut kmipkit_s2c_operation_result_v1_t,
+) -> u32 {
+    u32::from(output.is_null())
+}
+
+unsafe extern "C" fn coverage_notify_v7(
+    _user_data: *mut core::ffi::c_void,
+    _item: *const kmipkit_server_request_item_view_v1_t,
+    uid: *const kmipkit_unique_identifier_v1_t,
+    attributes: *const u8,
+    attributes_length: u64,
+    deleted: *const u8,
+    deleted_length: u64,
+    _result: *mut kmipkit_s2c_operation_result_v1_t,
+) -> u32 {
+    u32::from(
+        uid.is_null()
+            || attributes.is_null()
+            || attributes_length == 0
+            || deleted.is_null()
+            || deleted_length == 0,
+    )
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn s2c_capabilities_v3_copies_every_borrowed_field() {
+    let structure = make_handle(Kind::Structure, HandleValue::Structure(Structure::new()));
+    let structures = [structure];
+    let numbers = [7_u32];
+    let namespace = b"urn:kmipkit:coverage";
+    let namespaces = [kmipkit_byte_span_v1_t {
+        data: namespace.as_ptr(),
+        length: namespace.len() as u64,
+    }];
+    let v1 = kmipkit_s2c_capabilities_v1_t {
+        struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v1_t>(),
+        abi_version: 1,
+        operations: ptr::null(),
+        operations_count: 0,
+        object_types: ptr::null(),
+        object_types_count: 0,
+        vendor_identification_data: ptr::null(),
+        vendor_identification_length: 0,
+        extension_tags: ptr::null(),
+        extension_tags_count: 0,
+        reserved: 0,
+    };
+    let v2 = kmipkit_s2c_capabilities_v2_t {
+        struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v2_t>(),
+        abi_version: 2,
+        base: v1,
+        extension_information: ptr::null(),
+        extension_information_count: 0,
+        reserved: 0,
+    };
+    let v3 = kmipkit_s2c_capabilities_v3_t {
+        struct_size: c_abi_struct_size::<kmipkit_s2c_capabilities_v3_t>(),
+        abi_version: 3,
+        base: v2,
+        server_information: structure,
+        application_namespaces: namespaces.as_ptr(),
+        application_namespaces_count: 1,
+        attestation_types_count: 1,
+        attestation_types: numbers.as_ptr(),
+        rng_parameters: structures.as_ptr(),
+        rng_parameters_count: 1,
+        profile_information_count: 1,
+        profile_information: structures.as_ptr(),
+        validation_information: structures.as_ptr(),
+        validation_information_count: 1,
+        capability_information_count: 1,
+        capability_information: structures.as_ptr(),
+        client_registration_methods: numbers.as_ptr(),
+        client_registration_methods_count: 1,
+        reserved: 0,
+        defaults_information: structure,
+        protection_storage_masks: structure,
+        credential_information: structures.as_ptr(),
+        credential_information_count: 1,
+        reserved2: 0,
+    };
+
+    let capabilities = parse_s2c_capabilities_v3(&raw const v3).unwrap();
+    assert!(capabilities.server_information().is_some());
+    assert_eq!(
+        capabilities.application_namespaces(),
+        &["urn:kmipkit:coverage"]
+    );
+    assert_eq!(capabilities.attestation_types(), &[7]);
+    assert_eq!(capabilities.rng_parameters().count(), 1);
+    assert_eq!(capabilities.profile_information().count(), 1);
+    assert_eq!(capabilities.validation_information().count(), 1);
+    assert_eq!(capabilities.capability_information().count(), 1);
+    assert_eq!(capabilities.client_registration_methods(), &[7]);
+    assert!(capabilities.defaults_information().is_some());
+    assert!(capabilities.protection_storage_masks().is_some());
+    assert_eq!(capabilities.credential_information().count(), 1);
+
+    assert!(matches!(
+        parse_s2c_capabilities_v3(ptr::null()),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    let mut malformed = v3;
+    malformed.struct_size -= 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.abi_version = 2;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.reserved = 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.reserved2 = 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+
+    malformed = v3;
+    malformed.application_namespaces = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.application_namespaces_count = MAX_S2C_CAPABILITY_ITEMS + 1;
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_RESOURCE_LIMIT)
+    ));
+    let invalid_utf8 = [0xFF_u8];
+    let invalid_span = [kmipkit_byte_span_v1_t {
+        data: invalid_utf8.as_ptr(),
+        length: invalid_utf8.len() as u64,
+    }];
+    malformed = v3;
+    malformed.application_namespaces = invalid_span.as_ptr();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+
+    malformed = v3;
+    malformed.attestation_types = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.rng_parameters = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.profile_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.validation_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.capability_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.client_registration_methods = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    malformed = v3;
+    malformed.credential_information = ptr::null();
+    assert!(matches!(
+        parse_s2c_capabilities_v3(&raw const malformed),
+        Err(ERROR_INVALID_INPUT)
+    ));
+    release(structure, Kind::Structure);
+}
+
+#[test]
+fn s2c_v7_adapter_forwards_notify_and_query_v3() {
+    use kmipkit_client::ServerRequestHandler;
+    use kmipkit_protocol::{QueryFunction, ServerNotifyRequest, ServerQueryRequest};
+
+    let v3 = kmipkit_server_request_handler_v3_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v3_t>(),
+        abi_version: 3,
+        user_data: ptr::null_mut(),
+        handle_discover_versions: None,
+        handle_notify: None,
+        handle_put: None,
+        handle_query: None,
+        handle_set_endpoint_role: None,
+    };
+    let v5 = kmipkit_server_request_handler_v5_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v5_t>(),
+        abi_version: 5,
+        user_data: ptr::null_mut(),
+        handle_discover_versions: None,
+        handle_notify: None,
+        handle_put: None,
+        handle_query: None,
+        handle_set_endpoint_role: None,
+    };
+    let v6 = kmipkit_server_request_handler_v6_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v6_t>(),
+        abi_version: 6,
+        base: v5,
+        handle_query: None,
+    };
+    let v7 = kmipkit_server_request_handler_v7_t {
+        struct_size: c_abi_struct_size::<kmipkit_server_request_handler_v7_t>(),
+        abi_version: 7,
+        base: v6,
+        handle_query_v3: Some(coverage_query_v7),
+        handle_notify_v2: Some(coverage_notify_v7),
+    };
+    let mut adapter = CServerRequestHandlerAdapterV3 {
+        handler: v3,
+        handler_v4: None,
+        handler_v5: Some(v5),
+        handler_v6: Some(v6),
+        handler_v7: Some(v7),
+        handler_v8: None,
+        handler_v9: None,
+        current_batch_item_id: Some(vec![1, 2, 3]),
+    };
+
+    let query = ServerQueryRequest::new(vec![QueryFunction::from_raw(1)]);
+    assert!(adapter.handle_query(&query).is_ok());
+    let notify = ServerNotifyRequest::new(
+        "coverage-object".into(),
+        Some(Structure::new()),
+        vec![Structure::new()],
+    );
+    assert!(adapter.handle_notify(&notify).is_ok());
 }

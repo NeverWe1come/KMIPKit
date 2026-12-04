@@ -13,6 +13,7 @@ const CREATE_SPLIT_KEY_OPERATION: u32 = 0x0000_0028;
 const SUCCESS: u32 = 0;
 const OPERATION_FAILED: u32 = 1;
 const OPERATION_PENDING: u32 = 2;
+const OPERATION_UNDONE: u32 = 3;
 
 const OBJECT_TYPE: u32 = 0x0042_0057;
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
@@ -420,22 +421,38 @@ fn table_193_prime_field_size_remains_optional_for_other_methods_and_future_valu
 fn response_preserves_repeated_identifiers_and_wire_order() {
     let payload = structure([
         item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
-        item(UNIQUE_IDENTIFIER, Value::integer(23)),
-        item(UNIQUE_IDENTIFIER, Value::enumeration(0x8000_0024)),
-        item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-2".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-3".to_owned())),
     ]);
     let response = response_message(SUCCESS, None, None, Some(payload));
-    let typed = decode_response(&response).expect("one or more identifiers form a success");
+    let typed =
+        decode_response(&response).expect("one or more TextString identifiers form a success");
 
     assert_eq!(
         typed.unique_identifiers(),
         &[
             UniqueIdentifier::TextString("part-1".to_owned()),
-            UniqueIdentifier::Integer(23),
-            UniqueIdentifier::Enumeration(0x8000_0024),
-            UniqueIdentifier::TextString("part-1".to_owned()),
+            UniqueIdentifier::TextString("part-2".to_owned()),
+            UniqueIdentifier::TextString("part-3".to_owned()),
         ]
     );
+
+    let duplicate_payload = structure([
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-2".to_owned())),
+        item(UNIQUE_IDENTIFIER, Value::text_string("part-1".to_owned())),
+    ]);
+    let duplicate_response = response_message(SUCCESS, None, None, Some(duplicate_payload));
+    assert_eq!(
+        decode_response(&duplicate_response),
+        Err(CreateSplitKeyError::MalformedSuccessPayload)
+    );
+
+    let non_text = structure([
+        item(UNIQUE_IDENTIFIER, Value::integer(23)),
+        item(UNIQUE_IDENTIFIER, Value::enumeration(0x8000_0024)),
+    ]);
+    assert!(decode_response(&response_message(SUCCESS, None, None, Some(non_text))).is_err());
 }
 
 #[test]
@@ -459,23 +476,15 @@ fn successful_response_requires_identifiers_and_rejects_wrong_identifier_types()
 }
 
 #[test]
-fn pending_response_requires_and_preserves_its_non_failure_payload() {
-    let response = response_message(
-        OPERATION_PENDING,
-        None,
-        None,
-        Some(structure([item(
-            UNIQUE_IDENTIFIER,
-            Value::text_string("pending-part".to_owned()),
-        )])),
-    );
-    let typed = decode_response(&response).expect("Pending retains its required Table 194 payload");
+fn pending_and_undone_responses_do_not_require_created_identifiers() {
+    for status in [OPERATION_PENDING, OPERATION_UNDONE] {
+        let response = response_message(status, None, None, Some(structure([])));
+        let typed = decode_response(&response)
+            .expect("only a Success payload must carry the created identifiers");
 
-    assert_eq!(typed.result().status().raw(), OPERATION_PENDING);
-    assert_eq!(
-        typed.unique_identifiers(),
-        &[UniqueIdentifier::TextString("pending-part".to_owned())]
-    );
+        assert_eq!(typed.result().status().raw(), status);
+        assert_eq!(typed.unique_identifiers(), []);
+    }
 }
 
 #[test]

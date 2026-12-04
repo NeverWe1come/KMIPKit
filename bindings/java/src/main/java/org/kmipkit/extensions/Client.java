@@ -15,9 +15,20 @@ import org.jspecify.annotations.Nullable;
 /** Production KMIP client constructed from validated transport and extension configurations. */
 public final class Client implements AutoCloseable {
     private final NativeHandle handle;
+    private final @Nullable ProtocolVersion protocolVersion;
 
-    private Client(long nativeHandle) {
+    static Client fromNativeHandle(long nativeHandle) {
+        return new Client(nativeHandle, null);
+    }
+
+    private Client(long nativeHandle, @Nullable ProtocolVersion protocolVersion) {
         handle = NativeHandle.owned(nativeHandle, NativeExtensionRegistry.CLIENT);
+        this.protocolVersion = protocolVersion;
+    }
+
+    /** Returns the configured KMIP protocol version when created via {@link #create}. */
+    public @Nullable ProtocolVersion protocolVersion() {
+        return protocolVersion;
     }
 
     /** Creates a client; construction validates configuration and performs no network exchange. */
@@ -31,7 +42,25 @@ public final class Client implements AutoCloseable {
             long transportConfiguration = transport.nativeHandleOwner().transfer();
             return NativeExtensionRegistry.clientCreate(extensionConfiguration, transportConfiguration);
         });
-        return new Client(nativeClient);
+        return new Client(nativeClient, extensions.protocolVersion());
+    }
+
+    /** Consumes this client to receive requests on its existing raw TTLV/TLS socket. */
+    public RoleReversedSession reverseEndpointRole(CodecLimits limits)
+            throws ClientOperationException {
+        return reverseEndpointRole(limits, null);
+    }
+
+    /** Reverses the endpoint role with exchange-local timeout overrides. */
+    public RoleReversedSession reverseEndpointRole(CodecLimits limits, @Nullable RequestOptions options)
+            throws ClientOperationException {
+        if (limits == null) {
+            throw new InvalidInputException("codec limits are required");
+        }
+        long[] nativeLimits = NativeExtensionRegistry.codecLimitValues(limits);
+        long[] nativeTimeouts = options == null ? null : timeoutValues(options);
+        return RoleReversedSession.fromNativeHandle(
+                NativeExtensionRegistry.clientReverseEndpointRole(handle.transfer(), nativeLimits, nativeTimeouts));
     }
 
     /** Executes one caller-ordered typed batch using the canonical TTLV codec limits. */

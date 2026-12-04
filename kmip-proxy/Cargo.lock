@@ -1349,6 +1349,7 @@ dependencies = [
  "kmipkit-protocol",
  "kmipkit-transport",
  "kmipkit-ttlv",
+ "openssl",
  "quick-xml",
  "zeroize",
 ]

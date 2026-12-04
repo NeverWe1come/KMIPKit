@@ -404,6 +404,26 @@ impl DeviceCredential {
     }
 }
 
+impl OneTimePasswordCredential {
+    /// Validates and takes ownership of an OTP Credential Value Structure.
+    ///
+    /// The original child order and unknown children are retained.
+    ///
+    /// # Errors
+    ///
+    /// Returns a payload-free error when a Table 414 field (`Username`,
+    /// optional `Password`, required `One-Time Password`) is missing,
+    /// duplicated, malformed, or out of order.
+    pub fn try_from_ttlv(tree: Structure) -> Result<Self, CredentialValidationError> {
+        Self::validate_view(&tree.view())?;
+        Ok(Self { tree })
+    }
+
+    pub(super) fn validate_view(view: &StructureView<'_>) -> Result<(), CredentialValidationError> {
+        validation::validate_fields(view, OTP_RULES, &[])
+    }
+}
+
 fn validate_ticket(tree: &Structure) -> Result<(), CredentialValidationError> {
     for field in tree.view().children() {
         if field.tag().raw() != TICKET {

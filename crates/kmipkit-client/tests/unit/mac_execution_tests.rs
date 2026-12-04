@@ -98,7 +98,10 @@ fn request() -> ClientRequest {
 fn response(status: u32, reason: Option<u32>) -> Vec<u8> {
     let payload = (status == SUCCESS).then(|| {
         test_structure([
-            test_item(UNIQUE_IDENTIFIER, Value::text_string("mac-key".to_owned())),
+            test_item(
+                UNIQUE_IDENTIFIER,
+                Value::text_string("mac-test-key".to_owned()),
+            ),
             test_item(MAC_DATA, Value::byte_string(vec![0x00, 0x80, 0xFF])),
             test_item(
                 GENERIC_RESPONSE_TAG,
@@ -136,8 +139,8 @@ fn batch_response_bytes() -> Vec<u8> {
     };
     let tree = test_structure([
         test_item(RESPONSE_HEADER, Value::structure(header)),
-        response_item(b"mac-1", "key-1", b"one"),
-        response_item(b"mac-2", "key-2", b"two"),
+        response_item(b"mac-1", "mac-test-key", b"one"),
+        response_item(b"mac-2", "mac-test-key", b"two"),
     ]);
     crate::execute::encode_message_for_test(tree, &CodecLimits::defaults())
         .expect("two MAC batch responses form a valid message")

@@ -57152,7 +57152,7 @@
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_malformed_certificate_request_type_when_request_value_is_present",
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_malformed_certificate_type_attribute_when_request_fields_are_omitted",
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_omitted_certify_certificate_type_when_attribute_missing",
-        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_omitted_certify_request_value_without_unique_identifier",
+        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_accepts_omitted_certify_request_value_without_unique_identifier",
         "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs"
       ],
       "payload_tables": [
@@ -98545,7 +98545,7 @@
         "crates/kmipkit-protocol/src/profile.rs"
       ],
       "verification_refs": [
-        "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::request_without_request_value_requires_public_key_identifier_and_certificate_type_attribute",
+        "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::request_without_request_value_uses_id_placeholder_and_requires_certificate_type_attribute",
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_maps_omitted_certify_certificate_request_object_as_optional_capability"
       ],
       "negative_verification_required": false,
@@ -98585,13 +98585,13 @@
       ],
       "verification_refs": [
         "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs",
-        "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::request_without_request_value_rejects_id_placeholder_as_public_key_identifier",
+        "crates/kmipkit-protocol/tests/unit/certify_operation_tests.rs::request_without_request_value_accepts_explicit_id_placeholder",
         "crates/kmipkit-client/tests/unit/certify_execution_tests.rs",
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_maps_omitted_certify_request_identifier_as_required_behavior",
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_accepts_omitted_certify_request_value_with_explicit_unique_identifier",
-        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_omitted_certify_request_value_without_unique_identifier",
-        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_id_placeholder_for_omitted_certify_request_value",
-        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_malformed_certify_identifier_for_omitted_request_value",
+        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_accepts_omitted_certify_request_value_without_unique_identifier",
+        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_accepts_id_placeholder_and_integer_for_omitted_certify_request_value",
+        "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_rejects_repeated_certify_identifier_for_omitted_request_value",
         "crates/kmipkit-protocol/tests/support/profile_unit.rs::profile_accepts_certify_request_value_without_unique_identifier"
       ],
       "negative_verification_required": false,

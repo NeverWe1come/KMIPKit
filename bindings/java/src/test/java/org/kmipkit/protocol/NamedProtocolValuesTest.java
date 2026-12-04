@@ -90,7 +90,7 @@ final class NamedProtocolValuesTest {
         }
 
         assertEquals(64, enumerationCount);
-        assertEquals(998, valueCount);
+        assertEquals(1005, valueCount);
         assertEquals(
                 Set.of("OpaqueDataType", "Pkcs11Function", "Pkcs11ReturnCode"),
                 emptyEnumerations);

@@ -105,6 +105,33 @@ pub(crate) fn response_context_from_framing(
     }
 }
 
+/// Validates that a `Success` response to a multipart initialization request
+/// (`Init Indicator = true` and `Final Indicator` false or omitted) carries a
+/// non-empty `Correlation Value`.
+///
+/// # Errors
+///
+/// Returns [`CryptographicOperationErrorKind::MalformedPayload`] when
+/// `requires_correlation` is true on a successful response and `Correlation Value`
+/// is missing or empty.
+#[doc(hidden)]
+pub fn validate_multipart_init_correlation_value(
+    status_raw: u32,
+    requires_correlation: bool,
+    correlation_value: Option<&crate::SecretBytes>,
+) -> Result<(), CryptographicOperationError> {
+    if status_raw != 0 || !requires_correlation {
+        return Ok(());
+    }
+    let valid = correlation_value.is_some_and(|bytes| bytes.with_bytes(|raw| !raw.is_empty()));
+    valid.then_some(()).ok_or_else(|| {
+        CryptographicOperationError::new(
+            "cryptographic operation",
+            CryptographicOperationErrorKind::MalformedPayload,
+        )
+    })
+}
+
 /// A sanitized error while converting a typed cryptographic operation model.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -214,12 +241,7 @@ fn model_error(error: ModelError) -> ProtocolError {
 }
 
 pub(crate) fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
 pub(crate) fn validate_parameters(parameters: &Structure) -> Result<(), ProtocolError> {
@@ -360,13 +382,11 @@ impl OwnedResponseTtlv {
     }
 }
 
-pub(crate) fn parse_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        _ => None,
-    })
+pub(crate) fn parse_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 pub(crate) fn parse_secret(field: &Item) -> Option<SecretBytes> {
@@ -382,11 +402,14 @@ pub(crate) fn parse_required_identifier(
     slot: &mut Option<UniqueIdentifier>,
     field: &Item,
     operation: &'static str,
+    version: crate::ProtocolVersion,
 ) -> Result<(), CryptographicOperationError> {
     if slot.is_some() {
         return Err(unique_identifier_shape_error(operation));
     }
-    *slot = Some(parse_identifier(field).ok_or_else(|| unique_identifier_shape_error(operation))?);
+    *slot = Some(
+        parse_identifier(field, version).ok_or_else(|| unique_identifier_shape_error(operation))?,
+    );
     Ok(())
 }
 
@@ -481,6 +504,7 @@ pub(crate) fn parse_operation_output_payload(
     payload: &StructureView<'_>,
     output_tag: u32,
     operation: &'static str,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedOperationOutputPayload, CryptographicOperationError> {
     let mut unique_identifier = None;
     let mut output_data = None;
@@ -489,7 +513,7 @@ pub(crate) fn parse_operation_output_payload(
     for field in payload.children() {
         match field.tag().raw() {
             UNIQUE_IDENTIFIER => {
-                parse_required_identifier(&mut unique_identifier, field, operation)?;
+                parse_required_identifier(&mut unique_identifier, field, operation, version)?;
             }
             tag if tag == output_tag => {
                 parse_optional_secret(&mut output_data, field, operation)?;

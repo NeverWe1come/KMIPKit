@@ -149,16 +149,14 @@ fn test_endpoint_role_constants_and_raw() {
 
 #[test]
 fn test_set_endpoint_role_request_encoding() {
-    let request =
-        SetEndpointRoleRequest::new(EndpointRole::SERVER).with_vendor_identification("AcmeCorp");
+    let request = SetEndpointRoleRequest::new(EndpointRole::SERVER);
 
     assert_eq!(request.endpoint_role(), EndpointRole::SERVER);
-    assert_eq!(request.vendor_identification(), Some("AcmeCorp"));
 
     let payload = request.to_ttlv_payload().expect("payload build succeeds");
     let binding = payload.view();
     let items = binding.children();
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 1);
     assert_eq!(items[0].tag().raw(), 0x0042_0151); // Endpoint Role
     assert_eq!(
         items[0].with_value(|v| match v {
@@ -166,14 +164,6 @@ fn test_set_endpoint_role_request_encoding() {
             _ => None,
         }),
         Some(2)
-    );
-    assert_eq!(items[1].tag().raw(), 0x0042_009D); // Vendor Identification
-    assert_eq!(
-        items[1].with_value(|v| match v {
-            kmipkit_ttlv::ValueView::TextString(s) => Some(s.to_string()),
-            _ => None,
-        }),
-        Some("AcmeCorp".to_string())
     );
 }
 
@@ -235,20 +225,104 @@ fn test_endpoint_role_helpers_and_formatting() {
 
 #[test]
 fn test_set_endpoint_role_response_builders_and_payloads() {
-    let resp = SetEndpointRoleResponse::success(EndpointRole::CLIENT, Some("VendorX".to_string()));
+    let resp = SetEndpointRoleResponse::success(EndpointRole::CLIENT);
     assert_eq!(resp.endpoint_role(), Some(EndpointRole::CLIENT));
-    assert_eq!(resp.vendor_identification(), Some("VendorX"));
 
     let ttlv = resp.to_ttlv_payload().expect("to_ttlv_payload succeeds");
     let view = ttlv.view();
-    assert_eq!(view.children().len(), 2);
+    assert_eq!(view.children().len(), 1);
 
-    let resp_no_vendor = SetEndpointRoleResponse::success(EndpointRole::SERVER, None);
-    assert_eq!(resp_no_vendor.vendor_identification(), None);
-    let ttlv_no_vendor = resp_no_vendor
+    let resp_server = SetEndpointRoleResponse::success(EndpointRole::SERVER);
+    assert_eq!(resp_server.endpoint_role(), Some(EndpointRole::SERVER));
+    let ttlv_server = resp_server
         .to_ttlv_payload()
         .expect("to_ttlv_payload succeeds");
-    assert_eq!(ttlv_no_vendor.view().children().len(), 1);
+    assert_eq!(ttlv_server.view().children().len(), 1);
+}
+
+#[test]
+fn strict_endpoint_role_contract_rejects_nonstandard_payloads() {
+    use crate::set_endpoint_role::SetEndpointRoleError;
+
+    let success = SetEndpointRoleResponse::success(EndpointRole::CLIENT);
+    let strict_payload = success
+        .to_ttlv_payload_strict()
+        .expect("assigned role has a standard payload");
+    assert_eq!(strict_payload.view().children().len(), 1);
+    assert!(
+        SetEndpointRoleResponse::success(EndpointRole::from_raw(0x8000_0001))
+            .to_ttlv_payload_strict()
+            .is_err()
+    );
+
+    let response = wrap_response_item(0x32, 0, None, Some(strict_payload));
+    let item = response.batch_items().next().unwrap();
+    let parsed = SetEndpointRoleResponse::try_from_response_item_strict(item).unwrap();
+    assert_eq!(parsed.endpoint_role(), Some(EndpointRole::CLIENT));
+
+    let failed = wrap_response_item(0x32, 1, Some(2), None);
+    assert!(
+        SetEndpointRoleResponse::try_from_response_item_strict(
+            failed.batch_items().next().unwrap()
+        )
+        .unwrap()
+        .endpoint_role()
+        .is_none()
+    );
+
+    let mut payload = Structure::new();
+    payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::integer(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let malformed = wrap_response_item(0x32, 0, None, Some(payload));
+    assert_eq!(
+        SetEndpointRoleResponse::try_from_response_item_strict(
+            malformed.batch_items().next().unwrap()
+        ),
+        Err(SetEndpointRoleError::InvalidPayloadStructure)
+    );
+
+    let mut request_payload = Structure::new();
+    request_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::enumeration(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let request = wrap_request(0x32, Some(request_payload));
+    assert_eq!(
+        SetEndpointRoleRequest::try_from_request_item_strict(request.batch_items().next().unwrap())
+            .unwrap()
+            .endpoint_role(),
+        EndpointRole::CLIENT
+    );
+
+    let mut bad_request_payload = Structure::new();
+    bad_request_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::enumeration(0x8000_0001),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let invalid_request = wrap_request(0x32, Some(bad_request_payload));
+    assert_eq!(
+        SetEndpointRoleRequest::try_from_request_item_strict(
+            invalid_request.batch_items().next().unwrap()
+        ),
+        Err(SetEndpointRoleError::InvalidPayloadStructure)
+    );
 }
 
 #[test]
@@ -314,15 +388,6 @@ fn test_set_endpoint_role_request_try_from_request_item() {
             .unwrap(),
         )
         .unwrap();
-    payload
-        .try_push(
-            Item::new(
-                RawTag::new(0x0042_009D).unwrap().try_checked().unwrap(),
-                Value::text_string("TestVendor".to_string()),
-            )
-            .unwrap(),
-        )
-        .unwrap();
     item_s
         .try_push(
             Item::new(
@@ -355,7 +420,71 @@ fn test_set_endpoint_role_request_try_from_request_item() {
     let item_view = req_msg.batch_items().next().expect("batch item exists");
     let req = SetEndpointRoleRequest::try_from_request_item(item_view).expect("parsed request");
     assert_eq!(req.endpoint_role(), EndpointRole::CLIENT);
-    assert_eq!(req.vendor_identification(), Some("TestVendor"));
+
+    // Non-normative Vendor Identification (0x42009D) in Set Endpoint Role must be rejected.
+    let mut non_normative_payload = Structure::new();
+    non_normative_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0151).unwrap().try_checked().unwrap(),
+                Value::enumeration(1),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    non_normative_payload
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_009D).unwrap().try_checked().unwrap(),
+                Value::text_string("TestVendor".to_string()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut item_nn = Structure::new();
+    item_nn
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_005C).unwrap().try_checked().unwrap(),
+                Value::enumeration(0x32),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    item_nn
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0079).unwrap().try_checked().unwrap(),
+                Value::structure(non_normative_payload),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let mut root_nn = Structure::new();
+    root_nn
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_0077).unwrap().try_checked().unwrap(),
+                Value::structure(make_test_header()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    root_nn
+        .try_push(
+            Item::new(
+                RawTag::new(0x0042_000F).unwrap().try_checked().unwrap(),
+                Value::structure(item_nn),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let nn_msg = RequestMessage::try_from_ttlv(root_nn).expect("valid ttlv request");
+    let nn_view = nn_msg.batch_items().next().unwrap();
+    assert!(matches!(
+        SetEndpointRoleRequest::try_from_request_item(nn_view),
+        Err(crate::set_endpoint_role::SetEndpointRoleError::InvalidPayloadStructure)
+    ));
 }
 
 #[test]
@@ -437,6 +566,46 @@ fn make_test_header() -> Structure {
         )
         .unwrap();
     header
+}
+
+fn wrap_request(operation: u32, payload: Option<Structure>) -> crate::RequestMessage {
+    let mut item = Structure::new();
+    item.try_push(
+        Item::new(
+            RawTag::new(0x0042_005C).unwrap().try_checked().unwrap(),
+            Value::enumeration(operation),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    if let Some(payload) = payload {
+        item.try_push(
+            Item::new(
+                RawTag::new(0x0042_0079).unwrap().try_checked().unwrap(),
+                Value::structure(payload),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let mut root = Structure::new();
+    root.try_push(
+        Item::new(
+            RawTag::new(0x0042_0077).unwrap().try_checked().unwrap(),
+            Value::structure(make_test_header()),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    root.try_push(
+        Item::new(
+            RawTag::new(0x0042_000F).unwrap().try_checked().unwrap(),
+            Value::structure(item),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    crate::RequestMessage::try_from_ttlv(root).unwrap()
 }
 
 #[test]
@@ -578,6 +747,6 @@ fn test_set_endpoint_role_unknown_fields_in_payload() {
     let res = SetEndpointRoleRequest::try_from_request_item(item_view2);
     assert!(matches!(
         res,
-        Err(SetEndpointRoleError::MissingRequiredField)
+        Err(SetEndpointRoleError::InvalidPayloadStructure)
     ));
 }

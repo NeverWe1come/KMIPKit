@@ -56,6 +56,7 @@ mod typed_attributes_catalog_generated;
 use crate::{
     KMIPKIT_TRANSPORT_CONFIG_FLAG_TLS12_COMPAT, kmipkit_add_attribute_builder_t,
     kmipkit_add_attribute_request_t, kmipkit_adjust_attribute_request_t,
+    kmipkit_async_request_entry_t, kmipkit_async_request_entry_v1_t,
     kmipkit_attestation_credential_t, kmipkit_attribute_reference_v1_t, kmipkit_attribute_set_t,
     kmipkit_authentication_t, kmipkit_byte_span_v1_t, kmipkit_cancel_request_t,
     kmipkit_client_async_operation_metadata_v1_t, kmipkit_client_async_operation_outcome_t,
@@ -70,9 +71,9 @@ use crate::{
     kmipkit_credential_validation_error_v1_t, kmipkit_credential_value_t,
     kmipkit_credential_view_t, kmipkit_crypto_operation_builder_t,
     kmipkit_cryptographic_parameters_fields_v1_t, kmipkit_cryptographic_parameters_fields_v2_t,
-    kmipkit_cryptographic_parameters_t, kmipkit_delete_attribute_builder_t,
-    kmipkit_delete_attribute_request_t, kmipkit_device_credential_t,
-    kmipkit_extension_child_rule_t, kmipkit_extension_compatibility_t,
+    kmipkit_cryptographic_parameters_fields_v3_t, kmipkit_cryptographic_parameters_t,
+    kmipkit_delete_attribute_builder_t, kmipkit_delete_attribute_request_t,
+    kmipkit_device_credential_t, kmipkit_extension_child_rule_t, kmipkit_extension_compatibility_t,
     kmipkit_extension_definition_t, kmipkit_extension_discriminator_t,
     kmipkit_extension_identity_t, kmipkit_extension_information_t,
     kmipkit_extension_order_constraint_t, kmipkit_extension_recognition_t,
@@ -83,8 +84,8 @@ use crate::{
     kmipkit_listener_transport_config_v1_t, kmipkit_locate_builder_t,
     kmipkit_message_extension_view_t, kmipkit_message_validation_error_t,
     kmipkit_modify_attribute_request_t, kmipkit_mtls_client_config_v1_t, kmipkit_nonce_t,
-    kmipkit_ping_builder_t, kmipkit_poll_request_t, kmipkit_process_request_t,
-    kmipkit_profile_object_state_v1_t, kmipkit_profile_readiness_t,
+    kmipkit_one_time_password_credential_t, kmipkit_ping_builder_t, kmipkit_poll_request_t,
+    kmipkit_process_request_t, kmipkit_profile_object_state_v1_t, kmipkit_profile_readiness_t,
     kmipkit_profile_validation_context_v1_t, kmipkit_profile_validation_error_t,
     kmipkit_profile_validation_error_view_v1_t, kmipkit_profile_validation_result_t,
     kmipkit_profile_validation_selection_v1_t, kmipkit_query_async_requests_request_t,
@@ -141,7 +142,7 @@ use kmipkit_protocol::{
     AttestationCredential, Authentication, Credential, CredentialType, CredentialValidationError,
     CredentialValidationErrorKind, CredentialValue, CryptographicAlgorithm,
     CryptographicParameters, CryptographicParametersBuilder, DeviceCredential,
-    HashedPasswordCredential, HashedPasswordTimestampSequence, Nonce,
+    HashedPasswordCredential, HashedPasswordTimestampSequence, Nonce, OneTimePasswordCredential,
     UsernameAndPasswordCredential,
 };
 use kmipkit_protocol::{MessageValidationError, MessageValidationErrorKind, RequestMessage};
@@ -583,6 +584,7 @@ enum Kind {
     CredentialView,
     AttestationCredential,
     DeviceCredential,
+    OneTimePasswordCredential,
     UsernameAndPasswordCredential,
     HashedPasswordCredential,
     HashedPasswordTimestampSequence,
@@ -609,6 +611,13 @@ enum Kind {
     RoleReversedSession,
     IncomingServerBatch,
     ServerRequestDispatcher,
+    FluentBuilder,
+    ProtectionStorageMasksBuilder,
+    AttributeSetBuilder,
+    KeyWrappingSpecificationBuilder,
+    DerivationParametersBuilder,
+    DefaultsInformationBuilder,
+    AsyncRequestEntry,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -642,6 +651,10 @@ struct CryptoOperationBuilder {
     correlation_value: Option<Zeroizing<Vec<u8>>>,
     init_indicator: Option<bool>,
     final_indicator: Option<bool>,
+    deterministic: Option<bool>,
+    context_string: Option<Zeroizing<Vec<u8>>>,
+    external_mu: Option<bool>,
+    random: Option<Zeroizing<Vec<u8>>>,
     asynchronous_indicator: Option<u32>,
 }
 
@@ -665,17 +678,23 @@ struct DeleteAttributeBuilderState {
     asynchronous_indicator: Option<u32>,
 }
 
+enum LocateBuilderAttributes {
+    LegacyStructure(Arc<Handle>),
+    Typed(AttributeSet),
+}
+
 struct LocateBuilderState {
-    attributes: Arc<Handle>,
+    attributes: LocateBuilderAttributes,
     maximum_items: Option<i32>,
     offset_items: Option<i32>,
     storage_status_mask: Option<StorageStatusMask>,
     object_group_member: Option<ObjectGroupMember>,
+    object_class_mask: Option<kmipkit_protocol::ObjectClassMask>,
     asynchronous_indicator: Option<u32>,
 }
 
 struct RevokeBuilderState {
-    reason: RevocationReason,
+    reason: Option<RevocationReason>,
     unique_identifier: Option<UniqueIdentifier>,
     revocation_message: Option<String>,
     compromise_occurrence_date: Option<i64>,
@@ -733,6 +752,10 @@ impl CryptoOperationBuilder {
             correlation_value: None,
             init_indicator: None,
             final_indicator: None,
+            deterministic: None,
+            context_string: None,
+            external_mu: None,
+            random: None,
             asynchronous_indicator: None,
         }
     }
@@ -797,6 +820,7 @@ enum HandleValue {
     },
     AttestationCredential(AttestationCredential),
     DeviceCredential(DeviceCredential),
+    OneTimePasswordCredential(OneTimePasswordCredential),
     UsernameAndPasswordCredential(UsernameAndPasswordCredential),
     HashedPasswordCredential(HashedPasswordCredential),
     HashedPasswordTimestampSequence(Mutex<HashedPasswordTimestampSequence>),
@@ -855,6 +879,13 @@ enum HandleValue {
     RoleReversedSession(Arc<Mutex<kmipkit_client::RoleReversedSession>>),
     IncomingServerBatch(Arc<kmipkit_client::IncomingServerBatch>),
     ServerRequestDispatcher(Arc<Mutex<kmipkit_client::ServerRequestDispatcher>>),
+    FluentBuilder(Mutex<Option<client_abi::fluent_parity::FluentBuilderState>>),
+    ProtectionStorageMasksBuilder(Mutex<kmipkit_protocol::ProtectionStorageMasks>),
+    AttributeSetBuilder(Mutex<Vec<Item>>),
+    KeyWrappingSpecificationBuilder(Mutex<client_abi::fluent_parity::KeyWrappingSpecState>),
+    DerivationParametersBuilder(Mutex<client_abi::fluent_parity::DerivationParametersState>),
+    DefaultsInformationBuilder(Mutex<client_abi::fluent_parity::DefaultsInformationState>),
+    AsyncRequestEntry(client_abi::AsyncRequestEntryState),
 }
 
 struct ValidationReportSnapshot {
@@ -924,12 +955,17 @@ struct Handle {
 
 struct ClientBatchBuilder {
     items: Vec<ClientBatchItem>,
+    protocol_version: Option<kmipkit_protocol::ProtocolVersion>,
     authentication: Option<Authentication>,
     request_time_stamp: Option<i64>,
     batch_order_option: Option<bool>,
     batch_error_continuation_values: Vec<u32>,
     asynchronous_indicator: Option<u32>,
     client_correlation_value: Option<String>,
+    maximum_response_size: Option<i32>,
+    server_correlation_value: Option<String>,
+    attestation_capable_indicator: Option<bool>,
+    attestation_types: Vec<u32>,
 }
 
 struct ClientBatchItemReadback {
@@ -959,17 +995,25 @@ impl ClientBatchBuilder {
     fn new() -> Self {
         Self {
             items: Vec::new(),
+            protocol_version: None,
             authentication: None,
             request_time_stamp: None,
             batch_order_option: None,
             batch_error_continuation_values: Vec::new(),
             asynchronous_indicator: None,
             client_correlation_value: None,
+            maximum_response_size: None,
+            server_correlation_value: None,
+            attestation_capable_indicator: None,
+            attestation_types: Vec::new(),
         }
     }
 
     fn into_batch(self) -> ClientBatch {
         let mut batch = ClientBatch::from_items(self.items);
+        if let Some(version) = self.protocol_version {
+            batch = batch.with_protocol_version(version);
+        }
         if let Some(authentication) = self.authentication {
             batch = batch.with_authentication(authentication);
         }
@@ -987,6 +1031,16 @@ impl ClientBatchBuilder {
         }
         if let Some(client_correlation_value) = self.client_correlation_value {
             batch = batch.with_client_correlation_value(client_correlation_value);
+        }
+        if let Some(value) = self.maximum_response_size {
+            batch = batch.with_maximum_response_size(value);
+        }
+        if let Some(value) = self.server_correlation_value {
+            batch = batch.with_server_correlation_value(value);
+        }
+        batch = batch.with_attestation_capable_indicator(self.attestation_capable_indicator);
+        for value in self.attestation_types {
+            batch = batch.with_attestation_type(value);
         }
         batch
     }
@@ -1089,6 +1143,9 @@ impl TtlvView {
                     credential.with_ttlv(|view| resolve_structure_path(&view, steps, callback))
                 }
                 HandleValue::DeviceCredential(credential) => {
+                    credential.with_ttlv(|view| resolve_structure_path(&view, steps, callback))
+                }
+                HandleValue::OneTimePasswordCredential(credential) => {
                     credential.with_ttlv(|view| resolve_structure_path(&view, steps, callback))
                 }
                 HandleValue::UsernameAndPasswordCredential(credential) => {
@@ -1965,8 +2022,8 @@ fn clone_nth_root_structure_field(
     }
 }
 
-fn derive_key_parameters_from_handle(
-    structure: *mut kmipkit_ttlv_structure_t,
+fn derivation_params_from_view(
+    source: &kmipkit_ttlv::StructureView<'_>,
 ) -> FfiResult<DerivationParameters> {
     const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
     const INITIALIZATION_VECTOR: u32 = 0x0042_003A;
@@ -1974,17 +2031,9 @@ fn derive_key_parameters_from_handle(
     const SALT: u32 = 0x0042_0084;
     const ITERATION_COUNT: u32 = 0x0042_003C;
 
-    if structure.is_null() {
-        return Err(ERROR_INVALID_INPUT);
-    }
-    let handle = reference_handle(structure, Kind::Structure)?;
-    let HandleValue::Structure(source) = &handle.value else {
-        return Err(ERROR_INVALID_INPUT);
-    };
-
     let mut seen = [false; 4];
     let mut parameters = DerivationParameters::new();
-    for item in source.view().children() {
+    for item in source.children() {
         match item.tag().raw() {
             CRYPTOGRAPHIC_PARAMETERS => {
                 if seen[0] {
@@ -2054,6 +2103,19 @@ fn derive_key_parameters_from_handle(
         }
     }
     Ok(parameters)
+}
+
+fn derive_key_parameters_from_handle(
+    structure: *mut kmipkit_ttlv_structure_t,
+) -> FfiResult<DerivationParameters> {
+    if structure.is_null() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let handle = reference_handle(structure, Kind::Structure)?;
+    let HandleValue::Structure(source) = &handle.value else {
+        return Err(ERROR_INVALID_INPUT);
+    };
+    derivation_params_from_view(&source.view())
 }
 fn limits_from_fields(fields: [u64; 12]) -> FfiResult<extension::ExtensionRegistryLimits> {
     extension::with_values(
@@ -4298,11 +4360,7 @@ pub extern "C" fn kmipkit_client_configuration_with_wire_encoding(
         let HandleValue::Configuration(configuration) = &configuration.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        let configured = client_extension::ClientConfiguration::from_shared_registry(
-            configuration.shared_extension_registry(),
-        )
-        .with_wire_encoding(encoding)
-        .with_protocol_version(configuration.protocol_version());
+        let configured = configuration.clone().with_wire_encoding(encoding);
         *out = try_ffi!(try_make_handle(
             Kind::Configuration,
             HandleValue::Configuration(configured)
@@ -4324,11 +4382,9 @@ pub extern "C" fn kmipkit_client_configuration_with_protocol_version(
         let HandleValue::Configuration(configuration) = &configuration.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        let configured = client_extension::ClientConfiguration::from_shared_registry(
-            configuration.shared_extension_registry(),
-        )
-        .with_wire_encoding(configuration.wire_encoding())
-        .with_protocol_version(kmipkit_protocol::ProtocolVersion::from_raw(major, minor));
+        let configured = configuration
+            .clone()
+            .with_protocol_version(kmipkit_protocol::ProtocolVersion::from_raw(major, minor));
         *out = try_ffi!(try_make_handle(
             Kind::Configuration,
             HandleValue::Configuration(configured)
@@ -4666,6 +4722,39 @@ pub extern "C" fn kmipkit_client_batch_item_with_unique_batch_item_id(
     })
 }
 
+/// Returns a replacement batch item carrying the Ephemeral field (KMIP 2.x
+/// §8.3 Boolean, KMIP 3.0 §8.1.3 Enumeration). `mode` is a KMIP 3.0
+/// Ephemeral Enumeration value; under KMIP 2.x only Data (1) is encodable.
+/// The item handle is consumed only on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_with_ephemeral(
+    item: *mut kmipkit_client_batch_item_t,
+    mode: u32,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        let Some(mode) = kmipkit_protocol::EphemeralMode::from_u32(mode) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let item_handle = read_handle!(item, BatchItem);
+        if !matches!(&item_handle.value, HandleValue::BatchItem(_)) {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        drop(item_handle);
+        let item = try_ffi!(consume_owner(item, Kind::BatchItem));
+        let item = try_ffi!(unwrap_payload(item));
+        let HandleValue::BatchItem(item) = item else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::BatchItem,
+            HandleValue::BatchItem(Box::new(item.with_ephemeral(mode))),
+        ));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_discover_versions(
     out_item: *mut *mut kmipkit_client_batch_item_t,
@@ -4679,6 +4768,40 @@ pub extern "C" fn kmipkit_client_batch_item_discover_versions(
         SUCCESS
     })
 }
+
+/// Creates a Discover Versions request carrying the client's Protocol Versions
+/// in decreasing order of preference (§6.1.16). The two arrays are borrowed
+/// and copied; a zero count sends the empty request.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_discover_versions_with_versions(
+    majors: *const i32,
+    minors: *const i32,
+    count: u64,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        let majors = try_ffi!(input_array(majors, count, MAX_DISCOVER_VERSIONS));
+        let minors = try_ffi!(input_array(minors, count, MAX_DISCOVER_VERSIONS));
+        let versions = majors
+            .iter()
+            .zip(minors)
+            .map(|(major, minor)| kmipkit_protocol::ProtocolVersion::from_raw(*major, *minor))
+            .collect();
+        let request = if count == 0 {
+            kmipkit_protocol::DiscoverVersionsRequest::empty()
+        } else {
+            try_ffi!(
+                kmipkit_protocol::DiscoverVersionsRequest::with_versions(versions)
+                    .map_err(|_| ERROR_INVALID_INPUT)
+            )
+        };
+        *out = try_ffi!(batch_item_handle(ClientRequest::DiscoverVersions(request)));
+        SUCCESS
+    })
+}
+
+const MAX_DISCOVER_VERSIONS: u64 = 256;
 
 /// Creates an Interop request from KMIP 2.1 §6.1.26, Table 241.
 ///
@@ -5041,7 +5164,7 @@ fn validate_validate_input_aliases(
     }
     let identifier_records = input_array(identifiers, identifier_count, MAX_VALIDATE_INPUT_ITEMS)?;
     if identifier_records.iter().any(|identifier| {
-        identifier.kind == crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+        unique_identifier_kind_has_text(identifier.kind)
             && validate_input_bytes_overlap_output(
                 output,
                 identifier.text_data,
@@ -5120,7 +5243,10 @@ fn copy_validate_identifiers(
         .map_err(|_| ERROR_RESOURCE_LIMIT)?;
     for record in records {
         let encoded_size = match record.kind {
-            crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING => 8_u64
+            crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE => 8_u64
                 .checked_add(padded_length(record.text_length)?)
                 .ok_or(ERROR_RESOURCE_LIMIT)?,
             crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION
@@ -5132,7 +5258,11 @@ fn copy_validate_identifiers(
         let Some(identifier) = copy_unique_identifier(ptr::from_ref(record))? else {
             return Err(ERROR_INVALID_INPUT);
         };
-        if let UniqueIdentifier::TextString(text) = &identifier {
+        if let UniqueIdentifier::TextString(text)
+        | UniqueIdentifier::Identifier(text)
+        | UniqueIdentifier::Reference(text)
+        | UniqueIdentifier::NameReference(text) = &identifier
+        {
             let length = u64::try_from(text.len()).map_err(|_| ERROR_RESOURCE_LIMIT)?;
             *total_identifier_bytes = total_identifier_bytes
                 .checked_add(length)
@@ -5264,7 +5394,7 @@ fn copy_attribute_set_from_handle(handle: &Arc<Handle>) -> FfiResult<AttributeSe
     AttributeSet::try_new(items).map_err(|_| ERROR_INVALID_INPUT)
 }
 
-fn copy_unique_identifier(
+pub(crate) fn copy_unique_identifier(
     identifier: *const kmipkit_unique_identifier_v1_t,
 ) -> FfiResult<Option<UniqueIdentifier>> {
     if identifier.is_null() {
@@ -5296,14 +5426,13 @@ fn copy_unique_identifier(
             UniqueIdentifier::Integer(value.integer_value)
         }
         crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER => {
-            let text = input_span(value.text_data, value.text_length, MAX_FFI_INPUT_BYTES)?;
-            let text = std::str::from_utf8(text).map_err(|_| ERROR_INVALID_INPUT)?;
-            let mut owned = String::new();
-            owned
-                .try_reserve_exact(text.len())
-                .map_err(|_| ERROR_RESOURCE_LIMIT)?;
-            owned.push_str(text);
-            UniqueIdentifier::Identifier(owned)
+            UniqueIdentifier::Identifier(copy_identifier_text(&value)?)
+        }
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE => {
+            UniqueIdentifier::Reference(copy_identifier_text(&value)?)
+        }
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE => {
+            UniqueIdentifier::NameReference(copy_identifier_text(&value)?)
         }
         _ => return Err(ERROR_INVALID_INPUT),
     };
@@ -5379,6 +5508,42 @@ fn optional_indicator(value: u8) -> FfiResult<Option<bool>> {
     }
 }
 
+pub(in crate::extension_registry) fn validate_asynchronous_indicator(value: u32) -> FfiResult<u32> {
+    const ENUMERATION_EXTENSION_MIN: u32 = 0x8000_0000;
+    const ENUMERATION_EXTENSION_MAX: u32 = 0x8fff_ffff;
+    const ASYNCHRONOUS_INDICATOR_MIN: u32 =
+        kmipkit_protocol::named_values_generated::values::enumeration::asynchronous_indicator::MANDATORY;
+    const ASYNCHRONOUS_INDICATOR_MAX: u32 =
+        kmipkit_protocol::named_values_generated::values::enumeration::asynchronous_indicator::PROHIBITED;
+    if (ASYNCHRONOUS_INDICATOR_MIN..=ASYNCHRONOUS_INDICATOR_MAX).contains(&value)
+        || (ENUMERATION_EXTENSION_MIN..=ENUMERATION_EXTENSION_MAX).contains(&value)
+    {
+        Ok(value)
+    } else {
+        Err(ERROR_INVALID_INPUT)
+    }
+}
+
+fn copy_optional_bytes_vec(
+    span: *const crate::kmipkit_byte_span_v1_t,
+) -> FfiResult<Option<Zeroizing<Vec<u8>>>> {
+    if span.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: the C caller promises a readable aligned byte-span record for this call.
+    if !span.is_aligned() {
+        return Err(ERROR_INVALID_INPUT);
+    }
+    let span = unsafe { span.read() };
+    let bytes = input_span(span.data, span.length, MAX_FFI_INPUT_BYTES)?;
+    let mut owned = Zeroizing::new(Vec::new());
+    owned
+        .try_reserve_exact(bytes.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    owned.extend_from_slice(bytes);
+    Ok(Some(owned))
+}
+
 fn with_cryptographic_framing<T>(
     mut request: T,
     correlation: Option<SecretBytes>,
@@ -5434,6 +5599,27 @@ impl_cryptographic_request_framing!(
     SignatureVerifyRequest,
 );
 
+const fn unique_identifier_kind_has_text(kind: u32) -> bool {
+    matches!(
+        kind,
+        crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE
+            | crate::KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE
+    )
+}
+
+fn copy_identifier_text(value: &kmipkit_unique_identifier_v1_t) -> FfiResult<String> {
+    let text = input_span(value.text_data, value.text_length, MAX_FFI_INPUT_BYTES)?;
+    let text = std::str::from_utf8(text).map_err(|_| ERROR_INVALID_INPUT)?;
+    let mut owned = String::new();
+    owned
+        .try_reserve_exact(text.len())
+        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
+    owned.push_str(text);
+    Ok(owned)
+}
+
 fn copy_optional_identifier(
     identifier: *const kmipkit_unique_identifier_v1_t,
 ) -> FfiResult<Option<UniqueIdentifier>> {
@@ -5443,13 +5629,14 @@ fn copy_optional_identifier(
     copy_unique_identifier(identifier)
 }
 
-fn copy_optional_text_identifier(
-    identifier: *const kmipkit_unique_identifier_v1_t,
-) -> FfiResult<Option<String>> {
-    match copy_optional_identifier(identifier)? {
-        None => Ok(None),
-        Some(UniqueIdentifier::TextString(value)) => Ok(Some(value)),
-        Some(_) => Err(ERROR_INVALID_INPUT),
+fn with_optional_identifier<T>(
+    request: T,
+    identifier: Option<UniqueIdentifier>,
+    set: fn(T, UniqueIdentifier) -> T,
+) -> T {
+    match identifier {
+        Some(identifier) => set(request, identifier),
+        None => request,
     }
 }
 
@@ -6082,6 +6269,35 @@ pub extern "C" fn kmipkit_client_batch_item_derive_key(
         SUCCESS
     })
 }
+/// Creates a typed KMIP 3.0 Derive Key batch item targeting the batch ID Placeholder (§6.1.19).
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_derive_key_with_id_placeholder_v1(
+    object_type: u32,
+    derivation_method: u32,
+    derivation_parameters: *mut kmipkit_ttlv_structure_t,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_item);
+        let parameters = try_ffi!(derive_key_parameters_from_handle(derivation_parameters));
+        let Some(attributes) = try_ffi!(copy_attribute_set_handle(attributes, true)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let request = DeriveKeyRequest::with_id_placeholder(
+            ObjectType::from_raw(object_type),
+            DerivationMethod::from_raw(derivation_method),
+            parameters,
+            attributes,
+        );
+        *out = match batch_item_handle(ClientRequest::DeriveKey(request)) {
+            Ok(item) => item,
+            Err(status) => return record_ffi_error(status),
+        };
+        SUCCESS
+    })
+}
+
 /// Creates a typed Get Usage Allocation request from KMIP 2.1 §6.1.23, Table 232.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_get_usage_allocation(
@@ -6322,16 +6538,20 @@ pub extern "C" fn kmipkit_client_batch_item_get_attribute_list(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         *out = try_ffi!(batch_item_handle(ClientRequest::get_attribute_list(
-            GetAttributeListRequest::new(identifier),
+            with_optional_identifier(
+                GetAttributeListRequest::new(None),
+                identifier,
+                GetAttributeListRequest::with_unique_identifier,
+            ),
         )));
         SUCCESS
     })
 }
 
-/// Creates a KMIP 2.1 §6.1.20 Get Attributes request from an optional Text
-/// String Unique Identifier and zero or more ordered Attribute References.
+/// Creates a KMIP 2.1 §6.1.20 Get Attributes request from an optional Unique
+/// Identifier in any KMIP wire encoding and zero or more ordered Attribute References.
 /// The reference array is borrowed and copied; duplicate references are rejected.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_get_attributes(
@@ -6342,7 +6562,7 @@ pub extern "C" fn kmipkit_client_batch_item_get_attributes(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let source_references = try_ffi!(input_array(
             attribute_references,
             attribute_reference_count,
@@ -6357,9 +6577,12 @@ pub extern "C" fn kmipkit_client_batch_item_get_attributes(
         for reference in source_references {
             references.push(try_ffi!(copy_attribute_reference(ptr::from_ref(reference))));
         }
-        let request = try_ffi!(
-            GetAttributesRequest::try_new(unique_identifier, references)
-                .map_err(|_| ERROR_INVALID_INPUT)
+        let request = with_optional_identifier(
+            try_ffi!(
+                GetAttributesRequest::try_new(None, references).map_err(|_| ERROR_INVALID_INPUT)
+            ),
+            unique_identifier,
+            GetAttributesRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::get_attributes(request)));
         SUCCESS
@@ -6377,16 +6600,20 @@ pub extern "C" fn kmipkit_client_batch_item_add_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = AddAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            AddAttributeRequest::new(None, NewAttribute::new(new_attribute)),
+            unique_identifier,
+            AddAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(batch_item_handle(ClientRequest::AddAttribute(request)));
         SUCCESS
     })
 }
 
 /// Creates a KMIP 2.1 §6.1.3 Adjust Attribute request from its optional
-/// Text String Unique Identifier, versioned Attribute Reference, raw Adjustment
+/// Unique Identifier in any KMIP wire encoding, versioned Attribute Reference, raw Adjustment
 /// Type, and optional borrowed generic Adjustment Value. All inputs are copied.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_adjust_attribute(
@@ -6398,14 +6625,18 @@ pub extern "C" fn kmipkit_client_batch_item_adjust_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let attribute_reference = try_ffi!(copy_attribute_reference(attribute_reference));
         let adjustment_value = try_ffi!(copy_optional_value_handle(adjustment_value));
-        let request = AdjustAttributeRequest::new(
+        let request = with_optional_identifier(
+            AdjustAttributeRequest::new(
+                None,
+                attribute_reference,
+                AdjustmentType::from_raw(adjustment_type),
+                adjustment_value,
+            ),
             unique_identifier,
-            attribute_reference,
-            AdjustmentType::from_raw(adjustment_type),
-            adjustment_value,
+            AdjustAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::AdjustAttribute(request)));
         SUCCESS
@@ -6424,7 +6655,7 @@ pub extern "C" fn kmipkit_client_batch_item_delete_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
@@ -6435,10 +6666,14 @@ pub extern "C" fn kmipkit_client_batch_item_delete_attribute(
         } else {
             Some(try_ffi!(copy_attribute_reference(attribute_reference)))
         };
-        let request = DeleteAttributeRequest::new(
+        let request = with_optional_identifier(
+            DeleteAttributeRequest::new(
+                None,
+                current_attribute.map(CurrentAttribute::new),
+                attribute_reference,
+            ),
             unique_identifier,
-            current_attribute.map(CurrentAttribute::new),
-            attribute_reference,
+            DeleteAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::DeleteAttribute(request)));
         SUCCESS
@@ -6457,17 +6692,21 @@ pub extern "C" fn kmipkit_client_batch_item_modify_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let current_attribute = if current_attribute.is_null() {
             None
         } else {
             Some(try_ffi!(copy_required_item_handle(current_attribute)))
         };
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = ModifyAttributeRequest::new(
+        let request = with_optional_identifier(
+            ModifyAttributeRequest::new(
+                None,
+                current_attribute.map(CurrentAttribute::new),
+                NewAttribute::new(new_attribute),
+            ),
             unique_identifier,
-            current_attribute.map(CurrentAttribute::new),
-            NewAttribute::new(new_attribute),
+            ModifyAttributeRequest::with_unique_identifier,
         );
         *out = try_ffi!(batch_item_handle(ClientRequest::ModifyAttribute(request)));
         SUCCESS
@@ -6485,9 +6724,13 @@ pub extern "C" fn kmipkit_client_batch_item_set_attribute(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
-        let unique_identifier = try_ffi!(copy_optional_text_identifier(unique_identifier));
+        let unique_identifier = try_ffi!(copy_optional_identifier(unique_identifier));
         let new_attribute = try_ffi!(copy_required_item_handle(new_attribute));
-        let request = SetAttributeRequest::new(unique_identifier, NewAttribute::new(new_attribute));
+        let request = with_optional_identifier(
+            SetAttributeRequest::new(None, NewAttribute::new(new_attribute)),
+            unique_identifier,
+            SetAttributeRequest::with_unique_identifier,
+        );
         *out = try_ffi!(batch_item_handle(ClientRequest::SetAttribute(request)));
         SUCCESS
     })
@@ -6653,6 +6896,48 @@ pub extern "C" fn kmipkit_client_batch_item_locate(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        kmipkit_client_batch_item_locate_v2(
+            has_maximum_items,
+            maximum_items,
+            has_offset_items,
+            offset_items,
+            has_storage_status_mask,
+            storage_status_mask,
+            has_object_group_member,
+            object_group_member,
+            0,
+            0,
+            attributes,
+            out_item,
+        )
+    })
+}
+
+/// Creates a Locate request that can also carry the KMIP 3.0 Object Class
+/// Mask (§6.1.34), which replaces the KMIP 2.x Object Group Member.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_locate_v2(
+    has_maximum_items: u8,
+    maximum_items: i32,
+    has_offset_items: u8,
+    offset_items: i32,
+    has_storage_status_mask: u8,
+    storage_status_mask: u32,
+    has_object_group_member: u8,
+    object_group_member: u32,
+    has_object_class_mask: u8,
+    object_class_mask: u32,
+    attributes: *mut kmipkit_ttlv_structure_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let object_class_mask = match has_object_class_mask {
+            0 => None,
+            1 => Some(kmipkit_protocol::ObjectClassMask::from_raw(
+                object_class_mask,
+            )),
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
         let out = out_slot!(out_item);
         let maximum_items = match has_maximum_items {
             0 => None,
@@ -6688,8 +6973,14 @@ pub extern "C" fn kmipkit_client_batch_item_locate(
         if let Some(value) = storage_status_mask {
             request = request.with_storage_status_mask(value);
         }
+        if object_group_member.is_some() && object_class_mask.is_some() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
         if let Some(value) = object_group_member {
             request = request.with_object_group_member(value);
+        }
+        if let Some(value) = object_class_mask {
+            request = request.with_object_class_mask(value);
         }
         *out = try_ffi!(batch_item_handle(ClientRequest::Locate(request)));
         SUCCESS
@@ -7082,6 +7373,63 @@ pub extern "C" fn kmipkit_client_batch_item_mac_verify(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_sign_batch_item(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    let out = out_slot!(out_item);
+    let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+    let parameters = try_ffi!(copy_structure_handle(parameters, false));
+    let data = try_ffi!(copy_operation_data(data));
+    let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
+    let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
+    let init_indicator = try_ffi!(optional_indicator(init_indicator));
+    let final_indicator = try_ffi!(optional_indicator(final_indicator));
+    let deterministic = try_ffi!(optional_indicator(deterministic));
+    let context_string = try_ffi!(copy_optional_bytes_vec(context_string));
+    let external_mu = try_ffi!(optional_indicator(external_mu));
+    let random = try_ffi!(copy_optional_bytes_vec(random));
+    let mut request = SignRequest::new();
+    if let Some(identifier) = identifier {
+        request = request.with_unique_identifier(identifier);
+    }
+    if let Some(parameters) = parameters {
+        request = request.with_cryptographic_parameters(parameters);
+    }
+    if let Some(data) = data {
+        request = request.with_data(data);
+    }
+    if let Some(digested_data) = digested_data {
+        request = request.with_digested_data(digested_data);
+    }
+    if let Some(deterministic) = deterministic {
+        request = request.with_deterministic(deterministic);
+    }
+    if let Some(context_string) = context_string {
+        request = request.with_context_string(context_string.to_vec());
+    }
+    if let Some(external_mu) = external_mu {
+        request = request.with_external_mu(external_mu);
+    }
+    if let Some(random) = random {
+        request = request.with_random(random.to_vec());
+    }
+    request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
+    *out = try_ffi!(batch_item_handle(ClientRequest::Sign(request)));
+    SUCCESS
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_sign(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
@@ -7094,30 +7442,54 @@ pub extern "C" fn kmipkit_client_batch_item_sign(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        let out = out_slot!(out_item);
-        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
-        let parameters = try_ffi!(copy_structure_handle(parameters, false));
-        let data = try_ffi!(copy_operation_data(data));
-        let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
-        let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
-        let init_indicator = try_ffi!(optional_indicator(init_indicator));
-        let final_indicator = try_ffi!(optional_indicator(final_indicator));
-        let mut request = SignRequest::new();
-        if let Some(identifier) = identifier {
-            request = request.with_unique_identifier(identifier);
-        }
-        if let Some(parameters) = parameters {
-            request = request.with_cryptographic_parameters(parameters);
-        }
-        if let Some(data) = data {
-            request = request.with_data(data);
-        }
-        if let Some(digested_data) = digested_data {
-            request = request.with_digested_data(digested_data);
-        }
-        request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
-        *out = try_ffi!(batch_item_handle(ClientRequest::Sign(request)));
-        SUCCESS
+        build_sign_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            0,
+            ptr::null(),
+            0,
+            ptr::null(),
+            out_item,
+        )
+    })
+}
+
+/// Creates a Sign batch item with optional KMIP 3.0 PQC fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_sign_v2(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        build_sign_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            deterministic,
+            context_string,
+            external_mu,
+            random,
+            out_item,
+        )
     })
 }
 
@@ -7154,6 +7526,68 @@ pub extern "C" fn kmipkit_client_batch_item_rng_seed(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_signature_verify_batch_item(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    signature_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    let out = out_slot!(out_item);
+    let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
+    let parameters = try_ffi!(copy_structure_handle(parameters, false));
+    let data = try_ffi!(copy_operation_data(data));
+    let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
+    let signature_data = try_ffi!(copy_optional_secret_span(signature_data));
+    let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
+    let init_indicator = try_ffi!(optional_indicator(init_indicator));
+    let final_indicator = try_ffi!(optional_indicator(final_indicator));
+    let deterministic = try_ffi!(optional_indicator(deterministic));
+    let context_string = try_ffi!(copy_optional_bytes_vec(context_string));
+    let external_mu = try_ffi!(optional_indicator(external_mu));
+    let random = try_ffi!(copy_optional_bytes_vec(random));
+    let mut request = SignatureVerifyRequest::new();
+    if let Some(identifier) = identifier {
+        request = request.with_unique_identifier(identifier);
+    }
+    if let Some(parameters) = parameters {
+        request = request.with_cryptographic_parameters(parameters);
+    }
+    if let Some(data) = data {
+        request = request.with_data(data);
+    }
+    if let Some(digested_data) = digested_data {
+        request = request.with_digested_data(digested_data);
+    }
+    if let Some(signature_data) = signature_data {
+        request = request.with_signature_data(signature_data);
+    }
+    if let Some(deterministic) = deterministic {
+        request = request.with_deterministic(deterministic);
+    }
+    if let Some(context_string) = context_string {
+        request = request.with_context_string(context_string.to_vec());
+    }
+    if let Some(external_mu) = external_mu {
+        request = request.with_external_mu(external_mu);
+    }
+    if let Some(random) = random {
+        request = request.with_random(random.to_vec());
+    }
+    request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
+    *out = try_ffi!(batch_item_handle(ClientRequest::SignatureVerify(request)));
+    SUCCESS
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_signature_verify(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
@@ -7167,34 +7601,57 @@ pub extern "C" fn kmipkit_client_batch_item_signature_verify(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
-        let out = out_slot!(out_item);
-        let identifier = try_ffi!(copy_optional_identifier(unique_identifier));
-        let parameters = try_ffi!(copy_structure_handle(parameters, false));
-        let data = try_ffi!(copy_operation_data(data));
-        let digested_data = try_ffi!(copy_optional_secret_span(digested_data));
-        let signature_data = try_ffi!(copy_optional_secret_span(signature_data));
-        let correlation = try_ffi!(copy_optional_secret_span(correlation_value));
-        let init_indicator = try_ffi!(optional_indicator(init_indicator));
-        let final_indicator = try_ffi!(optional_indicator(final_indicator));
-        let mut request = SignatureVerifyRequest::new();
-        if let Some(identifier) = identifier {
-            request = request.with_unique_identifier(identifier);
-        }
-        if let Some(parameters) = parameters {
-            request = request.with_cryptographic_parameters(parameters);
-        }
-        if let Some(data) = data {
-            request = request.with_data(data);
-        }
-        if let Some(digested_data) = digested_data {
-            request = request.with_digested_data(digested_data);
-        }
-        if let Some(signature_data) = signature_data {
-            request = request.with_signature_data(signature_data);
-        }
-        request = with_cryptographic_framing(request, correlation, init_indicator, final_indicator);
-        *out = try_ffi!(batch_item_handle(ClientRequest::SignatureVerify(request)));
-        SUCCESS
+        build_signature_verify_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            signature_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            0,
+            ptr::null(),
+            0,
+            ptr::null(),
+            out_item,
+        )
+    })
+}
+
+/// Creates a Signature Verify batch item with optional KMIP 3.0 PQC fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_signature_verify_v2(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    parameters: *mut kmipkit_ttlv_structure_t,
+    data: *mut kmipkit_ttlv_value_t,
+    digested_data: *const crate::kmipkit_byte_span_v1_t,
+    signature_data: *const crate::kmipkit_byte_span_v1_t,
+    correlation_value: *const crate::kmipkit_byte_span_v1_t,
+    init_indicator: u8,
+    final_indicator: u8,
+    deterministic: u8,
+    context_string: *const crate::kmipkit_byte_span_v1_t,
+    external_mu: u8,
+    random: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        build_signature_verify_batch_item(
+            unique_identifier,
+            parameters,
+            data,
+            digested_data,
+            signature_data,
+            correlation_value,
+            init_indicator,
+            final_indicator,
+            deterministic,
+            context_string,
+            external_mu,
+            random,
+            out_item,
+        )
     })
 }
 
@@ -7309,7 +7766,35 @@ pub extern "C" fn kmipkit_client_batch_item_create_key_pair(
     out_item: *mut *mut kmipkit_client_batch_item_t,
 ) -> i32 {
     ffi_entrypoint(|| {
+        kmipkit_client_batch_item_create_key_pair_v2(
+            common_attributes,
+            private_key_attributes,
+            public_key_attributes,
+            common_protection_storage_masks,
+            private_protection_storage_masks,
+            public_protection_storage_masks,
+            ptr::null(),
+            out_item,
+        )
+    })
+}
+
+/// Creates a Create Key Pair request including the optional KMIP 3.0 Seed
+/// (§6.1.11). A null seed span omits the field; the bytes are copied.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_client_batch_item_create_key_pair_v2(
+    common_attributes: *mut kmipkit_ttlv_structure_t,
+    private_key_attributes: *mut kmipkit_ttlv_structure_t,
+    public_key_attributes: *mut kmipkit_ttlv_structure_t,
+    common_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    private_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    public_protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    seed: *const crate::kmipkit_byte_span_v1_t,
+    out_item: *mut *mut kmipkit_client_batch_item_t,
+) -> i32 {
+    ffi_entrypoint(|| {
         let out = out_slot!(out_item);
+        let seed = try_ffi!(copy_optional_secret_span(seed));
         let common_attributes = try_ffi!(copy_attribute_set_handle(common_attributes, false));
         let private_key_attributes =
             try_ffi!(copy_attribute_set_handle(private_key_attributes, false));
@@ -7345,6 +7830,9 @@ pub extern "C" fn kmipkit_client_batch_item_create_key_pair(
         }
         if let Some(masks) = public_protection_storage_masks {
             request = request.with_public_protection_storage_masks(masks);
+        }
+        if let Some(seed) = seed {
+            request = request.with_seed(seed);
         }
         *out = try_ffi!(try_make_handle(
             Kind::BatchItem,
@@ -7537,6 +8025,60 @@ pub extern "C" fn kmipkit_revoke_request_create(
     })
 }
 
+/// Builds a KMIP Revoke request with an optional Revocation Reason handle.
+///
+/// When `reason` is non-null, it is consumed at function entry. When `reason` is
+/// null, a KMIP 3.0 Revoke request without Revocation Reason is created.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_revoke_request_create_v2(
+    unique_identifier: *const kmipkit_unique_identifier_v1_t,
+    reason: *mut kmipkit_revocation_reason_t,
+    has_compromise_occurrence_date: u8,
+    compromise_occurrence_date: i64,
+    out_request: *mut *mut kmipkit_revoke_request_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_request);
+        let reason_payload = if reason.is_null() {
+            None
+        } else {
+            let _ = read_handle!(reason, RevocationReason);
+            let consumed = try_ffi!(owned_payload(reason, Kind::RevocationReason));
+            let HandleValue::RevocationReason { reason, message } = consumed else {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            };
+            Some((reason, message))
+        };
+        let identifier = try_ffi!(copy_unique_identifier(unique_identifier));
+        let has_date = match has_compromise_occurrence_date {
+            0 => false,
+            1 => true,
+            _ => return record_ffi_error(ERROR_INVALID_INPUT),
+        };
+        let mut request = match reason_payload {
+            Some((reason, message)) => {
+                let mut req = RevokeRequest::new(reason);
+                if let Some(message) = message {
+                    req = req.with_revocation_message(message);
+                }
+                req
+            }
+            None => RevokeRequest::without_reason(),
+        };
+        if let Some(identifier) = identifier {
+            request = request.with_unique_identifier(identifier);
+        }
+        if has_date {
+            request = request.with_compromise_occurrence_date(compromise_occurrence_date);
+        }
+        *out = try_ffi!(try_make_handle(
+            Kind::RevokeRequest,
+            HandleValue::RevokeRequest(Box::new(request)),
+        ));
+        SUCCESS
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_register_request_with_opaque_object_context(
     request: *mut kmipkit_register_request_t,
@@ -7614,7 +8156,6 @@ pub extern "C" fn kmipkit_client_batch_item_register(
     })
 }
 
-/// Consumes a Revoke request and validates its SHALL NOT date constraint.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_client_batch_item_revoke(
     request: *mut kmipkit_revoke_request_t,
@@ -7622,15 +8163,21 @@ pub extern "C" fn kmipkit_client_batch_item_revoke(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_item);
+        {
+            let borrowed = read_handle!(request, RevokeRequest);
+            let HandleValue::RevokeRequest(req) = &borrowed.value else {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            };
+            if req.compromise_occurrence_date().is_some()
+                && !matches!(req.revocation_reason().raw(), 2 | 3)
+            {
+                return record_ffi_error(ERROR_INVALID_INPUT);
+            }
+        }
         let request = try_ffi!(owned_payload(request, Kind::RevokeRequest));
         let HandleValue::RevokeRequest(request) = request else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        if request.compromise_occurrence_date().is_some()
-            && !matches!(request.revocation_reason().raw(), 2 | 3)
-        {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
         *out = try_ffi!(try_make_handle(
             Kind::BatchItem,
             HandleValue::BatchItem(Box::new(ClientBatchItem::new(ClientRequest::Revoke(
@@ -10590,6 +11137,86 @@ pub extern "C" fn kmipkit_username_and_password_credential_release(
 ) {
     ffi_entrypoint(|| {
         release(handle, Kind::UsernameAndPasswordCredential);
+    });
+}
+
+/// Consumes and validates a One-Time Password Credential Value, retaining its original TTLV fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_from_ttlv(
+    structure: *mut kmipkit_ttlv_structure_t,
+    out_credential: *mut *mut kmipkit_one_time_password_credential_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_credential);
+        let owner = try_ffi!(consume_unshared_ttlv_source(structure));
+        let payload = try_ffi!(unwrap_payload(owner));
+        let HandleValue::Structure(structure) = payload else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let credential = match OneTimePasswordCredential::try_from_ttlv(structure) {
+            Ok(credential) => credential,
+            Err(error) => return record_credential_validation_error(error),
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::OneTimePasswordCredential,
+            HandleValue::OneTimePasswordCredential(credential)
+        ));
+        SUCCESS
+    })
+}
+
+/// Creates a read-only view over the One-Time Password Credential's original ordered TTLV.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_ttlv_view(
+    credential: *mut kmipkit_one_time_password_credential_t,
+    out_view: *mut *mut kmipkit_ttlv_structure_view_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_view);
+        let owner = try_ffi!(clone_handle_owner(
+            credential,
+            Kind::OneTimePasswordCredential
+        ));
+        let view = TtlvView::new(owner, ViewRoot::Structure, ViewTarget::Structure);
+        *out = try_ffi!(try_make_handle(
+            Kind::StructureView,
+            HandleValue::StructureView(view)
+        ));
+        SUCCESS
+    })
+}
+
+/// Consumes the One-Time Password Credential and returns its exact original TTLV Structure.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_into_ttlv(
+    credential: *mut kmipkit_one_time_password_credential_t,
+    out_structure: *mut *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_structure);
+        let owner = try_ffi!(consume_unshared_owner(
+            credential,
+            Kind::OneTimePasswordCredential
+        ));
+        let payload = try_ffi!(unwrap_payload(owner));
+        let HandleValue::OneTimePasswordCredential(credential) = payload else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::Structure,
+            HandleValue::Structure(credential.into_ttlv())
+        ));
+        SUCCESS
+    })
+}
+
+/// Releases a One-Time Password Credential handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_one_time_password_credential_release(
+    handle: *mut kmipkit_one_time_password_credential_t,
+) {
+    ffi_entrypoint(|| {
+        release(handle, Kind::OneTimePasswordCredential);
     });
 }
 

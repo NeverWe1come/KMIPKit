@@ -1757,6 +1757,14 @@ static inline const char *KMIPKIT_V3_0_DATA_name(uint32_t raw) {
     default: return 0;
     }
 }
+static inline const char *KMIPKIT_V3_0_EPHEMERAL_name(uint32_t raw) {
+    switch (raw) {
+    case UINT32_C(0x00000001): return "Data";
+    case UINT32_C(0x00000002): return "Empty";
+    case UINT32_C(0x00000003): return "Unique Identifier";
+    default: return 0;
+    }
+}
 static inline const char *KMIPKIT_V3_0_DEACTIVATION_REASON_CODE_name(uint32_t raw) {
     switch (raw) {
     case UINT32_C(0x00000001): return "Unspecified";
@@ -1814,14 +1822,6 @@ static inline const char *KMIPKIT_V3_0_CREDENTIAL_TYPE_name(uint32_t raw) {
     default: return 0;
     }
 }
-static inline const char *KMIPKIT_V3_0_EPHEMERAL_MODE_name(uint32_t raw) {
-    switch (raw) {
-    case UINT32_C(0x00000001): return "No";
-    case UINT32_C(0x00000002): return "Immediate";
-    case UINT32_C(0x00000003): return "Retain on Failure";
-    default: return 0;
-    }
-}
 static inline const char *KMIPKIT_V3_0_ITEM_TYPE_name(uint32_t raw) {
     switch (raw) {
     case UINT32_C(0x0000000C): return "Identifier";
@@ -1860,6 +1860,7 @@ static inline const char *KMIPKIT_V3_0_REVOCATION_REASON_CODE_name(uint32_t raw)
 }
 static inline const char *KMIPKIT_V3_0_UNIQUE_IDENTIFIER_name(uint32_t raw) {
     switch (raw) {
+    case UINT32_C(0x00000012): return "Re-Provision";
     case UINT32_C(0x00000013): return "Create User";
     case UINT32_C(0x00000014): return "Create Group";
     case UINT32_C(0x00000015): return "Create Credential";

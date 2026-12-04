@@ -785,13 +785,9 @@ static bool test_t076_validated_client_reports_delivery_state(
     REQUIRE_STATUS(kmipkit_client_batch_item_discover_versions(&item), KMIPKIT_SUCCESS);
     REQUIRE_STATUS(kmipkit_client_batch_add_item(batch, &item), KMIPKIT_SUCCESS);
     REQUIRE_STATUS(kmipkit_client_batch_set_asynchronous_indicator(batch, UINT32_C(0)),
-                   KMIPKIT_SUCCESS);
-    REQUIRE_STATUS(kmipkit_client_execute(client, &batch, limits, &response),
-                   (int32_t)4);
-    REQUIRE(batch == NULL && response == NULL);
-    REQUIRE_STATUS(kmipkit_last_error_get(&status, &category, &cause, &delivery),
-                   KMIPKIT_SUCCESS);
-    REQUIRE(category == UINT32_C(1) && delivery == UINT32_C(1)); /* invalid indicator / NotSent */
+                   KMIPKIT_ERROR_INVALID_INPUT);
+    kmipkit_client_batch_release(batch);
+    batch = NULL;
 
     /* The peer reads this explicit second request, then closes without a response.
      * The client must report PossiblySent and must not retry the dispatched request. */
@@ -3677,6 +3673,344 @@ static bool test_s2c_extension_query_public_abi(void)
     return true;
 }
 
+static bool test_ffi_fluent_parity_builders(void)
+{
+    static const uint8_t text[] = "builder parity";
+    const kmipkit_byte_span_v1_t span = {
+        .data = text,
+        .length = sizeof(text) - 1U,
+    };
+    const kmipkit_unique_identifier_v1_t uid = {
+        .struct_size = (uint32_t)sizeof(kmipkit_unique_identifier_v1_t),
+        .abi_version = 1U,
+        .kind = KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING,
+        .reserved = 0U,
+        .text_data = text,
+        .text_length = sizeof(text) - 1U,
+        .enumeration_value = 0U,
+        .integer_value = 0,
+    };
+    const kmipkit_attribute_reference_v1_t attribute_reference = {
+        .struct_size = (uint32_t)sizeof(kmipkit_attribute_reference_v1_t),
+        .abi_version = 1U,
+        .kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG,
+        .reserved = 0U,
+        .tag_value = UINT32_C(0x00420094),
+        .reserved2 = 0U,
+        .vendor_identification_data = NULL,
+        .vendor_identification_length = 0U,
+        .attribute_name_data = NULL,
+        .attribute_name_length = 0U,
+    };
+    kmipkit_ttlv_structure_t *structure = NULL;
+    kmipkit_attribute_set_t *attributes = NULL;
+    kmipkit_codec_limits_t *limits = NULL;
+    kmipkit_raw_tag_t *raw_tag = NULL;
+    kmipkit_tag_t *tag = NULL;
+    kmipkit_ttlv_value_t *value = NULL;
+    kmipkit_ttlv_item_t *item = NULL;
+    kmipkit_fluent_builder_t *builder = NULL;
+
+    REQUIRE_STATUS(kmipkit_ttlv_structure_create(&structure), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_attribute_set_create(structure, &attributes), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_codec_limits_defaults(&limits), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x0042000A), &raw_tag), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(raw_tag, &tag), KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_value_text_string(
+                       limits, text, sizeof(text) - 1U, &value),
+                   KMIPKIT_SUCCESS);
+    REQUIRE_STATUS(kmipkit_ttlv_item_create(tag, value, limits, &item), KMIPKIT_SUCCESS);
+
+#define EXERCISE_FLUENT_BUILDER(expression)                                      \
+    do {                                                                          \
+        builder = NULL;                                                           \
+        REQUIRE_STATUS((expression), KMIPKIT_SUCCESS);                            \
+        REQUIRE(builder != NULL);                                                 \
+        (void)kmipkit_fluent_builder_validate(builder);                           \
+        kmipkit_client_batch_item_t *built_item = NULL;                           \
+        if (kmipkit_fluent_builder_build_batch_item(builder, &built_item) ==       \
+            KMIPKIT_SUCCESS) {                                                    \
+            REQUIRE(built_item != NULL);                                          \
+            kmipkit_client_batch_item_release(built_item);                        \
+        }                                                                         \
+        kmipkit_fluent_builder_release(builder);                                  \
+        builder = NULL;                                                           \
+    } while (0)
+
+    EXERCISE_FLUENT_BUILDER(kmipkit_logout_builder_create_with_ticket_v1(1U, &span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_adjust_attribute_builder_create(
+        &uid, &attribute_reference, 1U, NULL, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_cancel_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_certify_builder_create(
+        &uid, 1U, 1U, &span, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_check_builder_create(&uid, 1U, 1, 1U, 1, 1U, 1U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_create_split_key_builder_create(
+        1U, &uid, 2, 1, 1U, NULL, attributes, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_delegated_login_builder_create(
+        structure, 1U, 1U, 1U, 1, 1U, 1, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_derive_key_builder_create(
+        1U, NULL, 0U, 1U, structure, attributes, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_discover_versions_builder_create(NULL, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_export_builder_create(
+        &uid, 1U, 1U, 1U, 1U, 1U, 1U, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_get_builder_create_v1(&uid, 0U, 0U, 0U, 0U, 0U, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_get_constraints_builder_create(&builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_get_usage_allocation_builder_create(&uid, 1, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_import_builder_create(
+        &uid, 1U, 1U, 1U, 1U, 1U, attributes, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_interop_builder_create(1U, &span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_join_split_key_builder_create(
+        1U, NULL, 0U, 1U, 1U, attributes, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_log_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_login_builder_create(1U, 1U, 1U, 1, 1U, 1, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_logout_builder_create(structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_modify_attribute_builder_create(&uid, item, item, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_obtain_lease_builder_create(&uid, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_pkcs11_builder_create(structure, structure, &span, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_poll_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_process_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_query_builder_create(NULL, 0U, NULL, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_query_async_requests_builder_create(NULL, 0U, NULL, 0U, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_recertify_builder_create(
+        &uid, &uid, 1U, 1U, &span, 1U, 1U, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_register_builder_create(1U, attributes, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rekey_builder_create(&uid, 1U, 1U, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rekey_key_pair_builder_create(
+        &uid, 1U, 1U, structure, structure, structure, structure, structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_reprovision_builder_create(structure, structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rng_retrieve_builder_create(1, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_rng_seed_builder_create(&span, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_set_constraints_builder_create(structure, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_set_defaults_builder_create(structure, &builder));
+    REQUIRE_STATUS(
+        kmipkit_set_endpoint_role_builder_create(1U, &span, &builder),
+        KMIPKIT_ERROR_INVALID_INPUT);
+    EXERCISE_FLUENT_BUILDER(kmipkit_set_endpoint_role_builder_create(1U, NULL, &builder));
+    EXERCISE_FLUENT_BUILDER(kmipkit_validate_builder_create(NULL, 0U, NULL, 0U, 1U, 1, &builder));
+
+    /* Phase 1 regressions: Import/Register preserve object type, ID_PLACEHOLDER, PQC Sign/Verify, Query >32. */
+    {
+        kmipkit_raw_tag_t *kb_raw_tag = NULL;
+        kmipkit_tag_t *kb_tag = NULL;
+        kmipkit_ttlv_structure_t *kb_struct = NULL;
+        kmipkit_ttlv_value_t *kb_val = NULL;
+        kmipkit_ttlv_item_t *kb_item = NULL;
+        kmipkit_ttlv_structure_t *sym_obj = NULL;
+        kmipkit_fluent_builder_t *imp_builder = NULL;
+        kmipkit_fluent_builder_t *reg_builder = NULL;
+        kmipkit_client_batch_item_t *built = NULL;
+        kmipkit_raw_tag_t *kf_raw_tag = NULL;
+        kmipkit_tag_t *kf_tag = NULL;
+        kmipkit_ttlv_value_t *kf_val = NULL;
+        kmipkit_ttlv_item_t *kf_item = NULL;
+        kmipkit_ttlv_structure_t *kb_non_empty = NULL;
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x00420042), &kf_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(kf_raw_tag, &kf_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(kf_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_enumeration(UINT32_C(1), &kf_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(kf_tag, kf_val, limits, &kf_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(kf_tag);
+        kmipkit_ttlv_value_release(kf_val);
+        REQUIRE_STATUS(kmipkit_ttlv_structure_create(&kb_struct), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(
+            kmipkit_ttlv_structure_with_item(kb_struct, kf_item, limits, &kb_non_empty),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(kf_item);
+        kmipkit_ttlv_structure_release(kb_struct);
+        kb_struct = kb_non_empty;
+
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x00420040), &kb_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(kb_raw_tag, &kb_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(kb_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_structure(kb_struct, limits, &kb_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(kb_tag, kb_val, limits, &kb_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(kb_tag);
+        kmipkit_ttlv_value_release(kb_val);
+        kb_val = NULL;
+        kmipkit_ttlv_structure_t *sym_base = NULL;
+        REQUIRE_STATUS(kmipkit_ttlv_structure_create(&sym_base), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(
+            kmipkit_ttlv_structure_with_item(sym_base, kb_item, limits, &sym_obj),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(kb_item);
+        kb_item = NULL;
+
+        /* 1-child SymmetricKey [KeyBlock] must not be unwrapped; wrong object_type rejects */
+        REQUIRE_STATUS(
+            kmipkit_import_builder_create(&uid, UINT32_C(2), 0U, 0U, 0U, 0U, attributes, sym_obj, &imp_builder),
+            KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_fluent_builder_build_batch_item(imp_builder, &built), KMIPKIT_SUCCESS);
+        kmipkit_client_batch_item_release(built);
+        built = NULL;
+        kmipkit_fluent_builder_release(imp_builder);
+        imp_builder = NULL;
+
+        /* SymmetricKey (type 2) with 1-child [KeyBlock] works with Register */
+        kmipkit_raw_tag_t *rg_raw_tag = NULL;
+        kmipkit_tag_t *rg_tag = NULL;
+        kmipkit_ttlv_value_t *rg_val = NULL;
+        kmipkit_ttlv_item_t *rg_item = NULL;
+        kmipkit_ttlv_structure_t *rg_s0 = NULL;
+        kmipkit_ttlv_structure_t *rg_s1 = NULL;
+        kmipkit_ttlv_structure_t *rg_s2 = NULL;
+        kmipkit_ttlv_structure_t *rg_s3 = NULL;
+        kmipkit_attribute_set_t *rg_attrs = NULL;
+        REQUIRE_STATUS(kmipkit_ttlv_structure_create(&rg_s0), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x00420028), &rg_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(rg_raw_tag, &rg_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(rg_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_enumeration(UINT32_C(3), &rg_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(rg_tag, rg_val, limits, &rg_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(rg_tag);
+        kmipkit_ttlv_value_release(rg_val);
+        REQUIRE_STATUS(kmipkit_ttlv_structure_with_item(rg_s0, rg_item, limits, &rg_s1), KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(rg_item);
+
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x0042002A), &rg_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(rg_raw_tag, &rg_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(rg_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_integer(128, &rg_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(rg_tag, rg_val, limits, &rg_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(rg_tag);
+        kmipkit_ttlv_value_release(rg_val);
+        REQUIRE_STATUS(kmipkit_ttlv_structure_with_item(rg_s1, rg_item, limits, &rg_s2), KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(rg_item);
+
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x0042002C), &rg_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(rg_raw_tag, &rg_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(rg_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_integer(4, &rg_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(rg_tag, rg_val, limits, &rg_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(rg_tag);
+        kmipkit_ttlv_value_release(rg_val);
+        REQUIRE_STATUS(kmipkit_ttlv_structure_with_item(rg_s2, rg_item, limits, &rg_s3), KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(rg_item);
+        REQUIRE_STATUS(kmipkit_attribute_set_create(rg_s3, &rg_attrs), KMIPKIT_SUCCESS);
+        kmipkit_ttlv_structure_release(rg_s3);
+
+        REQUIRE_STATUS(
+            kmipkit_register_builder_create(UINT32_C(2), rg_attrs, sym_obj, NULL, &reg_builder),
+            KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_fluent_builder_build_batch_item(reg_builder, &built), KMIPKIT_SUCCESS);
+        kmipkit_client_batch_item_release(built);
+        built = NULL;
+        kmipkit_fluent_builder_release(reg_builder);
+        reg_builder = NULL;
+        kmipkit_attribute_set_release(rg_attrs);
+
+        /* Mismatched managed object tag vs object_type must fail loudly */
+        kmipkit_raw_tag_t *cert_raw_tag = NULL;
+        kmipkit_tag_t *cert_tag = NULL;
+        kmipkit_ttlv_item_t *cert_wrap = NULL;
+        kmipkit_ttlv_structure_t *cw_s0 = NULL;
+        kmipkit_ttlv_structure_t *cert_wrap_struct = NULL;
+        REQUIRE_STATUS(kmipkit_ttlv_structure_create(&cw_s0), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x00420013), &cert_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(cert_raw_tag, &cert_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(cert_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_structure(sym_obj, limits, &kb_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(cert_tag, kb_val, limits, &cert_wrap), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(cert_tag);
+        kmipkit_ttlv_value_release(kb_val);
+        kb_val = NULL;
+        REQUIRE_STATUS(
+            kmipkit_ttlv_structure_with_item(cw_s0, cert_wrap, limits, &cert_wrap_struct),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(cert_wrap);
+        REQUIRE_STATUS(
+            kmipkit_import_builder_create(&uid, UINT32_C(2), 0U, 0U, 0U, 0U, attributes, cert_wrap_struct, &imp_builder),
+            KMIPKIT_ERROR_INVALID_INPUT);
+        kmipkit_ttlv_structure_release(cert_wrap_struct);
+        kmipkit_ttlv_structure_release(sym_obj);
+
+        /* DeriveKey with ID Placeholder */
+        kmipkit_raw_tag_t *dk_raw_tag = NULL;
+        kmipkit_tag_t *dk_tag = NULL;
+        kmipkit_ttlv_value_t *dk_val = NULL;
+        kmipkit_ttlv_item_t *dk_item = NULL;
+        kmipkit_ttlv_structure_t *dk_s0 = NULL;
+        kmipkit_ttlv_structure_t *dk_attrs_1 = NULL;
+        kmipkit_ttlv_structure_t *dk_attrs = NULL;
+        REQUIRE_STATUS(kmipkit_ttlv_structure_create(&dk_s0), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x00420028), &dk_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(dk_raw_tag, &dk_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(dk_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_enumeration(UINT32_C(3), &dk_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(dk_tag, dk_val, limits, &dk_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(dk_tag);
+        kmipkit_ttlv_value_release(dk_val);
+        REQUIRE_STATUS(
+            kmipkit_ttlv_structure_with_item(dk_s0, dk_item, limits, &dk_attrs_1),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(dk_item);
+
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_create(UINT32_C(0x0042002A), &dk_raw_tag), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_raw_tag_try_checked(dk_raw_tag, &dk_tag), KMIPKIT_SUCCESS);
+        kmipkit_raw_tag_release(dk_raw_tag);
+        REQUIRE_STATUS(kmipkit_ttlv_value_integer(128, &dk_val), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_ttlv_item_create(dk_tag, dk_val, limits, &dk_item), KMIPKIT_SUCCESS);
+        kmipkit_tag_release(dk_tag);
+        kmipkit_ttlv_value_release(dk_val);
+        REQUIRE_STATUS(
+            kmipkit_ttlv_structure_with_item(dk_attrs_1, dk_item, limits, &dk_attrs),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_item_release(dk_item);
+
+        REQUIRE_STATUS(
+            kmipkit_client_batch_item_derive_key_with_id_placeholder_v1(
+                UINT32_C(2), UINT32_C(3), structure, dk_attrs, &built),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_structure_release(dk_attrs);
+        kmipkit_client_batch_item_release(built);
+        built = NULL;
+
+        /* PQC Sign v2 and CryptoOperationBuilder setters */
+        kmipkit_crypto_operation_builder_t *sign_b = NULL;
+        REQUIRE_STATUS(kmipkit_sign_builder_create(&sign_b), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_unique_identifier(sign_b, &uid), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_cryptographic_parameters_structure(sign_b, structure), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_data(sign_b, &span), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_deterministic(sign_b, 2U), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_context_string(sign_b, &span), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_external_mu(sign_b, 1U), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_set_random(sign_b, &span), KMIPKIT_SUCCESS);
+        REQUIRE_STATUS(kmipkit_crypto_operation_builder_build_batch_item(sign_b, &built), KMIPKIT_SUCCESS);
+        kmipkit_client_batch_item_release(built);
+        built = NULL;
+        kmipkit_crypto_operation_builder_release(sign_b);
+
+        /* Query v4 response with QueryFunction > 32 & 0x80000001 vendor function */
+        const uint32_t q_fns[3] = {UINT32_C(1), UINT32_C(35), UINT32_C(0x80000001)};
+        const uint32_t q_ops[1] = {UINT32_C(0x0A)};
+        kmipkit_s2c_capabilities_v3_t caps;
+        memset(&caps, 0, sizeof(caps));
+        caps.struct_size = (uint32_t)sizeof(caps);
+        caps.abi_version = 3U;
+        caps.base.struct_size = (uint32_t)sizeof(caps.base);
+        caps.base.abi_version = 2U;
+        caps.base.base.struct_size = (uint32_t)sizeof(caps.base.base);
+        caps.base.base.abi_version = 1U;
+        caps.base.base.operations = q_ops;
+        caps.base.base.operations_count = 1U;
+        kmipkit_ttlv_structure_t *q_resp = NULL;
+        REQUIRE_STATUS(
+            kmipkit_s2c_query_respond_with_capabilities_v4(
+                q_fns, 3U, (kmipkit_protocol_version_v1_t){3, 0}, &caps, &q_resp),
+            KMIPKIT_SUCCESS);
+        kmipkit_ttlv_structure_release(q_resp);
+    }
+
+#undef EXERCISE_FLUENT_BUILDER
+    kmipkit_ttlv_item_release(item);
+    kmipkit_ttlv_value_release(value);
+    kmipkit_tag_release(tag);
+    kmipkit_raw_tag_release(raw_tag);
+    kmipkit_codec_limits_release(limits);
+    kmipkit_attribute_set_release(attributes);
+    kmipkit_ttlv_structure_release(structure);
+    return true;
+}
+
 #undef REQUIRE_STATUS_CLEANUP
 #undef REQUIRE_CLEANUP
 
@@ -3712,6 +4046,7 @@ int main(int argc, char **argv)
         {"extension information and definition accessors", test_extension_information_and_definition_accessors},
         {"definition validation and TTLV identity readback", test_definition_validation_and_ttlv_identity_readback},
         {"KMIP 3.0 and lifecycle parity", test_kmip_v3_and_lifecycle_parity},
+        {"Fluent parity builders build and validate", test_ffi_fluent_parity_builders},
         {"S2C extension Query public ABI across versions", test_s2c_extension_query_public_abi}
     };
     size_t index;

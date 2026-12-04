@@ -124,13 +124,11 @@ class CiSummaryTests(unittest.TestCase):
         }
 
     @classmethod
-    def release_context(cls, **overrides):
+    def release_context(cls, branch="release/1.0.0", **overrides):
         context = cls.context() | {
-            "ref": "refs/heads/release/1.0.0",
+            "ref": f"refs/heads/{branch}",
             "ref_protected": True,
-            "workflow_ref": (
-                "NeverWe1come/KMIPKit/.github/workflows/ci.yml@refs/heads/release/1.0.0"
-            ),
+            "workflow_ref": f"NeverWe1come/KMIPKit/.github/workflows/ci.yml@refs/heads/{branch}",
             "run_attempt": "1",
         }
         context.update(overrides)
@@ -456,6 +454,36 @@ class CiSummaryTests(unittest.TestCase):
         self.assertIn("Core matrix", markdown)
         self.assertIn("❌ FAIL", markdown)
 
+    def test_protected_review_release_push_renders_and_binds_evidence(self) -> None:
+        summary_module = self.require_summary()
+        context = self.release_context(branch="release/1.0.0-review")
+        needs = self.successful_release_needs()
+
+        markdown, exit_code = summary_module.build_summary(
+            event_name="push",
+            context=context,
+            needs=needs,
+        )
+        manifest = summary_module.build_evidence_manifest(
+            event_name="push",
+            context=context,
+            needs=needs,
+            branch_protection=self.branch_protection(),
+        )
+
+        self.assertEqual(0, exit_code)
+        self.assertIn("CI result: PASS", markdown)
+        self.assertEqual("refs/heads/release/1.0.0-review", manifest["ref"])
+        self.assertEqual(context["workflow_ref"], manifest["workflow_ref"])
+        self.assertIsNone(
+            summary_module.validate_evidence_manifest(
+                manifest,
+                event_name="push",
+                current_context=context,
+                current_head="a" * 40,
+            )
+        )
+
     def test_release_manifest_is_not_written_before_summary_rendering_succeeds(self) -> None:
         summary_module = self.require_summary()
         context = self.release_context()
@@ -634,6 +662,13 @@ class CiSummaryTests(unittest.TestCase):
             ("schedule", self.release_context()),
             ("workflow_dispatch", self.release_context()),
             ("push", self.release_context(ref="refs/heads/main")),
+            (
+                "push",
+                self.release_context(
+                    branch="release/1.0.0-review",
+                    workflow_ref=self.release_context()["workflow_ref"],
+                ),
+            ),
             ("push", self.release_context(ref_protected=False)),
             ("push", self.release_context(repository="someone-else/KMIPKit")),
             ("push", self.release_context(sha="not-a-commit")),
@@ -798,7 +833,7 @@ class CiSummaryTests(unittest.TestCase):
                         current_head=current_head,
                     )
 
-    def test_main_writes_release_manifest_and_summary_status(self) -> None:
+    def test_main_validates_release_policy_and_writes_summary_status(self) -> None:
         summary_module = self.require_summary()
         context = self.release_context()
         with tempfile.TemporaryDirectory() as directory:
@@ -824,13 +859,8 @@ class CiSummaryTests(unittest.TestCase):
 
             self.assertEqual(0, exit_code)
             output = output_path.read_text(encoding="utf-8")
-            lines = output.splitlines()
-            self.assertEqual(2, len(lines))
-            key, encoded_manifest = lines[0].split("=", 1)
-            self.assertEqual("profile_evidence_manifest", key)
-            self.assertEqual("summary_written=true", lines[1])
-            manifest = json.loads(encoded_manifest)
-            self.assertEqual(len(summary_module.EVIDENCE_REQUIRED_JOB_IDS), len(manifest["checks"]))
+            self.assertEqual("summary_written=true\n", output)
+            self.assertNotIn("profile_evidence_manifest=", output)
             self.assertNotIn("CI_BRANCH_PROTECTION_JSON", output)
             self.assertNotIn("private-key", output.lower())
 

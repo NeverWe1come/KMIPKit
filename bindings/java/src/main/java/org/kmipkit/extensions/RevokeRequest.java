@@ -40,6 +40,27 @@ public final class RevokeRequest implements AutoCloseable {
         }
     }
 
+    /**
+     * Creates a KMIP 3.0 Revoke request without a Revocation Reason.
+     */
+    public static RevokeRequest withoutReason(
+            @Nullable UniqueIdentifier uniqueIdentifier,
+            @Nullable Long compromiseOccurrenceDate) {
+        byte[] identifierText = uniqueIdentifier == null ? null : uniqueIdentifier.nativeText();
+        try {
+            NativeExtensionRegistry.ensureLoaded();
+            return new RevokeRequest(NativeExtensionRegistry.revokeRequestCreateV2(
+                    uniqueIdentifier == null ? 0 : uniqueIdentifier.nativeKind(),
+                    identifierText,
+                    uniqueIdentifier == null ? 0 : uniqueIdentifier.nativeNumber(),
+                    0L,
+                    compromiseOccurrenceDate != null,
+                    compromiseOccurrenceDate == null ? 0 : compromiseOccurrenceDate));
+        } finally {
+            if (identifierText != null) java.util.Arrays.fill(identifierText, (byte) 0);
+        }
+    }
+
     NativeHandle nativeHandleOwner() {
         return handle;
     }

@@ -87,7 +87,8 @@ fn get_and_locate_operations_keep_completed_and_pending_response_views() {
         )))
         .with_unique_batch_item_id(b"locate-pending".to_vec()),
     ])
-    .with_asynchronous_indicator(2);
+    .with_asynchronous_indicator(2)
+    .with_batch_error_continuation_option(1);
 
     let response = client
         .execute(batch, &CodecLimits::defaults())
@@ -462,7 +463,10 @@ fn quickstart_get_response_bytes() -> Vec<u8> {
         [
             enumeration(0x0042_0057, 2),
             text_string(0x0042_0094, "object-123"),
-            structure(0x0042_008F, []),
+            structure(
+                0x0042_008F,
+                [structure(0x0042_0040, [enumeration(0x0042_0042, 2)])],
+            ),
         ],
     );
     quickstart_response_bytes(GET_OPERATION, payload)

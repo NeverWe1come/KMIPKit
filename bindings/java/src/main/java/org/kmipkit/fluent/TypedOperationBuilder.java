@@ -71,11 +71,29 @@ abstract class TypedOperationBuilder<B extends TypedOperationBuilder<B>> impleme
     }
 
     protected final ClientBatchItem validated(ClientBatchItem item) {
-        try (ValidationReport report = item.validationReport()) {
+        return validated(item, false, null);
+    }
+
+    protected final ClientBatchItem validatedKmip30(
+            ClientBatchItem item, boolean allowLegacyObjectGroups) {
+        org.kmipkit.extensions.ProtocolVersion pv =
+                client == null ? null : client.client().protocolVersion();
+        int[] version = pv == null ? new int[] {3, 0} : new int[] {pv.major(), pv.minor()};
+        return validated(item, allowLegacyObjectGroups, version);
+    }
+
+    private ClientBatchItem validated(
+            ClientBatchItem item, boolean allowLegacyObjectGroups, int[] version) {
+        ClientBatchItem candidate = allowLegacyObjectGroups
+                ? item.withKmip30GroupCompatibility(true)
+                : item;
+        try (ValidationReport report = version == null
+                ? candidate.validationReport()
+                : candidate.validationReportForVersion(version[0], version[1])) {
             if (!report.isValid()) throw new InvalidInputException("typed request validation failed");
-            return item;
+            return candidate;
         } catch (RuntimeException | Error error) {
-            item.close();
+            candidate.close();
             throw error;
         }
     }

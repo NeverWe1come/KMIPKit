@@ -329,6 +329,27 @@
       },
       {
         "kind": "enumeration",
+        "name": "Ephemeral",
+        "sourceId": "kmip-3.0",
+        "section": "11.21",
+        "table": "565",
+        "values": [
+          {
+            "name": "Data",
+            "wire_value": "0x00000001"
+          },
+          {
+            "name": "Empty",
+            "wire_value": "0x00000002"
+          },
+          {
+            "name": "Unique Identifier",
+            "wire_value": "0x00000003"
+          }
+        ]
+      },
+      {
+        "kind": "enumeration",
         "name": "Deactivation Reason Code",
         "sourceId": "kmip-3.0",
         "section": "11.14",
@@ -574,6 +595,10 @@
         "section": "11.60",
         "table": "607",
         "values": [
+          {
+            "name": "Re-Provision",
+            "wire_value": "0x00000012"
+          },
           {
             "name": "Create User",
             "wire_value": "0x00000013"

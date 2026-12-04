@@ -12,10 +12,11 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import IntEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import errors, ttlv
+from . import client as _client_mod, errors, extensions as _ext_mod, ttlv
 from ._client_ffi import ffi as _client_ffi, lib as _client_lib
 from ._ffi import ffi, lib, secret_callback_library
 from ._handles import (
@@ -28,6 +29,7 @@ from ._handles import (
 )
 from ._protocol_version import ProtocolVersion
 from .client import (
+    Client,
     CredentialEncoding,
     SetEndpointRoleResponse,
     TransportInput,
@@ -39,7 +41,16 @@ from .client import (
     _validate_transport_input,
     _validate_transport_input_group,
 )
-from .extensions import ExtensionInformation, WireEncoding
+from .extensions import (
+    AttributeReference,
+    AttributeSet,
+    ClientExtensionRegistry,
+    ExtensionInformation,
+    UNIQUE_IDENTIFIER_TEXT_KINDS,
+    UniqueIdentifier,
+    UniqueIdentifierKind,
+    WireEncoding,
+)
 from .messages import RequestBatchItemView, ResponseMessage
 
 if TYPE_CHECKING:
@@ -108,6 +119,35 @@ class _CtypesS2cCapabilitiesV2(ctypes.Structure):
     ]
 
 
+class _CtypesS2cCapabilitiesV3(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesS2cCapabilitiesV2),
+        ("server_information", ctypes.c_void_p),
+        ("application_namespaces", ctypes.POINTER(_CtypesByteSpanV1)),
+        ("application_namespaces_count", ctypes.c_uint32),
+        ("attestation_types_count", ctypes.c_uint32),
+        ("attestation_types", ctypes.POINTER(ctypes.c_uint32)),
+        ("rng_parameters", ctypes.POINTER(ctypes.c_void_p)),
+        ("rng_parameters_count", ctypes.c_uint32),
+        ("profile_information_count", ctypes.c_uint32),
+        ("profile_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("validation_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("validation_information_count", ctypes.c_uint32),
+        ("capability_information_count", ctypes.c_uint32),
+        ("capability_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("client_registration_methods", ctypes.POINTER(ctypes.c_uint32)),
+        ("client_registration_methods_count", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+        ("defaults_information", ctypes.c_void_p),
+        ("protection_storage_masks", ctypes.c_void_p),
+        ("credential_information", ctypes.POINTER(ctypes.c_void_p)),
+        ("credential_information_count", ctypes.c_uint32),
+        ("reserved2", ctypes.c_uint32),
+    ]
+
+
 _DISCOVER_VERSIONS_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.c_uint32,
     ctypes.c_void_p,
@@ -125,6 +165,32 @@ _NOTIFY_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.POINTER(_CtypesServerRequestItemViewV1),
     ctypes.POINTER(ctypes.c_uint8),
     ctypes.c_uint64,
+    ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_uint64,
+    ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_uint64,
+    ctypes.POINTER(_CtypesS2cOperationResultV1),
+)
+
+
+class _CtypesUniqueIdentifierV1(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("kind", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+        ("text_data", ctypes.POINTER(ctypes.c_uint8)),
+        ("text_length", ctypes.c_uint64),
+        ("enumeration_value", ctypes.c_uint32),
+        ("integer_value", ctypes.c_int32),
+    ]
+
+
+_NOTIFY_V2_CALLBACK = ctypes.CFUNCTYPE(
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.POINTER(_CtypesServerRequestItemViewV1),
+    ctypes.POINTER(_CtypesUniqueIdentifierV1),
     ctypes.POINTER(ctypes.c_uint8),
     ctypes.c_uint64,
     ctypes.POINTER(ctypes.c_uint8),
@@ -178,6 +244,15 @@ _QUERY_V6_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.POINTER(_CtypesS2cOperationResultV1),
 )
 
+_QUERY_V7_CALLBACK = ctypes.CFUNCTYPE(
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.POINTER(_CtypesServerRequestItemViewV1),
+    ctypes.c_uint32,
+    ctypes.POINTER(_CtypesS2cCapabilitiesV3),
+    ctypes.POINTER(_CtypesS2cOperationResultV1),
+)
+
 
 class _CtypesServerRequestHandlerV5(ctypes.Structure):
     _fields_ = [
@@ -198,6 +273,51 @@ class _CtypesServerRequestHandlerV6(ctypes.Structure):
         ("abi_version", ctypes.c_uint32),
         ("base", _CtypesServerRequestHandlerV5),
         ("handle_query", _QUERY_V6_CALLBACK),
+    ]
+
+
+class _CtypesServerRequestHandlerV7(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesServerRequestHandlerV6),
+        ("handle_query_v3", _QUERY_V7_CALLBACK),
+        ("handle_notify_v2", _NOTIFY_V2_CALLBACK),
+    ]
+
+
+_BEGIN_UNDO_CALLBACK = ctypes.CFUNCTYPE(ctypes.c_uint8, ctypes.c_void_p)
+_FINISH_UNDO_CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+
+
+class _CtypesServerRequestHandlerV8(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesServerRequestHandlerV7),
+        ("begin_undo_batch", _BEGIN_UNDO_CALLBACK),
+        ("commit_undo_batch", _FINISH_UNDO_CALLBACK),
+        ("rollback_undo_batch", _FINISH_UNDO_CALLBACK),
+    ]
+
+
+_QUERY_V9_CALLBACK = ctypes.CFUNCTYPE(
+    ctypes.c_uint32,
+    ctypes.c_void_p,
+    ctypes.POINTER(_CtypesServerRequestItemViewV1),
+    ctypes.POINTER(ctypes.c_uint32),
+    ctypes.c_uint64,
+    ctypes.POINTER(_CtypesS2cCapabilitiesV3),
+    ctypes.POINTER(_CtypesS2cOperationResultV1),
+)
+
+
+class _CtypesServerRequestHandlerV9(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("abi_version", ctypes.c_uint32),
+        ("base", _CtypesServerRequestHandlerV8),
+        ("handle_query_v4", _QUERY_V9_CALLBACK),
     ]
 
 
@@ -268,6 +388,17 @@ class S2cCapabilities:
     vendor_identification: str | bytes | None = None
     extension_tags: Sequence[int] = ()
     extension_information: Sequence[ExtensionInformation] = ()
+    server_information: ttlv.Structure | None = None
+    application_namespaces: Sequence[str] = ()
+    attestation_types: Sequence[int] = ()
+    rng_parameters: Sequence[ttlv.Structure] = ()
+    profile_information: Sequence[ttlv.Structure] = ()
+    validation_information: Sequence[ttlv.Structure] = ()
+    capability_information: Sequence[ttlv.Structure] = ()
+    client_registration_methods: Sequence[int] = ()
+    defaults_information: ttlv.Structure | None = None
+    protection_storage_masks: ttlv.Structure | None = None
+    credential_information: Sequence[ttlv.Structure] = ()
 
     def __post_init__(self) -> None:
         if len(self.operations) > 1024:
@@ -287,6 +418,73 @@ class S2cCapabilities:
         for ext in self.extension_information:
             if not isinstance(ext, ExtensionInformation):
                 errors.raise_for_status(4)
+        if len(self.application_namespaces) > 1024:
+            errors.raise_for_status(6)
+        for ns in self.application_namespaces:
+            if not isinstance(ns, str):
+                errors.raise_for_status(4)
+        if len(self.attestation_types) > 1024:
+            errors.raise_for_status(6)
+        for at in self.attestation_types:
+            _integer_range(at, 0, 0xFFFF_FFFF)
+        if len(self.client_registration_methods) > 1024:
+            errors.raise_for_status(6)
+        for method in self.client_registration_methods:
+            _integer_range(method, 0, 0xFFFF_FFFF)
+        for opt_struct in (
+            self.server_information,
+            self.defaults_information,
+            self.protection_storage_masks,
+        ):
+            if opt_struct is not None and not isinstance(opt_struct, ttlv.Structure):
+                errors.raise_for_status(4)
+        for struct_seq in (
+            self.rng_parameters,
+            self.profile_information,
+            self.validation_information,
+            self.capability_information,
+            self.credential_information,
+        ):
+            if len(struct_seq) > 1024:
+                errors.raise_for_status(6)
+            for item in struct_seq:
+                if not isinstance(item, ttlv.Structure):
+                    errors.raise_for_status(4)
+
+
+class PutIdentifierType(IntEnum):
+    """Original TTLV type of a replaced identifier."""
+    INTEGER = 2
+    ENUMERATION = 5
+    TEXT_STRING = 7
+    IDENTIFIER = 12
+    REFERENCE = 13
+    NAME_REFERENCE = 14
+
+
+def _decode_unique_identifier_v1(uid_rec: Any) -> Any:
+    from .extensions import UniqueIdentifier
+
+    kind = int(uid_rec.kind)
+    if kind in (1, 4, 5, 6):
+        text = (
+            bytes(_client_ffi.buffer(uid_rec.text_data, int(uid_rec.text_length))).decode("utf-8")
+            if uid_rec.text_length > 0 and uid_rec.text_data != _client_ffi.NULL
+            else ""
+        )
+        if kind == 1:
+            return UniqueIdentifier.text_string(text)
+        if kind == 4:
+            return UniqueIdentifier.identifier(text)
+        if kind == 5:
+            return UniqueIdentifier.reference(text)
+        return UniqueIdentifier.name_reference(text)
+    if kind == 2:
+        return UniqueIdentifier.enumeration(int(uid_rec.enumeration_value))
+    if kind == 3:
+        return UniqueIdentifier.integer(int(uid_rec.integer_value))
+    errors.raise_for_status(4)
+    raise AssertionError("unreachable")
 
 
 @dataclass(slots=True)
@@ -298,6 +496,10 @@ class PutItemDetails:
     replaced_unique_identifier: bytes | None
     object_item: ttlv.TtlvItem | None = None
     attributes: ttlv.Structure | None = None
+    replaced_identifier_type: PutIdentifierType | None = None
+    identifier_type: PutIdentifierType | None = None
+    unique_identifier_value: Any = None
+    replaced_unique_identifier_value: Any = None
 
     def close(self) -> None:
         if self.object_item is not None:
@@ -319,6 +521,16 @@ class PutItemDetails:
 class ServerRequestHandler(ABC):
     """Callback interface for processing incoming server-to-client operations."""
 
+    def begin_undo_batch(self) -> bool:
+        """Start an Undo transaction and return True only if rollback is supported."""
+        return False
+
+    def commit_undo_batch(self) -> None:
+        """Commit the transaction started by begin_undo_batch."""
+
+    def rollback_undo_batch(self) -> None:
+        """Revert all effects of the active Undo transaction."""
+
     @abstractmethod
     def handle_discover_versions(
         self,
@@ -338,6 +550,28 @@ class ServerRequestHandler(ABC):
         """Handle Notify. Defaults to Operation Failed (status=1, reason=5), never silent success."""
         return S2cOperationResult.failure(1, 0x05, "operation not supported")
 
+    def handle_notify_v2(
+        self,
+        item_view: ItemView,
+        unique_identifier: UniqueIdentifier | None,
+        attributes_ttlv: bytes | None,
+        deleted_references_ttlv: bytes | None = None,
+    ) -> S2cOperationResult:
+        """Handle Notify with a typed UniqueIdentifier (supporting KMIP 3.0 Identifier/Reference/NameReference)."""
+        uid_bytes = (
+            unique_identifier.text.encode("utf-8")
+            if unique_identifier is not None and unique_identifier.is_text and unique_identifier.text is not None
+            else None
+        )
+        return self.handle_notify(item_view, uid_bytes, attributes_ttlv, deleted_references_ttlv)
+
+    @staticmethod
+    def parse_deleted_attribute_references(
+        deleted_references_ttlv: bytes | ttlv.Structure | None,
+    ) -> list[AttributeReference]:
+        """Parse Deleted Attribute References TTLV bytes or Structure into typed AttributeReference objects."""
+        return parse_notify_attribute_references(deleted_references_ttlv)
+
     @abstractmethod
     def handle_put(
         self,
@@ -355,6 +589,18 @@ class ServerRequestHandler(ABC):
     ) -> tuple[S2cCapabilities, S2cOperationResult]:
         """Handle Query. Must be implemented by caller."""
         ...
+
+    def handle_query_functions(
+        self,
+        item_view: ItemView,
+        query_functions: tuple[int, ...],
+    ) -> tuple[S2cCapabilities, S2cOperationResult]:
+        """Handle Query with the full tuple of raw Query Function codes (supports > 32 and vendor codes)."""
+        flags = 0
+        for fn in query_functions:
+            if 1 <= fn <= 32:
+                flags |= 1 << (fn - 1)
+        return self.handle_query(item_view, flags)
 
     def handle_set_endpoint_role(
         self,
@@ -803,6 +1049,8 @@ class ClientListener(_S2cHandle):
         port: int,
         transport: ListenerTransportConfiguration,
         options: ListenerOptions | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> ClientListener:
         if not isinstance(host, str) or not host:
             errors.raise_for_status(4)
@@ -821,7 +1069,14 @@ class ClientListener(_S2cHandle):
             errors.raise_for_status(status)
             if output[0] == _client_ffi.NULL:
                 errors.raise_for_status(7)
-            return _wrap_owned_handle(cls, output[0])
+            listener = _wrap_owned_handle(cls, output[0])
+            if extension_registry is not None:
+                try:
+                    listener.set_extension_registry(extension_registry)
+                except BaseException:
+                    listener.close()
+                    raise
+            return listener
         finally:
             for buf, _ in wipe_buffers:
                 _wipe_staging_buffer(buf)
@@ -834,6 +1089,8 @@ class ClientListener(_S2cHandle):
         port: int,
         transport: ListenerTransportConfiguration,
         options: ListenerOptions | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> ClientListener:
         if not isinstance(host, str) or not host:
             errors.raise_for_status(4)
@@ -852,11 +1109,31 @@ class ClientListener(_S2cHandle):
             errors.raise_for_status(status)
             if output[0] == _client_ffi.NULL:
                 errors.raise_for_status(7)
-            return _wrap_owned_handle(cls, output[0])
+            listener = _wrap_owned_handle(cls, output[0])
+            if extension_registry is not None:
+                try:
+                    listener.set_extension_registry(extension_registry)
+                except BaseException:
+                    listener.close()
+                    raise
+            return listener
         finally:
             for buf, _ in wipe_buffers:
                 _wipe_staging_buffer(buf)
             del owners
+
+    def set_extension_registry(self, registry: ClientExtensionRegistry | None) -> None:
+        """Set extension definitions for future accepted connections. None clears them."""
+        if registry is not None and not isinstance(registry, ClientExtensionRegistry):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            native = (
+                _client_ffi.NULL if registry is None else
+                _client_ptr("kmipkit_client_extension_registry_t *", registry._pointer())
+            )
+            errors.raise_for_status(
+                _client_lib.kmipkit_client_listener_set_extension_registry_v1(self._pointer(), native)
+            )
 
     def get_port(self) -> int:
         port = _client_ffi.new("uint16_t *")
@@ -951,9 +1228,45 @@ class ClientListenerConnection(_S2cHandle):
 
 
 class RoleReversedSession(_S2cHandle):
-    """Role-reversed session handle."""
+    """Receive and respond to server requests over a reversed connection.
+
+    Originating S2C operations as a server is outside this session API.
+    """
 
     _release_name = "kmipkit_role_reversed_session_release"
+
+    def set_hashed_password(
+        self, username: str, s1: bytes, s2: bytes, *, algorithm: int = 6, required: bool = True,
+    ) -> None:
+        """Configure the expected S2C Hashed Password credential and response proof for resume."""
+        username_bytes = _utf8_bytes(username)
+        algorithm = _integer_range(algorithm, 0, 0xFFFF_FFFF)
+        if not isinstance(s1, bytes) or not isinstance(s2, bytes) or not isinstance(required, bool):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(_client_lib.kmipkit_role_reversed_session_set_hashed_password_v1(
+                self._pointer(), username_bytes, len(username_bytes), algorithm,
+                s1, len(s1), s2, len(s2), int(required),
+            ))
+
+    def resume_client(
+        self, timeout_ms: int | None = None, limits: ttlv.CodecLimits | None = None,
+    ) -> Client:
+        """Acknowledge the return to the client role and reuse this TLS connection."""
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(_client_lib.kmipkit_role_reversed_session_resume_client_v1(
+                    self._pointer(), limits_ptr, raw_timeout, output,
+                ))
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        return _wrap_owned_handle(Client, output[0])
 
     def recv_batch(
         self, timeout_ms: int | None = None, limits: ttlv.CodecLimits | None = None
@@ -1005,6 +1318,314 @@ class RoleReversedSession(_S2cHandle):
             finally:
                 resp_msg.close()
 
+    def set_extension_registry(self, registry: ClientExtensionRegistry | None) -> None:
+        """Install or clear the extension registry used to validate S2C responses."""
+        if registry is not None and not isinstance(registry, ClientExtensionRegistry):
+            errors.raise_for_status(4)
+        reg_ptr = (
+            _client_ffi.NULL
+            if registry is None
+            else _client_ptr("kmipkit_client_extension_registry_t *", registry._pointer())
+        )
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                _client_lib.kmipkit_role_reversed_session_set_extension_registry_v1(
+                    self._pointer(), reg_ptr
+                )
+            )
+
+    def _wrap_s2c_item(self, ptr: Any) -> _client_mod._ClientBatchItemResponse:
+        if ptr == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        cast_ptr = _client_mod.ffi.cast(
+            "kmipkit_client_batch_item_response_t *",
+            int(_client_ffi.cast("uintptr_t", ptr)),
+        )
+        return _wrap_owned_handle(_client_mod._ClientBatchItemResponse, cast_ptr)
+
+    @staticmethod
+    def _extract_s2c_result(item: _client_mod._ClientBatchItemResponse) -> S2cOperationResult:
+        metadata = _client_mod.ffi.new("kmipkit_client_batch_item_metadata_v2_t *")
+        metadata.struct_size = _client_mod.ffi.sizeof("kmipkit_client_batch_item_metadata_v2_t")
+        metadata.abi_version = 2
+        with _NATIVE_CALL_LOCK:
+            _client_mod._raise_abi_status(
+                _client_mod.lib.kmipkit_client_batch_item_response_metadata_v2(item._pointer(), metadata)
+            )
+        reason = int(metadata.result_reason) if metadata.has_result_reason == 1 else None
+        msg_bytes = _client_mod._metadata_result_message(metadata)
+        msg = msg_bytes.decode("utf-8", errors="strict") if msg_bytes is not None else None
+        return S2cOperationResult(
+            result_status=int(metadata.result_status),
+            result_reason=reason,
+            result_message=msg,
+        )
+
+    def send_discover_versions(
+        self,
+        version: ProtocolVersion,
+        protocol_versions: Sequence[ProtocolVersion],
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> tuple[S2cOperationResult, tuple[ProtocolVersion, ...] | None]:
+        """Initiate an S2C Discover Versions request over the reversed session."""
+        if not isinstance(version, ProtocolVersion):
+            errors.raise_for_status(4)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        ver_list = list(protocol_versions)
+        if any(not isinstance(v, ProtocolVersion) for v in ver_list):
+            errors.raise_for_status(4)
+        ver_arr = (
+            _client_ffi.new("kmipkit_protocol_version_v1_t[]", len(ver_list))
+            if ver_list
+            else _client_ffi.NULL
+        )
+        for idx, v in enumerate(ver_list):
+            ver_arr[idx].major = v.major
+            ver_arr[idx].minor = v.minor
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(
+                    _client_lib.kmipkit_role_reversed_session_send_discover_versions_v1(
+                        self._pointer(),
+                        req_ver[0],
+                        ver_arr,
+                        len(ver_list),
+                        limits_ptr,
+                        raw_timeout,
+                        output,
+                    )
+                )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            res = self._extract_s2c_result(item)
+            vers = _client_mod._discover_versions_supported_versions(item)
+            return (res, vers)
+        finally:
+            item.close()
+
+    def send_notify(
+        self,
+        version: ProtocolVersion,
+        unique_identifier: UniqueIdentifier,
+        attributes: AttributeSet | None = None,
+        attribute_references: Sequence[AttributeReference] = (),
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> S2cOperationResult:
+        """Initiate an S2C Notify request over the reversed session."""
+        if not isinstance(version, ProtocolVersion) or not isinstance(unique_identifier, UniqueIdentifier):
+            errors.raise_for_status(4)
+        if attributes is not None and not isinstance(attributes, AttributeSet):
+            errors.raise_for_status(4)
+        refs = list(attribute_references)
+        if any(not isinstance(r, AttributeReference) for r in refs):
+            errors.raise_for_status(4)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            with _ext_mod._staging_buffer_scope() as staging:
+                uid_ptr = _ext_mod._client_native_unique_identifier(unique_identifier, staging)
+                refs_ptr, ref_count = _ext_mod._client_native_attribute_reference_array(refs, staging)
+                attr_ptr = (
+                    _client_ffi.NULL
+                    if attributes is None
+                    else _client_ptr("kmipkit_attribute_set_t *", attributes._pointer())
+                )
+                output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+                limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+                with _NATIVE_CALL_LOCK:
+                    errors.raise_for_status(
+                        _client_lib.kmipkit_role_reversed_session_send_notify_v1(
+                            self._pointer(),
+                            req_ver[0],
+                            uid_ptr,
+                            attr_ptr,
+                            refs_ptr if refs_ptr is not None else _client_ffi.NULL,
+                            ref_count,
+                            limits_ptr,
+                            raw_timeout,
+                            output,
+                        )
+                    )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            return self._extract_s2c_result(item)
+        finally:
+            item.close()
+
+    def send_put(
+        self,
+        version: ProtocolVersion,
+        put_function: int,
+        unique_identifier: UniqueIdentifier,
+        object_item: ttlv.TtlvItem,
+        replaced_unique_identifier: UniqueIdentifier | None = None,
+        attributes: AttributeSet | None = None,
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> S2cOperationResult:
+        """Initiate an S2C Put request over the reversed session."""
+        if not isinstance(version, ProtocolVersion) or not isinstance(unique_identifier, UniqueIdentifier):
+            errors.raise_for_status(4)
+        if replaced_unique_identifier is not None and not isinstance(replaced_unique_identifier, UniqueIdentifier):
+            errors.raise_for_status(4)
+        if not isinstance(object_item, ttlv.TtlvItem):
+            errors.raise_for_status(4)
+        if attributes is not None and not isinstance(attributes, AttributeSet):
+            errors.raise_for_status(4)
+        raw_put_fn = _integer_range(put_function, 0, 0xFFFF_FFFF)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            with _ext_mod._staging_buffer_scope() as staging:
+                uid_ptr = _ext_mod._client_native_unique_identifier(unique_identifier, staging)
+                repl_ptr = _ext_mod._client_native_unique_identifier(replaced_unique_identifier, staging)
+                obj_ptr = _client_ptr("kmipkit_ttlv_item_t *", object_item._pointer())
+                attr_ptr = (
+                    _client_ffi.NULL
+                    if attributes is None
+                    else _client_ptr("kmipkit_attribute_set_t *", attributes._pointer())
+                )
+                output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+                limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+                with _NATIVE_CALL_LOCK:
+                    errors.raise_for_status(
+                        _client_lib.kmipkit_role_reversed_session_send_put_v1(
+                            self._pointer(),
+                            req_ver[0],
+                            raw_put_fn,
+                            uid_ptr,
+                            repl_ptr,
+                            obj_ptr,
+                            attr_ptr,
+                            limits_ptr,
+                            raw_timeout,
+                            output,
+                        )
+                    )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            return self._extract_s2c_result(item)
+        finally:
+            item.close()
+
+    def send_query(
+        self,
+        version: ProtocolVersion,
+        query_functions: Sequence[int],
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> tuple[S2cOperationResult, _client_mod.QueryResponse | None]:
+        """Initiate an S2C Query request over the reversed session."""
+        if not isinstance(version, ProtocolVersion):
+            errors.raise_for_status(4)
+        fns = [_integer_range(f, 0, 0xFFFF_FFFF) for f in query_functions]
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        fn_arr = _client_ffi.new("uint32_t[]", fns) if fns else _client_ffi.NULL
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(
+                    _client_lib.kmipkit_role_reversed_session_send_query_v1(
+                        self._pointer(),
+                        req_ver[0],
+                        fn_arr,
+                        len(fns),
+                        limits_ptr,
+                        raw_timeout,
+                        output,
+                    )
+                )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            res = self._extract_s2c_result(item)
+            payload = _client_mod._query_response(item)
+            if payload is None:
+                return (res, None)
+            fields = _client_mod._query_response_fields(item)
+            if fields is None:
+                payload.close()
+                return (res, None)
+            return (res, _client_mod.QueryResponse(payload, fields))
+        finally:
+            item.close()
+
+    def send_set_endpoint_role(
+        self,
+        version: ProtocolVersion,
+        endpoint_role: int,
+        timeout_ms: int | None = None,
+        limits: ttlv.CodecLimits | None = None,
+    ) -> tuple[S2cOperationResult, SetEndpointRoleResponse | None]:
+        """Initiate an S2C Set Endpoint Role request over the reversed session."""
+        if not isinstance(version, ProtocolVersion):
+            errors.raise_for_status(4)
+        raw_role = _integer_range(endpoint_role, 0, 0xFFFF_FFFF)
+        raw_timeout = 0 if timeout_ms is None else _integer_range(timeout_ms, 0, sys.maxsize)
+        req_ver = _client_ffi.new("kmipkit_protocol_version_v1_t *")
+        req_ver.major = version.major
+        req_ver.minor = version.minor
+        created_limits = ttlv.codec_limits_defaults() if limits is None else None
+        actual_limits = created_limits if created_limits is not None else limits
+        try:
+            output = _client_ffi.new("kmipkit_client_batch_item_response_t **")
+            limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
+            with _NATIVE_CALL_LOCK:
+                errors.raise_for_status(
+                    _client_lib.kmipkit_role_reversed_session_send_set_endpoint_role_v1(
+                        self._pointer(),
+                        req_ver[0],
+                        raw_role,
+                        limits_ptr,
+                        raw_timeout,
+                        output,
+                    )
+                )
+        finally:
+            if created_limits is not None:
+                created_limits.close()
+        item = self._wrap_s2c_item(output[0])
+        try:
+            res = self._extract_s2c_result(item)
+            role_resp = _client_mod._set_endpoint_role_response(item)
+            return (res, role_resp)
+        finally:
+            item.close()
+
 
 class IncomingServerBatch(_S2cHandle):
     """Batch of operations received from the server in S2C mode."""
@@ -1017,7 +1638,11 @@ class IncomingServerBatch(_S2cHandle):
         data: bytes | bytearray | memoryview,
         encoding: WireEncoding | ttlv.CodecLimits = WireEncoding.TTLV,
         limits: ttlv.CodecLimits | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> IncomingServerBatch:
+        if extension_registry is not None and not isinstance(extension_registry, ClientExtensionRegistry):
+            errors.raise_for_status(4)
         if isinstance(encoding, ttlv.CodecLimits):
             limits = encoding
             encoding = WireEncoding.TTLV
@@ -1028,21 +1653,16 @@ class IncomingServerBatch(_S2cHandle):
             output = _client_ffi.new("kmipkit_incoming_server_batch_t **")
             limits_ptr = _client_ptr("kmipkit_codec_limits_t *", actual_limits._pointer())
             with _NATIVE_CALL_LOCK:
-                if encoding == WireEncoding.TTLV:
-                    status = _client_lib.kmipkit_incoming_server_batch_decode_ttlv(
-                        raw, len(raw), limits_ptr, output
-                    )
-                else:
-                    status = _client_lib.kmipkit_incoming_server_batch_decode(
-                        raw, len(raw), int(encoding), limits_ptr, output
-                    )
+                registry = (
+                    _client_ffi.NULL if extension_registry is None else
+                    _client_ptr("kmipkit_client_extension_registry_t *", extension_registry._pointer())
+                )
+                status = _client_lib.kmipkit_incoming_server_batch_decode_with_registry_v1(
+                    raw, len(raw), int(encoding), limits_ptr, registry, output,
+                )
         finally:
             if created_limits is not None:
                 created_limits.close()
-        errors.raise_for_status(status)
-        if output[0] == _client_ffi.NULL:
-            errors.raise_for_status(7)
-        return _wrap_owned_handle(cls, output[0])
         errors.raise_for_status(status)
         if output[0] == _client_ffi.NULL:
             errors.raise_for_status(7)
@@ -1053,8 +1673,12 @@ class IncomingServerBatch(_S2cHandle):
         cls,
         data: bytes | bytearray | memoryview,
         limits: ttlv.CodecLimits | None = None,
+        *,
+        extension_registry: ClientExtensionRegistry | None = None,
     ) -> IncomingServerBatch:
-        return cls.from_bytes(data, encoding=WireEncoding.TTLV, limits=limits)
+        return cls.from_bytes(
+            data, encoding=WireEncoding.TTLV, limits=limits, extension_registry=extension_registry,
+        )
 
     def protocol_version(self) -> ProtocolVersion:
         major = _client_ffi.new("uint32_t *")
@@ -1090,15 +1714,20 @@ class IncomingServerBatch(_S2cHandle):
 
     def unique_batch_item_id_at(self, index: int) -> bytes | None:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
-        buf = _client_ffi.new("uint8_t[256]")
         written = _client_ffi.new("uint64_t *")
         with _NATIVE_CALL_LOCK:
             status = _client_lib.kmipkit_incoming_server_batch_item_unique_batch_item_id(
-                self._pointer(), raw_idx, buf, 256, written
+                self._pointer(), raw_idx, _client_ffi.NULL, 0, written
+            )
+            errors.raise_for_status(status)
+            length = int(written[0])
+            if length == 0:
+                return None
+            buf = _client_ffi.new(f"uint8_t[{length}]")
+            status = _client_lib.kmipkit_incoming_server_batch_item_unique_batch_item_id(
+                self._pointer(), raw_idx, buf, length, written
             )
         errors.raise_for_status(status)
-        if written[0] == 0:
-            return None
         return bytes(_client_ffi.buffer(buf, int(written[0])))
 
     def discover_versions_item(self, index: int) -> tuple[ProtocolVersion, ...]:
@@ -1118,41 +1747,135 @@ class IncomingServerBatch(_S2cHandle):
 
     def notify_item(self, index: int) -> bytes | None:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
-        buf = _client_ffi.new("uint8_t[256]")
         written = _client_ffi.new("uint64_t *")
         with _NATIVE_CALL_LOCK:
             status = _client_lib.kmipkit_incoming_server_batch_item_notify(
-                self._pointer(), raw_idx, buf, 256, written
+                self._pointer(), raw_idx, _client_ffi.NULL, 0, written
+            )
+            errors.raise_for_status(status)
+            length = int(written[0])
+            if length == 0:
+                return None
+            buf = _client_ffi.new(f"uint8_t[{length}]")
+            status = _client_lib.kmipkit_incoming_server_batch_item_notify(
+                self._pointer(), raw_idx, buf, length, written
             )
         errors.raise_for_status(status)
-        if written[0] == 0:
-            return None
         return bytes(_client_ffi.buffer(buf, int(written[0])))
+
+    def notify_item_v2(
+        self, index: int
+    ) -> tuple[Any, ttlv.Structure | None, ttlv.Structure]:
+        """Return (unique_identifier, attributes, deleted_references) preserving UID and tag-form references."""
+        from .extensions import UniqueIdentifier
+
+        raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
+        uid_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+        uid_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+        uid_rec.abi_version = 1
+        attrs = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        deleted = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        with _NATIVE_CALL_LOCK:
+            status = _client_lib.kmipkit_incoming_server_batch_item_notify_v2(
+                self._pointer(), raw_idx, uid_rec, attrs, deleted
+            )
+            errors.raise_for_status(status)
+            kind = int(uid_rec.kind)
+            if kind in (1, 4, 5, 6):
+                text = bytes(
+                    _client_ffi.buffer(uid_rec.text_data, int(uid_rec.text_length))
+                ).decode("utf-8")
+                if kind == 1:
+                    uid = UniqueIdentifier.text_string(text)
+                elif kind == 4:
+                    uid = UniqueIdentifier.identifier(text)
+                elif kind == 5:
+                    uid = UniqueIdentifier.reference(text)
+                else:
+                    uid = UniqueIdentifier.name_reference(text)
+            elif kind == 2:
+                uid = UniqueIdentifier.enumeration(int(uid_rec.enumeration_value))
+            elif kind == 3:
+                uid = UniqueIdentifier.integer(int(uid_rec.integer_value))
+            else:
+                errors.raise_for_status(4)
+                raise AssertionError("unreachable")
+        attrs_obj = (
+            _wrap_owned_handle(
+                ttlv.Structure, _base_ptr("kmipkit_ttlv_structure_t *", attrs[0])
+            )
+            if attrs[0] != _client_ffi.NULL
+            else None
+        )
+        deleted_obj = _wrap_owned_handle(
+            ttlv.Structure, _base_ptr("kmipkit_ttlv_structure_t *", deleted[0])
+        )
+        return uid, attrs_obj, deleted_obj
 
     def put_item(self, index: int) -> PutItemDetails:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
         fn = _client_ffi.new("uint32_t *")
-        uid_buf = _client_ffi.new("uint8_t[256]")
         uid_len = _client_ffi.new("uint64_t *")
-        ruid_buf = _client_ffi.new("uint8_t[256]")
         ruid_len = _client_ffi.new("uint64_t *")
         obj_item = _client_ffi.new("kmipkit_ttlv_item_t **")
         attrs = _client_ffi.new("kmipkit_ttlv_structure_t **")
+        uid_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+        uid_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+        uid_rec.abi_version = 1
+        rep_present = _client_ffi.new("uint8_t *")
+        rep_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+        rep_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+        rep_rec.abi_version = 1
         with _NATIVE_CALL_LOCK:
             status = _client_lib.kmipkit_incoming_server_batch_item_put_v2(
                 self._pointer(),
                 raw_idx,
                 fn,
+                _client_ffi.NULL,
+                0,
+                uid_len,
+                _client_ffi.NULL,
+                0,
+                ruid_len,
+                _client_ffi.NULL,
+                _client_ffi.NULL,
+            )
+            errors.raise_for_status(status)
+            uid_cap = max(1, int(uid_len[0]))
+            ruid_cap = max(1, int(ruid_len[0]))
+            uid_buf = _client_ffi.new(f"uint8_t[{uid_cap}]")
+            ruid_buf = _client_ffi.new(f"uint8_t[{ruid_cap}]")
+            status = _client_lib.kmipkit_incoming_server_batch_item_put_v2(
+                self._pointer(),
+                raw_idx,
+                fn,
                 uid_buf,
-                256,
+                uid_cap,
                 uid_len,
                 ruid_buf,
-                256,
+                ruid_cap,
                 ruid_len,
                 obj_item,
                 attrs,
             )
-        errors.raise_for_status(status)
+            errors.raise_for_status(status)
+            kind = _client_ffi.new("uint32_t *")
+            uid_kind = _client_ffi.new("uint32_t *")
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
+                self._pointer(), raw_idx, kind,
+            ))
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_identifier_type_v1(
+                self._pointer(), raw_idx, uid_kind,
+            ))
+            errors.raise_for_status(_client_lib.kmipkit_incoming_server_batch_item_put_uids_v1(
+                self._pointer(), raw_idx, uid_rec, rep_present, rep_rec,
+            ))
+            uid_val = _decode_unique_identifier_v1(uid_rec) if int(uid_rec.kind) != 0 else None
+            rep_val = (
+                _decode_unique_identifier_v1(rep_rec)
+                if int(rep_present[0]) != 0 and int(rep_rec.kind) != 0
+                else None
+            )
         uid = bytes(_client_ffi.buffer(uid_buf, int(uid_len[0]))) if uid_len[0] > 0 else None
         ruid = (
             bytes(_client_ffi.buffer(ruid_buf, int(ruid_len[0]))) if ruid_len[0] > 0 else None
@@ -1177,6 +1900,10 @@ class IncomingServerBatch(_S2cHandle):
             replaced_unique_identifier=ruid,
             object_item=item_obj,
             attributes=attrs_obj,
+            replaced_identifier_type=PutIdentifierType(kind[0]) if kind[0] else None,
+            identifier_type=PutIdentifierType(uid_kind[0]) if uid_kind[0] else None,
+            unique_identifier_value=uid_val,
+            replaced_unique_identifier_value=rep_val,
         )
 
     def query_item(self, index: int) -> int:
@@ -1189,6 +1916,27 @@ class IncomingServerBatch(_S2cHandle):
                 )
             )
         return int(flags[0])
+
+    def query_functions_item(self, index: int) -> tuple[int, ...]:
+        """Returns all raw Query Function codes (including > 32 and vendor extensions) without truncation."""
+        raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
+        count = _client_ffi.new("uint64_t *")
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                _client_lib.kmipkit_incoming_server_batch_item_query_functions_v1(
+                    self._pointer(), raw_idx, _client_ffi.NULL, 0, count
+                )
+            )
+            total = int(count[0])
+            if total == 0:
+                return ()
+            buf = _client_ffi.new("uint32_t[]", total)
+            errors.raise_for_status(
+                _client_lib.kmipkit_incoming_server_batch_item_query_functions_v1(
+                    self._pointer(), raw_idx, buf, total, count
+                )
+            )
+            return tuple(int(buf[i]) for i in range(int(count[0])))
 
     def set_endpoint_role_item(self, index: int) -> int:
         raw_idx = _integer_range(index, 0, 0xFFFF_FFFF)
@@ -1217,6 +1965,32 @@ class ServerRequestDispatcher(_S2cHandle):
         if output[0] == _client_ffi.NULL:
             errors.raise_for_status(7)
         return _wrap_owned_handle(cls, output[0])
+
+    @classmethod
+    def create_strict_endpoint_role(cls) -> ServerRequestDispatcher:
+        """Require standard Set Endpoint Role payloads when dispatching incoming batches."""
+        output = _client_ffi.new("kmipkit_server_request_dispatcher_t **")
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(
+                _client_lib.kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(output)
+            )
+        if output[0] == _client_ffi.NULL:
+            errors.raise_for_status(7)
+        return _wrap_owned_handle(cls, output[0])
+
+    def set_hashed_password(
+        self, username: str, s1: bytes, s2: bytes, *, algorithm: int = 6, required: bool = True,
+    ) -> None:
+        """Configure the expected S2C Hashed Password credential and response proof."""
+        username_bytes = _utf8_bytes(username)
+        algorithm = _integer_range(algorithm, 0, 0xFFFF_FFFF)
+        if not isinstance(s1, bytes) or not isinstance(s2, bytes) or not isinstance(required, bool):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            errors.raise_for_status(_client_lib.kmipkit_server_request_dispatcher_set_hashed_password_v1(
+                self._pointer(), username_bytes, len(username_bytes), algorithm,
+                s1, len(s1), s2, len(s2), int(required),
+            ))
 
     def dispatch_v6(
         self,
@@ -1326,6 +2100,50 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
+        def py_notify_v2(
+            user_data: Any,
+            item_view_ptr: Any,
+            uid_ptr: Any,
+            attrs_data: Any,
+            attrs_len: int,
+            del_data: Any,
+            del_len: int,
+            out_result_ptr: Any,
+        ) -> int:
+            try:
+                op = item_view_ptr.contents.operation
+                item_id = None
+                if item_view_ptr.contents.unique_batch_item_id_length > 0 and item_view_ptr.contents.unique_batch_item_id_data:
+                    item_id = bytes(
+                        ctypes.string_at(
+                            item_view_ptr.contents.unique_batch_item_id_data,
+                            item_view_ptr.contents.unique_batch_item_id_length,
+                        )
+                    )
+                iv = ItemView(op, item_id)
+                uid_obj: UniqueIdentifier | None = None
+                if uid_ptr:
+                    uid_rec = uid_ptr.contents
+                    kind = UniqueIdentifierKind(uid_rec.kind)
+                    if kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
+                        text_bytes = (
+                            bytes(ctypes.string_at(uid_rec.text_data, uid_rec.text_length))
+                            if uid_rec.text_length > 0 and uid_rec.text_data
+                            else b""
+                        )
+                        uid_obj = UniqueIdentifier(kind, text=text_bytes.decode("utf-8", errors="strict"))
+                    elif kind == UniqueIdentifierKind.ENUMERATION:
+                        uid_obj = UniqueIdentifier.enumeration(uid_rec.enumeration_value)
+                    elif kind == UniqueIdentifierKind.INTEGER:
+                        uid_obj = UniqueIdentifier.integer(uid_rec.integer_value)
+                attrs = bytes(ctypes.string_at(attrs_data, attrs_len)) if attrs_len > 0 and attrs_data else None
+                del_refs = bytes(ctypes.string_at(del_data, del_len)) if del_len > 0 and del_data else None
+                res = handler.handle_notify_v2(iv, uid_obj, attrs, del_refs)
+                set_operation_result(out_result_ptr, res)
+                return res.result_status
+            except Exception:
+                return 5
+
         def py_put(
             user_data: Any,
             item_view_ptr: Any,
@@ -1370,12 +2188,45 @@ class ServerRequestDispatcher(_S2cHandle):
                     except Exception:
                         attrs_struct = None
 
+                view_address = ctypes.cast(item_view_ptr, ctypes.c_void_p).value
+                kind = _client_lib.kmipkit_server_put_item_view_replaced_identifier_type_v1(
+                    _client_ffi.cast("const void *", view_address),
+                )
+                uid_kind = _client_lib.kmipkit_server_put_item_view_identifier_type_v1(
+                    _client_ffi.cast("const void *", view_address),
+                )
+                uid_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+                uid_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+                uid_rec.abi_version = 1
+                rep_present = _client_ffi.new("uint8_t *")
+                rep_rec = _client_ffi.new("kmipkit_unique_identifier_v1_t *")
+                rep_rec.struct_size = _client_ffi.sizeof("kmipkit_unique_identifier_v1_t")
+                rep_rec.abi_version = 1
+                uid_val = None
+                rep_val = None
+                if (
+                    _client_lib.kmipkit_server_put_item_view_uids_v1(
+                        _client_ffi.cast("const void *", view_address),
+                        uid_rec,
+                        rep_present,
+                        rep_rec,
+                    )
+                    == 0
+                ):
+                    if int(uid_rec.kind) != 0:
+                        uid_val = _decode_unique_identifier_v1(uid_rec)
+                    if int(rep_present[0]) != 0 and int(rep_rec.kind) != 0:
+                        rep_val = _decode_unique_identifier_v1(rep_rec)
                 put_details = PutItemDetails(
                     put_function=put_function,
                     unique_identifier=uid,
                     replaced_unique_identifier=ruid,
                     object_item=obj_item,
                     attributes=attrs_struct,
+                    replaced_identifier_type=PutIdentifierType(kind) if kind else None,
+                    identifier_type=PutIdentifierType(uid_kind) if uid_kind else None,
+                    unique_identifier_value=uid_val,
+                    replaced_unique_identifier_value=rep_val,
                 )
                 try:
                     res = handler.handle_put(iv, put_details)
@@ -1386,10 +2237,10 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
-        def py_query(
-            user_data: Any,
+        def _populate_query_response(
             item_view_ptr: Any,
-            query_flags: int,
+            is_array: bool,
+            query_arg: Any,
             out_caps_ptr: Any,
             out_result_ptr: Any,
         ) -> int:
@@ -1404,11 +2255,17 @@ class ServerRequestDispatcher(_S2cHandle):
                         )
                     )
                 iv = ItemView(op, item_id)
-                caps, res = handler.handle_query(iv, query_flags)
+                if is_array:
+                    caps, res = handler.handle_query_functions(iv, query_arg)
+                else:
+                    caps, res = handler.handle_query(iv, query_arg)
                 set_operation_result(out_result_ptr, res)
 
                 if out_caps_ptr:
-                    caps_rec = out_caps_ptr.contents
+                    caps_v3 = out_caps_ptr.contents
+                    caps_v3.struct_size = ctypes.sizeof(_CtypesS2cCapabilitiesV3)
+                    caps_v3.abi_version = 3
+                    caps_rec = caps_v3.base
                     caps_rec.struct_size = ctypes.sizeof(_CtypesS2cCapabilitiesV2)
                     caps_rec.abi_version = 2
                     caps_rec.base.struct_size = ctypes.sizeof(_CtypesS2cCapabilitiesV1)
@@ -1471,9 +2328,106 @@ class ServerRequestDispatcher(_S2cHandle):
                     else:
                         caps_rec.extension_information = None
                         caps_rec.extension_information_count = 0
+
+                    caps_v3.server_information = (
+                        ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", caps.server_information._pointer())))
+                        if caps.server_information is not None
+                        else None
+                    )
+                    caps_v3.defaults_information = (
+                        ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", caps.defaults_information._pointer())))
+                        if caps.defaults_information is not None
+                        else None
+                    )
+                    caps_v3.protection_storage_masks = (
+                        ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", caps.protection_storage_masks._pointer())))
+                        if caps.protection_storage_masks is not None
+                        else None
+                    )
+
+                    if caps.application_namespaces:
+                        spans_arr = (_CtypesByteSpanV1 * len(caps.application_namespaces))()
+                        for idx, ns in enumerate(caps.application_namespaces):
+                            ns_b = ns.encode("utf-8")
+                            ns_arr = (ctypes.c_uint8 * len(ns_b))(*ns_b)
+                            retained.append(ns_arr)
+                            spans_arr[idx].data = ctypes.cast(ns_arr, ctypes.POINTER(ctypes.c_uint8))
+                            spans_arr[idx].length = len(ns_b)
+                        retained.append(spans_arr)
+                        caps_v3.application_namespaces = ctypes.cast(spans_arr, ctypes.POINTER(_CtypesByteSpanV1))
+                        caps_v3.application_namespaces_count = len(caps.application_namespaces)
+                    else:
+                        caps_v3.application_namespaces = None
+                        caps_v3.application_namespaces_count = 0
+
+                    for attr_name, ptr_name, count_name in (
+                        ("attestation_types", "attestation_types", "attestation_types_count"),
+                        ("client_registration_methods", "client_registration_methods", "client_registration_methods_count"),
+                    ):
+                        vals = getattr(caps, attr_name)
+                        if vals:
+                            arr = (ctypes.c_uint32 * len(vals))(*vals)
+                            retained.append(arr)
+                            setattr(caps_v3, ptr_name, ctypes.cast(arr, ctypes.POINTER(ctypes.c_uint32)))
+                            setattr(caps_v3, count_name, len(vals))
+                        else:
+                            setattr(caps_v3, ptr_name, None)
+                            setattr(caps_v3, count_name, 0)
+
+                    for attr_name, ptr_name, count_name in (
+                        ("rng_parameters", "rng_parameters", "rng_parameters_count"),
+                        ("profile_information", "profile_information", "profile_information_count"),
+                        ("validation_information", "validation_information", "validation_information_count"),
+                        ("capability_information", "capability_information", "capability_information_count"),
+                        ("credential_information", "credential_information", "credential_information_count"),
+                    ):
+                        structs = getattr(caps, attr_name)
+                        if structs:
+                            ptrs = [
+                                ctypes.c_void_p(int(_client_ffi.cast("uintptr_t", st._pointer())))
+                                for st in structs
+                            ]
+                            arr = (ctypes.c_void_p * len(ptrs))(*ptrs)
+                            retained.append(arr)
+                            setattr(caps_v3, ptr_name, ctypes.cast(arr, ctypes.POINTER(ctypes.c_void_p)))
+                            setattr(caps_v3, count_name, len(ptrs))
+                        else:
+                            setattr(caps_v3, ptr_name, None)
+                            setattr(caps_v3, count_name, 0)
                 return res.result_status
             except Exception:
                 return 5
+
+        def py_query(
+            user_data: Any,
+            item_view_ptr: Any,
+            query_flags: int,
+            out_caps_ptr: Any,
+            out_result_ptr: Any,
+        ) -> int:
+            return _populate_query_response(
+                item_view_ptr, False, query_flags, out_caps_ptr, out_result_ptr
+            )
+
+        def py_query_v9(
+            user_data: Any,
+            item_view_ptr: Any,
+            query_functions_ptr: Any,
+            query_function_count: int,
+            out_caps_ptr: Any,
+            out_result_ptr: Any,
+        ) -> int:
+            try:
+                fns = (
+                    tuple(int(query_functions_ptr[i]) for i in range(query_function_count))
+                    if query_function_count > 0 and query_functions_ptr
+                    else ()
+                )
+            except Exception:
+                return 5
+            return _populate_query_response(
+                item_view_ptr, True, fns, out_caps_ptr, out_result_ptr
+            )
 
         def py_set_endpoint_role(
             user_data: Any,
@@ -1516,15 +2470,18 @@ class ServerRequestDispatcher(_S2cHandle):
             except Exception:
                 return 5
 
-        # Build v6 handler record
+        # Build v7 handler record
         cb_disc = _DISCOVER_VERSIONS_CALLBACK(py_discover_versions)
         cb_notif = _NOTIFY_CALLBACK(py_notify)
+        cb_notif_v2 = _NOTIFY_V2_CALLBACK(py_notify_v2)
         cb_put = _PUT_CALLBACK(py_put)
         cb_q5 = _QUERY_V5_CALLBACK(lambda *args: 0)
         cb_ser = _SET_ENDPOINT_ROLE_CALLBACK(py_set_endpoint_role)
-        cb_q6 = _QUERY_V6_CALLBACK(py_query)
+        cb_q6 = _QUERY_V6_CALLBACK(lambda *args: 0)
+        cb_q7 = _QUERY_V7_CALLBACK(py_query)
+        cb_q9 = _QUERY_V9_CALLBACK(py_query_v9)
 
-        retained.extend([cb_disc, cb_notif, cb_put, cb_q5, cb_ser, cb_q6])
+        retained.extend([cb_disc, cb_notif, cb_notif_v2, cb_put, cb_q5, cb_ser, cb_q6, cb_q7, cb_q9])
 
         h_v5 = _CtypesServerRequestHandlerV5(
             struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV5),
@@ -1542,13 +2499,56 @@ class ServerRequestDispatcher(_S2cHandle):
             base=h_v5,
             handle_query=cb_q6,
         )
+        h_v7 = _CtypesServerRequestHandlerV7(
+            struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV7),
+            abi_version=7,
+            base=h_v6,
+            handle_query_v3=cb_q7,
+            handle_notify_v2=cb_notif_v2,
+        )
 
+        transaction_errors: list[BaseException] = []
+
+        def begin_undo(_: Any) -> int:
+            try:
+                return int(handler.begin_undo_batch() is True)
+            except BaseException as exc:
+                transaction_errors.append(exc)
+                return 0
+
+        def rollback_undo(_: Any) -> None:
+            try:
+                handler.rollback_undo_batch()
+            except BaseException as exc:
+                transaction_errors.append(exc)
+
+        def commit_undo(user_data: Any) -> None:
+            try:
+                handler.commit_undo_batch()
+            except BaseException as exc:
+                transaction_errors.append(exc)
+                rollback_undo(user_data)
+
+        h_v8 = _CtypesServerRequestHandlerV8(
+            struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV8),
+            abi_version=8,
+            base=h_v7,
+            begin_undo_batch=_BEGIN_UNDO_CALLBACK(begin_undo),
+            commit_undo_batch=_FINISH_UNDO_CALLBACK(commit_undo),
+            rollback_undo_batch=_FINISH_UNDO_CALLBACK(rollback_undo),
+        )
+        h_v9 = _CtypesServerRequestHandlerV9(
+            struct_size=ctypes.sizeof(_CtypesServerRequestHandlerV9),
+            abi_version=9,
+            base=h_v8,
+            handle_query_v4=cb_q9,
+        )
         lib_c = secret_callback_library()
-        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v6
+        dispatch_fn = lib_c.kmipkit_server_request_dispatcher_dispatch_v9
         dispatch_fn.argtypes = [
             ctypes.c_void_p,
             ctypes.c_void_p,
-            ctypes.POINTER(_CtypesServerRequestHandlerV6),
+            ctypes.POINTER(_CtypesServerRequestHandlerV9),
             ctypes.POINTER(ctypes.c_void_p),
         ]
         dispatch_fn.restype = ctypes.c_int32
@@ -1558,7 +2558,11 @@ class ServerRequestDispatcher(_S2cHandle):
         out_resp = ctypes.c_void_p(0)
 
         with _NATIVE_CALL_LOCK:
-            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v6), ctypes.byref(out_resp))
+            status = dispatch_fn(raw_disp, raw_batch, ctypes.byref(h_v9), ctypes.byref(out_resp))
+        if transaction_errors:
+            if out_resp.value:
+                ResponseMessage._from_native_address(out_resp.value).close()
+            raise transaction_errors[0]
         errors.raise_for_status(status)
         if not out_resp.value:
             errors.raise_for_status(7)
@@ -1659,13 +2663,22 @@ class S2cUtilities:
 
     @staticmethod
     def build_query_response_ttlv(
-        query_function_flags: int,
+        query_function_flags: int | Sequence[int],
         vendor_identification: str | bytes | None = None,
         capabilities: S2cCapabilities | None = None,
         version: ProtocolVersion | None = None,
     ) -> ttlv.Structure:
-        """Builds a Query response payload TTLV structure."""
-        raw_flags = _integer_range(query_function_flags, 0, 0xFFFF_FFFF)
+        """Builds a Query response payload TTLV structure (accepts a 32-bit bitmask or full function code sequence)."""
+        function_codes: list[int] | None = None
+        if isinstance(query_function_flags, int) and not isinstance(query_function_flags, bool):
+            raw_flags = _integer_range(query_function_flags, 0, 0xFFFF_FFFF)
+        elif not isinstance(query_function_flags, (str, bytes, bytearray)):
+            raw_flags = 0
+            function_codes = [_integer_range(fn, 0, 0xFFFF_FFFF) for fn in query_function_flags]
+            if capabilities is None:
+                capabilities = S2cCapabilities()
+        else:
+            errors.raise_for_status(4)
         output = _client_ffi.new("kmipkit_ttlv_structure_t **")
         if capabilities is None:
             if vendor_identification is not None:
@@ -1689,8 +2702,11 @@ class S2cUtilities:
                 "kmipkit_protocol_version_v1_t *",
                 {"major": ver_pv.major, "minor": ver_pv.minor},
             )[0]
-            # Build v2 capabilities record
-            caps_rec = _client_ffi.new("kmipkit_s2c_capabilities_v2_t *")
+            # Build v3 capabilities record
+            caps_v3 = _client_ffi.new("kmipkit_s2c_capabilities_v3_t *")
+            caps_v3.struct_size = _client_ffi.sizeof("kmipkit_s2c_capabilities_v3_t")
+            caps_v3.abi_version = 3
+            caps_rec = caps_v3.base
             caps_rec.struct_size = _client_ffi.sizeof("kmipkit_s2c_capabilities_v2_t")
             caps_rec.abi_version = 2
             caps_rec.base.struct_size = _client_ffi.sizeof("kmipkit_s2c_capabilities_v1_t")
@@ -1737,10 +2753,81 @@ class S2cUtilities:
                 caps_rec.extension_information = ext_arr
                 caps_rec.extension_information_count = len(capabilities.extension_information)
 
-            with _NATIVE_CALL_LOCK:
-                status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v2(
-                    raw_flags, c_ver, caps_rec, output
+            if capabilities.server_information is not None:
+                caps_v3.server_information = _client_ptr(
+                    "kmipkit_ttlv_structure_t *",
+                    capabilities.server_information._pointer(),
                 )
+            if capabilities.defaults_information is not None:
+                caps_v3.defaults_information = _client_ptr(
+                    "kmipkit_ttlv_structure_t *",
+                    capabilities.defaults_information._pointer(),
+                )
+            if capabilities.protection_storage_masks is not None:
+                caps_v3.protection_storage_masks = _client_ptr(
+                    "kmipkit_ttlv_structure_t *",
+                    capabilities.protection_storage_masks._pointer(),
+                )
+            if capabilities.application_namespaces:
+                ns_spans = _client_ffi.new(
+                    "kmipkit_byte_span_v1_t[]", len(capabilities.application_namespaces)
+                )
+                for idx, ns in enumerate(capabilities.application_namespaces):
+                    ns_b = ns.encode("utf-8")
+                    ns_buf = _client_ffi.new("uint8_t[]", ns_b)
+                    owners.append(ns_buf)
+                    ns_spans[idx].data = ns_buf
+                    ns_spans[idx].length = len(ns_b)
+                owners.append(ns_spans)
+                caps_v3.application_namespaces = ns_spans
+                caps_v3.application_namespaces_count = len(capabilities.application_namespaces)
+
+            if capabilities.attestation_types:
+                att_arr = _client_ffi.new("uint32_t[]", list(capabilities.attestation_types))
+                owners.append(att_arr)
+                caps_v3.attestation_types = att_arr
+                caps_v3.attestation_types_count = len(capabilities.attestation_types)
+
+            if capabilities.client_registration_methods:
+                reg_arr = _client_ffi.new(
+                    "uint32_t[]", list(capabilities.client_registration_methods)
+                )
+                owners.append(reg_arr)
+                caps_v3.client_registration_methods = reg_arr
+                caps_v3.client_registration_methods_count = len(
+                    capabilities.client_registration_methods
+                )
+
+            for attr_name, ptr_name, count_name in (
+                ("rng_parameters", "rng_parameters", "rng_parameters_count"),
+                ("profile_information", "profile_information", "profile_information_count"),
+                ("validation_information", "validation_information", "validation_information_count"),
+                ("capability_information", "capability_information", "capability_information_count"),
+                ("credential_information", "credential_information", "credential_information_count"),
+            ):
+                structs = getattr(capabilities, attr_name)
+                if structs:
+                    s_arr = _client_ffi.new(
+                        "kmipkit_ttlv_structure_t *[]",
+                        [
+                            _client_ptr("kmipkit_ttlv_structure_t *", st._pointer())
+                            for st in structs
+                        ],
+                    )
+                    owners.append(s_arr)
+                    setattr(caps_v3, ptr_name, s_arr)
+                    setattr(caps_v3, count_name, len(structs))
+
+            with _NATIVE_CALL_LOCK:
+                if function_codes is not None:
+                    qf_arr = _client_ffi.new("uint32_t[]", function_codes)
+                    status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v4(
+                        qf_arr, len(function_codes), c_ver, caps_v3, output
+                    )
+                else:
+                    status = _client_lib.kmipkit_s2c_query_respond_with_capabilities_v3(
+                        raw_flags, c_ver, caps_v3, output
+                    )
             del owners
 
         errors.raise_for_status(status)
@@ -1748,6 +2835,21 @@ class S2cUtilities:
             errors.raise_for_status(7)
         return _wrap_owned_handle(
             ttlv.Structure, _base_ptr("kmipkit_ttlv_structure_t *", output[0])
+        )
+
+    @staticmethod
+    def build_query_response_functions_ttlv(
+        query_functions: Sequence[int],
+        capabilities: S2cCapabilities | None = None,
+        version: ProtocolVersion | None = None,
+        vendor_identification: str | bytes | None = None,
+    ) -> ttlv.Structure:
+        """Builds a Query response payload TTLV structure using full Query Function codes."""
+        return S2cUtilities.build_query_response_ttlv(
+            list(query_functions),
+            vendor_identification=vendor_identification,
+            capabilities=capabilities or S2cCapabilities(),
+            version=version,
         )
 
     @staticmethod
@@ -1811,6 +2913,100 @@ class S2cUtilities:
                 _client_lib.kmipkit_s2c_discover_versions_request_validate(item_view._pointer())
             )
 
+    @staticmethod
+    def validate_set_endpoint_role_request(item_view: RequestBatchItemView) -> None:
+        """Validate Set Endpoint Role Request Payload strictly per OASIS §6.1 (Endpoint Role only)."""
+        if not isinstance(item_view, RequestBatchItemView):
+            errors.raise_for_status(4)
+        if item_view.operation != 0x32:
+            errors.raise_for_status(4)
+        payload = item_view.request_payload
+        if payload is None:
+            errors.raise_for_status(4)
+        with payload:
+            if ttlv.ttlv_structure_view_item_count(payload) != 1:
+                errors.raise_for_status(4)
+            with (
+                ttlv.ttlv_structure_view_item_at(payload, 0) as child,
+                ttlv.ttlv_item_view_tag(child) as tag,
+            ):
+                item_type = ttlv.ttlv_item_view_type(child)
+                if ttlv.tag_value(tag) != 0x0042_0151 or item_type != ttlv.ItemType.Enumeration:
+                    errors.raise_for_status(4)
+
+
+def _parse_attribute_references_from_view(
+    view: ttlv.TtlvStructureView,
+) -> list[AttributeReference]:
+    refs: list[AttributeReference] = []
+    for index in range(ttlv.ttlv_structure_view_item_count(view)):
+        with (
+            ttlv.ttlv_structure_view_item_at(view, index) as item,
+            ttlv.ttlv_item_view_tag(item) as tag,
+            ttlv.ttlv_item_view_value(item) as val,
+        ):
+            if ttlv.tag_value(tag) != 0x0042_013B:
+                continue
+            item_type = ttlv.ttlv_value_view_type(val)
+            if item_type == ttlv.ItemType.Enumeration:
+                refs.append(AttributeReference.tag(ttlv.ttlv_value_view_enumeration(val)))
+            elif item_type == ttlv.ItemType.Structure:
+                vendor: str | None = None
+                attr_name: str | None = None
+                with ttlv.ttlv_value_view_structure(val) as nested:
+                    for child_index in range(ttlv.ttlv_structure_view_item_count(nested)):
+                        with (
+                            ttlv.ttlv_structure_view_item_at(nested, child_index) as child,
+                            ttlv.ttlv_item_view_tag(child) as child_tag,
+                            ttlv.ttlv_item_view_value(child) as child_val,
+                        ):
+                            raw = ttlv.tag_value(child_tag)
+                            if (
+                                raw == 0x0042_009D
+                                and ttlv.ttlv_value_view_type(child_val) == ttlv.ItemType.TextString
+                            ):
+                                vendor = ttlv.ttlv_value_view_bytes(child_val).decode("utf-8")
+                            elif (
+                                raw == 0x0042_000A
+                                and ttlv.ttlv_value_view_type(child_val) == ttlv.ItemType.TextString
+                            ):
+                                attr_name = ttlv.ttlv_value_view_bytes(child_val).decode("utf-8")
+                if vendor is None or attr_name is None:
+                    errors.raise_for_status(4)
+                    raise RuntimeError("incomplete Attribute Reference structure")
+                refs.append(AttributeReference.name(vendor, attr_name))
+            else:
+                errors.raise_for_status(4)
+                raise RuntimeError("invalid Attribute Reference TTLV item type")
+    return refs
+
+
+def parse_notify_attribute_references(
+    deleted_references: bytes | ttlv.Structure | None,
+) -> list[AttributeReference]:
+    """Parse S2C Notify Deleted Attribute References TTLV bytes or Structure into AttributeReference objects."""
+    if deleted_references is None:
+        return []
+    if isinstance(deleted_references, ttlv.Structure):
+        with ttlv.ttlv_structure_view(deleted_references) as view:
+            return _parse_attribute_references_from_view(view)
+    if isinstance(deleted_references, (bytes, bytearray, memoryview)):
+        raw = bytes(deleted_references)
+        if not raw:
+            return []
+        with (
+            ttlv.ttlv_decode(raw) as item,
+            ttlv.ttlv_item_view_from_item(item) as item_view,
+            ttlv.ttlv_item_view_value(item_view) as val_view,
+        ):
+            if ttlv.ttlv_value_view_type(val_view) != ttlv.ItemType.Structure:
+                errors.raise_for_status(4)
+                raise RuntimeError("Deleted Attribute References TTLV must be a Structure")
+            with ttlv.ttlv_value_view_structure(val_view) as struct_view:
+                return _parse_attribute_references_from_view(struct_view)
+    errors.raise_for_status(4)
+    raise RuntimeError("invalid deleted_references input")
+
 
 __all__ = [
     "ClientListener",
@@ -1820,6 +3016,7 @@ __all__ = [
     "ListenerOptions",
     "ListenerTransportConfiguration",
     "ListenerTransportConfigurationBuilder",
+    "PutIdentifierType",
     "PutItemDetails",
     "RoleReversedSession",
     "S2cCapabilities",
@@ -1828,4 +3025,5 @@ __all__ = [
     "S2cUtilities",
     "ServerRequestDispatcher",
     "ServerRequestHandler",
+    "parse_notify_attribute_references",
 ]

@@ -233,16 +233,36 @@ impl RegisteredExtensionValue {
     pub(crate) const fn value(&self) -> &ValidatedExtensionValue {
         &self.value
     }
+
+    /// Deep-clones this sealed registered extension value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Protocol`] when TTLV clone bounds are exceeded.
+    pub fn try_clone(&self) -> Result<Self, ClientError> {
+        let value = self
+            .value
+            .try_clone()
+            .map_err(|error| ClientError::protocol(error, RequestDeliveryState::NotSent))?;
+        Ok(Self {
+            value,
+            registry_identity: Arc::clone(&self.registry_identity),
+        })
+    }
 }
 
 /// Immutable client configuration containing an extension registry and encoding default.
 ///
 /// The production transport constructor can consume this configuration
 /// without rebuilding or sharing registry state between clients.
+#[derive(Clone)]
 pub struct ClientConfiguration {
     extension_registry: Arc<ClientExtensionRegistry>,
     wire_encoding: crate::WireEncoding,
     protocol_version: kmipkit_protocol::ProtocolVersion,
+    strict_endpoint_role: bool,
+    server_hashed_password_secrets:
+        Option<Arc<(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes)>>,
 }
 
 /// A registry-validated extension and its caller-selected request criticality.
@@ -281,6 +301,18 @@ impl ClientRequestMessageExtension {
             &configuration.extension_registry.identity,
         )
     }
+
+    /// Deep-clones this request message extension together with its criticality flag.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Protocol`] when TTLV clone bounds are exceeded.
+    pub fn try_clone(&self) -> Result<Self, ClientError> {
+        Ok(Self {
+            value: self.value.try_clone()?,
+            criticality_indicator: self.criticality_indicator,
+        })
+    }
 }
 
 /// Wraps a registry-validated extension for one request with explicit criticality.
@@ -312,6 +344,8 @@ impl ClientConfiguration {
             extension_registry: Arc::new(extension_registry),
             wire_encoding: crate::WireEncoding::Ttlv,
             protocol_version: kmipkit_protocol::ProtocolVersion::V2_1,
+            strict_endpoint_role: false,
+            server_hashed_password_secrets: None,
         }
     }
 
@@ -323,6 +357,8 @@ impl ClientConfiguration {
             extension_registry,
             wire_encoding: crate::WireEncoding::Ttlv,
             protocol_version: kmipkit_protocol::ProtocolVersion::V2_1,
+            strict_endpoint_role: false,
+            server_hashed_password_secrets: None,
         }
     }
 
@@ -366,6 +402,37 @@ impl ClientConfiguration {
         self.wire_encoding
     }
 
+    /// Supplies S1 and S2 for verifying a KMIP 3.0 Server Hashed Password proof.
+    ///
+    /// Use the secrets derived for the same credential and hashing algorithm
+    /// as the Authentication header. The bytes are zeroized on drop.
+    #[must_use]
+    pub fn with_server_hashed_password_secrets(
+        mut self,
+        s1: kmipkit_protocol::SecretBytes,
+        s2: kmipkit_protocol::SecretBytes,
+    ) -> Self {
+        self.server_hashed_password_secrets = Some(Arc::new((s1, s2)));
+        self
+    }
+
+    /// Uses only standard Set Endpoint Role payloads on this client.
+    #[must_use]
+    pub const fn with_strict_endpoint_role(mut self) -> Self {
+        self.strict_endpoint_role = true;
+        self
+    }
+
+    pub(crate) const fn strict_endpoint_role(&self) -> bool {
+        self.strict_endpoint_role
+    }
+
+    pub(crate) fn server_hashed_password_secrets(
+        &self,
+    ) -> Option<&(kmipkit_protocol::SecretBytes, kmipkit_protocol::SecretBytes)> {
+        self.server_hashed_password_secrets.as_deref()
+    }
+
     /// Returns the registry owned by this client configuration.
     #[must_use]
     pub fn extension_registry(&self) -> &ClientExtensionRegistry {
@@ -387,6 +454,11 @@ impl fmt::Debug for ClientConfiguration {
             .field("extension_registry", &self.extension_registry)
             .field("wire_encoding", &self.wire_encoding)
             .field("protocol_version", &self.protocol_version)
+            .field("strict_endpoint_role", &self.strict_endpoint_role)
+            .field(
+                "server_hashed_password_secrets_configured",
+                &self.server_hashed_password_secrets.is_some(),
+            )
             .finish()
     }
 }

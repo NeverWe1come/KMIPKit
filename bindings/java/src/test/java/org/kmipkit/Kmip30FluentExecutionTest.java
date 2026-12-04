@@ -61,7 +61,7 @@ final class Kmip30FluentExecutionTest {
                 SecretText password = SecretText.fromString("credential-secret");
                 CreateCredentialObject credential = CreateCredentialObject.password(
                         password, null, null, null, null)) {
-            UniqueIdentifier identifier = UniqueIdentifier.textString("kmip30-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("created-group-id");
             try (var createCredential = client.request().createCredential(attributes, credential);
                     var createGroup = client.request().createGroup(attributes);
                     var createUser = client.request().createUser(attributes);
@@ -117,7 +117,7 @@ final class Kmip30FluentExecutionTest {
                 }
             }
 
-            UniqueIdentifier identifier = UniqueIdentifier.textString("kmip30-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("created-group-id");
             try (TtlvStructure reason = TtlvStructure.create();
                     CryptographicParameters parameters = CryptographicParameters.builder()
                             .cryptographicAlgorithm(1).build();
@@ -195,7 +195,7 @@ final class Kmip30FluentExecutionTest {
                 TtlvStructure source = TtlvStructure.create();
                 AttributeSet attributes = AttributeSet.tryNew(source)) {
             CodecLimits limits = CodecLimits.defaults();
-            UniqueIdentifier identifier = UniqueIdentifier.textString("kmip30-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("created-group-id");
             SecretText password = SecretText.fromString("credential-secret");
             try (SecretText ownedPassword = password;
                     CreateCredentialObject credential = CreateCredentialObject.password(
@@ -337,7 +337,10 @@ final class Kmip30FluentExecutionTest {
         if (status == 2 || includeIdentifier || operation == 0x41
                 || operation == 0x42 || operation == 0x3d) {
             ByteArrayOutputStream payload = new ByteArrayOutputStream();
-            if (includeIdentifier) write(payload, textItem(0x420094, "created-group-id"));
+            if (includeIdentifier) {
+                write(payload, item(0x420094, 12,
+                        "created-group-id".getBytes(StandardCharsets.US_ASCII)));
+            }
             if (operation == 0x41) write(payload, byteItem(0x4200c2,
                     "public-encapsulated-data".getBytes(StandardCharsets.US_ASCII)));
             if (operation == 0x42) write(payload, byteItem(0x4200c2, DECAPSULATE_SENTINEL));

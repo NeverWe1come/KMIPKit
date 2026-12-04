@@ -66,7 +66,7 @@ fn compiled_c_consumer_builds_delete_attribute_with_omitted_selectors() {
 fn delete_attribute_response_copies_success_identifier_and_hides_failure_payload() {
     let request = || {
         ClientRequest::DeleteAttribute(DeleteAttributeRequest::new(
-            Some(RESPONSE_FIXTURE_UID.to_owned()),
+            Some("deleted-object-1".to_owned()),
             None,
             None,
         ))

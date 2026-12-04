@@ -7,6 +7,14 @@
 
 namespace kmipkit::jni {
 
+// Text String, Identifier, Reference and Name Reference identifiers carry UTF-8 text.
+inline bool unique_identifier_kind_has_text(uint32_t kind) noexcept {
+    return kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            || kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER
+            || kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE
+            || kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE;
+}
+
 struct ResponseIdentifierFields {
     uint8_t present = 0;
     uint32_t kind = 0;
@@ -36,8 +44,7 @@ inline bool normalize_response_identifier(
         return false;
     }
 
-    if (value.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
-            || value.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER) {
+    if (unique_identifier_kind_has_text(value.kind)) {
         if (value.enumeration_value != 0 || value.integer_value != 0
                 || (value.text_data == nullptr && value.text_length != 0)) {
             return false;

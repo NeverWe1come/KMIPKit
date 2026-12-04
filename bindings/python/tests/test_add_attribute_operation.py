@@ -195,7 +195,7 @@ def test_adjust_attribute_preserves_reference_value_and_maps_typed_response():
         ):
             batch = client.Batch.create()
             request_item = extensions.client_batch_item_adjust_attribute(
-                extensions.UniqueIdentifier.text_string("object-7"),
+                extensions.UniqueIdentifier.text_string("adjusted-object-1"),
                 extensions.AttributeReference.name("KMIPKit", "Counter"),
                 1,
                 adjustment_value,
@@ -217,7 +217,7 @@ def test_adjust_attribute_preserves_reference_value_and_maps_typed_response():
         ) in received[0]
         assert ttlv_enumeration(0x0042_0158, 1) in received[0]
         assert ttlv_item(0x0042_0162, 2, b"\x00\x00\x00\x05") in received[0]
-        assert ttlv_item(0x420094, 7, b"object-7") in received[0]
+        assert ttlv_item(0x420094, 7, b"adjusted-object-1") in received[0]
         assert batch_result is not None and len(batch_result.items) == 1
         response = batch_result.items[0].adjust_attribute_response
         assert response is not None

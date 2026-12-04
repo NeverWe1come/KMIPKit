@@ -12,11 +12,169 @@ use kmipkit_protocol::ProtocolErrorKind;
 use kmipkit_ttlv::{Item, RawTag, Value};
 
 use super::{
-    BatchIdentity, BatchValidationError, OutcomeValidationError, ResponseAssociationError,
-    ResponseLimitExceeded, ResponseValidationFailure, associate_batch_items,
-    associate_batch_items_allow_missing, copy_value, decode_response_message,
-    encode_message_for_test, private_wire_writer,
+    AsyncRequestHeader, BatchIdentity, BatchValidationError, OutcomeValidationError,
+    ResponseAssociationError, ResponseLimitExceeded, ResponseValidationFailure,
+    associate_batch_items, associate_batch_items_allow_missing, build_async_request_message,
+    copy_value, decode_response_message, encode_message_for_test, hashed_password_digest,
+    private_wire_writer,
 };
+use kmipkit_protocol::validate_ephemeral_response_identifiers as validate_ephemeral_identifiers;
+
+#[test]
+fn hashed_password_digest_maps_the_supported_kmip_names() {
+    for algorithm in [4, 5, 6, 7, 8, 9, 12, 13, 14] {
+        assert!(
+            hashed_password_digest(algorithm).is_some(),
+            "expected hashing algorithm {algorithm} to map to OpenSSL"
+        );
+    }
+    assert!(hashed_password_digest(0).is_none());
+}
+
+#[test]
+fn endpoint_role_reversal_rejects_non_tls_transports_before_io() {
+    struct NoIoTransport;
+    impl kmipkit_transport::Transport for NoIoTransport {
+        fn exchange(
+            &mut self,
+            _request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<kmipkit_transport::TransportResponse, kmipkit_transport::TransportError>
+        {
+            unreachable!("role reversal rejects the test transport before exchange")
+        }
+    }
+
+    let client = super::Client::for_test(NoIoTransport);
+    let result = client.reverse_endpoint_role(
+        &kmipkit_ttlv::codec::CodecLimits::defaults(),
+        &kmipkit_transport::RequestOptions::default(),
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn async_request_header_debug_and_builder_cover_optional_fields() {
+    let header = AsyncRequestHeader::new()
+        .with_client_correlation_value("client-correlation".to_owned())
+        .with_server_correlation_value("server-correlation".to_owned())
+        .with_maximum_response_size(4096)
+        .with_attestation_capable_indicator(false)
+        .with_attestation_types(vec![1, 2])
+        .with_request_time_stamp(1_700_000_000);
+    let debug = format!("{header:?}");
+    for field in [
+        "has_authentication: false",
+        "client-correlation",
+        "server-correlation",
+        "maximum_response_size: Some(4096)",
+        "attestation_capable_indicator: Some(false)",
+        "attestation_types: [1, 2]",
+        "request_time_stamp: Some(1700000000)",
+    ] {
+        assert!(debug.contains(field), "missing {field:?} in {debug}");
+    }
+
+    let request = build_async_request_message(
+        0x0000_001B,
+        kmipkit_ttlv::Structure::new(),
+        Some(1),
+        kmipkit_protocol::ProtocolVersion::V2_1,
+        header,
+    );
+    assert!(request.is_ok());
+
+    let invalid_size = build_async_request_message(
+        0x0000_001B,
+        kmipkit_ttlv::Structure::new(),
+        None,
+        kmipkit_protocol::ProtocolVersion::V3_0,
+        AsyncRequestHeader::new().with_maximum_response_size(0),
+    );
+    assert_eq!(
+        invalid_size.unwrap_err().kind(),
+        ProtocolErrorKind::InvalidValue
+    );
+}
+
+#[test]
+fn ephemeral_identifier_validation_checks_operation_specific_shapes() {
+    fn identifier(tag: u32, text: &str) -> Item {
+        let tag = RawTag::new(tag)
+            .expect("fixture tag fits the KMIP width")
+            .try_checked()
+            .expect("fixture tag is allocated");
+        Item::new(tag, Value::identifier(text.to_owned())).expect("identifier Item is valid")
+    }
+
+    const CREATE: u32 = 0x0000_0001;
+    const CREATE_KEY_PAIR: u32 = 0x0000_0002;
+    const CREATE_SPLIT_KEY: u32 = 0x0000_0028;
+    const LOCATE: u32 = 0x0000_0008;
+    const REPROVISION: u32 = 0x0000_0035;
+    const KEY_PAIR_PRIVATE: u32 = 0x0042_0066;
+    const KEY_PAIR_PUBLIC: u32 = 0x0042_006F;
+    const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
+
+    assert!(validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[
+            identifier(KEY_PAIR_PRIVATE, "private-id"),
+            identifier(KEY_PAIR_PUBLIC, "public-id")
+        ]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[identifier(KEY_PAIR_PRIVATE, "private-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[
+            identifier(KEY_PAIR_PUBLIC, "public-id"),
+            identifier(KEY_PAIR_PRIVATE, "private-id")
+        ]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE_KEY_PAIR,
+        &[
+            identifier(KEY_PAIR_PRIVATE, ""),
+            identifier(KEY_PAIR_PUBLIC, "public-id")
+        ]
+    ));
+
+    assert!(validate_ephemeral_identifiers(
+        CREATE,
+        &[identifier(UNIQUE_IDENTIFIER, "object-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(CREATE, &[]));
+    assert!(!validate_ephemeral_identifiers(
+        CREATE,
+        &[identifier(KEY_PAIR_PRIVATE, "private-id")]
+    ));
+    assert!(validate_ephemeral_identifiers(LOCATE, &[]));
+    assert!(validate_ephemeral_identifiers(
+        CREATE_SPLIT_KEY,
+        &[identifier(UNIQUE_IDENTIFIER, "object-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(CREATE_SPLIT_KEY, &[]));
+    assert!(validate_ephemeral_identifiers(REPROVISION, &[]));
+    assert!(validate_ephemeral_identifiers(
+        REPROVISION,
+        &[identifier(UNIQUE_IDENTIFIER, "object-id")]
+    ));
+    assert!(!validate_ephemeral_identifiers(
+        REPROVISION,
+        &[
+            identifier(UNIQUE_IDENTIFIER, "object-id"),
+            identifier(UNIQUE_IDENTIFIER, "object-id")
+        ]
+    ));
+    assert!(validate_ephemeral_identifiers(0xFFFF_FFFF, &[]));
+    assert!(!validate_ephemeral_identifiers(
+        0xFFFF_FFFF,
+        &[identifier(KEY_PAIR_PUBLIC, "public-id")]
+    ));
+}
 
 #[test]
 fn private_validation_errors_have_safe_display_text() {
@@ -79,30 +237,138 @@ fn protocol_error_mappings_cover_association_and_outcome_failures() {
 fn response_association_rejects_duplicate_request_id_matches() {
     let requests = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
     ];
     let responses = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"duplicate-request-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: 0x0000_001E,
             unique_batch_item_id: Some(b"different-response-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
     ];
 
@@ -115,16 +381,70 @@ fn response_association_rejects_duplicate_request_id_matches() {
 #[test]
 fn response_association_rejects_an_unmatched_batch_item_identifier() {
     let requests = [BatchIdentity {
+        query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
+        gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
+        encrypt_multipart_init: false,
+        encrypt_init_gcm_tag_bytes: None,
+        encrypt_multipart_final: false,
+        encrypt_correlation: None,
+        locate_maximum_items: None,
+        rng_retrieve_data_length: None,
+        rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        get_key_compression_type: None,
+        get_key_wrap_type: None,
+        get_key_wrapping_spec: None,
+        pkcs11_function: None,
+        pkcs11_interface: None,
+        create_object_type: None,
+        split_key_parts: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"requested-id".to_vec()),
         response_context: None,
         offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation: None,
+        poll_tracked_original: None,
     }];
     let responses = [BatchIdentity {
+        query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
+        gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
+        encrypt_multipart_init: false,
+        encrypt_init_gcm_tag_bytes: None,
+        encrypt_multipart_final: false,
+        encrypt_correlation: None,
+        locate_maximum_items: None,
+        rng_retrieve_data_length: None,
+        rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        get_key_compression_type: None,
+        get_key_wrap_type: None,
+        get_key_wrapping_spec: None,
+        pkcs11_function: None,
+        pkcs11_interface: None,
+        create_object_type: None,
+        split_key_parts: None,
+        terminal_response: false,
         operation: 0x0000_001E,
         unique_batch_item_id: Some(b"returned-id".to_vec()),
         response_context: None,
         offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation: None,
+        poll_tracked_original: None,
     }];
 
     assert_eq!(
@@ -133,87 +453,89 @@ fn response_association_rejects_an_unmatched_batch_item_identifier() {
     );
 }
 
+fn batch_identity(operation: u32, id: &[u8]) -> BatchIdentity {
+    BatchIdentity {
+        query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
+        gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
+        encrypt_multipart_init: false,
+        encrypt_init_gcm_tag_bytes: None,
+        encrypt_multipart_final: false,
+        encrypt_correlation: None,
+        locate_maximum_items: None,
+        rng_retrieve_data_length: None,
+        rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        get_key_compression_type: None,
+        get_key_wrap_type: None,
+        get_key_wrapping_spec: None,
+        pkcs11_function: None,
+        pkcs11_interface: None,
+        create_object_type: None,
+        split_key_parts: None,
+        terminal_response: false,
+        operation,
+        unique_batch_item_id: Some(id.to_vec()),
+        response_context: None,
+        offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation: None,
+        poll_tracked_original: None,
+    }
+}
+
 #[test]
 fn partial_stop_or_undo_responses_keep_request_id_associations() {
     let requests = [
-        BatchIdentity {
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-0".to_vec()),
-            response_context: None,
-            offered_versions: None,
-        },
-        BatchIdentity {
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-1".to_vec()),
-            response_context: None,
-            offered_versions: None,
-        },
+        batch_identity(0x0000_001E, b"request-0"),
+        batch_identity(0x0000_001E, b"request-1"),
     ];
-    let responses = [BatchIdentity {
-        operation: 0x0000_001E,
-        unique_batch_item_id: Some(b"request-0".to_vec()),
-        response_context: None,
-        offered_versions: None,
-    }];
+    let first_response = [batch_identity(0x0000_001E, b"request-0")];
+    let later_response = [batch_identity(0x0000_001E, b"request-1")];
 
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &responses, true),
+        associate_batch_items_allow_missing(&requests, &first_response, true),
         Ok(vec![Some(0), None])
     );
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &responses, false),
+        associate_batch_items_allow_missing(&requests, &first_response, false),
         Err(ResponseAssociationError::ItemCountMismatch)
     );
-
-    let later_response = [BatchIdentity {
-        operation: 0x0000_001E,
-        unique_batch_item_id: Some(b"request-1".to_vec()),
-        response_context: None,
-        offered_versions: None,
-    }];
     assert_eq!(
         associate_batch_items_allow_missing(&requests, &later_response, true),
         Ok(vec![None, Some(0)])
     );
+}
 
-    let unknown_response = [BatchIdentity {
-        operation: 0x0000_001E,
-        unique_batch_item_id: Some(b"unknown-id".to_vec()),
-        response_context: None,
-        offered_versions: None,
-    }];
+#[test]
+fn partial_association_rejects_unknown_mismatched_and_duplicate_responses() {
+    let requests = [
+        batch_identity(0x0000_001E, b"request-0"),
+        batch_identity(0x0000_001E, b"request-1"),
+    ];
+    let unknown = [batch_identity(0x0000_001E, b"unknown-id")];
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &unknown_response, true),
+        associate_batch_items_allow_missing(&requests, &unknown, true),
         Err(ResponseAssociationError::UnknownId)
     );
 
-    let wrong_operation = [BatchIdentity {
-        operation: 0x0000_0020,
-        unique_batch_item_id: Some(b"request-0".to_vec()),
-        response_context: None,
-        offered_versions: None,
-    }];
+    let wrong_operation = [batch_identity(0x0000_0020, b"request-0")];
     assert_eq!(
         associate_batch_items_allow_missing(&requests, &wrong_operation, true),
         Err(ResponseAssociationError::ItemOperationMismatch)
     );
 
-    let duplicate_response = [
-        BatchIdentity {
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-0".to_vec()),
-            response_context: None,
-            offered_versions: None,
-        },
-        BatchIdentity {
-            operation: 0x0000_001E,
-            unique_batch_item_id: Some(b"request-0".to_vec()),
-            response_context: None,
-            offered_versions: None,
-        },
+    let duplicate = [
+        batch_identity(0x0000_001E, b"request-0"),
+        batch_identity(0x0000_001E, b"request-0"),
     ];
     assert_eq!(
-        associate_batch_items_allow_missing(&requests, &duplicate_response, true),
+        associate_batch_items_allow_missing(&requests, &duplicate, true),
         Err(ResponseAssociationError::DuplicateId)
     );
 }
@@ -274,10 +596,37 @@ fn discover_versions_outcome_requires_the_original_offer() {
         .expect("the Discover Versions message has a valid envelope");
     let item = message.batch_items().next().expect("one response item");
     let request = BatchIdentity {
+        query_functions: Vec::new(),
+        get_attributes_references: Vec::new(),
+        gcm_iv_bits: None,
+        gcm_random_iv_bits: None,
+        gcm_tag_bytes: None,
+        encrypt_multipart_init: false,
+        encrypt_init_gcm_tag_bytes: None,
+        encrypt_multipart_final: false,
+        encrypt_correlation: None,
+        locate_maximum_items: None,
+        rng_retrieve_data_length: None,
+        rng_seed_data_len: None,
+        expected_existing_uid: None,
+        get_key_format_type: None,
+        get_key_compression_type: None,
+        get_key_wrap_type: None,
+        get_key_wrapping_spec: None,
+        pkcs11_function: None,
+        pkcs11_interface: None,
+        create_object_type: None,
+        split_key_parts: None,
+        terminal_response: false,
         operation: super::DISCOVER_VERSIONS_OPERATION,
         unique_batch_item_id: None,
         response_context: None,
         offered_versions: None,
+        ephemeral: None,
+        cancel_correlation: None,
+        poll_correlation: None,
+        poll_original_operation: None,
+        poll_tracked_original: None,
     };
     let Err(error) = super::response_outcome(&request, item) else {
         panic!("Discover Versions must validate the response against the original offer");

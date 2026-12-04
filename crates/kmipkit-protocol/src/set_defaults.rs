@@ -5,16 +5,141 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{Structure, StructureView, Value};
+use kmipkit_ttlv::{Item, RawTag, Structure, StructureView, Value};
 
 use crate::cryptographic_operation::{self as common, OwnedResponseTtlv};
 use crate::{
-    KmipOperationResult, ProtocolError, ResponseBatchItemView, ResultMessage, ResultValidationError,
+    AttributeSet, KmipOperationResult, ProtocolError, ResponseBatchItemView, ResultMessage,
+    ResultValidationError, UniqueIdentifier,
 };
 
 const SET_DEFAULTS_OPERATION: u32 = 0x0000_0036;
 const DEFAULTS_INFORMATION_TAG: u32 = 0x0042_0152;
+const OBJECT_DEFAULTS_TAG: u32 = 0x0042_0153;
+const OBJECT_TYPE_TAG: u32 = 0x0042_0057;
+const OBJECT_TYPES_TAG: u32 = 0x0042_0167;
+const ATTRIBUTES_TAG: u32 = 0x0042_0125;
+const OBJECT_GROUPS_TAG: u32 = 0x0042_0166;
+const GROUP_LINK_TAG: u32 = 0x0042_01B3;
 const SUCCESS: u32 = 0;
+
+/// One Object Defaults entry inside [`DefaultsInformation`] (OASIS §7.11 / KMIP 3.0).
+pub struct ObjectDefaults {
+    object_types: Vec<u32>,
+    single_object_type: bool,
+    attributes: AttributeSet,
+    group_links: Vec<UniqueIdentifier>,
+}
+
+impl ObjectDefaults {
+    /// Creates Object Defaults targeting one Object Type Enumeration.
+    #[must_use]
+    pub fn for_object_type(object_type: u32, attributes: AttributeSet) -> Self {
+        Self {
+            object_types: vec![object_type],
+            single_object_type: true,
+            attributes,
+            group_links: Vec::new(),
+        }
+    }
+
+    /// Creates Object Defaults targeting an `Object Types` Structure of Object Type values.
+    #[must_use]
+    pub fn for_object_types(object_types: Vec<u32>, attributes: AttributeSet) -> Self {
+        Self {
+            object_types,
+            single_object_type: false,
+            attributes,
+            group_links: Vec::new(),
+        }
+    }
+
+    /// Appends an optional Group Link (`Reference` or `Name Reference`) to `Object Groups`.
+    #[must_use]
+    pub fn with_group_link(mut self, group_link: UniqueIdentifier) -> Self {
+        self.group_links.push(group_link);
+        self
+    }
+
+    /// Encodes this entry as a tagged `Object Defaults` TTLV Item.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if `object_types` is empty or encoding fails.
+    pub fn into_item(self) -> Result<Item, ProtocolError> {
+        if self.object_types.is_empty() {
+            return Err(common::request_error());
+        }
+        let mut entry = Structure::new();
+        if self.single_object_type && self.object_types.len() == 1 {
+            common::push(
+                &mut entry,
+                OBJECT_TYPE_TAG,
+                Value::enumeration(self.object_types[0]),
+            )?;
+        } else {
+            let mut types = Structure::new();
+            for ot in self.object_types {
+                common::push(&mut types, OBJECT_TYPE_TAG, Value::enumeration(ot))?;
+            }
+            common::push(&mut entry, OBJECT_TYPES_TAG, Value::structure(types))?;
+        }
+        let mut attrs = Structure::new();
+        for item in self.attributes.into_items() {
+            attrs.try_push(item).map_err(|_| common::request_error())?;
+        }
+        common::push(&mut entry, ATTRIBUTES_TAG, Value::structure(attrs))?;
+        if !self.group_links.is_empty() {
+            let mut groups = Structure::new();
+            for link in self.group_links {
+                common::push(&mut groups, GROUP_LINK_TAG, link.into_value())?;
+            }
+            common::push(&mut entry, OBJECT_GROUPS_TAG, Value::structure(groups))?;
+        }
+        let tag = RawTag::new(OBJECT_DEFAULTS_TAG)
+            .and_then(|raw| raw.try_checked())
+            .map_err(|_| common::request_error())?;
+        Item::new(tag, Value::structure(entry)).map_err(|_| common::request_error())
+    }
+}
+
+/// Typed `Defaults Information` structure for [`SetDefaultsRequest`] (§7.11).
+#[derive(Default)]
+pub struct DefaultsInformation {
+    entries: Vec<ObjectDefaults>,
+}
+
+impl DefaultsInformation {
+    /// Creates an empty `Defaults Information` structure.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    /// Appends one [`ObjectDefaults`] entry.
+    #[must_use]
+    pub fn with_object_defaults(mut self, entry: ObjectDefaults) -> Self {
+        self.entries.push(entry);
+        self
+    }
+
+    /// Encodes all entries into a `Defaults Information` TTLV Structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if any entry fails to encode.
+    pub fn into_ttlv(self) -> Result<Structure, ProtocolError> {
+        let mut structure = Structure::new();
+        for entry in self.entries {
+            structure
+                .try_push(entry.into_item()?)
+                .map_err(|_| common::request_error())?;
+        }
+        Ok(structure)
+    }
+}
 
 /// A client-to-server Set Defaults request from §6.1.53, Table 328.
 pub struct SetDefaultsRequest {
@@ -38,6 +163,19 @@ impl SetDefaultsRequest {
     pub fn with_defaults_information(mut self, information: Structure) -> Self {
         self.defaults_information = Some(information);
         self
+    }
+
+    /// Supplies typed [`DefaultsInformation`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized protocol error if encoding fails.
+    pub fn with_defaults_information_typed(
+        mut self,
+        information: DefaultsInformation,
+    ) -> Result<Self, ProtocolError> {
+        self.defaults_information = Some(information.into_ttlv()?);
+        Ok(self)
     }
 
     /// Lends the optional Defaults Information structure.

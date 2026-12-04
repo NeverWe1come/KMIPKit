@@ -27,9 +27,9 @@ const SERVER_REJECTED_OPTION: u32 = 0xF123_4567;
 fn request() -> ExportRequest {
     ExportRequest::new()
         .with_unique_identifier(UniqueIdentifier::TextString("export-key".to_owned()))
-        .with_key_format_type(KeyFormatType::from_raw(0xF123_4568))
+        .with_key_format_type(KeyFormatType::from_raw(0x8123_4568))
         .with_key_wrap_type(KeyWrapType::from_raw(0xF123_4569))
-        .with_key_compression_type(KeyCompressionType::from_raw(0xF123_456A))
+        .with_key_compression_type(KeyCompressionType::from_raw(0x8123_456A))
         .with_key_wrapping_specification(test_structure([
             test_item(0x0042_009E, Value::enumeration(1)),
             test_item(

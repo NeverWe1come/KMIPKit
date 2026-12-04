@@ -77,11 +77,86 @@ final class NativeBridgeCoverageTest {
 
     private record ResponseGetter(String name, Function<ClientBatchItemResult, Optional<?>> invoke) {}
 
+    private static long rawS2cCapabilitiesV3(
+            long queryFlags, long[] operations, byte[] vendor, long[] rngParameters,
+            String[] applicationNamespaces) {
+        return NativeExtensionRegistry.s2cQueryRespondWithCapabilitiesV3(
+                3, 0, queryFlags, operations, null, vendor, null, null, 0,
+                applicationNamespaces, null, rngParameters, null, null, null,
+                null, 0, 0, null);
+    }
+
     @Test
     void nativeAbiVersionMatchesTheExpectedVersion() {
         NativeExtensionRegistry.ensureLoaded();
 
         assertEquals(1, NativeExtensionRegistry.nativeAbiVersion());
+    }
+
+    @Test
+    void rawS2cCapabilitiesV3RejectsMalformedNativeInputs() {
+        NativeExtensionRegistry.ensureLoaded();
+
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(-1, null, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, new long[1025], null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, new long[] {-1}, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, new byte[16 * 1024 * 1024 + 1], null, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, null, new long[] {0}, null));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, null, null, new String[1025]));
+        assertThrows(RuntimeException.class,
+                () -> rawS2cCapabilitiesV3(1, null, null, null, new String[] {null}));
+    }
+
+    @Test
+    void rawCryptographicParametersV3RejectsMalformedNativeInputs() {
+        NativeExtensionRegistry.ensureLoaded();
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        null, new long[26], null, null, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        new boolean[25], new long[26], null, null, null, null, null));
+
+        boolean[] invalidPresent = new boolean[26];
+        long[] invalidValues = new long[26];
+        invalidPresent[6] = true;
+        invalidValues[6] = 2;
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        invalidPresent, invalidValues, null, null, null, null, null));
+
+        boolean[] oversizedPresent = new boolean[26];
+        long[] oversizedValues = new long[26];
+        oversizedPresent[16] = true;
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersFromFieldsV3(
+                        oversizedPresent, oversizedValues,
+                        new byte[16 * 1024 * 1024 + 1], null, null, null, null));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersReadFieldsV3(
+                        0, new boolean[25], new long[26]));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.cryptographicParametersReadFieldsV3(
+                        0, new boolean[26], new long[26]));
+    }
+
+    @Test
+    void rawListenerAndHashedPasswordBridgesRejectInvalidHandlesAndValues() {
+        NativeExtensionRegistry.ensureLoaded();
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.clientListenerSetExtensionRegistry(0, 0));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.clientConfigurationWithServerHashedPasswordSecrets(
+                        0, new byte[65], new byte[32]));
+        assertThrows(RuntimeException.class,
+                () -> NativeExtensionRegistry.serverRequestDispatcherSetHashedPassword(
+                        0, new byte[] {'p'}, -1, new byte[32], new byte[32], true));
     }
 
     @Test
@@ -362,7 +437,7 @@ final class NativeBridgeCoverageTest {
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0);
                         ClientBatchItemResult.ExportResponse typed = result.exportResponse().orElseThrow()) {
-                    assertEquals(7, typed.objectTypeRaw().orElseThrow());
+                    assertEquals(2, typed.objectTypeRaw().orElseThrow());
                     assertEquals("export-fixture", typed.uniqueIdentifier().orElseThrow().text());
                     assertTrue(typed.attributes().isPresent());
                     assertTrue(typed.anyObject().isPresent());
@@ -371,7 +446,7 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.get(UniqueIdentifier.integer(-17),
+                batch.add(ClientBatchItem.get(UniqueIdentifier.textString("get-fixture-key"),
                         null, null, null, null)
                         .withUniqueBatchItemId(batchItemId(0)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
@@ -379,9 +454,9 @@ final class NativeBridgeCoverageTest {
                         ClientBatchItemResult.GetResponse typed = result.getResponse().orElseThrow();
                         TtlvStructureView object = typed.object().orElseThrow().view()) {
                     assertEquals(2, typed.objectTypeRaw().orElseThrow());
-                    assertEquals(UniqueIdentifier.Kind.INTEGER,
+                    assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                             typed.uniqueIdentifier().orElseThrow().kind());
-                    assertEquals(-17, typed.uniqueIdentifier().orElseThrow().number());
+                    assertEquals("get-fixture-key", typed.uniqueIdentifier().orElseThrow().text());
                     assertEquals(1, object.itemCount());
                     assertResponseMappers(result, "getResponse");
                 }
@@ -400,7 +475,8 @@ final class NativeBridgeCoverageTest {
 
             try (ClientBatch batch = ClientBatch.create()) {
                 batch.add(ClientBatchItem.getAttributes(UniqueIdentifier.textString("object-7"),
-                        List.of(AttributeReference.tag(0x42002f))));
+                        List.of(AttributeReference.tag(0x42002f),
+                                AttributeReference.name("KMIPKit", "Comment"))));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0)) {
                     assertResponseMappers(result, "getAttributesResponse");
@@ -426,7 +502,7 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.obtainLease(UniqueIdentifier.textString("lease-request-id"))
+                batch.add(ClientBatchItem.obtainLease(UniqueIdentifier.textString("leased-object"))
                         .withUniqueBatchItemId(batchItemId(0)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0)) {
@@ -436,6 +512,7 @@ final class NativeBridgeCoverageTest {
 
             try (ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.rekey(UniqueIdentifier.textString("existing-success"),
                                 null, null, null).withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.rekey(UniqueIdentifier.textString("existing-failure"),
@@ -453,13 +530,13 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-source"))
+                batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-result-secret"))
                                 .withUniqueBatchItemId(batchItemId(0)))
-                        .add(ClientBatchItem.archive(UniqueIdentifier.textString("archive-source"))
+                        .add(ClientBatchItem.archive(UniqueIdentifier.enumeration(0x8fed_cba9L))
                                 .withUniqueBatchItemId(batchItemId(1)))
-                        .add(ClientBatchItem.destroy(UniqueIdentifier.textString("destroy-source"))
+                        .add(ClientBatchItem.destroy(UniqueIdentifier.integer(-723))
                                 .withUniqueBatchItemId(batchItemId(2)))
-                        .add(ClientBatchItem.recover(UniqueIdentifier.textString("recover-source"))
+                        .add(ClientBatchItem.recover(UniqueIdentifier.textString("recover-result-secret"))
                                 .withUniqueBatchItemId(batchItemId(3)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult activate = response.itemAt(0);
@@ -476,6 +553,7 @@ final class NativeBridgeCoverageTest {
             try (TtlvStructure constraints = TtlvStructure.create();
                     ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.setConstraints(constraints).withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.setConstraints(constraints).withUniqueBatchItemId(batchItemId(1)))
                         .add(ClientBatchItem.setConstraints(constraints).withUniqueBatchItemId(batchItemId(2)));
@@ -491,6 +569,7 @@ final class NativeBridgeCoverageTest {
 
             try (ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.setDefaults().withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.setDefaults().withUniqueBatchItemId(batchItemId(1)))
                         .add(ClientBatchItem.setDefaults().withUniqueBatchItemId(batchItemId(2)));
@@ -515,7 +594,7 @@ final class NativeBridgeCoverageTest {
             }
 
             try (ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.rngRetrieve(-17).withUniqueBatchItemId(batchItemId(0)))
+                batch.add(ClientBatchItem.rngRetrieve(33).withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.rngSeed(new byte[0]).withUniqueBatchItemId(batchItemId(1)));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult retrieve = response.itemAt(0);
@@ -527,7 +606,7 @@ final class NativeBridgeCoverageTest {
 
             try (TtlvStructure attributes = TtlvStructure.create();
                     ClientBatch batch = ClientBatch.create()) {
-                batch.add(ClientBatchItem.createSplitKey(7, null, 2, 2, 1, null, attributes, null));
+                batch.add(ClientBatchItem.createSplitKey(7, null, 3, 2, 1, null, attributes, null));
                 try (ClientBatchResponse response = client.execute(batch, DEFAULT_CODEC_LIMITS);
                         ClientBatchItemResult result = response.itemAt(0)) {
                     assertResponseMappers(result, "createSplitKeyUniqueIdentifiers");
@@ -537,6 +616,7 @@ final class NativeBridgeCoverageTest {
             try (TtlvStructure createAttributes = TtlvStructure.create();
                     ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.create(4, createAttributes, null)
                                 .withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.rekeyKeyPair(null, null, null, null, null, null, null, null)
@@ -910,9 +990,6 @@ final class NativeBridgeCoverageTest {
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemGetAttributes(
                         0, null, 0, null, new long[0], new byte[0][], new byte[0][]));
-        assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.clientBatchItemGetAttributes(
-                        2, null, 1, new int[0], new long[0], new byte[0][], new byte[0][]));
         int[] tooManyKinds = new int[100_001];
         long[] tooManyTags = new long[tooManyKinds.length];
         byte[][] tooManyVendors = new byte[tooManyKinds.length][];
@@ -953,9 +1030,6 @@ final class NativeBridgeCoverageTest {
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.attributeRequestCreate(
                         4, 0, null, 0, 1, 1, 0, 0, null, null, 0, 0));
-        assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.attributeRequestCreate(
-                        2, 2, null, 1, 0, 0, 0, 0, null, null, 0, 0));
     }
 
     @Test
@@ -991,9 +1065,6 @@ final class NativeBridgeCoverageTest {
                         99, null, 0, 2, 0, vendor, name, 1, 0));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemAdjustAttribute(
-                        2, null, 1, 2, 0, vendor, name, 1, 0));
-        assertThrows(InvalidInputException.class,
-                () -> NativeExtensionRegistry.clientBatchItemAdjustAttribute(
                         0, null, 0, 2, 0, new byte[] {(byte) 0xff}, name, 1, 0));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemDeleteAttribute(
@@ -1003,7 +1074,7 @@ final class NativeBridgeCoverageTest {
                         0, null, 0, 0, 1, 0, vendor, null));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemDeleteAttribute(
-                        2, null, 1, 0, 0, 0, null, null));
+                        77, null, 1, 0, 0, 0, null, null));
         assertThrows(InvalidInputException.class,
                 () -> NativeExtensionRegistry.clientBatchItemDeleteAttribute(
                         99, null, 0, 0, 2, 0, vendor, name));

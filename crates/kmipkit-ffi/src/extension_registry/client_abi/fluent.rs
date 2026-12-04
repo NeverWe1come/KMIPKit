@@ -1,12 +1,12 @@
 //! Stable C adapters for the Rust-owned fluent request builders.
 
-use super::super::{CreateBuilderState, PingBuilderState};
+use super::super::{CreateBuilderState, PingBuilderState, validate_asynchronous_indicator};
 use super::*;
 use kmipkit_protocol::attribute::typed;
 use kmipkit_protocol::{
     ActivateRequest, ArchiveRequest, Attribute, AttributeSet, CreateKeyPairRequest, CreateRequest,
-    GetAttributeListRequest, GetAttributesRequest, LocateRequest, ObjectType, RecoverRequest,
-    RevokeRequest, ValidateKmipRequest,
+    GetAttributeListRequest, LocateRequest, ObjectType, RecoverRequest, RevokeRequest,
+    ValidateKmipRequest,
 };
 use kmipkit_ttlv::Structure;
 use std::sync::Arc;
@@ -152,17 +152,44 @@ pub unsafe extern "C" fn kmipkit_client_create_mtls_v1(
         let HandleValue::Configuration(configuration) = &configuration.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
         };
-        let client_configuration =
-            kmipkit_client::extension_registry::ClientConfiguration::from_shared_registry(
-                configuration.shared_extension_registry(),
-            )
-            .with_wire_encoding(configuration.wire_encoding())
-            .with_protocol_version(configuration.protocol_version());
-        match kmipkit_client::Client::new(client_configuration, transport) {
+        match kmipkit_client::Client::new(configuration.clone(), transport) {
             Ok(client) => {
                 *out = try_ffi!(try_make_handle(
                     Kind::Client,
                     HandleValue::Client(Box::new(Mutex::new(client))),
+                ));
+                SUCCESS
+            }
+            Err(error) => record_client_error(&error),
+        }
+    })
+}
+
+pub(super) fn execute_fluent_batch(
+    client: *mut kmipkit_client_t,
+    batch: ClientBatch,
+    limits: *mut kmipkit_codec_limits_t,
+    options: &RequestOptions,
+    out_response: *mut *mut kmipkit_client_batch_response_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_response);
+        let client_handle = read_handle!(client, Client);
+        let HandleValue::Client(client) = &client_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let limits_handle = read_handle!(limits, CodecLimits);
+        let HandleValue::CodecLimits(limits) = &limits_handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut client) = client.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        match client.execute_with_options(batch, limits, options) {
+            Ok(response) => {
+                *out = try_ffi!(try_make_handle(
+                    Kind::ClientBatchResponse,
+                    HandleValue::ClientBatchResponse(Arc::new(response)),
                 ));
                 SUCCESS
             }
@@ -179,34 +206,11 @@ pub(super) fn execute_fluent_item(
     asynchronous_indicator: Option<u32>,
     out_response: *mut *mut kmipkit_client_batch_response_t,
 ) -> i32 {
-    ffi_entrypoint(|| {
-        let out = out_slot!(out_response);
-        let client_handle = read_handle!(client, Client);
-        let HandleValue::Client(client) = &client_handle.value else {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        };
-        let limits_handle = read_handle!(limits, CodecLimits);
-        let HandleValue::CodecLimits(limits) = &limits_handle.value else {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        };
-        let Ok(mut client) = client.lock() else {
-            return record_ffi_error(ERROR_INTERNAL);
-        };
-        let mut batch = ClientBatch::new(ClientBatchItem::new(request));
-        if let Some(indicator) = asynchronous_indicator {
-            batch = batch.with_asynchronous_indicator(indicator);
-        }
-        match client.execute_with_options(batch, limits, options) {
-            Ok(response) => {
-                *out = try_ffi!(try_make_handle(
-                    Kind::ClientBatchResponse,
-                    HandleValue::ClientBatchResponse(Arc::new(response)),
-                ));
-                SUCCESS
-            }
-            Err(error) => record_client_error(&error),
-        }
-    })
+    let mut batch = ClientBatch::new(ClientBatchItem::new(request));
+    if let Some(indicator) = asynchronous_indicator {
+        batch = batch.with_asynchronous_indicator(indicator);
+    }
+    execute_fluent_batch(client, batch, limits, options, out_response)
 }
 
 fn update_symmetric_builder(
@@ -785,10 +789,10 @@ fn execute_simple_request(
 fn get_attribute_list_client_request(
     unique_identifier: *const kmipkit_unique_identifier_v1_t,
 ) -> FfiResult<ClientRequest> {
-    let unique_identifier = super::super::copy_optional_text_identifier(unique_identifier)?
-        .ok_or(ERROR_INVALID_INPUT)?;
+    let unique_identifier =
+        super::super::copy_optional_identifier(unique_identifier)?.ok_or(ERROR_INVALID_INPUT)?;
     Ok(ClientRequest::GetAttributeList(
-        GetAttributeListRequest::new(Some(unique_identifier)),
+        GetAttributeListRequest::new(None).with_unique_identifier(unique_identifier),
     ))
 }
 
@@ -797,25 +801,15 @@ fn get_attributes_client_request(
     attribute_references: *const crate::kmipkit_attribute_reference_v1_t,
     attribute_reference_count: u64,
 ) -> FfiResult<ClientRequest> {
-    let unique_identifier = super::super::copy_optional_text_identifier(unique_identifier)?
-        .ok_or(ERROR_INVALID_INPUT)?;
-    let source_references = input_array(
-        attribute_references,
-        attribute_reference_count,
-        MAX_GET_ATTRIBUTES_REFERENCES,
-    )?;
-    let mut references = Vec::new();
-    references
-        .try_reserve_exact(source_references.len())
-        .map_err(|_| ERROR_RESOURCE_LIMIT)?;
-    for reference in source_references {
-        references.push(super::super::copy_attribute_reference(ptr::from_ref(
-            reference,
-        ))?);
-    }
-    let request = GetAttributesRequest::try_new(Some(unique_identifier), references)
-        .map_err(|_| ERROR_INVALID_INPUT)?;
-    Ok(ClientRequest::GetAttributes(request))
+    let unique_identifier =
+        super::super::copy_optional_identifier(unique_identifier)?.ok_or(ERROR_INVALID_INPUT)?;
+    Ok(ClientRequest::GetAttributes(
+        super::copy_get_attributes_request(
+            Some(unique_identifier),
+            attribute_references,
+            attribute_reference_count,
+        )?,
+    ))
 }
 
 /// Executes one typed Get Attribute List request with a required text identifier.
@@ -1509,6 +1503,24 @@ pub extern "C" fn kmipkit_create_key_pair_builder_create(
     })
 }
 
+/// Copies the optional KMIP 3.0 key-pair seed into the builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_seed_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    seed: *const u8,
+    seed_len: u64,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let bytes = try_ffi!(copy_transport_span(
+            seed,
+            seed_len,
+            MAX_TRANSPORT_MATERIAL_BYTES
+        ));
+        try_ffi!(update_key_pair_builder(builder, |state| state.seed(SecretBytes::new(bytes))));
+        SUCCESS
+    })
+}
+
 /// Sets the raw KMIP Cryptographic Algorithm Enumeration.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_create_key_pair_builder_set_algorithm(
@@ -1783,6 +1795,102 @@ pub extern "C" fn kmipkit_create_key_pair_builder_add_public_vendor_attribute(
     )
 }
 
+fn set_key_pair_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    scope: u8,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(structure) = try_ffi!(super::super::copy_structure_handle(masks, false)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let parsed = try_ffi!(
+            kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(match scope {
+            0 => update_key_pair_builder(builder, |b| b.common_protection_storage_masks(parsed)),
+            1 => update_key_pair_builder(builder, |b| b.private_protection_storage_masks(parsed)),
+            2 => update_key_pair_builder(builder, |b| b.public_protection_storage_masks(parsed)),
+            _ => Err(ERROR_INVALID_INPUT),
+        });
+        SUCCESS
+    })
+}
+
+/// Copies a Protection Storage Masks structure into Common Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_common_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 0, masks))
+}
+
+/// Copies a Protection Storage Masks structure into Private Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_private_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 1, masks))
+}
+
+/// Copies a Protection Storage Masks structure into Public Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_public_protection_storage_masks(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks(builder, 2, masks))
+}
+
+fn set_key_pair_protection_storage_masks_builder(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    scope: u8,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    let structure = try_ffi!(super::fluent_parity::masks_from_builder(masks));
+    let parsed = try_ffi!(
+        kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+            .map_err(|_| ERROR_INVALID_INPUT)
+    );
+    try_ffi!(match scope {
+        0 => update_key_pair_builder(builder, |b| b.common_protection_storage_masks(parsed)),
+        1 => update_key_pair_builder(builder, |b| b.private_protection_storage_masks(parsed)),
+        2 => update_key_pair_builder(builder, |b| b.public_protection_storage_masks(parsed)),
+        _ => Err(ERROR_INVALID_INPUT),
+    });
+    SUCCESS
+}
+
+/// Copies a typed Protection Storage Masks builder into Common Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_common_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks_builder(builder, 0, masks))
+}
+
+/// Copies a typed Protection Storage Masks builder into Private Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_private_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks_builder(builder, 1, masks))
+}
+
+/// Copies a typed Protection Storage Masks builder into Public Key Attributes on a Create Key Pair builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_key_pair_builder_set_public_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_key_pair_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| set_key_pair_protection_storage_masks_builder(builder, 2, masks))
+}
+
 /// Sets the Request Header Asynchronous Indicator for the next exchange.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_create_key_pair_builder_set_asynchronous_indicator(
@@ -1790,6 +1898,7 @@ pub extern "C" fn kmipkit_create_key_pair_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::CreateKeyPairBuilder));
         let HandleValue::CreateKeyPairBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -1923,6 +2032,23 @@ pub extern "C" fn kmipkit_set_attribute_builder_set_unique_identifier(
     })
 }
 
+/// Sets a discriminated KMIP Unique Identifier on a Set Attribute builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_set_attribute_builder_set_unique_identifier_v1(
+    builder: *mut kmipkit_set_attribute_builder_t,
+    unique_identifier: *const crate::kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(uid) = try_ffi!(super::super::copy_unique_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_set_attribute_builder(builder, |builder| {
+            builder.unique_identifier_value(uid)
+        }));
+        SUCCESS
+    })
+}
+
 /// Adds one explicitly typed TTLV Item as the New Attribute.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_set_attribute_builder_add_attribute_item(
@@ -1990,6 +2116,7 @@ pub extern "C" fn kmipkit_set_attribute_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::SetAttributeBuilder));
         let HandleValue::SetAttributeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -2145,6 +2272,23 @@ pub extern "C" fn kmipkit_add_attribute_builder_set_unique_identifier(
     })
 }
 
+/// Sets a discriminated KMIP Unique Identifier on an Add Attribute builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_add_attribute_builder_set_unique_identifier_v1(
+    builder: *mut kmipkit_add_attribute_builder_t,
+    unique_identifier: *const crate::kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(uid) = try_ffi!(super::super::copy_unique_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_add_attribute_builder(builder, |builder| {
+            builder.unique_identifier_value(uid)
+        }));
+        SUCCESS
+    })
+}
+
 /// Adds one explicitly typed TTLV Item as the New Attribute.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_add_attribute_builder_add_attribute_item(
@@ -2212,6 +2356,7 @@ pub extern "C" fn kmipkit_add_attribute_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::AddAttributeBuilder));
         let HandleValue::AddAttributeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -2367,6 +2512,23 @@ pub extern "C" fn kmipkit_delete_attribute_builder_set_unique_identifier(
     })
 }
 
+/// Sets a discriminated KMIP Unique Identifier on a Delete Attribute builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+    builder: *mut kmipkit_delete_attribute_builder_t,
+    unique_identifier: *const crate::kmipkit_unique_identifier_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(uid) = try_ffi!(super::super::copy_unique_identifier(unique_identifier)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        try_ffi!(update_delete_attribute_builder(builder, |builder| {
+            builder.unique_identifier_value(uid)
+        }));
+        SUCCESS
+    })
+}
+
 /// Sets the Current Attribute using an explicitly typed TTLV Item.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_delete_attribute_builder_set_current_attribute_item(
@@ -2452,6 +2614,7 @@ pub extern "C" fn kmipkit_delete_attribute_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::DeleteAttributeBuilder));
         let HandleValue::DeleteAttributeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -2735,6 +2898,46 @@ pub extern "C" fn kmipkit_symmetric_key_builder_add_vendor_attribute(
     })
 }
 
+/// Sets the optional Protection Storage Masks Structure on a Symmetric Key builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_symmetric_key_builder_set_protection_storage_masks(
+    builder: *mut kmipkit_symmetric_key_builder_t,
+    masks: *mut kmipkit_ttlv_structure_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let Some(structure) = try_ffi!(super::super::copy_structure_handle(masks, false)) else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let parsed = try_ffi!(
+            kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(update_symmetric_builder(builder, |b| {
+            b.protection_storage_masks_typed(parsed)
+        }));
+        SUCCESS
+    })
+}
+
+/// Copies Protection Storage Masks from a typed builder onto a Symmetric Key builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_symmetric_key_builder_set_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_symmetric_key_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let structure = try_ffi!(super::fluent_parity::masks_from_builder(masks));
+        let parsed = try_ffi!(
+            kmipkit_protocol::ProtectionStorageMasks::try_from_ttlv(&structure)
+                .map_err(|_| ERROR_INVALID_INPUT)
+        );
+        try_ffi!(update_symmetric_builder(builder, |b| {
+            b.protection_storage_masks_typed(parsed)
+        }));
+        SUCCESS
+    })
+}
+
 /// Builds an independently owned Create batch item without consuming the builder.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_symmetric_key_builder_build_batch_item(
@@ -2925,7 +3128,12 @@ fn locate_builder_request(
         return Err(ERROR_INVALID_INPUT);
     };
     let builder = builder.lock().map_err(|_| ERROR_INTERNAL)?;
-    let attributes = copy_attribute_set_from_handle(&builder.attributes)?;
+    let attributes = match &builder.attributes {
+        LocateBuilderAttributes::LegacyStructure(handle) => copy_attribute_set_from_handle(handle)?,
+        LocateBuilderAttributes::Typed(attributes) => {
+            super::fluent_parity::clone_attributes(attributes)?
+        }
+    };
     let mut request = LocateRequest::new(attributes);
     if let Some(value) = builder.maximum_items {
         request = request.with_maximum_items(value);
@@ -2938,6 +3146,9 @@ fn locate_builder_request(
     }
     if let Some(value) = builder.object_group_member {
         request = request.with_object_group_member(value);
+    }
+    if let Some(value) = builder.object_class_mask {
+        request = request.with_object_class_mask(value);
     }
     Ok((
         ClientRequest::Locate(request),
@@ -2953,7 +3164,9 @@ fn revoke_builder_request(
         return Err(ERROR_INVALID_INPUT);
     };
     let builder = builder.lock().map_err(|_| ERROR_INTERNAL)?;
-    let mut request = RevokeRequest::new(builder.reason);
+    let mut request = builder
+        .reason
+        .map_or_else(RevokeRequest::without_reason, RevokeRequest::new);
     if let Some(identifier) = &builder.unique_identifier {
         request = request.with_unique_identifier(identifier.clone());
     }
@@ -2964,6 +3177,7 @@ fn revoke_builder_request(
         request = request.with_compromise_occurrence_date(date);
     }
     if request.compromise_occurrence_date().is_some()
+        && request.has_revocation_reason()
         && !matches!(request.revocation_reason().raw(), 2 | 3)
     {
         return Err(ERROR_INVALID_INPUT);
@@ -2982,26 +3196,48 @@ pub extern "C" fn kmipkit_locate_builder_create(
 ) -> i32 {
     ffi_entrypoint(|| {
         let out = out_slot!(out_builder);
-        let attributes = match reference_handle(attributes, Kind::Structure) {
-            Ok(handle) => handle,
-            Err(status) => return record_ffi_error(status),
-        };
-        if !matches!(attributes.value, HandleValue::Structure(_)) {
+        let handle = try_ffi!(reference_handle(attributes, Kind::Structure));
+        if !matches!(&handle.value, HandleValue::Structure(_)) {
             return record_ffi_error(ERROR_INVALID_INPUT);
         }
-        *out = try_ffi!(try_make_handle(
-            Kind::LocateBuilder,
-            HandleValue::LocateBuilder(Mutex::new(super::super::LocateBuilderState {
-                attributes,
-                maximum_items: None,
-                offset_items: None,
-                storage_status_mask: None,
-                object_group_member: None,
-                asynchronous_indicator: None,
-            })),
+        *out = try_ffi!(make_locate_builder(
+            LocateBuilderAttributes::LegacyStructure(handle)
         ));
         SUCCESS
     })
+}
+
+/// Creates a Locate builder from a typed Attribute Set.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_locate_builder_create_with_attribute_set_v1(
+    attributes: *mut kmipkit_attribute_set_t,
+    out_builder: *mut *mut kmipkit_locate_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_builder);
+        let attributes = try_ffi!(copy_attribute_set_model(attributes));
+        *out = try_ffi!(make_locate_builder(LocateBuilderAttributes::Typed(
+            attributes
+        )));
+        SUCCESS
+    })
+}
+
+fn make_locate_builder(
+    attributes: LocateBuilderAttributes,
+) -> FfiResult<*mut kmipkit_locate_builder_t> {
+    try_make_handle(
+        Kind::LocateBuilder,
+        HandleValue::LocateBuilder(Mutex::new(super::super::LocateBuilderState {
+            attributes,
+            maximum_items: None,
+            offset_items: None,
+            storage_status_mask: None,
+            object_group_member: None,
+            object_class_mask: None,
+            asynchronous_indicator: None,
+        })),
+    )
 }
 
 macro_rules! locate_builder_setter {
@@ -3048,6 +3284,13 @@ locate_builder_setter!(
     ObjectGroupMember::from_raw
 );
 
+locate_builder_setter!(
+    kmipkit_locate_builder_set_object_class_mask_v1,
+    object_class_mask,
+    u32,
+    kmipkit_protocol::ObjectClassMask::from_raw
+);
+
 /// Sets the Request Header Asynchronous Indicator on a Locate builder.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_locate_builder_set_asynchronous_indicator(
@@ -3055,6 +3298,7 @@ pub extern "C" fn kmipkit_locate_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::LocateBuilder));
         let HandleValue::LocateBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3170,20 +3414,33 @@ pub extern "C" fn kmipkit_revoke_builder_create(
     reason: u32,
     out_builder: *mut *mut kmipkit_revoke_builder_t,
 ) -> i32 {
-    ffi_entrypoint(|| {
-        let out = out_slot!(out_builder);
-        *out = try_ffi!(try_make_handle(
-            Kind::RevokeBuilder,
-            HandleValue::RevokeBuilder(Mutex::new(super::super::RevokeBuilderState {
-                reason: RevocationReason::from_raw(reason),
-                unique_identifier: None,
-                revocation_message: None,
-                compromise_occurrence_date: None,
-                asynchronous_indicator: None,
-            })),
-        ));
-        SUCCESS
-    })
+    ffi_entrypoint(|| create_revoke_builder(Some(RevocationReason::from_raw(reason)), out_builder))
+}
+
+/// Creates a KMIP 3.0 fluent Revoke builder with the reason omitted.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_revoke_builder_create_without_reason_v1(
+    out_builder: *mut *mut kmipkit_revoke_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| create_revoke_builder(None, out_builder))
+}
+
+fn create_revoke_builder(
+    reason: Option<RevocationReason>,
+    out_builder: *mut *mut kmipkit_revoke_builder_t,
+) -> i32 {
+    let out = out_slot!(out_builder);
+    *out = try_ffi!(try_make_handle(
+        Kind::RevokeBuilder,
+        HandleValue::RevokeBuilder(Mutex::new(super::super::RevokeBuilderState {
+            reason,
+            unique_identifier: None,
+            revocation_message: None,
+            compromise_occurrence_date: None,
+            asynchronous_indicator: None,
+        })),
+    ));
+    SUCCESS
 }
 
 /// Sets or clears the optional Unique Identifier from a versioned input record.
@@ -3270,6 +3527,7 @@ pub extern "C" fn kmipkit_revoke_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::RevokeBuilder));
         let HandleValue::RevokeBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3504,6 +3762,50 @@ pub extern "C" fn kmipkit_create_builder_set_protection_storage_masks(
     })
 }
 
+/// Copies a typed Attribute Set into the generic Create builder.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_builder_set_attribute_set_v1(
+    builder: *mut kmipkit_create_builder_t,
+    attributes: *mut kmipkit_attribute_set_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let attributes = try_ffi!(copy_attribute_set_model(attributes));
+        let handle = read_handle!(builder, CreateBuilder);
+        let HandleValue::CreateBuilder(builder) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut state) = builder.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        state.attributes = attributes;
+        SUCCESS
+    })
+}
+
+/// Copies protection storage masks from the typed builder, or clears them with null.
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_create_builder_set_protection_storage_masks_builder_v1(
+    builder: *mut kmipkit_create_builder_t,
+    masks: *mut crate::kmipkit_protection_storage_masks_builder_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let masks = if masks.is_null() {
+            None
+        } else {
+            Some(try_ffi!(super::fluent_parity::masks_from_builder(masks)))
+        };
+        let handle = read_handle!(builder, CreateBuilder);
+        let HandleValue::CreateBuilder(builder) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let Ok(mut state) = builder.lock() else {
+            return record_ffi_error(ERROR_INTERNAL);
+        };
+        state.protection_storage_masks = masks;
+        SUCCESS
+    })
+}
+
 /// Sets the Request Header Asynchronous Indicator for the next exchange.
 #[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_create_builder_set_asynchronous_indicator(
@@ -3511,6 +3813,7 @@ pub extern "C" fn kmipkit_create_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::CreateBuilder));
         let HandleValue::CreateBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);
@@ -3653,6 +3956,7 @@ pub extern "C" fn kmipkit_ping_builder_set_asynchronous_indicator(
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         let handle = try_ffi!(reference_handle(builder, Kind::PingBuilder));
         let HandleValue::PingBuilder(builder) = &handle.value else {
             return record_ffi_error(ERROR_INVALID_INPUT);

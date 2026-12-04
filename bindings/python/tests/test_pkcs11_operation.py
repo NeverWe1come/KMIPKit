@@ -119,29 +119,14 @@ def _pkcs11_response_message(
     else:
         raise AssertionError(f"unsupported correlation presence case: {correlation_case}")
     fields = {
-        int(function["tag"], 16): _ttlv_structure(
-            int(function["tag"], 16),
-            _ttlv_item(
-                int(function["childTag"], 16),
-                2,
-                struct.pack(">i", function["childValue"]),
-            ),
+        int(function["tag"], 16): _ttlv_item(
+            int(function["tag"], 16), 2, struct.pack(">i", function["childValue"]),
         ),
-        int(output_parameters["tag"], 16): _ttlv_structure(
-            int(output_parameters["tag"], 16),
-            _ttlv_item(
-                int(output_parameters["childTag"], 16),
-                8,
-                bytes.fromhex(output_parameters["childHex"]),
-            ),
+        int(output_parameters["tag"], 16): _ttlv_item(
+            int(output_parameters["tag"], 16), 8, bytes.fromhex(output_parameters["childHex"]),
         ),
-        int(return_code["tag"], 16): _ttlv_structure(
-            int(return_code["tag"], 16),
-            _ttlv_item(
-                int(return_code["childTag"], 16),
-                5,
-                struct.pack(">I", int(return_code["childValue"], 16)),
-            ),
+        int(return_code["tag"], 16): _ttlv_item(
+            int(return_code["tag"], 16), 5, struct.pack(">I", int(return_code["childValue"], 16)),
         ),
         int(vendor["tag"], 16): _ttlv_item(
             int(vendor["tag"], 16), 2, struct.pack(">i", vendor["integer"])
@@ -526,7 +511,7 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     expected = fixture["expectedOutput"]
     function = _structure_with_integer(0x42015A, -12345)
-    interface = _structure_with_text(0x420159, "test-interface")
+    interface = _structure_with_text(0x420159, "PKCS 11")
     input_parameters = _structure_with_bytes(0x42015B, b"opaque-input")
     correlation = b"pkcs11-correlation"
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -590,17 +575,15 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
             0x4200D6,
             0x42015B,
         ]
+        # The official PKCS11-M test cases encode the §§7.26-7.30 fields flat.
         interface_node = _find_ttlv_node(payload[3], 0x420159)
-        assert interface_node[1] == 1
-        assert interface_node[3] == [(0x420159, 7, b"test-interface", [])]
+        assert interface_node[1:3] == (7, b"PKCS 11")
         function_node = _find_ttlv_node(payload[3], 0x42015A)
-        assert function_node[1] == 1
-        assert function_node[3] == [(0x42015A, 2, struct.pack(">i", -12345), [])]
+        assert function_node[1:3] == (2, struct.pack(">i", -12345))
         correlation_node = _find_ttlv_node(payload[3], 0x4200D6)
         assert correlation_node[1:3] == (8, correlation)
         input_node = _find_ttlv_node(payload[3], 0x42015B)
-        assert input_node[1] == 1
-        assert input_node[3] == [(0x42015B, 8, b"opaque-input", [])]
+        assert input_node[1:3] == (8, b"opaque-input")
         assert (
             b"\x42\x00\x5c\x05\x00\x00\x00\x04\x00\x00\x00\x33"
             in received_requests[0]
@@ -688,19 +671,9 @@ def test_pkcs11_success_path_preserves_order_and_unknown_values(
                     payload_view, return_code_index
                 ) as return_code_item:
                     with ttlv.ttlv_item_view_value(return_code_item) as return_code_value:
-                        with ttlv.ttlv_value_view_structure(
-                            return_code_value
-                        ) as return_code_view:
-                            assert _structure_view_tags(return_code_view) == [0x42015D]
-                            with ttlv.ttlv_structure_view_item_at(
-                                return_code_view, 0
-                            ) as raw_return_code_item:
-                                with ttlv.ttlv_item_view_value(
-                                    raw_return_code_item
-                                ) as raw_return_code_value:
-                                    assert ttlv.ttlv_value_view_enumeration(
-                                        raw_return_code_value
-                                    ) == int(expected["unknownReturnCode"], 16)
+                        assert ttlv.ttlv_value_view_enumeration(return_code_value) == int(
+                            expected["unknownReturnCode"], 16
+                        )
 
                 vendor_tag = int(expected["vendorExtension"]["tag"], 16)
                 vendor_index = response_tags.index(vendor_tag)

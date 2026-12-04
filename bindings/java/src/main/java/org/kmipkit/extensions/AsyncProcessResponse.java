@@ -11,7 +11,7 @@ public final class AsyncProcessResponse extends AsyncOperationResponseV1 {
     private final boolean pending;
     private final OptionalLong payloadMemberCount;
 
-    AsyncProcessResponse(AsyncOperationOutcome owner, long[] values) {
+    AsyncProcessResponse(AsyncResponseSource owner, long[] values) {
         super(owner);
         pending = values[3] != 0;
         payloadMemberCount = values[6] == 0

@@ -218,7 +218,7 @@ fn successful_get_payload(identifier: &str) -> Structure {
             Value::structure(test_structure([test_item(
                 KEY_BLOCK,
                 Value::structure(test_structure([
-                    test_item(KEY_FORMAT_TYPE, Value::enumeration(1)),
+                    test_item(KEY_FORMAT_TYPE, Value::enumeration(2)),
                     test_item(
                         KEY_VALUE,
                         Value::structure(test_structure([test_item(
@@ -296,7 +296,7 @@ fn get_success_preserves_completed_object_data_in_one_exchange() {
         None,
         None,
         None,
-        Some(successful_get_payload("server-assigned-get-id")),
+        Some(successful_get_payload("client-requested-object-id")),
     );
     let (mut client, fake, captured_request) = client_for(ExchangeScript::Success {
         response,
@@ -335,7 +335,7 @@ fn get_success_preserves_completed_object_data_in_one_exchange() {
     assert_eq!(
         get_response.unique_identifier(),
         Some(&UniqueIdentifier::TextString(
-            "server-assigned-get-id".to_owned()
+            "client-requested-object-id".to_owned()
         ))
     );
     assert_eq!(
@@ -358,7 +358,7 @@ fn get_success_preserves_completed_object_data_in_one_exchange() {
 #[test]
 fn get_raw_response_navigates_vendor_ttlv_nested_inside_key_block() {
     let key_block = test_structure([
-        test_item(KEY_FORMAT_TYPE, Value::enumeration(1)),
+        test_item(KEY_FORMAT_TYPE, Value::enumeration(2)),
         test_item(
             KEY_VALUE,
             Value::structure(test_structure([test_item(
@@ -378,7 +378,7 @@ fn get_raw_response_navigates_vendor_ttlv_nested_inside_key_block() {
         test_item(OBJECT_TYPE, Value::enumeration(2)),
         test_item(
             UNIQUE_IDENTIFIER,
-            Value::text_string("get-vendor-extension-id".to_owned()),
+            Value::text_string("client-requested-object-id".to_owned()),
         ),
         test_item(
             SYMMETRIC_KEY,

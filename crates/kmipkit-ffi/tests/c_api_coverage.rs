@@ -20,6 +20,43 @@ unsafe extern "C" {
 
 #[link(name = "kmipkit_client_abi_c_consumer", kind = "static")]
 unsafe extern "C" {
+    fn kmipkit_client_abi_c_consumer_authenticates_hashed_password(
+        fixture: *const u8,
+        length: u64,
+        expected_status: u32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
+    fn kmipkit_client_abi_c_consumer_distinguishes_put_references(
+        fixture: *const u8,
+        length: u64,
+        expected: u32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
+    fn kmipkit_client_abi_c_consumer_distinguishes_put_and_notify_primary_identifiers(
+        put_fixture: *const u8,
+        put_length: u64,
+        notify_fixture: *const u8,
+        notify_length: u64,
+        expected_put_type: u32,
+        expected_notify_kind: u32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
+    fn kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+        put_fixture: *const u8,
+        put_length: u64,
+        notify_fixture: *const u8,
+        notify_length: u64,
+        expected_kind: u32,
+        expected_enum: u32,
+        expected_int: i32,
+        expected_text: *const u8,
+        expected_text_len: u64,
+        expected_rep_kind: u32,
+        expected_rep_enum: u32,
+        expected_rep_int: i32,
+        limits: *mut kmipkit_codec_limits_t,
+    ) -> i32;
+    fn kmipkit_client_abi_c_consumer_conformance_fluent_requests() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_attribute_set() -> i32;
     fn kmipkit_client_abi_c_consumer_validates_standalone_attribute_requests() -> i32;
     fn kmipkit_client_abi_c_consumer_exercises_attribute_request_models() -> i32;
@@ -2466,10 +2503,13 @@ fn generated_public_client_abi_consumer_executes_a_typed_batch_over_mtls() {
         .expect("shared Create fixture case exists");
     let create_expected = &create_case["expectedOutput"];
     assert_eq!(create_expected["responseObjectType"].as_u64(), Some(7));
-    assert_eq!(create_expected["uniqueIdentifier"]["wireType"], "Integer");
     assert_eq!(
-        create_expected["uniqueIdentifier"]["integer"].as_i64(),
-        Some(-8)
+        create_expected["uniqueIdentifier"]["wireType"],
+        "TextString"
+    );
+    assert_eq!(
+        create_expected["uniqueIdentifier"]["text"].as_str(),
+        Some("created-object-1")
     );
     assert_eq!(create_expected["resultStatus"].as_u64(), Some(0));
     assert!(create_expected["resultMessage"].is_null());
@@ -3011,7 +3051,7 @@ fn c_attribute_group_matches(item: &Item, expected_tag: u32, child_tags: &[u32])
                     .all(|(child, expected_child_tag)| {
                         child.tag().raw() == *expected_child_tag
                             && child.with_value(|value| {
-                                matches!(value, ValueView::Enumeration(raw) if *raw == 0xdead_beef)
+                                matches!(value, ValueView::Enumeration(raw) if *raw == 0x8000_0001)
                             })
                     })
         })
@@ -3337,7 +3377,7 @@ const GET_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0042,
-        value: V::Enumeration(0xf123_4567),
+        value: V::Enumeration(0x8123_4567),
     },
     RequestBuilderWireField {
         tag: 0x0042_00f8,
@@ -3345,7 +3385,7 @@ const GET_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0041,
-        value: V::Enumeration(0xf123_4569),
+        value: V::Enumeration(0x8123_4569),
     },
 ];
 const EXPORT_VALUES: &[RequestBuilderWireField] = &[
@@ -3355,7 +3395,7 @@ const EXPORT_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0042,
-        value: V::Enumeration(0xfedc_ba98),
+        value: V::Enumeration(0x8000_ba98),
     },
     RequestBuilderWireField {
         tag: 0x0042_00f8,
@@ -3363,7 +3403,7 @@ const EXPORT_VALUES: &[RequestBuilderWireField] = &[
     },
     RequestBuilderWireField {
         tag: 0x0042_0041,
-        value: V::Enumeration(0xfedc_ba9a),
+        value: V::Enumeration(0x8edc_ba9a),
     },
 ];
 const REKEY_VALUES: &[RequestBuilderWireField] = &[
@@ -4126,37 +4166,16 @@ fn c_request_matches_pkcs11_fixture(encoded: &[u8]) -> bool {
                         return false;
                     }
                     let interface_matches = fields[0].with_value(|value| {
-                        let ValueView::Structure(interface) = value else {
-                            return false;
-                        };
-                        interface.children().len() == 1
-                            && interface.children()[0].tag().raw() == 0x0042_0159
-                            && interface.children()[0].with_value(|value| {
-                                matches!(value, ValueView::TextString(actual) if actual == "test-interface")
-                            })
+                        matches!(value, ValueView::TextString(actual) if actual == "PKCS 11")
                     });
                     let function_matches = fields[1].with_value(|value| {
-                        let ValueView::Structure(function) = value else {
-                            return false;
-                        };
-                        function.children().len() == 1
-                            && function.children()[0].tag().raw() == 0x0042_015a
-                            && function.children()[0].with_value(|value| {
-                                matches!(value, ValueView::Integer(actual) if *actual == -12345)
-                            })
+                        matches!(value, ValueView::Integer(actual) if *actual == -12345)
                     });
                     let correlation_matches = fields[2].with_value(|value| {
                         matches!(value, ValueView::ByteString(actual) if actual == b"pkcs11-correlation")
                     });
                     let input_matches = fields[3].with_value(|value| {
-                        let ValueView::Structure(input) = value else {
-                            return false;
-                        };
-                        input.children().len() == 1
-                            && input.children()[0].tag().raw() == 0x0042_015b
-                            && input.children()[0].with_value(|value| {
-                                matches!(value, ValueView::ByteString(actual) if actual == b"opaque-input")
-                            })
+                        matches!(value, ValueView::ByteString(actual) if actual == b"opaque-input")
                     });
                     interface_matches && function_matches && correlation_matches && input_matches
                 })
@@ -4182,9 +4201,9 @@ fn fixture_pkcs11_correlation_value(expected: &serde_json::Value, case: &str) ->
 fn pkcs11_success_response_message(fixture: &serde_json::Value, correlation_case: &str) -> Vec<u8> {
     let expected = fixture;
     let typed = &expected["typedResponse"];
-    let function = fixture_pkcs11_field_structure(&typed["function"]);
-    let output_parameters = fixture_pkcs11_field_structure(&typed["outputParameters"]);
-    let return_code = fixture_pkcs11_field_structure(&typed["returnCode"]);
+    let function = fixture_pkcs11_field_item(&typed["function"]);
+    let output_parameters = fixture_pkcs11_field_item(&typed["outputParameters"]);
+    let return_code = fixture_pkcs11_field_item(&typed["returnCode"]);
     let function_tag = fixture_hex_u32(&typed["function"]["tag"]);
     let output_parameters_tag = fixture_hex_u32(&typed["outputParameters"]["tag"]);
     let return_code_tag = fixture_hex_u32(&typed["returnCode"]["tag"]);
@@ -4258,10 +4277,11 @@ fn fixture_hex_u32(value: &serde_json::Value) -> u32 {
     .expect("shared fixture hexadecimal value fits in u32")
 }
 
-fn fixture_pkcs11_field_structure(field: &serde_json::Value) -> Vec<u8> {
+fn fixture_pkcs11_field_item(field: &serde_json::Value) -> Vec<u8> {
     let tag = fixture_hex_u32(&field["tag"]);
     let child_tag = fixture_hex_u32(&field["childTag"]);
-    let child = match field["childType"].as_str() {
+    assert_eq!(tag, child_tag, "flat PKCS#11 fields use matching tags");
+    match field["childType"].as_str() {
         Some("Integer") => integer(
             child_tag,
             i32::try_from(field["childValue"].as_i64().expect("Integer fixture value"))
@@ -4278,8 +4298,7 @@ fn fixture_pkcs11_field_structure(field: &serde_json::Value) -> Vec<u8> {
             ),
         ),
         _ => panic!("shared fixture has an unsupported PKCS#11 child type"),
-    };
-    structure(tag, [child])
+    }
 }
 
 fn c_request_contains_exact_derivation_parameters(encoded: &[u8]) -> bool {
@@ -4438,7 +4457,7 @@ fn c_request_contains_exact_export_selectors(encoded: &[u8]) -> bool {
                     })
                     && children[1].tag().raw() == KEY_FORMAT_TYPE
                     && children[1].with_value(|value| {
-                        matches!(value, ValueView::Enumeration(actual) if *actual == 0xfedc_ba98)
+                        matches!(value, ValueView::Enumeration(actual) if *actual == 0x8000_ba98)
                     })
                     && children[2].tag().raw() == KEY_WRAP_TYPE
                     && children[2].with_value(|value| {
@@ -4446,7 +4465,7 @@ fn c_request_contains_exact_export_selectors(encoded: &[u8]) -> bool {
                     })
                     && children[3].tag().raw() == KEY_COMPRESSION_TYPE
                     && children[3].with_value(|value| {
-                        matches!(value, ValueView::Enumeration(actual) if *actual == 0xfedc_ba9a)
+                        matches!(value, ValueView::Enumeration(actual) if *actual == 0x8edc_ba9a)
                     })
                     && children[4].tag().raw() == KEY_WRAPPING_SPECIFICATION
                     && children[4].with_value(|value| {
@@ -5603,7 +5622,7 @@ fn get_response_item() -> Vec<u8> {
                 0x0042_007C,
                 [
                     enumeration(0x0042_0057, 0xf123_4567),
-                    ttlv_item(0x0042_0094, 0x07, b"get-id"),
+                    ttlv_item(0x0042_0094, 0x07, b"get-source"),
                     structure(
                         0x0054_0001,
                         [ttlv_item(0x0054_1234, 0x08, &[0xde, 0xad, 0x00, 0xff])],
@@ -5686,16 +5705,26 @@ fn export_response_item() -> Vec<u8> {
             structure(
                 0x0042_007C,
                 [
-                    enumeration(0x0042_0057, 0xf123_4567),
-                    ttlv_item(0x0042_0094, 0x07, b"exported-key"),
+                    enumeration(0x0042_0057, 2),
+                    ttlv_item(0x0042_0094, 0x07, b"export-key"),
                     structure(0x0042_0125, [enumeration(0x0042_001D, 1)]),
                     structure(
                         0x0042_008F,
                         [structure(
                             0x0042_0040,
                             [
-                                enumeration(0x0042_0042, 0xf123_4567),
-                                ttlv_item(0x0042_0043, 0x08, &[0xde, 0xad, 0x00, 0xff]),
+                                enumeration(0x0042_0042, 0x8000_ba98),
+                                ttlv_item(0x0042_0045, 0x08, &[0xde, 0xad, 0x00, 0xff]),
+                                structure(
+                                    0x0042_0046,
+                                    [
+                                        enumeration(0x0042_009E, 1),
+                                        structure(
+                                            0x0042_0036,
+                                            [ttlv_item(0x0042_0094, 0x07, b"wrapping-key")],
+                                        ),
+                                    ],
+                                ),
                             ],
                         )],
                     ),
@@ -5859,14 +5888,16 @@ fn creation_response_items(
 ) -> [Vec<u8>; 4] {
     let create_payload = structure(
         0x0042_007C,
-        [enumeration(0x0042_0057, 7), integer(0x0042_0094, -8)],
+        [
+            enumeration(0x0042_0057, u32::MAX),
+            ttlv_item(0x0042_0094, 0x07, b"created-object-1"),
+        ],
     );
     let private_identifier = &create_key_pair_expected["privateUniqueIdentifier"];
-    assert_eq!(private_identifier["wireType"], "Enumeration");
-    let private_enumeration = private_identifier["enumeration"]
-        .as_u64()
-        .and_then(|value| u32::try_from(value).ok())
-        .expect("fixture private key identifier is a U32 Enumeration");
+    assert_eq!(private_identifier["wireType"], "TextString");
+    let private_text = private_identifier["text"]
+        .as_str()
+        .expect("fixture private key identifier is a TextString");
     let public_identifier = &create_key_pair_expected["publicUniqueIdentifier"];
     assert_eq!(public_identifier["wireType"], "TextString");
     let public_text = public_identifier["text"]
@@ -5875,13 +5906,13 @@ fn creation_response_items(
     let create_key_pair_payload = structure(
         0x0042_007C,
         [
-            enumeration(0x0042_0066, private_enumeration),
+            ttlv_item(0x0042_0066, 0x07, private_text.as_bytes()),
             ttlv_item(0x0042_006F, 0x07, public_text.as_bytes()),
         ],
     );
     let create_split_key_payload = structure(
         0x0042_007C,
-        (0..100_001).map(|index| integer(0x0042_0094, index)),
+        (0..100_001).map(|index| ttlv_item(0x0042_0094, 0x07, format!("split-{index}").as_bytes())),
     );
     [
         structure(
@@ -6017,4 +6048,484 @@ fn ttlv_item(tag: u32, item_type: u8, value: &[u8]) -> Vec<u8> {
     encoded.extend_from_slice(value);
     encoded.resize(8 + value.len().div_ceil(8) * 8, 0);
     encoded
+}
+
+#[test]
+fn compiled_c_consumer_builds_conformance_fluent_variants() {
+    // SAFETY: the compiled C consumer takes no arguments and releases its own handles.
+    assert_eq!(
+        unsafe { kmipkit_client_abi_c_consumer_conformance_fluent_requests() },
+        1
+    );
+}
+
+#[test]
+fn compiled_c_consumer_returns_to_client_on_the_same_tls_connection() {
+    let pki = EphemeralPki::generate().unwrap();
+    let chain = pki.client_identity().certificate_chain_der();
+    let paths = TemporaryCredentialFiles::create([
+        chain[0],
+        chain[1],
+        pki.client_identity().private_key_der(),
+        pki.authority_certificate_der(),
+    ]);
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = mtls_server_config(&pki);
+    let peer = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+        let version = || {
+            structure(
+                0x0042_0069,
+                [integer(0x0042_006A, 2), integer(0x0042_006B, 1)],
+            )
+        };
+        let count = || integer(0x0042_000D, 1);
+        let operation = |code| enumeration(0x0042_005C, code);
+        let request = |code, payload| {
+            structure(
+                0x0042_0078,
+                [
+                    structure(0x0042_0077, [version(), count()]),
+                    structure(
+                        0x0042_000F,
+                        [operation(code), structure(0x0042_0079, [payload])],
+                    ),
+                ],
+            )
+        };
+        let response = |code, fields: Vec<_>| {
+            structure(
+                0x0042_007B,
+                [
+                    structure(0x0042_007A, [version(), date_time(0x0042_0092, 1), count()]),
+                    structure(
+                        0x0042_000F,
+                        [
+                            operation(code),
+                            enumeration(0x0042_007F, 0),
+                            structure(0x0042_007C, fields),
+                        ],
+                    ),
+                ],
+            )
+        };
+        let receive = |tls: &mut _, code| {
+            let expected = operation(code);
+            assert!(
+                read_ttlv_frame(tls)
+                    .unwrap()
+                    .windows(expected.len())
+                    .any(|window| window == expected)
+            );
+        };
+
+        receive(&mut tls, 0x32);
+        tls.write_all(&response(0x32, vec![enumeration(0x0042_0151, 1)]))
+            .unwrap();
+        tls.write_all(&request(0x1B, ttlv_item(0x0042_0094, 7, b"id")))
+            .unwrap();
+        tls.flush().unwrap();
+        receive(&mut tls, 0x1B);
+        tls.write_all(&request(0x32, enumeration(0x0042_0151, 1)))
+            .unwrap();
+        tls.flush().unwrap();
+        receive(&mut tls, 0x32);
+        receive(&mut tls, 0x3B);
+        tls.write_all(&response(0x3B, vec![])).unwrap();
+        tls.flush().unwrap();
+    });
+    run_c_conformance_tls_consumer(&paths, port, "role-return");
+    peer.join().unwrap();
+}
+
+fn run_c_conformance_tls_consumer(paths: &TemporaryCredentialFiles, port: u16, mode: &str) {
+    let mut arguments = vec![CString::new("kmipkit-tls-consumer").unwrap()];
+    arguments.extend(
+        paths
+            .paths
+            .iter()
+            .map(|path| CString::new(path.to_string_lossy().as_bytes()).unwrap()),
+    );
+    arguments.push(CString::new(port.to_string()).unwrap());
+    arguments.push(CString::new(mode).unwrap());
+    let mut argv = arguments
+        .iter()
+        .map(|arg| arg.as_ptr().cast_mut())
+        .collect::<Vec<_>>();
+    let mut limits = std::ptr::null_mut();
+    // SAFETY: argv and the output slot remain live during these synchronous ABI calls.
+    let result = unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        let result = kmipkit_client_abi_c_consumer_execute_tls(
+            i32::try_from(argv.len()).unwrap(),
+            argv.as_mut_ptr(),
+            limits,
+        );
+        kmipkit_codec_limits_release(limits);
+        result
+    };
+    assert_eq!(result, 0);
+}
+
+#[test]
+fn compiled_c_consumer_gets_typed_ephemeral_identifier() {
+    let pki = EphemeralPki::generate().unwrap();
+    let chain = pki.client_identity().certificate_chain_der();
+    let paths = TemporaryCredentialFiles::create([
+        chain[0],
+        chain[1],
+        pki.client_identity().private_key_der(),
+        pki.authority_certificate_der(),
+    ]);
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let config = mtls_server_config(&pki);
+    let peer = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+        let request = read_ttlv_frame(&mut tls).unwrap();
+        let ephemeral = enumeration(0x0042_0154, 3);
+        assert!(
+            request
+                .windows(ephemeral.len())
+                .any(|part| part == ephemeral)
+        );
+        let version = structure(
+            0x0042_0069,
+            [integer(0x0042_006A, 3), integer(0x0042_006B, 0)],
+        );
+        let header = structure(0x0042_007A, [version, date_time(0x0042_0092, 1)]);
+        let item = structure(
+            0x0042_000F,
+            [
+                enumeration(0x0042_005C, 0x0A),
+                enumeration(0x0042_007F, 0),
+                structure(0x0042_007C, [ttlv_item(0x0042_0094, 12, b"retained")]),
+            ],
+        );
+        tls.write_all(&structure(0x0042_007B, [header, item]))
+            .unwrap();
+        tls.flush().unwrap();
+    });
+    run_c_conformance_tls_consumer(&paths, port, "ephemeral-get");
+    peer.join().unwrap();
+}
+
+#[test]
+fn compiled_c_consumer_encodes_conformance_fluent_payloads_on_wire() {
+    let pki = EphemeralPki::generate().unwrap();
+    let chain = pki.client_identity().certificate_chain_der();
+    let paths = TemporaryCredentialFiles::create([
+        chain[0],
+        chain[1],
+        pki.client_identity().private_key_der(),
+        pki.authority_certificate_der(),
+    ]);
+    let version_two = [
+        [
+            enumeration(0x0042_005C, 0x14),
+            ttlv_item(0x0042_0093, 8, &[1]),
+            structure(0x0042_0079, []),
+        ]
+        .concat(),
+        enumeration(0x0042_015A, 1),
+        integer(0x0042_015A, -42),
+        structure(
+            0x0042_0167,
+            [enumeration(0x0042_0057, 2), enumeration(0x0042_0057, 3)],
+        ),
+        structure(
+            0x0042_014F,
+            [
+                enumeration(0x0042_005C, 0x0A),
+                enumeration(0x0042_005C, 0x12),
+            ],
+        ),
+        structure(0x0042_0166, [ttlv_item(0x0042_0056, 7, b"example-group")]),
+    ];
+    let version_three = [
+        integer(0x0042_019F, 1),
+        ttlv_item(0x0042_01C6, 8, &[1, 2, 3, 4]),
+        [
+            enumeration(0x0042_005C, 0x13),
+            structure(0x0042_0079, [ttlv_item(0x0042_0094, 13, b"object")]),
+        ]
+        .concat(),
+    ];
+    for (mode, expected) in [
+        ("fluent-wire-v2", version_two.as_slice()),
+        ("fluent-wire-v3", version_three.as_slice()),
+    ] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let config = mtls_server_config(&pki);
+        let peer = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+            read_ttlv_frame(&mut tls).unwrap()
+        });
+        run_c_conformance_tls_consumer(&paths, port, mode);
+        let wire = peer.join().unwrap();
+        for field in expected {
+            assert!(
+                wire.windows(field.len()).any(|window| window == field),
+                "missing {field:02X?} in {mode}"
+            );
+        }
+    }
+}
+
+#[test]
+fn compiled_c_consumer_distinguishes_put_reference_and_name_reference() {
+    let mut limits = std::ptr::null_mut();
+    // SAFETY: these calls borrow exact byte spans and a live test-owned codec handle.
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        let fixtures: [(&[u8], u32); 2] = [
+            (
+                include_bytes!(
+                    "../../../bindings/shared/fixtures/s2c/3.0-Put-typed-reference-req.xml"
+                ),
+                13,
+            ),
+            (
+                include_bytes!(
+                    "../../../bindings/shared/fixtures/s2c/3.0-Put-typed-name-reference-req.xml"
+                ),
+                14,
+            ),
+        ];
+        for (fixture, expected) in fixtures {
+            assert_eq!(
+                kmipkit_client_abi_c_consumer_distinguishes_put_references(
+                    fixture.as_ptr(),
+                    fixture.len() as u64,
+                    expected,
+                    limits
+                ),
+                1
+            );
+        }
+        kmipkit_codec_limits_release(limits);
+    }
+}
+
+#[test]
+fn compiled_c_consumer_distinguishes_put_and_notify_primary_identifiers_in_kmip30() {
+    let mut limits = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        for (xml_type, put_type, notify_kind) in [
+            ("Identifier", 12u32, 4u32),
+            ("Reference", 13u32, 5u32),
+            ("NameReference", 14u32, 6u32),
+        ] {
+            let put_xml = format!(
+                r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="3"/><ProtocolVersionMinor type="Integer" value="0"/></ProtocolVersion></RequestHeader><BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{xml_type}" value="uid-v3"/><PutFunction type="Enumeration" value="New"/><OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject></RequestPayload></BatchItem></RequestMessage>"#
+            );
+            let notify_xml = format!(
+                r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="3"/><ProtocolVersionMinor type="Integer" value="0"/></ProtocolVersion></RequestHeader><BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload><UniqueIdentifier type="{xml_type}" value="uid-v3"/></RequestPayload></BatchItem></RequestMessage>"#
+            );
+            assert_eq!(
+                kmipkit_client_abi_c_consumer_distinguishes_put_and_notify_primary_identifiers(
+                    put_xml.as_ptr(),
+                    put_xml.len() as u64,
+                    notify_xml.as_ptr(),
+                    notify_xml.len() as u64,
+                    put_type,
+                    notify_kind,
+                    limits,
+                ),
+                1
+            );
+        }
+        kmipkit_codec_limits_release(limits);
+    }
+}
+
+#[test]
+fn compiled_c_consumer_authenticates_s2c_hashed_password_in_all_versions() {
+    let valid = "7bb19ad8acbafbeca474f46e009df5cad6652e5c9533251e7610fbd1c671e52d0202020202020202020202020202020202020202020202020202020202020202";
+    let invalid = "00".repeat(64);
+    let mut limits = std::ptr::null_mut();
+    // SAFETY: the spans and codec handle stay live for each synchronous call.
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        for (major, minor) in [(2, 0), (2, 1), (3, 0)] {
+            let (count, kind) = if major == 2 {
+                (r#"<BatchCount type="Integer" value="1"/>"#, "TextString")
+            } else {
+                ("", "Identifier")
+            };
+            for (credential, status) in [(None, 1), (Some(invalid.as_str()), 1), (Some(valid), 0)] {
+                let auth = credential.map_or_else(String::new, |hash| format!(
+                    r#"<Authentication><Credential><CredentialType type="Enumeration" value="HashedPassword"/>
+                    <CredentialValue><Username type="TextString" value="test-peer"/>
+                    <TimeStamp type="DateTimeExtended" value="1234"/>
+                    <HashedPassword type="ByteString" value="{hash}"/></CredentialValue></Credential></Authentication>"#
+                ));
+                let fixture = format!(
+                    r#"<RequestMessage><RequestHeader><ProtocolVersion>
+                    <ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/>
+                    </ProtocolVersion>{auth}{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="Notify"/>
+                    <RequestPayload><UniqueIdentifier type="{kind}" value="object"/></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                assert_eq!(
+                    kmipkit_client_abi_c_consumer_authenticates_hashed_password(
+                        fixture.as_ptr(),
+                        fixture.len() as u64,
+                        status,
+                        limits,
+                    ),
+                    1,
+                    "KMIP {major}.{minor} status {status}",
+                );
+            }
+        }
+        kmipkit_codec_limits_release(limits);
+    }
+}
+
+#[test]
+fn compiled_c_consumer_checks_put_and_notify_large_and_numeric_uids_across_versions() {
+    let mut limits = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(kmipkit_codec_limits_defaults(&raw mut limits), 0);
+        for (major, minor) in [(2, 0), (2, 1), (3, 0)] {
+            let batch_count = if major < 3 {
+                r#"<BatchCount type="Integer" value="1"/>"#
+            } else {
+                ""
+            };
+            let header = format!(
+                r#"<RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/></ProtocolVersion>{batch_count}</RequestHeader>"#
+            );
+
+            // 1. Large >256B text/identifier UIDs (257B and 1024B)
+            let uid_type = if major >= 3 {
+                "Identifier"
+            } else {
+                "TextString"
+            };
+            for len in [257usize, 1024usize] {
+                let large_uid = "a".repeat(len);
+                let put_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="{large_uid}"/><PutFunction type="Enumeration" value="Replace"/><ReplacedUniqueIdentifier type="{uid_type}" value="rep-{large_uid}"/><OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                let notify_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="{large_uid}"/></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                let expected_kind = if major >= 3 { 4u32 } else { 1u32 };
+                assert_eq!(
+                    kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+                        put_xml.as_ptr(),
+                        put_xml.len() as u64,
+                        notify_xml.as_ptr(),
+                        notify_xml.len() as u64,
+                        expected_kind,
+                        0,
+                        0,
+                        large_uid.as_ptr(),
+                        large_uid.len() as u64,
+                        expected_kind,
+                        0,
+                        0,
+                        limits,
+                    ),
+                    1
+                );
+            }
+
+            // 2. Numeric UIDs: Enumeration (1, 3, 0x80000001) and Integer (0, 2, -1)
+            for (
+                xml_type,
+                xml_val,
+                rep_type,
+                rep_val,
+                exp_kind,
+                exp_enum,
+                exp_int,
+                rep_kind,
+                rep_enum,
+                rep_int,
+            ) in [
+                (
+                    "Enumeration",
+                    "0x00000001",
+                    "Integer",
+                    "-1",
+                    2u32,
+                    1u32,
+                    0i32,
+                    3u32,
+                    0u32,
+                    -1i32,
+                ),
+                (
+                    "Enumeration",
+                    "0x80000001",
+                    "Enumeration",
+                    "0x00000001",
+                    2u32,
+                    0x8000_0001u32,
+                    0i32,
+                    2u32,
+                    1u32,
+                    0i32,
+                ),
+                (
+                    "Integer", "0", "Integer", "2", 3u32, 0u32, 0i32, 3u32, 0u32, 2i32,
+                ),
+                (
+                    "Integer",
+                    "-1",
+                    "Enumeration",
+                    "0x00000001",
+                    3u32,
+                    0u32,
+                    -1i32,
+                    2u32,
+                    1u32,
+                    0i32,
+                ),
+            ] {
+                let put_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{xml_type}" value="{xml_val}"/><PutFunction type="Enumeration" value="Replace"/><ReplacedUniqueIdentifier type="{rep_type}" value="{rep_val}"/><OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                let notify_xml = format!(
+                    r#"<RequestMessage>{header}<BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="notify-ok"/></RequestPayload></BatchItem></RequestMessage>"#
+                );
+                assert_eq!(
+                    kmipkit_client_abi_c_consumer_checks_put_and_notify_large_and_numeric_uids(
+                        put_xml.as_ptr(),
+                        put_xml.len() as u64,
+                        notify_xml.as_ptr(),
+                        notify_xml.len() as u64,
+                        exp_kind,
+                        exp_enum,
+                        exp_int,
+                        std::ptr::null(),
+                        0,
+                        rep_kind,
+                        rep_enum,
+                        rep_int,
+                        limits,
+                    ),
+                    1
+                );
+            }
+        }
+        kmipkit_codec_limits_release(limits);
+    }
 }

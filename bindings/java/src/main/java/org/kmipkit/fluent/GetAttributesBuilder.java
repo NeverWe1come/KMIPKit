@@ -13,7 +13,7 @@ import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.CodecLimits;
 
 /** Typed Get Attributes request preserving the caller's reference order. */
-public final class GetAttributesBuilder {
+public final class GetAttributesBuilder implements AutoCloseable {
     private final KmipClient client;
     private final UniqueIdentifier uniqueIdentifier;
     private final List<AttributeReference> attributeReferences;
@@ -23,11 +23,6 @@ public final class GetAttributesBuilder {
     GetAttributesBuilder(
             KmipClient client, UniqueIdentifier uniqueIdentifier,
             List<AttributeReference> attributeReferences) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attributes Unique Identifier must be a Text String");
-        }
         if (attributeReferences == null || attributeReferences.size() > 100_000) {
             throw new InvalidInputException("Get Attributes references are invalid");
         }
@@ -84,4 +79,7 @@ public final class GetAttributesBuilder {
                     : client.executeWithOptions(batch, limits, options);
         }
     }
+
+    @Override
+    public void close() {}
 }

@@ -13475,7 +13475,6 @@ fn profile_maps_variable_iv_modes_to_required_iv_length() {
     const CBC_MODE: u32 = 1;
     const CTR_MODE: u32 = 6;
     const CCM_MODE: u32 = 8;
-    const GCM_MODE: u32 = 9;
 
     let (evaluate, result) = variable_iv_profile_rule();
 
@@ -13496,7 +13495,7 @@ fn profile_maps_variable_iv_modes_to_required_iv_length() {
         )
     };
 
-    for (mode, include_tag_length) in [(CTR_MODE, false), (CCM_MODE, false), (GCM_MODE, true)] {
+    for (mode, include_tag_length) in [(CTR_MODE, false), (CCM_MODE, false)] {
         let valid = request_with_parameters(mode, true, include_tag_length);
         assert!(evaluate(Some(&valid), None));
         result
@@ -13560,10 +13559,10 @@ fn profile_checks_variable_iv_length_in_nested_register_attributes() {
         .expect("nested Register parameters pass when IV Length is supplied");
 
     let nested_invalid = nested_register_request(false);
-    assert!(!evaluate(Some(&nested_invalid), None));
+    assert!(evaluate(Some(&nested_invalid), None));
     result
         .validate_request(&nested_invalid)
-        .expect_err("nested Register parameters without IV Length violate §4.16");
+        .expect("Register can store GCM defaults without a request IV");
 }
 
 #[test]
@@ -13666,6 +13665,7 @@ fn profile_maps_gcm_tag_length_as_required_behavior() {
             tagged(IV_LENGTH_TAG, Value::integer(96)),
             tagged(TAG_LENGTH_TAG, Value::integer(16)),
         ]))
+        .with_iv_counter_nonce(crate::SecretBytes::new(vec![0; 12]))
         .to_ttlv_payload()
         .expect("GCM request has the required IV Length and Tag Length"),
     );
@@ -14322,6 +14322,30 @@ fn profile_accepts_equal_create_key_pair_table_191_effective_values() {
             .validate_request(&valid)
             .expect("omitted, inherited, and equal effective values are valid");
     }
+}
+
+#[test]
+fn profile_accepts_distinct_post_quantum_key_pair_lengths() {
+    // KMIP 3.0 §6.1.11 Table 285: ML-KEM (58 = ML-KEM-768) key pairs have
+    // distinct private and public Cryptographic Length values.
+    let validation = table_191_validation(TABLE_191_REQUIREMENT_IDS[0]);
+    let request = table_191_request(
+        Some(vec![tagged(
+            TABLE_191_CRYPTOGRAPHIC_ALGORITHM,
+            Value::enumeration(58),
+        )]),
+        Some(vec![tagged(
+            TABLE_191_CRYPTOGRAPHIC_LENGTH,
+            Value::integer(19_200),
+        )]),
+        Some(vec![tagged(
+            TABLE_191_CRYPTOGRAPHIC_LENGTH,
+            Value::integer(9_472),
+        )]),
+    );
+    validation
+        .validate_request(&request)
+        .expect("post-quantum key pairs may use distinct lengths");
 }
 
 #[test]
@@ -17279,7 +17303,7 @@ fn profile_rejects_wrapped_secret_data_without_one_wrapping_method() {
 }
 
 #[test]
-fn profile_rejects_wrapping_key_information_without_one_text_identifier() {
+fn profile_rejects_wrapping_key_information_without_one_valid_identifier() {
     // KMIP Specification v2.1 §3.3 Tables 15–17 define the required key-info identifier.
     const REQUIREMENT_ID: &str = "KMIPKIT-REQ-SPEC-2.7-001";
     const BASELINE_PROFILE_ID: &str = "KMIPKIT-PROFILE-BASELINE-CLIENT";
@@ -17317,7 +17341,7 @@ fn profile_rejects_wrapping_key_information_without_one_text_identifier() {
             Structure::new(),
         ))]),
         wrapping_data(vec![encryption_information(Value::structure(structure([
-            tagged(UNIQUE_IDENTIFIER, Value::integer(7)),
+            tagged(UNIQUE_IDENTIFIER, Value::byte_string(vec![7])),
         ])))]),
         wrapping_data(vec![encryption_information(Value::structure(structure([
             tagged(UNIQUE_IDENTIFIER, Value::text_string("one".to_owned())),
@@ -17343,7 +17367,7 @@ fn profile_rejects_wrapping_key_information_without_one_text_identifier() {
         );
         let error = result
             .validate_request(&request)
-            .expect_err("key information needs one Text String Unique Identifier");
+            .expect_err("key information needs one Unique Identifier with a valid encoding");
         assert_eq!(
             error.code(),
             ProfileValidationErrorCode::RequestRuleRejected
@@ -23102,65 +23126,42 @@ fn profile_accepts_omitted_certify_request_value_with_explicit_unique_identifier
 }
 
 #[test]
-fn profile_rejects_omitted_certify_request_value_without_unique_identifier() {
-    // A raw Request Message cannot substitute a preceding batch item's
-    // ID Placeholder for the public key identifier required by OASIS KMIP specifications.
+fn profile_accepts_omitted_certify_request_value_without_unique_identifier() {
+    // §6.1.6 Table 179: the server certifies the ID Placeholder object.
     let request = request_message_with_operation_payload(CERTIFY_OPERATION, Structure::new());
-    let error = certify_omitted_value_identifier_profile_result()
+    certify_omitted_value_identifier_profile_result()
         .validate_request(&request)
-        .expect_err("omitting Certificate Request Value requires explicit Unique Identifier");
-
-    assert_eq!(
-        error.code(),
-        ProfileValidationErrorCode::RequestRuleRejected
-    );
-    assert_eq!(
-        error.requirement_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_REQUIREMENT_ID)
-    );
-    assert_eq!(
-        error.source_clause_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_SOURCE_CLAUSE_ID)
-    );
+        .expect(
+            "omitting both Unique Identifier and Certificate Request selects the ID Placeholder",
+        );
 }
 
 #[test]
-fn profile_rejects_id_placeholder_for_omitted_certify_request_value() {
-    // OASIS KMIP requires an explicit public-key identifier when request material
-    // is omitted; Enumeration(1) names the batch ID Placeholder, not the key.
-    let request = request_message_with_operation_payload(
-        CERTIFY_OPERATION,
-        structure([tagged(UNIQUE_IDENTIFIER_TAG, Value::enumeration(1))]),
-    );
-
-    let error = certify_omitted_value_identifier_profile_result()
-        .validate_request(&request)
-        .expect_err("the ID Placeholder is not an explicit public-key identifier");
-
-    assert_eq!(
-        error.code(),
-        ProfileValidationErrorCode::RequestRuleRejected
-    );
-    assert_eq!(
-        error.requirement_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_REQUIREMENT_ID)
-    );
-    assert_eq!(
-        error.source_clause_id(),
-        Some(CERTIFY_OMITTED_VALUE_IDENTIFIER_SOURCE_CLAUSE_ID)
-    );
+fn profile_accepts_id_placeholder_and_integer_for_omitted_certify_request_value() {
+    for identifier in [Value::enumeration(1), Value::integer(9)] {
+        let request = request_message_with_operation_payload(
+            CERTIFY_OPERATION,
+            structure([tagged(UNIQUE_IDENTIFIER_TAG, identifier)]),
+        );
+        certify_omitted_value_identifier_profile_result()
+            .validate_request(&request)
+            .expect("Text String, Enumeration and Integer are Unique Identifier encodings");
+    }
 }
 
 #[test]
-fn profile_rejects_malformed_certify_identifier_for_omitted_request_value() {
+fn profile_rejects_repeated_certify_identifier_for_omitted_request_value() {
     let request = request_message_with_operation_payload(
         CERTIFY_OPERATION,
-        structure([tagged(UNIQUE_IDENTIFIER_TAG, Value::integer(9))]),
+        structure([
+            tagged(UNIQUE_IDENTIFIER_TAG, Value::text_string("a".to_owned())),
+            tagged(UNIQUE_IDENTIFIER_TAG, Value::text_string("b".to_owned())),
+        ]),
     );
 
     let error = certify_omitted_value_identifier_profile_result()
         .validate_request(&request)
-        .expect_err("an Integer is not a direct Unique Identifier");
+        .expect_err("Certify carries at most one Unique Identifier");
 
     assert_eq!(
         error.code(),

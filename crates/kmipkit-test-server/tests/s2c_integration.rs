@@ -101,7 +101,7 @@ impl ServerRequestHandler for TrackingHandler {
         _request: &SetEndpointRoleRequest,
     ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
         self.set_endpoint_role_called.store(true, Ordering::SeqCst);
-        Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER, None))
+        Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER))
     }
 }
 

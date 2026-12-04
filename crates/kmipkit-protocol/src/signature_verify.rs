@@ -177,6 +177,28 @@ impl SignatureVerifyRequest {
         )
     }
 
+    /// Returns whether this request initializes a multipart Signature Verify operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        crate::multipart::is_multipart_init(self.init, self.final_part)
+    }
+
+    /// Returns whether this request finalizes a multipart Signature Verify operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation.is_some()
+            && matches!(self.final_part, Some(true))
+            && !matches!(self.init, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    #[doc(hidden)]
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation.as_ref().map(|bytes| bytes.with_bytes(f))
+    }
+
     /// Builds a TTLV payload for Table 337.
     ///
     /// # Errors
@@ -352,7 +374,9 @@ impl SignatureVerifyResponse {
         }
 
         let parsed = item
-            .with_response_payload(|payload| parse_success_payload(&payload, context))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, context, item.protocol_version())
+            })
             .ok_or_else(|| {
                 CryptographicOperationError::new(
                     "Signature Verify",
@@ -420,6 +444,7 @@ struct ParsedSignatureVerifyPayload {
 fn parse_success_payload(
     payload: &kmipkit_ttlv::StructureView<'_>,
     context: VerificationResponseContext,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedSignatureVerifyPayload, SignatureVerifyError> {
     let mut unique_identifier = None;
     let mut validity_indicator = None;
@@ -432,6 +457,7 @@ fn parse_success_payload(
                     &mut unique_identifier,
                     field,
                     "Signature Verify",
+                    version,
                 )?;
             }
             common::VALIDITY_INDICATOR => {

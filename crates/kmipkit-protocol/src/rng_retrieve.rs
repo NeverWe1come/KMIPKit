@@ -39,6 +39,12 @@ impl RngRetrieveRequest {
     /// represented. The request does not infer server policy or enforce an
     /// unstated range for the signed KMIP Integer.
     pub fn to_ttlv_payload(self) -> Result<Structure, ProtocolError> {
+        if self.data_length < 0 {
+            return Err(crate::ProtocolError::categorized(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+            ));
+        }
         let mut payload = Structure::new();
         common::push(
             &mut payload,
@@ -70,7 +76,7 @@ impl RngRetrieveResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, RngRetrieveError> {
-        Self::convert(item, Some(false))
+        Self::convert(item, Some(false), false)
     }
 
     /// Converts a caller-managed Pending Table 318/async result without
@@ -83,12 +89,68 @@ impl RngRetrieveResponse {
     pub fn try_from_pending_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, RngRetrieveError> {
-        Self::convert(item, Some(true))
+        Self::convert(item, Some(true), false)
+    }
+
+    /// Parses RNG Retrieve with intentionally omitted Data.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the response is invalid or includes Data.
+    pub fn try_from_response_item_without_data(
+        item: ResponseBatchItemView<'_>,
+    ) -> Result<Self, RngRetrieveError> {
+        Self::convert(item, Some(false), true)
+    }
+
+    /// Converts one completed Table 317 response item and validates that any
+    /// returned `Data` matches the `Data Length` requested in `request`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RngRetrieveError`] if response parsing fails or `Data` length
+    /// differs from `request.data_length()`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &RngRetrieveRequest,
+    ) -> Result<Self, RngRetrieveError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_data_length(Some(request.data_length()))?;
+        Ok(response)
+    }
+
+    /// Validates that a successful RNG Retrieve response's `Data` length
+    /// matches `requested_data_length` when present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RngRetrieveError`] (`MalformedPayload`) if `requested_data_length`
+    /// is negative or does not match `data.len()`.
+    #[doc(hidden)]
+    pub fn validate_data_length(
+        &self,
+        requested_data_length: Option<i32>,
+    ) -> Result<(), RngRetrieveError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(expected_len) = requested_data_length {
+            let Ok(expected_len) = usize::try_from(expected_len) else {
+                return Err(malformed_response());
+            };
+            if let Some(data) = self.data.as_ref()
+                && !data.with_bytes(|bytes| bytes.len() == expected_len)
+            {
+                return Err(malformed_response());
+            }
+        }
+        Ok(())
     }
 
     fn convert(
         item: ResponseBatchItemView<'_>,
         pending_expected: Option<bool>,
+        omit_data: bool,
     ) -> Result<Self, RngRetrieveError> {
         let result = common::parse_result(item, OPERATION, "RNG Retrieve", pending_expected)?;
         let response_ttlv = common::clone_response_item(item, "RNG Retrieve")?;
@@ -98,7 +160,10 @@ impl RngRetrieveResponse {
                 .ok_or_else(|| {
                     response_error(CryptographicOperationErrorKind::MissingSuccessPayload)
                 })??;
-            Some(parsed)
+            if parsed.is_some() == omit_data {
+                return Err(malformed_response());
+            }
+            parsed
         } else {
             None
         };
@@ -133,14 +198,16 @@ impl RngRetrieveResponse {
 /// A sanitized error converting an RNG Retrieve response item.
 pub type RngRetrieveError = CryptographicOperationError;
 
-fn parse_success_payload(payload: &StructureView<'_>) -> Result<SecretBytes, RngRetrieveError> {
+fn parse_success_payload(
+    payload: &StructureView<'_>,
+) -> Result<Option<SecretBytes>, RngRetrieveError> {
     let mut data = None;
     for field in payload.children() {
         if field.tag().raw() == DATA {
             common::parse_optional_secret(&mut data, field, "RNG Retrieve")?;
         }
     }
-    data.ok_or_else(malformed_response)
+    Ok(data)
 }
 
 fn malformed_response() -> RngRetrieveError {

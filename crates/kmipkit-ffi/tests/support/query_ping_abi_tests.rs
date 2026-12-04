@@ -497,7 +497,10 @@ fn ffi_ping_response_presence_and_query_ttlv_copy_are_typed_and_lossless() {
             ttlv_enumeration(0x0042_0057, 7),
             ttlv_structure(
                 0x0042_0088,
-                [ttlv_item(0x0054_0001, 0x07, b"server-extension")],
+                [
+                    ttlv_item(0x0042_009d, 0x07, b"vendor-a"),
+                    ttlv_item(0x0054_0001, 0x07, b"server-extension"),
+                ],
             ),
             ttlv_item(0x0042_0003, 0x07, b"namespace-b"),
             ttlv_item(0x0042_009d, 0x07, b"vendor-a"),
@@ -704,7 +707,7 @@ fn ffi_query_response_rejects_duplicate_singleton_before_field_access() {
 #[test]
 fn ffi_query_field_count_distinguishes_empty_payload_from_no_payload() {
     let empty_payload = successful_response_item(
-        ClientRequest::query(QueryRequest::new([QueryFunction::from_raw(1)])),
+        ClientRequest::query(QueryRequest::new([QueryFunction::APPLICATION_NAMESPACES])),
         QUERY_OPERATION,
         b"empty-query-payload",
         Vec::new(),
@@ -870,6 +873,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
         QUERY_OPERATION,
         b"c-server-information",
         vec![
+            ttlv_item(0x0042_009d, 0x07, b"vendor-a"),
             ttlv_structure(
                 0x0042_0088,
                 [ttlv_structure(
@@ -886,7 +890,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
             kmipkit_client_abi_consumer_response_ttlv_handles(
                 server_information,
                 1,
-                2,
+                3,
                 server_information_path.as_ptr(),
                 server_information_path.len() as u64,
                 0x1234,
@@ -898,7 +902,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
     let key_block_path = [0x0042_008f, 0x0042_0040, 0x0054_0001, 0x0054_0002];
     let get_response = successful_response_item(
         ClientRequest::get(GetRequest::new().with_unique_identifier(
-            kmipkit_protocol::UniqueIdentifier::TextString("c-get-request".to_owned()),
+            kmipkit_protocol::UniqueIdentifier::TextString("c-get-object".to_owned()),
         )),
         0x0000_000a,
         b"c-key-block",
@@ -910,7 +914,7 @@ fn compiled_c_consumer_navigates_response_vendor_ttlv_in_nested_structures() {
                 [ttlv_structure(
                     0x0042_0040,
                     [
-                        ttlv_enumeration(0x0042_0042, 1),
+                        ttlv_enumeration(0x0042_0042, 2),
                         ttlv_structure(
                             0x0042_0045,
                             [ttlv_item(0x0042_0043, 0x08, b"key-material")],

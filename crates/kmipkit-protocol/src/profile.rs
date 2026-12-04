@@ -20,7 +20,9 @@ use crate::profiles_generated::{
     CLIENT_PROFILES, CLIENT_REQUIREMENTS, GeneratedClientProfile, GeneratedClientRequirement,
     GeneratedVerificationCategory,
 };
-use crate::{AttributeReference, CredentialType, RequestMessage, ResponseMessage};
+use crate::{
+    AttributeReference, CredentialType, RequestMessage, ResponseMessage, UniqueIdentifier,
+};
 
 #[cfg(test)]
 std::thread_local! {
@@ -2282,23 +2284,13 @@ fn client_certify_omitted_request_requires_unique_identifier(
                 let has_certificate_request = fields
                     .iter()
                     .any(|field| field.tag().raw() == CERTIFICATE_REQUEST_VALUE);
-                let mut identifier_count = 0;
-                let mut has_direct_identifier = false;
-                for field in fields
+                // Omitting the Unique Identifier selects the ID Placeholder
+                // (§6.1.6 Table 179); at most one identifier is allowed.
+                let identifier_count = fields
                     .iter()
                     .filter(|field| field.tag().raw() == CERTIFY_UNIQUE_IDENTIFIER)
-                {
-                    identifier_count += 1;
-                    has_direct_identifier = field.with_value(|value| {
-                        matches!(value, ValueView::TextString(_))
-                            || matches!(
-                                value,
-                                ValueView::Enumeration(value)
-                                    if *value != ID_PLACEHOLDER_ENUMERATION_VALUE
-                            )
-                    });
-                }
-                has_certificate_request || (identifier_count == 1 && has_direct_identifier)
+                    .count();
+                has_certificate_request || identifier_count <= 1
             })
             .unwrap_or(false)
     })
@@ -2406,10 +2398,14 @@ fn client_variable_iv_cryptographic_parameters_include_iv_length(
     request.batch_items().all(|batch_item| {
         batch_item
             .with_request_payload(|payload| {
-                payload
-                    .children()
-                    .iter()
-                    .all(item_and_nested_variable_iv_parameters_are_valid)
+                let contextual_iv_valid = !matches!(batch_item.operation(), Some(0x1f | 0x20))
+                    || crate::cryptographic_parameters::validate_gcm_request(&payload)
+                        != Err("IV Length");
+                contextual_iv_valid
+                    && payload
+                        .children()
+                        .iter()
+                        .all(item_and_nested_variable_iv_parameters_are_valid)
             })
             .unwrap_or(false)
     })
@@ -2429,7 +2425,7 @@ fn item_and_nested_variable_iv_parameters_are_valid(item: &Item) -> bool {
                             BLOCK_CIPHER_MODE => parameter.with_value(|value| {
                                 if let ValueView::Enumeration(mode) = value {
                                     variable_iv_mode_is_selected |=
-                                        matches!(*mode, CTR_MODE | CCM_MODE | GCM_MODE);
+                                        matches!(*mode, CTR_MODE | CCM_MODE);
                                     true
                                 } else {
                                     false
@@ -3282,12 +3278,7 @@ fn join_split_key_identifier_entries_are_well_formed(payload: &StructureView<'_>
             return true;
         }
 
-        let valid_identifier = field.with_value(|value| {
-            matches!(
-                value,
-                ValueView::TextString(_) | ValueView::Integer(_) | ValueView::Enumeration(_)
-            )
-        });
+        let valid_identifier = field.with_value(|value| UniqueIdentifier::is_wire_encoding(&value));
         if valid_identifier {
             identifier_count += 1;
         }
@@ -5419,6 +5410,11 @@ fn create_key_pair_table_191_payload_is_consistent(payload: &StructureView<'_>) 
         with_create_key_pair_attribute_group(common, |common| {
             with_create_key_pair_attribute_group(private, |private| {
                 with_create_key_pair_attribute_group(public, |public| {
+                    if tag == CRYPTOGRAPHIC_LENGTH
+                        && create_key_pair_has_distinct_lengths(common.as_ref(), private.as_ref())
+                    {
+                        return true;
+                    }
                     match (
                         effective_table_191_attribute(common.as_ref(), private.as_ref(), tag),
                         effective_table_191_attribute(common.as_ref(), public.as_ref(), tag),
@@ -5433,6 +5429,20 @@ fn create_key_pair_table_191_payload_is_consistent(payload: &StructureView<'_>) 
             })
         })
     })
+}
+
+fn create_key_pair_has_distinct_lengths(
+    common: Option<&StructureView<'_>>,
+    private: Option<&StructureView<'_>>,
+) -> bool {
+    matches!(
+        effective_table_191_attribute(common, private, CRYPTOGRAPHIC_ALGORITHM),
+        FieldPresence::Unique(algorithm) if algorithm.with_value(|value| matches!(
+            value,
+            ValueView::Enumeration(raw)
+                if crate::create_key_pair::has_distinct_key_pair_lengths(*raw)
+        ))
+    )
 }
 
 fn with_create_key_pair_attribute_group(
@@ -5599,10 +5609,7 @@ fn derive_key_repeated_unique_identifiers_are_usable(
 }
 
 fn unique_identifier_has_supported_encoding(value: &ValueView<'_>) -> bool {
-    matches!(
-        value,
-        ValueView::TextString(_) | ValueView::Enumeration(_) | ValueView::Integer(_)
-    )
+    UniqueIdentifier::is_wire_encoding(value)
 }
 
 fn derive_key_output_object_type(payload: &StructureView<'_>) -> Option<u32> {
@@ -6320,14 +6327,9 @@ fn client_archive_request_is_well_formed(
             .with_request_payload(
                 |payload| match field_presence(&payload, UNIQUE_IDENTIFIER) {
                     FieldPresence::Missing => true,
-                    FieldPresence::Unique(identifier) => identifier.with_value(|value| {
-                        matches!(
-                            value,
-                            ValueView::Enumeration(_)
-                                | ValueView::Integer(_)
-                                | ValueView::TextString(_)
-                        )
-                    }),
+                    FieldPresence::Unique(identifier) => {
+                        identifier.with_value(|value| UniqueIdentifier::is_wire_encoding(&value))
+                    }
                     FieldPresence::Duplicate => false,
                 },
             )
@@ -8659,12 +8661,7 @@ fn client_validate_chain_list_members_are_usable(
                                 true
                             }),
                             UNIQUE_IDENTIFIER => field.with_value(|value| {
-                                if !matches!(
-                                    value,
-                                    ValueView::TextString(_)
-                                        | ValueView::Enumeration(_)
-                                        | ValueView::Integer(_)
-                                ) {
+                                if !UniqueIdentifier::is_wire_encoding(&value) {
                                     return false;
                                 }
                                 has_chain_member = true;
@@ -9147,7 +9144,16 @@ fn key_information_has_unique_identifier(information: &StructureView<'_>) -> boo
     else {
         return false;
     };
-    unique_identifier.with_value(|value| matches!(value, ValueView::TextString(_)))
+    unique_identifier.with_value(|value| {
+        matches!(
+            value,
+            ValueView::TextString(_)
+                | ValueView::Enumeration(_)
+                | ValueView::Integer(_)
+                | ValueView::Reference(_)
+                | ValueView::NameReference(_)
+        )
+    })
 }
 
 fn protocol_version_is_kmip_2_1(version: &StructureView<'_>) -> bool {

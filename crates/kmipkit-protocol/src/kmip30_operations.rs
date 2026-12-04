@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt};
 
-use kmipkit_ttlv::{Item, RawTag, Structure, StructureView, Value, ValueView};
+use kmipkit_ttlv::{Item, RawTag, Structure, StructureView, Value};
 
 use crate::cryptographic_operation::OwnedResponseTtlv;
 use crate::{
@@ -36,12 +36,7 @@ fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), Strin
 }
 
 fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
 fn unique_identifier_item(identifier: UniqueIdentifier) -> Result<Item, String> {
@@ -77,21 +72,19 @@ fn attributes_item(attributes: AttributeSet) -> Result<Item, String> {
     item(ATTRIBUTES_TAG, Value::structure(fields))
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
     if field.tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return None;
     }
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        ValueView::Identifier(value) => Some(UniqueIdentifier::Identifier(value.to_owned())),
-        _ => None,
-    })
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 pub(crate) fn parse_success_identifier(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, Kmip30OperationError> {
     let mut identifier = None;
     for field in payload.children() {
@@ -99,7 +92,7 @@ pub(crate) fn parse_success_identifier(
             if identifier.is_some() {
                 return Err(Kmip30OperationError::MalformedSuccessPayload);
             }
-            identifier = parse_unique_identifier(field);
+            identifier = parse_unique_identifier(field, version);
             if identifier.is_none() {
                 return Err(Kmip30OperationError::MalformedSuccessPayload);
             }
@@ -303,6 +296,9 @@ impl CreateCredentialRequest {
     ///
     /// Returns a sanitized TTLV model error.
     pub fn into_ttlv_payload(self) -> Result<Structure, String> {
+        if self.credential_type != self.object.credential_type() {
+            return Err("Credential Type does not match Credential Object".to_owned());
+        }
         let mut payload = Structure::new();
         push(
             &mut payload,
@@ -397,11 +393,12 @@ macro_rules! define_create_request {
             pub fn try_from_response_item(
                 item: ResponseBatchItemView<'_>,
             ) -> Result<Self, Kmip30OperationError> {
+                let version = item.protocol_version();
                 parse_typed_success_response_as(
                     item,
                     $operation,
                     stringify!($request),
-                    |payload| parse_success_identifier(&payload),
+                    |payload| parse_success_identifier(&payload, version),
                     |result, unique_identifier, response_ttlv| Self {
                         result,
                         unique_identifier,
@@ -486,11 +483,12 @@ impl CreateCredentialResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         parse_typed_success_response_as(
             item,
             CREATE_CREDENTIAL_OPERATION,
             "Create Credential",
-            |payload| parse_success_identifier(&payload),
+            |payload| parse_success_identifier(&payload, version),
             |result, unique_identifier, response_ttlv| Self {
                 result,
                 unique_identifier,
@@ -599,7 +597,11 @@ impl ObliterateResponse {
     ) -> Result<Self, Kmip30OperationError> {
         let (result, _payload, response_ttlv) =
             parse_typed_success_response(item, OBLITERATE_OPERATION, "Obliterate", |payload| {
-                if payload.children().is_empty() {
+                if payload
+                    .children()
+                    .iter()
+                    .all(|field| (0x0054_0000..=0x0054_ffff).contains(&field.tag().raw()))
+                {
                     Ok(())
                 } else {
                     Err(Kmip30OperationError::MalformedSuccessPayload)

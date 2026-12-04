@@ -10,7 +10,7 @@ import org.kmipkit.InvalidInputException;
 public final class AsyncCancelResponse extends AsyncOperationResponseV1 {
     private final OptionalLong cancellationResult;
 
-    AsyncCancelResponse(AsyncOperationOutcome owner, long[] values) {
+    AsyncCancelResponse(AsyncResponseSource owner, long[] values) {
         super(owner);
         cancellationResult = values[4] == 0
                 ? OptionalLong.empty() : OptionalLong.of(values[5]);

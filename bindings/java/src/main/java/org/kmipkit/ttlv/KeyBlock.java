@@ -47,4 +47,34 @@ public final class KeyBlock extends ManagedTtlvValue {
     /** Returns an owned raw Key Wrapping Data Structure when present. */
     public TtlvItem keyWrappingDataItem() { return fieldItem(0x00420046); }
 
+    /** Creates a fluent builder for composing a validated {@link KeyBlock}. */
+    public static Builder builder() { return new Builder(); }
+
+    /** Fluent builder for composing a validated KMIP Key Block. */
+    public static final class Builder implements AutoCloseable {
+        private final TtlvFieldListBuilder fields = new TtlvFieldListBuilder();
+
+        private Builder() {}
+
+        public Builder keyFormatType(long value) { fields.addEnumeration(0x00420042, value); return this; }
+        public Builder keyCompressionType(long value) { fields.addEnumeration(0x00420041, value); return this; }
+        public Builder cryptographicAlgorithm(long value) { fields.addEnumeration(0x00420028, value); return this; }
+        public Builder cryptographicLength(int bits) { fields.addInteger(0x0042002a, bits); return this; }
+        public Builder keyValue(KeyValue value) {
+            if (value == null) throw new InvalidInputException("Key Value is required");
+            try (TtlvItemView view = value.view(); TtlvItem copy = view.copy()) { fields.addItem(copy); }
+            return this;
+        }
+        public Builder keyValueWrapped(byte[] wrappedBytes) { fields.addBytes(0x00420045, wrappedBytes); return this; }
+        public Builder keyValueItem(TtlvItem item) { fields.addItem(item); return this; }
+        public Builder keyWrappingData(KeyWrappingData data) {
+            if (data == null) throw new InvalidInputException("Key Wrapping Data is required");
+            try (TtlvItemView view = data.view(); TtlvItem copy = view.copy()) { fields.addItem(copy); }
+            return this;
+        }
+        public Builder field(TtlvItem item) { fields.addItem(item); return this; }
+        public KeyBlock build() { return fields.build(KeyBlock::fromFields); }
+        @Override public void close() { fields.close(); }
+    }
+
 }

@@ -145,13 +145,35 @@ impl AttributeReference {
     /// Returns a payload-free error if the outer tag, Item Type, or required
     /// name-form fields do not match Table 161.
     pub(crate) fn try_from_ttlv_item(item: &Item) -> Result<Self, ProtocolError> {
+        Self::parse_ttlv_item(item, None, false)
+    }
+
+    pub(crate) fn try_from_ttlv_item_for_version(
+        item: &Item,
+        version: Option<crate::ProtocolVersion>,
+    ) -> Result<Self, ProtocolError> {
+        Self::parse_ttlv_item(item, version, true)
+    }
+
+    fn parse_ttlv_item(
+        item: &Item,
+        version: Option<crate::ProtocolVersion>,
+        strict_notify: bool,
+    ) -> Result<Self, ProtocolError> {
         if item.tag().raw() != ATTRIBUTE_REFERENCE_TAG {
             return Err(malformed_reference());
         }
 
         item.with_value(|value| match value {
-            ValueView::Enumeration(raw_tag) => Ok(Self::tag(*raw_tag)),
-            ValueView::Structure(structure) => parse_name_reference(&structure),
+            ValueView::Enumeration(raw_tag) => {
+                if strict_notify
+                    && !crate::attribute::is_valid_attribute_reference_tag(*raw_tag, version)
+                {
+                    return Err(malformed_reference());
+                }
+                Ok(Self::tag(*raw_tag))
+            }
+            ValueView::Structure(structure) => parse_name_reference(&structure, strict_notify),
             _ => Err(malformed_reference()),
         })
     }
@@ -159,6 +181,7 @@ impl AttributeReference {
 
 fn parse_name_reference(
     structure: &StructureView<'_>,
+    require_non_empty_vendor: bool,
 ) -> Result<AttributeReference, ProtocolError> {
     let fields = structure.children();
     if fields.len() != 2
@@ -181,7 +204,10 @@ fn parse_name_reference(
         })
         .ok_or_else(malformed_reference)?;
 
-    if !vendor_identification_is_valid(&vendor_identification) {
+    if (require_non_empty_vendor && vendor_identification.is_empty())
+        || attribute_name.is_empty()
+        || !vendor_identification_is_valid(&vendor_identification)
+    {
         return Err(malformed_reference());
     }
 

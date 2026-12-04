@@ -168,7 +168,7 @@ def test_import_and_get_export_wrapping_options_are_encoded_over_mtls() -> None:
                 limits,
             ) as wrapping_specification,
         ):
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             identifiers = (
                 extensions.UniqueIdentifier.text_string("import-omitted"),
                 extensions.UniqueIdentifier.text_string("import-false"),

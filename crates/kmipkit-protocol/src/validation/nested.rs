@@ -6,8 +6,9 @@ use crate::expected_key_material_item_type;
 
 use super::schema::{
     FieldDescriptor, FieldTag, NestedStructureSchema, RequestSchemaDescriptor, TYPE_BIG_INTEGER,
-    TYPE_BOOLEAN, TYPE_BYTE_STRING, TYPE_ENUMERATION, TYPE_INTEGER, TYPE_LONG_INTEGER,
-    TYPE_STRUCTURE, TYPE_TEXT_STRING, validate_structure_with_descriptor_and_prefix,
+    TYPE_BOOLEAN, TYPE_BYTE_STRING, TYPE_ENUMERATION, TYPE_IDENTIFIER, TYPE_INTEGER,
+    TYPE_LONG_INTEGER, TYPE_NAME_REFERENCE, TYPE_REFERENCE, TYPE_STRUCTURE, TYPE_TEXT_STRING,
+    validate_structure_with_descriptor_and_prefix,
 };
 use super::{
     ValidationCode, ValidationIssue, ValidationPath, ValidationReport, ValidationSeverity,
@@ -64,15 +65,26 @@ const OBJECT_TYPES_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
     nested_schema: None,
 }];
 
-const OBJECT_GROUPS_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
-    rule_id: "PAYLOAD-RULE-R196",
-    name: "Object Group",
-    tag: FieldTag::Exact(0x0042_0056),
-    types: TYPE_TEXT_STRING,
-    min_count: 0,
-    max_count: None,
-    nested_schema: None,
-}];
+const OBJECT_GROUPS_FIELDS: &[FieldDescriptor] = &[
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R196",
+        name: "Object Group",
+        tag: FieldTag::Exact(0x0042_0056),
+        types: TYPE_TEXT_STRING,
+        min_count: 0,
+        max_count: None,
+        nested_schema: None,
+    },
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R196B",
+        name: "Group Link",
+        tag: FieldTag::Exact(0x0042_01B3),
+        types: TYPE_REFERENCE | TYPE_NAME_REFERENCE,
+        min_count: 0,
+        max_count: None,
+        nested_schema: None,
+    },
+];
 
 const DEFAULTS_INFORMATION_FIELDS: &[FieldDescriptor] = &[FieldDescriptor {
     rule_id: "PAYLOAD-RULE-R197",
@@ -318,6 +330,16 @@ const KEY_WRAPPING_SPECIFICATION_FIELDS: &[FieldDescriptor] = &[
         max_count: None,
         nested_schema: None,
     },
+    // KMIP 3.0 §7.19 replaces Attribute Name with Attribute Reference.
+    FieldDescriptor {
+        rule_id: "PAYLOAD-RULE-R232",
+        name: "Attribute Reference",
+        tag: FieldTag::Exact(0x0042_013B),
+        types: TYPE_TEXT_STRING | TYPE_ENUMERATION | TYPE_STRUCTURE,
+        min_count: 0,
+        max_count: None,
+        nested_schema: None,
+    },
     FieldDescriptor {
         rule_id: "PAYLOAD-RULE-R233",
         name: "Encoding Option",
@@ -334,7 +356,14 @@ const KEY_INFORMATION_FIELDS: &[FieldDescriptor] = &[
         rule_id: "PAYLOAD-RULE-R234",
         name: "Unique Identifier",
         tag: FieldTag::Exact(0x0042_0094),
-        types: TYPE_TEXT_STRING,
+        // KMIP 2.x §3.3: Text String; KMIP 3.0 §3.3: Reference, Name
+        // Reference, Enumeration or Integer.
+        types: TYPE_TEXT_STRING
+            | TYPE_ENUMERATION
+            | TYPE_INTEGER
+            | TYPE_IDENTIFIER
+            | TYPE_REFERENCE
+            | TYPE_NAME_REFERENCE,
         min_count: 1,
         max_count: Some(1),
         nested_schema: None,
@@ -792,11 +821,19 @@ const CCM_MODE: u32 = 8;
 const GCM_MODE: u32 = 9;
 
 /// Validates a nested KMIP structure without taking ownership of its values.
-pub(super) fn validate_nested_structure(
+pub(super) fn validate_nested_structure_for_version(
     structure: &StructureView<'_>,
     schema: NestedStructureSchema,
+    version: Option<crate::ProtocolVersion>,
+    group_compat: super::schema::Kmip30GroupCompatibility,
 ) -> ValidationReport {
-    validate_nested_with_prefix(structure, schema, &ValidationPath::root())
+    validate_nested_with_prefix_for_version(
+        structure,
+        schema,
+        &ValidationPath::root(),
+        version,
+        group_compat,
+    )
 }
 
 pub(super) fn validate_nested_with_prefix(
@@ -804,12 +841,69 @@ pub(super) fn validate_nested_with_prefix(
     schema: NestedStructureSchema,
     prefix: &ValidationPath,
 ) -> ValidationReport {
+    validate_nested_with_prefix_for_version(
+        structure,
+        schema,
+        prefix,
+        None,
+        super::schema::Kmip30GroupCompatibility::Standard,
+    )
+}
+
+pub(super) fn validate_nested_with_prefix_for_version(
+    structure: &StructureView<'_>,
+    schema: NestedStructureSchema,
+    prefix: &ValidationPath,
+    version: Option<crate::ProtocolVersion>,
+    group_compat: super::schema::Kmip30GroupCompatibility,
+) -> ValidationReport {
     let mut report = if schema == NestedStructureSchema::SplitKey {
         validate_split_key_object(structure, prefix)
     } else {
         let descriptor = descriptor(schema);
-        validate_structure_with_descriptor_and_prefix(structure, &descriptor, prefix)
+        super::schema::validate_structure_with_descriptor_and_prefix_for_version(
+            structure,
+            &descriptor,
+            prefix,
+            version,
+            group_compat,
+        )
     };
+
+    if schema == NestedStructureSchema::ObjectGroups
+        && version.is_some_and(|v| v.major() >= 3)
+        && group_compat == super::schema::Kmip30GroupCompatibility::Standard
+    {
+        let mut has_group_link = false;
+        for (index, child) in structure.children().iter().enumerate() {
+            match child.tag().raw() {
+                0x0042_0056 => {
+                    report.push(ValidationIssue::new(
+                        ValidationCode::new("PAYLOAD-RULE-R196"),
+                        prefix.clone().field("Object Group").index(index),
+                        ValidationSeverity::Error,
+                        ValidationSourceRef::Oasis {
+                            document: "KMIP v3.0",
+                            reference: "§7.23",
+                        },
+                    ));
+                }
+                0x0042_01B3 => has_group_link = true,
+                _ => {}
+            }
+        }
+        if !has_group_link {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R196B"),
+                prefix.clone().field("Group Link"),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v3.0",
+                    reference: "§7.23",
+                },
+            ));
+        }
+    }
 
     if matches!(
         schema,
@@ -822,6 +916,9 @@ pub(super) fn validate_nested_with_prefix(
     }
     if schema == NestedStructureSchema::CryptographicParameters {
         validate_cryptographic_parameter_requirements(structure, prefix, &mut report);
+    }
+    if schema == NestedStructureSchema::Attributes {
+        validate_attribute_cardinality(structure.children(), prefix, &mut report, false);
     }
     if schema == NestedStructureSchema::KeyBlock {
         report.append(validate_key_block_requirements(structure, prefix));
@@ -1251,6 +1348,45 @@ fn validate_attribute_wrapper(
     ));
 }
 
+pub(super) fn validate_attribute_cardinality(
+    items: &[kmipkit_ttlv::Item],
+    prefix: &ValidationPath,
+    report: &mut ValidationReport,
+    locate: bool,
+) {
+    let mut seen = std::collections::HashMap::<_, usize>::new();
+    for (index, item) in items.iter().enumerate() {
+        let raw_tag = item.tag().raw();
+        let is_date = locate && crate::locate::is_date_criterion(raw_tag);
+        let count = seen.entry(raw_tag).or_default();
+        *count += 1;
+        let invalid_date =
+            is_date && (*count > 2 || item.item_type() != kmipkit_ttlv::ItemType::DateTime);
+        let duplicate_singleton = !is_date
+            && *count > 1
+            && crate::attribute_policy::ATTRIBUTE_POLICIES
+                .iter()
+                .any(|policy| {
+                    policy.tag == raw_tag
+                        && matches!(
+                            policy.multiplicity(),
+                            crate::attribute_policy::AttributeMultiplicity::Single
+                        )
+                });
+        if invalid_date || duplicate_singleton {
+            report.push(ValidationIssue::new(
+                ValidationCode::new("PAYLOAD-RULE-R279"),
+                prefix.clone().tag(raw_tag).index(index),
+                ValidationSeverity::Error,
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§5.1, Table 157",
+                },
+            ));
+        }
+    }
+}
+
 fn validate_one_key_information_alternative(
     structure: &StructureView<'_>,
     prefix: &ValidationPath,
@@ -1298,7 +1434,6 @@ fn validate_cryptographic_parameter_requirements(
                 match mode {
                     Some(CTR_MODE | CCM_MODE) => variable_iv_length_required = true,
                     Some(GCM_MODE) => {
-                        variable_iv_length_required = true;
                         tag_length_required = true;
                     }
                     Some(_) | None => {}

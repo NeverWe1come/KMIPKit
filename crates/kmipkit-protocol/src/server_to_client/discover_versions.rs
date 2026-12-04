@@ -34,6 +34,34 @@ impl ServerDiscoverVersionsRequest {
         &self.protocol_versions
     }
 
+    /// Encodes the request payload into an ordered Structure (§6.2.1).
+    ///
+    /// # Errors
+    ///
+    /// Returns a `ProtocolError` if TTLV structure construction fails.
+    pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        let mut structure = Structure::new();
+        for version in &self.protocol_versions {
+            let mut version_fields = Structure::new();
+            version_fields
+                .try_push(item(
+                    PROTOCOL_VERSION_MAJOR,
+                    Value::integer(version.major()),
+                )?)
+                .map_err(protocol_model_error)?;
+            version_fields
+                .try_push(item(
+                    PROTOCOL_VERSION_MINOR,
+                    Value::integer(version.minor()),
+                )?)
+                .map_err(protocol_model_error)?;
+            structure
+                .try_push(item(PROTOCOL_VERSION, Value::structure(version_fields))?)
+                .map_err(protocol_model_error)?;
+        }
+        Ok(structure)
+    }
+
     /// Parses a server-to-client Discover Versions request from a request batch item.
     ///
     /// # Errors

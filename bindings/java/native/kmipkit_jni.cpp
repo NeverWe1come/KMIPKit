@@ -24,6 +24,43 @@
 
 extern "C" int32_t kmipkit_ttlv_value_view_copy_bytes(
         kmipkit_ttlv_value_view_t* view, uint8_t* buffer, uint64_t capacity);
+extern "C" int32_t kmipkit_set_attribute_builder_set_unique_identifier_v1(
+        kmipkit_set_attribute_builder_t* builder, const kmipkit_unique_identifier_v1_t* uid);
+extern "C" int32_t kmipkit_add_attribute_builder_set_unique_identifier_v1(
+        kmipkit_add_attribute_builder_t* builder, const kmipkit_unique_identifier_v1_t* uid);
+extern "C" int32_t kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+        kmipkit_delete_attribute_builder_t* builder, const kmipkit_unique_identifier_v1_t* uid);
+extern "C" int32_t kmipkit_role_reversed_session_set_extension_registry_v1(
+        kmipkit_role_reversed_session_t* session, kmipkit_client_extension_registry_t* registry);
+extern "C" int32_t kmipkit_role_reversed_session_send_discover_versions_v1(
+        kmipkit_role_reversed_session_t* session, kmipkit_protocol_version_v1_t version,
+        const kmipkit_protocol_version_v1_t* protocol_versions, uint64_t protocol_version_count,
+        kmipkit_codec_limits_t* limits, uint64_t timeout_ms,
+        kmipkit_client_batch_item_response_t** out_response);
+extern "C" int32_t kmipkit_role_reversed_session_send_notify_v1(
+        kmipkit_role_reversed_session_t* session, kmipkit_protocol_version_v1_t version,
+        const kmipkit_unique_identifier_v1_t* unique_identifier,
+        kmipkit_attribute_set_t* attributes,
+        const kmipkit_attribute_reference_v1_t* attribute_references,
+        uint64_t attribute_reference_count,
+        kmipkit_codec_limits_t* limits, uint64_t timeout_ms,
+        kmipkit_client_batch_item_response_t** out_response);
+extern "C" int32_t kmipkit_role_reversed_session_send_put_v1(
+        kmipkit_role_reversed_session_t* session, kmipkit_protocol_version_v1_t version,
+        uint32_t put_function, const kmipkit_unique_identifier_v1_t* unique_identifier,
+        const kmipkit_unique_identifier_v1_t* replaced_unique_identifier,
+        kmipkit_ttlv_item_t* object_item, kmipkit_attribute_set_t* attributes,
+        kmipkit_codec_limits_t* limits, uint64_t timeout_ms,
+        kmipkit_client_batch_item_response_t** out_response);
+extern "C" int32_t kmipkit_role_reversed_session_send_query_v1(
+        kmipkit_role_reversed_session_t* session, kmipkit_protocol_version_v1_t version,
+        const uint32_t* query_functions, uint64_t query_function_count,
+        kmipkit_codec_limits_t* limits, uint64_t timeout_ms,
+        kmipkit_client_batch_item_response_t** out_response);
+extern "C" int32_t kmipkit_role_reversed_session_send_set_endpoint_role_v1(
+        kmipkit_role_reversed_session_t* session, kmipkit_protocol_version_v1_t version,
+        uint32_t endpoint_role, kmipkit_codec_limits_t* limits, uint64_t timeout_ms,
+        kmipkit_client_batch_item_response_t** out_response);
 
 // Shared client ABI layouts and declarations come from the generated internal
 // header; this bridge retains ABI assertions and Java-specific adapters.
@@ -174,6 +211,7 @@ void kmipkit_client_release(kmipkit_client_t*);
 int32_t kmipkit_client_batch_create(kmipkit_client_batch_t**);
 int32_t kmipkit_client_batch_add_item(kmipkit_client_batch_t*, kmipkit_client_batch_item_t**);
 int32_t kmipkit_client_batch_set_asynchronous_indicator(kmipkit_client_batch_t*, uint32_t);
+int32_t kmipkit_client_batch_set_protocol_version(kmipkit_client_batch_t*, uint16_t, uint16_t);
 int32_t kmipkit_client_batch_item_hash(
         kmipkit_ttlv_structure_t*, kmipkit_ttlv_value_t*, const kmipkit_byte_span_v1_t*,
         uint8_t, uint8_t, kmipkit_client_batch_item_t**);
@@ -887,6 +925,26 @@ bool read_long_array(JNIEnv* env, jlongArray input, jsize expected_length,
     return true;
 }
 
+bool read_uint32_array(JNIEnv* env, jlongArray input, jsize expected_length,
+                       std::vector<uint32_t>& output,
+                       uint64_t max_elements = kMaximumNativeInputArrayElements) {
+    std::vector<uint64_t> wide;
+    if (!read_long_array(env, input, expected_length, wide, max_elements)) {
+        return false;
+    }
+    output.clear();
+    output.reserve(wide.size());
+    for (uint64_t value : wide) {
+        if (value > std::numeric_limits<uint32_t>::max()) {
+            throw_invalid_input(env);
+            output.clear();
+            return false;
+        }
+        output.push_back(static_cast<uint32_t>(value));
+    }
+    return true;
+}
+
 bool read_request_options(JNIEnv* env, jlongArray input,
                           kmipkit_request_options_v1_t& options) {
     std::vector<uint64_t> values;
@@ -1347,8 +1405,7 @@ bool read_optional_identifier(JNIEnv* env, jint raw_kind, jbyteArray raw_text,
     output->struct_size = static_cast<uint32_t>(sizeof(kmipkit_unique_identifier_v1_t));
     output->abi_version = 1;
     output->kind = static_cast<kmipkit_unique_identifier_kind_t>(raw_kind);
-    if (raw_kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING ||
-            raw_kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER) {
+    if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(raw_kind))) {
         bool text_present = false;
         if (raw_number != 0
                 || !read_optional_java_bytes(env, raw_text, text, &text_present)
@@ -1703,7 +1760,7 @@ jobjectArray identifier_to_java(JNIEnv* env, const kmipkit_unique_identifier_v1_
             static_cast<jlong>(value.integer_value)};
     jlongArray scalar_fields = make_long_array(env, fields);
     if (scalar_fields == nullptr) return nullptr;
-    jbyteArray text = value.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+    jbyteArray text = kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(value.kind))
             ? span_to_java_bytes(env, 1,
                     {value.text_data, value.text_length}) : nullptr;
     if (env->ExceptionCheck()) {
@@ -1735,7 +1792,7 @@ bool response_identifier_to_java(JNIEnv* env, uint8_t response_present,
     if (normalized.present == 0) {
         return true;
     }
-    if (normalized.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+    if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(normalized.kind))) {
         *text = span_to_java_bytes(env, 1, {normalized.text_data, normalized.text_length});
         if (*text == nullptr) return false;
     }
@@ -2800,6 +2857,49 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_deviceCredentia
     });
 }
 
+JNIEXPORT jint JNICALL Java_org_kmipkit_NativeExtensionRegistry_oneTimePasswordCredentialFromTtlv(
+        JNIEnv* env, jclass, jlong raw_structure, jlongArray out_credential) {
+    return guarded<jint>(env, KMIPKIT_ERROR_INTERNAL, [&] {
+        if (out_credential == nullptr || env->GetArrayLength(out_credential) != 1) {
+            throw_invalid_input(env);
+            return static_cast<jint>(KMIPKIT_ERROR_INVALID_INPUT);
+        }
+        kmipkit_one_time_password_credential_t* credential = nullptr;
+        const int32_t status = kmipkit_one_time_password_credential_from_ttlv(
+                from_java_handle<kmipkit_ttlv_structure_t>(raw_structure), &credential);
+        if (status != 0) {
+            return static_cast<jint>(status);
+        }
+        const jlong raw_credential = reinterpret_cast<jlong>(credential);
+        env->SetLongArrayRegion(out_credential, 0, 1, &raw_credential);
+        if (env->ExceptionCheck()) {
+            kmipkit_one_time_password_credential_release(credential);
+            return static_cast<jint>(KMIPKIT_ERROR_INTERNAL);
+        }
+        return static_cast<jint>(0);
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_oneTimePasswordCredentialTtlvView(
+        JNIEnv* env, jclass, jlong raw_credential) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_ttlv_structure_view_t>(env, [&](auto output) {
+            return kmipkit_one_time_password_credential_ttlv_view(
+                    from_java_handle<kmipkit_one_time_password_credential_t>(raw_credential), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_oneTimePasswordCredentialIntoTtlv(
+        JNIEnv* env, jclass, jlong raw_credential) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_ttlv_structure_t>(env, [&](auto output) {
+            return kmipkit_one_time_password_credential_into_ttlv(
+                    from_java_handle<kmipkit_one_time_password_credential_t>(raw_credential), output);
+        });
+    });
+}
+
 JNIEXPORT jint JNICALL Java_org_kmipkit_NativeExtensionRegistry_usernameAndPasswordCredentialFromTtlv(
         JNIEnv* env, jclass, jlong raw_structure, jlongArray out_credential) {
     return guarded<jint>(env, KMIPKIT_ERROR_INTERNAL, [&] {
@@ -3003,6 +3103,31 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     return guarded<jlong>(env, 0, [&] {
         return return_handle<kmipkit_client_batch_item_t>(env, [](auto output) {
             return kmipkit_client_batch_item_discover_versions(output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemDiscoverVersionsWithVersions(
+        JNIEnv* env, jclass, jintArray raw_majors, jintArray raw_minors) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_majors == nullptr || raw_minors == nullptr
+                || env->GetArrayLength(raw_majors) != env->GetArrayLength(raw_minors)) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        const jsize count = env->GetArrayLength(raw_majors);
+        std::vector<int32_t> majors(static_cast<size_t>(count));
+        std::vector<int32_t> minors(static_cast<size_t>(count));
+        if (count > 0) {
+            env->GetIntArrayRegion(raw_majors, 0, count, reinterpret_cast<jint*>(majors.data()));
+            env->GetIntArrayRegion(raw_minors, 0, count, reinterpret_cast<jint*>(minors.data()));
+            if (env->ExceptionCheck()) return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
+            return kmipkit_client_batch_item_discover_versions_with_versions(
+                    majors.empty() ? nullptr : majors.data(),
+                    minors.empty() ? nullptr : minors.data(),
+                    static_cast<uint64_t>(count), output);
         });
     });
 }
@@ -3301,6 +3426,33 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_kmip30OperationB
         check_status(env, [&] { return kmipkit_kmip30_operation_builder_set_deactivation_reason(
                 from_java_handle<kmipkit_kmip30_operation_builder_t>(raw_builder),
                 from_java_handle<kmipkit_ttlv_structure_t>(raw_reason)); });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_kmip30OperationBuilderSetDeactivationReasonTyped(
+        JNIEnv* env, jclass, jlong raw_builder, jlong code, jbyteArray raw_message) {
+    guarded<int>(env, 0, [&] {
+        if (code < 0 || static_cast<uint64_t>(code) > std::numeric_limits<uint32_t>::max()) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        std::vector<uint8_t> message;
+        kmipkit::secure::VectorWiper message_wiper(message);
+        bool has_message = false;
+        if (raw_message != nullptr) {
+            if (!read_bytes(env, raw_message, kMaximumTransportInputBytes, message)) {
+                return 0;
+            }
+            has_message = true;
+        }
+        kmipkit_byte_span_v1_t span = byte_span(message);
+        check_status(env, [&] {
+            return kmipkit_kmip30_operation_builder_set_deactivation_reason_typed_v1(
+                    from_java_handle<kmipkit_kmip30_operation_builder_t>(raw_builder),
+                    static_cast<uint32_t>(code),
+                    has_message ? &span : nullptr);
+        });
         return 0;
     });
 }
@@ -3646,6 +3798,18 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPai
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetSeed(
+        JNIEnv* env, jclass, jlong raw_builder, jbyteArray raw_seed) {
+    guarded<int>(env, 0, [&] {
+        std::vector<uint8_t> seed;
+        kmipkit::secure::VectorWiper wipe(seed);
+        if (!read_java_bytes(env, raw_seed, seed, false)) return 0;
+        check_status(env, [&] { return kmipkit_create_key_pair_builder_set_seed_v1(
+                from_java_handle<kmipkit_create_key_pair_builder_t>(raw_builder), seed.data(), seed.size()); });
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetLength(
         JNIEnv* env, jclass, jlong raw_builder, jint length) {
     guarded<int>(env, 0, [&] {
@@ -3737,6 +3901,36 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPai
             kmipkit_create_key_pair_builder_add_public_vendor_attribute);
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetCommonProtectionStorageMasks(
+        JNIEnv* env, jclass, jlong builder, jlong masks) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] { return kmipkit_create_key_pair_builder_set_common_protection_storage_masks(
+                from_java_handle<kmipkit_create_key_pair_builder_t>(builder),
+                from_java_handle<kmipkit_ttlv_structure_t>(masks)); });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetPrivateProtectionStorageMasks(
+        JNIEnv* env, jclass, jlong builder, jlong masks) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] { return kmipkit_create_key_pair_builder_set_private_protection_storage_masks(
+                from_java_handle<kmipkit_create_key_pair_builder_t>(builder),
+                from_java_handle<kmipkit_ttlv_structure_t>(masks)); });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderSetPublicProtectionStorageMasks(
+        JNIEnv* env, jclass, jlong builder, jlong masks) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] { return kmipkit_create_key_pair_builder_set_public_protection_storage_masks(
+                from_java_handle<kmipkit_create_key_pair_builder_t>(builder),
+                from_java_handle<kmipkit_ttlv_structure_t>(masks)); });
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_createKeyPairBuilderValidate(
         JNIEnv* env, jclass, jlong raw_builder) {
     guarded<int>(env, 0, [&] {
@@ -3782,6 +3976,23 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_setAttribute
         check_status(env, [&] { return kmipkit_set_attribute_builder_set_unique_identifier(
                 from_java_handle<kmipkit_set_attribute_builder_t>(raw_builder),
                 identifier.data(), static_cast<uint64_t>(identifier.size())); });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_setAttributeBuilderSetUniqueIdentifierV1(
+        JNIEnv* env, jclass, jlong raw_builder, jint raw_kind, jbyteArray raw_text, jlong raw_number) {
+    guarded<int>(env, 0, [&] {
+        kmipkit_unique_identifier_v1_t uid{};
+        std::vector<uint8_t> text;
+        bool present = false;
+        if (!read_optional_identifier(env, raw_kind, raw_text, raw_number, &uid, text, &present)
+                || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        check_status(env, [&] { return kmipkit_set_attribute_builder_set_unique_identifier_v1(
+                from_java_handle<kmipkit_set_attribute_builder_t>(raw_builder), &uid); });
         return 0;
     });
 }
@@ -3924,6 +4135,23 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_addAttribute
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_addAttributeBuilderSetUniqueIdentifierV1(
+        JNIEnv* env, jclass, jlong raw_builder, jint raw_kind, jbyteArray raw_text, jlong raw_number) {
+    guarded<int>(env, 0, [&] {
+        kmipkit_unique_identifier_v1_t uid{};
+        std::vector<uint8_t> text;
+        bool present = false;
+        if (!read_optional_identifier(env, raw_kind, raw_text, raw_number, &uid, text, &present)
+                || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        check_status(env, [&] { return kmipkit_add_attribute_builder_set_unique_identifier_v1(
+                from_java_handle<kmipkit_add_attribute_builder_t>(raw_builder), &uid); });
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_addAttributeBuilderAddAttributeItem(
         JNIEnv* env, jclass, jlong raw_builder, jlong raw_item) {
     guarded<int>(env, 0, [&] {
@@ -4058,6 +4286,23 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_deleteAttrib
         check_status(env, [&] { return kmipkit_delete_attribute_builder_set_unique_identifier(
                 from_java_handle<kmipkit_delete_attribute_builder_t>(raw_builder),
                 identifier.data(), static_cast<uint64_t>(identifier.size())); });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_deleteAttributeBuilderSetUniqueIdentifierV1(
+        JNIEnv* env, jclass, jlong raw_builder, jint raw_kind, jbyteArray raw_text, jlong raw_number) {
+    guarded<int>(env, 0, [&] {
+        kmipkit_unique_identifier_v1_t uid{};
+        std::vector<uint8_t> text;
+        bool present = false;
+        if (!read_optional_identifier(env, raw_kind, raw_text, raw_number, &uid, text, &present)
+                || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        check_status(env, [&] { return kmipkit_delete_attribute_builder_set_unique_identifier_v1(
+                from_java_handle<kmipkit_delete_attribute_builder_t>(raw_builder), &uid); });
         return 0;
     });
 }
@@ -4299,6 +4544,8 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_cryptoOperat
                 case 5: return kmipkit_crypto_operation_builder_set_signature_data(builder, &span);
                 case 6: return kmipkit_crypto_operation_builder_set_mac_data(builder, &span);
                 case 7: return kmipkit_crypto_operation_builder_set_correlation_value(builder, &span);
+                case 8: return kmipkit_crypto_operation_builder_set_context_string(builder, &span);
+                case 9: return kmipkit_crypto_operation_builder_set_random(builder, &span);
                 default:
                     throw_invalid_input(env);
                     return static_cast<int32_t>(KMIPKIT_ERROR_INVALID_INPUT);
@@ -4349,6 +4596,14 @@ JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_cryptoOperat
             }
             if (indicator == 1) {
                 return kmipkit_crypto_operation_builder_set_final_indicator(
+                        from_java_handle<kmipkit_crypto_operation_builder_t>(raw_builder), encoded);
+            }
+            if (indicator == 2) {
+                return kmipkit_crypto_operation_builder_set_deterministic(
+                        from_java_handle<kmipkit_crypto_operation_builder_t>(raw_builder), encoded);
+            }
+            if (indicator == 3) {
+                return kmipkit_crypto_operation_builder_set_external_mu(
                         from_java_handle<kmipkit_crypto_operation_builder_t>(raw_builder), encoded);
             }
             throw_invalid_input(env);
@@ -5123,11 +5378,28 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemLocateV2(
+        JNIEnv* env, jclass, jboolean, jint, jboolean, jint, jboolean, jlong, jboolean, jlong,
+        jboolean, jlong, jlong);
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemLocate(
+        JNIEnv* env, jclass clazz, jboolean raw_has_maximum_items, jint raw_maximum_items,
+        jboolean raw_has_offset_items, jint raw_offset_items,
+        jboolean raw_has_storage_status_mask, jlong raw_storage_status_mask,
+        jboolean raw_has_object_group_member, jlong raw_object_group_member,
+        jlong raw_attributes) {
+    return Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemLocateV2(env, clazz,
+            raw_has_maximum_items, raw_maximum_items, raw_has_offset_items, raw_offset_items,
+            raw_has_storage_status_mask, raw_storage_status_mask,
+            raw_has_object_group_member, raw_object_group_member, JNI_FALSE, 0, raw_attributes);
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemLocateV2(
         JNIEnv* env, jclass, jboolean raw_has_maximum_items, jint raw_maximum_items,
         jboolean raw_has_offset_items, jint raw_offset_items,
         jboolean raw_has_storage_status_mask, jlong raw_storage_status_mask,
         jboolean raw_has_object_group_member, jlong raw_object_group_member,
+        jboolean raw_has_object_class_mask, jlong raw_object_class_mask,
         jlong raw_attributes) {
     return guarded<jlong>(env, 0, [&] {
         const auto valid_optional_u32 = [](jboolean present, jlong value) {
@@ -5140,12 +5412,13 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                 || (!raw_has_maximum_items && raw_maximum_items != 0)
                 || (!raw_has_offset_items && raw_offset_items != 0)
                 || !valid_optional_u32(raw_has_storage_status_mask, raw_storage_status_mask)
-                || !valid_optional_u32(raw_has_object_group_member, raw_object_group_member)) {
+                || !valid_optional_u32(raw_has_object_group_member, raw_object_group_member)
+                || !valid_optional_u32(raw_has_object_class_mask, raw_object_class_mask)) {
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
-            return kmipkit_client_batch_item_locate(
+            return kmipkit_client_batch_item_locate_v2(
                     raw_has_maximum_items == JNI_TRUE ? 1 : 0,
                     static_cast<int32_t>(raw_maximum_items),
                     raw_has_offset_items == JNI_TRUE ? 1 : 0,
@@ -5154,6 +5427,8 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     static_cast<uint32_t>(raw_storage_status_mask),
                     raw_has_object_group_member == JNI_TRUE ? 1 : 0,
                     static_cast<uint32_t>(raw_object_group_member),
+                    raw_has_object_class_mask == JNI_TRUE ? 1 : 0,
+                    static_cast<uint32_t>(raw_object_class_mask),
                     from_java_handle<kmipkit_ttlv_structure_t>(raw_attributes), output);
         });
     });
@@ -5178,11 +5453,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
@@ -5296,11 +5566,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
             return kmipkit_client_batch_item_get_attributes(
                     identifier_present ? &identifier : nullptr,
@@ -5320,11 +5585,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
@@ -5359,11 +5619,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         kmipkit_attribute_reference_v1_t reference{};
@@ -5432,11 +5687,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         kmipkit_attribute_reference_v1_t reference{};
         const kmipkit_attribute_reference_v1_t* reference_pointer = nullptr;
         if (raw_reference_kind == static_cast<jint>(KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG)) {
@@ -5502,11 +5752,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
                 identifier_present ? &identifier : nullptr;
         kmipkit_ttlv_item_t* current_attribute = raw_current_attribute == 0
@@ -5534,11 +5779,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
@@ -5679,7 +5919,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             if (env->ExceptionCheck()) return static_cast<jlong>(0);
             const jint kind = kinds[static_cast<size_t>(index)];
             const jlong number = numbers[static_cast<size_t>(index)];
-            if (kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kind))) {
                 if (text == nullptr || number != 0) {
                     if (text != nullptr) env->DeleteLocalRef(text);
                     throw_invalid_input(env);
@@ -5728,7 +5968,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             identifier.struct_size = static_cast<uint32_t>(sizeof(identifier));
             identifier.abi_version = 1;
             identifier.kind = static_cast<kmipkit_unique_identifier_kind_t>(kinds[position]);
-            if (kinds[position] == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kinds[position]))) {
                 const auto& text = identifier_texts[position];
                 identifier.text_data = text.empty() ? nullptr : text.data();
                 identifier.text_length = static_cast<uint64_t>(text.size());
@@ -5837,7 +6077,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             if (env->ExceptionCheck()) return static_cast<jlong>(0);
             const jint kind = kinds[static_cast<size_t>(index)];
             const jlong number = numbers[static_cast<size_t>(index)];
-            if (kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kind))) {
                 if (text == nullptr || number != 0) {
                     if (text != nullptr) env->DeleteLocalRef(text);
                     throw_invalid_input(env);
@@ -5883,7 +6123,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
             identifier.struct_size = static_cast<uint32_t>(sizeof(identifier));
             identifier.abi_version = 1;
             identifier.kind = static_cast<kmipkit_unique_identifier_kind_t>(kinds[position]);
-            if (kinds[position] == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(kinds[position]))) {
                 auto text = static_cast<jbyteArray>(env->GetObjectArrayElement(raw_identifier_texts, index));
                 if (env->ExceptionCheck()) return static_cast<jlong>(0);
                 identifier_texts.emplace_back();
@@ -5913,18 +6153,58 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     });
 }
 
-JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemCreateKeyPair(
-        JNIEnv* env, jclass, jlong common_attributes, jlong private_attributes,
-        jlong public_attributes, jlong common_masks, jlong private_masks, jlong public_masks) {
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemDeriveKeyWithIdPlaceholder(
+        JNIEnv* env, jclass, jlong raw_object_type, jlong raw_derivation_method,
+        jlong raw_derivation_parameters, jlong raw_attributes) {
     return guarded<jlong>(env, 0, [&] {
+        if (raw_object_type < 0 || static_cast<uint64_t>(raw_object_type) > UINT32_MAX
+                || raw_derivation_method < 0
+                || static_cast<uint64_t>(raw_derivation_method) > UINT32_MAX) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
         return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
-            return kmipkit_client_batch_item_create_key_pair(
+            return kmipkit_client_batch_item_derive_key_with_id_placeholder_v1(
+                    static_cast<uint32_t>(raw_object_type),
+                    static_cast<uint32_t>(raw_derivation_method),
+                    from_java_handle<kmipkit_ttlv_structure_t>(raw_derivation_parameters),
+                    from_java_handle<kmipkit_ttlv_structure_t>(raw_attributes), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemCreateKeyPairV2(
+        JNIEnv* env, jclass, jlong, jlong, jlong, jlong, jlong, jlong, jbyteArray);
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemCreateKeyPair(
+        JNIEnv* env, jclass clazz, jlong common_attributes, jlong private_attributes,
+        jlong public_attributes, jlong common_masks, jlong private_masks, jlong public_masks) {
+    return Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemCreateKeyPairV2(env, clazz,
+            common_attributes, private_attributes, public_attributes, common_masks,
+            private_masks, public_masks, nullptr);
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemCreateKeyPairV2(
+        JNIEnv* env, jclass, jlong common_attributes, jlong private_attributes,
+        jlong public_attributes, jlong common_masks, jlong private_masks, jlong public_masks,
+        jbyteArray raw_seed) {
+    return guarded<jlong>(env, 0, [&] {
+        std::vector<uint8_t> seed;
+        kmipkit::secure::VectorWiper seed_wiper(seed);
+        bool seed_present = false;
+        if (!read_optional_java_bytes(env, raw_seed, seed, &seed_present)) {
+            return static_cast<jlong>(0);
+        }
+        const kmipkit_byte_span_v1_t seed_span = byte_span(seed);
+        return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
+            return kmipkit_client_batch_item_create_key_pair_v2(
                     from_java_handle<kmipkit_ttlv_structure_t>(common_attributes),
                     from_java_handle<kmipkit_ttlv_structure_t>(private_attributes),
                     from_java_handle<kmipkit_ttlv_structure_t>(public_attributes),
                     from_java_handle<kmipkit_ttlv_structure_t>(common_masks),
                     from_java_handle<kmipkit_ttlv_structure_t>(private_masks),
-                    from_java_handle<kmipkit_ttlv_structure_t>(public_masks), output);
+                    from_java_handle<kmipkit_ttlv_structure_t>(public_masks),
+                    seed_present ? &seed_span : nullptr, output);
         });
     });
 }
@@ -5936,16 +6216,16 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     return guarded<jlong>(env, 0, [&] {
         if (object_type < 0 || static_cast<uint64_t>(object_type) > UINT32_MAX
                 || method < 0 || static_cast<uint64_t>(method) > UINT32_MAX
-                || identifier_kind < 0 || identifier_kind > 3) {
+                || identifier_kind < 0 || identifier_kind > 6) {
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         std::vector<uint8_t> identifier_bytes;
-        if (identifier_kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+        if (kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier_kind))
                 && !read_java_bytes(env, identifier_text, identifier_bytes, false)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING && identifier_text != nullptr) {
+        if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier_kind)) && identifier_text != nullptr) {
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
@@ -5975,7 +6255,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     return static_cast<jlong>(0);
                 }
                 identifier.integer_value = static_cast<int32_t>(identifier_number);
-            } else if (identifier_kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
+            } else if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier_kind))) {
                 throw_invalid_input(env); // COVERAGE-EXCLUDE: The guard admits only zero or handled nonzero kinds.
                 return static_cast<jlong>(0); // COVERAGE-EXCLUDE: Kind 0 skips this block; kinds 1-3 match the handled cases.
             }
@@ -6261,6 +6541,35 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_revokeRequestCr
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_revokeRequestCreateV2(
+        JNIEnv* env, jclass, jint raw_identifier_kind, jbyteArray raw_identifier_text,
+        jlong raw_identifier_number, jlong raw_reason, jboolean has_compromise_date,
+        jlong compromise_date) {
+    return guarded<jlong>(env, 0, [&] {
+        auto* reason = raw_reason == 0 ? nullptr : from_java_handle<kmipkit_revocation_reason_t>(raw_reason);
+        kmipkit::jni::NativeHandleTransferGuard<
+                kmipkit_revocation_reason_t*, decltype(&kmipkit_revocation_reason_release)>
+                reason_transfer(reason, kmipkit_revocation_reason_release);
+        kmipkit_unique_identifier_v1_t identifier{};
+        std::vector<uint8_t> identifier_text;
+        bool identifier_present = false;
+        if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
+                    raw_identifier_number, &identifier, identifier_text, &identifier_present)
+                || (has_compromise_date != JNI_FALSE && has_compromise_date != JNI_TRUE)) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        const kmipkit_unique_identifier_v1_t* identifier_pointer =
+                identifier_present ? &identifier : nullptr;
+        return return_handle<kmipkit_revoke_request_t>(env, [&](auto output) {
+            return kmipkit_revoke_request_create_v2(
+                    identifier_pointer, reason_transfer.transfer_to_consumer(),
+                    static_cast<uint8_t>(has_compromise_date == JNI_TRUE),
+                    static_cast<int64_t>(compromise_date), output);
+        });
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemRevoke(
         JNIEnv* env, jclass, jlong raw_request) {
     return guarded<jlong>(env, 0, [&] {
@@ -6514,6 +6823,65 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemSignV2(
+        JNIEnv* env, jclass, jint raw_identifier_kind, jbyteArray raw_identifier_text,
+        jlong raw_identifier_number, jlong raw_parameters, jlong raw_data,
+        jbyteArray raw_digested_data, jbyteArray raw_correlation, jint raw_init, jint raw_final,
+        jint raw_deterministic, jbyteArray raw_context_string, jint raw_external_mu,
+        jbyteArray raw_random) {
+    return guarded<jlong>(env, 0, [&] {
+        std::vector<uint8_t> identifier_text;
+        std::vector<uint8_t> digested_data;
+        std::vector<uint8_t> correlation;
+        std::vector<uint8_t> context_string;
+        std::vector<uint8_t> random_bytes;
+        kmipkit::secure::VectorWiper identifier_text_wiper(identifier_text);
+        kmipkit::secure::VectorWiper digested_data_wiper(digested_data);
+        kmipkit::secure::VectorWiper correlation_wiper(correlation);
+        kmipkit::secure::VectorWiper context_string_wiper(context_string);
+        kmipkit::secure::VectorWiper random_wiper(random_bytes);
+        kmipkit_unique_identifier_v1_t identifier{};
+        bool identifier_present = false;
+        bool digested_present = false;
+        bool correlation_present = false;
+        bool context_present = false;
+        bool random_present = false;
+        uint8_t init = 0;
+        uint8_t final_value = 0;
+        uint8_t deterministic = 0;
+        uint8_t external_mu = 0;
+        if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
+                    raw_identifier_number, &identifier, identifier_text, &identifier_present)
+                || !read_optional_java_bytes(env, raw_digested_data, digested_data, &digested_present)
+                || !read_optional_java_bytes(env, raw_correlation, correlation, &correlation_present)
+                || !read_optional_java_bytes(env, raw_context_string, context_string, &context_present)
+                || !read_optional_java_bytes(env, raw_random, random_bytes, &random_present)
+                || !read_optional_indicators(env, raw_init, raw_final, &init, &final_value)
+                || !read_optional_indicators(
+                        env, raw_deterministic, raw_external_mu, &deterministic, &external_mu)) {
+            return static_cast<jlong>(0);
+        }
+        const kmipkit_byte_span_v1_t digested_span = byte_span(digested_data);
+        const kmipkit_byte_span_v1_t correlation_span = byte_span(correlation);
+        const kmipkit_byte_span_v1_t context_span = byte_span(context_string);
+        const kmipkit_byte_span_v1_t random_span = byte_span(random_bytes);
+        const kmipkit_byte_span_v1_t* digested_pointer = digested_present ? &digested_span : nullptr;
+        const kmipkit_byte_span_v1_t* correlation_pointer =
+                correlation_present ? &correlation_span : nullptr;
+        const kmipkit_byte_span_v1_t* context_pointer = context_present ? &context_span : nullptr;
+        const kmipkit_byte_span_v1_t* random_pointer = random_present ? &random_span : nullptr;
+        const kmipkit_unique_identifier_v1_t* identifier_pointer =
+                identifier_present ? &identifier : nullptr;
+        return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
+            return kmipkit_client_batch_item_sign_v2(identifier_pointer,
+                    from_java_handle<kmipkit_ttlv_structure_t>(raw_parameters),
+                    from_java_handle<kmipkit_ttlv_value_t>(raw_data), digested_pointer,
+                    correlation_pointer, init, final_value, deterministic, context_pointer,
+                    external_mu, random_pointer, output);
+        });
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemSignatureVerify(
         JNIEnv* env, jclass, jint raw_identifier_kind, jbyteArray raw_identifier_text,
         jlong raw_identifier_number, jlong raw_parameters, jlong raw_data,
@@ -6557,6 +6925,71 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItem
                     from_java_handle<kmipkit_ttlv_structure_t>(raw_parameters),
                     from_java_handle<kmipkit_ttlv_value_t>(raw_data), digested_pointer,
                     signature_pointer, correlation_pointer, init, final_value, output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemSignatureVerifyV2(
+        JNIEnv* env, jclass, jint raw_identifier_kind, jbyteArray raw_identifier_text,
+        jlong raw_identifier_number, jlong raw_parameters, jlong raw_data,
+        jbyteArray raw_digested_data, jbyteArray raw_signature_data, jbyteArray raw_correlation,
+        jint raw_init, jint raw_final, jint raw_deterministic, jbyteArray raw_context_string,
+        jint raw_external_mu, jbyteArray raw_random) {
+    return guarded<jlong>(env, 0, [&] {
+        std::vector<uint8_t> identifier_text;
+        std::vector<uint8_t> digested_data;
+        std::vector<uint8_t> signature_data;
+        std::vector<uint8_t> correlation;
+        std::vector<uint8_t> context_string;
+        std::vector<uint8_t> random_bytes;
+        kmipkit::secure::VectorWiper identifier_text_wiper(identifier_text);
+        kmipkit::secure::VectorWiper digested_data_wiper(digested_data);
+        kmipkit::secure::VectorWiper signature_data_wiper(signature_data);
+        kmipkit::secure::VectorWiper correlation_wiper(correlation);
+        kmipkit::secure::VectorWiper context_string_wiper(context_string);
+        kmipkit::secure::VectorWiper random_wiper(random_bytes);
+        kmipkit_unique_identifier_v1_t identifier{};
+        bool identifier_present = false;
+        bool digested_present = false;
+        bool signature_present = false;
+        bool correlation_present = false;
+        bool context_present = false;
+        bool random_present = false;
+        uint8_t init = 0;
+        uint8_t final_value = 0;
+        uint8_t deterministic = 0;
+        uint8_t external_mu = 0;
+        if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
+                    raw_identifier_number, &identifier, identifier_text, &identifier_present)
+                || !read_optional_java_bytes(env, raw_digested_data, digested_data, &digested_present)
+                || !read_optional_java_bytes(env, raw_signature_data, signature_data, &signature_present)
+                || !read_optional_java_bytes(env, raw_correlation, correlation, &correlation_present)
+                || !read_optional_java_bytes(env, raw_context_string, context_string, &context_present)
+                || !read_optional_java_bytes(env, raw_random, random_bytes, &random_present)
+                || !read_optional_indicators(env, raw_init, raw_final, &init, &final_value)
+                || !read_optional_indicators(
+                        env, raw_deterministic, raw_external_mu, &deterministic, &external_mu)) {
+            return static_cast<jlong>(0);
+        }
+        const kmipkit_byte_span_v1_t digested_span = byte_span(digested_data);
+        const kmipkit_byte_span_v1_t signature_span = byte_span(signature_data);
+        const kmipkit_byte_span_v1_t correlation_span = byte_span(correlation);
+        const kmipkit_byte_span_v1_t context_span = byte_span(context_string);
+        const kmipkit_byte_span_v1_t random_span = byte_span(random_bytes);
+        const kmipkit_byte_span_v1_t* digested_pointer = digested_present ? &digested_span : nullptr;
+        const kmipkit_byte_span_v1_t* signature_pointer = signature_present ? &signature_span : nullptr;
+        const kmipkit_byte_span_v1_t* correlation_pointer =
+                correlation_present ? &correlation_span : nullptr;
+        const kmipkit_byte_span_v1_t* context_pointer = context_present ? &context_span : nullptr;
+        const kmipkit_byte_span_v1_t* random_pointer = random_present ? &random_span : nullptr;
+        const kmipkit_unique_identifier_v1_t* identifier_pointer =
+                identifier_present ? &identifier : nullptr;
+        return return_handle<kmipkit_client_batch_item_t>(env, [&](auto output) {
+            return kmipkit_client_batch_item_signature_verify_v2(identifier_pointer,
+                    from_java_handle<kmipkit_ttlv_structure_t>(raw_parameters),
+                    from_java_handle<kmipkit_ttlv_value_t>(raw_data), digested_pointer,
+                    signature_pointer, correlation_pointer, init, final_value, deterministic,
+                    context_pointer, external_mu, random_pointer, output);
         });
     });
 }
@@ -7210,6 +7643,14 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_release(
                 from_java_handle<kmipkit_kmip30_operation_builder_t>(raw_handle)); break;
         case 85: kmipkit_create_credential_object_release(
                 from_java_handle<kmipkit_create_credential_object_t>(raw_handle)); break;
+        case 86: kmipkit_one_time_password_credential_release(
+                from_java_handle<kmipkit_one_time_password_credential_t>(raw_handle)); break;
+        case 87: kmipkit_async_request_entry_release(
+                from_java_handle<kmipkit_async_request_entry_t>(raw_handle)); break;
+        case 88: kmipkit_derivation_parameters_builder_release(
+                from_java_handle<kmipkit_derivation_parameters_builder_t>(raw_handle)); break;
+        case 89: kmipkit_defaults_information_builder_release(
+                from_java_handle<kmipkit_defaults_information_builder_t>(raw_handle)); break;
         default: throw_invalid_input(env); break;
         }
         return 0;
@@ -7493,6 +7934,40 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigura
             return kmipkit_client_configuration_with_protocol_version(
                     from_java_handle<kmipkit_client_configuration_t>(raw_configuration),
                     static_cast<int32_t>(major), static_cast<int32_t>(minor), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigurationWithStrictEndpointRole(
+        JNIEnv* env, jclass, jlong configuration) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_client_configuration_t>(env, [&](auto output) {
+            return kmipkit_client_configuration_with_strict_endpoint_role_v1(
+                    from_java_handle<kmipkit_client_configuration_t>(configuration), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientConfigurationWithServerHashedPasswordSecrets(
+        JNIEnv* env, jclass, jlong raw_configuration, jbyteArray raw_s1, jbyteArray raw_s2) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_s1 == nullptr || raw_s2 == nullptr
+                || env->GetArrayLength(raw_s1) > 64 || env->GetArrayLength(raw_s2) > 64) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        std::vector<uint8_t> s1, s2;
+        kmipkit::secure::VectorWiper wipe_s1(s1);
+        kmipkit::secure::VectorWiper wipe_s2(s2);
+        bool first = false, second = false;
+        if (!read_optional_java_bytes(env, raw_s1, s1, &first)
+                || !read_optional_java_bytes(env, raw_s2, s2, &second)) {
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_client_configuration_t>(env, [&](auto output) {
+            return kmipkit_client_configuration_with_server_hashed_password_secrets_v1(
+                    from_java_handle<kmipkit_client_configuration_t>(raw_configuration),
+                    s1.data(), s1.size(), s2.data(), s2.size(), output);
         });
     });
 }
@@ -8637,6 +9112,22 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetOr
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetProtocolVersion(
+        JNIEnv* env, jclass, jlong raw_batch, jint major, jint minor) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0 || major < 0 || major > 0xffff || minor < 0 || minor > 0xffff) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_protocol_version(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch),
+                static_cast<uint16_t>(major),
+                static_cast<uint16_t>(minor));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
 JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchAddErrorContinuationValue(
         JNIEnv* env, jclass, jlong raw_batch, jlong raw_value) {
     guarded<int>(env, 0, [&] {
@@ -8649,6 +9140,103 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchAddEr
                 static_cast<uint32_t>(raw_value));
         if (status != 0) throw_status(env, status);
         return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetMaximumResponseSize(
+        JNIEnv* env, jclass, jlong raw_batch, jint value) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_maximum_response_size(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch), static_cast<int32_t>(value));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetServerCorrelationValue(
+        JNIEnv* env, jclass, jlong raw_batch, jbyteArray raw_value) {
+    guarded<int>(env, 0, [&] {
+        std::vector<uint8_t> value;
+        bool present = false;
+        if (raw_batch == 0 || !read_optional_java_bytes(env, raw_value, value, &present) || !present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_server_correlation_value(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch),
+                value.empty() ? nullptr : value.data(), static_cast<uint64_t>(value.size()));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchSetAttestationCapableIndicator(
+        JNIEnv* env, jclass, jlong raw_batch, jboolean value) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_set_attestation_capable_indicator(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch), value == JNI_TRUE ? 1 : 0);
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchAddAttestationType(
+        JNIEnv* env, jclass, jlong raw_batch, jlong value) {
+    guarded<int>(env, 0, [&] {
+        if (raw_batch == 0 || value < 0 || value > 0xffff'ffffLL) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const int32_t status = kmipkit_client_batch_add_attestation_type(
+                from_java_handle<kmipkit_client_batch_t>(raw_batch), static_cast<uint32_t>(value));
+        if (status != 0) throw_status(env, status);
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemWithEphemeral(
+        JNIEnv* env, jclass, jlong raw_item, jlong mode) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_item == 0 || mode < 0 || mode > 0xffff'ffffLL) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        kmipkit_client_batch_item_t* output = nullptr;
+        const int32_t status = kmipkit_client_batch_item_with_ephemeral(
+                from_java_handle<kmipkit_client_batch_item_t>(raw_item),
+                static_cast<uint32_t>(mode), &output);
+        if (status != 0) {
+            throw_status(env, status);
+            return static_cast<jlong>(0);
+        }
+        return to_java_handle(output);
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemWithKmip30GroupCompatibility(
+        JNIEnv* env, jclass, jlong raw_item, jboolean allow_legacy_object_groups) {
+    return guarded<jlong>(env, 0, [&] {
+        if (raw_item == 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        kmipkit_client_batch_item_t* output = nullptr;
+        const int32_t status = kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(
+                from_java_handle<kmipkit_client_batch_item_t>(raw_item),
+                allow_legacy_object_groups == JNI_TRUE ? 1 : 0, &output);
+        if (status != 0) {
+            throw_status(env, status);
+            return static_cast<jlong>(0);
+        }
+        return to_java_handle(output);
     });
 }
 
@@ -9167,7 +9755,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 static_cast<jlong>(identifier.integer_value)};
         jlongArray scalar_fields = make_long_array(env, fields);
         if (scalar_fields == nullptr) return static_cast<jobjectArray>(nullptr);
-        jbyteArray text = present == 1 && identifier.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+        jbyteArray text = present == 1 && kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                 ? span_to_java_bytes(env, 1,
                         {identifier.text_data, identifier.text_length}) : nullptr;
         if (env->ExceptionCheck()) {
@@ -10310,6 +10898,39 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
     });
 }
 
+JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseEphemeralIdentifiers(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return guarded<jobjectArray>(env, nullptr, [&] {
+        auto* item = from_java_handle<kmipkit_client_batch_item_response_t>(raw_item);
+        uint64_t count = 0;
+        if (!check_status(env, [&] { return kmipkit_client_batch_item_response_ephemeral_identifier_count_v1(item, &count); })) {
+            return static_cast<jobjectArray>(nullptr);
+        }
+        if (count > kMaximumNativeInputArrayElements) {
+            throw_java(env, "org/kmipkit/ResourceLimitException", "Ephemeral identifier count exceeds the configured limit");
+            return static_cast<jobjectArray>(nullptr);
+        }
+        jclass object_class = env->FindClass("java/lang/Object");
+        if (object_class == nullptr) return static_cast<jobjectArray>(nullptr);
+        jobjectArray entries = env->NewObjectArray(static_cast<jsize>(count), object_class, nullptr);
+        env->DeleteLocalRef(object_class);
+        if (entries == nullptr) return entries;
+        for (uint64_t index = 0; index < count; ++index) {
+            kmipkit_unique_identifier_v1_t identifier{};
+            identifier.struct_size = static_cast<uint32_t>(sizeof(identifier));
+            identifier.abi_version = 1;
+            if (!check_status(env, [&] { return kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(
+                    item, index, &identifier); })) return static_cast<jobjectArray>(nullptr);
+            jobject entry = identifier_to_java(env, identifier, 1);
+            if (entry == nullptr) return static_cast<jobjectArray>(nullptr);
+            env->SetObjectArrayElement(entries, static_cast<jsize>(index), entry);
+            env->DeleteLocalRef(entry);
+            if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
+        }
+        return entries;
+    });
+}
+
 JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseLocate(
         JNIEnv* env, jclass, jlong raw_item) {
     return guarded<jobjectArray>(env, nullptr, [&] {
@@ -10576,7 +11197,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         std::vector<jstring> vendors;
         std::vector<jstring> names;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10730,7 +11351,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 && identifier.enumeration_value == 0 && identifier.integer_value == 0;
         if (present > 1 || (present == 0
                     && (!empty_identifier || raw_attributes != nullptr))
-                || (present == 1 && (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+                || (present == 1 && (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.reserved != 0 || identifier.enumeration_value != 0
                     || identifier.integer_value != 0
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
@@ -10781,7 +11402,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         }
         jstring unique_identifier = nullptr;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10826,7 +11447,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         }
         jstring unique_identifier = nullptr;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10871,7 +11492,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
         }
         jstring unique_identifier = nullptr;
         if (present == 1) {
-            if (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+            if (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                     || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
                     || (identifier.text_length != 0 && identifier.text_data == nullptr)) {
                 throw_status(env, KMIPKIT_ERROR_INVALID_INPUT);
@@ -10913,7 +11534,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 && identifier.enumeration_value == 0 && identifier.integer_value == 0;
         if (present > 1 || (present == 0 && !empty_identifier)
                 || (present == 1
-                    && (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+                    && (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                         || identifier.reserved != 0 || identifier.enumeration_value != 0
                         || identifier.integer_value != 0
                         || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
@@ -10958,7 +11579,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBa
                 && identifier.enumeration_value == 0 && identifier.integer_value == 0;
         if (present > 1 || (present == 0 && !empty_identifier)
                 || (present == 1
-                    && (identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING
+                    && (!kmipkit::jni::unique_identifier_kind_has_text(static_cast<uint32_t>(identifier.kind))
                         || identifier.reserved != 0 || identifier.enumeration_value != 0
                         || identifier.integer_value != 0
                         || identifier.text_length > static_cast<uint64_t>(INT32_MAX)
@@ -12730,6 +13351,85 @@ jlongArray optional_u32_result(JNIEnv* env, uint8_t present, uint32_t value) {
     return env->ExceptionCheck() ? nullptr : result;
 }
 
+template <typename HandleT, typename ReaderFn>
+jlongArray read_async_response_v1_for(JNIEnv* env, jlong raw_handle, ReaderFn reader) {
+    return guarded<jlongArray>(env, nullptr, [&] {
+        auto* handle = from_java_handle<HandleT>(raw_handle);
+        if (handle == nullptr || reader == nullptr) {
+            throw_invalid_input(env);
+            return static_cast<jlongArray>(nullptr);
+        }
+        kmipkit_client_async_operation_response_v1_t response{};
+        uint8_t present = 0;
+        const int32_t status = reader(handle, &present, &response);
+        if (status != 0) {
+            throw_status(env, status);
+            return static_cast<jlongArray>(nullptr);
+        }
+        if (present == 0) {
+            if (response.struct_size != 0 || response.abi_version != 0) throw_invalid_input(env);
+            return static_cast<jlongArray>(nullptr);
+        }
+        if (present != 1 || response.struct_size != sizeof(response)
+                || response.abi_version != 1 || response.reserved != 0
+                || response.is_pending > 1 || response.has_cancellation_result > 1
+                || response.has_asynchronous_correlation_value > 1
+                || response.has_response_payload > 1
+                || (response.has_cancellation_result == 0 && response.cancellation_result != 0)
+                || (response.has_asynchronous_correlation_value == 0
+                        && (response.asynchronous_correlation_value.data != nullptr
+                                || response.asynchronous_correlation_value.length != 0))
+                || (response.has_asynchronous_correlation_value == 1
+                        && (response.asynchronous_correlation_value.length > 16 * 1024 * 1024
+                                || (response.asynchronous_correlation_value.length != 0
+                                        && response.asynchronous_correlation_value.data == nullptr)))
+                || (response.has_response_payload == 0
+                        && response.response_payload_member_count != 0)) {
+            throw_invalid_input(env); // COVERAGE-EXCLUDE: each typed Rust response reader initializes this ABI record from validated model state; no reader injection seam exists.
+            return static_cast<jlongArray>(nullptr); // COVERAGE-EXCLUDE: each typed Rust response reader initializes this ABI record from validated model state; no reader injection seam exists.
+        }
+        const std::vector<jlong> values = {
+            response.abi_version, response.operation, response.result_status,
+            response.is_pending, response.has_cancellation_result,
+            response.cancellation_result, response.has_response_payload,
+            static_cast<jlong>(response.response_payload_member_count)};
+        jlongArray numbers = make_long_array(env, values);
+        if (numbers == nullptr || env->ExceptionCheck()) return static_cast<jlongArray>(nullptr);
+        return numbers;
+    });
+}
+
+template <typename HandleT, typename ReaderFn>
+jboolean with_async_correlation_v1_for(
+        JNIEnv* env, jlong raw_handle, jobject callback, ReaderFn reader) {
+    return guarded<jboolean>(env, JNI_FALSE, [&] {
+        auto* handle = from_java_handle<HandleT>(raw_handle);
+        if (handle == nullptr || callback == nullptr || reader == nullptr) {
+            throw_invalid_input(env);
+            return static_cast<jboolean>(JNI_FALSE);
+        }
+        kmipkit_client_async_operation_response_v1_t response{};
+        uint8_t present = 0;
+        const int32_t status = reader(handle, &present, &response);
+        if (!check_status(env, [&] { return status; })) return static_cast<jboolean>(JNI_FALSE);
+        if (present == 0) {
+            if (response.struct_size != 0 || response.abi_version != 0) throw_invalid_input(env);
+            return static_cast<jboolean>(JNI_FALSE);
+        }
+        if (present != 1 || response.struct_size != sizeof(response)
+                || response.abi_version != 1 || response.has_asynchronous_correlation_value > 1) {
+            throw_invalid_input(env);
+            return static_cast<jboolean>(JNI_FALSE);
+        }
+        if (response.has_asynchronous_correlation_value == 0) {
+            if (response.asynchronous_correlation_value.data != nullptr
+                    || response.asynchronous_correlation_value.length != 0) throw_invalid_input(env);
+            return static_cast<jboolean>(JNI_FALSE);
+        }
+        return call_with_correlation_value(env, response.asynchronous_correlation_value, callback);
+    });
+}
+
 } // namespace
 
 extern "C" {
@@ -12999,6 +13699,30 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_pollRequestCrea
     });
 }
 
+JNIEXPORT jlong JNICALL
+Java_org_kmipkit_NativeExtensionRegistry_pollRequestCreateWithOriginalOperation(
+        JNIEnv* env, jclass, jbyteArray raw_correlation, jlong original_operation) {
+    return guarded<jlong>(env, 0, [&] {
+        if (original_operation < 0 || original_operation > UINT32_MAX) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        std::vector<uint8_t> correlation;
+        kmipkit::secure::VectorWiper correlation_wiper(correlation);
+        if (!read_bytes(env, raw_correlation, 16 * 1024 * 1024, correlation)) {
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_poll_request_t>(env, [&](auto output) {
+            return kmipkit_poll_request_create_with_original_operation_v1(
+                    correlation.empty() ? nullptr : correlation.data(),
+                    static_cast<uint64_t>(correlation.size()),
+                    1,
+                    static_cast<uint32_t>(original_operation),
+                    output);
+        });
+    });
+}
+
 JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_withPollRequestCorrelationValue(
         JNIEnv* env, jclass, jlong raw_request, jobject callback) {
     return guarded<jboolean>(env, JNI_FALSE, [&] {
@@ -13069,11 +13793,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_attributeReques
         bool identifier_present = false;
         if (!read_optional_identifier(env, raw_identifier_kind, raw_identifier_text,
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
-            return static_cast<jlong>(0);
-        }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
         const kmipkit_unique_identifier_v1_t* identifier_pointer =
@@ -13392,11 +14111,6 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_extensions_NativeAttributeRequests_crea
                     raw_identifier_number, &identifier, identifier_text, &identifier_present)) {
             return static_cast<jlong>(0);
         }
-        if (identifier_present
-                && identifier.kind != KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING) {
-            throw_invalid_input(env);
-            return static_cast<jlong>(0);
-        }
         const auto* identifier_pointer = identifier_present ? &identifier : nullptr;
         if (operation == 5) {
             return return_handle<kmipkit_get_attributes_request_t>(env, [&](auto output) {
@@ -13548,50 +14262,8 @@ using AsyncResponseReader = int32_t (*)(
 
 jlongArray read_async_response_v1(
         JNIEnv* env, jlong raw_outcome, AsyncResponseReader reader) {
-    return guarded<jlongArray>(env, nullptr, [&] {
-        auto* outcome = from_java_handle<kmipkit_client_async_operation_outcome_t>(raw_outcome);
-        if (outcome == nullptr || reader == nullptr) {
-            throw_invalid_input(env);
-            return static_cast<jlongArray>(nullptr);
-        }
-        kmipkit_client_async_operation_response_v1_t response{};
-        uint8_t present = 0;
-        const int32_t status = reader(outcome, &present, &response);
-        if (status != 0) {
-            throw_status(env, status);
-            return static_cast<jlongArray>(nullptr);
-        }
-        if (present == 0) {
-            if (response.struct_size != 0 || response.abi_version != 0) throw_invalid_input(env);
-            return static_cast<jlongArray>(nullptr);
-        }
-        if (present != 1 || response.struct_size != sizeof(response)
-                || response.abi_version != 1 || response.reserved != 0
-                || response.is_pending > 1 || response.has_cancellation_result > 1
-                || response.has_asynchronous_correlation_value > 1
-                || response.has_response_payload > 1
-                || (response.has_cancellation_result == 0 && response.cancellation_result != 0)
-                || (response.has_asynchronous_correlation_value == 0
-                        && (response.asynchronous_correlation_value.data != nullptr
-                                || response.asynchronous_correlation_value.length != 0))
-                || (response.has_asynchronous_correlation_value == 1
-                        && (response.asynchronous_correlation_value.length > 16 * 1024 * 1024
-                                || (response.asynchronous_correlation_value.length != 0
-                                        && response.asynchronous_correlation_value.data == nullptr)))
-                || (response.has_response_payload == 0
-                        && response.response_payload_member_count != 0)) {
-            throw_invalid_input(env); // COVERAGE-EXCLUDE: each typed Rust response reader initializes this ABI record from validated model state; no reader injection seam exists.
-            return static_cast<jlongArray>(nullptr); // COVERAGE-EXCLUDE: each typed Rust response reader initializes this ABI record from validated model state; no reader injection seam exists.
-        }
-        const std::vector<jlong> values = {
-            response.abi_version, response.operation, response.result_status,
-            response.is_pending, response.has_cancellation_result,
-            response.cancellation_result, response.has_response_payload,
-            static_cast<jlong>(response.response_payload_member_count)};
-        jlongArray numbers = make_long_array(env, values);
-        if (numbers == nullptr || env->ExceptionCheck()) return static_cast<jlongArray>(nullptr);
-        return numbers;
-    });
+    return read_async_response_v1_for<kmipkit_client_async_operation_outcome_t>(
+            env, raw_outcome, reader);
 }
 
 JNIEXPORT jlongArray JNICALL Java_org_kmipkit_extensions_AsyncOperationOutcome_readCancelResponseV1(
@@ -14975,6 +15647,21 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_validationReque
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_validationRequestForVersion(
+        JNIEnv* env, jclass, jlong raw_item, jint major, jint minor) {
+    return guarded<jlong>(env, 0, [&] {
+        auto* item = from_java_handle<kmipkit_client_batch_item_t>(raw_item);
+        if (item == nullptr) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_validation_report_t>(env, [&](auto output) {
+            return kmipkit_client_batch_item_validation_report_for_version_v1(
+                    item, static_cast<int32_t>(major), static_cast<int32_t>(minor), output);
+        });
+    });
+}
+
 JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_validationReportIsValid(
         JNIEnv* env, jclass, jlong raw_report) {
     return guarded<jboolean>(env, JNI_FALSE, [&] {
@@ -15331,6 +16018,248 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_cryptogr
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_cryptographicParametersFromFieldsV3(
+        JNIEnv* env, jclass, jbooleanArray raw_present, jlongArray raw_values,
+        jbyteArray raw_p_source, jbyteArray raw_context_string,
+        jbyteArray raw_seed, jbyteArray raw_input_key_material, jbyteArray raw_random) {
+    return guarded<jlong>(env, 0, [&] {
+        constexpr jsize kFieldCount = 26;
+        if (raw_present == nullptr || raw_values == nullptr
+                || env->GetArrayLength(raw_present) != kFieldCount
+                || env->GetArrayLength(raw_values) != kFieldCount) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        std::array<jboolean, kFieldCount> present{};
+        std::array<jlong, kFieldCount> values{};
+        env->GetBooleanArrayRegion(raw_present, 0, kFieldCount, present.data());
+        env->GetLongArrayRegion(raw_values, 0, kFieldCount, values.data());
+        if (env->ExceptionCheck()) return static_cast<jlong>(0);
+
+        kmipkit_cryptographic_parameters_fields_v3_t fields{};
+        fields.struct_size = static_cast<uint32_t>(sizeof(fields));
+        fields.abi_version = 3;
+        if (!cryptographic_parameter_enumeration(env, present.data(), values.data(), 0,
+                    &fields.block_cipher_mode_present, &fields.block_cipher_mode)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 1,
+                    &fields.padding_method_present, &fields.padding_method)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 2,
+                    &fields.hashing_algorithm_present, &fields.hashing_algorithm)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 3,
+                    &fields.key_role_type_present, &fields.key_role_type)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 4,
+                    &fields.digital_signature_algorithm_present,
+                    &fields.digital_signature_algorithm)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 5,
+                    &fields.cryptographic_algorithm_present,
+                    &fields.cryptographic_algorithm)
+                || !cryptographic_parameter_presence(env, present.data(), 6,
+                    &fields.random_iv_present)
+                || values[6] < 0 || values[6] > 1
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 7,
+                    &fields.iv_length_present, &fields.iv_length)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 8,
+                    &fields.tag_length_present, &fields.tag_length)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 9,
+                    &fields.fixed_field_length_present, &fields.fixed_field_length)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 10,
+                    &fields.invocation_field_length_present,
+                    &fields.invocation_field_length)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 11,
+                    &fields.counter_length_present, &fields.counter_length)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 12,
+                    &fields.initial_counter_value_present,
+                    &fields.initial_counter_value)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 13,
+                    &fields.salt_length_present, &fields.salt_length)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 14,
+                    &fields.mask_generator_present, &fields.mask_generator)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 15,
+                    &fields.mask_generator_hashing_algorithm_present,
+                    &fields.mask_generator_hashing_algorithm)
+                || !cryptographic_parameter_presence(env, present.data(), 16,
+                    &fields.p_source_present)
+                || !cryptographic_parameter_integer(env, present.data(), values.data(), 17,
+                    &fields.trailer_field_present, &fields.trailer_field)
+                || !cryptographic_parameter_enumeration(env, present.data(), values.data(), 18,
+                    &fields.kem_algorithm_present, &fields.kem_algorithm)
+                || !cryptographic_parameter_presence(env, present.data(), 19,
+                    &fields.deterministic_present)
+                || values[19] < 0 || values[19] > 1
+                || !cryptographic_parameter_presence(env, present.data(), 20,
+                    &fields.context_string_present)
+                || !cryptographic_parameter_presence(env, present.data(), 21,
+                    &fields.seed_present)
+                || !cryptographic_parameter_presence(env, present.data(), 22,
+                    &fields.input_key_material_present)
+                || !cryptographic_parameter_presence(env, present.data(), 23,
+                    &fields.internal_present)
+                || values[23] < 0 || values[23] > 1
+                || !cryptographic_parameter_presence(env, present.data(), 24,
+                    &fields.external_mu_present)
+                || values[24] < 0 || values[24] > 1
+                || !cryptographic_parameter_presence(env, present.data(), 25,
+                    &fields.random_present)) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        fields.random_iv = static_cast<uint8_t>(values[6]);
+        fields.deterministic = static_cast<uint8_t>(values[19]);
+        fields.internal = static_cast<uint8_t>(values[23]);
+        fields.external_mu = static_cast<uint8_t>(values[24]);
+
+        auto copy_byte_array = [&](jbyteArray arr, uint8_t flag, std::vector<uint8_t>& buf,
+                                   const uint8_t*& out_ptr, uint64_t& out_len) -> bool {
+            if (flag) {
+                if (arr == nullptr) {
+                    out_ptr = nullptr;
+                    out_len = 0;
+                    return true;
+                }
+                const jsize len = env->GetArrayLength(arr);
+                if (len < 0 || static_cast<uint64_t>(len) > kMaximumTransportInputBytes) {
+                    throw_invalid_input(env);
+                    return false;
+                }
+                buf.resize(static_cast<size_t>(len));
+                if (len > 0) {
+                    env->GetByteArrayRegion(arr, 0, len, reinterpret_cast<jbyte*>(buf.data()));
+                    if (env->ExceptionCheck()) return false;
+                }
+                out_ptr = buf.empty() ? nullptr : buf.data();
+                out_len = static_cast<uint64_t>(buf.size());
+            } else {
+                out_ptr = nullptr;
+                out_len = 0;
+            }
+            return true;
+        };
+
+        std::vector<uint8_t> p_source, context_string, seed, input_key_material, random_bytes;
+        kmipkit::secure::VectorWiper w1(p_source), w2(context_string), w3(seed),
+                w4(input_key_material), w5(random_bytes);
+
+        if (!copy_byte_array(raw_p_source, fields.p_source_present, p_source, fields.p_source, fields.p_source_length)
+                || !copy_byte_array(raw_context_string, fields.context_string_present, context_string, fields.context_string, fields.context_string_length)
+                || !copy_byte_array(raw_seed, fields.seed_present, seed, fields.seed, fields.seed_length)
+                || !copy_byte_array(raw_input_key_material, fields.input_key_material_present, input_key_material, fields.input_key_material, fields.input_key_material_length)
+                || !copy_byte_array(raw_random, fields.random_present, random_bytes, fields.random, fields.random_length)) {
+            return static_cast<jlong>(0);
+        }
+
+        return return_handle<kmipkit_cryptographic_parameters_t>(env, [&](auto output) {
+            return kmipkit_cryptographic_parameters_from_fields_v3(&fields, output);
+        });
+    });
+}
+
+JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_cryptographicParametersReadFieldsV3(
+        JNIEnv* env, jclass, jlong raw_parameters, jbooleanArray out_present, jlongArray out_values) {
+    return guarded<jobjectArray>(env, nullptr, [&] {
+        constexpr jsize kFieldCount = 26;
+        if (raw_parameters == 0 || out_present == nullptr || out_values == nullptr
+                || env->GetArrayLength(out_present) != kFieldCount
+                || env->GetArrayLength(out_values) != kFieldCount) {
+            throw_invalid_input(env);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        kmipkit_cryptographic_parameters_fields_v3_t fields{};
+        fields.struct_size = static_cast<uint32_t>(sizeof(fields));
+        fields.abi_version = UINT32_C(3);
+        const int32_t status = kmipkit_cryptographic_parameters_read_fields_v3(
+                from_java_handle<kmipkit_cryptographic_parameters_t>(raw_parameters), &fields);
+        if (status != 0) {
+            throw_status(env, status);
+            return static_cast<jobjectArray>(nullptr);
+        }
+
+        const std::array<jboolean, kFieldCount> present = {
+            static_cast<jboolean>(fields.block_cipher_mode_present),
+            static_cast<jboolean>(fields.padding_method_present),
+            static_cast<jboolean>(fields.hashing_algorithm_present),
+            static_cast<jboolean>(fields.key_role_type_present),
+            static_cast<jboolean>(fields.digital_signature_algorithm_present),
+            static_cast<jboolean>(fields.cryptographic_algorithm_present),
+            static_cast<jboolean>(fields.random_iv_present),
+            static_cast<jboolean>(fields.iv_length_present),
+            static_cast<jboolean>(fields.tag_length_present),
+            static_cast<jboolean>(fields.fixed_field_length_present),
+            static_cast<jboolean>(fields.invocation_field_length_present),
+            static_cast<jboolean>(fields.counter_length_present),
+            static_cast<jboolean>(fields.initial_counter_value_present),
+            static_cast<jboolean>(fields.salt_length_present),
+            static_cast<jboolean>(fields.mask_generator_present),
+            static_cast<jboolean>(fields.mask_generator_hashing_algorithm_present),
+            static_cast<jboolean>(fields.p_source_present),
+            static_cast<jboolean>(fields.trailer_field_present),
+            static_cast<jboolean>(fields.kem_algorithm_present),
+            static_cast<jboolean>(fields.deterministic_present),
+            static_cast<jboolean>(fields.context_string_present),
+            static_cast<jboolean>(fields.seed_present),
+            static_cast<jboolean>(fields.input_key_material_present),
+            static_cast<jboolean>(fields.internal_present),
+            static_cast<jboolean>(fields.external_mu_present),
+            static_cast<jboolean>(fields.random_present),
+        };
+        const std::array<jlong, kFieldCount> values = {
+            static_cast<jlong>(fields.block_cipher_mode),
+            static_cast<jlong>(fields.padding_method),
+            static_cast<jlong>(fields.hashing_algorithm),
+            static_cast<jlong>(fields.key_role_type),
+            static_cast<jlong>(fields.digital_signature_algorithm),
+            static_cast<jlong>(fields.cryptographic_algorithm),
+            static_cast<jlong>(fields.random_iv),
+            static_cast<jlong>(fields.iv_length),
+            static_cast<jlong>(fields.tag_length),
+            static_cast<jlong>(fields.fixed_field_length),
+            static_cast<jlong>(fields.invocation_field_length),
+            static_cast<jlong>(fields.counter_length),
+            static_cast<jlong>(fields.initial_counter_value),
+            static_cast<jlong>(fields.salt_length),
+            static_cast<jlong>(fields.mask_generator),
+            static_cast<jlong>(fields.mask_generator_hashing_algorithm),
+            static_cast<jlong>(0),
+            static_cast<jlong>(fields.trailer_field),
+            static_cast<jlong>(fields.kem_algorithm),
+            static_cast<jlong>(fields.deterministic),
+            static_cast<jlong>(0),
+            static_cast<jlong>(0),
+            static_cast<jlong>(0),
+            static_cast<jlong>(fields.internal),
+            static_cast<jlong>(fields.external_mu),
+            static_cast<jlong>(0),
+        };
+
+        env->SetBooleanArrayRegion(out_present, 0, kFieldCount, present.data());
+        env->SetLongArrayRegion(out_values, 0, kFieldCount, values.data());
+        if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
+
+        jclass byte_array_class = env->FindClass("[B");
+        if (byte_array_class == nullptr) return static_cast<jobjectArray>(nullptr);
+        jobjectArray result = env->NewObjectArray(5, byte_array_class, nullptr);
+        env->DeleteLocalRef(byte_array_class);
+        if (result == nullptr) return static_cast<jobjectArray>(nullptr);
+
+        auto set_elem = [&](jsize idx, uint8_t flag, const uint8_t* ptr, uint64_t len) {
+            if (flag && ptr != nullptr) {
+                jbyteArray arr = env->NewByteArray(static_cast<jsize>(len));
+                if (arr != nullptr && len > 0) {
+                    env->SetByteArrayRegion(arr, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(ptr));
+                }
+                env->SetObjectArrayElement(result, idx, arr);
+                if (arr != nullptr) env->DeleteLocalRef(arr);
+            }
+        };
+        set_elem(0, fields.p_source_present, fields.p_source, fields.p_source_length);
+        set_elem(1, fields.context_string_present, fields.context_string, fields.context_string_length);
+        set_elem(2, fields.seed_present, fields.seed, fields.seed_length);
+        set_elem(3, fields.input_key_material_present, fields.input_key_material, fields.input_key_material_length);
+        set_elem(4, fields.random_present, fields.random, fields.random_length);
+
+        return result;
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_linkNormalizerV2ToV3(
         JNIEnv* env, jclass, jlong raw_item) {
     return guarded<jlong>(env, 0, [&] {
@@ -15452,7 +16381,7 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_leaseContextCre
         uid.struct_size = static_cast<uint32_t>(sizeof(uid));
         uid.abi_version = 1;
         uid.kind = static_cast<uint32_t>(uid_kind);
-        if (uid.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING || uid.kind == KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER) {
+        if (kmipkit::jni::unique_identifier_kind_has_text(uid.kind)) {
             if (uid_text == nullptr || !read_bytes(env, uid_text, kMaximumTransportInputBytes, text_buf)) {
                 throw_invalid_input(env);
                 return static_cast<jlong>(0);
@@ -15829,6 +16758,18 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerB
     });
 }
 
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerSetExtensionRegistry(
+        JNIEnv* env, jclass, jlong listener, jlong registry) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_client_listener_set_extension_registry_v1(
+                    from_java_handle<kmipkit_client_listener_t>(listener),
+                    from_java_handle<kmipkit_client_extension_registry_t>(registry));
+        });
+        return 0;
+    });
+}
+
 JNIEXPORT jint JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerGetPort(
         JNIEnv* env, jclass, jlong raw_listener) {
     return guarded<jint>(env, 0, [&] {
@@ -15911,6 +16852,64 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientListenerCo
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientReverseEndpointRole(
+        JNIEnv* env, jclass, jlong raw_client, jlongArray raw_limits, jlongArray raw_timeouts) {
+    return guarded<jlong>(env, 0, [&] {
+        auto* client = from_java_handle<kmipkit_client_t>(raw_client);
+        struct ReleaseClient {
+            kmipkit_client_t*& client;
+            ~ReleaseClient() { if (client != nullptr) kmipkit_client_release(client); }
+        } release_client{client};
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        kmipkit_request_options_v1_t options{};
+        if (raw_timeouts != nullptr && !read_request_options(env, raw_timeouts, options)) {
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_role_reversed_session_t>(env, [&](auto output) {
+            return kmipkit_client_reverse_endpoint_role_v1(&client, limits.get(),
+                    raw_timeouts == nullptr ? nullptr : &options, output);
+        });
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSetHashedPassword(
+        JNIEnv* env, jclass, jlong raw_session, jbyteArray raw_username, jlong algorithm,
+        jbyteArray raw_s1, jbyteArray raw_s2, jboolean required) {
+    guarded<int>(env, 0, [&] {
+        if (algorithm < 0 || algorithm > UINT32_MAX) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        std::vector<uint8_t> username, s1, s2;
+        kmipkit::secure::VectorWiper wipe_username(username), wipe_s1(s1), wipe_s2(s2);
+        if (!read_bytes(env, raw_username, 4096, username) ||
+                !read_bytes(env, raw_s1, 64, s1) || !read_bytes(env, raw_s2, 64, s2)) return 0;
+        check_status(env, [&] { return kmipkit_role_reversed_session_set_hashed_password_v1(
+                from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                username.data(), username.size(), static_cast<uint32_t>(algorithm),
+                s1.data(), s1.size(), s2.data(), s2.size(), required != JNI_FALSE); });
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionResumeClient(
+        JNIEnv* env, jclass, jlong raw_session, jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (timeout_ms < 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        return return_handle<kmipkit_client_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_resume_client_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionRecvBatch(
         JNIEnv* env, jclass, jlong raw_session, jlongArray raw_limits, jlong timeout_ms) {
     return guarded<jlong>(env, 0, [&] {
@@ -15956,19 +16955,295 @@ JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSess
     });
 }
 
-JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecode(
-        JNIEnv* env, jclass, jbyteArray data, jint encoding, jlongArray raw_limits) {
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSetExtensionRegistry(
+        JNIEnv* env, jclass, jlong raw_session, jlong raw_registry) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_role_reversed_session_set_extension_registry_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    raw_registry == 0 ? nullptr
+                                      : from_java_handle<kmipkit_client_extension_registry_t>(raw_registry));
+        });
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSendDiscoverVersions(
+        JNIEnv* env, jclass, jlong raw_session, jint major, jint minor,
+        jintArray raw_versions, jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (major < 0 || minor < 0 || timeout_ms < 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        std::vector<kmipkit_protocol_version_v1_t> versions;
+        if (raw_versions != nullptr) {
+            jsize len = env->GetArrayLength(raw_versions);
+            if (len < 0 || (len % 2) != 0) {
+                throw_invalid_input(env);
+                return static_cast<jlong>(0);
+            }
+            std::vector<jint> flat(static_cast<size_t>(len));
+            if (len > 0) {
+                env->GetIntArrayRegion(raw_versions, 0, len, flat.data());
+                if (env->ExceptionCheck()) return static_cast<jlong>(0);
+            }
+            for (size_t i = 0; i < flat.size(); i += 2) {
+                if (flat[i] < 0 || flat[i + 1] < 0) {
+                    throw_invalid_input(env);
+                    return static_cast<jlong>(0);
+                }
+                versions.push_back(kmipkit_protocol_version_v1_t{
+                        static_cast<int32_t>(flat[i]), static_cast<int32_t>(flat[i + 1])});
+            }
+        }
+        kmipkit_protocol_version_v1_t req_ver{
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
+        return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_send_discover_versions_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    req_ver,
+                    versions.empty() ? nullptr : versions.data(),
+                    static_cast<uint64_t>(versions.size()),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSendNotify(
+        JNIEnv* env, jclass, jlong raw_session, jint major, jint minor,
+        jint uid_kind, jbyteArray uid_text, jlong uid_number,
+        jlong raw_attributes,
+        jintArray raw_ref_kinds, jlongArray raw_ref_tags,
+        jobjectArray raw_ref_vendors, jobjectArray raw_ref_names,
+        jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (major < 0 || minor < 0 || timeout_ms < 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        std::vector<uint8_t> identifier_text;
+        kmipkit::secure::VectorWiper identifier_text_wiper(identifier_text);
+        kmipkit_unique_identifier_v1_t identifier{};
+        bool identifier_present = false;
+        if (!read_optional_identifier(env, uid_kind, uid_text, uid_number,
+                    &identifier, identifier_text, &identifier_present) || !identifier_present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        jsize ref_count = raw_ref_kinds == nullptr ? 0 : env->GetArrayLength(raw_ref_kinds);
+        if (ref_count < 0 || ref_count > 4096) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        std::vector<kmipkit_attribute_reference_v1_t> references(static_cast<size_t>(ref_count));
+        std::vector<std::vector<uint8_t>> vendor_bytes(static_cast<size_t>(ref_count));
+        std::vector<std::vector<uint8_t>> attr_name_bytes(static_cast<size_t>(ref_count));
+        if (ref_count > 0) {
+            if (raw_ref_tags == nullptr || raw_ref_vendors == nullptr || raw_ref_names == nullptr
+                    || env->GetArrayLength(raw_ref_tags) != ref_count
+                    || env->GetArrayLength(raw_ref_vendors) != ref_count
+                    || env->GetArrayLength(raw_ref_names) != ref_count) {
+                throw_invalid_input(env);
+                return static_cast<jlong>(0);
+            }
+            std::vector<jint> kinds(static_cast<size_t>(ref_count));
+            std::vector<jlong> tags(static_cast<size_t>(ref_count));
+            env->GetIntArrayRegion(raw_ref_kinds, 0, ref_count, kinds.data());
+            env->GetLongArrayRegion(raw_ref_tags, 0, ref_count, tags.data());
+            if (env->ExceptionCheck()) return static_cast<jlong>(0);
+            for (jsize idx = 0; idx < ref_count; ++idx) {
+                auto& ref = references[static_cast<size_t>(idx)];
+                ref = {};
+                ref.struct_size = sizeof(kmipkit_attribute_reference_v1_t);
+                ref.abi_version = 1;
+                if (kinds[static_cast<size_t>(idx)] == KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG) {
+                    jlong raw_tag = tags[static_cast<size_t>(idx)];
+                    if (raw_tag < 0 || raw_tag > UINT32_MAX) {
+                        throw_invalid_input(env);
+                        return static_cast<jlong>(0);
+                    }
+                    ref.kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_TAG;
+                    ref.tag_value = static_cast<uint32_t>(raw_tag);
+                } else if (kinds[static_cast<size_t>(idx)] == KMIPKIT_ATTRIBUTE_REFERENCE_KIND_NAME) {
+                    jobject raw_vendor = env->GetObjectArrayElement(raw_ref_vendors, idx);
+                    jobject raw_name = env->GetObjectArrayElement(raw_ref_names, idx);
+                    bool ok = raw_vendor != nullptr && raw_name != nullptr
+                            && read_java_bytes(env, static_cast<jbyteArray>(raw_vendor),
+                                    vendor_bytes[static_cast<size_t>(idx)], false)
+                            && read_java_bytes(env, static_cast<jbyteArray>(raw_name),
+                                    attr_name_bytes[static_cast<size_t>(idx)], false);
+                    if (raw_vendor != nullptr) env->DeleteLocalRef(raw_vendor);
+                    if (raw_name != nullptr) env->DeleteLocalRef(raw_name);
+                    if (!ok) {
+                        if (!env->ExceptionCheck()) throw_invalid_input(env);
+                        return static_cast<jlong>(0);
+                    }
+                    ref.kind = KMIPKIT_ATTRIBUTE_REFERENCE_KIND_NAME;
+                    ref.vendor_identification_data = vendor_bytes[static_cast<size_t>(idx)].empty()
+                            ? nullptr : vendor_bytes[static_cast<size_t>(idx)].data();
+                    ref.vendor_identification_length = static_cast<uint64_t>(
+                            vendor_bytes[static_cast<size_t>(idx)].size());
+                    ref.attribute_name_data = attr_name_bytes[static_cast<size_t>(idx)].empty()
+                            ? nullptr : attr_name_bytes[static_cast<size_t>(idx)].data();
+                    ref.attribute_name_length = static_cast<uint64_t>(
+                            attr_name_bytes[static_cast<size_t>(idx)].size());
+                } else {
+                    throw_invalid_input(env);
+                    return static_cast<jlong>(0);
+                }
+            }
+        }
+        kmipkit_protocol_version_v1_t req_ver{
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
+        return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_send_notify_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    req_ver,
+                    &identifier,
+                    raw_attributes == 0 ? nullptr
+                                        : from_java_handle<kmipkit_attribute_set_t>(raw_attributes),
+                    references.empty() ? nullptr : references.data(),
+                    static_cast<uint64_t>(references.size()),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSendPut(
+        JNIEnv* env, jclass, jlong raw_session, jint major, jint minor, jlong put_function,
+        jint uid_kind, jbyteArray uid_text, jlong uid_number,
+        jint replaced_uid_kind, jbyteArray replaced_uid_text, jlong replaced_uid_number,
+        jlong raw_object_item, jlong raw_attributes,
+        jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (major < 0 || minor < 0 || timeout_ms < 0
+                || put_function < 0 || put_function > UINT32_MAX) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        std::vector<uint8_t> identifier_text, replaced_text;
+        kmipkit::secure::VectorWiper wiper1(identifier_text), wiper2(replaced_text);
+        kmipkit_unique_identifier_v1_t identifier{}, replaced_identifier{};
+        bool identifier_present = false, replaced_present = false;
+        if (!read_optional_identifier(env, uid_kind, uid_text, uid_number,
+                    &identifier, identifier_text, &identifier_present) || !identifier_present) {
+            if (!env->ExceptionCheck()) throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        if (!read_optional_identifier(env, replaced_uid_kind, replaced_uid_text,
+                    replaced_uid_number, &replaced_identifier, replaced_text, &replaced_present)) {
+            return static_cast<jlong>(0);
+        }
+        kmipkit_protocol_version_v1_t req_ver{
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
+        return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_send_put_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    req_ver,
+                    static_cast<uint32_t>(put_function),
+                    &identifier,
+                    replaced_present ? &replaced_identifier : nullptr,
+                    from_java_handle<kmipkit_ttlv_item_t>(raw_object_item),
+                    raw_attributes == 0 ? nullptr
+                                        : from_java_handle<kmipkit_attribute_set_t>(raw_attributes),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSendQuery(
+        JNIEnv* env, jclass, jlong raw_session, jint major, jint minor,
+        jlongArray raw_functions, jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (major < 0 || minor < 0 || timeout_ms < 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        std::vector<uint32_t> functions;
+        if (raw_functions != nullptr) {
+            jsize len = env->GetArrayLength(raw_functions);
+            if (len < 0) {
+                throw_invalid_input(env);
+                return static_cast<jlong>(0);
+            }
+            std::vector<jlong> raw(static_cast<size_t>(len));
+            if (len > 0) {
+                env->GetLongArrayRegion(raw_functions, 0, len, raw.data());
+                if (env->ExceptionCheck()) return static_cast<jlong>(0);
+            }
+            for (jlong v : raw) {
+                if (v < 0 || v > UINT32_MAX) {
+                    throw_invalid_input(env);
+                    return static_cast<jlong>(0);
+                }
+                functions.push_back(static_cast<uint32_t>(v));
+            }
+        }
+        kmipkit_protocol_version_v1_t req_ver{
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
+        return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_send_query_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    req_ver,
+                    functions.empty() ? nullptr : functions.data(),
+                    static_cast<uint64_t>(functions.size()),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_roleReversedSessionSendSetEndpointRole(
+        JNIEnv* env, jclass, jlong raw_session, jint major, jint minor,
+        jlong endpoint_role, jlongArray raw_limits, jlong timeout_ms) {
+    return guarded<jlong>(env, 0, [&] {
+        if (major < 0 || minor < 0 || timeout_ms < 0
+                || endpoint_role < 0 || endpoint_role > UINT32_MAX) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        CodecLimits limits;
+        if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
+        kmipkit_protocol_version_v1_t req_ver{
+                static_cast<int32_t>(major), static_cast<int32_t>(minor)};
+        return return_handle<kmipkit_client_batch_item_response_t>(env, [&](auto output) {
+            return kmipkit_role_reversed_session_send_set_endpoint_role_v1(
+                    from_java_handle<kmipkit_role_reversed_session_t>(raw_session),
+                    req_ver,
+                    static_cast<uint32_t>(endpoint_role),
+                    limits.get(), static_cast<uint64_t>(timeout_ms), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecodeWithRegistry(
+        JNIEnv* env, jclass, jbyteArray data, jint encoding, jlongArray raw_limits, jlong registry) {
     return guarded<jlong>(env, 0, [&] {
         CodecLimits limits;
         if (!limits.initialize(env, raw_limits)) return static_cast<jlong>(0);
         std::vector<uint8_t> bytes;
         if (!read_bytes(env, data, limits.max_message_bytes(), bytes)) return static_cast<jlong>(0);
         return return_handle<kmipkit_incoming_server_batch_t>(env, [&](auto output) {
-            return kmipkit_incoming_server_batch_decode(
+            return kmipkit_incoming_server_batch_decode_with_registry_v1(
                     bytes.data(), static_cast<uint64_t>(bytes.size()),
-                    static_cast<uint32_t>(encoding), limits.get(), output);
+                    static_cast<uint32_t>(encoding), limits.get(),
+                    from_java_handle<kmipkit_client_extension_registry_t>(registry), output);
         });
     });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecode(
+        JNIEnv* env, jclass type, jbyteArray data, jint encoding, jlongArray raw_limits) {
+    return Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchDecodeWithRegistry(
+            env, type, data, encoding, raw_limits, 0);
 }
 
 JNIEXPORT jintArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchProtocolVersion(
@@ -16087,6 +17362,148 @@ JNIEXPORT jbyteArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingSe
     });
 }
 
+static jbyteArray safe_new_byte_array(JNIEnv* env, const uint8_t* data, uint64_t length, bool* ok) {
+    *ok = false;
+    if (length > static_cast<uint64_t>(std::numeric_limits<jsize>::max())) {
+        return nullptr;
+    }
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(length));
+    if (arr == nullptr) {
+        return nullptr;
+    }
+    if (length > 0 && data != nullptr) {
+        env->SetByteArrayRegion(
+                arr, 0, static_cast<jsize>(length), reinterpret_cast<const jbyte*>(data));
+        if (env->ExceptionCheck()) {
+            env->DeleteLocalRef(arr);
+            return nullptr;
+        }
+    }
+    *ok = true;
+    return arr;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchItemNotifyV2(
+        JNIEnv* env, jclass, jlong raw_batch, jint index) {
+    return guarded<jobjectArray>(env, nullptr, [&] {
+        auto* batch = from_java_handle<kmipkit_incoming_server_batch_t>(raw_batch);
+        kmipkit_unique_identifier_v1_t uid{};
+        uid.struct_size = static_cast<uint32_t>(sizeof(uid));
+        uid.abi_version = 1;
+        kmipkit_ttlv_structure_t* attrs = nullptr;
+        kmipkit_ttlv_structure_t* deleted = nullptr;
+        const int32_t status = kmipkit_incoming_server_batch_item_notify_v2(
+                batch, static_cast<uint32_t>(index), &uid, &attrs, &deleted);
+        std::unique_ptr<kmipkit_ttlv_structure_t, decltype(&kmipkit_ttlv_structure_release)>
+                attrs_guard(attrs, &kmipkit_ttlv_structure_release);
+        std::unique_ptr<kmipkit_ttlv_structure_t, decltype(&kmipkit_ttlv_structure_release)>
+                deleted_guard(deleted, &kmipkit_ttlv_structure_release);
+        if (!check_status(env, [&] { return status; })) return static_cast<jobjectArray>(nullptr);
+
+        jclass obj_class = env->FindClass("java/lang/Object");
+        if (obj_class == nullptr) return static_cast<jobjectArray>(nullptr);
+        jobjectArray res = env->NewObjectArray(5, obj_class, nullptr);
+        env->DeleteLocalRef(obj_class);
+        if (res == nullptr) return static_cast<jobjectArray>(nullptr);
+
+        jclass int_class = env->FindClass("java/lang/Integer");
+        jmethodID int_init = env->GetMethodID(int_class, "<init>", "(I)V");
+        jobject kind_obj = env->NewObject(int_class, int_init, static_cast<jint>(uid.kind));
+        env->SetObjectArrayElement(res, 0, kind_obj);
+        env->DeleteLocalRef(kind_obj);
+        env->DeleteLocalRef(int_class);
+
+        if (uid.text_data != nullptr && uid.text_length > 0) {
+            bool ok = false;
+            jbyteArray text_arr = safe_new_byte_array(
+                    env, reinterpret_cast<const uint8_t*>(uid.text_data), uid.text_length, &ok);
+            if (!ok) {
+                env->DeleteLocalRef(res);
+                return static_cast<jobjectArray>(nullptr);
+            }
+            env->SetObjectArrayElement(res, 1, text_arr);
+            env->DeleteLocalRef(text_arr);
+        } else {
+            bool ok = false;
+            jbyteArray empty_arr = safe_new_byte_array(env, nullptr, 0, &ok);
+            if (!ok) {
+                env->DeleteLocalRef(res);
+                return static_cast<jobjectArray>(nullptr);
+            }
+            env->SetObjectArrayElement(res, 1, empty_arr);
+            env->DeleteLocalRef(empty_arr);
+        }
+
+        jlong num_val = uid.kind == 2
+                ? static_cast<jlong>(uid.enumeration_value)
+                : static_cast<jlong>(uid.integer_value);
+        jclass long_class = env->FindClass("java/lang/Long");
+        jmethodID long_init = env->GetMethodID(long_class, "<init>", "(J)V");
+        jobject num_obj = env->NewObject(long_class, long_init, num_val);
+        env->SetObjectArrayElement(res, 2, num_obj);
+        env->DeleteLocalRef(num_obj);
+
+        jobject attr_handle = env->NewObject(long_class, long_init, to_java_handle(attrs));
+        env->SetObjectArrayElement(res, 3, attr_handle);
+        env->DeleteLocalRef(attr_handle);
+
+        jobject deleted_handle = env->NewObject(long_class, long_init, to_java_handle(deleted));
+        env->SetObjectArrayElement(res, 4, deleted_handle);
+        env->DeleteLocalRef(deleted_handle);
+        env->DeleteLocalRef(long_class);
+
+        if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
+        attrs_guard.release();
+        deleted_guard.release();
+        return res;
+    });
+}
+
+static jobject build_java_unique_identifier(
+        JNIEnv* env, const kmipkit_unique_identifier_v1_t* uid, bool* ok) {
+    *ok = true;
+    if (uid == nullptr || uid->kind == 0) {
+        return nullptr;
+    }
+    jclass uid_class = env->FindClass("org/kmipkit/extensions/UniqueIdentifier");
+    if (uid_class == nullptr) {
+        *ok = false;
+        return nullptr;
+    }
+    jmethodID from_native = env->GetStaticMethodID(
+            uid_class, "fromNative", "(J[BJJ)Lorg/kmipkit/extensions/UniqueIdentifier;");
+    if (from_native == nullptr) {
+        env->DeleteLocalRef(uid_class);
+        *ok = false;
+        return nullptr;
+    }
+    jbyteArray text_arr = nullptr;
+    if (uid->text_data != nullptr) {
+        bool arr_ok = false;
+        text_arr = safe_new_byte_array(
+                env, reinterpret_cast<const uint8_t*>(uid->text_data),
+                uid->text_length, &arr_ok);
+        if (!arr_ok) {
+            env->DeleteLocalRef(uid_class);
+            *ok = false;
+            return nullptr;
+        }
+    }
+    jobject uid_obj = env->CallStaticObjectMethod(
+            uid_class, from_native,
+            static_cast<jlong>(uid->kind),
+            text_arr,
+            static_cast<jlong>(uid->enumeration_value),
+            static_cast<jlong>(uid->integer_value));
+    if (text_arr != nullptr) env->DeleteLocalRef(text_arr);
+    env->DeleteLocalRef(uid_class);
+    if (env->ExceptionCheck()) {
+        *ok = false;
+        return nullptr;
+    }
+    return uid_obj;
+}
+
 JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchItemPutV2(
         JNIEnv* env, jclass, jlong raw_batch, jint index) {
     return guarded<jobjectArray>(env, nullptr, [&] {
@@ -16103,8 +17520,12 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
             return static_cast<jobjectArray>(nullptr);
         }
         std::vector<uint8_t> uid(static_cast<size_t>(uid_len)), rep_uid(static_cast<size_t>(rep_uid_len));
+        kmipkit::secure::VectorWiper uid_wiper(uid);
+        kmipkit::secure::VectorWiper rep_uid_wiper(rep_uid);
         kmipkit_ttlv_item_t* obj_item = nullptr;
         kmipkit_ttlv_structure_t* attrs = nullptr;
+        uint32_t rep_uid_type = 0;
+        uint32_t uid_type = 0;
 
         const int32_t status = kmipkit_incoming_server_batch_item_put_v2(
                 batch, static_cast<uint32_t>(index), &put_fn,
@@ -16115,10 +17536,31 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
         std::unique_ptr<kmipkit_ttlv_structure_t, decltype(&kmipkit_ttlv_structure_release)>
                 attrs_guard(attrs, &kmipkit_ttlv_structure_release);
         if (!check_status(env, [&] { return status; })) return static_cast<jobjectArray>(nullptr);
+        if (!check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_put_replaced_identifier_type_v1(
+                    batch, static_cast<uint32_t>(index), &rep_uid_type);
+        })) return static_cast<jobjectArray>(nullptr);
+        if (!check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_put_identifier_type_v1(
+                    batch, static_cast<uint32_t>(index), &uid_type);
+        })) return static_cast<jobjectArray>(nullptr);
+
+        kmipkit_unique_identifier_v1_t uid_v1{};
+        kmipkit_unique_identifier_v1_t rep_uid_v1{};
+        uid_v1.struct_size = static_cast<uint32_t>(sizeof(uid_v1));
+        uid_v1.abi_version = 1;
+        rep_uid_v1.struct_size = static_cast<uint32_t>(sizeof(rep_uid_v1));
+        rep_uid_v1.abi_version = 1;
+        uint8_t rep_present = 0;
+        if (!check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_put_uids_v1(
+                    batch, static_cast<uint32_t>(index),
+                    &uid_v1, &rep_present, &rep_uid_v1);
+        })) return static_cast<jobjectArray>(nullptr);
 
         jclass obj_class = env->FindClass("java/lang/Object");
         if (obj_class == nullptr) return static_cast<jobjectArray>(nullptr);
-        jobjectArray res = env->NewObjectArray(5, obj_class, nullptr);
+        jobjectArray res = env->NewObjectArray(9, obj_class, nullptr);
         env->DeleteLocalRef(obj_class);
         if (res == nullptr) return static_cast<jobjectArray>(nullptr);
 
@@ -16129,14 +17571,24 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
         env->DeleteLocalRef(fn_obj);
 
         if (uid_len > 0) {
-            jbyteArray uid_arr = env->NewByteArray(static_cast<jsize>(uid_len));
-            env->SetByteArrayRegion(uid_arr, 0, static_cast<jsize>(uid_len), reinterpret_cast<const jbyte*>(uid.data()));
+            bool ok = false;
+            jbyteArray uid_arr = safe_new_byte_array(env, uid.data(), uid_len, &ok);
+            if (!ok) {
+                env->DeleteLocalRef(long_class);
+                env->DeleteLocalRef(res);
+                return static_cast<jobjectArray>(nullptr);
+            }
             env->SetObjectArrayElement(res, 1, uid_arr);
             env->DeleteLocalRef(uid_arr);
         }
         if (rep_uid_len > 0) {
-            jbyteArray rep_arr = env->NewByteArray(static_cast<jsize>(rep_uid_len));
-            env->SetByteArrayRegion(rep_arr, 0, static_cast<jsize>(rep_uid_len), reinterpret_cast<const jbyte*>(rep_uid.data()));
+            bool ok = false;
+            jbyteArray rep_arr = safe_new_byte_array(env, rep_uid.data(), rep_uid_len, &ok);
+            if (!ok) {
+                env->DeleteLocalRef(long_class);
+                env->DeleteLocalRef(res);
+                return static_cast<jobjectArray>(nullptr);
+            }
             env->SetObjectArrayElement(res, 2, rep_arr);
             env->DeleteLocalRef(rep_arr);
         }
@@ -16147,7 +17599,39 @@ JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incoming
         jobject struct_handle = env->NewObject(long_class, long_init, to_java_handle(attrs));
         env->SetObjectArrayElement(res, 4, struct_handle);
         env->DeleteLocalRef(struct_handle);
+
+        jobject type_obj = env->NewObject(long_class, long_init, static_cast<jlong>(rep_uid_type));
+        env->SetObjectArrayElement(res, 5, type_obj);
+        env->DeleteLocalRef(type_obj);
+
+        jobject uid_type_obj = env->NewObject(long_class, long_init, static_cast<jlong>(uid_type));
+        env->SetObjectArrayElement(res, 6, uid_type_obj);
+        env->DeleteLocalRef(uid_type_obj);
         env->DeleteLocalRef(long_class);
+
+        bool uid_obj_ok = false;
+        jobject uid_value_obj = build_java_unique_identifier(env, &uid_v1, &uid_obj_ok);
+        if (!uid_obj_ok) {
+            env->DeleteLocalRef(res);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        if (uid_value_obj != nullptr) {
+            env->SetObjectArrayElement(res, 7, uid_value_obj);
+            env->DeleteLocalRef(uid_value_obj);
+        }
+
+        bool rep_uid_obj_ok = true;
+        jobject rep_uid_value_obj = rep_present != 0
+                ? build_java_unique_identifier(env, &rep_uid_v1, &rep_uid_obj_ok)
+                : nullptr;
+        if (!rep_uid_obj_ok) {
+            env->DeleteLocalRef(res);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        if (rep_uid_value_obj != nullptr) {
+            env->SetObjectArrayElement(res, 8, rep_uid_value_obj);
+            env->DeleteLocalRef(rep_uid_value_obj);
+        }
 
         if (env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
         item_guard.release();
@@ -16166,6 +17650,34 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerB
                     static_cast<uint32_t>(index), &flags);
         })) return static_cast<jlong>(0);
         return static_cast<jlong>(flags);
+    });
+}
+
+JNIEXPORT jlongArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_incomingServerBatchItemQueryFunctions(
+        JNIEnv* env, jclass, jlong raw_batch, jint index) {
+    return guarded<jlongArray>(env, nullptr, [&] {
+        auto* batch = from_java_handle<kmipkit_incoming_server_batch_t>(raw_batch);
+        uint64_t count = 0;
+        if (!check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_query_functions_v1(
+                    batch, static_cast<uint32_t>(index), nullptr, 0, &count);
+        })) return static_cast<jlongArray>(nullptr);
+        if (count > static_cast<uint64_t>(std::numeric_limits<jsize>::max())) {
+            throw_status(env, KMIPKIT_ERROR_RESOURCE_LIMIT);
+            return static_cast<jlongArray>(nullptr);
+        }
+        std::vector<uint32_t> functions(static_cast<size_t>(count));
+        if (count > 0 && !check_status(env, [&] {
+            return kmipkit_incoming_server_batch_item_query_functions_v1(
+                    batch, static_cast<uint32_t>(index), functions.data(), count, &count);
+        })) return static_cast<jlongArray>(nullptr);
+        jlongArray out = env->NewLongArray(static_cast<jsize>(count));
+        if (out == nullptr) return static_cast<jlongArray>(nullptr);
+        if (count > 0) {
+            std::vector<jlong> wide(functions.begin(), functions.end());
+            env->SetLongArrayRegion(out, 0, static_cast<jsize>(count), wide.data());
+        }
+        return out;
     });
 }
 
@@ -16191,9 +17703,39 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
     });
 }
 
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDispatcherCreateStrictEndpointRole(
+        JNIEnv* env, jclass) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_server_request_dispatcher_t>(env, [&](auto output) {
+            return kmipkit_server_request_dispatcher_create_strict_endpoint_role_v1(output);
+        });
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDispatcherSetHashedPassword(
+        JNIEnv* env, jclass, jlong dispatcher, jbyteArray raw_username, jlong algorithm,
+        jbyteArray raw_s1, jbyteArray raw_s2, jboolean required) {
+    guarded<int>(env, 0, [&] {
+        if (algorithm < 0 || algorithm > UINT32_MAX) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        std::vector<uint8_t> username, s1, s2;
+        kmipkit::secure::VectorWiper wipe_s1(s1), wipe_s2(s2);
+        if (!read_bytes(env, raw_username, 4096, username) ||
+                !read_bytes(env, raw_s1, 64, s1) || !read_bytes(env, raw_s2, 64, s2)) return 0;
+        check_status(env, [&] { return kmipkit_server_request_dispatcher_set_hashed_password_v1(
+                from_java_handle<kmipkit_server_request_dispatcher_t>(dispatcher),
+                username.data(), username.size(), static_cast<uint32_t>(algorithm),
+                s1.data(), s1.size(), s2.data(), s2.size(), required != JNI_FALSE); });
+        return 0;
+    });
+}
+
 struct S2cCallbackContext {
     JNIEnv* env;
     jobject handler;
+    jthrowable transaction_error = nullptr;
     std::vector<uint32_t> custom_ops;
     std::vector<uint32_t> custom_ots;
     std::vector<uint32_t> custom_exts;
@@ -16202,6 +17744,15 @@ struct S2cCallbackContext {
     std::vector<uint32_t> supported_versions;
     std::vector<uint8_t> response_vendor;
     std::vector<kmipkit_extension_information_t*> extension_information;
+    std::vector<std::vector<uint8_t>> namespace_bytes;
+    std::vector<kmipkit_byte_span_v1_t> namespace_spans;
+    std::vector<uint32_t> attestation_types;
+    std::vector<uint32_t> client_registration_methods;
+    std::vector<kmipkit_ttlv_structure_t*> rng_parameters;
+    std::vector<kmipkit_ttlv_structure_t*> profile_information;
+    std::vector<kmipkit_ttlv_structure_t*> validation_information;
+    std::vector<kmipkit_ttlv_structure_t*> capability_information;
+    std::vector<kmipkit_ttlv_structure_t*> credential_information;
 };
 
 static uint32_t populate_s2c_operation_result(
@@ -16364,9 +17915,16 @@ static uint32_t s2c_handle_discover_versions_v4(
     jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
@@ -16490,9 +18048,16 @@ static uint32_t s2c_handle_notify_v3(
     jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
@@ -16500,15 +18065,30 @@ static uint32_t s2c_handle_notify_v3(
 
     jbyteArray uid_arr = nullptr;
     if (unique_identifier_data != nullptr) {
-        uid_arr = env->NewByteArray(static_cast<jsize>(unique_identifier_length));
-        env->SetByteArrayRegion(uid_arr, 0, static_cast<jsize>(unique_identifier_length),
-                                reinterpret_cast<const jbyte*>(unique_identifier_data));
+        bool ok = false;
+        uid_arr = safe_new_byte_array(
+                env, unique_identifier_data, unique_identifier_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jbyteArray attr_arr = nullptr;
     if (attributes_ttlv_data != nullptr) {
-        attr_arr = env->NewByteArray(static_cast<jsize>(attributes_ttlv_length));
-        env->SetByteArrayRegion(attr_arr, 0, static_cast<jsize>(attributes_ttlv_length),
-                                reinterpret_cast<const jbyte*>(attributes_ttlv_data));
+        bool ok = false;
+        attr_arr = safe_new_byte_array(
+                env, attributes_ttlv_data, attributes_ttlv_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (uid_arr != nullptr) env->DeleteLocalRef(uid_arr);
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
 
     jmethodID handle_method = env->GetMethodID(handler_class, "handleNotify",
@@ -16545,9 +18125,16 @@ static uint32_t s2c_handle_notify_v5(
     jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
@@ -16555,21 +18142,43 @@ static uint32_t s2c_handle_notify_v5(
 
     jbyteArray uid_arr = nullptr;
     if (unique_identifier_data != nullptr) {
-        uid_arr = env->NewByteArray(static_cast<jsize>(unique_identifier_length));
-        env->SetByteArrayRegion(uid_arr, 0, static_cast<jsize>(unique_identifier_length),
-                                reinterpret_cast<const jbyte*>(unique_identifier_data));
+        bool ok = false;
+        uid_arr = safe_new_byte_array(
+                env, unique_identifier_data, unique_identifier_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jbyteArray attr_arr = nullptr;
     if (attributes_ttlv_data != nullptr) {
-        attr_arr = env->NewByteArray(static_cast<jsize>(attributes_ttlv_length));
-        env->SetByteArrayRegion(attr_arr, 0, static_cast<jsize>(attributes_ttlv_length),
-                                reinterpret_cast<const jbyte*>(attributes_ttlv_data));
+        bool ok = false;
+        attr_arr = safe_new_byte_array(
+                env, attributes_ttlv_data, attributes_ttlv_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (uid_arr != nullptr) env->DeleteLocalRef(uid_arr);
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
 
-    jbyteArray deleted_arr = env->NewByteArray(static_cast<jsize>(deleted_references_ttlv_length));
-    if (deleted_references_ttlv_length != 0) {
-        env->SetByteArrayRegion(deleted_arr, 0, static_cast<jsize>(deleted_references_ttlv_length),
-                reinterpret_cast<const jbyte*>(deleted_references_ttlv_data));
+    bool del_ok = false;
+    jbyteArray deleted_arr = safe_new_byte_array(
+            env, deleted_references_ttlv_data, deleted_references_ttlv_length, &del_ok);
+    if (!del_ok) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (uid_arr != nullptr) env->DeleteLocalRef(uid_arr);
+        if (attr_arr != nullptr) env->DeleteLocalRef(attr_arr);
+        env->DeleteLocalRef(item_obj);
+        env->DeleteLocalRef(item_view_class);
+        env->DeleteLocalRef(handler_class);
+        return populate_s2c_operation_result(env, ctx, nullptr, out_result);
     }
     jmethodID handle_method = env->GetMethodID(handler_class, "handleNotify",
             "(Lorg/kmipkit/extensions/ServerRequestHandler$ItemView;[B[B[B)Lorg/kmipkit/extensions/S2cOperationResult;");
@@ -16579,6 +18188,120 @@ static uint32_t s2c_handle_notify_v5(
     if (jResult != nullptr) env->DeleteLocalRef(jResult);
 
     if (uid_arr != nullptr) env->DeleteLocalRef(uid_arr);
+    if (attr_arr != nullptr) env->DeleteLocalRef(attr_arr);
+    env->DeleteLocalRef(item_obj);
+    env->DeleteLocalRef(item_view_class);
+    env->DeleteLocalRef(handler_class);
+
+    return status;
+}
+
+static uint32_t s2c_handle_notify_v2(
+        void* user_data,
+        const kmipkit_server_request_item_view_v1_t* item_view,
+        const kmipkit_unique_identifier_v1_t* unique_identifier,
+        const uint8_t* attributes_ttlv_data, uint64_t attributes_ttlv_length,
+        const uint8_t* deleted_references_ttlv_data, uint64_t deleted_references_ttlv_length,
+        kmipkit_s2c_operation_result_v1_t* out_result) {
+    auto* ctx = static_cast<S2cCallbackContext*>(user_data);
+    JNIEnv* env = ctx->env;
+    jclass handler_class = env->GetObjectClass(ctx->handler);
+    if (handler_class == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+    }
+
+    jclass item_view_class = env->FindClass("org/kmipkit/extensions/ServerRequestHandler$ItemView");
+    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
+    jbyteArray item_id_arr = nullptr;
+    if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+    }
+    jobject item_obj = env->NewObject(item_view_class, item_view_init,
+            item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
+    if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
+
+    jobject uid_obj = nullptr;
+    if (unique_identifier != nullptr) {
+        jclass uid_class = env->FindClass("org/kmipkit/extensions/UniqueIdentifier");
+        jmethodID from_native = env->GetStaticMethodID(
+                uid_class, "fromNative", "(J[BJJ)Lorg/kmipkit/extensions/UniqueIdentifier;");
+        jbyteArray text_arr = nullptr;
+        if (unique_identifier->text_data != nullptr) {
+            bool ok = false;
+            text_arr = safe_new_byte_array(
+                    env, reinterpret_cast<const uint8_t*>(unique_identifier->text_data),
+                    unique_identifier->text_length, &ok);
+            if (!ok) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                env->DeleteLocalRef(uid_class);
+                env->DeleteLocalRef(item_obj);
+                env->DeleteLocalRef(item_view_class);
+                env->DeleteLocalRef(handler_class);
+                return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+            }
+        }
+        uid_obj = env->CallStaticObjectMethod(
+                uid_class, from_native,
+                static_cast<jlong>(unique_identifier->kind),
+                text_arr,
+                static_cast<jlong>(unique_identifier->enumeration_value),
+                static_cast<jlong>(unique_identifier->integer_value));
+        if (text_arr != nullptr) env->DeleteLocalRef(text_arr);
+        env->DeleteLocalRef(uid_class);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+    }
+
+    jbyteArray attr_arr = nullptr;
+    if (attributes_ttlv_data != nullptr) {
+        bool ok = false;
+        attr_arr = safe_new_byte_array(
+                env, attributes_ttlv_data, attributes_ttlv_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (uid_obj != nullptr) env->DeleteLocalRef(uid_obj);
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+    }
+
+    bool del_ok = false;
+    jbyteArray deleted_arr = safe_new_byte_array(
+            env, deleted_references_ttlv_data, deleted_references_ttlv_length, &del_ok);
+    if (!del_ok) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (uid_obj != nullptr) env->DeleteLocalRef(uid_obj);
+        if (attr_arr != nullptr) env->DeleteLocalRef(attr_arr);
+        env->DeleteLocalRef(item_obj);
+        env->DeleteLocalRef(item_view_class);
+        env->DeleteLocalRef(handler_class);
+        return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+    }
+    jmethodID handle_method = env->GetMethodID(handler_class, "handleNotify",
+            "(Lorg/kmipkit/extensions/ServerRequestHandler$ItemView;Lorg/kmipkit/extensions/UniqueIdentifier;[B[B)Lorg/kmipkit/extensions/S2cOperationResult;");
+    jobject jResult = env->CallObjectMethod(ctx->handler, handle_method, item_obj, uid_obj, attr_arr, deleted_arr);
+    env->DeleteLocalRef(deleted_arr);
+    uint32_t status = populate_s2c_operation_result(env, ctx, jResult, out_result);
+    if (jResult != nullptr) env->DeleteLocalRef(jResult);
+
+    if (uid_obj != nullptr) env->DeleteLocalRef(uid_obj);
     if (attr_arr != nullptr) env->DeleteLocalRef(attr_arr);
     env->DeleteLocalRef(item_obj);
     env->DeleteLocalRef(item_view_class);
@@ -16614,27 +18337,93 @@ static uint32_t s2c_handle_put_v3(
     }
 
     jclass item_view_class = env->FindClass("org/kmipkit/extensions/ServerRequestHandler$ItemView");
-    jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
+    kmipkit_unique_identifier_v1_t uid_v1{};
+    kmipkit_unique_identifier_v1_t rep_uid_v1{};
+    uid_v1.struct_size = static_cast<uint32_t>(sizeof(uid_v1));
+    uid_v1.abi_version = 1;
+    rep_uid_v1.struct_size = static_cast<uint32_t>(sizeof(rep_uid_v1));
+    rep_uid_v1.abi_version = 1;
+    uint8_t rep_present = 0;
+    jobject uid_value_obj = nullptr;
+    jobject rep_uid_value_obj = nullptr;
+    if (item_view != nullptr && kmipkit_server_put_item_view_uids_v1(
+            item_view, &uid_v1, &rep_present, &rep_uid_v1) == 0) {
+        bool uid_ok = false;
+        uid_value_obj = build_java_unique_identifier(env, &uid_v1, &uid_ok);
+        if (!uid_ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+        if (rep_present != 0) {
+            bool rep_ok = false;
+            rep_uid_value_obj = build_java_unique_identifier(env, &rep_uid_v1, &rep_ok);
+            if (!rep_ok) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                if (uid_value_obj != nullptr) env->DeleteLocalRef(uid_value_obj);
+                if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
+                env->DeleteLocalRef(item_view_class);
+                env->DeleteLocalRef(handler_class);
+                return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+            }
+        }
+    }
+
+    jmethodID item_view_init = env->GetMethodID(
+            item_view_class,
+            "<init>",
+            "(J[BIILorg/kmipkit/extensions/UniqueIdentifier;Lorg/kmipkit/extensions/UniqueIdentifier;)V");
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
-            item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
+            item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr,
+            static_cast<jint>(kmipkit_server_put_item_view_replaced_identifier_type_v1(item_view)),
+            static_cast<jint>(kmipkit_server_put_item_view_identifier_type_v1(item_view)),
+            uid_value_obj,
+            rep_uid_value_obj);
+    if (uid_value_obj != nullptr) env->DeleteLocalRef(uid_value_obj);
+    if (rep_uid_value_obj != nullptr) env->DeleteLocalRef(rep_uid_value_obj);
     if (item_id_arr != nullptr) env->DeleteLocalRef(item_id_arr);
 
+    bool arr_ok = true;
     auto make_arr = [&](const uint8_t* p, uint64_t len) -> jbyteArray {
-        if (p == nullptr) return nullptr;
-        jbyteArray a = env->NewByteArray(static_cast<jsize>(len));
-        env->SetByteArrayRegion(a, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(p));
+        if (!arr_ok || p == nullptr) return nullptr;
+        bool ok = false;
+        jbyteArray a = safe_new_byte_array(env, p, len, &ok);
+        if (!ok) {
+            arr_ok = false;
+            return nullptr;
+        }
         return a;
     };
     jbyteArray uid_arr = make_arr(unique_identifier_data, unique_identifier_length);
     jbyteArray rep_arr = make_arr(replaced_unique_identifier_data, replaced_unique_identifier_length);
     jbyteArray obj_arr = make_arr(object_ttlv_data, object_ttlv_length);
     jbyteArray attr_arr = make_arr(attributes_ttlv_data, attributes_ttlv_length);
+    if (!arr_ok) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (uid_arr != nullptr) env->DeleteLocalRef(uid_arr);
+        if (rep_arr != nullptr) env->DeleteLocalRef(rep_arr);
+        if (obj_arr != nullptr) env->DeleteLocalRef(obj_arr);
+        if (attr_arr != nullptr) env->DeleteLocalRef(attr_arr);
+        env->DeleteLocalRef(item_obj);
+        env->DeleteLocalRef(item_view_class);
+        env->DeleteLocalRef(handler_class);
+        return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+    }
 
     jmethodID handle_method = env->GetMethodID(handler_class, "handlePut",
             "(Lorg/kmipkit/extensions/ServerRequestHandler$ItemView;J[B[B[B[B)Lorg/kmipkit/extensions/S2cOperationResult;");
@@ -16693,12 +18482,40 @@ static bool read_s2c_extension_information(
     return true;
 }
 
+static bool read_s2c_structure_handles(
+        JNIEnv* env, jlongArray arr, std::vector<kmipkit_ttlv_structure_t*>& out) {
+    out.clear();
+    if (arr == nullptr) return true;
+    jsize len = env->GetArrayLength(arr);
+    if (len < 0 || len > 1024) {
+        throw_invalid_input(env);
+        return false;
+    }
+    if (len == 0) return true;
+    std::vector<jlong> handles(static_cast<size_t>(len));
+    env->GetLongArrayRegion(arr, 0, len, handles.data());
+    if (env->ExceptionCheck()) return false;
+    out.reserve(static_cast<size_t>(len));
+    for (jlong h : handles) {
+        if (h == 0) {
+            throw_invalid_input(env);
+            return false;
+        }
+        out.push_back(from_java_handle<kmipkit_ttlv_structure_t>(h));
+    }
+    return true;
+}
+
 static uint32_t s2c_handle_query_impl(
         void* user_data,
         const kmipkit_server_request_item_view_v1_t* item_view,
         uint32_t query_function_flags,
+        const uint32_t* query_functions,
+        uint64_t query_function_count,
+        bool use_function_array,
         kmipkit_s2c_capabilities_v1_t* out_capabilities,
         kmipkit_s2c_capabilities_v2_t* out_capabilities_v2,
+        kmipkit_s2c_capabilities_v3_t* out_capabilities_v3,
         kmipkit_s2c_operation_result_v1_t* out_result) {
     auto* ctx = static_cast<S2cCallbackContext*>(user_data);
     JNIEnv* env = ctx->env;
@@ -16712,9 +18529,16 @@ static uint32_t s2c_handle_query_impl(
     jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
@@ -16724,10 +18548,42 @@ static uint32_t s2c_handle_query_impl(
     jmethodID caps_init = env->GetMethodID(caps_class, "<init>", "()V");
     jobject caps_obj = env->NewObject(caps_class, caps_init);
 
-    jmethodID handle_method = env->GetMethodID(handler_class, "handleQuery",
-            "(Lorg/kmipkit/extensions/ServerRequestHandler$ItemView;JLorg/kmipkit/extensions/S2cCapabilities;)Lorg/kmipkit/extensions/S2cOperationResult;");
-    jobject jResult = env->CallObjectMethod(ctx->handler, handle_method, item_obj,
-            static_cast<jlong>(query_function_flags), caps_obj);
+    jobject jResult = nullptr;
+    if (use_function_array) {
+        if (query_function_count > static_cast<uint64_t>(std::numeric_limits<jsize>::max())) {
+            env->DeleteLocalRef(caps_obj);
+            env->DeleteLocalRef(caps_class);
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+        jlongArray fn_arr = env->NewLongArray(static_cast<jsize>(query_function_count));
+        if (fn_arr == nullptr) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(caps_obj);
+            env->DeleteLocalRef(caps_class);
+            env->DeleteLocalRef(item_obj);
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
+        if (query_function_count > 0 && query_functions != nullptr) {
+            std::vector<jlong> wide(
+                    query_functions, query_functions + static_cast<size_t>(query_function_count));
+            env->SetLongArrayRegion(
+                    fn_arr, 0, static_cast<jsize>(query_function_count), wide.data());
+        }
+        jmethodID handle_method = env->GetMethodID(handler_class, "handleQuery",
+                "(Lorg/kmipkit/extensions/ServerRequestHandler$ItemView;[JLorg/kmipkit/extensions/S2cCapabilities;)Lorg/kmipkit/extensions/S2cOperationResult;");
+        jResult = env->CallObjectMethod(ctx->handler, handle_method, item_obj, fn_arr, caps_obj);
+        env->DeleteLocalRef(fn_arr);
+    } else {
+        jmethodID handle_method = env->GetMethodID(handler_class, "handleQuery",
+                "(Lorg/kmipkit/extensions/ServerRequestHandler$ItemView;JLorg/kmipkit/extensions/S2cCapabilities;)Lorg/kmipkit/extensions/S2cOperationResult;");
+        jResult = env->CallObjectMethod(ctx->handler, handle_method, item_obj,
+                static_cast<jlong>(query_function_flags), caps_obj);
+    }
     uint32_t status = populate_s2c_operation_result(env, ctx, jResult, out_result);
     if (jResult != nullptr) env->DeleteLocalRef(jResult);
 
@@ -16821,6 +18677,105 @@ static uint32_t s2c_handle_query_impl(
             if (handles != nullptr) env->DeleteLocalRef(handles);
         }
 
+        if (status == 0 && out_capabilities_v3 != nullptr) {
+            jmethodID m_server_info = env->GetMethodID(caps_class, "serverInformationHandle", "()J");
+            jlong h_server_info = env->CallLongMethod(caps_obj, m_server_info);
+            out_capabilities_v3->server_information = h_server_info == 0
+                    ? nullptr : from_java_handle<kmipkit_ttlv_structure_t>(h_server_info);
+
+            jmethodID m_defaults_info = env->GetMethodID(caps_class, "defaultsInformationHandle", "()J");
+            jlong h_defaults_info = env->CallLongMethod(caps_obj, m_defaults_info);
+            out_capabilities_v3->defaults_information = h_defaults_info == 0
+                    ? nullptr : from_java_handle<kmipkit_ttlv_structure_t>(h_defaults_info);
+
+            jmethodID m_prot_masks = env->GetMethodID(caps_class, "protectionStorageMasksHandle", "()J");
+            jlong h_prot_masks = env->CallLongMethod(caps_obj, m_prot_masks);
+            out_capabilities_v3->protection_storage_masks = h_prot_masks == 0
+                    ? nullptr : from_java_handle<kmipkit_ttlv_structure_t>(h_prot_masks);
+
+            extract_list("attestationTypes", ctx->attestation_types);
+            out_capabilities_v3->attestation_types = ctx->attestation_types.empty()
+                    ? nullptr : ctx->attestation_types.data();
+            out_capabilities_v3->attestation_types_count =
+                    static_cast<uint32_t>(ctx->attestation_types.size());
+
+            extract_list("clientRegistrationMethods", ctx->client_registration_methods);
+            out_capabilities_v3->client_registration_methods = ctx->client_registration_methods.empty()
+                    ? nullptr : ctx->client_registration_methods.data();
+            out_capabilities_v3->client_registration_methods_count =
+                    static_cast<uint32_t>(ctx->client_registration_methods.size());
+
+            jmethodID m_ns = env->GetMethodID(caps_class, "applicationNamespaces", "()Ljava/util/List;");
+            jobject ns_list = env->CallObjectMethod(caps_obj, m_ns);
+            ctx->namespace_bytes.clear();
+            ctx->namespace_spans.clear();
+            if (ns_list != nullptr) {
+                jint ns_len = env->CallIntMethod(ns_list, list_size);
+                if (ns_len > 1024) ns_len = 1024;
+                ctx->namespace_bytes.resize(static_cast<size_t>(ns_len));
+                ctx->namespace_spans.resize(static_cast<size_t>(ns_len));
+                for (jint i = 0; i < ns_len; ++i) {
+                    jstring s = static_cast<jstring>(env->CallObjectMethod(ns_list, list_get, i));
+                    if (s != nullptr) {
+                        java_string_to_utf8(env, s, ctx->namespace_bytes[static_cast<size_t>(i)]);
+                        env->DeleteLocalRef(s);
+                    }
+                    static const uint8_t kEmptyNs = 0;
+                    const auto& buf = ctx->namespace_bytes[static_cast<size_t>(i)];
+                    ctx->namespace_spans[static_cast<size_t>(i)] = kmipkit_byte_span_v1_t{
+                        buf.empty() ? &kEmptyNs : buf.data(),
+                        static_cast<uint64_t>(buf.size()),
+                    };
+                }
+                env->DeleteLocalRef(ns_list);
+            }
+            out_capabilities_v3->application_namespaces = ctx->namespace_spans.empty()
+                    ? nullptr : ctx->namespace_spans.data();
+            out_capabilities_v3->application_namespaces_count =
+                    static_cast<uint32_t>(ctx->namespace_spans.size());
+
+            auto read_struct_list = [&](const char* method_name,
+                                        std::vector<kmipkit_ttlv_structure_t*>& target,
+                                        kmipkit_ttlv_structure_t* const*& out_ptr,
+                                        uint32_t& out_count) {
+                jmethodID m_list = env->GetMethodID(caps_class, method_name, "()Ljava/util/List;");
+                jobject obj_list = env->CallObjectMethod(caps_obj, m_list);
+                target.clear();
+                if (obj_list != nullptr) {
+                    jint n = env->CallIntMethod(obj_list, list_size);
+                    if (n > 1024) n = 1024;
+                    jclass struct_cls = env->FindClass("org/kmipkit/ttlv/TtlvStructure");
+                    jmethodID m_handle = env->GetMethodID(struct_cls, "handle", "()J");
+                    for (jint i = 0; i < n; ++i) {
+                        jobject st = env->CallObjectMethod(obj_list, list_get, i);
+                        if (st != nullptr) {
+                            jlong h = env->CallLongMethod(st, m_handle);
+                            if (h != 0) target.push_back(from_java_handle<kmipkit_ttlv_structure_t>(h));
+                            env->DeleteLocalRef(st);
+                        }
+                    }
+                    env->DeleteLocalRef(struct_cls);
+                    env->DeleteLocalRef(obj_list);
+                }
+                out_ptr = target.empty() ? nullptr : target.data();
+                out_count = static_cast<uint32_t>(target.size());
+            };
+
+            read_struct_list("rngParameters", ctx->rng_parameters,
+                    out_capabilities_v3->rng_parameters, out_capabilities_v3->rng_parameters_count);
+            read_struct_list("profileInformation", ctx->profile_information,
+                    out_capabilities_v3->profile_information, out_capabilities_v3->profile_information_count);
+            read_struct_list("validationInformation", ctx->validation_information,
+                    out_capabilities_v3->validation_information, out_capabilities_v3->validation_information_count);
+            read_struct_list("capabilityInformation", ctx->capability_information,
+                    out_capabilities_v3->capability_information, out_capabilities_v3->capability_information_count);
+            read_struct_list("credentialInformation", ctx->credential_information,
+                    out_capabilities_v3->credential_information, out_capabilities_v3->credential_information_count);
+            if (env->ExceptionCheck()) {
+                status = populate_s2c_operation_result(env, ctx, nullptr, out_result);
+            }
+        }
+
         env->DeleteLocalRef(num_class);
         env->DeleteLocalRef(list_class);
     }
@@ -16834,6 +18789,36 @@ static uint32_t s2c_handle_query_impl(
     return status;
 }
 
+static uint32_t s2c_handle_query_v9(
+        void* user_data,
+        const kmipkit_server_request_item_view_v1_t* item_view,
+        const uint32_t* query_functions,
+        uint64_t query_function_count,
+        kmipkit_s2c_capabilities_v3_t* out_capabilities,
+        kmipkit_s2c_operation_result_v1_t* out_result) {
+    try {
+        return s2c_handle_query_impl(user_data, item_view, 0, query_functions, query_function_count,
+                true, &out_capabilities->base.base, &out_capabilities->base, out_capabilities,
+                out_result);
+    } catch (...) {
+        return 1U;
+    }
+}
+
+static uint32_t s2c_handle_query_v7(
+        void* user_data,
+        const kmipkit_server_request_item_view_v1_t* item_view,
+        uint32_t query_function_flags,
+        kmipkit_s2c_capabilities_v3_t* out_capabilities,
+        kmipkit_s2c_operation_result_v1_t* out_result) {
+    try {
+        return s2c_handle_query_impl(user_data, item_view, query_function_flags, nullptr, 0, false,
+                &out_capabilities->base.base, &out_capabilities->base, out_capabilities, out_result);
+    } catch (...) {
+        return 1U;
+    }
+}
+
 static uint32_t s2c_handle_query_v6(
         void* user_data,
         const kmipkit_server_request_item_view_v1_t* item_view,
@@ -16841,8 +18826,8 @@ static uint32_t s2c_handle_query_v6(
         kmipkit_s2c_capabilities_v2_t* out_capabilities,
         kmipkit_s2c_operation_result_v1_t* out_result) {
     try {
-        return s2c_handle_query_impl(user_data, item_view, query_function_flags,
-                &out_capabilities->base, out_capabilities, out_result);
+        return s2c_handle_query_impl(user_data, item_view, query_function_flags, nullptr, 0, false,
+                &out_capabilities->base, out_capabilities, nullptr, out_result);
     } catch (...) {
         // Never unwind through the Rust dispatcher.
         return 1U;
@@ -16854,7 +18839,9 @@ static uint32_t s2c_handle_query(
         const kmipkit_server_request_item_view_v1_t* item_view,
         uint32_t query_function_flags,
         kmipkit_s2c_capabilities_v1_t* out_capabilities) {
-    return s2c_handle_query_impl(user_data, item_view, query_function_flags, out_capabilities, nullptr, nullptr);
+    return s2c_handle_query_impl(
+            user_data, item_view, query_function_flags, nullptr, 0, false,
+            out_capabilities, nullptr, nullptr, nullptr);
 }
 
 static uint32_t s2c_handle_set_endpoint_role_v3(
@@ -16874,9 +18861,16 @@ static uint32_t s2c_handle_set_endpoint_role_v3(
     jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
@@ -16915,9 +18909,16 @@ static uint32_t s2c_handle_set_endpoint_role_v5(
     jmethodID item_view_init = env->GetMethodID(item_view_class, "<init>", "(J[B)V");
     jbyteArray item_id_arr = nullptr;
     if (item_view != nullptr && item_view->unique_batch_item_id_data != nullptr) {
-        item_id_arr = env->NewByteArray(static_cast<jsize>(item_view->unique_batch_item_id_length));
-        env->SetByteArrayRegion(item_id_arr, 0, static_cast<jsize>(item_view->unique_batch_item_id_length),
-                                reinterpret_cast<const jbyte*>(item_view->unique_batch_item_id_data));
+        bool ok = false;
+        item_id_arr = safe_new_byte_array(
+                env, item_view->unique_batch_item_id_data,
+                item_view->unique_batch_item_id_length, &ok);
+        if (!ok) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(item_view_class);
+            env->DeleteLocalRef(handler_class);
+            return populate_s2c_operation_result(env, ctx, nullptr, out_result);
+        }
     }
     jobject item_obj = env->NewObject(item_view_class, item_view_init,
             item_view ? static_cast<jlong>(item_view->operation) : 0, item_id_arr);
@@ -16984,7 +18985,9 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
-        S2cCallbackContext ctx{env, handler, {}, {}, {}, {}, {}, {}, {}, {}};
+        S2cCallbackContext ctx{};
+        ctx.env = env;
+        ctx.handler = handler;
         kmipkit_server_request_handler_v2_t handler_v2{};
         handler_v2.struct_size = static_cast<uint32_t>(sizeof(handler_v2));
         handler_v2.abi_version = 2;
@@ -17004,6 +19007,47 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
     });
 }
 
+static bool capture_undo_exception(S2cCallbackContext& ctx) {
+    if (!ctx.env->ExceptionCheck()) return false;
+    jthrowable error = ctx.env->ExceptionOccurred();
+    ctx.env->ExceptionClear();
+    if (ctx.transaction_error == nullptr) {
+        ctx.transaction_error = error;
+    } else {
+        ctx.env->DeleteLocalRef(error);
+    }
+    return true;
+}
+
+static jmethodID undo_method(S2cCallbackContext& ctx, const char* name, const char* signature) {
+    jclass type = ctx.env->GetObjectClass(ctx.handler);
+    if (type == nullptr) return nullptr;
+    jmethodID method = ctx.env->GetMethodID(type, name, signature);
+    ctx.env->DeleteLocalRef(type);
+    return method;
+}
+
+static uint8_t s2c_begin_undo_batch(void* user_data) {
+    auto& ctx = *static_cast<S2cCallbackContext*>(user_data);
+    jmethodID method = undo_method(ctx, "beginUndoBatch", "()Z");
+    jboolean started = method == nullptr ? JNI_FALSE : ctx.env->CallBooleanMethod(ctx.handler, method);
+    return !capture_undo_exception(ctx) && started == JNI_TRUE ? 1 : 0;
+}
+
+static void s2c_rollback_undo_batch(void* user_data) {
+    auto& ctx = *static_cast<S2cCallbackContext*>(user_data);
+    jmethodID method = undo_method(ctx, "rollbackUndoBatch", "()V");
+    if (method != nullptr) ctx.env->CallVoidMethod(ctx.handler, method);
+    capture_undo_exception(ctx);
+}
+
+static void s2c_commit_undo_batch(void* user_data) {
+    auto& ctx = *static_cast<S2cCallbackContext*>(user_data);
+    jmethodID method = undo_method(ctx, "commitUndoBatch", "()V");
+    if (method != nullptr) ctx.env->CallVoidMethod(ctx.handler, method);
+    if (capture_undo_exception(ctx)) s2c_rollback_undo_batch(user_data);
+}
+
 JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDispatcherDispatchV3(
         JNIEnv* env, jclass, jlong raw_dispatcher, jlong raw_batch, jobject handler) {
     return guarded<jlong>(env, 0, [&] {
@@ -17011,8 +19055,25 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
             throw_invalid_input(env);
             return static_cast<jlong>(0);
         }
-        S2cCallbackContext ctx{env, handler, {}, {}, {}, {}, {}, {}, {}, {}};
-        kmipkit_server_request_handler_v6_t handler_v6{};
+        S2cCallbackContext ctx{};
+        ctx.env = env;
+        ctx.handler = handler;
+        kmipkit_server_request_handler_v9_t handler_v9{};
+        handler_v9.struct_size = static_cast<uint32_t>(sizeof(handler_v9));
+        handler_v9.abi_version = 9;
+        handler_v9.handle_query_v4 = s2c_handle_query_v9;
+        auto& handler_v8 = handler_v9.base;
+        handler_v8.struct_size = static_cast<uint32_t>(sizeof(handler_v8));
+        handler_v8.abi_version = 8;
+        handler_v8.begin_undo_batch = s2c_begin_undo_batch;
+        handler_v8.commit_undo_batch = s2c_commit_undo_batch;
+        handler_v8.rollback_undo_batch = s2c_rollback_undo_batch;
+        auto& handler_v7 = handler_v8.base;
+        handler_v7.struct_size = static_cast<uint32_t>(sizeof(handler_v7));
+        handler_v7.abi_version = 7;
+        handler_v7.handle_query_v3 = s2c_handle_query_v7;
+        handler_v7.handle_notify_v2 = s2c_handle_notify_v2;
+        auto& handler_v6 = handler_v7.base;
         handler_v6.struct_size = static_cast<uint32_t>(sizeof(handler_v6));
         handler_v6.abi_version = 6;
         handler_v6.handle_query = s2c_handle_query_v6;
@@ -17025,11 +19086,20 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_serverRequestDi
         handler_v5.handle_put = s2c_handle_put_v3;
         handler_v5.handle_set_endpoint_role = s2c_handle_set_endpoint_role_v5;
 
-        return return_handle<kmipkit_response_message_t>(env, [&](auto output) {
-            return kmipkit_server_request_dispatcher_dispatch_v6(
-                    from_java_handle<kmipkit_server_request_dispatcher_t>(raw_dispatcher),
-                    from_java_handle<kmipkit_incoming_server_batch_t>(raw_batch),
-                    &handler_v6, output);
+        kmipkit_response_message_t* output = nullptr;
+        const int32_t status = kmipkit_server_request_dispatcher_dispatch_v9(
+                from_java_handle<kmipkit_server_request_dispatcher_t>(raw_dispatcher),
+                from_java_handle<kmipkit_incoming_server_batch_t>(raw_batch),
+                &handler_v9, &output);
+        if (ctx.transaction_error != nullptr) {
+            if (output != nullptr) kmipkit_response_message_release(output);
+            env->Throw(ctx.transaction_error);
+            env->DeleteLocalRef(ctx.transaction_error);
+            return static_cast<jlong>(0);
+        }
+        return return_handle<kmipkit_response_message_t>(env, [&](auto slot) {
+            *slot = output;
+            return status;
         });
     });
 }
@@ -17234,6 +19304,187 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_s2cQueryRespond
     });
 }
 
+static jlong s2c_query_respond_caps_v3_impl(
+        JNIEnv* env, jint major, jint minor, bool use_function_array,
+        jlong query_flags, jlongArray query_functions_arr,
+        jlongArray ops_arr, jlongArray ots_arr, jbyteArray vendor_id,
+        jlongArray exts_arr, jlongArray information_arr, jlong raw_server_info,
+        jobjectArray app_namespaces_arr, jlongArray attestation_types_arr,
+        jlongArray rng_params_arr, jlongArray profile_info_arr,
+        jlongArray validation_info_arr, jlongArray capability_info_arr,
+        jlongArray client_reg_methods_arr, jlong raw_defaults_info,
+        jlong raw_protection_masks, jlongArray credential_info_arr) {
+    if (!use_function_array && (query_flags < 0 || static_cast<uint64_t>(query_flags) > 0xFFFF'FFFFULL)) {
+        throw_invalid_input(env);
+        return static_cast<jlong>(0);
+    }
+    if (use_function_array && query_functions_arr == nullptr) {
+        throw_invalid_input(env);
+        return static_cast<jlong>(0);
+    }
+    auto extract_u32_vec = [&](jlongArray arr, std::vector<uint32_t>& out, size_t max_len) -> bool {
+        if (arr == nullptr) return true;
+        jsize len = env->GetArrayLength(arr);
+        if (static_cast<size_t>(len) > max_len) {
+            throw_java(env, "org/kmipkit/InvalidInputException", "capabilities count exceeds limit");
+            return false;
+        }
+        std::vector<jlong> buf(len);
+        if (len != 0) env->GetLongArrayRegion(arr, 0, len, buf.data());
+        if (env->ExceptionCheck()) return false;
+        out.resize(len);
+        for (jsize i = 0; i < len; ++i) {
+            if (buf[i] < 0 || static_cast<uint64_t>(buf[i]) > 0xFFFF'FFFFULL) {
+                throw_invalid_input(env);
+                return false;
+            }
+            out[i] = static_cast<uint32_t>(buf[i]);
+        }
+        return true;
+    };
+    std::vector<uint32_t> qfns_vec, ops_vec, ots_vec, exts_vec, att_vec, reg_vec;
+    if ((use_function_array && !extract_u32_vec(query_functions_arr, qfns_vec, 100000))
+            || !extract_u32_vec(ops_arr, ops_vec, 1024)
+            || !extract_u32_vec(ots_arr, ots_vec, 1024)
+            || !extract_u32_vec(exts_arr, exts_vec, 1024)
+            || !extract_u32_vec(attestation_types_arr, att_vec, 1024)
+            || !extract_u32_vec(client_reg_methods_arr, reg_vec, 1024)) {
+        return static_cast<jlong>(0);
+    }
+    std::vector<uint8_t> vendor_buf;
+    if (vendor_id != nullptr && !read_bytes(env, vendor_id, 16 * 1024 * 1024, vendor_buf)) {
+        return static_cast<jlong>(0);
+    }
+    std::vector<kmipkit_extension_information_t*> ext_handles;
+    if (!read_s2c_extension_information(env, information_arr, ext_handles)) return static_cast<jlong>(0);
+
+    std::vector<kmipkit_ttlv_structure_t*> rng_handles, prof_handles, val_handles, cap_handles, cred_handles;
+    if (!read_s2c_structure_handles(env, rng_params_arr, rng_handles)
+            || !read_s2c_structure_handles(env, profile_info_arr, prof_handles)
+            || !read_s2c_structure_handles(env, validation_info_arr, val_handles)
+            || !read_s2c_structure_handles(env, capability_info_arr, cap_handles)
+            || !read_s2c_structure_handles(env, credential_info_arr, cred_handles)) {
+        return static_cast<jlong>(0);
+    }
+
+    std::vector<std::vector<uint8_t>> ns_bytes;
+    std::vector<kmipkit_byte_span_v1_t> ns_spans;
+    if (app_namespaces_arr != nullptr) {
+        jsize ns_len = env->GetArrayLength(app_namespaces_arr);
+        if (ns_len > 1024) {
+            throw_status(env, KMIPKIT_ERROR_RESOURCE_LIMIT);
+            return static_cast<jlong>(0);
+        }
+        ns_bytes.resize(static_cast<size_t>(ns_len));
+        ns_spans.resize(static_cast<size_t>(ns_len));
+        for (jsize i = 0; i < ns_len; ++i) {
+            auto s = static_cast<jstring>(env->GetObjectArrayElement(app_namespaces_arr, i));
+            if (s == nullptr) {
+                throw_invalid_input(env);
+                return static_cast<jlong>(0);
+            }
+            bool ok = java_string_to_utf8(env, s, ns_bytes[static_cast<size_t>(i)]);
+            env->DeleteLocalRef(s);
+            if (!ok) return static_cast<jlong>(0);
+            static const uint8_t kEmptyNs = 0;
+            const auto& buf = ns_bytes[static_cast<size_t>(i)];
+            ns_spans[static_cast<size_t>(i)] = kmipkit_byte_span_v1_t{
+                buf.empty() ? &kEmptyNs : buf.data(),
+                static_cast<uint64_t>(buf.size()),
+            };
+        }
+    }
+
+    kmipkit_s2c_capabilities_v3_t caps_v3{};
+    caps_v3.struct_size = static_cast<uint32_t>(sizeof(caps_v3));
+    caps_v3.abi_version = 3;
+    auto& caps_v2 = caps_v3.base;
+    caps_v2.struct_size = static_cast<uint32_t>(sizeof(caps_v2));
+    caps_v2.abi_version = 2;
+    caps_v2.extension_information = ext_handles.empty() ? nullptr : ext_handles.data();
+    caps_v2.extension_information_count = static_cast<uint32_t>(ext_handles.size());
+    auto& caps = caps_v2.base;
+    caps.struct_size = static_cast<uint32_t>(sizeof(caps));
+    caps.abi_version = 1;
+    caps.operations = ops_vec.empty() ? nullptr : ops_vec.data();
+    caps.operations_count = static_cast<uint32_t>(ops_vec.size());
+    caps.object_types = ots_vec.empty() ? nullptr : ots_vec.data();
+    caps.object_types_count = static_cast<uint32_t>(ots_vec.size());
+    caps.vendor_identification_data = vendor_buf.empty() ? nullptr : vendor_buf.data();
+    caps.vendor_identification_length = static_cast<uint64_t>(vendor_buf.size());
+    caps.extension_tags = exts_vec.empty() ? nullptr : exts_vec.data();
+    caps.extension_tags_count = static_cast<uint32_t>(exts_vec.size());
+
+    caps_v3.server_information = raw_server_info == 0 ? nullptr : from_java_handle<kmipkit_ttlv_structure_t>(raw_server_info);
+    caps_v3.application_namespaces = ns_spans.empty() ? nullptr : ns_spans.data();
+    caps_v3.application_namespaces_count = static_cast<uint32_t>(ns_spans.size());
+    caps_v3.attestation_types = att_vec.empty() ? nullptr : att_vec.data();
+    caps_v3.attestation_types_count = static_cast<uint32_t>(att_vec.size());
+    caps_v3.rng_parameters = rng_handles.empty() ? nullptr : rng_handles.data();
+    caps_v3.rng_parameters_count = static_cast<uint32_t>(rng_handles.size());
+    caps_v3.profile_information = prof_handles.empty() ? nullptr : prof_handles.data();
+    caps_v3.profile_information_count = static_cast<uint32_t>(prof_handles.size());
+    caps_v3.validation_information = val_handles.empty() ? nullptr : val_handles.data();
+    caps_v3.validation_information_count = static_cast<uint32_t>(val_handles.size());
+    caps_v3.capability_information = cap_handles.empty() ? nullptr : cap_handles.data();
+    caps_v3.capability_information_count = static_cast<uint32_t>(cap_handles.size());
+    caps_v3.client_registration_methods = reg_vec.empty() ? nullptr : reg_vec.data();
+    caps_v3.client_registration_methods_count = static_cast<uint32_t>(reg_vec.size());
+    caps_v3.defaults_information = raw_defaults_info == 0 ? nullptr : from_java_handle<kmipkit_ttlv_structure_t>(raw_defaults_info);
+    caps_v3.protection_storage_masks = raw_protection_masks == 0 ? nullptr : from_java_handle<kmipkit_ttlv_structure_t>(raw_protection_masks);
+    caps_v3.credential_information = cred_handles.empty() ? nullptr : cred_handles.data();
+    caps_v3.credential_information_count = static_cast<uint32_t>(cred_handles.size());
+
+    kmipkit_protocol_version_v1_t ver{static_cast<int32_t>(major), static_cast<int32_t>(minor)};
+    return return_handle<kmipkit_ttlv_structure_t>(env, [&](auto output) {
+        if (use_function_array) {
+            return kmipkit_s2c_query_respond_with_capabilities_v4(
+                    qfns_vec.empty() ? nullptr : qfns_vec.data(),
+                    static_cast<uint64_t>(qfns_vec.size()), ver, &caps_v3, output);
+        }
+        return kmipkit_s2c_query_respond_with_capabilities_v3(
+                static_cast<uint32_t>(query_flags), ver, &caps_v3, output);
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_s2cQueryRespondWithCapabilitiesV3(
+        JNIEnv* env, jclass, jint major, jint minor, jlong query_flags,
+        jlongArray ops_arr, jlongArray ots_arr, jbyteArray vendor_id,
+        jlongArray exts_arr, jlongArray information_arr, jlong raw_server_info,
+        jobjectArray app_namespaces_arr, jlongArray attestation_types_arr,
+        jlongArray rng_params_arr, jlongArray profile_info_arr,
+        jlongArray validation_info_arr, jlongArray capability_info_arr,
+        jlongArray client_reg_methods_arr, jlong raw_defaults_info,
+        jlong raw_protection_masks, jlongArray credential_info_arr) {
+    return guarded<jlong>(env, 0, [&] {
+        return s2c_query_respond_caps_v3_impl(
+                env, major, minor, false, query_flags, nullptr,
+                ops_arr, ots_arr, vendor_id, exts_arr, information_arr, raw_server_info,
+                app_namespaces_arr, attestation_types_arr, rng_params_arr, profile_info_arr,
+                validation_info_arr, capability_info_arr, client_reg_methods_arr,
+                raw_defaults_info, raw_protection_masks, credential_info_arr);
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_s2cQueryRespondWithCapabilitiesV4(
+        JNIEnv* env, jclass, jint major, jint minor, jlongArray query_functions_arr,
+        jlongArray ops_arr, jlongArray ots_arr, jbyteArray vendor_id,
+        jlongArray exts_arr, jlongArray information_arr, jlong raw_server_info,
+        jobjectArray app_namespaces_arr, jlongArray attestation_types_arr,
+        jlongArray rng_params_arr, jlongArray profile_info_arr,
+        jlongArray validation_info_arr, jlongArray capability_info_arr,
+        jlongArray client_reg_methods_arr, jlong raw_defaults_info,
+        jlong raw_protection_masks, jlongArray credential_info_arr) {
+    return guarded<jlong>(env, 0, [&] {
+        return s2c_query_respond_caps_v3_impl(
+                env, major, minor, true, 0, query_functions_arr,
+                ops_arr, ots_arr, vendor_id, exts_arr, information_arr, raw_server_info,
+                app_namespaces_arr, attestation_types_arr, rng_params_arr, profile_info_arr,
+                validation_info_arr, capability_info_arr, client_reg_methods_arr,
+                raw_defaults_info, raw_protection_masks, credential_info_arr);
+    });
+}
+
 JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_s2cNotifyRequestValidate(
         JNIEnv* env, jclass, jlong raw_item) {
     return guarded<jboolean>(env, JNI_FALSE, [&] {
@@ -17310,6 +19561,366 @@ JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_s2cBuildRespons
                     item_ptrs.empty() ? nullptr : item_ptrs.data(),
                     static_cast<uint64_t>(item_ptrs.size()),
                     output);
+        });
+    });
+}
+
+JNIEXPORT jlongArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseCancelV1(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return read_async_response_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, kmipkit_client_batch_item_response_cancel_v1);
+}
+
+JNIEXPORT jlongArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponsePollV1(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return read_async_response_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, kmipkit_client_batch_item_response_poll_v1);
+}
+
+JNIEXPORT jlongArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseProcessV1(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return read_async_response_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, kmipkit_client_batch_item_response_process_v1);
+}
+
+JNIEXPORT jlongArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseQueryAsyncRequestsV1(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return read_async_response_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, kmipkit_client_batch_item_response_query_async_requests_v1);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_withClientBatchItemResponseCancelCorrelationValueV1(
+        JNIEnv* env, jclass, jlong raw_item, jobject callback) {
+    return with_async_correlation_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, callback, kmipkit_client_batch_item_response_cancel_v1);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_withClientBatchItemResponsePollCorrelationValueV1(
+        JNIEnv* env, jclass, jlong raw_item, jobject callback) {
+    return with_async_correlation_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, callback, kmipkit_client_batch_item_response_poll_v1);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_withClientBatchItemResponseProcessCorrelationValueV1(
+        JNIEnv* env, jclass, jlong raw_item, jobject callback) {
+    return with_async_correlation_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, callback, kmipkit_client_batch_item_response_process_v1);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_kmipkit_NativeExtensionRegistry_withClientBatchItemResponseQueryAsyncRequestsCorrelationValueV1(
+        JNIEnv* env, jclass, jlong raw_item, jobject callback) {
+    return with_async_correlation_v1_for<kmipkit_client_batch_item_response_t>(
+            env, raw_item, callback, kmipkit_client_batch_item_response_query_async_requests_v1);
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseQueryAsyncRequestsEntryCountV1(
+        JNIEnv* env, jclass, jlong raw_item) {
+    return guarded<jlong>(env, -1, [&] {
+        uint8_t present = 0;
+        uint64_t count = 0;
+        if (!check_status(env, [&] {
+                return kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+                        from_java_handle<kmipkit_client_batch_item_response_t>(raw_item),
+                        &present, &count);
+            })) {
+            return static_cast<jlong>(-1);
+        }
+        if (present == 0) {
+            return static_cast<jlong>(-1);
+        }
+        if (count > static_cast<uint64_t>(std::numeric_limits<jlong>::max())) {
+            throw_java(env, "org/kmipkit/ResourceLimitException", "entry count exceeds Java limits");
+            return static_cast<jlong>(-1);
+        }
+        return static_cast<jlong>(count);
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_clientBatchItemResponseQueryAsyncRequestsEntryAtV1(
+        JNIEnv* env, jclass, jlong raw_item, jlong index) {
+    return guarded<jlong>(env, 0, [&] {
+        if (index < 0) {
+            throw_invalid_input(env);
+            return static_cast<jlong>(0);
+        }
+        uint8_t present = 0;
+        kmipkit_async_request_entry_t* entry = nullptr;
+        if (!check_status(env, [&] {
+                return kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+                        from_java_handle<kmipkit_client_batch_item_response_t>(raw_item),
+                        static_cast<uint64_t>(index), &present, &entry);
+            })) {
+            return static_cast<jlong>(0);
+        }
+        return present == 0 ? static_cast<jlong>(0) : to_java_handle(entry);
+    });
+}
+
+JNIEXPORT jobjectArray JNICALL Java_org_kmipkit_NativeExtensionRegistry_asyncRequestEntryMetadataV1(
+        JNIEnv* env, jclass, jlong raw_entry) {
+    return guarded<jobjectArray>(env, nullptr, [&] {
+        kmipkit_async_request_entry_v1_t metadata{};
+        if (!check_status(env, [&] {
+                return kmipkit_async_request_entry_metadata_v1(
+                        from_java_handle<kmipkit_async_request_entry_t>(raw_entry), &metadata);
+            })) {
+            return static_cast<jobjectArray>(nullptr);
+        }
+        const std::vector<jlong> values = {
+            static_cast<jlong>(metadata.operation),
+            static_cast<jlong>(metadata.processing_stage),
+            static_cast<jlong>(metadata.submission_date),
+            static_cast<jlong>(metadata.has_result_status),
+            static_cast<jlong>(metadata.result_status),
+            static_cast<jlong>(metadata.has_result_reason),
+            static_cast<jlong>(metadata.result_reason),
+            static_cast<jlong>(metadata.has_batch_item),
+            static_cast<jlong>(metadata.has_result_message)};
+        jlongArray numbers = make_long_array(env, values);
+        if (numbers == nullptr || env->ExceptionCheck()) return static_cast<jobjectArray>(nullptr);
+        jbyteArray correlation = span_to_java_bytes(env, 1, metadata.asynchronous_correlation_value);
+        if (env->ExceptionCheck()) {
+            env->DeleteLocalRef(numbers);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        jbyteArray message = span_to_java_bytes(
+                env, static_cast<uint8_t>(metadata.has_result_message), metadata.result_message);
+        if (env->ExceptionCheck()) {
+            env->DeleteLocalRef(numbers);
+            if (correlation != nullptr) env->DeleteLocalRef(correlation);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        jclass obj_class = env->FindClass("java/lang/Object");
+        if (obj_class == nullptr) {
+            env->DeleteLocalRef(numbers);
+            if (correlation != nullptr) env->DeleteLocalRef(correlation);
+            if (message != nullptr) env->DeleteLocalRef(message);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        jobjectArray out = env->NewObjectArray(3, obj_class, nullptr);
+        env->DeleteLocalRef(obj_class);
+        if (out == nullptr) {
+            env->DeleteLocalRef(numbers);
+            if (correlation != nullptr) env->DeleteLocalRef(correlation);
+            if (message != nullptr) env->DeleteLocalRef(message);
+            return static_cast<jobjectArray>(nullptr);
+        }
+        env->SetObjectArrayElement(out, 0, numbers);
+        env->SetObjectArrayElement(out, 1, correlation);
+        env->SetObjectArrayElement(out, 2, message);
+        env->DeleteLocalRef(numbers);
+        if (correlation != nullptr) env->DeleteLocalRef(correlation);
+        if (message != nullptr) env->DeleteLocalRef(message);
+        return out;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_NativeExtensionRegistry_asyncRequestEntryBatchItemTtlvV1(
+        JNIEnv* env, jclass, jlong raw_entry) {
+    return guarded<jlong>(env, 0, [&] {
+        uint8_t present = 0;
+        kmipkit_ttlv_structure_t* batch_item = nullptr;
+        if (!check_status(env, [&] {
+                return kmipkit_async_request_entry_batch_item_ttlv_v1(
+                        from_java_handle<kmipkit_async_request_entry_t>(raw_entry),
+                        &present, &batch_item);
+            })) {
+            return static_cast<jlong>(0);
+        }
+        return present == 0 ? static_cast<jlong>(0) : to_java_handle(batch_item);
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_symmetricKeyBuilderSetProtectionStorageMasks(
+        JNIEnv* env, jclass, jlong raw_builder, jlong raw_masks) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_symmetric_key_builder_set_protection_storage_masks(
+                    from_java_handle<kmipkit_symmetric_key_builder_t>(raw_builder),
+                    from_java_handle<kmipkit_ttlv_structure_t>(raw_masks));
+        });
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderCreate(
+        JNIEnv* env, jclass) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_derivation_parameters_builder_t>(env, [&](auto output) {
+            return kmipkit_derivation_parameters_builder_create(output);
+        });
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderSetCryptographicParameters(
+        JNIEnv* env, jclass, jlong raw_builder, jlong raw_parameters) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_derivation_parameters_builder_set_cryptographic_parameters(
+                    from_java_handle<kmipkit_derivation_parameters_builder_t>(raw_builder),
+                    from_java_handle<kmipkit_cryptographic_parameters_t>(raw_parameters));
+        });
+        return 0;
+    });
+}
+
+namespace {
+void derivation_set_bytes(
+        JNIEnv* env, jlong raw_builder, jbyteArray raw_bytes,
+        int32_t (*setter)(kmipkit_derivation_parameters_builder_t*, const kmipkit_byte_span_v1_t*)) {
+    guarded<int>(env, 0, [&] {
+        std::vector<uint8_t> bytes;
+        kmipkit::secure::VectorWiper wiper(bytes);
+        if (!read_bytes(env, raw_bytes, kMaximumTransportInputBytes, bytes)) {
+            return 0;
+        }
+        const kmipkit_byte_span_v1_t span = byte_span(bytes);
+        check_status(env, [&] {
+            return setter(
+                    from_java_handle<kmipkit_derivation_parameters_builder_t>(raw_builder), &span);
+        });
+        return 0;
+    });
+}
+} // namespace
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderSetInitializationVector(
+        JNIEnv* env, jclass, jlong raw_builder, jbyteArray raw_bytes) {
+    derivation_set_bytes(env, raw_builder, raw_bytes,
+            kmipkit_derivation_parameters_builder_set_initialization_vector);
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderSetDerivationData(
+        JNIEnv* env, jclass, jlong raw_builder, jbyteArray raw_bytes) {
+    derivation_set_bytes(env, raw_builder, raw_bytes,
+            kmipkit_derivation_parameters_builder_set_derivation_data);
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderSetSalt(
+        JNIEnv* env, jclass, jlong raw_builder, jbyteArray raw_bytes) {
+    derivation_set_bytes(env, raw_builder, raw_bytes,
+            kmipkit_derivation_parameters_builder_set_salt);
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderSetIterationCount(
+        JNIEnv* env, jclass, jlong raw_builder, jint iteration_count) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_derivation_parameters_builder_set_iteration_count(
+                    from_java_handle<kmipkit_derivation_parameters_builder_t>(raw_builder),
+                    iteration_count);
+        });
+        return 0;
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderAddExtensionItem(
+        JNIEnv* env, jclass, jlong raw_builder, jlong raw_item) {
+    guarded<int>(env, 0, [&] {
+        check_status(env, [&] {
+            return kmipkit_derivation_parameters_builder_add_extension_item(
+                    from_java_handle<kmipkit_derivation_parameters_builder_t>(raw_builder),
+                    from_java_handle<kmipkit_ttlv_item_t>(raw_item));
+        });
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_derivationParametersBuilderBuild(
+        JNIEnv* env, jclass, jlong raw_builder) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_ttlv_structure_t>(env, [&](auto output) {
+            return kmipkit_derivation_parameters_builder_build(
+                    from_java_handle<kmipkit_derivation_parameters_builder_t>(raw_builder), output);
+        });
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_defaultsInformationBuilderCreate(
+        JNIEnv* env, jclass) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_defaults_information_builder_t>(env, [&](auto output) {
+            return kmipkit_defaults_information_builder_create(output);
+        });
+    });
+}
+
+JNIEXPORT void JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_defaultsInformationBuilderAddObjectDefaults(
+        JNIEnv* env, jclass, jlong raw_builder, jlongArray raw_object_types,
+        jboolean single_object_type, jlong raw_attributes, jintArray raw_link_kinds,
+        jobjectArray raw_link_texts, jlongArray raw_link_numbers) {
+    guarded<int>(env, 0, [&] {
+        if (raw_object_types == nullptr) {
+            throw_invalid_input(env);
+            return 0;
+        }
+        const jsize type_count = env->GetArrayLength(raw_object_types);
+        std::vector<uint32_t> object_types;
+        if (!read_uint32_array(env, raw_object_types, type_count, object_types)) {
+            return 0;
+        }
+        std::vector<kmipkit_unique_identifier_v1_t> group_links;
+        std::vector<std::vector<uint8_t>> link_text_storage;
+        if (raw_link_kinds != nullptr) {
+            const jsize link_count = env->GetArrayLength(raw_link_kinds);
+            if (link_count < 0 || link_count > 100'000
+                    || (raw_link_texts == nullptr || env->GetArrayLength(raw_link_texts) != link_count)
+                    || (raw_link_numbers == nullptr || env->GetArrayLength(raw_link_numbers) != link_count)) {
+                throw_invalid_input(env);
+                return 0;
+            }
+            std::vector<jint> kinds(static_cast<size_t>(link_count));
+            std::vector<jlong> numbers(static_cast<size_t>(link_count));
+            if (link_count > 0) {
+                env->GetIntArrayRegion(raw_link_kinds, 0, link_count, kinds.data());
+                env->GetLongArrayRegion(raw_link_numbers, 0, link_count, numbers.data());
+                if (env->ExceptionCheck()) return 0;
+            }
+            link_text_storage.resize(static_cast<size_t>(link_count));
+            struct LinkMatrixWiper {
+                std::vector<std::vector<uint8_t>>& items;
+                ~LinkMatrixWiper() {
+                    for (auto& item : items) {
+                        kmipkit::secure::VectorWiper wiper(item);
+                    }
+                }
+            } link_wiper{link_text_storage};
+            group_links.resize(static_cast<size_t>(link_count));
+            for (jsize i = 0; i < link_count; ++i) {
+                auto raw_text = static_cast<jbyteArray>(env->GetObjectArrayElement(raw_link_texts, i));
+                if (env->ExceptionCheck()) return 0;
+                bool present = false;
+                const bool ok = read_optional_identifier(
+                        env, kinds[static_cast<size_t>(i)], raw_text, numbers[static_cast<size_t>(i)],
+                        &group_links[static_cast<size_t>(i)],
+                        link_text_storage[static_cast<size_t>(i)], &present);
+                if (raw_text != nullptr) env->DeleteLocalRef(raw_text);
+                if (!ok || !present) {
+                    if (!env->ExceptionCheck()) throw_invalid_input(env);
+                    return 0;
+                }
+            }
+        }
+        check_status(env, [&] {
+            return kmipkit_defaults_information_builder_add_object_defaults_v1(
+                    from_java_handle<kmipkit_defaults_information_builder_t>(raw_builder),
+                    object_types.empty() ? nullptr : object_types.data(),
+                    static_cast<uint64_t>(object_types.size()),
+                    single_object_type == JNI_TRUE ? 1U : 0U,
+                    from_java_handle<kmipkit_attribute_set_t>(raw_attributes),
+                    group_links.empty() ? nullptr : group_links.data(),
+                    static_cast<uint64_t>(group_links.size()));
+        });
+        return 0;
+    });
+}
+
+JNIEXPORT jlong JNICALL Java_org_kmipkit_fluent_NativeFluentRegistry_defaultsInformationBuilderBuild(
+        JNIEnv* env, jclass, jlong raw_builder) {
+    return guarded<jlong>(env, 0, [&] {
+        return return_handle<kmipkit_ttlv_structure_t>(env, [&](auto output) {
+            return kmipkit_defaults_information_builder_build(
+                    from_java_handle<kmipkit_defaults_information_builder_t>(raw_builder), output);
         });
     });
 }

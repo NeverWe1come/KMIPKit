@@ -170,23 +170,23 @@ impl OperationFixture {
             HASH => Vec::new(),
             MAC => vec![test_item(
                 UNIQUE_IDENTIFIER,
-                Value::text_string("mac-object".to_owned()),
+                Value::text_string("execution-test-key".to_owned()),
             )],
             MAC_VERIFY => vec![
                 test_item(
                     UNIQUE_IDENTIFIER,
-                    Value::text_string("mac-object".to_owned()),
+                    Value::text_string("execution-test-key".to_owned()),
                 ),
                 test_item(0x0042_009B, Value::enumeration(1)),
             ],
             SIGN => vec![test_item(
                 UNIQUE_IDENTIFIER,
-                Value::text_string("sign-object".to_owned()),
+                Value::text_string("execution-test-key".to_owned()),
             )],
             SIGNATURE_VERIFY => vec![
                 test_item(
                     UNIQUE_IDENTIFIER,
-                    Value::text_string("sign-object".to_owned()),
+                    Value::text_string("execution-test-key".to_owned()),
                 ),
                 test_item(0x0042_009B, Value::enumeration(1)),
             ],
@@ -432,30 +432,138 @@ fn pending_views_preserve_each_operation_response_type() {
 fn batch_item_ids_associate_out_of_order_responses_with_their_operations() {
     let requests = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
     ];
     let responses = [
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: SIGN,
             unique_batch_item_id: Some(b"sign-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
         BatchIdentity {
+            query_functions: Vec::new(),
+            get_attributes_references: Vec::new(),
+            gcm_iv_bits: None,
+            gcm_random_iv_bits: None,
+            gcm_tag_bytes: None,
+            encrypt_multipart_init: false,
+            encrypt_init_gcm_tag_bytes: None,
+            encrypt_multipart_final: false,
+            encrypt_correlation: None,
+            locate_maximum_items: None,
+            rng_retrieve_data_length: None,
+            rng_seed_data_len: None,
+            expected_existing_uid: None,
+            get_key_format_type: None,
+            get_key_compression_type: None,
+            get_key_wrap_type: None,
+            get_key_wrapping_spec: None,
+            pkcs11_function: None,
+            pkcs11_interface: None,
+            create_object_type: None,
+            split_key_parts: None,
+            terminal_response: false,
             operation: HASH,
             unique_batch_item_id: Some(b"hash-id".to_vec()),
             response_context: None,
             offered_versions: None,
+            ephemeral: None,
+            cancel_correlation: None,
+            poll_correlation: None,
+            poll_original_operation: None,
+            poll_tracked_original: None,
         },
     ];
 
@@ -538,13 +646,15 @@ fn successful_single_part_hash_mac_and_sign_responses_require_output_data() {
 #[test]
 fn multipart_hash_mac_and_sign_responses_accept_optional_output_data() {
     let accepted = output_operation_fixtures().map(|fixture| {
-        let response = asynchronous_response_bytes(
-            fixture.code,
-            SUCCESS,
-            None,
-            None,
-            Some(fixture.success_payload_with_output(true)),
-        );
+        let mut payload = fixture.success_payload_with_output(true);
+        payload
+            .try_push(test_item(
+                0x0042_00D6,
+                Value::byte_string(b"init-corr".to_vec()),
+            ))
+            .unwrap();
+        let response =
+            asynchronous_response_bytes(fixture.code, SUCCESS, None, None, Some(payload));
         let (mut client, _) = client([response]);
         let result = client
             .execute(
@@ -572,13 +682,15 @@ fn multipart_hash_mac_and_sign_responses_accept_optional_output_data() {
 #[test]
 fn multipart_hash_mac_and_sign_responses_accept_absent_output_data() {
     for fixture in output_operation_fixtures() {
-        let response = asynchronous_response_bytes(
-            fixture.code,
-            SUCCESS,
-            None,
-            None,
-            Some(fixture.success_payload_with_output(false)),
-        );
+        let mut payload = fixture.success_payload_with_output(false);
+        payload
+            .try_push(test_item(
+                0x0042_00D6,
+                Value::byte_string(b"init-corr".to_vec()),
+            ))
+            .unwrap();
+        let response =
+            asynchronous_response_bytes(fixture.code, SUCCESS, None, None, Some(payload));
         let (mut client, _) = client([response]);
         let result = client
             .execute(
@@ -646,11 +758,16 @@ fn final_multipart_hash_mac_and_sign_responses_accept_optional_output_data() {
 #[test]
 fn reordered_hash_batch_responses_keep_the_original_request_context() {
     let response = operation_batch_response_bytes([
-        (
-            HASH,
-            b"multipart-id".to_vec(),
-            OperationFixture::ALL[0].success_payload_with_output(false),
-        ),
+        (HASH, b"multipart-id".to_vec(), {
+            let mut payload = OperationFixture::ALL[0].success_payload_with_output(false);
+            payload
+                .try_push(test_item(
+                    0x0042_00D6,
+                    Value::byte_string(b"init-corr".to_vec()),
+                ))
+                .unwrap();
+            payload
+        }),
         (
             HASH,
             b"single-id".to_vec(),

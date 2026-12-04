@@ -56,6 +56,13 @@ impl EndpointRole {
         self.0 >= ENUMERATION_EXTENSION_MIN && self.0 <= ENUMERATION_EXTENSION_MAX
     }
 
+    /// Returns true if this value is a valid KMIP Endpoint Role (`Client`, `Server`,
+    /// or an extension in `0x8000_0000..=0x8FFF_FFFF`).
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.is_known() || self.is_extension()
+    }
+
     /// Returns the normative wire name for known roles.
     #[must_use]
     pub const fn wire_name(self) -> &'static str {
@@ -93,53 +100,49 @@ impl fmt::Display for EndpointRole {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SetEndpointRoleRequest {
     endpoint_role: EndpointRole,
-    vendor_identification: Option<String>,
 }
 
-fn parse_role_fields(
+fn parse_role_field(
     payload: &kmipkit_ttlv::StructureView<'_>,
-) -> (Option<EndpointRole>, Option<String>) {
-    let mut endpoint_role = None;
-    let mut vendor_identification = None;
-    for field in payload.children() {
-        match field.tag().raw() {
-            ENDPOINT_ROLE_TAG => {
-                if let Some(raw) = field.with_value(|v| match v {
-                    ValueView::Enumeration(e) => Some(*e),
-                    _ => None,
-                }) {
-                    endpoint_role = Some(EndpointRole::from_raw(raw));
-                }
-            }
-            VENDOR_IDENTIFICATION_TAG => {
-                if let Some(text) = field.with_value(|v| match v {
-                    ValueView::TextString(s) => Some(s.to_string()),
-                    _ => None,
-                }) {
-                    vendor_identification = Some(text);
-                }
-            }
-            _ => {}
-        }
+) -> Result<EndpointRole, SetEndpointRoleError> {
+    if payload.children().is_empty() {
+        return Err(SetEndpointRoleError::MissingRequiredField);
     }
-    (endpoint_role, vendor_identification)
+    let [field] = payload.children() else {
+        return Err(SetEndpointRoleError::InvalidPayloadStructure);
+    };
+    if field.tag().raw() != ENDPOINT_ROLE_TAG {
+        return Err(SetEndpointRoleError::InvalidPayloadStructure);
+    }
+    field.with_value(|value| match value {
+        ValueView::Enumeration(raw) => {
+            let role = EndpointRole::from_raw(*raw);
+            if role.is_valid() {
+                Ok(role)
+            } else {
+                Err(SetEndpointRoleError::InvalidPayloadStructure)
+            }
+        }
+        _ => Err(SetEndpointRoleError::InvalidPayloadStructure),
+    })
+}
+
+fn strict_role(
+    payload: &kmipkit_ttlv::StructureView<'_>,
+) -> Result<EndpointRole, SetEndpointRoleError> {
+    let role = parse_role_field(payload)?;
+    if role.is_known() {
+        Ok(role)
+    } else {
+        Err(SetEndpointRoleError::InvalidPayloadStructure)
+    }
 }
 
 impl SetEndpointRoleRequest {
     /// Creates a new Set Endpoint Role request for the specified role.
     #[must_use]
     pub const fn new(endpoint_role: EndpointRole) -> Self {
-        Self {
-            endpoint_role,
-            vendor_identification: None,
-        }
-    }
-
-    /// Sets the optional Vendor Identification text string.
-    #[must_use]
-    pub fn with_vendor_identification(mut self, vendor_id: impl Into<String>) -> Self {
-        self.vendor_identification = Some(vendor_id.into());
-        self
+        Self { endpoint_role }
     }
 
     /// Returns the target Endpoint Role.
@@ -148,18 +151,18 @@ impl SetEndpointRoleRequest {
         self.endpoint_role
     }
 
-    /// Returns the optional Vendor Identification.
-    #[must_use]
-    pub fn vendor_identification(&self) -> Option<&str> {
-        self.vendor_identification.as_deref()
-    }
-
     /// Encodes the request payload into an ordered Structure.
     ///
     /// # Errors
     ///
     /// Returns a `ProtocolError` if TTLV structure construction fails.
     pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        if !self.endpoint_role.is_valid() {
+            return Err(ProtocolError::categorized(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+            ));
+        }
         let mut structure = Structure::new();
         structure
             .try_push(item(
@@ -167,15 +170,22 @@ impl SetEndpointRoleRequest {
                 Value::enumeration(self.endpoint_role.raw()),
             )?)
             .map_err(protocol_model_error)?;
-        if let Some(ref vendor_id) = self.vendor_identification {
-            structure
-                .try_push(item(
-                    VENDOR_IDENTIFICATION_TAG,
-                    Value::text_string(vendor_id.clone()),
-                )?)
-                .map_err(protocol_model_error)?;
-        }
         Ok(structure)
+    }
+
+    /// Parses the standard request payload, requiring exactly one assigned Endpoint Role.
+    ///
+    /// # Errors
+    /// Returns an error for a different operation or a non-standard payload.
+    pub fn try_from_request_item_strict(
+        item: RequestBatchItemView<'_>,
+    ) -> Result<Self, SetEndpointRoleError> {
+        if item.operation() != Some(SET_ENDPOINT_ROLE_OPERATION) {
+            return Err(SetEndpointRoleError::UnexpectedOperation);
+        }
+        item.with_request_payload(|payload| strict_role(&payload))
+            .ok_or(SetEndpointRoleError::MissingPayload)?
+            .map(Self::new)
     }
 
     /// Parses a Set Endpoint Role request from a validated request batch item view (§6.2.5).
@@ -189,17 +199,11 @@ impl SetEndpointRoleRequest {
         if item.operation() != Some(SET_ENDPOINT_ROLE_OPERATION) {
             return Err(SetEndpointRoleError::UnexpectedOperation);
         }
-        let (endpoint_role, vendor_identification) = item
-            .with_request_payload(|payload| Some(parse_role_fields(&payload)))
-            .ok_or(SetEndpointRoleError::MissingPayload)?
-            .ok_or(SetEndpointRoleError::InvalidPayloadStructure)?;
+        let endpoint_role = item
+            .with_request_payload(|payload| parse_role_field(&payload))
+            .ok_or(SetEndpointRoleError::MissingPayload)??;
 
-        let endpoint_role = endpoint_role.ok_or(SetEndpointRoleError::MissingRequiredField)?;
-
-        Ok(Self {
-            endpoint_role,
-            vendor_identification,
-        })
+        Ok(Self { endpoint_role })
     }
 }
 
@@ -208,7 +212,6 @@ impl SetEndpointRoleRequest {
 pub struct SetEndpointRoleResponse {
     result: KmipOperationResult,
     endpoint_role: Option<EndpointRole>,
-    vendor_identification: Option<String>,
 }
 
 impl SetEndpointRoleResponse {
@@ -218,13 +221,29 @@ impl SetEndpointRoleResponse {
     ///
     /// Panics if the internal success result construction fails.
     #[must_use]
-    pub fn success(endpoint_role: EndpointRole, vendor_identification: Option<String>) -> Self {
+    pub fn success(endpoint_role: EndpointRole) -> Self {
         Self {
             result: KmipOperationResult::new(ResultStatus::from_raw(SUCCESS), None, None)
                 .expect("success result without reason is valid"),
             endpoint_role: Some(endpoint_role),
-            vendor_identification,
         }
+    }
+
+    /// Encodes only the assigned Endpoint Role for a successful standard response.
+    ///
+    /// # Errors
+    /// Returns an error if this is not a successful response with an assigned role.
+    pub fn to_ttlv_payload_strict(&self) -> Result<Structure, ProtocolError> {
+        let role = self
+            .endpoint_role
+            .filter(|role| role.is_known())
+            .ok_or_else(|| {
+                ProtocolError::categorized(
+                    ProtocolErrorKind::InvalidValue,
+                    ProtocolCauseCategory::InvalidValue,
+                )
+            })?;
+        SetEndpointRoleRequest::new(role).to_ttlv_payload()
     }
 
     /// Encodes the response payload into an ordered Structure.
@@ -233,18 +252,16 @@ impl SetEndpointRoleResponse {
     ///
     /// Returns a `ProtocolError` if TTLV structure construction fails.
     pub fn to_ttlv_payload(&self) -> Result<Structure, ProtocolError> {
+        if self.endpoint_role.is_some_and(|role| !role.is_valid()) {
+            return Err(ProtocolError::categorized(
+                ProtocolErrorKind::InvalidValue,
+                ProtocolCauseCategory::InvalidValue,
+            ));
+        }
         let mut structure = Structure::new();
         if let Some(role) = self.endpoint_role {
             structure
                 .try_push(item(ENDPOINT_ROLE_TAG, Value::enumeration(role.raw()))?)
-                .map_err(protocol_model_error)?;
-        }
-        if let Some(ref vendor_id) = self.vendor_identification {
-            structure
-                .try_push(item(
-                    VENDOR_IDENTIFICATION_TAG,
-                    Value::text_string(vendor_id.clone()),
-                )?)
                 .map_err(protocol_model_error)?;
         }
         Ok(structure)
@@ -271,21 +288,46 @@ impl SetEndpointRoleResponse {
             return Ok(Self {
                 result,
                 endpoint_role: None,
-                vendor_identification: None,
             });
         }
 
-        let (endpoint_role, vendor_identification) = item
-            .with_response_payload(|payload| Some(parse_role_fields(&payload)))
-            .ok_or(SetEndpointRoleError::MissingPayload)?
-            .ok_or(SetEndpointRoleError::InvalidPayloadStructure)?;
-
-        let endpoint_role = endpoint_role.ok_or(SetEndpointRoleError::MissingRequiredField)?;
+        let endpoint_role = item
+            .with_response_payload(|payload| parse_role_field(&payload))
+            .ok_or(SetEndpointRoleError::MissingPayload)??;
 
         Ok(Self {
             result,
             endpoint_role: Some(endpoint_role),
-            vendor_identification,
+        })
+    }
+
+    /// Parses a standard response. Successful replies carry one assigned role.
+    /// Replies with another status omit the payload.
+    ///
+    /// # Errors
+    /// Returns an error for a non-standard or malformed response.
+    pub fn try_from_response_item_strict(
+        item: ResponseBatchItemView<'_>,
+    ) -> Result<Self, SetEndpointRoleError> {
+        if item.operation() != Some(SET_ENDPOINT_ROLE_OPERATION) {
+            return Err(SetEndpointRoleError::UnexpectedOperation);
+        }
+        let status = item
+            .result_status()
+            .ok_or(SetEndpointRoleError::MissingResultStatus)?;
+        let payload = item.with_response_payload(|payload| strict_role(&payload));
+        let endpoint_role = if status.raw() == SUCCESS {
+            Some(payload.ok_or(SetEndpointRoleError::MissingPayload)??)
+        } else if payload.is_some() {
+            return Err(SetEndpointRoleError::InvalidPayloadStructure);
+        } else {
+            None
+        };
+        let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
+        let result = operation_result(status, item.result_reason(), result_message)?;
+        Ok(Self {
+            result,
+            endpoint_role,
         })
     }
 
@@ -299,12 +341,6 @@ impl SetEndpointRoleResponse {
     #[must_use]
     pub const fn endpoint_role(&self) -> Option<EndpointRole> {
         self.endpoint_role
-    }
-
-    /// Returns the accepted Vendor Identification if present.
-    #[must_use]
-    pub fn vendor_identification(&self) -> Option<&str> {
-        self.vendor_identification.as_deref()
     }
 
     /// Unwraps the accepted Endpoint Role, or returns an error if rejected.

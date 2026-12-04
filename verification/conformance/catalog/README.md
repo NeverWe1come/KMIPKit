@@ -85,7 +85,8 @@ Baseline's 16-case list. Runtime selection does not establish official test
 success or a profile-conformance claim.
 
 Readiness may accept test results only from a strict, ephemeral manifest made
-by the final aggregate job during a push to protected `release/1.0.0`. The
+by the final aggregate job during a push to protected `release/1.0.0` or
+`release/1.0.0-review`. The
 manifest must bind the current repository, commit, workflow, run and attempt,
 all required successful job IDs, and a freshly verified branch policy with
 required review, no bypass actors, admin enforcement, and force-push and
@@ -126,9 +127,10 @@ supplement does not change the scope or content of the comprehensive KMIP 2.1
 inventory above, and does not claim full KMIP 3.0 protocol support.
 
 [`kmip-versioned-tags.json`](kmip-versioned-tags.json) records all 60 exact
-KMIP 3.0 tag assignments from §11.58, Table 605. Its 36-entry `v2_1_tags` set
-cross-checks all KMIP 2.1 tag names and introduction versions against the
-canonical KMIP 2.1 catalog, §11.56, Table 487. The 20 link assignments also retain their
+KMIP 3.0 tag assignments from §11.58, Table 605, together with the 19-entry
+`v2_0_tags` set (`0x420153..=0x420165`) and 17-entry `v2_1_tags` set
+(`0x420166..=0x420176`) cross-checked against the canonical KMIP 2.1 catalog,
+§11.56, Table 487. The 20 link assignments also retain their
 §4.35 definition references. The named-value generator exposes assigned
 KMIP 2.1 and 3.0 tags in Rust, C, Java, and Python; it emits no reserved or
 unassigned values. The `generate_ttlv_tags.py` tool verifies the pinned source

@@ -26,6 +26,23 @@ public final class PollRequest implements AutoCloseable {
                 asynchronousCorrelationValue));
     }
 
+    /**
+     * Creates a request with an explicit expected original KMIP operation code
+     * so terminal Poll payloads for external correlation values are validated.
+     */
+    public static PollRequest create(
+            byte[] asynchronousCorrelationValue, long originalOperation) {
+        NativeExtensionRegistry.ensureLoaded();
+        if (asynchronousCorrelationValue == null
+                || originalOperation < 0
+                || originalOperation > 0xFFFF_FFFFL) {
+            throw new InvalidInputException("Poll request parameters are invalid");
+        }
+        return new PollRequest(
+                NativeExtensionRegistry.pollRequestCreateWithOriginalOperation(
+                        asynchronousCorrelationValue, originalOperation));
+    }
+
     /** Lends a read-only correlation buffer to the callback and wipes its native staging copy. */
     public boolean withAsynchronousCorrelationValue(Consumer<ByteBuffer> callback) {
         NativeExtensionRegistry.ensureLoaded();

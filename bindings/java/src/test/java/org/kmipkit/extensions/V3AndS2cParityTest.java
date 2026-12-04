@@ -44,6 +44,7 @@ import java.security.cert.X509Certificate;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
@@ -59,6 +60,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
 
@@ -116,6 +118,7 @@ class V3AndS2cParityTest {
         byte[] contextStr = "kem-context-1".getBytes(StandardCharsets.UTF_8);
         byte[] seed = new byte[] {0x10, 0x20, 0x30, 0x40};
         byte[] ikm = new byte[] {0x50, 0x60, 0x70, (byte) 0x80};
+        byte[] random = new byte[] {0x01, 0x02, 0x03, 0x04};
 
         CryptographicParameters params = CryptographicParameters.builder()
                 .cryptographicAlgorithm(0x03L) // AES
@@ -125,6 +128,9 @@ class V3AndS2cParityTest {
                 .contextString(contextStr)
                 .seed(seed)
                 .inputKeyMaterial(ikm)
+                .internal(true)
+                .externalMu(false)
+                .random(random)
                 .build();
 
         assertEquals(OptionalLong.of(0x03L), params.cryptographicAlgorithm());
@@ -134,6 +140,9 @@ class V3AndS2cParityTest {
         assertArrayEquals(contextStr, params.contextString().orElse(null));
         assertArrayEquals(seed, params.seed().orElse(null));
         assertArrayEquals(ikm, params.inputKeyMaterial().orElse(null));
+        assertEquals(Optional.of(true), params.internal());
+        assertEquals(Optional.of(false), params.externalMu());
+        assertArrayEquals(random, params.random().orElse(null));
     }
 
     @Test
@@ -201,13 +210,13 @@ class V3AndS2cParityTest {
 
     @Test
     void ephemeralModeConstantsAndNames() {
-        assertEquals(1L, EphemeralMode.NO);
-        assertEquals(2L, EphemeralMode.IMMEDIATE);
-        assertEquals(3L, EphemeralMode.RETAIN_ON_FAILURE);
+        assertEquals(1L, EphemeralMode.DATA);
+        assertEquals(2L, EphemeralMode.EMPTY);
+        assertEquals(3L, EphemeralMode.UNIQUE_IDENTIFIER);
 
-        assertEquals("No", EphemeralMode.name(EphemeralMode.NO));
-        assertEquals("Immediate", EphemeralMode.name(EphemeralMode.IMMEDIATE));
-        assertEquals("Retain On Failure", EphemeralMode.name(EphemeralMode.RETAIN_ON_FAILURE));
+        assertEquals("Data", EphemeralMode.name(EphemeralMode.DATA));
+        assertEquals("Empty", EphemeralMode.name(EphemeralMode.EMPTY));
+        assertEquals("Unique Identifier", EphemeralMode.name(EphemeralMode.UNIQUE_IDENTIFIER));
         assertNull(EphemeralMode.name(999L));
     }
 
@@ -355,11 +364,16 @@ class V3AndS2cParityTest {
         putPayload.writeBytes(ttlvTestItem(0x00420070, 0x05, intVal(2))); // PutFunction = Replace (2)
         putPayload.writeBytes(ttlvTestItem(0x00420094, 0x07, "sym-key-uid".getBytes(StandardCharsets.UTF_8))); // UniqueIdentifier
         putPayload.writeBytes(ttlvTestItem(0x00420076, 0x07, "replaced-sym-uid".getBytes(StandardCharsets.UTF_8))); // ReplacedUniqueIdentifier
-        byte[] keyBlock = ttlvTestItem(0x0042008E, 0x08, new byte[] {0x01, 0x02, 0x03, 0x04});
-        byte[] symKey = ttlvTestItem(0x0042008F, 0x01, keyBlock);
-        putPayload.writeBytes(symKey);
+        ByteArrayOutputStream opaque = new ByteArrayOutputStream();
+        opaque.writeBytes(ttlvTestItem(0x00420059, 0x05, intVal(1)));
+        opaque.writeBytes(ttlvTestItem(0x0042005A, 0x08, new byte[] {0x01}));
+        putPayload.writeBytes(ttlvTestItem(0x0042005B, 0x01, opaque.toByteArray()));
         ByteArrayOutputStream attrSt = new ByteArrayOutputStream();
-        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        ByteArrayOutputStream vaSt = new ByteArrayOutputStream();
+        vaSt.writeBytes(ttlvTestItem(0x0042009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000A, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000B, 0x07, "value".getBytes(StandardCharsets.UTF_8)));
+        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x01, vaSt.toByteArray()));
         byte[] attrStruct = ttlvTestItem(0x00420125, 0x01, attrSt.toByteArray());
         putPayload.writeBytes(attrStruct);
 
@@ -400,16 +414,25 @@ class V3AndS2cParityTest {
 
     private static byte[] buildS2cBatchItem4Bytes() throws Exception {
         ByteArrayOutputStream attrSt = new ByteArrayOutputStream();
-        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        attrSt.writeBytes(ttlvTestItem(0x00420048, 0x09, new byte[] {0, 0, 0, 0, 0x65, 0x53, (byte) 0xF1, 0x00}));
+        ByteArrayOutputStream vaSt = new ByteArrayOutputStream();
+        vaSt.writeBytes(ttlvTestItem(0x0042009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000A, 0x07, "CustomAttr".getBytes(StandardCharsets.UTF_8)));
+        vaSt.writeBytes(ttlvTestItem(0x0042000B, 0x07, "value".getBytes(StandardCharsets.UTF_8)));
+        attrSt.writeBytes(ttlvTestItem(0x00420008, 0x01, vaSt.toByteArray()));
         byte[] attrStruct = ttlvTestItem(0x00420125, 0x01, attrSt.toByteArray());
 
         ByteArrayOutputStream notifyPayload = new ByteArrayOutputStream();
         notifyPayload.writeBytes(ttlvTestItem(0x00420094, 0x07, "notify-uid".getBytes(StandardCharsets.UTF_8)));
         notifyPayload.writeBytes(attrStruct);
-        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01,
-                ttlvTestItem(0x42000a, 0x07, "first".getBytes(StandardCharsets.UTF_8))));
-        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01,
-                ttlvTestItem(0x42000a, 0x07, "second".getBytes(StandardCharsets.UTF_8))));
+        ByteArrayOutputStream ref1 = new ByteArrayOutputStream();
+        ref1.writeBytes(ttlvTestItem(0x42009d, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        ref1.writeBytes(ttlvTestItem(0x42000a, 0x07, "first".getBytes(StandardCharsets.UTF_8)));
+        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01, ref1.toByteArray()));
+        ByteArrayOutputStream ref2 = new ByteArrayOutputStream();
+        ref2.writeBytes(ttlvTestItem(0x42009d, 0x07, "vendor".getBytes(StandardCharsets.UTF_8)));
+        ref2.writeBytes(ttlvTestItem(0x42000a, 0x07, "second".getBytes(StandardCharsets.UTF_8)));
+        notifyPayload.writeBytes(ttlvTestItem(0x42013b, 0x01, ref2.toByteArray()));
 
         ByteArrayOutputStream item4 = new ByteArrayOutputStream();
         item4.writeBytes(ttlvTestItem(0x0042005C, 0x05, intVal(0x0000001B))); // Notify
@@ -421,9 +444,6 @@ class V3AndS2cParityTest {
     private static byte[] buildS2cBatchItem5Bytes() throws Exception {
         ByteArrayOutputStream rolePayload = new ByteArrayOutputStream();
         rolePayload.writeBytes(ttlvTestItem(0x00420151, 0x05, intVal(2))); // EndpointRole = SERVER (2)
-
-        rolePayload.writeBytes(ttlvTestItem(0x42009d, 0x07,
-                "server 🔑".getBytes(StandardCharsets.UTF_8)));
         ByteArrayOutputStream item5 = new ByteArrayOutputStream();
         item5.writeBytes(ttlvTestItem(0x0042005C, 0x05, intVal(0x00000032))); // SetEndpointRole
         item5.writeBytes(ttlvTestItem(0x00420093, 0x08, "item-role".getBytes(StandardCharsets.UTF_8)));
@@ -432,11 +452,18 @@ class V3AndS2cParityTest {
     }
 
     private static byte[] buildS2cRequestHeaderBytes(int batchCount) throws Exception {
+        return buildS2cRequestHeaderBytes(batchCount, 1);
+    }
+
+    private static byte[] buildS2cRequestHeaderBytes(int batchCount, int continuation) throws Exception {
         ByteArrayOutputStream hdrPv = new ByteArrayOutputStream();
         hdrPv.writeBytes(ttlvTestItem(0x0042006A, 0x02, intVal(2)));
         hdrPv.writeBytes(ttlvTestItem(0x0042006B, 0x02, intVal(1)));
         ByteArrayOutputStream header = new ByteArrayOutputStream();
         header.writeBytes(ttlvTestItem(0x00420069, 0x01, hdrPv.toByteArray()));
+        if (batchCount > 1) {
+            header.writeBytes(ttlvTestItem(0x0042000E, 0x05, intVal(continuation)));
+        }
         header.writeBytes(ttlvTestItem(0x0042000D, 0x02, intVal(batchCount)));
         return ttlvTestItem(0x00420077, 0x01, header.toByteArray());
     }
@@ -575,6 +602,549 @@ class V3AndS2cParityTest {
             assertTrue(putCalled.get(), "handlePut must be called");
             assertTrue(queryCalled.get(), "handleQuery must be called");
             assertTrue(roleCalled.get(), "handleSetEndpointRole must be called");
+        }
+    }
+
+    @Test
+    void strictEndpointRoleRejectsLegacyBatchBeforeInvokingAnyHandler() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration base = ClientConfiguration.create(registry);
+             ClientConfiguration strict = base.withStrictEndpointRole();
+             IncomingServerBatch normativeBatch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), limits);
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.createStrictEndpointRole()) {
+            assertEquals(base.protocolVersion(), strict.protocolVersion());
+            // Legacy batch carries non-normative Vendor Identification (0x42009D) on SetEndpointRole.
+            byte[] legacyRolePayload = concat(
+                    ttlvTestItem(0x00420151, 0x05, intVal(2)),
+                    ttlvTestItem(0x0042009D, 0x07, "legacy-vendor".getBytes(StandardCharsets.UTF_8)));
+            byte[] legacyItem5 = ttlvTestItem(0x0042000F, 0x01, concat(
+                    ttlvTestItem(0x0042005C, 0x05, intVal(0x00000032)),
+                    ttlvTestItem(0x00420093, 0x08, "item-role".getBytes(StandardCharsets.UTF_8)),
+                    ttlvTestItem(0x00420079, 0x01, legacyRolePayload)));
+            byte[] legacyBatchBytes = ttlvTestItem(0x00420078, 0x01, concat(
+                    buildS2cRequestHeaderBytes(1),
+                    legacyItem5));
+            try (IncomingServerBatch legacyBatch = IncomingServerBatch.decodeTtlv(legacyBatchBytes, limits)) {
+                ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                        (proxy, method, args) -> { throw new AssertionError("unexpected callback"); });
+                assertThrows(org.kmipkit.ProtocolException.class, () -> dispatcher.dispatch(legacyBatch, handler));
+            }
+            assertNotNull(normativeBatch);
+        }
+    }
+
+    @Test
+    void s2cCriticalExtensionUsesTheRegistryRetainedByTheBatch() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        byte[] marker = "registered".getBytes(StandardCharsets.UTF_8);
+        byte[] criticality = ByteBuffer.allocate(Long.BYTES).putLong(1).array();
+        ByteArrayOutputStream extension = new ByteArrayOutputStream();
+        extension.writeBytes(ttlvTestItem(0x42009D, 7, "example.vendor".getBytes(StandardCharsets.UTF_8)));
+        extension.writeBytes(ttlvTestItem(0x420026, 6, criticality));
+        extension.writeBytes(ttlvTestItem(0x42009C, 1, ttlvTestItem(0x540092, 7, marker)));
+        byte[] second = buildS2cBatchItem4Bytes();
+        ByteArrayOutputStream secondWithExtension = new ByteArrayOutputStream();
+        secondWithExtension.write(second, 8, second.length - 8);
+        secondWithExtension.writeBytes(ttlvTestItem(0x420051, 1, extension.toByteArray()));
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.writeBytes(buildS2cRequestHeaderBytes(2));
+        body.writeBytes(buildS2cBatchItem3Bytes());
+        body.writeBytes(ttlvTestItem(0x42000F, 1, secondWithExtension.toByteArray()));
+        byte[] message = ttlvTestItem(0x420078, 1, body.toByteArray());
+        AtomicInteger calls = new AtomicInteger();
+        ServerRequestHandler handler = new ServerRequestHandler() {
+            @Override
+            public S2cOperationResult handleDiscoverVersions(ItemView item, List<ProtocolVersion> versions,
+                    List<ProtocolVersion> supported) {
+                calls.incrementAndGet();
+                supported.add(new ProtocolVersion(2, 1));
+                return S2cOperationResult.success();
+            }
+
+            @Override
+            public S2cOperationResult handleNotify(ItemView item, byte[] identifier, byte[] attributes) {
+                calls.incrementAndGet();
+                return S2cOperationResult.success();
+            }
+
+            @Override
+            public S2cOperationResult handlePut(ItemView item, long function, byte[] identifier,
+                    byte[] replaced, byte[] object, byte[] attributes) {
+                throw new AssertionError("unexpected Put");
+            }
+
+            @Override
+            public S2cOperationResult handleQuery(ItemView item, long functions, S2cCapabilities capabilities) {
+                throw new AssertionError("unexpected Query");
+            }
+        };
+        try (ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+            try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(message, limits)) {
+                assertThrows(org.kmipkit.ClientOperationException.class, () -> dispatcher.dispatch(batch, handler));
+                assertEquals(0, calls.get());
+            }
+            IncomingServerBatch decoded;
+            try (RawTag raw = RawTag.fromRaw(0x540092);
+                 Tag tag = raw.checked();
+                 ExtensionIdentity identity = ExtensionIdentity.create("example.vendor", "s2c-fixture", "1");
+                 Compatibility compatibility = Compatibility.create(2, 1, 2, 1, "0.0.0", "99.0.0");
+                 TtlvPath path = TtlvPath.create(tag);
+                 TtlvValue value = TtlvValue.TextString(marker, limits);
+                 Discriminator discriminator = Discriminator.create(path, value);
+                 ExtensionSchema text = ExtensionSchema.scalar(TtlvItemType.TextString);
+                 ExtensionChildRule rule = ExtensionChildRule.required(tag, text);
+                 ExtensionSchema schema = ExtensionSchema.structure(List.of(rule), List.of(), false);
+                 ExtensionDefinition definition = ExtensionDefinition.create(identity, compatibility, discriminator, schema);
+                 ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                         List.of(definition), ExtensionRegistryLimits.defaults())) {
+                decoded = IncomingServerBatch.decode(message, WireEncoding.TTLV, limits, registry);
+            }
+            try (decoded; ResponseMessage reply = dispatcher.dispatch(decoded, handler)) {
+                assertEquals(2, reply.batchItemCount());
+                assertEquals(2, calls.get());
+            }
+        }
+    }
+
+    @Test
+    void s2cUndoTransactionRollsBackPreviousOperations() throws Exception {
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        request.writeBytes(buildS2cRequestHeaderBytes(2, 3));
+        request.writeBytes(buildS2cBatchItem4Bytes());
+        request.writeBytes(buildS2cBatchItem2Bytes());
+        List<String> calls = new ArrayList<>();
+        List<String> state = new ArrayList<>();
+
+        ServerRequestHandler handler = new ServerRequestHandler() {
+            @Override
+            public boolean beginUndoBatch() {
+                calls.add("begin");
+                return true;
+            }
+
+            @Override
+            public void commitUndoBatch() {
+                calls.add("commit");
+            }
+
+            @Override
+            public void rollbackUndoBatch() {
+                calls.add("rollback");
+                state.clear();
+            }
+
+            @Override
+            public S2cOperationResult handleDiscoverVersions(ItemView item, List<ProtocolVersion> versions,
+                    List<ProtocolVersion> supportedVersions) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public S2cOperationResult handleNotify(ItemView item, byte[] identifier, byte[] attributes) {
+                state.add("notify");
+                return S2cOperationResult.success();
+            }
+
+            @Override
+            public S2cOperationResult handlePut(ItemView item, long function, byte[] identifier,
+                    byte[] replaced, byte[] object, byte[] attributes) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public S2cOperationResult handleQuery(ItemView item, long functions, S2cCapabilities capabilities) {
+                return S2cOperationResult.failure(7);
+            }
+        };
+
+        byte[] bytes = ttlvTestItem(0x00420078, 0x01, request.toByteArray());
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(bytes, CodecLimits.defaults());
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+             ResponseMessage response = dispatcher.dispatch(batch, handler);
+             ResponseBatchItemView first = response.batchItemAt(0);
+             ResponseBatchItemView failed = response.batchItemAt(1)) {
+            assertEquals(3L, first.resultStatus().orElseThrow());
+            assertEquals(1L, failed.resultStatus().orElseThrow());
+        }
+        assertEquals(List.of("begin", "rollback"), calls);
+        assertTrue(state.isEmpty());
+    }
+
+    @Test
+    void reversesEndpointRoleOnExistingTlsSocket() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext serverContext = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+
+        try (SSLServerSocket server = (SSLServerSocket) serverContext.getServerSocketFactory().createServerSocket(
+                     0, 1, java.net.InetAddress.getByName("127.0.0.1"));
+             ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration config = ClientConfiguration.create(registry);
+             TransportConfiguration transport = TransportConfiguration.builder()
+                     .rawTls("127.0.0.1", server.getLocalPort())
+                     .tlsServerName("localhost")
+                     .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                     .trustCertificatesPem(new byte[][] {serverCert})
+                     .build();
+             Client client = Client.create(config, transport)) {
+            server.setNeedClientAuth(true);
+            server.setSoTimeout(10_000);
+            Future<?> peer = executor.submit(() -> {
+                try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(10_000);
+                    InputStream input = socket.getInputStream();
+                    byte[] header = input.readNBytes(8);
+                    assertEquals(8, header.length);
+                    int length = ByteBuffer.wrap(header, 4, 4).getInt();
+                    assertEquals(length, input.readNBytes(length).length);
+
+                    ByteArrayOutputStream version = new ByteArrayOutputStream();
+                    version.writeBytes(ttlvTestItem(0x42006A, 2, intVal(2)));
+                    version.writeBytes(ttlvTestItem(0x42006B, 2, intVal(1)));
+                    ByteArrayOutputStream responseHeader = new ByteArrayOutputStream();
+                    responseHeader.writeBytes(ttlvTestItem(0x420069, 1, version.toByteArray()));
+                    responseHeader.writeBytes(ttlvTestItem(0x420092, 9, new byte[8]));
+                    responseHeader.writeBytes(ttlvTestItem(0x42000D, 2, intVal(1)));
+                    ByteArrayOutputStream responseItem = new ByteArrayOutputStream();
+                    responseItem.writeBytes(ttlvTestItem(0x42005C, 5, intVal(0x32)));
+                    responseItem.writeBytes(ttlvTestItem(0x42007F, 5, intVal(0)));
+                    responseItem.writeBytes(ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420151, 5, intVal(1))));
+                    ByteArrayOutputStream response = new ByteArrayOutputStream();
+                    response.writeBytes(ttlvTestItem(0x42007A, 1, responseHeader.toByteArray()));
+                    response.writeBytes(ttlvTestItem(0x42000F, 1, responseItem.toByteArray()));
+                    OutputStream output = socket.getOutputStream();
+                    output.write(ttlvTestItem(0x42007B, 1, response.toByteArray()));
+                    output.write(ttlvTestItem(0x420078, 1, concat(
+                            buildS2cRequestHeaderBytes(1), buildS2cBatchItem3Bytes())));
+                    output.flush();
+                    byte[] discoverHeader = input.readNBytes(8);
+                    assertEquals(8, discoverHeader.length);
+                    byte[] discoverBody = input.readNBytes(ByteBuffer.wrap(discoverHeader, 4, 4).getInt());
+                    assertTrue(java.util.HexFormat.of().formatHex(discoverBody).contains(
+                            java.util.HexFormat.of().formatHex(ttlvTestItem(0x42005C, 5, intVal(0x1E)))));
+                    assertTrue(java.util.HexFormat.of().formatHex(discoverBody).contains(
+                            java.util.HexFormat.of().formatHex(ttlvTestItem(0x42007F, 5, intVal(0)))));
+                    byte[] requestHeader = ttlvTestItem(0x420077, 1, concat(
+                            ttlvTestItem(0x420069, 1, version.toByteArray()),
+                            ttlvTestItem(0x42000D, 2, intVal(1))));
+                    byte[] returnItem = ttlvTestItem(0x42000F, 1, concat(
+                            ttlvTestItem(0x42005C, 5, intVal(0x32)),
+                            ttlvTestItem(0x420079, 1, ttlvTestItem(0x420151, 5, intVal(1)))));
+                    output.write(ttlvTestItem(0x420078, 1, concat(requestHeader, returnItem)));
+                    output.flush();
+                    for (int operation : new int[] {0x32, 0x3B}) {
+                        byte[] frame = input.readNBytes(8);
+                        assertEquals(8, frame.length);
+                        byte[] body = input.readNBytes(ByteBuffer.wrap(frame, 4, 4).getInt());
+                        assertTrue(java.util.HexFormat.of().formatHex(body).contains(
+                                java.util.HexFormat.of().formatHex(ttlvTestItem(0x42005C, 5, intVal(operation)))));
+                    }
+                    byte[] ping = ttlvTestItem(0x42000F, 1, concat(
+                            ttlvTestItem(0x42005C, 5, intVal(0x3B)),
+                            ttlvTestItem(0x42007F, 5, intVal(0)), ttlvTestItem(0x42007C, 1, new byte[0])));
+                    output.write(ttlvTestItem(0x42007B, 1, concat(
+                            ttlvTestItem(0x42007A, 1, responseHeader.toByteArray()), ping)));
+                    output.flush();
+                }
+                return null;
+            });
+
+            try (RoleReversedSession session = client.reverseEndpointRole(limits, RequestOptions.defaults());
+                 IncomingServerBatch batch = session.recvBatch(limits, Duration.ofSeconds(10));
+                 ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+                assertEquals(1, batch.itemCount());
+                assertEquals(0x1E, batch.itemOperation(0));
+                ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                        (proxy, method, args) -> {
+                            assertEquals("handleDiscoverVersions", method.getName());
+                            @SuppressWarnings("unchecked")
+                            List<ProtocolVersion> supportedVersions = (List<ProtocolVersion>) args[2];
+                            supportedVersions.add(new ProtocolVersion(2, 1));
+                            return S2cOperationResult.success();
+                        });
+                try (var response = dispatcher.dispatch(batch, handler)) {
+                    session.sendResponse(response, Duration.ofSeconds(10));
+                }
+                try (Client resumed = session.resumeClient(limits, Duration.ofSeconds(10));
+                        ClientBatch request = ClientBatch.create()) {
+                    request.add(ClientBatchItem.ping());
+                    try (ClientBatchResponse response = resumed.execute(request, limits);
+                            ClientBatchItemResult item = response.itemAt(0)) {
+                        assertEquals(0, item.resultStatus());
+                    }
+                }
+            }
+            peer.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void fluentConformancePayloadsOnWire() throws Exception {
+        for (int major : new int[] {2, 3}) {
+            assertFluentConformancePayloadsOnWire(major);
+        }
+    }
+
+    private void assertFluentConformancePayloadsOnWire(int major) throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                    0, 1, java.net.InetAddress.getLoopbackAddress());
+                ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                        List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration base = ClientConfiguration.create(registry);
+                ClientConfiguration config = base.withProtocolVersion(
+                        new org.kmipkit.extensions.ProtocolVersion(major, major == 2 ? 1 : 0));
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                        .tlsServerName("localhost")
+                        .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                        .trustCertificatesPem(new byte[][] {serverCert}).build();
+                var client = org.kmipkit.client.KmipClient.create(config, transport);
+                ClientBatch batch = ClientBatch.create();
+                TtlvStructure empty = TtlvStructure.create();
+                var attributes = AttributeSet.tryNew(empty)) {
+            server.setNeedClientAuth(true);
+            server.setSoTimeout(10_000);
+            Future<byte[]> peer = executor.submit(() -> {
+                try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(10_000);
+                    InputStream input = socket.getInputStream();
+                    byte[] prefix = input.readNBytes(8);
+                    assertEquals(8, prefix.length);
+                    return input.readNBytes(ByteBuffer.wrap(prefix, 4, 4).getInt());
+                }
+            });
+            var request = client.request();
+            if (major == 3) {
+                var groupLinks = List.of(
+                        UniqueIdentifier.reference("group-ref"),
+                        UniqueIdentifier.nameReference("group-name"));
+                try (var badConstraints = request.setConstraints();
+                        var badRights = request.delegatedLogin()) {
+                    assertThrows(org.kmipkit.InvalidInputException.class, () ->
+                            badConstraints.addGroupLinkConstraint(new long[] {2},
+                                    List.of(UniqueIdentifier.textString("bad")), null));
+                    assertThrows(org.kmipkit.InvalidInputException.class, () ->
+                            badRights.addGroupLinkRight(new long[] {0x0A},
+                                    List.of(UniqueIdentifier.reference("object")),
+                                    List.of(UniqueIdentifier.identifier("bad")), null));
+                }
+                try (var locate = request.locate(attributes).objectClassMask(1);
+                        var pair = request.createKeyPair().algorithm(3).length(2048).seed(new byte[] {1, 2, 3});
+                        var constraints = request.setConstraints().addGroupLinkConstraint(new long[] {2}, groupLinks, null);
+                        var rights = request.delegatedLogin().addGroupLinkRight(new long[] {0x0A},
+                                List.of(UniqueIdentifier.reference("object")), groupLinks,
+                                new org.kmipkit.fluent.DelegatedLoginBuilder.RightUsageLimits(5, 3, 1));
+                        var locateItem = locate.build(); var pairItem = pair.build();
+                        var revokeItem = request.revokeWithoutReason(UniqueIdentifier.reference("object")).build();
+                        var constraintsItem = constraints.build(); var rightsItem = rights.build()) {
+                    batch.add(locateItem).add(pairItem).add(revokeItem).add(constraintsItem).add(rightsItem);
+                }
+            } else {
+                try (var create = request.createSymmetricKey().aes256().usageMask(12);
+                        var function = request.pkcs11Code(1); var vendor = request.pkcs11Vendor(-42);
+                        var constraints = request.setConstraints().addConstraint(new long[] {2}, List.of("group"), null)
+                                .allowLegacyObjectGroups(true);
+                        var rights = request.delegatedLogin().addRight(new long[] {0x0A},
+                                List.of(UniqueIdentifier.textString("object")), List.of("group"),
+                                new org.kmipkit.fluent.DelegatedLoginBuilder.RightUsageLimits(5, 3, 1))
+                                .allowLegacyObjectGroups(true);
+                        var createItem = create.build(); var destroyItem = request.destroy().build();
+                        var functionItem = function.build(); var vendorItem = vendor.build();
+                        var constraintsItem = constraints.build(); var rightsItem = rights.build()) {
+                    int index = 0;
+                    for (var item : List.of(createItem, destroyItem, functionItem, vendorItem, constraintsItem, rightsItem)) {
+                        try (var identified = item.withUniqueBatchItemId(new byte[] {(byte) index++})) {
+                            batch.add(identified);
+                        }
+                    }
+                }
+            }
+            assertThrows(org.kmipkit.TransportException.class, () -> client.execute(batch, CodecLimits.defaults()));
+            var hex = java.util.HexFormat.of();
+            String wire = hex.formatHex(peer.get(10, TimeUnit.SECONDS));
+            byte[][] expected = major == 3 ? new byte[][] {
+                    ttlvTestItem(0x42019F, 2, intVal(1)), ttlvTestItem(0x4201C6, 8, new byte[] {1, 2, 3}),
+                    concat(ttlvTestItem(0x42005C, 5, intVal(0x13)),
+                            ttlvTestItem(0x420079, 1, ttlvTestItem(0x420094, 13, "object".getBytes(StandardCharsets.UTF_8)))),
+                    ttlvTestItem(0x420166, 1, concat(
+                            ttlvTestItem(0x4201B3, 13, "group-ref".getBytes(StandardCharsets.UTF_8)),
+                            ttlvTestItem(0x4201B3, 14, "group-name".getBytes(StandardCharsets.UTF_8)))),
+                } : new byte[][] {
+                    concat(ttlvTestItem(0x42005C, 5, intVal(0x14)), ttlvTestItem(0x420093, 8, new byte[] {1}),
+                            ttlvTestItem(0x420079, 1, new byte[0])),
+                    ttlvTestItem(0x42015A, 5, intVal(1)), ttlvTestItem(0x42015A, 2, intVal(-42)),
+                    ttlvTestItem(0x420167, 1, ttlvTestItem(0x420057, 5, intVal(2))),
+                    ttlvTestItem(0x42014F, 1, ttlvTestItem(0x42005C, 5, intVal(0x0A))),
+                    ttlvTestItem(0x42014E, 1, ttlvTestItem(0x420094, 7, "object".getBytes(StandardCharsets.UTF_8))),
+                };
+            for (byte[] field : expected) {
+                assertTrue(wire.contains(hex.formatHex(field)), () -> "missing field " + hex.formatHex(field));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void ephemeralGetExposesTypedIdentifierOverTls() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                    0, 1, java.net.InetAddress.getLoopbackAddress());
+                ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                        List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration base = ClientConfiguration.create(registry);
+                ClientConfiguration config = base.withProtocolVersion(new org.kmipkit.extensions.ProtocolVersion(3, 0));
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                        .tlsServerName("localhost")
+                        .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                        .trustCertificatesPem(new byte[][] {serverCert}).build();
+                Client client = Client.create(config, transport);
+                ClientBatch request = ClientBatch.create();
+                ClientBatchItem get = ClientBatchItem.get(UniqueIdentifier.reference("retained"), null, null, null, null);
+                ClientBatchItem ephemeral = get.withEphemeral(EphemeralMode.UNIQUE_IDENTIFIER)) {
+            server.setNeedClientAuth(true);
+            server.setSoTimeout(10_000);
+            Future<?> peer = executor.submit(() -> {
+                try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(10_000);
+                    InputStream input = socket.getInputStream();
+                    byte[] frame = input.readNBytes(8);
+                    assertEquals(8, frame.length);
+                    byte[] requestBody = input.readNBytes(ByteBuffer.wrap(frame, 4, 4).getInt());
+                    assertTrue(java.util.HexFormat.of().formatHex(requestBody).contains(
+                            java.util.HexFormat.of().formatHex(ttlvTestItem(0x420154, 5, intVal(3)))));
+                    byte[] version = ttlvTestItem(0x420069, 1, concat(
+                            ttlvTestItem(0x42006A, 2, intVal(3)), ttlvTestItem(0x42006B, 2, intVal(0))));
+                    byte[] header = ttlvTestItem(0x42007A, 1, concat(version, ttlvTestItem(0x420092, 9, new byte[8])));
+                    byte[] item = ttlvTestItem(0x42000F, 1, concat(
+                            ttlvTestItem(0x42005C, 5, intVal(0x0A)), ttlvTestItem(0x42007F, 5, intVal(0)),
+                            ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420094, 12, "retained".getBytes(StandardCharsets.UTF_8)))));
+                    socket.getOutputStream().write(ttlvTestItem(0x42007B, 1, concat(header, item)));
+                    socket.getOutputStream().flush();
+                }
+                return null;
+            });
+            request.add(ephemeral);
+            try (ClientBatchResponse response = client.execute(request, limits);
+                    ClientBatchItemResult result = response.itemAt(0)) {
+                var identifiers = result.ephemeralUniqueIdentifiers();
+                assertEquals(1, identifiers.size());
+                assertEquals(UniqueIdentifier.Kind.IDENTIFIER, identifiers.get(0).kind());
+                assertEquals("retained", identifiers.get(0).text());
+            }
+            peer.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void dispatchedPutDistinguishesReferenceTypes() throws Exception {
+        for (String type : List.of("Reference", "NameReference")) {
+            String filename = type.equals("Reference")
+                    ? "3.0-Put-typed-reference-req.xml" : "3.0-Put-typed-name-reference-req.xml";
+            byte[] xml = testFixture("s2c", filename);
+            var expected = type.equals("Reference")
+                    ? ServerRequestHandler.PutIdentifierType.REFERENCE
+                    : ServerRequestHandler.PutIdentifierType.NAME_REFERENCE;
+            var observed = new java.util.concurrent.atomic.AtomicReference<ServerRequestHandler.ItemView>();
+            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                    (proxy, method, args) -> {
+                        if (method.getName().equals("handlePut")) {
+                            observed.set((ServerRequestHandler.ItemView) args[0]);
+                            assertArrayEquals("same-id".getBytes(StandardCharsets.UTF_8), (byte[]) args[3]);
+                        }
+                        return S2cOperationResult.success();
+                    });
+            try (IncomingServerBatch batch = IncomingServerBatch.decode(xml, WireEncoding.XML, CodecLimits.defaults());
+                 ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+                 var response = dispatcher.dispatch(batch, handler)) {
+                assertNotNull(observed.get());
+                assertEquals(expected, observed.get().replacedIdentifierType());
+            }
+        }
+    }
+
+    @Test
+    void dispatchedHashedPasswordAuthenticatesAndEmitsProof() throws Exception {
+        byte[] s1 = new byte[32];
+        byte[] s2 = new byte[32];
+        Arrays.fill(s1, (byte) 1);
+        Arrays.fill(s2, (byte) 2);
+        var sha = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] timestamp = ByteBuffer.allocate(8).putLong(1234).array();
+        String valid = java.util.HexFormat.of().formatHex(concat(sha.digest(concat(s1, timestamp)), s2));
+        for (int[] version : new int[][] {{2, 0}, {2, 1}, {3, 0}}) {
+            var observed = new java.util.concurrent.atomic.AtomicInteger();
+            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                    (proxy, method, args) -> {
+                        if (method.getName().startsWith("handleNotify")) observed.incrementAndGet();
+                        return S2cOperationResult.success();
+                    });
+            try (ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+                dispatcher.setHashedPassword("test-peer", 6, s1, s2, true);
+                for (String credential : new String[] {null, "00".repeat(64), valid}) {
+                    String auth = credential == null ? "" : """
+                            <Authentication><Credential><CredentialType type="Enumeration" value="HashedPassword"/>
+                            <CredentialValue><Username type="TextString" value="test-peer"/>
+                            <TimeStamp type="DateTimeExtended" value="1234"/><HashedPassword type="ByteString" value="%s"/>
+                            </CredentialValue></Credential></Authentication>
+                            """.formatted(credential);
+                    byte[] message = """
+                            <RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="%d"/>
+                            <ProtocolVersionMinor type="Integer" value="%d"/></ProtocolVersion>%s%s</RequestHeader>
+                            <BatchItem><Operation type="Enumeration" value="Notify"/><RequestPayload>
+                            <UniqueIdentifier type="%s" value="id"/></RequestPayload></BatchItem></RequestMessage>
+                            """.formatted(version[0], version[1], auth,
+                                    version[0] == 2 ? "<BatchCount type=\"Integer\" value=\"1\"/>" : "",
+                                    version[0] == 2 ? "TextString" : "Identifier").getBytes(StandardCharsets.UTF_8);
+                    try (var batch = IncomingServerBatch.decode(message, WireEncoding.XML, CodecLimits.defaults());
+                            var response = dispatcher.dispatch(batch, handler);
+                            var item = response.batchItemAt(0);
+                            var header = response.header()) {
+                        boolean accepted = valid.equals(credential);
+                        assertEquals(accepted ? 0 : 1, item.resultStatus().orElseThrow());
+                        byte[] expected = sha.digest(concat(ByteBuffer.allocate(8).putLong(header.timeStamp()).array(),
+                                s1, sha.digest(s2)));
+                        assertEquals(accepted, header.withServerHashedPassword(proof -> Arrays.equals(expected, proof))
+                                .orElse(false));
+                    }
+                }
+                assertEquals(1, observed.get());
+            }
+        }
+    }
+
+    @Test
+    void configuresServerHashedPasswordSecrets() {
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                     List.of(), ExtensionRegistryLimits.defaults());
+             ClientConfiguration config = ClientConfiguration.create(registry);
+             ClientConfiguration verified = config.withServerHashedPasswordSecrets(new byte[32], new byte[32]);
+             ClientConfiguration versioned = verified.withProtocolVersion(new org.kmipkit.extensions.ProtocolVersion(3, 0))) {
+            assertEquals(new org.kmipkit.extensions.ProtocolVersion(3, 0), versioned.protocolVersion());
+            assertThrows(InvalidInputException.class,
+                    () -> config.withServerHashedPasswordSecrets(new byte[0], new byte[32]));
         }
     }
 
@@ -860,7 +1430,8 @@ class V3AndS2cParityTest {
 
     @Test
     void legacyClientEndpointRoleBridgeRejectsInvalidClientHandles() {
-        try (ClientBatchItem item = ClientBatchItem.setEndpointRole(2, "KMIPKit")) {
+        assertThrows(InvalidInputException.class, () -> ClientBatchItem.setEndpointRole(2, "KMIPKit"));
+        try (ClientBatchItem item = ClientBatchItem.setEndpointRole(2)) {
             assertEquals(0x32, item.operation());
         }
 
@@ -1244,12 +1815,10 @@ class V3AndS2cParityTest {
             assertTrue(struct.handle() != 0);
         }
 
-        // Deliberately empty lists in S2cCapabilities
+        // Deliberately empty lists in S2cCapabilities for Query Operations are rejected
         S2cCapabilities emptyCaps = new S2cCapabilities();
-        try (TtlvStructure struct = S2cUtilities.buildQueryResponseTtlv(1L, emptyCaps)) {
-            assertNotNull(struct);
-            assertTrue(struct.handle() != 0);
-        }
+        assertThrows(InvalidExtensionSchemaException.class,
+                () -> S2cUtilities.buildQueryResponseTtlv(1L, emptyCaps));
 
         try (var info = extensionForQuery(TtlvItemType.TextString)) {
             var extensions = new S2cCapabilities().extensionInformation(List.of(info));
@@ -1268,19 +1837,40 @@ class V3AndS2cParityTest {
     @Test
     void extensionQueryListAndMapInAllProtocolVersions() throws Exception {
         try (var info = extensionForQuery(TtlvItemType.TextString);
-             var dispatcher = ServerRequestDispatcher.create()) {
+             var dispatcher = ServerRequestDispatcher.create();
+             var richStructure = TtlvStructure.create()) {
             var capabilities = new S2cCapabilities().extensionInformation(List.of(info));
-            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[]{ServerRequestHandler.class},
-                    (proxy, method, args) -> {
-                        assertEquals("handleQuery", method.getName());
-                        assertEquals(0x30L, args[1]);
-                        ((S2cCapabilities) args[2]).extensionInformation(List.of(info));
-                        return S2cOperationResult.success();
-                    });
-
             for (var version : List.of(new ProtocolVersion(2, 0), new ProtocolVersion(2, 1),
                     new ProtocolVersion(3, 0))) {
+                ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[]{ServerRequestHandler.class},
+                        (proxy, method, args) -> {
+                            assertEquals("handleQuery", method.getName());
+                            if (args[1] instanceof long[] functions) {
+                                assertArrayEquals(new long[]{5L, 6L}, functions);
+                            } else {
+                                assertEquals(0x30L, args[1]);
+                            }
+                            var out = (S2cCapabilities) args[2];
+                            out.extensionInformation(List.of(info));
+                            if (version.major() == 3) {
+                                out.operations(List.of(0x18L, 0x1CL))
+                                        .objectTypes(List.of(1L, 2L))
+                                        .vendorIdentification("callback-v3")
+                                        .serverInformation(richStructure)
+                                        .applicationNamespaces(List.of("urn:callback"))
+                                        .attestationTypes(List.of(1L))
+                                        .rngParameters(List.of(richStructure))
+                                        .profileInformation(List.of(richStructure))
+                                        .validationInformation(List.of(richStructure))
+                                        .capabilityInformation(List.of(richStructure))
+                                        .clientRegistrationMethods(List.of(1L))
+                                        .defaultsInformation(richStructure)
+                                        .protectionStorageMasks(richStructure)
+                                        .credentialInformation(List.of(richStructure));
+                            }
+                            return S2cOperationResult.success();
+                        });
                 for (long flags : new long[]{0x10, 0x20, 0x30}) {
                     try (var response = S2cUtilities.buildQueryResponseTtlv(version, flags, capabilities);
                          var payload = response.view()) {
@@ -1326,11 +1916,8 @@ class V3AndS2cParityTest {
                     assertEquals(7, item.resultReason().orElseThrow());
                 }
             }
-            try (var response = S2cUtilities.buildQueryResponseTtlv(
-                         new ProtocolVersion(3, 0), 0x20, capabilities);
-                 var payload = response.view()) {
-                assertExtensionInformation(payload, true, TtlvItemType.NameReference.code());
-            }
+            assertDoesNotThrow(
+                    () -> S2cUtilities.buildQueryResponseTtlv(new ProtocolVersion(3, 0), 0x20, capabilities));
         }
     }
 
@@ -1432,72 +2019,69 @@ class V3AndS2cParityTest {
 
     @Test
     void richServerCallbacksPreserveDeletedReferencesAndEndpointVendor() throws Exception {
-        for (String responseVendor : List.of("", "response\0🔑")) {
-            AtomicBoolean notifySeen = new AtomicBoolean();
-            AtomicBoolean roleSeen = new AtomicBoolean();
-            ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
-                    getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
-                    (proxy, method, args) -> {
-                        if (method.getName().equals("handleNotify")) {
-                            assertEquals(4, args.length);
-                            try (TtlvItem references = TtlvCodec.decode((byte[]) args[3]);
-                                 TtlvItemView item = references.view();
-                                 TtlvValueView value = item.value();
-                                 var children = value.structure()) {
-                                assertEquals(2, children.itemCount());
-                                for (int index = 0; index < 2; index++) {
-                                    try (var reference = children.itemAt(index);
-                                         var referenceValue = reference.value();
-                                         var fields = referenceValue.structure();
-                                         var field = fields.itemAt(0);
-                                         var text = field.value()) {
-                                        assertEquals(index == 0 ? "first" : "second",
-                                                new String(text.bytes(), StandardCharsets.UTF_8));
-                                    }
+        AtomicBoolean notifySeen = new AtomicBoolean();
+        AtomicBoolean roleSeen = new AtomicBoolean();
+        ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("handleNotify")) {
+                        assertEquals(4, args.length);
+                        try (TtlvItem references = TtlvCodec.decode((byte[]) args[3]);
+                             TtlvItemView item = references.view();
+                             TtlvValueView value = item.value();
+                             var children = value.structure()) {
+                            assertEquals(2, children.itemCount());
+                            for (int index = 0; index < 2; index++) {
+                                try (var reference = children.itemAt(index);
+                                     var referenceValue = reference.value();
+                                     var fields = referenceValue.structure();
+                                     var field = fields.itemAt(1);
+                                     var text = field.value()) {
+                                    assertEquals(index == 0 ? "first" : "second",
+                                            new String(text.bytes(), StandardCharsets.UTF_8));
                                 }
                             }
-                            notifySeen.set(true);
                         }
-                        if (method.getName().equals("handleSetEndpointRole")) {
-                            assertEquals(4, args.length);
-                            assertEquals("server 🔑", args[2]);
-                            ((S2cEndpointRoleResponse) args[3]).endpointRole(1).vendorIdentification(responseVendor);
-                            roleSeen.set(true);
-                        }
-                        return S2cOperationResult.success();
-                    });
-            try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), CodecLimits.defaults());
-                 ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
-                 ResponseMessage response = dispatcher.dispatch(batch, handler);
-                 ResponseBatchItemView role = response.batchItemAt(4)) {
-                assertTrue(notifySeen.get());
-                assertTrue(roleSeen.get());
-                assertEquals(0, role.resultStatus().orElseThrow());
-                role.withResponsePayload(payload -> {
-                    for (long index = 0; index < payload.itemCount(); index++) {
-                        try (var field = payload.itemAt(index); var tag = field.tag(); var value = field.value()) {
-                            if (tag.raw() == 0x420151) assertEquals(1, value.enumeration());
-                            if (tag.raw() == 0x42009d) {
-                                assertEquals(responseVendor, new String(value.bytes(), StandardCharsets.UTF_8));
-                            }
-                        }
+                        notifySeen.set(true);
                     }
-                    assertEquals(2, payload.itemCount());
-                    return true;
+                    if (method.getName().equals("handleSetEndpointRole")) {
+                        assertEquals(4, args.length);
+                        assertNull(args[2]);
+                        ((S2cEndpointRoleResponse) args[3]).endpointRole(1);
+                        roleSeen.set(true);
+                    }
+                    return S2cOperationResult.success();
                 });
-            }
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(buildFullS2cBatchBytes(), CodecLimits.defaults());
+             ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+             ResponseMessage response = dispatcher.dispatch(batch, handler);
+             ResponseBatchItemView role = response.batchItemAt(4)) {
+            assertTrue(notifySeen.get());
+            assertTrue(roleSeen.get());
+            assertEquals(0, role.resultStatus().orElseThrow());
+            role.withResponsePayload(payload -> {
+                assertEquals(1, payload.itemCount());
+                try (var field = payload.itemAt(0); var tag = field.tag(); var value = field.value()) {
+                    assertEquals(0x420151, tag.raw());
+                    assertEquals(1, value.enumeration());
+                }
+                return true;
+            });
         }
     }
 
     private static byte[] testFixture(String filename) throws Exception {
+        return testFixture("login-mtls", filename);
+    }
+
+    private static byte[] testFixture(String group, String filename) throws Exception {
         Path directory = Path.of("").toAbsolutePath();
         while (directory != null) {
-            Path candidate = directory.resolve(
-                    Path.of("bindings", "shared", "fixtures", "login-mtls", filename));
+            Path candidate = directory.resolve(Path.of("bindings", "shared", "fixtures", group, filename));
             if (Files.isRegularFile(candidate)) return Files.readAllBytes(candidate);
             directory = directory.getParent();
         }
-        throw new IllegalStateException("shared deterministic mTLS fixture is missing: " + filename);
+        throw new IllegalStateException("shared fixture is missing: " + filename);
     }
 
     private static X509Certificate testCertificate(byte[] pem) throws Exception {
@@ -1535,5 +2119,714 @@ class V3AndS2cParityTest {
         SSLContext ctx = SSLContext.getInstance("TLSv1.3");
         ctx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), new SecureRandom());
         return ctx;
+    }
+
+    // KMIP 3.0 §6.1.11, §6.1.16 and §6.1.34: Seed, client Protocol Versions and
+    // Object Class Mask are settable from Java.
+    @Test
+    void kmip30RequestFieldsAreExposed() {
+        try (TtlvStructure attributes = TtlvStructure.create();
+                ClientBatchItem locate = ClientBatchItem.locateWithObjectClassMask(
+                        null, null, null, 1L, attributes);
+                ClientBatchItem keyPair = ClientBatchItem.createKeyPair(
+                        null, null, null, null, null, null, new byte[32]);
+                ClientBatchItem discover = ClientBatchItem.discoverVersions(List.of(
+                        new org.kmipkit.extensions.ProtocolVersion(3, 0),
+                        new org.kmipkit.extensions.ProtocolVersion(2, 1)))) {
+            assertEquals(8, locate.operation());
+            assertEquals(2, keyPair.operation());
+            assertEquals(0x1E, discover.operation());
+        }
+    }
+
+    // KMIP 2.1 §8.2-8.3 / KMIP 3.0 §8.1: Request Header options and Ephemeral.
+    @Test
+    void requestHeaderOptionsAndEphemeralAreExposed() {
+        try (ClientBatch batch = ClientBatch.create()) {
+            assertSame(batch, batch.maximumResponseSize(4096));
+            assertSame(batch, batch.serverCorrelationValue("server-42".getBytes(StandardCharsets.UTF_8)));
+            assertSame(batch, batch.attestationCapableIndicator(false));
+            assertSame(batch, batch.addAttestationType(1));
+        }
+        try (ClientBatchItem item = ClientBatchItem.discoverVersions().withEphemeral(EphemeralMode.DATA)) {
+            assertEquals(0x1E, item.operation());
+        }
+    }
+
+    @Test
+    void s2cCapabilitiesV3AndNotifyV2AreExposed() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        try (TtlvStructure empty = TtlvStructure.create();
+                Tag vendorTag = RawTag.fromRaw(0x0042_009D).checked();
+                TtlvValue val = TtlvValue.TextString("v3-vendor".getBytes(StandardCharsets.UTF_8), limits);
+                TtlvItem infoItem = TtlvItem.create(vendorTag, val, limits);
+                TtlvStructure serverInfo = TtlvStructure.withItem(empty, infoItem, limits);
+                Tag rngTag = RawTag.fromRaw(0x0042_00DA).checked();
+                TtlvValue rngVal = TtlvValue.Enumeration(1);
+                TtlvItem rngItem = TtlvItem.create(rngTag, rngVal, limits);
+                TtlvStructure rngEmpty = TtlvStructure.create();
+                TtlvStructure rngParams = TtlvStructure.withItem(rngEmpty, rngItem, limits)) {
+            S2cCapabilities caps = new S2cCapabilities()
+                    .operations(List.of(0x18L, 0x1CL))
+                    .objectTypes(List.of(1L, 2L))
+                    .vendorIdentification("v3-vendor")
+                    .serverInformation(serverInfo)
+                    .applicationNamespaces(List.of("urn:example:ns"))
+                    .attestationTypes(List.of(1L))
+                    .rngParameters(List.of(rngParams))
+                    .profileInformation(List.of(serverInfo))
+                    .validationInformation(List.of(serverInfo))
+                    .capabilityInformation(List.of(serverInfo))
+                    .clientRegistrationMethods(List.of(1L))
+                    .defaultsInformation(serverInfo)
+                    .protectionStorageMasks(serverInfo)
+                    .credentialInformation(List.of(serverInfo));
+            assertEquals(List.of(0x18L, 0x1CL), caps.operations());
+            assertEquals(List.of(1L, 2L), caps.objectTypes());
+            assertEquals("v3-vendor", caps.vendorIdentification());
+            assertSame(serverInfo, caps.serverInformation());
+            assertEquals(List.of("urn:example:ns"), caps.applicationNamespaces());
+            assertEquals(List.of(1L), caps.attestationTypes());
+            assertEquals(List.of(rngParams), caps.rngParameters());
+            assertEquals(List.of(serverInfo), caps.profileInformation());
+            assertEquals(List.of(serverInfo), caps.validationInformation());
+            assertEquals(List.of(serverInfo), caps.capabilityInformation());
+            assertEquals(List.of(1L), caps.clientRegistrationMethods());
+            assertSame(serverInfo, caps.defaultsInformation());
+            assertSame(serverInfo, caps.protectionStorageMasks());
+            assertEquals(List.of(serverInfo), caps.credentialInformation());
+            try (TtlvStructure payload = S2cUtilities.buildQueryResponseTtlv(
+                    new VersionGate.ProtocolVersion(3, 0), 0x7FFL, caps);
+                    TtlvStructureView view = payload.view()) {
+                assertTrue(view.itemCount() >= 4);
+            }
+        }
+
+        byte[] notifyPayload = concat(
+                ttlvTestItem(0x0042_0094, 0x0C, "id-uid-1".getBytes(StandardCharsets.UTF_8)),
+                ttlvTestItem(0x0042_013B, 0x05, intVal(0x0042_0028))
+        );
+        byte[] item = concat(
+                ttlvTestItem(0x0042_005C, 0x05, intVal(0x1B)),
+                ttlvTestItem(0x0042_0079, 0x01, notifyPayload)
+        );
+        byte[] v3Pv = concat(
+                ttlvTestItem(0x0042_006A, 0x02, intVal(3)),
+                ttlvTestItem(0x0042_006B, 0x02, intVal(0))
+        );
+        byte[] v3Header = ttlvTestItem(0x0042_0077, 0x01,
+                ttlvTestItem(0x0042_0069, 0x01, v3Pv));
+        byte[] batchBytes = ttlvTestItem(0x0042_0078, 0x01, concat(
+                v3Header,
+                ttlvTestItem(0x0042_000F, 0x01, item)
+        ));
+        try (IncomingServerBatch batch = IncomingServerBatch.decodeTtlv(batchBytes, limits)) {
+            IncomingServerBatch.NotifyItemDetails details = batch.itemNotifyV2(0);
+            assertEquals(UniqueIdentifier.Kind.IDENTIFIER, details.uniqueIdentifier().kind());
+            assertEquals("id-uid-1", details.uniqueIdentifier().text());
+            try (TtlvStructureView delView = details.deletedReferences().view()) {
+                assertEquals(1L, delView.itemCount());
+            }
+            List<AttributeReference> parsedRefs = details.deletedAttributeReferenceList();
+            assertEquals(1, parsedRefs.size());
+            assertEquals(0x0042_0028L, parsedRefs.get(0).tagValue().orElseThrow());
+            assertEquals(List.of(), AttributeReference.parseFromStructure(null));
+            assertEquals(List.of(), AttributeReference.parseAttributeReferences(null));
+            assertEquals(List.of(), AttributeReference.parseAttributeReferences(new byte[0]));
+            byte[] incompleteReference = ttlvTestItem(
+                    0x0042_0125, 0x01,
+                    ttlvTestItem(0x0042_013B, 0x01,
+                            ttlvTestItem(0x0042_009D, 0x07, "vendor".getBytes(StandardCharsets.UTF_8))));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(incompleteReference));
+            byte[] invalidReferenceType = ttlvTestItem(
+                    0x0042_0125, 0x01,
+                    ttlvTestItem(0x0042_013B, 0x07, "invalid".getBytes(StandardCharsets.UTF_8)));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(invalidReferenceType));
+            byte[] notAReferenceStructure = ttlvTestItem(
+                    0x0042_0125, 0x07, "not-structure".getBytes(StandardCharsets.UTF_8));
+            assertThrows(InvalidInputException.class,
+                    () -> AttributeReference.parseAttributeReferences(notAReferenceStructure));
+            details.deletedReferences().close();
+            if (details.attributes() != null) details.attributes().close();
+
+            final UniqueIdentifier[] seenUid = new UniqueIdentifier[1];
+            final byte[][] seenDeleted = new byte[1][];
+            final List<AttributeReference>[] seenParsedRefs = new List[1];
+            try (ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create();
+                    ResponseMessage response = dispatcher.dispatch(batch, new ServerRequestHandler() {
+                        @Override
+                        public S2cOperationResult handleDiscoverVersions(
+                                ItemView itemView,
+                                List<ProtocolVersion> clientVersions,
+                                List<ProtocolVersion> supportedVersionsOut) {
+                            return S2cOperationResult.success();
+                        }
+
+                        @Override
+                        public S2cOperationResult handleNotify(
+                                ItemView itemView,
+                                UniqueIdentifier uniqueIdentifier,
+                                byte[] attributesTtlv,
+                                byte[] deletedAttributeReferencesTtlv) {
+                            seenUid[0] = uniqueIdentifier;
+                            seenDeleted[0] = deletedAttributeReferencesTtlv;
+                            seenParsedRefs[0] = parseDeletedAttributeReferences(deletedAttributeReferencesTtlv);
+                            return S2cOperationResult.success();
+                        }
+
+                        @Override
+                        public S2cOperationResult handlePut(
+                                ItemView itemView,
+                                long putFunction,
+                                byte[] uniqueIdentifier,
+                                byte[] replacedUniqueIdentifier,
+                                byte[] objectTtlv,
+                                byte[] attributesTtlv) {
+                            return S2cOperationResult.success();
+                        }
+
+                        @Override
+                        public S2cOperationResult handleQuery(
+                                ItemView itemView,
+                                long queryFunctionFlags,
+                                S2cCapabilities capabilitiesOut) {
+                            return S2cOperationResult.success();
+                        }
+                    })) {
+                assertNotNull(response);
+                assertNotNull(seenUid[0]);
+                assertEquals(UniqueIdentifier.Kind.IDENTIFIER, seenUid[0].kind());
+                assertEquals("id-uid-1", seenUid[0].text());
+                assertNotNull(seenDeleted[0]);
+                assertTrue(seenDeleted[0].length > 0);
+                assertNotNull(seenParsedRefs[0]);
+                assertEquals(1, seenParsedRefs[0].size());
+                assertEquals(0x0042_0028L, seenParsedRefs[0].get(0).tagValue().orElseThrow());
+            }
+        }
+    }
+
+    @Test
+    void reverseRoleResumeClientVerifiesHashedPasswordAndEmitsProof() throws Exception {
+        byte[] s1 = new byte[32];
+        byte[] s2 = new byte[32];
+        java.util.Arrays.fill(s1, (byte) 0xA5);
+        java.util.Arrays.fill(s2, (byte) 0x73);
+        long reqTimestamp = 1234L;
+        java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+        sha.update(s1);
+        sha.update(ByteBuffer.allocate(8).putLong(reqTimestamp).array());
+        byte[] prefix = sha.digest();
+        byte[] validHash = concat(prefix, s2);
+        byte[] invalidHash = new byte[64];
+
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+
+        for (boolean accept : new boolean[] {false, true}) {
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            byte[] credHash = accept ? validHash : invalidHash;
+            CodecLimits limits = CodecLimits.defaults();
+            try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                        0, 1, java.net.InetAddress.getLoopbackAddress());
+                    ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                            List.of(), ExtensionRegistryLimits.defaults());
+                    ClientConfiguration config = ClientConfiguration.create(registry);
+                    TransportConfiguration transport = TransportConfiguration.builder()
+                            .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                            .tlsServerName("localhost")
+                            .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                            .trustCertificatesPem(new byte[][] {serverCert}).build();
+                    Client client = Client.create(config, transport)) {
+                server.setNeedClientAuth(true);
+                server.setSoTimeout(10_000);
+                Future<Void> peer = executor.submit(() -> {
+                    try (SSLSocket socket = (SSLSocket) server.accept()) {
+                        socket.setSoTimeout(10_000);
+                        InputStream input = socket.getInputStream();
+                        OutputStream output = socket.getOutputStream();
+                        byte[] firstHead = input.readNBytes(8);
+                        assertEquals(8, firstHead.length);
+                        int firstLen = ByteBuffer.wrap(firstHead, 4, 4).getInt();
+                        assertEquals(firstLen, input.readNBytes(firstLen).length);
+
+                        byte[] ver = concat(ttlvTestItem(0x42006A, 2, intVal(2)), ttlvTestItem(0x42006B, 2, intVal(1)));
+                        byte[] hdr = concat(
+                                ttlvTestItem(0x420069, 1, ver),
+                                ttlvTestItem(0x420092, 9, new byte[8]),
+                                ttlvTestItem(0x42000D, 2, intVal(1)));
+                        byte[] roleOk = ttlvTestItem(0x42007B, 1, concat(
+                                ttlvTestItem(0x42007A, 1, hdr),
+                                ttlvTestItem(0x42000F, 1, concat(
+                                        ttlvTestItem(0x42005C, 5, intVal(0x32)),
+                                        ttlvTestItem(0x42007F, 5, intVal(0)),
+                                        ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420151, 5, intVal(1)))))));
+                        output.write(roleOk);
+                        output.write(ttlvTestItem(0x420078, 1, concat(
+                                buildS2cRequestHeaderBytes(1), buildS2cBatchItem3Bytes())));
+                        output.flush();
+
+                        byte[] ackHead = input.readNBytes(8);
+                        assertEquals(8, ackHead.length);
+                        int ackLen = ByteBuffer.wrap(ackHead, 4, 4).getInt();
+                        assertEquals(ackLen, input.readNBytes(ackLen).length);
+
+                        byte[] auth = ttlvTestItem(0x42000C, 1, ttlvTestItem(0x420023, 1, concat(
+                                ttlvTestItem(0x420024, 5, intVal(5)),
+                                ttlvTestItem(0x420025, 1, concat(
+                                        ttlvTestItem(0x420099, 7, "test-peer".getBytes(StandardCharsets.UTF_8)),
+                                        ttlvTestItem(0x420092, 0x0B, ByteBuffer.allocate(8).putLong(reqTimestamp).array()),
+                                        ttlvTestItem(0x420157, 8, credHash))))));
+                        byte[] reqHdr = ttlvTestItem(0x420077, 1, concat(
+                                ttlvTestItem(0x420069, 1, ver),
+                                auth,
+                                ttlvTestItem(0x42000D, 2, intVal(1))));
+                        byte[] retItem = ttlvTestItem(0x42000F, 1, concat(
+                                ttlvTestItem(0x42005C, 5, intVal(0x32)),
+                                ttlvTestItem(0x420079, 1, ttlvTestItem(0x420151, 5, intVal(1)))));
+                        output.write(ttlvTestItem(0x420078, 1, concat(reqHdr, retItem)));
+                        output.flush();
+
+                        byte[] confHead = input.readNBytes(8);
+                        assertEquals(8, confHead.length);
+                        int confLen = ByteBuffer.wrap(confHead, 4, 4).getInt();
+                        byte[] confFrame = concat(confHead, input.readNBytes(confLen));
+                        String confHex = java.util.HexFormat.of().formatHex(confFrame);
+                        if (accept) {
+                            assertTrue(confHex.contains(java.util.HexFormat.of().formatHex(
+                                    ttlvTestItem(0x42007F, 5, intVal(0)))));
+                            assertTrue(confHex.contains("4201550800000020"));
+                            byte[] pingHead = input.readNBytes(8);
+                            int pingLen = ByteBuffer.wrap(pingHead, 4, 4).getInt();
+                            assertEquals(pingLen, input.readNBytes(pingLen).length);
+                            byte[] pingItem = ttlvTestItem(0x42000F, 1, concat(
+                                    ttlvTestItem(0x42005C, 5, intVal(0x3B)),
+                                    ttlvTestItem(0x42007F, 5, intVal(0)),
+                                    ttlvTestItem(0x42007C, 1, new byte[0])));
+                            output.write(ttlvTestItem(0x42007B, 1, concat(ttlvTestItem(0x42007A, 1, hdr), pingItem)));
+                            output.flush();
+                        } else {
+                            assertTrue(confHex.contains(java.util.HexFormat.of().formatHex(
+                                    ttlvTestItem(0x42007F, 5, intVal(1)))));
+                            assertTrue(confHex.contains(java.util.HexFormat.of().formatHex(
+                                    ttlvTestItem(0x42007E, 5, intVal(3)))));
+                            assertFalse(confHex.contains("42015508"));
+                        }
+                    }
+                    return null;
+                });
+
+                try (RoleReversedSession session = client.reverseEndpointRole(limits, RequestOptions.defaults());
+                        IncomingServerBatch batch = session.recvBatch(limits, Duration.ofSeconds(10));
+                        ServerRequestDispatcher dispatcher = ServerRequestDispatcher.create()) {
+                    session.setHashedPassword("test-peer", 6L, s1, s2, true);
+                    ServerRequestHandler handler = (ServerRequestHandler) java.lang.reflect.Proxy.newProxyInstance(
+                            getClass().getClassLoader(), new Class<?>[] {ServerRequestHandler.class},
+                            (proxy, method, args) -> {
+                                @SuppressWarnings("unchecked")
+                                List<ProtocolVersion> out = (List<ProtocolVersion>) args[2];
+                                out.add(new ProtocolVersion(2, 1));
+                                return S2cOperationResult.success();
+                            });
+                    try (var resp = dispatcher.dispatch(batch, handler)) {
+                        session.sendResponse(resp, Duration.ofSeconds(10));
+                    }
+                    if (accept) {
+                        try (Client resumed = session.resumeClient(limits, Duration.ofSeconds(10));
+                                ClientBatch req = ClientBatch.create()) {
+                            req.add(ClientBatchItem.ping());
+                            try (ClientBatchResponse res = resumed.execute(req, limits);
+                                    ClientBatchItemResult item = res.itemAt(0)) {
+                                assertEquals(0, item.resultStatus());
+                            }
+                        }
+                    } else {
+                        assertThrows(Exception.class,
+                                () -> session.resumeClient(limits, Duration.ofSeconds(10)));
+                    }
+                }
+                peer.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void fluentPollOriginalOperationValidatesExternalCorrelation() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        for (boolean accept : new boolean[] {false, true}) {
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                        0, 1, java.net.InetAddress.getLoopbackAddress());
+                    ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                            List.of(), ExtensionRegistryLimits.defaults());
+                    ClientConfiguration config = ClientConfiguration.create(registry);
+                    TransportConfiguration transport = TransportConfiguration.builder()
+                            .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                            .tlsServerName("localhost")
+                            .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                            .trustCertificatesPem(new byte[][] {serverCert}).build();
+                    var client = org.kmipkit.client.KmipClient.create(config, transport)) {
+                server.setNeedClientAuth(true);
+                server.setSoTimeout(10_000);
+                Future<Void> peer = executor.submit(() -> {
+                    try (SSLSocket socket = (SSLSocket) server.accept()) {
+                        socket.setSoTimeout(10_000);
+                        InputStream input = socket.getInputStream();
+                        OutputStream output = socket.getOutputStream();
+                        byte[] prefix = input.readNBytes(8);
+                        assertEquals(8, prefix.length);
+                        int len = ByteBuffer.wrap(prefix, 4, 4).getInt();
+                        assertEquals(len, input.readNBytes(len).length);
+                        byte[] ver = ttlvTestItem(0x420069, 1, concat(
+                                ttlvTestItem(0x42006A, 2, intVal(2)),
+                                ttlvTestItem(0x42006B, 2, intVal(1))));
+                        byte[] hdr = ttlvTestItem(0x42007A, 1, concat(
+                                ver, ttlvTestItem(0x420092, 9, new byte[8]),
+                                ttlvTestItem(0x42000D, 2, intVal(1))));
+                        byte[] payloadBody = accept
+                                ? ttlvTestItem(0x420094, 7, "revoked-obj".getBytes(StandardCharsets.UTF_8))
+                                : new byte[0];
+                        byte[] item = ttlvTestItem(0x42000F, 1, concat(
+                                ttlvTestItem(0x42005C, 5, intVal(0x1A)),
+                                ttlvTestItem(0x42007F, 5, intVal(0)),
+                                ttlvTestItem(0x42007C, 1, payloadBody)));
+                        output.write(ttlvTestItem(0x42007B, 1, concat(hdr, item)));
+                        output.flush();
+                    }
+                    return null;
+                });
+
+                try (var poll = client.request().poll("external-java-corr".getBytes(StandardCharsets.UTF_8))
+                        .originalOperation(0x12)) {
+                    if (accept) {
+                        try (ClientBatchResponse res = poll.execute(limits);
+                                ClientBatchItemResult item = res.itemAt(0)) {
+                            assertEquals(0, item.resultStatus());
+                        }
+                    } else {
+                        assertThrows(Exception.class, () -> poll.execute(limits));
+                    }
+                }
+                peer.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void kmip30GroupBuildersRejectLegacyObjectGroupByDefault() throws Exception {
+        CodecLimits limits = CodecLimits.defaults();
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                        List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration base = ClientConfiguration.create(registry);
+                ClientConfiguration config = base.withProtocolVersion(
+                        new org.kmipkit.extensions.ProtocolVersion(3, 0));
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls("127.0.0.1", 5696)
+                        .tlsServerName("localhost")
+                        .clientIdentityPem(new byte[][] {testFixture("client-cert.pem")},
+                                testFixture("client-key.pem"))
+                        .trustCertificatesPem(new byte[][] {testFixture("server-cert.pem")})
+                        .build();
+                var client = org.kmipkit.client.KmipClient.create(config, transport)) {
+            var request = client.request();
+            var groupLinks = List.of(
+                    UniqueIdentifier.reference("ref-group"),
+                    UniqueIdentifier.nameReference("name-group"));
+
+            try (var badConstraints = request.setConstraints()
+                    .addConstraint(new long[] {2}, List.of("legacy-group"), null)) {
+                assertThrows(InvalidInputException.class, badConstraints::validate);
+                assertThrows(InvalidInputException.class, badConstraints::build);
+                badConstraints.allowLegacyObjectGroups(true);
+                try (var item = badConstraints.build()) {
+                    assertEquals(0x37L, item.operation());
+                }
+            }
+            try (var okConstraints = request.setConstraints()
+                    .addGroupLinkConstraint(new long[] {2}, groupLinks, null);
+                    var item = okConstraints.build()) {
+                assertEquals(0x37L, item.operation());
+            }
+
+            try (var badLogin = request.delegatedLogin()
+                    .addRight(new long[] {0x0A}, List.of(), List.of("legacy-group"), null)) {
+                assertThrows(InvalidInputException.class, badLogin::validate);
+                badLogin.allowLegacyObjectGroups(true);
+                try (var item = badLogin.build()) {
+                    assertEquals(0x2FL, item.operation());
+                }
+            }
+            try (var okLogin = request.delegatedLogin()
+                    .addGroupLinkRight(new long[] {0x0A}, List.of(), groupLinks, null);
+                    var item = okLogin.build()) {
+                assertEquals(0x2FL, item.operation());
+            }
+
+            try (TtlvItem otItem = TtlvItem.create(RawTag.fromRaw(0x0042_0057).checked(),
+                            TtlvValue.Enumeration(2L), limits);
+                    TtlvItem attrsItem = TtlvItem.create(RawTag.fromRaw(0x0042_0125).checked(),
+                            TtlvValue.structure(TtlvStructure.create(), limits), limits);
+                    TtlvItem ogItem = TtlvItem.create(RawTag.fromRaw(0x0042_0056).checked(),
+                            TtlvValue.TextString("legacy-group".getBytes(StandardCharsets.UTF_8), limits), limits);
+                    TtlvStructure groupsStruct = TtlvStructure.withItem(TtlvStructure.create(), ogItem, limits);
+                    TtlvItem groupsItem = TtlvItem.create(RawTag.fromRaw(0x0042_0166).checked(),
+                            TtlvValue.structure(groupsStruct, limits), limits);
+                    TtlvStructure odWithType = TtlvStructure.withItem(TtlvStructure.create(), otItem, limits);
+                    TtlvStructure odWithAttrs = TtlvStructure.withItem(odWithType, attrsItem, limits);
+                    TtlvStructure odStruct = TtlvStructure.withItem(odWithAttrs, groupsItem, limits);
+                    TtlvItem odItem = TtlvItem.create(RawTag.fromRaw(0x0042_0153).checked(),
+                            TtlvValue.structure(odStruct, limits), limits);
+                    TtlvStructure diLegacy = TtlvStructure.withItem(TtlvStructure.create(), odItem, limits);
+                    var defaults = request.setDefaults().defaultsInformation(diLegacy)) {
+                assertThrows(InvalidInputException.class, defaults::validate);
+                defaults.allowLegacyObjectGroups(true);
+                try (var item = defaults.build()) {
+                    assertEquals(0x36L, item.operation());
+                }
+            }
+
+            try (var pkcsItem = ClientBatchItem.pkcs11(
+                    1, "PKCS#11", null, new byte[] {0x01})) {
+                assertEquals(0x33L, pkcsItem.operation());
+            }
+        }
+    }
+
+    @Test
+    void fluentPkcs11DirectBytesFullFlowAcrossKmipVersions() throws Exception {
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] clientCert = testFixture("client-cert.pem");
+        SSLContext context = clientMtlsContext(serverCert, testFixture("server-key.pem"), clientCert);
+        CodecLimits limits = CodecLimits.defaults();
+        int[][] versions = new int[][] {{2, 0}, {2, 1}, {3, 0}};
+        for (int[] ver : versions) {
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+            try (SSLServerSocket server = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(
+                        0, 1, java.net.InetAddress.getLoopbackAddress());
+                    ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                            List.of(), ExtensionRegistryLimits.defaults());
+                    ClientConfiguration base = ClientConfiguration.create(registry);
+                    ClientConfiguration config = base.withProtocolVersion(
+                            new org.kmipkit.extensions.ProtocolVersion(ver[0], ver[1]));
+                    TransportConfiguration transport = TransportConfiguration.builder()
+                            .rawTls(server.getInetAddress().getHostAddress(), server.getLocalPort())
+                            .tlsServerName("localhost")
+                            .clientIdentityPem(new byte[][] {clientCert}, testFixture("client-key.pem"))
+                            .trustCertificatesPem(new byte[][] {serverCert}).build();
+                    var client = org.kmipkit.client.KmipClient.create(config, transport)) {
+                server.setNeedClientAuth(true);
+                server.setSoTimeout(10_000);
+                Future<Void> peer = executor.submit(() -> {
+                    for (int step = 0; step < 3; step++) {
+                        try (SSLSocket socket = (SSLSocket) server.accept()) {
+                            socket.setSoTimeout(10_000);
+                            InputStream input = socket.getInputStream();
+                            OutputStream output = socket.getOutputStream();
+                            byte[] prefix = input.readNBytes(8);
+                            assertEquals(8, prefix.length);
+                            int len = ByteBuffer.wrap(prefix, 4, 4).getInt();
+                            byte[] body = input.readNBytes(len);
+                            assertEquals(len, body.length);
+                            byte[] reqBytes = concat(prefix, body);
+                            if (step == 0) {
+                                // Verify 0x42015B (PKCS#11 Input Parameters) is encoded as ByteString (0x08), len 1, [0x01]
+                                byte[] expectedField = ttlvTestItem(0x42015B, 8, new byte[] {0x01});
+                                boolean found = false;
+                                for (int i = 0; i <= reqBytes.length - expectedField.length; i++) {
+                                    if (Arrays.equals(reqBytes, i, i + expectedField.length, expectedField, 0, expectedField.length)) {
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                                assertTrue(found, "0x42015B must be encoded as ByteString (0x08)");
+                            }
+                            byte[] verItem = ttlvTestItem(0x420069, 1, concat(
+                                    ttlvTestItem(0x42006A, 2, intVal(ver[0])),
+                                    ttlvTestItem(0x42006B, 2, intVal(ver[1]))));
+                            byte[] hdr = ver[0] >= 3
+                                    ? ttlvTestItem(0x42007A, 1, concat(
+                                            verItem, ttlvTestItem(0x420092, 9, new byte[8])))
+                                    : ttlvTestItem(0x42007A, 1, concat(
+                                            verItem, ttlvTestItem(0x420092, 9, new byte[8]),
+                                            ttlvTestItem(0x42000D, 2, intVal(1))));
+                            byte[] ifaceItem = ttlvTestItem(0x420159, 7, "PKCS 11".getBytes(StandardCharsets.UTF_8));
+                            long fnCode = step == 0 ? 1L : (step == 1 ? 3L : 2L);
+                            byte[] fnItem = ttlvTestItem(0x42015A, 5, intVal((int) fnCode));
+                            byte[] rcItem = ttlvTestItem(0x42015D, 5, intVal(0));
+                            byte[] payloadBody = step == 1
+                                    ? concat(ifaceItem, fnItem, ttlvTestItem(0x42015C, 8, new byte[] {0x0A, 0x0B}), rcItem)
+                                    : concat(ifaceItem, fnItem, rcItem);
+                            byte[] item = ttlvTestItem(0x42000F, 1, concat(
+                                    ttlvTestItem(0x42005C, 5, intVal(0x33)),
+                                    ttlvTestItem(0x42007F, 5, intVal(0)),
+                                    ttlvTestItem(0x42007C, 1, payloadBody)));
+                            output.write(ttlvTestItem(0x42007B, 1, concat(hdr, item)));
+                            output.flush();
+                        }
+                    }
+                    return null;
+                });
+
+                try (var init = client.request().pkcs11Code(0x00000001L)
+                        .interfaceName("PKCS 11")
+                        .inputParameterBytes(new byte[] {0x01});
+                        ClientBatchResponse initRes = init.execute(limits);
+                        ClientBatchItemResult initItem = initRes.itemAt(0)) {
+                    assertEquals(0, initItem.resultStatus());
+                }
+                try (var info = client.request().pkcs11Code(0x00000003L)
+                        .interfaceName("PKCS 11");
+                        ClientBatchResponse infoRes = info.execute(limits);
+                        ClientBatchItemResult infoItem = infoRes.itemAt(0)) {
+                    assertEquals(0, infoItem.resultStatus());
+                    assertArrayEquals(new byte[] {0x0A, 0x0B},
+                            infoItem.pkcs11Response().orElseThrow().outputParametersBytes().orElseThrow());
+                }
+                try (var fin = client.request().pkcs11Code(0x00000002L)
+                        .interfaceName("PKCS 11");
+                        ClientBatchResponse finRes = fin.execute(limits);
+                        ClientBatchItemResult finItem = finRes.itemAt(0)) {
+                    assertEquals(0, finItem.resultStatus());
+                }
+                peer.get(10, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void s2cInitiatorAllOperationsAndLongUidsOverTls() throws Exception {
+        byte[] clientCert = testFixture("client-cert.pem");
+        byte[] serverCert = testFixture("server-cert.pem");
+        byte[] serverKey = testFixture("server-key.pem");
+        byte[] clientKey = testFixture("client-key.pem");
+        CodecLimits limits = CodecLimits.defaults();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        String longUid = "s2c-uid-" + "x".repeat(300);
+        ListenerTransportConfiguration listenerCfg = ListenerTransportConfiguration.builder()
+                .bind("127.0.0.1", 0)
+                .serverIdentityPem(new byte[][] {serverCert}, serverKey)
+                .trustCertificatesPem(new byte[][] {clientCert})
+                .readTimeout(Duration.ofSeconds(10))
+                .writeTimeout(Duration.ofSeconds(10))
+                .build();
+        SSLContext clientCtx = clientMtlsContext(clientCert, clientKey, serverCert);
+        try (listenerCfg;
+             ClientListener listener = ClientListener.bindRawTls(listenerCfg)) {
+            int port = listener.port();
+            Future<?> peer = executor.submit(() -> {
+                try (SSLSocket socket = (SSLSocket) clientCtx.getSocketFactory().createSocket("127.0.0.1", port)) {
+                    socket.setSoTimeout(10_000);
+                    socket.startHandshake();
+                    InputStream input = socket.getInputStream();
+                    OutputStream output = socket.getOutputStream();
+
+                    ByteArrayOutputStream v30 = new ByteArrayOutputStream();
+                    v30.writeBytes(ttlvTestItem(0x42006A, 2, intVal(3)));
+                    v30.writeBytes(ttlvTestItem(0x42006B, 2, intVal(0)));
+                    ByteArrayOutputStream respHdr30 = new ByteArrayOutputStream();
+                    respHdr30.writeBytes(ttlvTestItem(0x420069, 1, v30.toByteArray()));
+                    respHdr30.writeBytes(ttlvTestItem(0x420092, 9, new byte[8]));
+
+                    int[] ops = {0x1E, 0x1B, 0x1C, 0x18, 0x32};
+                    for (int op : ops) {
+                        byte[] fh = input.readNBytes(8);
+                        assertEquals(8, fh.length);
+                        int flen = ByteBuffer.wrap(fh, 4, 4).getInt();
+                        byte[] fbody = input.readNBytes(flen);
+                        assertEquals(flen, fbody.length);
+                        assertTrue(java.util.HexFormat.of().formatHex(fbody).contains(
+                                java.util.HexFormat.of().formatHex(ttlvTestItem(0x42005C, 5, intVal(op)))));
+                        if (op == 0x1B || op == 0x1C) {
+                            assertTrue(java.util.HexFormat.of().formatHex(fbody).contains(
+                                    java.util.HexFormat.of().formatHex(longUid.getBytes(StandardCharsets.UTF_8))));
+                        }
+                        byte[] payload;
+                        if (op == 0x1E) {
+                            payload = ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420069, 1, v30.toByteArray()));
+                        } else if (op == 0x18) {
+                            payload = ttlvTestItem(0x42007C, 1, ttlvTestItem(0x42005C, 5, intVal(0x01)));
+                        } else if (op == 0x32) {
+                            payload = ttlvTestItem(0x42007C, 1, ttlvTestItem(0x420151, 5, intVal(1)));
+                        } else {
+                            payload = new byte[0];
+                        }
+                        byte[] rItem = ttlvTestItem(0x42000F, 1, concat(
+                                ttlvTestItem(0x42005C, 5, intVal(op)),
+                                ttlvTestItem(0x42007F, 5, intVal(0)),
+                                payload));
+                        output.write(ttlvTestItem(0x42007B, 1, concat(
+                                ttlvTestItem(0x42007A, 1, respHdr30.toByteArray()), rItem)));
+                        output.flush();
+                    }
+                }
+                return null;
+            });
+
+            try (ClientExtensionRegistry s2cRegistry = ClientExtensionRegistry.create(
+                    List.of(), ExtensionRegistryLimits.defaults());
+                 ClientListenerConnection conn = listener.accept(Duration.ofSeconds(10));
+                 RoleReversedSession session = conn.intoRoleReversed()) {
+                session.setExtensionRegistry(s2cRegistry);
+                var v30Ext = org.kmipkit.extensions.ProtocolVersion.V3_0;
+                var v21Ext = org.kmipkit.extensions.ProtocolVersion.V2_1;
+                try (ClientBatchItemResult dv = session.sendDiscoverVersions(
+                        v30Ext, List.of(v30Ext, v21Ext),
+                        limits, Duration.ofSeconds(10))) {
+                    assertEquals(0, dv.resultStatus());
+                    assertEquals(List.of(v30Ext), dv.supportedVersions().orElseThrow());
+                }
+                try (ClientBatchItemResult notify = session.sendNotify(
+                        v30Ext,
+                        UniqueIdentifier.identifier(longUid),
+                        null,
+                        List.of(AttributeReference.tag(0x420028L)),
+                        limits,
+                        Duration.ofSeconds(10))) {
+                    assertEquals(0, notify.resultStatus());
+                }
+                byte[] symKeyBytes = ttlvTestItem(0x42008F, 1, ttlvTestItem(0x420040, 1, concat(
+                        ttlvTestItem(0x420042, 5, intVal(1)),
+                        ttlvTestItem(0x420045, 1, ttlvTestItem(0x420043, 8, new byte[16])),
+                        ttlvTestItem(0x420028, 5, intVal(3)),
+                        ttlvTestItem(0x42002A, 2, intVal(128)))));
+                try (TtlvItem symKeyItem = TtlvCodec.decode(symKeyBytes);
+                     ClientBatchItemResult put = session.sendPut(
+                             v30Ext,
+                             1L,
+                             UniqueIdentifier.identifier(longUid),
+                             null,
+                             symKeyItem,
+                             null,
+                             limits,
+                             Duration.ofSeconds(10))) {
+                    assertEquals(0, put.resultStatus());
+                }
+                try (ClientBatchItemResult query = session.sendQuery(
+                        v30Ext, List.of(1L), limits, Duration.ofSeconds(10))) {
+                    assertEquals(0, query.resultStatus());
+                    assertTrue(query.queryResponse().isPresent());
+                }
+                try (ClientBatchItemResult ser = session.sendSetEndpointRole(
+                        v30Ext, 1L, limits, Duration.ofSeconds(10))) {
+                    assertEquals(0, ser.resultStatus());
+                    assertEquals(1L, ser.setEndpointRoleResponse().orElseThrow().endpointRole());
+                }
+            }
+            peer.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

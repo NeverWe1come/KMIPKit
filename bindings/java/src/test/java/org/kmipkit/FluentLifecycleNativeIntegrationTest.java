@@ -80,7 +80,7 @@ final class FluentLifecycleNativeIntegrationTest {
                 AttributeSet attributes = AttributeSet.tryNew(attributesTtlv);
                 RevocationReason reason = RevocationReason.create(2, "scheduled rotation")) {
             CodecLimits limits = CodecLimits.defaults();
-            UniqueIdentifier identifier = UniqueIdentifier.textString("lifecycle-target");
+            UniqueIdentifier identifier = UniqueIdentifier.textString("fluent-id");
             client.request().revoke(null, reason).validate();
             assertThrows(InvalidInputException.class, () -> client.request().locate(null));
             Class<?>[] byId = {UniqueIdentifier.class, CodecLimits.class};

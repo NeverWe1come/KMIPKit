@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
-use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Value, ValueView};
+use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Value};
 
 use crate::{
     AttributeSet, KmipOperationResult, ObjectType, ProtocolCauseCategory, ProtocolError,
@@ -13,7 +13,7 @@ use crate::{
 };
 
 const CREATE_SPLIT_KEY_OPERATION: u32 = 0x0000_0028; // KMIP v2.1 §11.36, Table 470.
-const FAILURE: u32 = 1;
+const SUCCESS: u32 = 0;
 
 const OBJECT_TYPE: u32 = 0x0042_0057;
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
@@ -246,6 +246,12 @@ impl CreateSplitKeyRequest {
     }
 
     fn validate_client_policy(&self) -> Result<(), CreateSplitKeyError> {
+        if self.split_key_parts < 1 {
+            return Err(CreateSplitKeyError::InvalidSplitKeyParts);
+        }
+        if self.split_key_threshold < 1 || self.split_key_threshold > self.split_key_parts {
+            return Err(CreateSplitKeyError::InvalidSplitKeyThreshold);
+        }
         if self.split_key_method == SplitKeyMethod::POLYNOMIAL_SHARING_PRIME_FIELD
             && self.prime_field_size.is_none()
         {
@@ -256,6 +262,26 @@ impl CreateSplitKeyRequest {
     }
 
     fn validation_report(&self) -> ValidationReport {
+        if self.split_key_parts < 1 {
+            return crate::validation::request_issue_report(
+                "PAYLOAD-POLICY-P005",
+                "Split Key Parts",
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§6.1.12, Table 216",
+                },
+            );
+        }
+        if self.split_key_threshold < 1 || self.split_key_threshold > self.split_key_parts {
+            return crate::validation::request_issue_report(
+                "PAYLOAD-POLICY-P005",
+                "Split Key Threshold",
+                ValidationSourceRef::Oasis {
+                    document: "KMIP v2.1",
+                    reference: "§6.1.12, Table 216",
+                },
+            );
+        }
         if self.attributes_have_invalid_cardinality() {
             return crate::validation::request_issue_report(
                 "PAYLOAD-POLICY-P005",
@@ -326,9 +352,10 @@ pub struct CreateSplitKeyResponse {
 impl CreateSplitKeyResponse {
     /// Converts one validated Create Split Key response batch item.
     ///
-    /// A non-Failure result requires one or more Unique Identifier fields and
-    /// retains repeated values in their original wire order. Failure results
-    /// preserve the shared KMIP result without a response payload.
+    /// A Success result requires one or more Unique Identifier fields and
+    /// retains repeated values in their original wire order. Failure, Pending
+    /// and Undone results preserve the shared KMIP result; their identifiers
+    /// are kept when present but are not required.
     ///
     /// # Errors
     ///
@@ -347,15 +374,25 @@ impl CreateSplitKeyResponse {
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(CreateSplitKeyError::InvalidOperationResult)?;
 
-        if status.raw() == FAILURE {
+        if status.raw() != SUCCESS {
+            // Only Success is required to report the created objects; keep any
+            // identifiers a Pending or Undone payload happens to carry.
+            let unique_identifiers = item
+                .with_response_payload(|payload| {
+                    parse_success_payload(&payload, item.protocol_version()).ok()
+                })
+                .flatten()
+                .unwrap_or_default();
             return Ok(Self {
                 result,
-                unique_identifiers: Vec::new(),
+                unique_identifiers,
             });
         }
 
         let unique_identifiers = item
-            .with_response_payload(|payload| parse_non_failure_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(CreateSplitKeyError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -373,6 +410,26 @@ impl CreateSplitKeyResponse {
     #[must_use]
     pub fn unique_identifiers(&self) -> &[UniqueIdentifier] {
         &self.unique_identifiers
+    }
+
+    /// Validates that a successful response returns the exact number of split
+    /// key part identifiers requested by `Split Key Parts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CreateSplitKeyError::MalformedSuccessPayload`] if the response
+    /// succeeded with a count different from `expected_parts`.
+    pub fn validate_requested_parts(&self, expected_parts: i32) -> Result<(), CreateSplitKeyError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        let Ok(expected) = usize::try_from(expected_parts) else {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        };
+        if expected == 0 || self.unique_identifiers.len() != expected {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        }
+        Ok(())
     }
 }
 
@@ -396,10 +453,14 @@ pub enum CreateSplitKeyError {
     MissingResultStatus,
     /// The represented KMIP result violates the shared status/reason contract.
     InvalidOperationResult(ResultValidationError),
-    /// A non-Failure result has no Response Payload Structure.
+    /// A Success result has no Response Payload Structure.
     MissingSuccessPayload,
-    /// A non-Failure payload has no valid Unique Identifier field.
+    /// A Success payload has no valid Unique Identifier field.
     MalformedSuccessPayload,
+    /// `Split Key Parts` must be at least 1.
+    InvalidSplitKeyParts,
+    /// `Split Key Threshold` must be between 1 and `Split Key Parts`.
+    InvalidSplitKeyThreshold,
     /// `KMIPKit` client validation requires a caller value for the polynomial prime-field method.
     PolynomialMethodRequiresPrimeFieldSize,
 }
@@ -415,9 +476,13 @@ impl fmt::Display for CreateSplitKeyError {
                     "Create Split Key operation result is invalid: {cause}"
                 );
             }
-            Self::MissingSuccessPayload => "non-Failure Create Split Key result has no payload",
+            Self::MissingSuccessPayload => "successful Create Split Key result has no payload",
             Self::MalformedSuccessPayload => {
-                "non-Failure Create Split Key response payload is malformed"
+                "successful Create Split Key response payload is malformed"
+            }
+            Self::InvalidSplitKeyParts => "Create Split Key requires Split Key Parts >= 1",
+            Self::InvalidSplitKeyThreshold => {
+                "Create Split Key requires 1 <= Split Key Threshold <= Split Key Parts"
             }
             Self::PolynomialMethodRequiresPrimeFieldSize => {
                 "Create Split Key requires explicit Prime Field Size"
@@ -437,24 +502,28 @@ impl Error for CreateSplitKeyError {
 }
 
 fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
-fn parse_non_failure_payload(
+fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<Vec<UniqueIdentifier>, CreateSplitKeyError> {
-    let mut unique_identifiers = Vec::new();
+    let mut unique_identifiers: Vec<UniqueIdentifier> = Vec::new();
+    let mut seen_texts: std::collections::HashSet<String> =
+        std::collections::HashSet::with_capacity(payload.children().len());
     for field in payload.children() {
         if field.tag().raw() != UNIQUE_IDENTIFIER {
             continue;
         }
-        let identifier =
-            parse_unique_identifier(field).ok_or(CreateSplitKeyError::MalformedSuccessPayload)?;
+        let identifier = parse_unique_identifier(field, version)
+            .ok_or(CreateSplitKeyError::MalformedSuccessPayload)?;
+        let Some(text) = identifier.as_text() else {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        };
+        if !seen_texts.insert(text.to_owned()) {
+            return Err(CreateSplitKeyError::MalformedSuccessPayload);
+        }
         unique_identifiers.push(identifier);
     }
     if unique_identifiers.is_empty() {
@@ -463,13 +532,11 @@ fn parse_non_failure_payload(
     Ok(unique_identifiers)
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        _ => None,
-    })
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

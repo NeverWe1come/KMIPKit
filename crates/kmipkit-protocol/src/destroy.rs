@@ -99,9 +99,10 @@ impl DestroyResponse {
             });
         }
 
+        let version = item.protocol_version();
         let unique_identifier = item
             .with_response_payload(|payload| {
-                super::lifecycle::successful_response_identifier(&payload)
+                super::lifecycle::successful_response_identifier(&payload, version)
                     .ok_or(DestroyError::MalformedSuccessPayload)
             })
             .ok_or(DestroyError::MalformedSuccessPayload)??;

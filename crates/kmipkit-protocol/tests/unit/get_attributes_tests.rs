@@ -6,7 +6,7 @@
 
 use crate::{
     AttributeReference, GetAttributesRequest, GetAttributesResponse, ResponseBatchItemView,
-    ResponseMessage, ResultReason, ResultStatus,
+    ResponseMessage, ResultReason, ResultStatus, UniqueIdentifier,
 };
 use kmipkit_ttlv::{Item, ItemType, RawTag, Structure, Tag, Value, ValueView};
 
@@ -608,7 +608,7 @@ fn response_rejects_payloads_missing_required_fields_or_violating_table_224_shap
         Structure::new(),
         structure([item(ATTRIBUTES, Value::structure(Structure::new()))]),
         structure([
-            item(UNIQUE_IDENTIFIER, Value::integer(17)),
+            item(UNIQUE_IDENTIFIER, Value::byte_string(vec![17])),
             item(ATTRIBUTES, Value::structure(Structure::new())),
         ]),
         structure([
@@ -649,7 +649,7 @@ fn response_rejects_payloads_missing_required_fields_or_violating_table_224_shap
         let message = response_message(0, None, None, Some(payload));
         assert!(
             GetAttributesResponse::try_from_response_item(response_item(&message)).is_err(),
-            "only a Text String identifier followed by an optional Attributes Structure is accepted"
+            "only one Unique Identifier followed by an optional Attributes Structure is accepted"
         );
     }
 }
@@ -683,5 +683,48 @@ fn response_rejects_vendor_attribute_fields_outside_table_150_order() {
     assert!(
         GetAttributesResponse::try_from_response_item(response_item(&message)).is_err(),
         "a successful response cannot accept Table 150 members out of order"
+    );
+}
+
+// KMIP 2.1 §4.58 and KMIP 3.0 §4.68: Unique Identifier may be an ID Placeholder
+// Enumeration in requests and a KMIP 3.0 Identifier in responses.
+#[test]
+fn unique_identifier_keeps_its_exact_wire_encoding() {
+    let request = GetAttributesRequest::try_new(None, [])
+        .unwrap()
+        .with_unique_identifier(UniqueIdentifier::id_placeholder());
+    let payload = request.to_ttlv_payload().unwrap();
+    let encoded = &payload.view().children()[0];
+    assert_eq!(encoded.tag().raw(), UNIQUE_IDENTIFIER);
+    assert!(encoded.with_value(|value| matches!(value, ValueView::Enumeration(&1))));
+    assert_eq!(request.unique_identifier(), None);
+
+    let version = structure([
+        item(PROTOCOL_VERSION_MAJOR, Value::integer(3)),
+        item(PROTOCOL_VERSION_MINOR, Value::integer(0)),
+    ]);
+    let header = structure([
+        item(PROTOCOL_VERSION, Value::structure(version)),
+        item(TIME_STAMP, Value::date_time(1)),
+    ]);
+    let payload = structure([item(
+        UNIQUE_IDENTIFIER,
+        Value::identifier(OBJECT_IDENTIFIER.to_owned()),
+    )]);
+    let batch = structure([
+        item(OPERATION, Value::enumeration(GET_ATTRIBUTES_OPERATION)),
+        item(RESULT_STATUS, Value::enumeration(0)),
+        item(RESPONSE_PAYLOAD, Value::structure(payload)),
+    ]);
+    let message = ResponseMessage::try_from_ttlv(structure([
+        item(RESPONSE_HEADER, Value::structure(header)),
+        item(BATCH_ITEM, Value::structure(batch)),
+    ]))
+    .expect("valid KMIP 3.0 response fixture");
+    let response = GetAttributesResponse::try_from_response_item(response_item(&message)).unwrap();
+    assert_eq!(response.unique_identifier(), Some(OBJECT_IDENTIFIER));
+    assert_eq!(
+        response.unique_identifier_value(),
+        Some(&UniqueIdentifier::Identifier(OBJECT_IDENTIFIER.to_owned()))
     );
 }

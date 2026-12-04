@@ -1,7 +1,9 @@
 package org.kmipkit.fluent;
 
 import org.kmipkit.client.KmipClient;
+import org.kmipkit.extensions.AttributeSet;
 import org.kmipkit.extensions.ClientBatchItem;
+import org.kmipkit.extensions.ProtectionStorageMasks;
 import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.TtlvStructure;
 
@@ -34,9 +36,23 @@ public final class RekeyBuilder extends TypedOperationBuilder<RekeyBuilder> {
         attributes = replace(attributes, value);
         return this;
     }
+    public RekeyBuilder attributeSet(AttributeSet value) {
+        ensureOpen();
+        if (value == null) throw new org.kmipkit.InvalidInputException("attribute set is null");
+        try (TtlvStructure structure = value.asItems()) {
+            return attributes(structure);
+        }
+    }
     public RekeyBuilder protectionStorageMasks(TtlvStructure value) {
         protectionStorageMasks = replace(protectionStorageMasks, value);
         return this;
+    }
+    public RekeyBuilder protectionStorageMasks(ProtectionStorageMasks value) {
+        ensureOpen();
+        if (value == null) throw new org.kmipkit.InvalidInputException("protection storage masks is null");
+        try (TtlvStructure structure = value.toTtlv()) {
+            return protectionStorageMasks(structure);
+        }
     }
 
     @Override

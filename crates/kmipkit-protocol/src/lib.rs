@@ -26,6 +26,7 @@ mod attribute_types_generated;
 mod cancel;
 mod certify;
 mod check;
+mod constraint_right;
 mod create;
 mod create_key_pair;
 mod create_split_key;
@@ -142,12 +143,17 @@ pub use archive::{ArchiveError, ArchiveRequest, ArchiveResponse};
 pub use asynchronous::AsynchronousOperationError;
 pub use attribute::{
     Attribute, AttributeDefinition, AttributeSet, AttributeSetError, AttributeValueError,
-    AttributeView, CurrentAttribute, NewAttribute, UniqueIdentifierValue, UniqueIdentifierView,
+    AttributeView, CurrentAttribute, NewAttribute, ProtectionStorageMasks, UniqueIdentifierValue,
+    UniqueIdentifierView,
 };
 pub use attribute_reference::AttributeReference;
 pub use cancel::{CancelRequest, CancelResponse, CancellationResult};
 pub use certify::{CertifyError, CertifyRequest, CertifyResponse};
 pub use check::{CheckError, CheckRequest, CheckResponse};
+pub use constraint_right::{
+    RightUsageLimits, constraint_entry, constraint_entry_with_group_links, right_entry,
+    right_entry_with_group_links,
+};
 pub use create::{CreateError, CreateRequest, CreateResponse, ObjectType, UniqueIdentifier};
 pub use create_key_pair::{CreateKeyPairError, CreateKeyPairRequest, CreateKeyPairResponse};
 pub use create_split_key::{
@@ -160,12 +166,17 @@ pub use credential::{
     HashedPasswordTimestampSequenceError, Nonce, OneTimePasswordCredential, OpaqueTtlv,
     SecretBytes, SecretText, TicketCredential, UsernameAndPasswordCredential,
 };
+#[doc(hidden)]
+pub use cryptographic_operation::validate_multipart_init_correlation_value;
 pub use cryptographic_operation::{
     CryptographicAlgorithm, CryptographicOperationError, CryptographicOperationErrorKind,
     CryptographicOperationResponseContext, DigitalSignatureAlgorithm, HashingAlgorithm,
     ValidityIndicator, VerificationResponseContext,
 };
-pub use cryptographic_parameters::{CryptographicParameters, CryptographicParametersBuilder};
+pub use cryptographic_parameters::{
+    CryptographicParameters, CryptographicParametersBuilder,
+    validate_cryptographic_parameters_for_version,
+};
 pub use decrypt::{DecryptError, DecryptRequest, DecryptResponse};
 pub use delegated_login::{DelegatedLoginError, DelegatedLoginRequest, DelegatedLoginResponse};
 pub use delete_attribute::{DeleteAttributeError, DeleteAttributeRequest, DeleteAttributeResponse};
@@ -183,7 +194,10 @@ pub use enums::{
 };
 pub use error::{ProtocolCauseCategory, ProtocolError, ProtocolErrorKind};
 pub use export::{ExportError, ExportRequest, ExportResponse};
-pub use get::{GetError, GetRequest, GetResponse, KeyCompressionType, KeyFormatType, KeyWrapType};
+pub use get::{
+    GetError, GetRequest, GetResponse, KeyCompressionType, KeyFormatType, KeyWrapType,
+    RequestedCryptoParamValue, RequestedKeyWrappingSpec,
+};
 pub use get_attribute_list::{
     GetAttributeListError, GetAttributeListRequest, GetAttributeListResponse,
 };
@@ -199,17 +213,25 @@ pub use join_split_key::{
     JoinSplitKeyError, JoinSplitKeyRequest, JoinSplitKeyResponse, SplitKeyReference,
 };
 pub use kem::{
-    DeactivateRequest, DeactivateResponse, DecapsulateRequest, DecapsulateResponse,
-    EncapsulateRequest, EncapsulateResponse,
+    DeactivateRequest, DeactivateResponse, DeactivationReason, DecapsulateRequest,
+    DecapsulateResponse, EncapsulateRequest, EncapsulateResponse,
 };
-pub use key_block::{KeyBlock, KeyBlockValue, KeyValue};
+pub use key_block::{
+    KeyBlock, KeyBlockValue, KeyValue, is_valid_cryptographic_algorithm_for_version,
+    is_valid_key_compression_type, is_valid_key_format_type_for_version,
+};
 pub use key_material::{
-    KeyMaterial, TransparentDhPrivateKey, TransparentDhPublicKey, TransparentDsaPrivateKey,
-    TransparentDsaPublicKey, TransparentEcPrivateKey, TransparentEcPublicKey,
-    TransparentRsaPrivateKey, TransparentRsaPublicKey, TransparentSymmetricKey,
-    expected_key_material_item_type,
+    KeyMaterial, SeedPrivateKey, TransparentDhPrivateKey, TransparentDhPublicKey,
+    TransparentDsaPrivateKey, TransparentDsaPublicKey, TransparentEcPrivateKey,
+    TransparentEcPublicKey, TransparentRsaPrivateKey, TransparentRsaPublicKey,
+    TransparentSymmetricKey, expected_key_material_item_type,
 };
-pub use key_wrapping::{EncryptionKeyInformation, KeyWrappingData, MacSignatureKeyInformation};
+pub use key_wrapping::{
+    EncryptionKeyInformation, KeyWrappingData, KeyWrappingSpecification,
+    MacSignatureKeyInformation, is_valid_encoding_option,
+    is_valid_key_information_identifier_type_for_version, is_valid_wrapping_method,
+    validate_key_wrapping_by_method, validate_key_wrapping_specification_structure,
+};
 pub use kmip30_operations::{
     CreateCredentialObject, CreateCredentialRequest, CreateCredentialResponse, CreateGroupRequest,
     CreateGroupResponse, CreateUserRequest, CreateUserResponse, Kmip30OperationError,
@@ -223,7 +245,7 @@ pub use locate::{
     StorageStatusMask,
 };
 pub use log::{LogError, LogRequest, LogResponse};
-pub use login::{LoginError, LoginRequest, LoginResponse};
+pub use login::{LoginError, LoginRequest, LoginResponse, UsageLimits};
 pub use logout::{LogoutError, LogoutRequest, LogoutResponse};
 pub use mac::{MacError, MacRequest, MacResponse};
 pub use mac_verify::{MacVerifyError, MacVerifyRequest, MacVerifyResponse};
@@ -242,8 +264,12 @@ pub use object_class::ObjectClass;
 pub use obtain_lease::{ObtainLeaseError, ObtainLeaseRequest, ObtainLeaseResponse};
 pub use operation_data::OperationData;
 pub use ping::{PingError, PingRequest, PingResponse};
-pub use pkcs11::{Pkcs11Error, Pkcs11Request, Pkcs11Response};
-pub use poll::{PollRequest, PollResponse};
+pub use pkcs11::{Pkcs11Error, Pkcs11Function, Pkcs11Request, Pkcs11Response};
+pub use poll::{
+    PollRequest, PollResponse, ephemeral_response_identifier, validate_ephemeral_expected_uid,
+    validate_ephemeral_response_identifiers, validate_ephemeral_response_identifiers_for_version,
+    validate_ephemeral_response_payload, validate_ephemeral_response_payload_for_version,
+};
 pub use process::{ProcessRequest, ProcessResponse};
 pub use profile::{
     ProfileEvidenceReadiness, ProfileEvidenceRecord, ProfileObjectState, ProfileReadiness,
@@ -277,7 +303,9 @@ pub use server_to_client::{
 };
 pub use set_attribute::{SetAttributeError, SetAttributeRequest, SetAttributeResponse};
 pub use set_constraints::{SetConstraintsError, SetConstraintsRequest, SetConstraintsResponse};
-pub use set_defaults::{SetDefaultsError, SetDefaultsRequest, SetDefaultsResponse};
+pub use set_defaults::{
+    DefaultsInformation, ObjectDefaults, SetDefaultsError, SetDefaultsRequest, SetDefaultsResponse,
+};
 pub use set_endpoint_role::{
     ENDPOINT_ROLE_TAG, EndpointRole, SET_ENDPOINT_ROLE_OPERATION, SetEndpointRoleError,
     SetEndpointRoleRequest, SetEndpointRoleResponse, VENDOR_IDENTIFICATION_TAG,
@@ -293,9 +321,12 @@ pub use system_credential_objects::{
 pub use ticket::{Ticket, TicketType, TicketValidationError, TicketValidationErrorKind};
 pub use validate::{ValidateError, ValidateRequest, ValidateResponse};
 pub use validation::{
-    NestedStructureSchema, RequestPayloadSchema, ValidateKmipRequest, ValidationCode,
-    ValidationIssue, ValidationPath, ValidationPathSegment, ValidationReport, ValidationSchema,
-    ValidationSeverity, ValidationSourceRef, validate_structure,
+    Kmip30GroupCompatibility, NestedStructureSchema, RequestPayloadSchema, ValidateKmipRequest,
+    ValidationCode, ValidationIssue, ValidationPath, ValidationPathSegment, ValidationReport,
+    ValidationSchema, ValidationSeverity, ValidationSourceRef,
+    validate_operation_payload_for_version,
+    validate_operation_payload_for_version_with_group_compatibility, validate_structure,
+    validate_structure_for_version, validate_structure_for_version_with_group_compatibility,
 };
 pub use version_codec::{CodecContext, VersionedCodec};
 pub use version_gate::{VersionGate, VersionGateError};

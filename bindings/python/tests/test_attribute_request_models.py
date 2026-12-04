@@ -171,8 +171,7 @@ def test_attribute_request_factories_reject_wrong_typed_arguments() -> None:
     reference = extensions.AttributeReference.tag(0x0042_0022)
     with pytest.raises(errors.InvalidInputError):
         attribute_operations._validate_identifier(object())  # type: ignore[arg-type]
-    with pytest.raises(errors.InvalidInputError):
-        attribute_operations._validate_identifier(extensions.UniqueIdentifier.integer(7))
+    attribute_operations._validate_identifier(extensions.UniqueIdentifier.integer(7))
 
     with pytest.raises(errors.InvalidInputError):
         attribute_operations.AddAttributeRequest.create(None, None)  # type: ignore[arg-type]

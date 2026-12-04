@@ -1445,6 +1445,20 @@ public final class KmipValues {
         public static final long PROCESS = 0x0000003AL;
         /** Ping; KMIPKIT-ELEM-ENUM-VALUE-OPERATION-PING-0000003B; KMIPKIT-SRC-spec §11.36. */
         public static final long PING = 0x0000003BL;
+        /** Create Group; KMIP 3.0 §11.37, Table 584. */
+        public static final long CREATE_GROUP = 0x0000003CL;
+        /** Obliterate; KMIP 3.0 §11.37, Table 584. */
+        public static final long OBLITERATE = 0x0000003DL;
+        /** Create User; KMIP 3.0 §11.37, Table 584. */
+        public static final long CREATE_USER = 0x0000003EL;
+        /** Create Credential; KMIP 3.0 §11.37, Table 584. */
+        public static final long CREATE_CREDENTIAL = 0x0000003FL;
+        /** Deactivate; KMIP 3.0 §11.37, Table 584. */
+        public static final long DEACTIVATE = 0x00000040L;
+        /** Encapsulate; KMIP 3.0 §11.37, Table 584. */
+        public static final long ENCAPSULATE = 0x00000041L;
+        /** Decapsulate; KMIP 3.0 §11.37, Table 584. */
+        public static final long DECAPSULATE = 0x00000042L;
         /** Returns the assigned catalog name, or null for an unknown raw value. */
         public static String name(long raw) {
             if (raw < 0 || raw > 0xFFFF_FFFFL) return null;
@@ -1508,6 +1522,13 @@ public final class KmipValues {
                 case 0x00000039 -> "Query Asynchronous Requests";
                 case 0x0000003A -> "Process";
                 case 0x0000003B -> "Ping";
+                case 0x0000003C -> "Create Group";
+                case 0x0000003D -> "Obliterate";
+                case 0x0000003E -> "Create User";
+                case 0x0000003F -> "Create Credential";
+                case 0x00000040 -> "Deactivate";
+                case 0x00000041 -> "Encapsulate";
+                case 0x00000042 -> "Decapsulate";
                 default -> null;
             };
         }
@@ -4143,6 +4164,22 @@ public final class KmipValues {
             default -> null;
         };
     }
+    /** Data; kmip-3.0 §11.21, Table 565. */
+    public static final long V3_0_EPHEMERAL_DATA = 0x00000001L;
+    /** Empty; kmip-3.0 §11.21, Table 565. */
+    public static final long V3_0_EPHEMERAL_EMPTY = 0x00000002L;
+    /** Unique Identifier; kmip-3.0 §11.21, Table 565. */
+    public static final long V3_0_EPHEMERAL_UNIQUE_IDENTIFIER = 0x00000003L;
+    /** Returns the KMIP v3.0 Ephemeral name, or null for an unassigned value. */
+    public static String v3_0EphemeralName(long raw) {
+        if (raw < 0 || raw > 0xFFFF_FFFFL) return null;
+        return switch ((int) raw) {
+            case 0x00000001 -> "Data";
+            case 0x00000002 -> "Empty";
+            case 0x00000003 -> "Unique Identifier";
+            default -> null;
+        };
+    }
     /** Unspecified; kmip-3.0 §11.14, Table 554. */
     public static final long V3_0_DEACTIVATION_REASON_CODE_UNSPECIFIED = 0x00000001L;
     /** Deactivation Date; kmip-3.0 §11.14, Table 554. */
@@ -4326,6 +4363,8 @@ public final class KmipValues {
             default -> null;
         };
     }
+    /** Re-Provision; kmip-3.0 §11.60, Table 607. */
+    public static final long V3_0_UNIQUE_IDENTIFIER_RE_PROVISION = 0x00000012L;
     /** Create User; kmip-3.0 §11.60, Table 607. */
     public static final long V3_0_UNIQUE_IDENTIFIER_CREATE_USER = 0x00000013L;
     /** Create Group; kmip-3.0 §11.60, Table 607. */
@@ -4336,6 +4375,7 @@ public final class KmipValues {
     public static String v3_0UniqueIdentifierName(long raw) {
         if (raw < 0 || raw > 0xFFFF_FFFFL) return null;
         return switch ((int) raw) {
+            case 0x00000012 -> "Re-Provision";
             case 0x00000013 -> "Create User";
             case 0x00000014 -> "Create Group";
             case 0x00000015 -> "Create Credential";
@@ -4528,15 +4568,5 @@ public final class KmipValues {
             case 0x004201CB -> "Performs CRL Checks";
             default -> null;
         };
-    }
-
-    /** Named KMIP 3.0 values for Ephemeral Mode. */
-    public static final long V3_0_EPHEMERAL_MODE_NO = EphemeralMode.NO;
-    public static final long V3_0_EPHEMERAL_MODE_IMMEDIATE = EphemeralMode.IMMEDIATE;
-    public static final long V3_0_EPHEMERAL_MODE_RETAIN_ON_FAILURE = EphemeralMode.RETAIN_ON_FAILURE;
-
-    /** Returns the assigned KMIP 3.0 Ephemeral Mode catalog name, or null for an unknown raw value. */
-    public static String v3_0EphemeralModeName(long raw) {
-        return EphemeralMode.name(raw);
     }
 }

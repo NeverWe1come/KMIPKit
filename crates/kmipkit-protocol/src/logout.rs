@@ -80,10 +80,12 @@ impl LogoutResponse {
         }
         let result = logout_operation_result(item)?;
         if result.status().raw() == SUCCESS {
-            let member_count = item
-                .with_response_payload(|payload| payload.children().len())
+            let valid = item
+                .with_response_payload(|payload| {
+                    crate::attribute::is_empty_or_extension_only_payload(&payload)
+                })
                 .ok_or(LogoutError::MissingResponsePayload)?;
-            if member_count != 0 {
+            if !valid {
                 return Err(LogoutError::MalformedResponsePayload);
             }
         }

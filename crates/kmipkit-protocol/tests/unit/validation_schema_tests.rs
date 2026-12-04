@@ -1,6 +1,9 @@
 use kmipkit_ttlv::{Item, RawTag, Structure, Value};
 
-use crate::{NestedStructureSchema, RequestPayloadSchema, ValidationSchema, validate_structure};
+use crate::{
+    NestedStructureSchema, ProtocolVersion, RequestPayloadSchema, ValidationSchema,
+    validate_operation_payload_for_version, validate_structure,
+};
 
 const OBJECT_TYPE: u32 = 0x0042_0057;
 const ATTRIBUTES: u32 = 0x0042_0125;
@@ -66,6 +69,68 @@ fn create_schema() -> ValidationSchema {
 }
 
 #[test]
+fn numeric_operation_dispatch_covers_versions_and_kmip_30_credential_shape() {
+    let empty = Structure::new();
+    for operation in 1..=0x42 {
+        let _ =
+            validate_operation_payload_for_version(operation, &empty.view(), ProtocolVersion::V2_1);
+        let _ =
+            validate_operation_payload_for_version(operation, &empty.view(), ProtocolVersion::V3_0);
+    }
+    let _ =
+        validate_operation_payload_for_version(0xffff_ffff, &empty.view(), ProtocolVersion::V3_0);
+
+    let malformed_credential = structure([
+        item(0x0042_0023, Value::text_string("wrong type".to_owned())),
+        item(ATTRIBUTES, Value::structure(Structure::new())),
+        item(0x0042_005B, Value::structure(Structure::new())),
+    ]);
+    let credential_report = validate_operation_payload_for_version(
+        0x0000_003F,
+        &malformed_credential.view(),
+        ProtocolVersion::V3_0,
+    );
+    let credential_rules = credential_report
+        .issues()
+        .iter()
+        .map(|issue| issue.code().as_str())
+        .collect::<Vec<_>>();
+    assert!(credential_rules.contains(&"PAYLOAD-RULE-R315"));
+    assert!(credential_rules.contains(&"PAYLOAD-RULE-R317"));
+
+    let query_with_object_groups = structure([item(0x0042_0166, Value::enumeration(1))]);
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V3_0] {
+        let report = validate_operation_payload_for_version(
+            0x0000_0018,
+            &query_with_object_groups.view(),
+            version,
+        );
+        assert!(
+            report
+                .issues()
+                .iter()
+                .any(|issue| issue.code().as_str() == "PAYLOAD-RULE-R134")
+        );
+    }
+
+    let malformed_seed = structure([
+        item(UNIQUE_IDENTIFIER, Value::text_string("seed-key".to_owned())),
+        item(0x0042_01C6, Value::integer(9)),
+    ]);
+    let seed_report = validate_operation_payload_for_version(
+        0x0000_0002,
+        &malformed_seed.view(),
+        ProtocolVersion::V3_0,
+    );
+    assert!(
+        seed_report
+            .issues()
+            .iter()
+            .any(|issue| issue.code().as_str() == "PAYLOAD-RULE-R318")
+    );
+}
+
+#[test]
 fn encrypt_payload_recursively_validates_known_cryptographic_parameter_fields() {
     let parameters = structure([item(
         HASHING_ALGORITHM,
@@ -110,7 +175,7 @@ fn cryptographic_parameters_require_iv_and_gcm_tag_lengths_when_mode_requires_th
         .iter()
         .map(|issue| issue.path().to_string())
         .collect::<Vec<_>>();
-    assert_eq!(paths, ["IV Length", "Tag Length"]);
+    assert_eq!(paths, ["Tag Length"]);
     assert!(
         report
             .issues()
@@ -337,7 +402,8 @@ fn key_wrapping_specification_requires_key_information_but_allows_both_forms() {
 }
 
 #[test]
-fn key_information_requires_text_string_unique_identifier() {
+fn key_information_requires_a_valid_unique_identifier_encoding() {
+    // KMIP 2.1 §3.3: Text String; KMIP 3.0 §3.3 adds Enumeration and Integer.
     for (schema, table) in [
         (NestedStructureSchema::EncryptionKeyInformation, "Table 16"),
         (
@@ -347,8 +413,8 @@ fn key_information_requires_text_string_unique_identifier() {
     ] {
         for information in [
             structure([]),
-            structure([item(UNIQUE_IDENTIFIER, Value::enumeration(7))]),
-            structure([item(UNIQUE_IDENTIFIER, Value::integer(7))]),
+            structure([item(UNIQUE_IDENTIFIER, Value::byte_string(vec![7]))]),
+            structure([item(UNIQUE_IDENTIFIER, Value::boolean(true))]),
         ] {
             let report =
                 validate_structure(&information.view(), Some(ValidationSchema::Nested(schema)));
@@ -723,7 +789,7 @@ fn query_async_requests_recursively_checks_operation_value_type() {
 }
 
 #[test]
-fn pkcs11_request_schema_recursively_checks_interface_structure() {
+fn pkcs11_request_schema_rejects_wrapped_interface() {
     let payload = structure([
         item(
             PKCS11_INTERFACE,
@@ -743,14 +809,14 @@ fn pkcs11_request_schema_recursively_checks_interface_structure() {
     );
 
     assert!(report.issues().iter().any(|issue| {
-        issue.code().as_str() == "PAYLOAD-RULE-R260"
-            && issue.path().to_string() == "Request Payload.PKCS#11 Interface.PKCS#11 Interface"
-            && issue.source().to_string() == "KMIP v2.1 §7.28, Table 380"
+        issue.code().as_str() == "PAYLOAD-RULE-R127"
+            && issue.path().to_string() == "Request Payload.PKCS#11 Interface"
+            && issue.source().to_string() == "KMIP v2.1 §6.1.37, Table 273"
     }));
 }
 
 #[test]
-fn pkcs11_request_schema_recursively_checks_input_parameter_structure() {
+fn pkcs11_request_schema_rejects_wrapped_input_parameters() {
     let payload = structure([
         item(
             PKCS11_FUNCTION,
@@ -773,10 +839,9 @@ fn pkcs11_request_schema_recursively_checks_input_parameter_structure() {
     );
 
     assert!(report.issues().iter().any(|issue| {
-        issue.code().as_str() == "PAYLOAD-RULE-R261"
-            && issue.path().to_string()
-                == "Request Payload.PKCS#11 Input Parameters.PKCS#11 Input Parameters"
-            && issue.source().to_string() == "KMIP v2.1 §7.27, Table 379"
+        issue.code().as_str() == "PAYLOAD-RULE-R130"
+            && issue.path().to_string() == "Request Payload.PKCS#11 Input Parameters"
+            && issue.source().to_string() == "KMIP v2.1 §6.1.37, Table 273"
     }));
 }
 
@@ -1112,12 +1177,13 @@ fn every_supported_request_payload_has_an_explicit_schema_identity() {
         RequestPayloadSchema::SetAttribute,
         RequestPayloadSchema::SetConstraints,
         RequestPayloadSchema::SetDefaults,
+        RequestPayloadSchema::SetEndpointRole,
         RequestPayloadSchema::Sign,
         RequestPayloadSchema::SignatureVerify,
         RequestPayloadSchema::Validate,
     ];
 
-    assert_eq!(schemas.len(), 56);
+    assert_eq!(schemas.len(), 57);
     for schema in schemas {
         let report = validate_structure(
             &Structure::new().view(),
@@ -1344,15 +1410,196 @@ fn constraints_schema_recurses_through_known_children_and_keeps_extensions() {
 }
 
 #[test]
-fn client_initiated_set_endpoint_role_is_explicit_but_deferred() {
-    let report = validate_structure(
+fn client_initiated_set_endpoint_role_validates_normatively() {
+    let missing_role = validate_structure(
         &Structure::new().view(),
         Some(ValidationSchema::RequestPayload(
             RequestPayloadSchema::SetEndpointRole,
         )),
     );
+    assert!(!missing_role.is_valid());
+    assert_eq!(
+        missing_role.issues()[0].code().as_str(),
+        "PAYLOAD-RULE-R300"
+    );
 
-    assert!(!report.is_valid());
-    assert_eq!(report.issues().len(), 1);
-    assert_eq!(report.issues()[0].code().as_str(), "PAYLOAD-POLICY-P002");
+    let valid = structure([item(0x0042_0151, Value::enumeration(2))]);
+    assert!(
+        validate_structure(
+            &valid.view(),
+            Some(ValidationSchema::RequestPayload(
+                RequestPayloadSchema::SetEndpointRole,
+            )),
+        )
+        .is_valid()
+    );
+
+    let with_vendor_id = structure([
+        item(0x0042_0151, Value::enumeration(2)),
+        item(0x0042_009D, Value::text_string("Acme".to_owned())),
+    ]);
+    assert!(
+        !validate_structure(
+            &with_vendor_id.view(),
+            Some(ValidationSchema::RequestPayload(
+                RequestPayloadSchema::SetEndpointRole,
+            )),
+        )
+        .is_valid()
+    );
+}
+
+#[test]
+fn kmip30_nested_object_groups_rejects_legacy_object_group_by_default() {
+    use crate::{
+        Kmip30GroupCompatibility, validate_structure_for_version_with_group_compatibility,
+    };
+
+    const GROUP_LINK: u32 = 0x0042_01B3;
+    const OBJECT_GROUP: u32 = 0x0042_0056;
+
+    let legacy_groups = structure([item(
+        OBJECT_GROUP,
+        Value::text_string("legacy-group".to_owned()),
+    )]);
+    let ref_groups = structure([item(GROUP_LINK, Value::reference("group-ref".to_owned()))]);
+    let name_ref_groups = structure([item(
+        GROUP_LINK,
+        Value::name_reference("group-name".to_owned()),
+    )]);
+
+    let default_legacy_report = validate_structure_for_version_with_group_compatibility(
+        &legacy_groups.view(),
+        Some(ValidationSchema::Nested(
+            NestedStructureSchema::ObjectGroups,
+        )),
+        ProtocolVersion::V3_0,
+        Kmip30GroupCompatibility::Standard,
+    );
+    assert!(!default_legacy_report.is_valid());
+    assert!(default_legacy_report.issues().iter().any(|issue| matches!(
+        issue.code().as_str(),
+        "PAYLOAD-RULE-R196" | "PAYLOAD-RULE-R196B"
+    )));
+
+    assert!(
+        validate_structure_for_version_with_group_compatibility(
+            &legacy_groups.view(),
+            Some(ValidationSchema::Nested(
+                NestedStructureSchema::ObjectGroups
+            )),
+            ProtocolVersion::V3_0,
+            Kmip30GroupCompatibility::AllowLegacyObjectGroup,
+        )
+        .is_valid()
+    );
+
+    for link_groups in [&ref_groups, &name_ref_groups] {
+        assert!(
+            validate_structure_for_version_with_group_compatibility(
+                &link_groups.view(),
+                Some(ValidationSchema::Nested(
+                    NestedStructureSchema::ObjectGroups
+                )),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::Standard,
+            )
+            .is_valid()
+        );
+    }
+}
+
+#[test]
+fn kmip30_group_operation_payloads_enforce_group_link_unless_compat_enabled() {
+    use crate::{
+        Kmip30GroupCompatibility, validate_operation_payload_for_version_with_group_compatibility,
+    };
+
+    const GROUP_LINK: u32 = 0x0042_01B3;
+    const OBJECT_GROUP: u32 = 0x0042_0056;
+    const OBJECT_GROUPS: u32 = 0x0042_0166;
+    const CONSTRAINT: u32 = 0x0042_0169;
+    const CONSTRAINTS: u32 = 0x0042_0168;
+    const RIGHTS: u32 = 0x0042_014D;
+    const DEFAULTS_INFORMATION: u32 = 0x0042_0152;
+    const OBJECT_DEFAULTS: u32 = 0x0042_0153;
+
+    let legacy_groups = || {
+        structure([item(
+            OBJECT_GROUP,
+            Value::text_string("legacy-group".to_owned()),
+        )])
+    };
+    let ref_groups = || structure([item(GROUP_LINK, Value::reference("group-ref".to_owned()))]);
+    let name_ref_groups = || {
+        structure([item(
+            GROUP_LINK,
+            Value::name_reference("group-name".to_owned()),
+        )])
+    };
+
+    let wrap_groups = |outer: u32, mid: u32, inner: Structure| {
+        let mut children = Vec::new();
+        if mid == OBJECT_DEFAULTS {
+            children.push(item(OBJECT_TYPE, Value::enumeration(2)));
+            children.push(item(ATTRIBUTES, Value::structure(Structure::new())));
+        }
+        children.push(item(OBJECT_GROUPS, Value::structure(inner)));
+        structure([item(
+            outer,
+            Value::structure(structure([item(
+                mid,
+                Value::structure(structure(children)),
+            )])),
+        )])
+    };
+
+    for (opcode, legacy_payload, link_payload) in [
+        (
+            0x37,
+            wrap_groups(CONSTRAINTS, CONSTRAINT, legacy_groups()),
+            wrap_groups(CONSTRAINTS, CONSTRAINT, ref_groups()),
+        ),
+        (
+            0x2F,
+            wrap_groups(RIGHTS, RIGHT, legacy_groups()),
+            wrap_groups(RIGHTS, RIGHT, name_ref_groups()),
+        ),
+        (
+            0x36,
+            wrap_groups(DEFAULTS_INFORMATION, OBJECT_DEFAULTS, legacy_groups()),
+            wrap_groups(DEFAULTS_INFORMATION, OBJECT_DEFAULTS, ref_groups()),
+        ),
+    ] {
+        assert!(
+            !validate_operation_payload_for_version_with_group_compatibility(
+                opcode,
+                &legacy_payload.view(),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::Standard,
+            )
+            .is_valid(),
+            "op={opcode:#x} must reject legacy Object Group in standard KMIP 3.0 mode"
+        );
+        assert!(
+            validate_operation_payload_for_version_with_group_compatibility(
+                opcode,
+                &legacy_payload.view(),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::AllowLegacyObjectGroup,
+            )
+            .is_valid(),
+            "op={opcode:#x} must allow legacy Object Group when compatibility mode is enabled"
+        );
+        assert!(
+            validate_operation_payload_for_version_with_group_compatibility(
+                opcode,
+                &link_payload.view(),
+                ProtocolVersion::V3_0,
+                Kmip30GroupCompatibility::Standard,
+            )
+            .is_valid(),
+            "op={opcode:#x} must accept Group Link in standard KMIP 3.0 mode"
+        );
+    }
 }

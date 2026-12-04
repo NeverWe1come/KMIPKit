@@ -19,15 +19,15 @@ final class PublicAdapterValidationCoverageTest {
         assertThrows(InvalidInputException.class, () -> ClientBatchItem.getAttributes(
                 null, Arrays.asList((AttributeReference) null)));
         assertThrows(InvalidInputException.class,
-                () -> ClientBatchItem.getAttributeList(UniqueIdentifier.enumeration(1)));
-        assertThrows(InvalidInputException.class,
                 () -> ClientBatchItem.addAttribute((org.kmipkit.ttlv.TtlvItem) null));
         assertThrows(InvalidInputException.class,
                 () -> ClientBatchItem.adjustAttribute(null, null, 0, null));
         assertThrows(InvalidInputException.class, () -> ClientBatchItem.adjustAttribute(
                 null, AttributeReference.tag(0x0042_0001), -1, null));
-        assertThrows(InvalidInputException.class, () -> ClientBatchItem.deleteAttribute(
-                UniqueIdentifier.enumeration(1), null, null));
+        try (ClientBatchItem item = ClientBatchItem.deleteAttribute(
+                UniqueIdentifier.idPlaceholder(), null, null)) {
+            org.junit.jupiter.api.Assertions.assertEquals(15, item.operation());
+        }
     }
 
     @Test

@@ -48,6 +48,17 @@ public final class DeleteAttributeBuilder implements AutoCloseable {
         return this;
     }
 
+    public DeleteAttributeBuilder uniqueIdentifier(UniqueIdentifier value) {
+        if (value == null) throw new InvalidInputException("unique identifier is invalid");
+        handle.withValue(builder -> {
+            NativeFluentRegistry.deleteAttributeBuilderSetUniqueIdentifierV1(
+                    builder, value.nativeKind(), value.nativeText(), value.nativeNumber());
+            return null;
+        });
+        uniqueIdentifier = value;
+        return this;
+    }
+
     private DeleteAttributeBuilder currentAttributeItem(TtlvItem item) {
         if (item == null) throw new InvalidInputException("Current Attribute is invalid");
         NativeHandle.withValues(new NativeHandle[] {handle, item.nativeHandleOwner()}, values -> {

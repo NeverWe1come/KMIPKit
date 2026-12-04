@@ -349,6 +349,39 @@ class ClientConfiguration(NativeHandle):
         """Return this immutable configuration's default KMIP protocol version."""
         return self._protocol_version
 
+    def with_strict_endpoint_role(self) -> ClientConfiguration:
+        """Use only standard Set Endpoint Role request and response payloads."""
+        handle = _make_handle(
+            "kmipkit_client_configuration_t",
+            "kmipkit_client_configuration_with_strict_endpoint_role_v1",
+            (self._pointer(),),
+        )
+        return _wrap_owned_handle(
+            ClientConfiguration, handle, self._definitions, self.limits,
+            wire_encoding=self._wire_encoding, protocol_version=self._protocol_version,
+        )
+
+    def with_server_hashed_password_secrets(
+        self, s1: bytes | bytearray | memoryview, s2: bytes | bytearray | memoryview,
+    ) -> ClientConfiguration:
+        """Return a configuration that verifies KMIP 3.0 Hashed Password proofs."""
+        if not all(isinstance(secret, (bytes, bytearray, memoryview)) for secret in (s1, s2)):
+            errors.raise_for_status(4)
+        try:
+            first = ffi.from_buffer("const uint8_t[]", s1)
+            second = ffi.from_buffer("const uint8_t[]", s2)
+        except (TypeError, ValueError, BufferError):
+            errors.raise_for_status(4)
+        handle = _make_handle(
+            "kmipkit_client_configuration_t",
+            "kmipkit_client_configuration_with_server_hashed_password_secrets_v1",
+            (self._pointer(), first, len(first), second, len(second)),
+        )
+        return _wrap_owned_handle(
+            ClientConfiguration, handle, self._definitions, self.limits,
+            wire_encoding=self._wire_encoding, protocol_version=self._protocol_version,
+        )
+
     def with_protocol_version(self, version: ProtocolVersion) -> ClientConfiguration:
         """Return a native configuration copy using a different KMIP version."""
         from .client import ProtocolVersion
@@ -448,6 +481,30 @@ class ClientBatchItem(NativeHandle):
 
         return validate_request(self)
 
+    def with_ephemeral(self, mode: int) -> ClientBatchItem:
+        """Return a new request item carrying the Ephemeral field."""
+        return with_ephemeral(self, mode)
+
+    def with_kmip30_group_compatibility(
+        self, allow_legacy_object_groups: bool = True
+    ) -> ClientBatchItem:
+        """Return a new request item with explicit KMIP 3.0 legacy Object Group compatibility."""
+        return with_kmip30_group_compatibility(self, allow_legacy_object_groups)
+
+    def validation_report_for_version(self, major: int, minor: int) -> ValidationReport:
+        """Return the shared Rust validation report for a specific KMIP protocol version."""
+        return validation_report_for_version(self, major, minor)
+
+    def with_unique_batch_item_id(
+        self, identifier: bytes | bytearray | memoryview
+    ) -> ClientBatchItem:
+        """Return a new request item with the caller-selected opaque identity bytes."""
+        return with_unique_batch_item_id(self, identifier)
+
+    def with_extension(self, extension: ClientRequestMessageExtension) -> ClientBatchItem:
+        """Return a new request item carrying an appended Message Extension."""
+        return with_extension(self, extension)
+
 
 class RevocationReason(NativeHandle):
     """Owned raw-preserving Revocation Reason Code and optional audit message."""
@@ -497,9 +554,11 @@ class RevokeRequest(NativeHandle):
     def create(
         cls,
         unique_identifier: UniqueIdentifier | None,
-        reason: RevocationReason,
+        reason: RevocationReason | None,
         compromise_occurrence_date: int | None,
     ) -> RevokeRequest:
+        if reason is None:
+            return cls.without_reason(unique_identifier, compromise_occurrence_date)
         if not isinstance(reason, RevocationReason):
             errors.raise_for_status(4)
         if compromise_occurrence_date is None:
@@ -518,6 +577,28 @@ class RevokeRequest(NativeHandle):
             )
         return _wrap_owned_handle(cls, handle)
 
+    @classmethod
+    def without_reason(
+        cls,
+        unique_identifier: UniqueIdentifier | None = None,
+        compromise_occurrence_date: int | None = None,
+    ) -> RevokeRequest:
+        """Build a KMIP 3.0 Revoke request without a Revocation Reason."""
+        if compromise_occurrence_date is None:
+            has_date = 0
+            date = 0
+        else:
+            has_date = 1
+            date = _integer_range(compromise_occurrence_date, -(1 << 63), (1 << 63) - 1)
+        with _staging_buffer_scope() as staging_buffers:
+            identifier, _ = _native_unique_identifier(unique_identifier, staging_buffers)
+            handle = _make_handle(
+                "kmipkit_revoke_request_t",
+                "kmipkit_revoke_request_create_v2",
+                (identifier, ffi.NULL, has_date, date),
+            )
+        return _wrap_owned_handle(cls, handle)
+
 
 class OpaqueObjectContext(IntEnum):
     """Local Register attribute-handling context for an Opaque Object."""
@@ -533,6 +614,22 @@ class UniqueIdentifierKind(IntEnum):
     ENUMERATION = 2
     INTEGER = 3
     IDENTIFIER = 4
+    REFERENCE = 5
+    NAME_REFERENCE = 6
+
+
+UNIQUE_IDENTIFIER_TEXT_KINDS = frozenset(
+    {
+        UniqueIdentifierKind.TEXT_STRING,
+        UniqueIdentifierKind.IDENTIFIER,
+        UniqueIdentifierKind.REFERENCE,
+        UniqueIdentifierKind.NAME_REFERENCE,
+    }
+)
+"""Unique Identifier wire types that carry UTF-8 text."""
+
+ID_PLACEHOLDER = 0x00000001
+"""The Unique Identifier Enumeration value ``ID Placeholder``."""
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -546,7 +643,7 @@ class UniqueIdentifier:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, UniqueIdentifierKind):
             errors.raise_for_status(4)
-        if self.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+        if self.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
             if self.text is None or self.number is not None:
                 errors.raise_for_status(4)
             _owned_bytes(self.text, _MAX_UNIQUE_BATCH_ITEM_ID_BYTES)
@@ -566,6 +663,31 @@ class UniqueIdentifier:
     @classmethod
     def identifier(cls, value: str) -> UniqueIdentifier:
         return cls(UniqueIdentifierKind.IDENTIFIER, text=value)
+
+    @classmethod
+    def reference(cls, value: str) -> UniqueIdentifier:
+        """Create a KMIP 3.0 Reference identifier."""
+        return cls(UniqueIdentifierKind.REFERENCE, text=value)
+
+    @classmethod
+    def name_reference(cls, value: str) -> UniqueIdentifier:
+        """Create a KMIP 3.0 Name Reference identifier."""
+        return cls(UniqueIdentifierKind.NAME_REFERENCE, text=value)
+
+    @classmethod
+    def id_placeholder(cls) -> UniqueIdentifier:
+        """Create the ``ID Placeholder`` Unique Identifier Enumeration value."""
+        return cls(UniqueIdentifierKind.ENUMERATION, number=ID_PLACEHOLDER)
+
+    @classmethod
+    def from_text(cls, kind: int, value: str) -> UniqueIdentifier:
+        """Create a text-encoded identifier of the given raw wire kind."""
+        return cls(UniqueIdentifierKind(kind), text=value)
+
+    @property
+    def is_text(self) -> bool:
+        """Whether this identifier is encoded as text rather than a number."""
+        return self.kind in UNIQUE_IDENTIFIER_TEXT_KINDS
 
     @classmethod
     def enumeration(cls, value: int) -> UniqueIdentifier:
@@ -1509,7 +1631,7 @@ def with_tag(information: ExtensionInformation, tag: int) -> ExtensionInformatio
 def with_type(
     information: ExtensionInformation, item_type: ttlv.ItemType
 ) -> ExtensionInformation:
-    if not isinstance(item_type, ttlv.ItemType) or not 1 <= int(item_type) <= 11:
+    if not isinstance(item_type, ttlv.ItemType) or not 1 <= int(item_type) <= 14:
         errors.raise_for_status(4)
     return _with_information(
         information,
@@ -1765,6 +1887,94 @@ def with_extension(
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
+def with_ephemeral(item: ClientBatchItem, mode: int) -> ClientBatchItem:
+    """Return a new request item carrying the Ephemeral field.
+
+    ``mode`` is a KMIP 3.0 Ephemeral value (``kmipkit.protocol.EphemeralMode``);
+    under KMIP 2.x only ``DATA`` is encodable, as the Boolean ``True``.
+    """
+    if not isinstance(item, ClientBatchItem):
+        errors.raise_for_status(4)
+    raw_mode = _integer_range(mode, 0, 0xFFFF_FFFF)
+    item._require_mutable()
+    handle = _make_handle(
+        "kmipkit_client_batch_item_t",
+        "kmipkit_client_batch_item_with_ephemeral",
+        (item, raw_mode),
+        consumed_indices=(0,),
+    )
+    return _wrap_owned_handle(ClientBatchItem, handle)
+
+
+def with_kmip30_group_compatibility(
+    item: ClientBatchItem, allow_legacy_object_groups: bool = True
+) -> ClientBatchItem:
+    """Return a new request item configuring KMIP 3.0 legacy Object Group compatibility."""
+    if not isinstance(item, ClientBatchItem) or not isinstance(allow_legacy_object_groups, bool):
+        errors.raise_for_status(4)
+    out = _client_ffi.new("kmipkit_client_batch_item_t **")
+    item._acquire_ownership_lock()
+    try:
+        item._require_mutable()
+        item_ptr = _client_ffi.cast(
+            "kmipkit_client_batch_item_t *",
+            int(ffi.cast("uintptr_t", item._pointer())),
+        )
+        with _NATIVE_CALL_LOCK:
+            status = int(
+                _client_lib.kmipkit_client_batch_item_with_kmip30_group_compatibility_v1(
+                    item_ptr,
+                    1 if allow_legacy_object_groups else 0,
+                    out,
+                )
+            )
+        errors.raise_for_status(status)
+        if out[0] == _client_ffi.NULL:
+            errors.raise_for_status(4)
+        item._take()
+    finally:
+        item._release_ownership_lock()
+    pub_handle = ffi.cast(
+        "kmipkit_client_batch_item_t *",
+        int(_client_ffi.cast("uintptr_t", out[0])),
+    )
+    return _wrap_owned_handle(ClientBatchItem, pub_handle)
+
+
+def validation_report_for_version(
+    item: ClientBatchItem, major: int, minor: int
+) -> ValidationReport:
+    """Return the shared Rust validation report for a specific KMIP protocol version."""
+    from .validation import ValidationReport
+
+    if not isinstance(item, ClientBatchItem):
+        errors.raise_for_status(4)
+    major = _integer_range(major, -(1 << 31), (1 << 31) - 1)
+    minor = _integer_range(minor, -(1 << 31), (1 << 31) - 1)
+    item_ptr = _client_ffi.cast(
+        "kmipkit_client_batch_item_t *",
+        int(ffi.cast("uintptr_t", item._pointer())),
+    )
+    out = _client_ffi.new("kmipkit_validation_report_t **")
+    with _NATIVE_CALL_LOCK:
+        status = int(
+            _client_lib.kmipkit_client_batch_item_validation_report_for_version_v1(
+                item_ptr,
+                major,
+                minor,
+                out,
+            )
+        )
+    errors.raise_for_status(status)
+    if out[0] == _client_ffi.NULL:
+        errors.raise_for_status(4)
+    pub_handle = ffi.cast(
+        "kmipkit_validation_report_t *",
+        int(_client_ffi.cast("uintptr_t", out[0])),
+    )
+    return _wrap_owned_handle(ValidationReport, pub_handle)
+
+
 def with_unique_batch_item_id(
     item: ClientBatchItem, identifier: bytes | bytearray | memoryview
 ) -> ClientBatchItem:
@@ -1814,6 +2024,33 @@ def client_batch_item_discover_versions() -> ClientBatchItem:
         "kmipkit_client_batch_item_t",
         "kmipkit_client_batch_item_discover_versions",
         (),
+    )
+    return _wrap_owned_handle(ClientBatchItem, handle)
+
+
+def client_batch_item_discover_versions_with_versions(
+    versions: Sequence[tuple[int, int]],
+) -> ClientBatchItem:
+    """Create a Discover Versions item listing ``(major, minor)`` client versions.
+
+    Versions are sent in decreasing order of preference (KMIP §6.1.16); an
+    empty sequence sends the empty request.
+    """
+    if isinstance(versions, (str, bytes, bytearray)) or not isinstance(versions, Sequence):
+        errors.raise_for_status(4)
+    majors: list[int] = []
+    minors: list[int] = []
+    for version in versions:
+        if not isinstance(version, tuple) or len(version) != 2:
+            errors.raise_for_status(4)
+        majors.append(_integer_range(version[0], -(1 << 31), (1 << 31) - 1))
+        minors.append(_integer_range(version[1], -(1 << 31), (1 << 31) - 1))
+    native_majors = ffi.new("int32_t[]", majors) if majors else ffi.NULL
+    native_minors = ffi.new("int32_t[]", minors) if minors else ffi.NULL
+    handle = _make_handle(
+        "kmipkit_client_batch_item_t",
+        "kmipkit_client_batch_item_discover_versions_with_versions",
+        (native_majors, native_minors, len(majors)),
     )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
@@ -2529,7 +2766,7 @@ def _native_unique_identifier(
     record.enumeration_value = 0
     record.integer_value = 0
     owner = None
-    if value.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+    if value.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
         raw, owner = _owned_bytes(value.text, _MAX_UNIQUE_BATCH_ITEM_ID_BYTES)
         if staging_buffers is not None:
             staging_buffers.append(owner)
@@ -2572,20 +2809,34 @@ def client_batch_item_create_key_pair(
     common_protection_storage_masks: ttlv.Structure | None = None,
     private_protection_storage_masks: ttlv.Structure | None = None,
     public_protection_storage_masks: ttlv.Structure | None = None,
+    *,
+    seed: bytes | bytearray | memoryview | None = None,
 ) -> ClientBatchItem:
-    """Create a Create Key Pair batch item preserving each optional group separately."""
-    handle = _make_handle(
-        "kmipkit_client_batch_item_t",
-        "kmipkit_client_batch_item_create_key_pair",
-        (
-            _native_structure(common_attributes),
-            _native_structure(private_key_attributes),
-            _native_structure(public_key_attributes),
-            _native_structure(common_protection_storage_masks),
-            _native_structure(private_protection_storage_masks),
-            _native_structure(public_protection_storage_masks),
-        ),
-    )
+    """Create a Create Key Pair batch item preserving each optional group separately.
+
+    ``seed`` sets the optional KMIP 3.0 Seed (§6.1.11).
+    """
+    with _staging_buffer_scope() as staging_buffers:
+        native_seed = ffi.NULL
+        if seed is not None:
+            raw, owner = _owned_bytes(seed, _MAX_OPERATION_INPUT_BYTES)
+            staging_buffers.append(owner)
+            native_seed = ffi.new("kmipkit_byte_span_v1_t *")
+            native_seed.data = owner if raw else ffi.NULL
+            native_seed.length = len(raw)
+        handle = _make_handle(
+            "kmipkit_client_batch_item_t",
+            "kmipkit_client_batch_item_create_key_pair_v2",
+            (
+                _native_structure(common_attributes),
+                _native_structure(private_key_attributes),
+                _native_structure(public_key_attributes),
+                _native_structure(common_protection_storage_masks),
+                _native_structure(private_protection_storage_masks),
+                _native_structure(public_protection_storage_masks),
+                native_seed,
+            ),
+        )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
@@ -2954,10 +3205,7 @@ def client_batch_item_get_attributes(
     attribute_references: Sequence[AttributeReference],
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.20 Get Attributes item with ordered references."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     with _staging_buffer_scope() as staging_buffers:
         identifier = _client_native_unique_identifier(
@@ -2967,7 +3215,7 @@ def client_batch_item_get_attributes(
             attribute_references, staging_buffers
         )
         if reference_count == 0:
-            references = None
+            references = ffi.NULL
         handle = _make_handle(
             "kmipkit_client_batch_item_t",
             "kmipkit_client_batch_item_get_attributes",
@@ -2981,10 +3229,7 @@ def client_batch_item_add_attribute(
     new_attribute: ttlv.TtlvItem,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.2 Add Attribute item from a borrowed TTLV Item."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_item = _client_native_item(new_attribute)
     with _staging_buffer_scope() as staging_buffers:
@@ -3005,15 +3250,12 @@ def client_batch_item_modify_attribute(
     new_attribute: ttlv.TtlvItem,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.34 Modify Attribute item with exact selectors."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_current = (
         _client_native_item(current_attribute)
         if current_attribute is not None
-        else None
+        else ffi.NULL
     )
     native_new = _client_native_item(new_attribute)
     with _staging_buffer_scope() as staging_buffers:
@@ -3036,10 +3278,7 @@ def client_batch_item_set_attribute(
 
     Follows OASIS KMIP 2.1 §6.1.51, Tables 322–324.
     """
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_item = _client_native_item(new_attribute)
     with _staging_buffer_scope() as staging_buffers:
@@ -3061,10 +3300,7 @@ def client_batch_item_adjust_attribute(
     adjustment_value: ttlv.Value | None = None,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.3 Adjust Attribute item from borrowed generic values."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     raw_adjustment_type = _integer_range(adjustment_type, 0, 0xFFFF_FFFF)
     native_value = _client_native_value(adjustment_value)
@@ -3085,10 +3321,7 @@ def client_batch_item_delete_attribute(
     attribute_reference: AttributeReference | None,
 ) -> ClientBatchItem:
     """Create a KMIP 2.1 §6.1.13 Delete Attribute item from optional selectors."""
-    if unique_identifier is not None and not (
-        isinstance(unique_identifier, UniqueIdentifier)
-        and unique_identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER)
-    ):
+    if unique_identifier is not None and not isinstance(unique_identifier, UniqueIdentifier):
         errors.raise_for_status(4)
     native_item = _client_native_item(current_attribute) if current_attribute is not None else None
     with _staging_buffer_scope() as staging_buffers:
@@ -3309,7 +3542,7 @@ def client_batch_item_validate(
     total_text_bytes = 0
     identifier_texts: list[str | None] = []
     for identifier in identifier_values:
-        if identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+        if identifier.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
             text = identifier.text
             if text is None:
                 errors.raise_for_status(4)
@@ -3341,7 +3574,7 @@ def client_batch_item_validate(
             record.text_length = 0
             record.enumeration_value = 0
             record.integer_value = 0
-            if identifier.kind in (UniqueIdentifierKind.TEXT_STRING, UniqueIdentifierKind.IDENTIFIER):
+            if identifier.kind in UNIQUE_IDENTIFIER_TEXT_KINDS:
                 text = identifier_texts[index]
                 if text is None:
                     errors.raise_for_status(4)
@@ -3504,6 +3737,32 @@ def client_batch_item_derive_key(
                 _native_structure(attributes, required=True),
             ),
         )
+    return _wrap_owned_handle(ClientBatchItem, handle)
+
+
+def client_batch_item_derive_key_with_id_placeholder(
+    object_type: int,
+    derivation_method: int,
+    derivation_parameters: ttlv.Structure,
+    attributes: ttlv.Structure,
+) -> ClientBatchItem:
+    """Create one typed KMIP 3.0 §6.1.19 Derive Key item targeting ID_PLACEHOLDER."""
+    raw_object_type = _integer_range(object_type, 0, 0xFFFF_FFFF)
+    raw_method = _integer_range(derivation_method, 0, 0xFFFF_FFFF)
+    if not isinstance(derivation_parameters, ttlv.Structure) or not isinstance(
+        attributes, ttlv.Structure
+    ):
+        errors.raise_for_status(4)
+    handle = _make_handle(
+        "kmipkit_client_batch_item_t",
+        "kmipkit_client_batch_item_derive_key_with_id_placeholder_v1",
+        (
+            raw_object_type,
+            raw_method,
+            _native_structure(derivation_parameters, required=True),
+            _native_structure(attributes, required=True),
+        ),
+    )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 def client_batch_item_get_usage_allocation(
@@ -3728,8 +3987,13 @@ def client_batch_item_locate(
     offset_items: int | None = None,
     storage_status_mask: int | None = None,
     object_group_member: int | None = None,
+    object_class_mask: int | None = None,
 ) -> ClientBatchItem:
-    """Create a KMIP 2.1 §6.1.28 Locate item with required Attributes."""
+    """Create a §6.1.28 Locate item with required Attributes.
+
+    ``object_group_member`` is the KMIP 2.x filter and ``object_class_mask``
+    its KMIP 3.0 replacement (§6.1.34); they are mutually exclusive.
+    """
     has_maximum = int(maximum_items is not None)
     raw_maximum = 0 if maximum_items is None else _integer_range(
         maximum_items, -(1 << 31), (1 << 31) - 1
@@ -3746,9 +4010,13 @@ def client_batch_item_locate(
     raw_group_member = 0 if object_group_member is None else _integer_range(
         object_group_member, 0, 0xFFFF_FFFF
     )
+    has_class_mask = int(object_class_mask is not None)
+    raw_class_mask = 0 if object_class_mask is None else _integer_range(
+        object_class_mask, 0, 0xFFFF_FFFF
+    )
     handle = _make_handle(
         "kmipkit_client_batch_item_t",
-        "kmipkit_client_batch_item_locate",
+        "kmipkit_client_batch_item_locate_v2",
         (
             has_maximum,
             raw_maximum,
@@ -3758,6 +4026,8 @@ def client_batch_item_locate(
             raw_storage_mask,
             has_group_member,
             raw_group_member,
+            has_class_mask,
+            raw_class_mask,
             _native_structure(attributes, required=True),
         ),
     )
@@ -3977,25 +4247,55 @@ def client_batch_item_sign(
     correlation_value: bytes | bytearray | memoryview | None = None,
     init_indicator: bool | None = None,
     final_indicator: bool | None = None,
+    deterministic: bool | None = None,
+    context_string: bytes | bytearray | memoryview | None = None,
+    external_mu: bool | None = None,
+    random: bytes | bytearray | memoryview | None = None,
 ) -> ClientBatchItem:
     """Create a Sign request item; KMIPKit never computes a digest or signature locally."""
     with _staging_buffer_scope() as staging_buffers:
         identifier, _ = _native_unique_identifier(unique_identifier, staging_buffers)
         digest_span, _ = _native_optional_span(digested_data, staging_buffers)
         correlation, _ = _native_optional_span(correlation_value, staging_buffers)
-        handle = _make_handle(
-            "kmipkit_client_batch_item_t",
-            "kmipkit_client_batch_item_sign",
-            (
-                identifier,
-                _native_structure(parameters),
-                _native_value(data),
-                digest_span,
-                correlation,
-                _native_optional_indicator(init_indicator),
-                _native_optional_indicator(final_indicator),
-            ),
-        )
+        if (
+            deterministic is None
+            and context_string is None
+            and external_mu is None
+            and random is None
+        ):
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_sign",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                ),
+            )
+        else:
+            context_span, _ = _native_optional_span(context_string, staging_buffers)
+            random_span, _ = _native_optional_span(random, staging_buffers)
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_sign_v2",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                    _native_optional_indicator(deterministic),
+                    context_span,
+                    _native_optional_indicator(external_mu),
+                    random_span,
+                ),
+            )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 
@@ -4009,6 +4309,10 @@ def client_batch_item_signature_verify(
     correlation_value: bytes | bytearray | memoryview | None = None,
     init_indicator: bool | None = None,
     final_indicator: bool | None = None,
+    deterministic: bool | None = None,
+    context_string: bytes | bytearray | memoryview | None = None,
+    external_mu: bool | None = None,
+    random: bytes | bytearray | memoryview | None = None,
 ) -> ClientBatchItem:
     """Create a Signature Verify request item using opaque signature inputs."""
     with _staging_buffer_scope() as staging_buffers:
@@ -4016,20 +4320,47 @@ def client_batch_item_signature_verify(
         digest_span, _ = _native_optional_span(digested_data, staging_buffers)
         signature_span, _ = _native_optional_span(signature_data, staging_buffers)
         correlation, _ = _native_optional_span(correlation_value, staging_buffers)
-        handle = _make_handle(
-            "kmipkit_client_batch_item_t",
-            "kmipkit_client_batch_item_signature_verify",
-            (
-                identifier,
-                _native_structure(parameters),
-                _native_value(data),
-                digest_span,
-                signature_span,
-                correlation,
-                _native_optional_indicator(init_indicator),
-                _native_optional_indicator(final_indicator),
-            ),
-        )
+        if (
+            deterministic is None
+            and context_string is None
+            and external_mu is None
+            and random is None
+        ):
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_signature_verify",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    signature_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                ),
+            )
+        else:
+            context_span, _ = _native_optional_span(context_string, staging_buffers)
+            random_span, _ = _native_optional_span(random, staging_buffers)
+            handle = _make_handle(
+                "kmipkit_client_batch_item_t",
+                "kmipkit_client_batch_item_signature_verify_v2",
+                (
+                    identifier,
+                    _native_structure(parameters),
+                    _native_value(data),
+                    digest_span,
+                    signature_span,
+                    correlation,
+                    _native_optional_indicator(init_indicator),
+                    _native_optional_indicator(final_indicator),
+                    _native_optional_indicator(deterministic),
+                    context_span,
+                    _native_optional_indicator(external_mu),
+                    random_span,
+                ),
+            )
     return _wrap_owned_handle(ClientBatchItem, handle)
 
 

@@ -9,7 +9,7 @@ import org.kmipkit.protocol.CryptographicParameters;
 public final class DecapsulateBuilder extends Kmip30BuilderBase<DecapsulateBuilder> {
     private final Kmip30OperationHandle operation;
     DecapsulateBuilder(KmipClient client, UniqueIdentifier identifier, byte[] ciphertext) {
-        this(requireClient(client), Kmip30OperationHandle.decapsulate(identifier, ciphertext));
+        this(client, Kmip30OperationHandle.decapsulate(identifier, ciphertext));
     }
     private DecapsulateBuilder(KmipClient client, Kmip30OperationHandle operation) {
         super(client, operation);

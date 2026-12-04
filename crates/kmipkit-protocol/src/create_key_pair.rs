@@ -334,8 +334,9 @@ impl CreateKeyPairResponse {
             });
         }
 
+        let version = item.protocol_version();
         let (private_key_unique_identifier, public_key_unique_identifier) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(CreateKeyPairError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -434,6 +435,9 @@ fn validate_table_191(
         let common_value = unique_attribute(common, raw_tag)?;
         let private_value = unique_attribute(private, raw_tag)?.or(common_value);
         let public_value = unique_attribute(public, raw_tag)?.or(common_value);
+        if raw_tag == CRYPTOGRAPHIC_LENGTH && has_distinct_key_lengths(common, private)? {
+            continue;
+        }
         match (private_value, public_value) {
             (None, None) => {}
             (Some(private), Some(public)) if values_equal(private, public) => {}
@@ -441,6 +445,28 @@ fn validate_table_191(
         }
     }
     Ok(())
+}
+
+/// KMIP 3.0 §6.1.11 Table 285: ML-KEM, ML-DSA and SLH-DSA key pairs (and the
+/// ML-KEM hybrids) have distinct public and private Cryptographic Length values.
+pub(crate) const fn has_distinct_key_pair_lengths(cryptographic_algorithm: u32) -> bool {
+    matches!(cryptographic_algorithm, 0x39..=0x59 | 0x5C | 0x5D)
+}
+
+fn has_distinct_key_lengths(
+    common: Option<&AttributeSet>,
+    private: Option<&AttributeSet>,
+) -> Result<bool, Table191Mismatch> {
+    let algorithm = unique_attribute(private, CRYPTOGRAPHIC_ALGORITHM)?
+        .or(unique_attribute(common, CRYPTOGRAPHIC_ALGORITHM)?);
+    Ok(algorithm.is_some_and(|item| {
+        item.with_value(|value| {
+            matches!(
+                value,
+                ValueView::Enumeration(raw) if has_distinct_key_pair_lengths(*raw)
+            )
+        })
+    }))
 }
 
 fn unique_attribute(
@@ -499,6 +525,7 @@ fn structures_equal(left: &StructureView<'_>, right: &StructureView<'_>) -> bool
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(UniqueIdentifier, UniqueIdentifier), CreateKeyPairError> {
     let mut private_key_unique_identifier = None;
     let mut public_key_unique_identifier = None;
@@ -508,7 +535,7 @@ fn parse_success_payload(
                 if private_key_unique_identifier.is_some() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
-                private_key_unique_identifier = parse_unique_identifier(field);
+                private_key_unique_identifier = parse_unique_identifier(field, version);
                 if private_key_unique_identifier.is_none() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
@@ -517,7 +544,7 @@ fn parse_success_payload(
                 if public_key_unique_identifier.is_some() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
-                public_key_unique_identifier = parse_unique_identifier(field);
+                public_key_unique_identifier = parse_unique_identifier(field, version);
                 if public_key_unique_identifier.is_none() {
                     return Err(CreateKeyPairError::MalformedSuccessPayload);
                 }
@@ -526,19 +553,35 @@ fn parse_success_payload(
         }
     }
     match (private_key_unique_identifier, public_key_unique_identifier) {
-        (Some(private), Some(public)) => Ok((private, public)),
+        (Some(private), Some(public))
+            if validate_distinct_key_pair_identifiers(&private, &public) =>
+        {
+            Ok((private, public))
+        }
         _ => Err(CreateKeyPairError::MalformedSuccessPayload),
     }
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        ValueView::Identifier(value) => Some(UniqueIdentifier::Identifier(value.to_owned())),
-        _ => None,
-    })
+pub(crate) fn validate_distinct_key_pair_identifiers(
+    private_uid: &UniqueIdentifier,
+    public_uid: &UniqueIdentifier,
+) -> bool {
+    match (
+        private_uid.explicit_literal_identifier_text(),
+        public_uid.explicit_literal_identifier_text(),
+    ) {
+        (Some(priv_text), Some(pub_text)) => {
+            !priv_text.is_empty() && !pub_text.is_empty() && priv_text != pub_text
+        }
+        _ => private_uid != public_uid,
+    }
+}
+
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn push_attribute_group(

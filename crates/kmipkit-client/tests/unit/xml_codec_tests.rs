@@ -39,7 +39,10 @@ fn equal(left: &Item, right: &Item) {
             | (ValueView::Interval(a), ValueView::Interval(b)) => assert_eq!(a, b),
             (ValueView::ByteString(a), ValueView::ByteString(b))
             | (ValueView::BigInteger(a), ValueView::BigInteger(b)) => assert_eq!(a, b),
-            (ValueView::TextString(a), ValueView::TextString(b)) => assert_eq!(a, b),
+            (ValueView::TextString(a), ValueView::TextString(b))
+            | (ValueView::Identifier(a), ValueView::Identifier(b))
+            | (ValueView::Reference(a), ValueView::Reference(b))
+            | (ValueView::NameReference(a), ValueView::NameReference(b)) => assert_eq!(a, b),
             (ValueView::Boolean(a), ValueView::Boolean(b)) => assert_eq!(a, b),
             _ => panic!("incompatible item types"),
         });
@@ -362,7 +365,8 @@ fn malformed_scalar_values_are_rejected_without_truncation() {
         ("DateTimeExtended", "9223372036854775808"),
         ("DateTime", "1970-01-01T00:00:00"),
         ("DateTime", "2001-02-29T00:00:00Z"),
-        ("DateTime", "1970-01-01T00:00:00.001Z"),
+        ("DateTime", "1970-01-01T00:00:00.Z"),
+        ("DateTime", "1970-01-01T24:00:00.001Z"),
         ("DateTime", "1970-01-01T00:00:00+14:01"),
         ("DateTime", "1970-01-01T24:01:00Z"),
         ("DateTime", "1970-01-01T00:00:60Z"),
@@ -720,5 +724,140 @@ fn malformed_lexical_markup_is_rejected_without_reader_allocation() {
                 .kind(),
             WireCodecErrorKind::InvalidDocument
         );
+    }
+}
+
+#[test]
+fn xml_decodes_fractional_datetime_attribute_reference_tag_name_and_kmip30_link_alias() {
+    equal(
+        &parse("<ActivationDate type='DateTime' value='1970-01-01T00:00:05.987Z'/>"),
+        &item(0x0042_0001, Value::date_time(5)),
+    );
+    equal(
+        &parse("<AttributeReference type='Enumeration' value='ActivationDate'/>"),
+        &item(0x0042_013b, Value::enumeration(0x0042_0001)),
+    );
+    equal(
+        &parse("<DerivationObjectLink type='Reference' value='base-key'/>"),
+        &item(0x0042_0192, Value::reference("base-key".to_owned())),
+    );
+}
+
+#[test]
+fn oasis_pkcs11_profile_messages_validate_and_requests_match_flat_serialization() {
+    use kmipkit_protocol::{
+        Pkcs11Request, Pkcs11Response, RequestMessage, ResponseMessage, SecretBytes,
+    };
+    use kmipkit_ttlv::ValueView;
+
+    let limits = kmipkit_ttlv::codec::CodecLimits::defaults();
+    let vectors = [
+        include_str!(
+            "../../../../verification/interop/shared/catalog/oasis/kmip-2.0/mandatory/PKCS11-M-1-20.xml"
+        ),
+        include_str!(
+            "../../../../verification/interop/shared/catalog/oasis/kmip-2.1/mandatory/PKCS11-M-1-21.xml"
+        ),
+        include_str!(
+            "../../../../verification/interop/shared/catalog/oasis/kmip-3.0/mandatory/PKCS11-M-1-30.xml"
+        ),
+    ];
+    for vector in vectors {
+        for (opening, closing) in [
+            ("<RequestMessage>", "</RequestMessage>"),
+            ("<ResponseMessage>", "</ResponseMessage>"),
+        ] {
+            let mut count = 0;
+            for (start, _) in vector.match_indices(opening) {
+                let rest = &vector[start..];
+                let end = rest.find(closing).unwrap() + closing.len();
+                let frame = rest[..end]
+                    .replace("$NOW", "2026-01-01T00:00:00Z")
+                    .replace("$CORRELATION_VALUE", "010203");
+                let item = super::decode(frame.as_bytes(), &limits).unwrap_or_else(|error| {
+                    panic!("OASIS {opening} profile frame {count}: {error}")
+                });
+                let tree = item.as_structure().unwrap().try_clone().unwrap();
+                if opening == "<ResponseMessage>" {
+                    let message = ResponseMessage::try_from_ttlv(tree).unwrap();
+                    let reply = Pkcs11Response::try_from_response_item(
+                        message.batch_items().next().unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(reply.return_code(), Some(0));
+                } else {
+                    let message = RequestMessage::try_from_ttlv(tree).unwrap();
+                    let version = message.header().protocol_version();
+                    let item = message.batch_items().next().unwrap();
+                    assert_eq!(item.operation(), Some(0x33));
+                    item.with_request_payload(|payload| {
+                        assert!(
+                            kmipkit_protocol::validate_operation_payload_for_version(
+                                0x33, &payload, version,
+                            )
+                            .is_valid()
+                        );
+                        let mut request = None;
+                        for member in payload.children() {
+                            member.with_value(|value| match (member.tag().raw(), value) {
+                                (0x0042_015a, ValueView::Enumeration(function)) => {
+                                    request = Some(Pkcs11Request::with_function_code(*function));
+                                }
+                                (0x0042_015b, ValueView::ByteString(bytes)) => {
+                                    request = request.take().map(|r| {
+                                        r.with_input_parameter_bytes(SecretBytes::new(
+                                            bytes.to_vec(),
+                                        ))
+                                    });
+                                }
+                                (0x0042_00d6, ValueView::ByteString(bytes)) => {
+                                    request = request.take().map(|r| {
+                                        r.with_correlation_value(SecretBytes::new(bytes.to_vec()))
+                                    });
+                                }
+                                _ => panic!("unexpected PKCS#11 profile member"),
+                            });
+                        }
+                        let serialized = request.unwrap().into_ttlv_payload().unwrap();
+                        let wrap = |structure| {
+                            kmipkit_ttlv::Item::new(
+                                kmipkit_ttlv::Tag::from(kmipkit_ttlv::KmipTag::RequestPayload),
+                                kmipkit_ttlv::Value::structure(structure),
+                            )
+                            .unwrap()
+                        };
+                        assert_eq!(
+                            *super::encode(&wrap(serialized), &limits).unwrap(),
+                            *super::encode(&wrap(payload.try_clone().unwrap()), &limits).unwrap(),
+                        );
+                    })
+                    .unwrap();
+                }
+                count += 1;
+            }
+            assert_eq!(count, 3);
+        }
+    }
+}
+
+#[test]
+fn oaep_mask_generator_accepts_legacy_alias_and_emits_the_profile_name() {
+    let limits = CodecLimits::defaults();
+    for name in ["MGF1", "MFG1", "0x00000001"] {
+        let from_xml = parse(&format!(
+            r#"<MaskGenerator type="Enumeration" value="{name}"/>"#
+        ));
+        let source = format!(r#"{{"tag":"MaskGenerator","type":"Enumeration","value":"{name}"}}"#);
+        let from_json = crate::json_encoding::decode(source.as_bytes(), &limits).unwrap();
+        for decoded in [&from_xml, &from_json] {
+            assert!(decoded.with_value(|value| matches!(value, ValueView::Enumeration(1))));
+            assert!(xml(decoded).contains(r#"value="MGF1""#));
+            let json = crate::json_encoding::encode(decoded, &limits).unwrap();
+            assert!(
+                std::str::from_utf8(&json)
+                    .unwrap()
+                    .contains(r#""value":"MGF1""#)
+            );
+        }
     }
 }

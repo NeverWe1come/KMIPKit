@@ -307,3 +307,48 @@ fn get_attribute_list_builder_keeps_failure_status_without_fabricated_payload() 
         .expect("the failure remains associated with Get Attribute List");
     assert!(typed.attribute_references().is_none());
 }
+
+#[test]
+fn attribute_read_and_mutation_builders_accept_full_unique_identifier() {
+    let uid = kmipkit_protocol::UniqueIdentifier::Identifier("kmip30-builder-id".to_owned());
+    let attr = test_item(0x0042_0022, Value::text_string("v".to_owned()));
+    let (mut client, _, _) = client_for(ExchangeScript::Success {
+        response: response_bytes(GET_ATTRIBUTES, test_structure([])),
+        request_write_chunks: Vec::new(),
+    });
+    assert!(
+        client
+            .request()
+            .get_attributes()
+            .unique_identifier_value(uid.clone())
+            .build_request()
+            .is_ok()
+    );
+    assert!(
+        client
+            .request()
+            .get_attribute_list()
+            .unique_identifier_value(uid.clone())
+            .build_request()
+            .is_ok()
+    );
+    assert!(
+        client
+            .request()
+            .modify_attribute()
+            .unique_identifier_value(uid.clone())
+            .new_attribute(kmipkit_protocol::NewAttribute::new(attr))
+            .build_request()
+            .is_ok()
+    );
+    assert!(
+        client
+            .request()
+            .adjust_attribute()
+            .unique_identifier_value(uid)
+            .attribute_reference(AttributeReference::tag(0x0042_0022))
+            .adjustment_type(kmipkit_protocol::AdjustmentType::INCREMENT)
+            .build_request()
+            .is_ok()
+    );
+}

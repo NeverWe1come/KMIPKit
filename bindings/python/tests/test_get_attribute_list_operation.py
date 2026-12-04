@@ -229,3 +229,22 @@ def test_get_attribute_list_executes_once_over_native_mtls_client():
         if batch_result is not None:
             batch_result.close()
         peer.join(timeout=4)
+
+
+# KMIP 2.1 §4.58 / KMIP 3.0 §4.68: attribute operations accept every Unique
+# Identifier encoding, including the ID Placeholder Enumeration.
+def test_attribute_operations_accept_every_unique_identifier_encoding():
+    identifiers = (
+        extensions.UniqueIdentifier.id_placeholder(),
+        extensions.UniqueIdentifier.integer(-1),
+        extensions.UniqueIdentifier.identifier("object-7"),
+        extensions.UniqueIdentifier.reference("object-7"),
+        extensions.UniqueIdentifier.name_reference("object-7"),
+    )
+    for identifier in identifiers:
+        with extensions.client_batch_item_get_attribute_list(identifier) as item:
+            assert item is not None
+        with extensions.client_batch_item_get_attributes(identifier, ()) as item:
+            assert item is not None
+    assert extensions.UniqueIdentifier.id_placeholder().number == extensions.ID_PLACEHOLDER
+    assert extensions.UniqueIdentifier.reference("k").is_text

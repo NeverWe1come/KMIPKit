@@ -39,12 +39,18 @@ def _response_message() -> bytes:
     )
     server_information = ttlv_structure(
         0x420088,
+        ttlv_item(0x42009D, 7, b"FixtureVendor"),
         ttlv_structure(
             0x540001,
             ttlv_item(0x540002, 2, struct.pack(">i", 0x1234)),
         ),
     )
-    query_payload = ttlv_structure(0x42007C, server_information, ttlv_structure(0x42015F))
+    query_payload = ttlv_structure(
+        0x42007C,
+        ttlv_item(0x42009D, 7, b"FixtureVendor"),
+        server_information,
+        ttlv_structure(0x42015F),
+    )
     query_item = ttlv_structure(
         0x42000F,
         ttlv_enumeration(0x42005C, 0x18),
@@ -54,7 +60,7 @@ def _response_message() -> bytes:
     )
     key_block = ttlv_structure(
         0x420040,
-        ttlv_enumeration(0x420042, 1),
+        ttlv_enumeration(0x420042, 2),
         ttlv_structure(0x420045, ttlv_item(0x420043, 8, b"opaque-key-material")),
         ttlv_structure(
             0x540001,
@@ -64,7 +70,7 @@ def _response_message() -> bytes:
     get_payload = ttlv_structure(
         0x42007C,
         ttlv_enumeration(0x420057, 2),
-        ttlv_item(0x420094, 7, b"response-object"),
+        ttlv_item(0x420094, 7, b"requested-object"),
         ttlv_structure(0x42008F, key_block),
     )
     get_item = ttlv_structure(

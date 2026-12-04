@@ -7,7 +7,10 @@ mod schema;
 mod typed_requests;
 
 pub use schema::{
-    NestedStructureSchema, RequestPayloadSchema, ValidationSchema, validate_structure,
+    Kmip30GroupCompatibility, NestedStructureSchema, RequestPayloadSchema, ValidationSchema,
+    validate_operation_payload_for_version,
+    validate_operation_payload_for_version_with_group_compatibility, validate_structure,
+    validate_structure_for_version, validate_structure_for_version_with_group_compatibility,
 };
 pub use typed_requests::ValidateKmipRequest;
 

@@ -1400,53 +1400,7 @@ class AsyncOperationOutcome(_ClientHandle):
         return None if response is None else AsyncQueryAsyncRequestsResponse(self, response)
 
     def _typed_response(self, symbol: str, expected_operation: int):
-        output = ffi.new("kmipkit_client_async_operation_response_v1_t *")
-        present = ffi.new("uint8_t *")
-        with _NATIVE_CALL_LOCK:
-            _raise_abi_status(getattr(lib, symbol)(self._pointer(), present, output))
-        if present[0] == 0:
-            if output.abi_version != 0 or output.struct_size != 0:
-                errors.raise_for_status(4)
-            return None
-        if present[0] != 1:
-            errors.raise_for_status(4)
-        if (
-            output.struct_size != ffi.sizeof("kmipkit_client_async_operation_response_v1_t")
-            or output.abi_version != 1
-            or output.operation != expected_operation
-            or output.is_pending not in (0, 1)
-            or output.has_cancellation_result not in (0, 1)
-            or output.has_asynchronous_correlation_value not in (0, 1)
-            or output.has_response_payload not in (0, 1)
-            or output.reserved != 0
-        ):
-            errors.raise_for_status(4)
-        if (
-            (output.has_cancellation_result == 0 and output.cancellation_result != 0)
-            or (
-                output.has_asynchronous_correlation_value == 0
-                and (
-                    output.asynchronous_correlation_value.data != ffi.NULL
-                    or output.asynchronous_correlation_value.length != 0
-                )
-            )
-            or (
-                output.has_asynchronous_correlation_value == 1
-                and (
-                    output.asynchronous_correlation_value.length > _MAX_INPUT_BYTES
-                    or (
-                        output.asynchronous_correlation_value.length
-                        and output.asynchronous_correlation_value.data == ffi.NULL
-                    )
-                )
-            )
-            or (
-                output.has_response_payload == 0
-                and output.response_payload_member_count != 0
-            )
-        ):
-            errors.raise_for_status(4)
-        return output
+        return _read_async_response_v1(symbol, self._pointer(), expected_operation)
 
     def _with_typed_correlation_value(
         self, symbol: str, callback: Callable[[memoryview], object]
@@ -1545,6 +1499,136 @@ class AsyncOperationOutcome(_ClientHandle):
             except Exception:
                 lib.kmipkit_ttlv_structure_release(output[0])
                 raise
+
+
+def _read_async_response_v1(symbol: str, pointer: Any, expected_operation: int):
+    output = ffi.new("kmipkit_client_async_operation_response_v1_t *")
+    present = ffi.new("uint8_t *")
+    with _NATIVE_CALL_LOCK:
+        _raise_abi_status(getattr(lib, symbol)(pointer, present, output))
+    if present[0] == 0:
+        if output.abi_version != 0 or output.struct_size != 0:
+            errors.raise_for_status(4)
+        return None
+    if present[0] != 1:
+        errors.raise_for_status(4)
+    if (
+        output.struct_size != ffi.sizeof("kmipkit_client_async_operation_response_v1_t")
+        or output.abi_version != 1
+        or output.operation != expected_operation
+        or output.is_pending not in (0, 1)
+        or output.has_cancellation_result not in (0, 1)
+        or output.has_asynchronous_correlation_value not in (0, 1)
+        or output.has_response_payload not in (0, 1)
+        or output.reserved != 0
+    ):
+        errors.raise_for_status(4)
+    if (
+        (output.has_cancellation_result == 0 and output.cancellation_result != 0)
+        or (
+            output.has_asynchronous_correlation_value == 0
+            and (
+                output.asynchronous_correlation_value.data != ffi.NULL
+                or output.asynchronous_correlation_value.length != 0
+            )
+        )
+        or (
+            output.has_asynchronous_correlation_value == 1
+            and (
+                output.asynchronous_correlation_value.length > _MAX_INPUT_BYTES
+                or (
+                    output.asynchronous_correlation_value.length > 0
+                    and output.asynchronous_correlation_value.data == ffi.NULL
+                )
+            )
+        )
+        or (
+            output.has_response_payload == 0
+            and output.response_payload_member_count != 0
+        )
+    ):
+        errors.raise_for_status(4)
+    return output
+
+
+def _read_span_bytes(span: Any, *, max_len: int = _MAX_INPUT_BYTES) -> bytes:
+    length = int(span.length)
+    if length > max_len or (length > 0 and span.data == ffi.NULL):
+        errors.raise_for_status(4)
+    return bytes(ffi.buffer(span.data, length)) if length else b""
+
+
+def _read_query_async_request_entries(
+    item: _ClientBatchItemResponse | None,
+) -> tuple[AsyncRequestEntry, ...]:
+    if item is None:
+        return ()
+    present = ffi.new("uint8_t *")
+    count = ffi.new("uint64_t *")
+    with _NATIVE_CALL_LOCK:
+        _raise_abi_status(
+            lib.kmipkit_client_batch_item_response_query_async_requests_entry_count_v1(
+                item._pointer(), present, count
+            )
+        )
+    if present[0] == 0:
+        return ()
+    total = int(count[0])
+    if total > sys.maxsize:
+        errors.raise_for_status(6)
+    entries: list[AsyncRequestEntry] = []
+    for index in range(total):
+        entry_present = ffi.new("uint8_t *")
+        entry_ptr = ffi.new("kmipkit_async_request_entry_t **")
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_item_response_query_async_requests_entry_at_v1(
+                    item._pointer(), index, entry_present, entry_ptr
+                )
+            )
+        if entry_present[0] == 0 or entry_ptr[0] == ffi.NULL:
+            continue
+        native_entry = entry_ptr[0]
+        try:
+            meta = ffi.new("kmipkit_async_request_entry_v1_t *")
+            meta.struct_size = ffi.sizeof("kmipkit_async_request_entry_v1_t")
+            meta.abi_version = 1
+            with _NATIVE_CALL_LOCK:
+                _raise_abi_status(lib.kmipkit_async_request_entry_metadata_v1(native_entry, meta))
+            corr = _read_span_bytes(meta.asynchronous_correlation_value)
+            result_msg = (
+                _read_span_bytes(meta.result_message).decode("utf-8")
+                if meta.has_result_message
+                else None
+            )
+            batch_item_struct: ttlv.Structure | None = None
+            has_item = ffi.new("uint8_t *")
+            raw_item = ffi.new("kmipkit_ttlv_structure_t **")
+            with _NATIVE_CALL_LOCK:
+                _raise_abi_status(
+                    lib.kmipkit_async_request_entry_batch_item_ttlv_v1(
+                        native_entry, has_item, raw_item
+                    )
+                )
+            if has_item[0] == 1 and raw_item[0] != ffi.NULL:
+                addr = int(ffi.cast("uintptr_t", raw_item[0]))
+                batch_item_struct = ttlv._structure_from_native_address(addr)
+            entries.append(
+                AsyncRequestEntry(
+                    operation=int(meta.operation),
+                    processing_stage=int(meta.processing_stage),
+                    submission_date=int(meta.submission_date),
+                    result_status=int(meta.result_status) if meta.has_result_status else None,
+                    result_reason=int(meta.result_reason) if meta.has_result_reason else None,
+                    result_message=result_msg,
+                    asynchronous_correlation_value=corr,
+                    batch_item=batch_item_struct,
+                )
+            )
+        finally:
+            with _NATIVE_CALL_LOCK:
+                lib.kmipkit_async_request_entry_release(native_entry)
+    return tuple(entries)
 
 
 class AsyncOperationResponseV1:
@@ -1780,6 +1864,25 @@ class Batch(_ClientHandle):
             )
         return self
 
+    def set_protocol_version(self, version: Any) -> Self:
+        """Override the KMIP protocol version for this batch."""
+        if isinstance(version, ProtocolVersion):
+            pv = version
+        elif isinstance(version, tuple) and len(version) == 2:
+            try:
+                pv = ProtocolVersion(version[0], version[1])
+            except (TypeError, ValueError):
+                errors.raise_for_status(4)
+        else:
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_set_protocol_version(
+                    self._pointer(), pv.major, pv.minor
+                )
+            )
+        return self
+
     def add_error_continuation_value(self, value: int) -> Self:
         """Append a caller-selected KMIP Batch Error Continuation Option value."""
         raw = _unsigned(value, 32)
@@ -1797,6 +1900,54 @@ class Batch(_ClientHandle):
         with _NATIVE_CALL_LOCK:
             _raise_abi_status(
                 lib.kmipkit_client_batch_set_asynchronous_indicator(self._pointer(), raw)
+            )
+        return self
+
+    def set_maximum_response_size(self, value: int) -> Self:
+        """Set the Request Header Maximum Response Size."""
+        if isinstance(value, bool) or not isinstance(value, int) or not (
+            -(1 << 31) <= value < (1 << 31)
+        ):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_set_maximum_response_size(self._pointer(), value)
+            )
+        return self
+
+    def set_server_correlation_value(self, value: str | bytes) -> Self:
+        """Set exact UTF-8 Server Correlation Value bytes."""
+        raw, data = _owned_bytes(value, maximum=_MAX_INPUT_BYTES)
+        try:
+            pointer = ffi.cast("const uint8_t *", int(_base_ffi.cast("uintptr_t", data))) if raw else ffi.NULL
+            with _NATIVE_CALL_LOCK:
+                _raise_abi_status(
+                    lib.kmipkit_client_batch_set_server_correlation_value(
+                        self._pointer(), pointer, len(raw)
+                    )
+                )
+        finally:
+            _wipe_staging_buffer(data)
+        return self
+
+    def set_attestation_capable_indicator(self, value: bool) -> Self:
+        """Set the Attestation Capable Indicator (the default sends ``True``)."""
+        if not isinstance(value, bool):
+            errors.raise_for_status(4)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_set_attestation_capable_indicator(
+                    self._pointer(), int(value)
+                )
+            )
+        return self
+
+    def add_attestation_type(self, value: int) -> Self:
+        """Append one raw Attestation Type Enumeration value."""
+        raw = _unsigned(value, 32)
+        with _NATIVE_CALL_LOCK:
+            _raise_abi_status(
+                lib.kmipkit_client_batch_add_attestation_type(self._pointer(), raw)
             )
         return self
 
@@ -2351,6 +2502,22 @@ class BatchItemResult(_BatchItemResultNativeState):
         """Return Get's typed result and its owned opaque Any Object, when available."""
         return self._get_response
 
+    def ephemeral_unique_identifiers(self) -> tuple[extensions.UniqueIdentifier, ...]:
+        """Return identifiers retained by a KMIP 3.0 Ephemeral response."""
+        item = self._native_response_item
+        if item is None:
+            return ()
+        count = _client_scalar("uint64_t", lib.kmipkit_client_batch_item_response_ephemeral_identifier_count_v1, item)
+        identifiers = []
+        with _NATIVE_CALL_LOCK:
+            for index in range(count):
+                value = _initialize_unique_identifier_output()
+                _raise_abi_status(lib.kmipkit_client_batch_item_response_ephemeral_identifier_at_v1(
+                    item._pointer(), index, value,
+                ))
+                identifiers.append(_read_unique_identifier(value))
+        return tuple(identifiers)
+
     def locate_response(self) -> LocateResponse | None:
         """Return Locate's optional count and identifiers in server order, when available."""
         return self._locate_response
@@ -2362,6 +2529,236 @@ class BatchItemResult(_BatchItemResultNativeState):
     def rng_seed_response(self) -> RngSeedResponse | None:
         """Return the typed RNG Seed result for Success or Pending, when available."""
         return self._rng_seed_response
+
+    def poll_response(self) -> ttlv.Structure | None:
+        """Return an owned copy of the generic TTLV response for a batched Poll item."""
+        if self.operation != 0x1A:
+            return None
+        return self.raw()
+
+    def query_async_requests_response(self) -> ttlv.Structure | None:
+        """Return an owned copy of the generic TTLV response for a batched Query Asynchronous Requests item."""
+        if self.operation != 0x39:
+            return None
+        return self.raw()
+
+    def create_response(self) -> CreateResponse | None:
+        """Return the typed Create result when present."""
+        if self.create_object_type is None or self.unique_identifier is None:
+            return None
+        return CreateResponse(self.create_object_type, self.unique_identifier)
+
+    def create_key_pair_response(self) -> CreateKeyPairResponse | None:
+        """Return the typed Create Key Pair result when present."""
+        if self.private_key_unique_identifier is None or self.public_key_unique_identifier is None:
+            return None
+        return CreateKeyPairResponse(
+            self.private_key_unique_identifier, self.public_key_unique_identifier
+        )
+
+    def cancel_response(self) -> CancelResponse | None:
+        """Return typed Cancel fields for a batched Cancel item."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_cancel_v1", item._pointer(), 0x19
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return CancelResponse(
+            result_status=int(raw.result_status),
+            cancellation_result=int(raw.cancellation_result) if raw.has_cancellation_result else None,
+            asynchronous_correlation_value=corr,
+        )
+
+    def process_response(self) -> ProcessResponse | None:
+        """Return typed Process fields for a batched Process item."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_process_v1", item._pointer(), 0x3A
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return ProcessResponse(
+            result_status=int(raw.result_status),
+            is_pending=bool(raw.is_pending),
+            asynchronous_correlation_value=corr,
+            payload_member_count=(
+                int(raw.response_payload_member_count) if raw.has_response_payload else None
+            ),
+        )
+
+    def typed_poll_response(self) -> PollResponse | None:
+        """Return typed Poll fields alongside the optional generic TTLV response payload."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_poll_v1", item._pointer(), 0x1A
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return PollResponse(
+            result_status=int(raw.result_status),
+            is_pending=bool(raw.is_pending),
+            asynchronous_correlation_value=corr,
+            response_ttlv=self.raw() if raw.has_response_payload else None,
+        )
+
+    def query_async_requests_entries(self) -> tuple[AsyncRequestEntry, ...]:
+        """Return typed Query Asynchronous Requests entries when available."""
+        if self.operation != 0x39:
+            return ()
+        return _read_query_async_request_entries(self._native_response_item)
+
+    def typed_query_async_requests_response(self) -> QueryAsyncRequestsResponse | None:
+        """Return typed Query Asynchronous Requests metadata, entries, and optional raw payload."""
+        item = self._native_response_item
+        if item is None:
+            return None
+        raw = _read_async_response_v1(
+            "kmipkit_client_batch_item_response_query_async_requests_v1", item._pointer(), 0x39
+        )
+        if raw is None:
+            return None
+        corr = (
+            _read_span_bytes(raw.asynchronous_correlation_value)
+            if raw.has_asynchronous_correlation_value
+            else None
+        )
+        return QueryAsyncRequestsResponse(
+            result_status=int(raw.result_status),
+            is_pending=bool(raw.is_pending),
+            asynchronous_correlation_value=corr,
+            entries=_read_query_async_request_entries(item),
+            response_ttlv=self.raw() if raw.has_response_payload else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CreateResponse:
+    """Typed Create response fields."""
+
+    object_type: int
+    unique_identifier: extensions.UniqueIdentifier
+
+
+@dataclass(frozen=True, slots=True)
+class CreateKeyPairResponse:
+    """Typed Create Key Pair response identifiers."""
+
+    private_key_unique_identifier: extensions.UniqueIdentifier
+    public_key_unique_identifier: extensions.UniqueIdentifier
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class AsyncRequestEntry:
+    """One Request Entry returned in Query Asynchronous Requests responses."""
+
+    operation: int
+    processing_stage: int
+    submission_date: int
+    result_status: int | None
+    result_reason: int | None
+    result_message: str | None
+    asynchronous_correlation_value: bytes
+    batch_item: ttlv.Structure | None
+
+    def close(self) -> None:
+        if self.batch_item is not None:
+            self.batch_item.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return (
+            f"AsyncRequestEntry(operation={self.operation!r}, "
+            f"processing_stage={self.processing_stage!r}, value=[REDACTED])"
+        )
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CancelResponse:
+    """Typed Cancel batch-item response."""
+
+    result_status: int
+    cancellation_result: int | None
+    asynchronous_correlation_value: bytes | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProcessResponse:
+    """Typed Process batch-item response."""
+
+    result_status: int
+    is_pending: bool
+    asynchronous_correlation_value: bytes | None
+    payload_member_count: int | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PollResponse:
+    """Typed Poll batch-item response."""
+
+    result_status: int
+    is_pending: bool
+    asynchronous_correlation_value: bytes | None
+    response_ttlv: ttlv.Structure | None
+
+    def close(self) -> None:
+        if self.response_ttlv is not None:
+            self.response_ttlv.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class QueryAsyncRequestsResponse:
+    """Typed Query Asynchronous Requests batch-item response."""
+
+    result_status: int
+    is_pending: bool
+    asynchronous_correlation_value: bytes | None
+    entries: tuple[AsyncRequestEntry, ...]
+    response_ttlv: ttlv.Structure | None
+
+    def close(self) -> None:
+        for entry in self.entries:
+            entry.close()
+        if self.response_ttlv is not None:
+            self.response_ttlv.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
 
 @dataclass(slots=True, init=False, eq=False, repr=False)
@@ -3095,6 +3492,91 @@ class Pkcs11Response:
             else self._correlation_value.to_bytes()
         )
 
+    @property
+    def output_parameter_bytes(self) -> bytes | None:
+        """Return opaque PKCS#11 Output Parameters bytes, if present."""
+        self._ensure_open()
+        if self.output_parameters_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.output_parameters_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.ByteString:
+                    return ttlv.ttlv_value_view_bytes(val)
+        return None
+
+    @property
+    def function_code(self) -> int | None:
+        """Return the standard PKCS#11 Function Enumeration value, if present."""
+        self._ensure_open()
+        if self.function_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.function_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.Enumeration:
+                    return ttlv.ttlv_value_view_enumeration(val)
+        return None
+
+    @property
+    def vendor_function(self) -> int | None:
+        """Return the vendor PKCS#11 Function Integer value, if present."""
+        self._ensure_open()
+        if self.function_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.function_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.Integer:
+                    return ttlv.ttlv_value_view_integer(val)
+        return None
+
+    @property
+    def return_code(self) -> int | None:
+        """Return the PKCS#11 Return Code Enumeration value, if present."""
+        self._ensure_open()
+        if self.return_code_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.return_code_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.Enumeration:
+                    return ttlv.ttlv_value_view_enumeration(val)
+        return None
+
+    @property
+    def interface_name(self) -> str | None:
+        """Return the PKCS#11 Interface UTF-8 name, if present."""
+        self._ensure_open()
+        if self.interface_ttlv is None:
+            return None
+        with ttlv.ttlv_structure_view(self.interface_ttlv) as view:
+            if ttlv.ttlv_structure_view_item_count(view) != 1:
+                return None
+            with (
+                ttlv.ttlv_structure_view_item_at(view, 0) as item,
+                ttlv.ttlv_item_view_value(item) as val,
+            ):
+                if ttlv.ttlv_value_view_type(val) == ttlv.ItemType.TextString:
+                    return ttlv.ttlv_value_view_bytes(val).decode("utf-8")
+        return None
+
     def close(self) -> None:
         """Wipe owned correlation bytes and release all response TTLV copies."""
         if self._closed:
@@ -3370,10 +3852,7 @@ class UsageAllocationContext(_ClientHandle):
                 )
             )
             kind = int(identifier.kind)
-            if kind in (
-                int(extensions.UniqueIdentifierKind.TEXT_STRING),
-                int(extensions.UniqueIdentifierKind.IDENTIFIER),
-            ):
+            if kind in extensions.UNIQUE_IDENTIFIER_TEXT_KINDS:
                 if identifier.text_length > _MAX_INPUT_BYTES or (
                     identifier.text_length and identifier.text_data == ffi.NULL
                 ):
@@ -3387,9 +3866,7 @@ class UsageAllocationContext(_ClientHandle):
                     text = encoded.decode("utf-8", errors="strict")
                 except UnicodeDecodeError:
                     errors.raise_for_status(4)
-                if kind == int(extensions.UniqueIdentifierKind.IDENTIFIER):
-                    return extensions.UniqueIdentifier.identifier(text)
-                return extensions.UniqueIdentifier.text_string(text)
+                return extensions.UniqueIdentifier.from_text(kind, text)
             if kind == int(extensions.UniqueIdentifierKind.ENUMERATION):
                 return extensions.UniqueIdentifier.enumeration(int(identifier.enumeration_value))
             if kind == int(extensions.UniqueIdentifierKind.INTEGER):
@@ -3407,6 +3884,31 @@ class Client(_ClientHandle):
         from .fluent import Request
 
         return Request(self)
+
+    def reverse_endpoint_role(
+        self, limits: ttlv.CodecLimits, options: RequestOptions | None = None,
+    ) -> _server_to_client.RoleReversedSession:
+        """Consume this client and receive requests on its existing raw TTLV/TLS socket."""
+
+        if not isinstance(limits, ttlv.CodecLimits):
+            errors.raise_for_status(4)
+        record = ffi.NULL if options is None else _request_options_record(options)
+        output = ffi.new("kmipkit_role_reversed_session_t **")
+        with _NATIVE_CALL_LOCK:
+            native_limits = ffi.cast("kmipkit_codec_limits_t *", limits._pointer())
+            slot = ffi.new("kmipkit_client_t **", self._pointer())
+            handle, owner = self._take()
+            try:
+                status = lib.kmipkit_client_reverse_endpoint_role_v1(
+                    slot, native_limits, record, output
+                )
+            finally:
+                if slot[0] != ffi.NULL:
+                    self._restore(handle, owner)
+            _raise_abi_status(status)
+            if output[0] == ffi.NULL:
+                errors.raise_for_status(7)
+        return _wrap_owned_handle(_server_to_client.RoleReversedSession, output[0])
 
     def create_symmetric_key(
         self,
@@ -3612,7 +4114,9 @@ class Client(_ClientHandle):
             _wipe_client_transport_secrets(owners, transport)
         if client_output[0] == ffi.NULL:
             errors.raise_for_status(7)
-        return _wrap_owned_handle(cls, client_output[0])
+        instance = _wrap_owned_handle(cls, client_output[0])
+        instance._protocol_version = configuration.protocol_version
+        return instance
 
     @classmethod
     def create_mtls(
@@ -3729,7 +4233,9 @@ class Client(_ClientHandle):
             _raise_abi_status(status)
             if client_output[0] == ffi.NULL:
                 errors.raise_for_status(7)
-            return _wrap_owned_handle(cls, client_output[0])
+            instance = _wrap_owned_handle(cls, client_output[0])
+            instance._protocol_version = configuration.protocol_version
+            return instance
         finally:
             for buf in wipe_buffers:
                 _wipe_staging_buffer(buf)
@@ -5058,10 +5564,7 @@ def _read_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
     ):
         errors.raise_for_status(4)
     kind = int(output.kind)
-    if kind in (
-        int(extensions.UniqueIdentifierKind.TEXT_STRING),
-        int(extensions.UniqueIdentifierKind.IDENTIFIER),
-    ):
+    if kind in extensions.UNIQUE_IDENTIFIER_TEXT_KINDS:
         if output.text_length > sys.maxsize:
             errors.raise_for_status(6)
         if output.text_length != 0 and output.text_data == ffi.NULL:
@@ -5073,9 +5576,7 @@ def _read_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
         )
         try:
             text = raw.decode("utf-8", errors="strict")
-            if kind == int(extensions.UniqueIdentifierKind.IDENTIFIER):
-                return extensions.UniqueIdentifier.identifier(text)
-            return extensions.UniqueIdentifier.text_string(text)
+            return extensions.UniqueIdentifier.from_text(kind, text)
         except UnicodeDecodeError:
             errors.raise_for_status(4)
     if kind == int(extensions.UniqueIdentifierKind.ENUMERATION):
@@ -5091,6 +5592,31 @@ def _read_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
             errors.raise_for_status(4)
         return extensions.UniqueIdentifier.integer(int(output.integer_value))
     errors.raise_for_status(4)
+
+
+_LITERAL_UNIQUE_IDENTIFIER_KINDS = frozenset((
+    int(extensions.UniqueIdentifierKind.TEXT_STRING),
+    int(extensions.UniqueIdentifierKind.IDENTIFIER),
+))
+
+
+def _read_literal_unique_identifier(output: Any) -> extensions.UniqueIdentifier:
+    uid = _read_unique_identifier(output)
+    if int(uid.kind) not in _LITERAL_UNIQUE_IDENTIFIER_KINDS:
+        errors.raise_for_status(4)
+    return uid
+
+
+def _read_attribute_mutation_uid(
+    item: _ClientBatchItemResponse,
+    ffi_getter: Any,
+) -> str:
+    present = ffi.new("uint8_t *")
+    identifier = _initialize_unique_identifier_output()
+    _raise_abi_status(ffi_getter(item._pointer(), present, identifier))
+    if present[0] != 1:
+        errors.raise_for_status(4)
+    return _read_literal_unique_identifier(identifier).text
 
 
 def _create_response(
@@ -6259,20 +6785,7 @@ def _get_attribute_list_response(
     maximum_reference_count = min(max_elements, max_message_bytes // 16, sys.maxsize)
     if count[0] > maximum_reference_count:
         errors.raise_for_status(6)
-    if identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    identifier_length = int(identifier.text_length)
-    if identifier_length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        identifier_text = (
-            bytes(ffi.buffer(identifier.text_data, identifier_length)).decode("utf-8", "strict")
-            if identifier_length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    unique_identifier = extensions.UniqueIdentifier.text_string(identifier_text)
+    unique_identifier = _read_literal_unique_identifier(identifier)
 
     references_native = ffi.new(
         "kmipkit_attribute_reference_v1_t[]", int(count[0])
@@ -6360,27 +6873,12 @@ def _get_attributes_response(
         if attributes_handle != ffi.NULL:
             lib.kmipkit_ttlv_structure_release(attributes_handle)
         errors.raise_for_status(4)
-    if identifier.kind != 1 or identifier.reserved != 0:
-        if attributes_handle != ffi.NULL:
-            lib.kmipkit_ttlv_structure_release(attributes_handle)
-        errors.raise_for_status(4)
-    identifier_length = int(identifier.text_length)
-    if identifier_length and identifier.text_data == ffi.NULL:
-        if attributes_handle != ffi.NULL:
-            lib.kmipkit_ttlv_structure_release(attributes_handle)
-        errors.raise_for_status(4)
     try:
-        unique_identifier = (
-            bytes(ffi.buffer(identifier.text_data, identifier_length)).decode(
-                "utf-8", "strict"
-            )
-            if identifier_length
-            else ""
-        )
-    except UnicodeDecodeError:
+        unique_identifier = _read_literal_unique_identifier(identifier).text
+    except Exception:
         if attributes_handle != ffi.NULL:
             lib.kmipkit_ttlv_structure_release(attributes_handle)
-        errors.raise_for_status(4)
+        raise
     if attributes_handle == ffi.NULL:
         return GetAttributesResponse(unique_identifier, None)
     try:
@@ -6394,136 +6892,39 @@ def _get_attributes_response(
 
 
 def _add_attribute_response(item: _ClientBatchItemResponse) -> AddAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_add_attribute(
-            item._pointer(), present, identifier
-        )
+    return AddAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_add_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict") \
-            if length else ""
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return AddAttributeResponse(value)
 
 
 def _set_attribute_response(item: _ClientBatchItemResponse) -> SetAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_set_attribute(
-            item._pointer(), present, identifier
-        )
+    return SetAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_set_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return SetAttributeResponse(value)
 
 
 def _adjust_attribute_response(
     item: _ClientBatchItemResponse,
 ) -> AdjustAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_adjust_attribute(
-            item._pointer(), present, identifier
-        )
+    return AdjustAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_adjust_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return AdjustAttributeResponse(value)
 
 
 def _delete_attribute_response(
     item: _ClientBatchItemResponse,
 ) -> DeleteAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_delete_attribute(
-            item._pointer(), present, identifier
-        )
+    return DeleteAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_delete_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return DeleteAttributeResponse(value)
 
 
 def _modify_attribute_response(
     item: _ClientBatchItemResponse,
 ) -> ModifyAttributeResponse:
-    present = ffi.new("uint8_t *")
-    identifier = ffi.new("kmipkit_unique_identifier_v1_t *")
-    identifier.struct_size = ffi.sizeof("kmipkit_unique_identifier_v1_t")
-    identifier.abi_version = 1
-    _raise_abi_status(
-        lib.kmipkit_client_batch_item_response_modify_attribute(
-            item._pointer(), present, identifier
-        )
+    return ModifyAttributeResponse(
+        _read_attribute_mutation_uid(item, lib.kmipkit_client_batch_item_response_modify_attribute)
     )
-    if present[0] != 1 or identifier.kind != 1 or identifier.reserved != 0:
-        errors.raise_for_status(4)
-    length = int(identifier.text_length)
-    if length and identifier.text_data == ffi.NULL:
-        errors.raise_for_status(4)
-    try:
-        value = (
-            bytes(ffi.buffer(identifier.text_data, length)).decode("utf-8", "strict")
-            if length
-            else ""
-        )
-    except UnicodeDecodeError:
-        errors.raise_for_status(4)
-    return ModifyAttributeResponse(value)
 
 
 def _set_constraints_response(
@@ -7605,6 +8006,9 @@ def _nonempty_text(value: str) -> str:
     return value
 
 
+# The server-to-client module shares client transport types defined above.
+from . import server_to_client as _server_to_client  # noqa: E402
+
 __all__ = [
     "ActivateResponse",
     "AddAttributeResponse",
@@ -7617,16 +8021,23 @@ __all__ = [
     "AsyncPollResponse",
     "AsyncProcessResponse",
     "AsyncQueryAsyncRequestsResponse",
+    "AsyncRequestEntry",
     "Batch",
     "BatchItemMetadataV2",
     "BatchItemResult",
     "BatchOutcome",
     "BatchResult",
+    "CancelResponse",
     "CertifyResponse",
     "CheckResponse",
     "CreateCredentialResponse",
     "CreateGroupResponse",
+    "CreateKeyPairResponse",
+    "CreateResponse",
     "CreateUserResponse",
+    "PollResponse",
+    "ProcessResponse",
+    "QueryAsyncRequestsResponse",
     "DeactivateResponse",
     "DecapsulateResponse",
     "DelegatedLoginResponse",

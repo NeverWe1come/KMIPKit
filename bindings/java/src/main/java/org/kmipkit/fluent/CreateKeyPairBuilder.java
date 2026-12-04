@@ -60,6 +60,15 @@ public final class CreateKeyPairBuilder implements AutoCloseable {
         return this;
     }
 
+    /** Sets the optional KMIP 3.0 Seed. */
+    public CreateKeyPairBuilder seed(byte[] value) {
+        handle.withValue(builder -> {
+            NativeFluentRegistry.createKeyPairBuilderSetSeed(builder, value);
+            return null;
+        });
+        return this;
+    }
+
     /** Selects named KMIP key usage flags. */
     public CreateKeyPairBuilder privateUsageMask(KeyUsage... flags) {
         return privateUsageMask(KeyUsage.mask(flags));
@@ -165,6 +174,60 @@ public final class CreateKeyPairBuilder implements AutoCloseable {
     public CreateKeyPairBuilder publicVendorAttribute(String vendor, String name, TtlvItem value) {
         return withVendorAttribute(vendor, name, value,
                 NativeFluentRegistry::createKeyPairBuilderAddPublicVendorAttribute);
+    }
+
+    public CreateKeyPairBuilder commonProtectionStorageMasks(
+            org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.createKeyPairBuilderSetCommonProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    public CreateKeyPairBuilder privateProtectionStorageMasks(
+            org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.createKeyPairBuilderSetPrivateProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    public CreateKeyPairBuilder publicProtectionStorageMasks(
+            org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.createKeyPairBuilderSetPublicProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    public CreateKeyPairBuilder commonProtectionStorageMasks(
+            org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (var structure = masks.toTtlv()) {
+            return commonProtectionStorageMasks(structure);
+        }
+    }
+
+    public CreateKeyPairBuilder privateProtectionStorageMasks(
+            org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (var structure = masks.toTtlv()) {
+            return privateProtectionStorageMasks(structure);
+        }
+    }
+
+    public CreateKeyPairBuilder publicProtectionStorageMasks(
+            org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (var structure = masks.toTtlv()) {
+            return publicProtectionStorageMasks(structure);
+        }
     }
 
     private CreateKeyPairBuilder withVendorAttribute(

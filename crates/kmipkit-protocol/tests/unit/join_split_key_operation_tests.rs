@@ -350,21 +350,16 @@ fn malformed_joined_identifiers_and_error_displays_are_covered() {
         );
     }
 
-    for (identifier, value) in [
-        (
-            UniqueIdentifier::Enumeration(0xF123_4569),
-            Value::enumeration(0xF123_4569),
-        ),
-        (UniqueIdentifier::Integer(-10), Value::integer(-10)),
-    ] {
+    for value in [Value::enumeration(0xF123_4569), Value::integer(-10)] {
         let message = response_message(
             SUCCESS,
             None,
             Some(structure([item(UNIQUE_IDENTIFIER, value)])),
         );
-        let response = JoinSplitKeyResponse::try_from_response_item(response_item(&message))
-            .expect("the wire identifier form is preserved");
-        assert_eq!(response.unique_identifier(), Some(&identifier));
+        assert_eq!(
+            JoinSplitKeyResponse::try_from_response_item(response_item(&message)).unwrap_err(),
+            JoinSplitKeyError::MalformedSuccessPayload
+        );
     }
 
     let invalid_result =

@@ -883,6 +883,7 @@ struct BoundaryAudit {
     allowed_call_target: bool,
     logged_sensitive_value: bool,
     approved_kmip30_builder_macro_defined: bool,
+    approved_fluent_remaining_builder_macro_defined: bool,
 }
 
 impl BoundaryAudit {
@@ -891,8 +892,13 @@ impl BoundaryAudit {
         let previous_inline_modules = std::mem::take(&mut self.current_inline_modules);
         let previous_kmip30_macro =
             std::mem::replace(&mut self.approved_kmip30_builder_macro_defined, false);
+        let previous_fluent_remaining_macro = std::mem::replace(
+            &mut self.approved_fluent_remaining_builder_macro_defined,
+            false,
+        );
         visit::visit_file(self, file);
         self.approved_kmip30_builder_macro_defined = previous_kmip30_macro;
+        self.approved_fluent_remaining_builder_macro_defined = previous_fluent_remaining_macro;
         self.current_source_path = previous_source_path;
         self.current_inline_modules = previous_inline_modules;
     }
@@ -1018,9 +1024,12 @@ impl BoundaryAudit {
             is_exact_batch_response_iterator(execute_root_scope, impl_type, signature);
         let raw_response_accessor =
             is_exact_raw_response_accessor(execute_root_scope, impl_type, signature);
-        let fluent_root_scope = self.is_source_root(Path::new("fluent.rs"));
+        let fluent_root_scope = self.is_source_root(Path::new("fluent.rs"))
+            || self.is_source_root(Path::new("fluent_remaining.rs"));
         let fluent_kmip30_ciphertext =
             is_exact_fluent_kmip30_ciphertext(fluent_root_scope, impl_type, signature);
+        let fluent_remaining_entry =
+            is_exact_fluent_remaining_entry(fluent_root_scope, impl_type, signature);
         let registry_value_validation = is_exact_registry_value_validation(
             self.is_source_root(Path::new("extension_registry.rs")),
             impl_type,
@@ -1080,6 +1089,8 @@ impl BoundaryAudit {
                         && is_exact_fluent_explicit_attribute_argument(signature, index)
                     || fluent_explicit_value && index == 1
                     || fluent_kmip30_ciphertext && index == 2
+                    || fluent_remaining_entry
+                        && is_exact_fluent_remaining_entry_argument(signature, index)
                 {
                     continue;
                 }
@@ -1151,12 +1162,31 @@ impl<'ast> Visit<'ast> for BoundaryAudit {
         if is_approved_fluent_option_setter_definition(item) {
             return;
         }
+        if self.is_source_root(Path::new("fluent.rs"))
+            && self.current_impl_type.is_none()
+            && self.current_function.is_none()
+            && is_approved_fluent_envelope_setter_definition(item)
+        {
+            return;
+        }
         if kmip30_root && is_approved_kmip30_builder_macro(item) {
             if item.ident.is_some() {
                 self.approved_kmip30_builder_macro_defined = true;
                 return;
             }
             if self.approved_kmip30_builder_macro_defined {
+                return;
+            }
+        }
+        let fluent_remaining_root = self.is_source_root(Path::new("fluent_remaining.rs"))
+            && self.current_impl_type.is_none()
+            && self.current_function.is_none();
+        if fluent_remaining_root && is_approved_fluent_remaining_builder_macro(item) {
+            if item.ident.is_some() {
+                self.approved_fluent_remaining_builder_macro_defined = true;
+                return;
+            }
+            if self.approved_fluent_remaining_builder_macro_defined {
                 return;
             }
         }
@@ -1602,10 +1632,18 @@ impl<'ast> Visit<'ast> for BoundaryAudit {
         }
         let approved_fluent_option_setters =
             is_approved_fluent_option_setter_invocation(macro_call);
+        let approved_fluent_envelope_scope = self.is_source_root(Path::new("fluent.rs"))
+            || self.is_source_root(Path::new("fluent_remaining.rs"));
+        let approved_fluent_envelope_setters = approved_fluent_envelope_scope
+            && is_approved_fluent_envelope_setter_invocation(
+                macro_call,
+                self.current_impl_type.as_deref(),
+            );
         if !(macro_call.path.is_ident("write")
             || macro_call.path.is_ident("matches")
             || macro_call.path.is_ident("vec")
-            || approved_fluent_option_setters)
+            || approved_fluent_option_setters
+            || approved_fluent_envelope_setters)
         {
             let path = macro_call
                 .path
@@ -1616,13 +1654,17 @@ impl<'ast> Visit<'ast> for BoundaryAudit {
                 .join("::");
             self.reject(format!("unsupported macro: {path}"));
         } else if !approved_fluent_option_setters
+            && !approved_fluent_envelope_setters
             && allowed_macro_contains_forbidden_content(macro_call)
         {
             self.reject(
                 "nested macro or execute invocation appears in an allowed macro token tree",
             );
         }
-        if !approved_fluent_option_setters && contains_protected_macro_tokens(&tokens) {
+        if !approved_fluent_option_setters
+            && !approved_fluent_envelope_setters
+            && contains_protected_macro_tokens(&tokens)
+        {
             self.reject("protected boundary tokens appear in opaque macro input");
         }
     }
@@ -1665,6 +1707,64 @@ fn is_approved_kmip30_builder_macro(item: &syn::ItemMacro) -> bool {
     approved.items.into_iter().any(|approved| {
         matches!(approved,
         Item::Macro(approved) if approved.mac.tokens.to_string() == item.mac.tokens.to_string())
+    })
+}
+
+fn is_approved_fluent_remaining_builder_macro(item: &syn::ItemMacro) -> bool {
+    if !item.attrs.is_empty() {
+        return false;
+    }
+    if item.ident.is_none()
+        && item
+            .mac
+            .path
+            .is_ident("impl_fluent_remaining_builder_methods")
+        && matches!(item.mac.delimiter, syn::MacroDelimiter::Paren(_))
+    {
+        return syn::parse2::<syn::Ident>(item.mac.tokens.clone()).is_ok_and(|builder| {
+            matches!(
+                builder.to_string().as_str(),
+                "CancelBuilder"
+                    | "PollBuilder"
+                    | "ProcessBuilder"
+                    | "QueryAsyncRequestsBuilder"
+                    | "CertifyBuilder"
+                    | "DelegatedLoginBuilder"
+                    | "ExportBuilder"
+                    | "ImportBuilder"
+                    | "ImportManagedObjectBuilder"
+                    | "InteropBuilder"
+                    | "JoinSplitKeyBuilder"
+                    | "LogBuilder"
+                    | "LoginBuilder"
+                    | "LogoutBuilder"
+                    | "Pkcs11Builder"
+                    | "ReProvisionBuilder"
+                    | "SetConstraintsBuilder"
+                    | "SetDefaultsBuilder"
+                    | "SetEndpointRoleBuilder"
+                    | "ValidateBuilder"
+            )
+        });
+    }
+    if item
+        .ident
+        .as_ref()
+        .is_none_or(|name| name != "impl_fluent_remaining_builder_methods")
+        || !item.mac.path.is_ident("macro_rules")
+        || !matches!(item.mac.delimiter, syn::MacroDelimiter::Brace(_))
+    {
+        return false;
+    }
+    let Ok(approved_file) = syn::parse_file(include_str!(
+        "../fixtures/execute_boundary/fluent_remaining_builder_methods_macro.rs"
+    )) else {
+        return false;
+    };
+    approved_file.items.into_iter().any(|approved_item| {
+        matches!(approved_item,
+            Item::Macro(approved_macro)
+                if approved_macro.mac.tokens.to_string() == item.mac.tokens.to_string())
     })
 }
 
@@ -1730,6 +1830,129 @@ fn is_approved_fluent_option_setter_invocation(macro_call: &syn::Macro) -> bool 
             | "state.asynchronous_indicator"
             | "state.execution.asynchronous_indicator"
     ) && matches!(mode, "const" | "non_const")
+}
+
+fn is_approved_fluent_envelope_setter_definition(item: &syn::ItemMacro) -> bool {
+    if !item.attrs.is_empty()
+        || item.ident.as_ref().map(ToString::to_string).as_deref()
+            != Some("fluent_envelope_setter_methods")
+        || !item.mac.path.is_ident("macro_rules")
+        || !matches!(item.mac.delimiter, syn::MacroDelimiter::Brace(_))
+    {
+        return false;
+    }
+
+    let Ok(approved_file) = syn::parse_file(include_str!(
+        "../fixtures/execute_boundary/fluent_envelope_setter_methods_macro.rs"
+    )) else {
+        return false;
+    };
+    approved_file.items.into_iter().any(|approved_item| {
+        let Item::Macro(approved_macro) = approved_item else {
+            return false;
+        };
+        approved_macro
+            .ident
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref()
+            == Some("fluent_envelope_setter_methods")
+            && approved_macro.mac.path.is_ident("macro_rules")
+            && approved_macro.mac.tokens.to_string() == item.mac.tokens.to_string()
+    })
+}
+
+fn is_approved_fluent_envelope_setter_invocation(
+    macro_call: &syn::Macro,
+    impl_type: Option<&str>,
+) -> bool {
+    if !macro_call.path.is_ident("fluent_envelope_setter_methods")
+        || !matches!(macro_call.delimiter, syn::MacroDelimiter::Paren(_))
+    {
+        return false;
+    }
+    let path = macro_call
+        .tokens
+        .to_string()
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect::<String>();
+    let expected = match impl_type {
+        Some(
+            "CreateBuilder"
+            | "DeriveKeyBuilder"
+            | "PingBuilder"
+            | "GetConstraintsBuilder"
+            | "GetUsageAllocationBuilder"
+            | "RngRetrieveBuilder"
+            | "RngSeedBuilder"
+            | "EncryptBuilder"
+            | "DecryptBuilder"
+            | "HashBuilder",
+        ) => "execution.envelope",
+        Some("SignBuilder" | "SignatureVerifyBuilder" | "MacBuilder" | "MacVerifyBuilder") => {
+            "state.execution.envelope"
+        }
+        Some(
+            "RegisterBuilder"
+            | "CreateSymmetricKeyBuilder"
+            | "CreateSplitKeyBuilder"
+            | "CreateKeyPairBuilder"
+            | "GetBuilder"
+            | "DestroyBuilder"
+            | "DeleteAttributeBuilder"
+            | "GetAttributesBuilder"
+            | "GetAttributeListBuilder"
+            | "ActivateBuilder"
+            | "ArchiveBuilder"
+            | "RecoverBuilder"
+            | "RevokeBuilder"
+            | "LocateBuilder"
+            | "RekeyKeyPairBuilder"
+            | "CheckBuilder"
+            | "QueryBuilder"
+            | "DiscoverVersionsBuilder"
+            | "ObtainLeaseBuilder"
+            | "ModifyAttributeBuilder"
+            | "AdjustAttributeBuilder",
+        ) => "envelope",
+        Some(
+            "AddAttributeBuilder" | "SetAttributeBuilder" | "RekeyBuilder" | "RecertifyBuilder",
+        ) => "state.envelope",
+        Some(
+            "CreateCredentialBuilder"
+            | "CreateGroupBuilder"
+            | "CreateUserBuilder"
+            | "DeactivateBuilder"
+            | "DecapsulateBuilder"
+            | "EncapsulateBuilder"
+            | "ObliterateBuilder",
+        ) => "execution.envelope",
+        Some(
+            "CancelBuilder"
+            | "PollBuilder"
+            | "ProcessBuilder"
+            | "QueryAsyncRequestsBuilder"
+            | "CertifyBuilder"
+            | "DelegatedLoginBuilder"
+            | "ExportBuilder"
+            | "ImportBuilder"
+            | "ImportManagedObjectBuilder"
+            | "InteropBuilder"
+            | "JoinSplitKeyBuilder"
+            | "LogBuilder"
+            | "LoginBuilder"
+            | "LogoutBuilder"
+            | "Pkcs11Builder"
+            | "ReProvisionBuilder"
+            | "SetConstraintsBuilder"
+            | "SetDefaultsBuilder"
+            | "SetEndpointRoleBuilder"
+            | "ValidateBuilder",
+        ) => "execution.envelope",
+        _ => return false,
+    };
+    path == expected
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -2641,7 +2864,7 @@ fn is_exact_fluent_builder_explicit_value(
             Some("CreateSplitKeyBuilder"),
             "prime_field_size" | "protection_storage_masks"
         ) | (
-            Some("CreateBuilder" | "RegisterBuilder"),
+            Some("CreateBuilder" | "CreateSymmetricKeyBuilder" | "RegisterBuilder"),
             "protection_storage_masks"
         ) | (Some("DeactivateBuilder"), "deactivation_reason")
     );
@@ -2688,7 +2911,12 @@ fn is_exact_fluent_builder_explicit_value(
         "protection_storage_masks" => {
             matches!(
                 impl_type,
-                Some("CreateBuilder" | "CreateSplitKeyBuilder" | "RegisterBuilder")
+                Some(
+                    "CreateBuilder"
+                        | "CreateSplitKeyBuilder"
+                        | "CreateSymmetricKeyBuilder"
+                        | "RegisterBuilder"
+                )
             ) && is_plain_type_path(&argument.ty, "Structure")
         }
         _ => false,
@@ -2701,12 +2929,12 @@ fn is_exact_fluent_operation_ttlv_value(
     signature: &syn::Signature,
 ) -> bool {
     let expected_argument = match (impl_type, signature.ident.to_string().as_str()) {
-        (Some("LocateBuilder"), "attributes")
+        (Some("LocateBuilder" | "CertifyBuilder" | "JoinSplitKeyBuilder"), "attributes")
         | (
             Some("RekeyKeyPairBuilder"),
             "common_attributes" | "private_key_attributes" | "public_key_attributes",
         ) => "AttributeSet",
-        (Some("GetBuilder"), "key_wrapping_specification")
+        (Some("GetBuilder" | "ExportBuilder"), "key_wrapping_specification")
         | (Some("RekeyBuilder" | "RecertifyBuilder"), "attributes" | "protection_storage_masks")
         | (
             Some("RekeyKeyPairBuilder"),
@@ -2725,7 +2953,16 @@ fn is_exact_fluent_operation_ttlv_value(
                 | "HashBuilder",
             ),
             "cryptographic_parameters_structure",
-        ) => "Structure",
+        )
+        | (Some("DelegatedLoginBuilder" | "LoginBuilder"), "usage_limits")
+        | (Some("Pkcs11Builder"), "interface" | "input_parameters")
+        | (Some("ReProvisionBuilder"), "certificate_request" | "certificate")
+        | (Some("SetDefaultsBuilder"), "defaults_information")
+        | (Some("ValidateBuilder"), "certificate") => "Structure",
+        (
+            Some("InteropBuilder" | "LogBuilder" | "Pkcs11Builder" | "ValidateBuilder"),
+            "with_extension",
+        ) => "Item",
         _ => return false,
     };
     fluent_root_scope
@@ -2750,6 +2987,82 @@ fn is_exact_fluent_operation_ttlv_value(
             Some(syn::FnArg::Typed(argument))
                 if argument.attrs.is_empty() && is_plain_type_path(&argument.ty, expected_argument)
         )
+}
+
+fn is_builder_return_type(ty: &Type, expected: &str) -> bool {
+    matches!(ty, Type::Path(path)
+        if path.qself.is_none()
+            && path.path.leading_colon.is_none()
+            && path.path.segments.len() == 1
+            && path.path.segments[0].ident == expected)
+}
+
+fn is_exact_fluent_remaining_entry(
+    fluent_root_scope: bool,
+    impl_type: Option<&str>,
+    signature: &syn::Signature,
+) -> bool {
+    if !fluent_root_scope
+        || impl_type != Some("RequestBuilder")
+        || !signature.generics.params.is_empty()
+        || signature.generics.where_clause.is_some()
+        || signature.asyncness.is_some()
+        || signature.constness.is_some()
+        || signature.unsafety.is_some()
+        || signature.abi.is_some()
+        || signature.variadic.is_some()
+        || !matches!(
+            signature.inputs.first(),
+            Some(syn::FnArg::Receiver(receiver))
+                if receiver.reference.is_none()
+                    && receiver.colon_token.is_none()
+                    && receiver.attrs.is_empty()
+        )
+    {
+        return false;
+    }
+    match signature.ident.to_string().as_str() {
+        "delegated_login" => {
+            signature.inputs.len() == 2
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Structure"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "DelegatedLoginBuilder"))
+        }
+        "pkcs11" => {
+            signature.inputs.len() == 2
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Structure"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "Pkcs11Builder"))
+        }
+        "set_constraints" => {
+            signature.inputs.len() == 2
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Structure"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "SetConstraintsBuilder"))
+        }
+        "import" => {
+            signature.inputs.len() == 5
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "UniqueIdentifier"))
+                && matches!(signature.inputs.get(2), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "ObjectType"))
+                && matches!(signature.inputs.get(3), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "AttributeSet"))
+                && matches!(signature.inputs.get(4), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "Item"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "ImportBuilder"))
+        }
+        "import_managed_object" => {
+            signature.inputs.len() == 4
+                && matches!(signature.inputs.get(1), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "UniqueIdentifier"))
+                && matches!(signature.inputs.get(2), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "ManagedObject"))
+                && matches!(signature.inputs.get(3), Some(syn::FnArg::Typed(a)) if is_plain_type_path(&a.ty, "AttributeSet"))
+                && matches!(&signature.output, syn::ReturnType::Type(_, o) if is_builder_return_type(o, "ImportManagedObjectBuilder"))
+        }
+        _ => false,
+    }
+}
+
+fn is_exact_fluent_remaining_entry_argument(signature: &syn::Signature, index: usize) -> bool {
+    match signature.ident.to_string().as_str() {
+        "delegated_login" | "pkcs11" | "set_constraints" => index == 1,
+        "import" => matches!(index, 3 | 4),
+        "import_managed_object" => index == 3,
+        _ => false,
+    }
 }
 
 fn is_exact_fluent_crypto_secret_input(
@@ -5421,8 +5734,8 @@ fn kmip30_fluent_macro_exception_accepts_only_the_pinned_body_and_seven_root_inv
     }
     for source in [
         safe.replace(
-            "execution.execute(request, limits)",
-            "execution.client.exchange(request)",
+            "kmip30_execute(self, limits)",
+            "self.execution.client.exchange(request)",
         ),
         safe.replace("pub fn build(self)", "pub fn raw(self)"),
         format!("{safe} impl_kmip30_builder_methods!(UnreviewedBuilder);"),
@@ -5449,6 +5762,167 @@ fn kmip30_fluent_macro_exception_accepts_only_the_pinned_body_and_seven_root_inv
         audit.is_rejected(),
         "macro exception must be confined to fluent.rs root"
     );
+}
+
+#[test]
+fn fluent_remaining_macro_is_pinned_and_limited_to_known_root_builders() {
+    let safe =
+        include_str!("../fixtures/execute_boundary/fluent_remaining_builder_methods_macro.rs");
+    for builder in ["CancelBuilder", "ValidateBuilder"] {
+        let parsed = syn::parse_file(&format!(
+            "{safe} impl_fluent_remaining_builder_methods!({builder});"
+        ))
+        .unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent_remaining.rs"));
+        assert!(
+            !audit.is_rejected(),
+            "{builder}: {:?}",
+            audit.rejection_reasons
+        );
+    }
+    for source in [
+        safe.replace(
+            "execute_fluent_builder(self, limits)",
+            "self.client.exchange(request)",
+        ),
+        format!("{safe} impl_fluent_remaining_builder_methods!(UnreviewedBuilder);"),
+        format!("{safe} mod nested {{ impl_fluent_remaining_builder_methods!(CancelBuilder); }}"),
+        "macro_rules! impl_fluent_remaining_builder_methods { () => {} }".to_owned(),
+    ] {
+        let parsed = syn::parse_file(&source).unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent_remaining.rs"));
+        assert!(audit.is_rejected(), "unreviewed macro input was accepted");
+    }
+}
+
+#[test]
+fn fluent_envelope_setter_macro_is_pinned_and_limited_to_known_builder_fields() {
+    let safe = include_str!("../fixtures/execute_boundary/fluent_envelope_setter_methods_macro.rs");
+    let root_builders = [
+        ("CreateBuilder", "execution.envelope"),
+        ("DeriveKeyBuilder", "execution.envelope"),
+        ("PingBuilder", "execution.envelope"),
+        ("GetConstraintsBuilder", "execution.envelope"),
+        ("GetUsageAllocationBuilder", "execution.envelope"),
+        ("RngRetrieveBuilder", "execution.envelope"),
+        ("RngSeedBuilder", "execution.envelope"),
+        ("EncryptBuilder", "execution.envelope"),
+        ("DecryptBuilder", "execution.envelope"),
+        ("SignBuilder", "state.execution.envelope"),
+        ("SignatureVerifyBuilder", "state.execution.envelope"),
+        ("MacBuilder", "state.execution.envelope"),
+        ("MacVerifyBuilder", "state.execution.envelope"),
+        ("HashBuilder", "execution.envelope"),
+        ("RegisterBuilder", "envelope"),
+        ("CreateSymmetricKeyBuilder", "envelope"),
+        ("CreateSplitKeyBuilder", "envelope"),
+        ("CreateKeyPairBuilder", "envelope"),
+        ("GetBuilder", "envelope"),
+        ("DestroyBuilder", "envelope"),
+        ("AddAttributeBuilder", "state.envelope"),
+        ("DeleteAttributeBuilder", "envelope"),
+        ("SetAttributeBuilder", "state.envelope"),
+        ("GetAttributesBuilder", "envelope"),
+        ("GetAttributeListBuilder", "envelope"),
+        ("ActivateBuilder", "envelope"),
+        ("ArchiveBuilder", "envelope"),
+        ("RecoverBuilder", "envelope"),
+        ("RevokeBuilder", "envelope"),
+        ("LocateBuilder", "envelope"),
+        ("RekeyBuilder", "state.envelope"),
+        ("RekeyKeyPairBuilder", "envelope"),
+        ("RecertifyBuilder", "state.envelope"),
+        ("CheckBuilder", "envelope"),
+        ("QueryBuilder", "envelope"),
+        ("DiscoverVersionsBuilder", "envelope"),
+        ("ObtainLeaseBuilder", "envelope"),
+        ("ModifyAttributeBuilder", "envelope"),
+        ("AdjustAttributeBuilder", "envelope"),
+        ("CreateCredentialBuilder", "execution.envelope"),
+        ("CreateGroupBuilder", "execution.envelope"),
+        ("CreateUserBuilder", "execution.envelope"),
+        ("DeactivateBuilder", "execution.envelope"),
+        ("DecapsulateBuilder", "execution.envelope"),
+        ("EncapsulateBuilder", "execution.envelope"),
+        ("ObliterateBuilder", "execution.envelope"),
+    ];
+    let remaining_builders = [
+        "CancelBuilder",
+        "PollBuilder",
+        "ProcessBuilder",
+        "QueryAsyncRequestsBuilder",
+        "CertifyBuilder",
+        "DelegatedLoginBuilder",
+        "ExportBuilder",
+        "ImportBuilder",
+        "ImportManagedObjectBuilder",
+        "InteropBuilder",
+        "JoinSplitKeyBuilder",
+        "LogBuilder",
+        "LoginBuilder",
+        "LogoutBuilder",
+        "Pkcs11Builder",
+        "ReProvisionBuilder",
+        "SetConstraintsBuilder",
+        "SetDefaultsBuilder",
+        "SetEndpointRoleBuilder",
+        "ValidateBuilder",
+    ];
+
+    for (builder, path) in root_builders {
+        let source =
+            format!("{safe} impl {builder}<'_> {{ fluent_envelope_setter_methods!({path}); }}");
+        let parsed = syn::parse_file(&source).unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent.rs"));
+        assert!(
+            !audit.is_rejected(),
+            "{builder}: {:?}",
+            audit.rejection_reasons
+        );
+    }
+    for builder in remaining_builders {
+        let source = format!(
+            "impl {builder}<'_> {{ fluent_envelope_setter_methods!(execution.envelope); }}"
+        );
+        let parsed = syn::parse_file(&source).unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent_remaining.rs"));
+        assert!(
+            !audit.is_rejected(),
+            "{builder}: {:?}",
+            audit.rejection_reasons
+        );
+    }
+
+    for source in [
+        safe.replace(
+            "push_batch_error_continuation_option(value)",
+            "exchange(value)",
+        ),
+        format!(
+            "{safe} impl OtherBuilder<'_> {{ fluent_envelope_setter_methods!(execution.envelope); }}"
+        ),
+        format!(
+            "{safe} impl CreateBuilder<'_> {{ fluent_envelope_setter_methods!(other.envelope); }}"
+        ),
+        format!(
+            "{safe} impl CreateBuilder<'_> {{ fluent_envelope_setter_methods!(execution.envelope, other); }}"
+        ),
+        format!(
+            "{safe} mod nested {{ impl CreateBuilder<'_> {{ fluent_envelope_setter_methods!(execution.envelope); }} }}"
+        ),
+    ] {
+        let parsed = syn::parse_file(&source).unwrap();
+        let mut audit = BoundaryAudit::default();
+        audit.visit_source_file(&parsed, Path::new("fluent.rs"));
+        assert!(
+            audit.is_rejected(),
+            "unreviewed envelope macro was accepted"
+        );
+    }
 }
 
 #[test]

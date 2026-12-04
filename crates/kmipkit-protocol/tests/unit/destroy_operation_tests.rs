@@ -102,11 +102,15 @@ fn successful_response_returns_the_required_identifier_without_normalizing_its_w
     for identifier in identifier_forms() {
         let payload = successful_response_payload(identifier.clone());
         let message = response_message(DESTROY_OPERATION, SUCCESS, None, None, Some(payload));
-        let response = DestroyResponse::try_from_response_item(response_item(&message))
-            .expect("Table 209 success contains its required Unique Identifier");
-
-        assert_eq!(response.result().status(), ResultStatus::from_raw(SUCCESS));
-        assert_eq!(response.unique_identifier(), Some(&identifier));
+        let parsed = DestroyResponse::try_from_response_item(response_item(&message));
+        if matches!(identifier, UniqueIdentifier::TextString(_)) {
+            let response = parsed
+                .expect("Table 209 success contains its required TextString Unique Identifier");
+            assert_eq!(response.result().status(), ResultStatus::from_raw(SUCCESS));
+            assert_eq!(response.unique_identifier(), Some(&identifier));
+        } else {
+            assert!(matches!(parsed, Err(DestroyError::MalformedSuccessPayload)));
+        }
     }
 }
 

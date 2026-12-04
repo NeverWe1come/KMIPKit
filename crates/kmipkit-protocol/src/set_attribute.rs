@@ -5,8 +5,9 @@ use std::fmt;
 
 use kmipkit_ttlv::{Structure, StructureView, Value};
 
+use crate::UniqueIdentifier;
 use crate::asynchronous::{is_success, item, model_error};
-use crate::attribute::{clone_item, copy_text_string};
+use crate::attribute::clone_item;
 use crate::{
     KmipOperationResult, NewAttribute, ProtocolError, ResponseBatchItemView, ResultMessage,
     ResultValidationError,
@@ -23,7 +24,7 @@ const NEW_ATTRIBUTE: u32 = 0x0042_013D;
 /// semantics and does not construct remote object state.
 #[derive(Debug)]
 pub struct SetAttributeRequest {
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     new_attribute: NewAttribute,
 }
 
@@ -33,7 +34,7 @@ impl SetAttributeRequest {
     #[must_use]
     pub fn new(unique_identifier: Option<String>, new_attribute: NewAttribute) -> Self {
         Self {
-            unique_identifier,
+            unique_identifier: unique_identifier.map(UniqueIdentifier::TextString),
             new_attribute,
         }
     }
@@ -41,7 +42,23 @@ impl SetAttributeRequest {
     /// Returns the optional exact Unique Identifier.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Replaces the Unique Identifier with an exact wire encoding, such as
+    /// [`UniqueIdentifier::id_placeholder`] or a KMIP 3.0 Identifier.
+    #[must_use]
+    pub fn with_unique_identifier(mut self, unique_identifier: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(unique_identifier);
+        self
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns the caller-supplied New Attribute.
@@ -62,7 +79,7 @@ impl SetAttributeRequest {
             payload
                 .try_push(item(
                     UNIQUE_IDENTIFIER,
-                    Value::text_string(unique_identifier.clone()),
+                    unique_identifier.clone().into_value(),
                 )?)
                 .map_err(model_error)?;
         }
@@ -83,7 +100,7 @@ impl SetAttributeRequest {
 #[derive(Debug)]
 pub struct SetAttributeResponse {
     result: KmipOperationResult,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
 }
 
 impl SetAttributeResponse {
@@ -119,8 +136,9 @@ impl SetAttributeResponse {
             });
         }
 
+        let version = item.protocol_version();
         let unique_identifier = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(SetAttributeError::MissingSuccessPayload)??;
 
         Ok(Self {
@@ -140,7 +158,15 @@ impl SetAttributeResponse {
     /// Non-success results return `None`.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 }
 
@@ -192,18 +218,10 @@ impl Error for SetAttributeError {
     }
 }
 
-fn parse_success_payload(payload: &StructureView<'_>) -> Result<String, SetAttributeError> {
-    let fields = payload.children();
-    if fields.len() != 1 {
-        return Err(SetAttributeError::MalformedSuccessPayload);
-    }
-    let field = fields
-        .first()
-        .ok_or(SetAttributeError::MalformedSuccessPayload)?;
-    if field.tag().raw() != UNIQUE_IDENTIFIER {
-        return Err(SetAttributeError::MalformedSuccessPayload);
-    }
-    field
-        .with_value(|value| copy_text_string(&value))
+fn parse_success_payload(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, SetAttributeError> {
+    crate::attribute::parse_single_uid_response_payload(payload, version)
         .ok_or(SetAttributeError::MalformedSuccessPayload)
 }

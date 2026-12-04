@@ -58,6 +58,12 @@ impl ExportRequest {
         self.selectors.unique_identifier()
     }
 
+    /// Returns the optional Key Format Type, including unknown future values.
+    #[must_use]
+    pub const fn key_format_type(&self) -> Option<KeyFormatType> {
+        self.selectors.key_format_type()
+    }
+
     /// Sets the optional Key Format Type, including unknown future values.
     #[must_use]
     pub fn with_key_format_type(mut self, value: KeyFormatType) -> Self {
@@ -72,6 +78,13 @@ impl ExportRequest {
         self
     }
 
+    /// Returns the optional Key Wrap Type, including unknown future values.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn key_wrap_type(&self) -> Option<KeyWrapType> {
+        self.selectors.key_wrap_type()
+    }
+
     /// Sets the optional Key Compression Type, including unknown future values.
     #[must_use]
     pub fn with_key_compression_type(mut self, value: KeyCompressionType) -> Self {
@@ -79,11 +92,31 @@ impl ExportRequest {
         self
     }
 
+    /// Returns the optional Key Compression Type, if specified.
+    #[must_use]
+    pub const fn key_compression_type(&self) -> Option<KeyCompressionType> {
+        self.selectors.key_compression_type()
+    }
+
     /// Sets the optional caller-supplied Key Wrapping Specification.
     #[must_use]
     pub fn with_key_wrapping_specification(mut self, value: Structure) -> Self {
         self.selectors = self.selectors.with_key_wrapping_specification(value);
         self
+    }
+
+    /// Returns the optional caller-supplied Key Wrapping Specification.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn key_wrapping_specification(&self) -> Option<&Structure> {
+        self.selectors.key_wrapping_specification()
+    }
+
+    /// Extracts the requested Wrapping Method and wrapping key identifiers.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn requested_key_wrapping_spec(&self) -> Option<crate::get::RequestedKeyWrappingSpec> {
+        self.selectors.requested_key_wrapping_spec()
     }
 
     /// Encodes the caller-selected Table 217 request fields in wire order.
@@ -167,6 +200,20 @@ impl ExportResponse {
         let (object_type, unique_identifier, attributes, object) = item
             .with_response_payload(|payload| parse_success_payload(&payload))
             .ok_or(ExportError::MissingSuccessPayload)??;
+        let version = item.protocol_version();
+        if !unique_identifier.is_valid_response_identifier_for_version(version) {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        if !attributes.with_value(|v| match v {
+            ValueView::Structure(st) => {
+                crate::attribute::validate_attributes_structure_for_version(&st, version)
+            }
+            _ => false,
+        }) {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        crate::ManagedObject::validate_item_for_version(object_type, &object, version)
+            .map_err(|_| ExportError::MalformedSuccessPayload)?;
         Ok(Self {
             result,
             object_type: Some(object_type),
@@ -175,6 +222,102 @@ impl ExportResponse {
             object: Some(object),
             response_ttlv,
         })
+    }
+
+    /// Converts one completed Export response batch item and validates any
+    /// caller-supplied explicit `Unique Identifier` and `Key Format Type`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ExportError`] if response parsing fails or the returned object
+    /// violates the requested `Unique Identifier` or `Key Format Type`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &ExportRequest,
+    ) -> Result<Self, ExportError> {
+        let response = Self::try_from_response_item(item)?;
+        response
+            .validate_request_selectors(request.unique_identifier(), request.key_format_type())?;
+        let requested_wrapping_spec = request.requested_key_wrapping_spec();
+        response.validate_key_wrap_selectors(
+            request.key_wrap_type(),
+            requested_wrapping_spec.as_ref(),
+        )?;
+        Ok(response)
+    }
+
+    /// Validates a successful Export response against optional request selectors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ExportError::MalformedSuccessPayload`] if an explicit literal
+    /// `Unique Identifier` or `Key Format Type` does not match the response.
+    #[doc(hidden)]
+    pub fn validate_request_selectors(
+        &self,
+        expected_uid: Option<&UniqueIdentifier>,
+        expected_key_format_type: Option<KeyFormatType>,
+    ) -> Result<(), ExportError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(resp_uid) = self.unique_identifier.as_ref()
+            && !resp_uid.matches_explicit_literal_request(expected_uid)
+        {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        if let Some(expected_fmt) = expected_key_format_type
+            && self
+                .object
+                .as_ref()
+                .and_then(crate::get::object_key_format_type)
+                != Some(expected_fmt)
+        {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
+    /// Validates a successful Export response against `Key Wrap Type` and
+    /// `Key Wrapping Specification` selectors.
+    #[doc(hidden)]
+    pub fn validate_key_wrap_selectors(
+        &self,
+        expected_key_wrap_type: Option<KeyWrapType>,
+        requested_key_wrapping_spec: Option<&crate::get::RequestedKeyWrappingSpec>,
+    ) -> Result<(), ExportError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if self.object.as_ref().is_some_and(|object| {
+            !crate::get::validate_key_wrap_semantics(
+                object,
+                expected_key_wrap_type,
+                requested_key_wrapping_spec,
+            )
+        }) {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        Ok(())
+    }
+
+    /// Validates a successful Export response against the requested `Key Compression Type`.
+    #[doc(hidden)]
+    pub fn validate_key_compression_selector(
+        &self,
+        expected_compression: Option<KeyCompressionType>,
+    ) -> Result<(), ExportError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(req_compression) = expected_compression
+            && !self.object.as_ref().is_some_and(|object| {
+                crate::get::validate_key_compression_semantics(object, req_compression)
+            })
+        {
+            return Err(ExportError::MalformedSuccessPayload);
+        }
+        Ok(())
     }
 
     /// Returns the exact KMIP status, reason, and optional Result Message.
@@ -351,11 +494,16 @@ fn parse_success_payload(
                 .map_err(|_| ExportError::MalformedSuccessPayload)?,
         );
     }
+    let object_type = object_type.ok_or(ExportError::MalformedSuccessPayload)?;
+    let object = object.ok_or(ExportError::MalformedSuccessPayload)?;
+    if !crate::managed_object::object_tag_matches_type(object_type, object.tag().raw()) {
+        return Err(ExportError::MalformedSuccessPayload);
+    }
     Ok((
-        object_type.ok_or(ExportError::MalformedSuccessPayload)?,
+        object_type,
         unique_identifier.ok_or(ExportError::MalformedSuccessPayload)?,
         attributes.ok_or(ExportError::MalformedSuccessPayload)?,
-        object.ok_or(ExportError::MalformedSuccessPayload)?,
+        object,
     ))
 }
 
@@ -389,10 +537,5 @@ fn is_object_tag(raw: u32) -> bool {
 }
 
 fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString((*value).to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(**value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(**value)),
-        _ => None,
-    }
+    UniqueIdentifier::from_value_view(value)
 }

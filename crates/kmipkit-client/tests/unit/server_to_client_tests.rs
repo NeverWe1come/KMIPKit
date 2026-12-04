@@ -40,6 +40,11 @@ fn tag(raw: u32) -> Tag {
 
 #[allow(clippy::too_many_lines)]
 fn make_test_request_batch_ttlv() -> Vec<u8> {
+    make_test_request_batch_ttlv_with_continuation(None)
+}
+
+#[allow(clippy::too_many_lines)]
+fn make_test_request_batch_ttlv_with_continuation(continuation: Option<u32>) -> Vec<u8> {
     let mut header = Structure::new();
     let mut pv = Structure::new();
     pv.try_push(Item::new(tag(PROTOCOL_VERSION_MAJOR_TAG), Value::integer(2)).unwrap())
@@ -52,6 +57,11 @@ fn make_test_request_batch_ttlv() -> Vec<u8> {
     header
         .try_push(Item::new(tag(MAXIMUM_RESPONSE_SIZE_TAG), Value::integer(65536)).unwrap())
         .unwrap();
+    if let Some(opt) = continuation {
+        header
+            .try_push(Item::new(tag(0x0042_000E), Value::enumeration(opt)).unwrap())
+            .unwrap();
+    }
     header
         .try_push(Item::new(tag(BATCH_COUNT_TAG), Value::integer(5)).unwrap())
         .unwrap();
@@ -124,7 +134,16 @@ fn make_test_request_batch_ttlv() -> Vec<u8> {
         .unwrap(),
     )
     .unwrap();
-    p3.try_push(Item::new(tag(0x0042_0088), Value::structure(Structure::new())).unwrap())
+    p3.try_push(Item::new(tag(0x0042_0070), Value::enumeration(1)).unwrap())
+        .unwrap();
+    let mut object = Structure::new();
+    object
+        .try_push(Item::new(tag(0x0042_0059), Value::enumeration(0x8000_0001)).unwrap())
+        .unwrap();
+    object
+        .try_push(Item::new(tag(0x0042_005a), Value::byte_string(vec![1])).unwrap())
+        .unwrap();
+    p3.try_push(Item::new(tag(0x0042_005b), Value::structure(object)).unwrap())
         .unwrap();
     item3
         .try_push(Item::new(tag(REQUEST_PAYLOAD_TAG), Value::structure(p3)).unwrap())
@@ -141,7 +160,7 @@ fn make_test_request_batch_ttlv() -> Vec<u8> {
         .try_push(Item::new(tag(UNIQUE_BATCH_ITEM_ID_TAG), Value::byte_string(vec![4])).unwrap())
         .unwrap();
     let mut p4 = Structure::new();
-    p4.try_push(Item::new(tag(0x0042_007A), Value::enumeration(0x01)).unwrap())
+    p4.try_push(Item::new(tag(0x0042_0074), Value::enumeration(0x01)).unwrap())
         .unwrap(); // QueryFunction = QueryOperations
     item4
         .try_push(Item::new(tag(REQUEST_PAYLOAD_TAG), Value::structure(p4)).unwrap())
@@ -230,9 +249,21 @@ struct TestHandler {
     put_called: bool,
     query_called: bool,
     set_endpoint_role_called: bool,
+    supports_undo: bool,
+    undo_rolled_back: bool,
+    fail_put: bool,
 }
 
 impl ServerRequestHandler for TestHandler {
+    fn begin_undo_batch(&mut self) -> bool {
+        self.supports_undo
+    }
+
+    fn rollback_undo_batch(&mut self) {
+        self.undo_rolled_back = true;
+        self.notify_called = false;
+    }
+
     fn set_current_batch_item_id(&mut self, id: Option<&[u8]>) {
         self.batch_item_ids.push(id.map(<[u8]>::to_vec));
     }
@@ -260,6 +291,14 @@ impl ServerRequestHandler for TestHandler {
         _request: &ServerPutRequest,
     ) -> Result<ServerPutResponse, KmipOperationResult> {
         self.put_called = true;
+        if self.fail_put {
+            return Err(KmipOperationResult::new(
+                ResultStatus::from_raw(1),
+                Some(ResultReason::from_raw(7)),
+                None,
+            )
+            .unwrap());
+        }
         Ok(ServerPutResponse::new())
     }
 
@@ -278,7 +317,7 @@ impl ServerRequestHandler for TestHandler {
         _request: &SetEndpointRoleRequest,
     ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
         self.set_endpoint_role_called = true;
-        Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER, None))
+        Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER))
     }
 }
 
@@ -291,6 +330,8 @@ fn incoming_server_batch_decoding_and_dispatch() {
         IncomingServerBatch::from_ttlv_bytes(&ttlv, &limits).expect("batch should decode cleanly");
     assert_eq!(batch.protocol_version(), ProtocolVersion::from_raw(2, 1));
     assert_eq!(batch.batch_count(), 5);
+    assert_eq!(batch.batch_error_continuation_option(), None);
+    assert_eq!(batch.effective_batch_error_continuation_option(), 2);
 
     let items = batch.items();
     assert_eq!(items.len(), 5);
@@ -401,14 +442,27 @@ impl ServerRequestHandler for FailingHandler {
 
 #[test]
 fn dispatcher_handles_failures() {
-    let ttlv = make_test_request_batch_ttlv();
     let limits = CodecLimits::defaults();
-    let batch = IncomingServerBatch::from_ttlv_bytes(&ttlv, &limits).unwrap();
 
-    let mut handler = FailingHandler;
+    // Default (omitted -> Stop = 2) stops after the first failed item.
+    let stop_ttlv = make_test_request_batch_ttlv();
+    let stop_batch = IncomingServerBatch::from_ttlv_bytes(&stop_ttlv, &limits).unwrap();
     let mut dispatcher = ServerRequestDispatcher::new();
+    let stop_response = dispatcher
+        .dispatch(&stop_batch, &mut FailingHandler)
+        .expect("dispatch should succeed");
+    let stop_items: Vec<_> = stop_response.batch_items().collect();
+    assert_eq!(stop_items.len(), 1);
+    assert_eq!(
+        stop_items[0].result_status(),
+        Some(ResultStatus::from_raw(1))
+    );
+
+    // Explicit Continue (1) processes all items in the batch.
+    let cont_ttlv = make_test_request_batch_ttlv_with_continuation(Some(1));
+    let cont_batch = IncomingServerBatch::from_ttlv_bytes(&cont_ttlv, &limits).unwrap();
     let response = dispatcher
-        .dispatch(&batch, &mut handler)
+        .dispatch(&cont_batch, &mut FailingHandler)
         .expect("dispatch should succeed");
 
     let items: Vec<_> = response.batch_items().collect();
@@ -419,13 +473,44 @@ fn dispatcher_handles_failures() {
 }
 
 #[test]
+fn hashed_password_configuration_rejects_unsupported_or_wrong_length_secrets() {
+    let mut dispatcher = ServerRequestDispatcher::new();
+    let unsupported = dispatcher.set_hashed_password(
+        "peer".to_owned(),
+        0xFFFF_FFFF,
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        true,
+    );
+    assert!(unsupported.is_err());
+
+    let wrong_length = dispatcher.set_hashed_password(
+        "peer".to_owned(),
+        6,
+        kmipkit_protocol::SecretBytes::new(vec![0; 31]),
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        true,
+    );
+    assert!(wrong_length.is_err());
+
+    let empty_username = dispatcher.set_hashed_password(
+        String::new(),
+        6,
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        kmipkit_protocol::SecretBytes::new(vec![0; 32]),
+        true,
+    );
+    assert!(empty_username.is_err());
+}
+
+#[test]
 fn set_endpoint_role_client_batch_item_and_outcome() {
     let req = SetEndpointRoleRequest::new(EndpointRole::SERVER);
     let item = ClientBatchItem::set_endpoint_role(req);
     let batch = ClientBatch::new(item);
     assert_eq!(batch.items().len(), 1);
 
-    let resp = SetEndpointRoleResponse::success(EndpointRole::SERVER, None);
+    let resp = SetEndpointRoleResponse::success(EndpointRole::SERVER);
     let outcome = ClientBatchOutcome::SetEndpointRole(resp);
     assert_eq!(outcome.operation(), ClientOperation::SetEndpointRole);
     assert_eq!(outcome.result().status(), ResultStatus::from_raw(0));
@@ -1136,7 +1221,7 @@ fn incoming_server_batch_item_decoding_error_branches_part1() {
     let batch = IncomingServerBatch::from_ttlv_bytes(&bytes, &limits).unwrap();
     assert_eq!(batch.batch_count(), 1);
 
-    // 1. DiscoverVersions with invalid payload structure
+    // 1. DiscoverVersions with invalid payload structure produces per-item Invalid Field (0x07)
     let bytes_dv = make_custom_batch_with_item(|item| {
         item.try_push(Item::new(tag(OPERATION_TAG), Value::enumeration(0x1E)).unwrap())
             .unwrap();
@@ -1156,9 +1241,10 @@ fn incoming_server_batch_item_decoding_error_branches_part1() {
         item.try_push(Item::new(tag(REQUEST_PAYLOAD_TAG), Value::structure(payload)).unwrap())
             .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_dv, &limits).is_err());
+    let batch_dv = IncomingServerBatch::from_ttlv_bytes(&bytes_dv, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_dv, 0x1E);
 
-    // 2. Notify with empty payload (missing required Unique Identifier)
+    // 2. Notify with empty payload produces per-item Invalid Field (0x07)
     let bytes_notify = make_custom_batch_with_item(|item| {
         item.try_push(Item::new(tag(OPERATION_TAG), Value::enumeration(0x1B)).unwrap())
             .unwrap();
@@ -1167,7 +1253,8 @@ fn incoming_server_batch_item_decoding_error_branches_part1() {
         )
         .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_notify, &limits).is_err());
+    let batch_notify = IncomingServerBatch::from_ttlv_bytes(&bytes_notify, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_notify, 0x1B);
 }
 
 #[test]
@@ -1183,7 +1270,8 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
         )
         .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_put, &limits).is_err());
+    let batch = IncomingServerBatch::from_ttlv_bytes(&bytes_put, &limits).unwrap();
+    assert_invalid_put(&batch);
 
     // 4. Query with empty payload (missing query functions)
     let bytes_query = make_custom_batch_with_item(|item| {
@@ -1194,9 +1282,10 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
         )
         .unwrap();
     });
-    let _ = IncomingServerBatch::from_ttlv_bytes(&bytes_query, &limits);
+    let batch_query = IncomingServerBatch::from_ttlv_bytes(&bytes_query, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_query, 0x18);
 
-    // 5. SetEndpointRole with empty payload (missing required Endpoint Role)
+    // 5. SetEndpointRole with empty payload produces per-item Invalid Field (0x07)
     let bytes_role = make_custom_batch_with_item(|item| {
         item.try_push(Item::new(tag(OPERATION_TAG), Value::enumeration(0x32)).unwrap())
             .unwrap();
@@ -1205,7 +1294,8 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
         )
         .unwrap();
     });
-    assert!(IncomingServerBatch::from_ttlv_bytes(&bytes_role, &limits).is_err());
+    let batch_role = IncomingServerBatch::from_ttlv_bytes(&bytes_role, &limits).unwrap();
+    assert_malformed_s2c_item(&batch_role, 0x32);
 
     // 6. Missing operation tag completely
     let bytes = make_custom_batch_with_item(|item| {
@@ -1221,4 +1311,480 @@ fn incoming_server_batch_item_decoding_error_branches_part2() {
     let mut non_struct_bytes = Vec::new();
     encode_item(&non_struct, &mut non_struct_bytes);
     assert!(IncomingServerBatch::from_ttlv_bytes(&non_struct_bytes, &limits).is_err());
+}
+
+#[test]
+fn undo_reverts_prior_handler_effects_and_reports_undone() {
+    let bytes = make_test_request_batch_ttlv_with_continuation(Some(3));
+    let batch = IncomingServerBatch::from_ttlv_bytes(&bytes, &CodecLimits::defaults()).unwrap();
+    let mut handler = TestHandler {
+        supports_undo: true,
+        fail_put: true,
+        ..TestHandler::default()
+    };
+    let response = ServerRequestDispatcher::new()
+        .dispatch(&batch, &mut handler)
+        .unwrap();
+    let statuses = response
+        .batch_items()
+        .map(|item| item.result_status().unwrap().raw())
+        .collect::<Vec<_>>();
+    assert_eq!(statuses, [3, 3, 1]);
+    assert!(handler.undo_rolled_back);
+    assert!(!handler.notify_called);
+    assert!(!handler.query_called);
+}
+
+fn assert_malformed_s2c_item(batch: &IncomingServerBatch, expected_op: u32) {
+    let mut handler = TestHandler::default();
+    let response = ServerRequestDispatcher::new()
+        .dispatch(batch, &mut handler)
+        .unwrap();
+    assert!(!handler.discover_versions_called);
+    assert!(!handler.notify_called);
+    assert!(!handler.put_called);
+    assert!(!handler.query_called);
+    assert!(!handler.set_endpoint_role_called);
+    let item = response.batch_items().next().unwrap();
+    assert_eq!(item.operation(), Some(expected_op));
+    assert_eq!(item.result_status().unwrap().raw(), 1);
+    assert_eq!(item.result_reason().unwrap().raw(), 7);
+}
+
+fn assert_invalid_put(batch: &IncomingServerBatch) {
+    assert_malformed_s2c_item(batch, 0x1c);
+}
+
+#[test]
+fn put_validates_required_fields_and_preserves_a_v3_reference() {
+    let opaque = r#"<OpaqueObject><OpaqueDataType type="Enumeration" value="0x80000001"/><OpaqueDataValue type="ByteString" value="01"/></OpaqueObject>"#;
+    let unrelated = r#"<Comment type="TextString" value="not an object"/>"#;
+    let new = r#"<PutFunction type="Enumeration" value="New"/>"#;
+    let unknown = r#"<PutFunction type="Enumeration" value="0x00000003"/>"#;
+    let replace = r#"<PutFunction type="Enumeration" value="Replace"/><ReplacedUniqueIdentifier type="Reference" value="old-object"/>"#;
+    let request = |major, minor, fields: &str| {
+        let count = if major == 3 {
+            ""
+        } else {
+            r#"<BatchCount type="Integer" value="1"/>"#
+        };
+        let uid_type = if major >= 3 {
+            "Identifier"
+        } else {
+            "TextString"
+        };
+        let doc = format!(
+            r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{major}"/><ProtocolVersionMinor type="Integer" value="{minor}"/></ProtocolVersion>{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="Put"/><RequestPayload><UniqueIdentifier type="{uid_type}" value="new-object"/>{fields}</RequestPayload></BatchItem></RequestMessage>"#
+        );
+        IncomingServerBatch::from_encoded_bytes(
+            doc.as_bytes(),
+            WireEncoding::Xml,
+            &CodecLimits::defaults(),
+        )
+        .unwrap()
+    };
+    for (major, minor) in [(2, 0), (2, 1), (3, 0)] {
+        for invalid in [
+            opaque.to_owned(),
+            new.to_owned(),
+            format!("{new}{unrelated}"),
+            format!("{unknown}{opaque}"),
+        ] {
+            assert_invalid_put(&request(major, minor, &invalid));
+        }
+    }
+    assert_invalid_put(&request(2, 1, &format!("{replace}{opaque}")));
+    let batch = request(3, 0, &format!("{replace}{opaque}"));
+    let items = batch.items();
+    let put = items[0].as_put().unwrap();
+    assert_eq!(put.replaced_unique_identifier(), Some("old-object"));
+    assert_eq!(
+        put.replaced_unique_identifier_value(),
+        Some(kmipkit_protocol::UniqueIdentifier::Reference(
+            "old-object".to_owned()
+        ))
+    );
+    let mut handler = TestHandler::default();
+    let response = ServerRequestDispatcher::new()
+        .dispatch(&batch, &mut handler)
+        .unwrap();
+    assert!(handler.put_called);
+    let item = response.batch_items().next().unwrap();
+    assert_eq!(item.result_status().unwrap().raw(), 0);
+    assert!(item.with_response_payload(|_| ()).is_none());
+}
+
+fn single_incoming_xml(
+    version: ProtocolVersion,
+    auth: &str,
+    operation: &str,
+    payload: &str,
+) -> IncomingServerBatch {
+    let count = if version.major() == 2 {
+        r#"<BatchCount type="Integer" value="1"/>"#
+    } else {
+        ""
+    };
+    let doc = format!(
+        r#"<RequestMessage><RequestHeader><ProtocolVersion><ProtocolVersionMajor type="Integer" value="{}"/><ProtocolVersionMinor type="Integer" value="{}"/></ProtocolVersion>{auth}{count}</RequestHeader><BatchItem><Operation type="Enumeration" value="{operation}"/><RequestPayload>{payload}</RequestPayload></BatchItem></RequestMessage>"#,
+        version.major(),
+        version.minor(),
+    );
+    IncomingServerBatch::from_encoded_bytes(
+        doc.as_bytes(),
+        WireEncoding::Xml,
+        &CodecLimits::defaults(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn query_s2c_encodes_rng_fallback_and_rejects_missing_server_information() {
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let mut handler = TestHandler::default();
+        for (function, status) in [("QueryRNGs", 0), ("QueryServerInformation", 1)] {
+            let batch = single_incoming_xml(
+                version,
+                "",
+                "Query",
+                &format!(r#"<QueryFunction type="Enumeration" value="{function}"/>"#),
+            );
+            let response = ServerRequestDispatcher::new()
+                .dispatch(&batch, &mut handler)
+                .unwrap();
+            let item = response.batch_items().next().unwrap();
+            assert_eq!(item.result_status().unwrap().raw(), status);
+            if status == 0 {
+                assert_eq!(
+                    item.with_response_payload(|payload| {
+                        let rng = &payload.children()[0];
+                        assert_eq!(
+                            rng.tag().raw(),
+                            kmipkit_ttlv::KmipTag::RNGParameters.as_u32()
+                        );
+                        rng.as_structure().unwrap().children()[0].with_value(|value| {
+                            matches!(value, kmipkit_ttlv::ValueView::Enumeration(1))
+                        })
+                    }),
+                    Some(true)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hashed_password_s2c_checks_credentials_and_proves_success_in_all_versions() {
+    use openssl::hash::{Hasher, MessageDigest};
+    let timestamp = 1234_i64;
+    let s1 = [0xA5; 32];
+    let s2 = [0x73; 32];
+    let mut request_hash = Hasher::new(MessageDigest::sha256()).unwrap();
+    request_hash.update(&s1).unwrap();
+    request_hash.update(&timestamp.to_be_bytes()).unwrap();
+    let prefix = request_hash.finish().unwrap();
+    let hex = |bytes: &[u8]| {
+        use std::fmt::Write as _;
+
+        let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+        for byte in bytes {
+            write!(&mut encoded, "{byte:02X}").expect("writing to a String cannot fail");
+        }
+        encoded
+    };
+    let auth = |hash| {
+        format!(
+            r#"<Authentication><Credential><CredentialType type="Enumeration" value="HashedPassword"/><CredentialValue><Username type="TextString" value="test-peer"/><TimeStamp type="DateTimeExtended" value="{timestamp}"/><HashedPassword type="ByteString" value="{hash}"/></CredentialValue></Credential></Authentication>"#
+        )
+    };
+    let correct = auth(hex(&[prefix.as_ref(), &s2].concat()));
+    let invalid = auth(hex(&[0; 64]));
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        let mut dispatcher = ServerRequestDispatcher::new();
+        dispatcher
+            .set_hashed_password(
+                "test-peer".into(),
+                6,
+                kmipkit_protocol::SecretBytes::new(s1.to_vec()),
+                kmipkit_protocol::SecretBytes::new(s2.to_vec()),
+                true,
+            )
+            .unwrap();
+        for (auth, accepted) in [
+            ("", false),
+            (invalid.as_str(), false),
+            (correct.as_str(), true),
+            (correct.as_str(), false),
+        ] {
+            let id_type = if version.major() == 3 {
+                "Identifier"
+            } else {
+                "TextString"
+            };
+            let payload = format!(r#"<UniqueIdentifier type="{id_type}" value="test-object"/>"#);
+            let batch = single_incoming_xml(version, auth, "Notify", &payload);
+            let mut handler = TestHandler::default();
+            let response = dispatcher.dispatch(&batch, &mut handler).unwrap();
+            assert_eq!(handler.notify_called, accepted);
+            let item = response.batch_items().next().unwrap();
+            if accepted {
+                assert_eq!(item.result_status().unwrap().raw(), 0);
+                let header = response.header();
+                let timestamp = header.time_stamp();
+                let expected = crate::execute::server_hashed_password(
+                    MessageDigest::sha256(),
+                    &(
+                        kmipkit_protocol::SecretBytes::new(s1.to_vec()),
+                        kmipkit_protocol::SecretBytes::new(s2.to_vec()),
+                    ),
+                    timestamp,
+                )
+                .unwrap();
+                assert_eq!(
+                    header.with_server_hashed_password(|value| value == expected.as_slice()),
+                    Some(true)
+                );
+            } else {
+                assert_eq!(item.result_reason().unwrap().raw(), 3);
+            }
+        }
+    }
+}
+
+#[test]
+fn s2c_query_dispatcher_never_emits_incomplete_success() {
+    struct IncompleteQueryHandler {
+        caps: kmipkit_protocol::server_to_client::query::ServerCapabilities,
+    }
+    impl ServerRequestHandler for IncompleteQueryHandler {
+        fn handle_discover_versions(
+            &mut self,
+            _request: &ServerDiscoverVersionsRequest,
+        ) -> Result<ServerDiscoverVersionsResponse, KmipOperationResult> {
+            Ok(ServerDiscoverVersionsResponse::new(vec![]))
+        }
+        fn handle_notify(
+            &mut self,
+            _request: &ServerNotifyRequest,
+        ) -> Result<ServerNotifyResponse, KmipOperationResult> {
+            Ok(ServerNotifyResponse::new())
+        }
+        fn handle_put(
+            &mut self,
+            _request: &ServerPutRequest,
+        ) -> Result<ServerPutResponse, KmipOperationResult> {
+            Ok(ServerPutResponse::new())
+        }
+        fn handle_query(
+            &mut self,
+            request: &ServerQueryRequest,
+        ) -> Result<ServerQueryResponse, KmipOperationResult> {
+            Ok(ServerQueryResponse::respond(request, &self.caps))
+        }
+        fn handle_set_endpoint_role(
+            &mut self,
+            _request: &SetEndpointRoleRequest,
+        ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
+            Ok(SetEndpointRoleResponse::success(EndpointRole::SERVER))
+        }
+    }
+
+    for version in [
+        ProtocolVersion::V2_0,
+        ProtocolVersion::V2_1,
+        ProtocolVersion::V3_0,
+    ] {
+        for function in ["QueryOperations", "QueryObjects", "QueryServerInformation"] {
+            let payload = format!(r#"<QueryFunction type="Enumeration" value="{function}"/>"#);
+            let batch = single_incoming_xml(version, "", "Query", &payload);
+            let mut dispatcher = ServerRequestDispatcher::new();
+            let mut handler = IncompleteQueryHandler {
+                caps: ServerCapabilities::new(),
+            };
+            let response = dispatcher.dispatch(&batch, &mut handler).unwrap();
+            let item = response.batch_items().next().unwrap();
+            assert_eq!(
+                item.result_status().unwrap().raw(),
+                1,
+                "{version:?} {function}: empty S2C Query must return OperationFailed, never Success"
+            );
+        }
+    }
+}
+
+#[test]
+fn s2c_notify_and_put_enforce_versioned_attributes_before_handler() {
+    struct GuardedHandler {
+        notify_called: bool,
+        put_called: bool,
+    }
+
+    impl ServerRequestHandler for GuardedHandler {
+        fn handle_discover_versions(
+            &mut self,
+            _request: &ServerDiscoverVersionsRequest,
+        ) -> Result<ServerDiscoverVersionsResponse, KmipOperationResult> {
+            unreachable!("not called")
+        }
+        fn handle_notify(
+            &mut self,
+            _request: &ServerNotifyRequest,
+        ) -> Result<ServerNotifyResponse, KmipOperationResult> {
+            self.notify_called = true;
+            Ok(ServerNotifyResponse::new())
+        }
+        fn handle_put(
+            &mut self,
+            _request: &ServerPutRequest,
+        ) -> Result<ServerPutResponse, KmipOperationResult> {
+            self.put_called = true;
+            Ok(ServerPutResponse::new())
+        }
+        fn handle_query(
+            &mut self,
+            _request: &ServerQueryRequest,
+        ) -> Result<ServerQueryResponse, KmipOperationResult> {
+            unreachable!("not called")
+        }
+        fn handle_set_endpoint_role(
+            &mut self,
+            _request: &SetEndpointRoleRequest,
+        ) -> Result<SetEndpointRoleResponse, KmipOperationResult> {
+            unreachable!("not called")
+        }
+    }
+
+    let valid_put_sym_key = r#"
+        <SymmetricKey>
+            <KeyBlock>
+                <KeyFormatType type="Enumeration" value="Opaque"/>
+            </KeyBlock>
+        </SymmetricKey>
+    "#;
+
+    // In 2.0 and 2.1: Group Link (Reference), Certificate Link (Reference), Public Key Link (Reference),
+    // and valid 2.x UniqueIdentifier encoded as Reference / Identifier / NameReference must all fail
+    // BEFORE invoking the handler.
+    let bad_2x_attrs = [
+        r#"<GroupLink type="Reference" value="grp-1"/>"#,
+        r#"<CertificateLink type="Reference" value="cert-1"/>"#,
+        r#"<PublicKeyLink type="Reference" value="pub-1"/>"#,
+        r#"<UniqueIdentifier type="Reference" value="uid-1"/>"#,
+        r#"<UniqueIdentifier type="Identifier" value="uid-1"/>"#,
+        r#"<UniqueIdentifier type="NameReference" value="uid-1"/>"#,
+    ];
+
+    for version in [ProtocolVersion::V2_0, ProtocolVersion::V2_1] {
+        for attr_xml in bad_2x_attrs {
+            let notify_payload = format!(
+                r#"<UniqueIdentifier type="TextString" value="obj-1"/><Attributes>{attr_xml}</Attributes>"#
+            );
+            let notify_batch = single_incoming_xml(version, "", "Notify", &notify_payload);
+            let mut handler = GuardedHandler {
+                notify_called: false,
+                put_called: false,
+            };
+            let resp = ServerRequestDispatcher::new()
+                .dispatch(&notify_batch, &mut handler)
+                .expect("dispatch succeeds with OperationFailed");
+            assert!(
+                !handler.notify_called,
+                "{version:?} {attr_xml}: Notify handler must not be called"
+            );
+            assert_eq!(
+                resp.batch_items()
+                    .next()
+                    .unwrap()
+                    .result_status()
+                    .unwrap()
+                    .raw(),
+                1
+            );
+
+            let put_payload = format!(
+                r#"<UniqueIdentifier type="TextString" value="obj-1"/><PutFunction type="Enumeration" value="New"/>{valid_put_sym_key}<Attributes>{attr_xml}</Attributes>"#
+            );
+            let put_batch = single_incoming_xml(version, "", "Put", &put_payload);
+            let mut handler = GuardedHandler {
+                notify_called: false,
+                put_called: false,
+            };
+            let resp = ServerRequestDispatcher::new()
+                .dispatch(&put_batch, &mut handler)
+                .expect("dispatch succeeds with OperationFailed");
+            assert!(
+                !handler.put_called,
+                "{version:?} {attr_xml}: Put handler must not be called"
+            );
+            assert_eq!(
+                resp.batch_items()
+                    .next()
+                    .unwrap()
+                    .result_status()
+                    .unwrap()
+                    .raw(),
+                1
+            );
+        }
+    }
+
+    // Positive control in KMIP 3.0 CSD02: Notify and Put accept Group Link with type Reference
+    let v3 = ProtocolVersion::V3_0;
+    let notify_v3 = single_incoming_xml(
+        v3,
+        "",
+        "Notify",
+        r#"<UniqueIdentifier type="Identifier" value="obj-1"/><Attributes><LastChangeDate type="DateTime" value="2025-01-01T00:00:00Z"/><GroupLink type="Reference" value="grp-1"/></Attributes>"#,
+    );
+    let mut handler = GuardedHandler {
+        notify_called: false,
+        put_called: false,
+    };
+    let resp = ServerRequestDispatcher::new()
+        .dispatch(&notify_v3, &mut handler)
+        .expect("v3 Notify dispatch");
+    assert!(handler.notify_called);
+    assert_eq!(
+        resp.batch_items()
+            .next()
+            .unwrap()
+            .result_status()
+            .unwrap()
+            .raw(),
+        0
+    );
+
+    let put_v3 = single_incoming_xml(
+        v3,
+        "",
+        "Put",
+        &format!(
+            r#"<UniqueIdentifier type="Identifier" value="obj-1"/><PutFunction type="Enumeration" value="New"/>{valid_put_sym_key}<Attributes><GroupLink type="Reference" value="grp-1"/></Attributes>"#
+        ),
+    );
+    let mut handler = GuardedHandler {
+        notify_called: false,
+        put_called: false,
+    };
+    let resp = ServerRequestDispatcher::new()
+        .dispatch(&put_v3, &mut handler)
+        .expect("v3 Put dispatch");
+    assert!(handler.put_called);
+    assert_eq!(
+        resp.batch_items()
+            .next()
+            .unwrap()
+            .result_status()
+            .unwrap()
+            .raw(),
+        0
+    );
 }

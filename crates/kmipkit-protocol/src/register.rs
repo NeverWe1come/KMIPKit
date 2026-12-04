@@ -151,6 +151,12 @@ impl RegisterRequest {
                 &self.object,
                 self.opaque_object_context,
             )
+            || crate::key_block::validate_outbound_object_key_block_coherence(
+                self.object_type.raw(),
+                &self.object,
+                &self.attributes,
+            )
+            .is_err()
         {
             return Err(invalid_request());
         }
@@ -279,9 +285,10 @@ impl RegisterResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(RegisterError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let unique_identifier = if status.raw() == SUCCESS {
             Some(
-                item.with_response_payload(|payload| parse_success_identifier(&payload))
+                item.with_response_payload(|payload| parse_success_identifier(&payload, version))
                     .ok_or(RegisterError::MalformedSuccessPayload)??,
             )
         } else {
@@ -560,8 +567,9 @@ fn cryptographic_metadata_has_expected_type(attribute: &Item, raw_tag: u32) -> b
 
 fn parse_success_identifier(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, RegisterError> {
-    crate::lifecycle::successful_response_identifier(payload)
+    crate::lifecycle::successful_response_identifier(payload, version)
         .ok_or(RegisterError::MalformedSuccessPayload)
 }
 

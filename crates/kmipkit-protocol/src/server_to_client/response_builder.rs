@@ -29,6 +29,7 @@ const RESPONSE_PAYLOAD_TAG: u32 = 0x0042_007C;
 pub struct ServerResponseBuilder {
     version: ProtocolVersion,
     timestamp: i64,
+    server_hashed_password: Option<crate::SecretBytes>,
     maximum_response_size: Option<usize>,
     items: Vec<Structure>,
 }
@@ -43,6 +44,7 @@ impl Default for ServerResponseBuilder {
         Self {
             version: ProtocolVersion::from_raw(2, 1),
             timestamp: ts,
+            server_hashed_password: None,
             maximum_response_size: None,
             items: Vec::new(),
         }
@@ -63,6 +65,24 @@ impl ServerResponseBuilder {
             version,
             ..Self::default()
         }
+    }
+
+    /// Sets the timestamp and the Server Hashed Password proof calculated for it.
+    #[must_use]
+    pub fn with_server_hashed_password(
+        mut self,
+        timestamp: i64,
+        proof: crate::SecretBytes,
+    ) -> Self {
+        self.timestamp = timestamp;
+        self.server_hashed_password = Some(proof);
+        self
+    }
+
+    /// Returns the timestamp that will be encoded in the response.
+    #[must_use]
+    pub const fn timestamp(&self) -> i64 {
+        self.timestamp
     }
 
     /// Sets the optional maximum response size limit in bytes.
@@ -88,6 +108,49 @@ impl ServerResponseBuilder {
         unique_id: Option<Vec<u8>>,
         payload: Structure,
     ) -> Result<(), ProtocolError> {
+        self.add_result_item(operation, unique_id, 0, Some(payload))
+    }
+
+    /// Adds a successful acknowledgement with no Response Payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the item cannot be assembled.
+    pub fn add_acknowledgement(
+        &mut self,
+        operation: u32,
+        unique_id: Option<Vec<u8>>,
+    ) -> Result<(), ProtocolError> {
+        self.add_result_item(operation, unique_id, 0, None)
+    }
+
+    /// Adds an Operation Undone result for an operation reverted by the handler.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the item cannot be assembled.
+    pub fn add_undone_item(
+        &mut self,
+        operation: u32,
+        unique_id: Option<Vec<u8>>,
+    ) -> Result<(), ProtocolError> {
+        self.add_result_item(operation, unique_id, 3, Some(Structure::new()))
+    }
+
+    /// Moves the last response item into another builder.
+    pub fn move_last_item_to(&mut self, target: &mut Self) {
+        if let Some(item) = self.items.pop() {
+            target.add_item(item);
+        }
+    }
+
+    fn add_result_item(
+        &mut self,
+        operation: u32,
+        unique_id: Option<Vec<u8>>,
+        status: u32,
+        payload: Option<Structure>,
+    ) -> Result<(), ProtocolError> {
         let mut item_structure = Structure::new();
         item_structure
             .try_push(item(OPERATION_TAG, Value::enumeration(operation))?)
@@ -98,11 +161,13 @@ impl ServerResponseBuilder {
                 .map_err(protocol_model_error)?;
         }
         item_structure
-            .try_push(item(RESULT_STATUS_TAG, Value::enumeration(0))?) // Success = 0
+            .try_push(item(RESULT_STATUS_TAG, Value::enumeration(status))?)
             .map_err(protocol_model_error)?;
-        item_structure
-            .try_push(item(RESPONSE_PAYLOAD_TAG, Value::structure(payload))?)
-            .map_err(protocol_model_error)?;
+        if let Some(payload) = payload {
+            item_structure
+                .try_push(item(RESPONSE_PAYLOAD_TAG, Value::structure(payload))?)
+                .map_err(protocol_model_error)?;
+        }
 
         self.items.push(item_structure);
         Ok(())
@@ -180,6 +245,11 @@ impl ServerResponseBuilder {
         header
             .try_push(item(TIME_STAMP_TAG, Value::date_time(self.timestamp))?)
             .map_err(protocol_model_error)?;
+        if let Some(proof) = self.server_hashed_password {
+            header
+                .try_push(item(0x0042_0155, proof.into_ttlv_value())?)
+                .map_err(protocol_model_error)?;
+        }
         if self.version != ProtocolVersion::V3_0 {
             header
                 .try_push(item(BATCH_COUNT_TAG, Value::integer(count))?)
@@ -215,8 +285,11 @@ impl ServerResponseBuilder {
         operation: u32,
         payload: Option<Structure>,
     ) -> Result<ResponseMessage, ProtocolError> {
-        let p = payload.unwrap_or_default();
-        self.add_success_item(operation, None, p)?;
+        if matches!(operation, 0x1B | 0x1C) && payload.is_none() {
+            self.add_acknowledgement(operation, None)?;
+        } else {
+            self.add_success_item(operation, None, payload.unwrap_or_default())?;
+        }
         self.build()
     }
 

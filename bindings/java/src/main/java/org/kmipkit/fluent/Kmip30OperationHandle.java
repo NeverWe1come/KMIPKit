@@ -82,24 +82,17 @@ final class Kmip30OperationHandle implements AutoCloseable {
             int operation, UniqueIdentifier identifier, byte[] ciphertext) {
         if (identifier == null) throw new InvalidInputException("Unique Identifier is required");
         NativeExtensionRegistry.ensureLoaded();
-        byte[] text = (identifier.kind() == UniqueIdentifier.Kind.TEXT_STRING
-                || identifier.kind() == UniqueIdentifier.Kind.IDENTIFIER)
+        byte[] text = identifier.isText()
                 ? identifier.text().getBytes(StandardCharsets.UTF_8) : null;
         if (text != null && text.length > MAX_IDENTIFIER_BYTES) {
             Arrays.fill(text, (byte) 0);
             throw new InvalidInputException("Unique Identifier exceeds the configured limit");
         }
-        int kind = switch (identifier.kind()) {
-            case TEXT_STRING -> 1;
-            case ENUMERATION -> 2;
-            case INTEGER -> 3;
-            case IDENTIFIER -> 4;
-        };
+        int kind = identifier.nativeKind();
         try {
             return new Kmip30OperationHandle(NativeExtensionRegistry.kmip30OperationBuilderCreate(
                     operation, 0, kind, text,
-                    (identifier.kind() == UniqueIdentifier.Kind.TEXT_STRING
-                            || identifier.kind() == UniqueIdentifier.Kind.IDENTIFIER) ? 0 : identifier.number(),
+                    identifier.isText() ? 0 : identifier.number(),
                     ciphertext));
         } finally {
             if (text != null) Arrays.fill(text, (byte) 0);
@@ -132,6 +125,22 @@ final class Kmip30OperationHandle implements AutoCloseable {
                     values[0], values[1]);
             return null;
         });
+    }
+
+    void setDeactivationReasonTyped(long code, String message) {
+        byte[] messageBytes = message == null
+                ? null : message.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            handle.withValue(builder -> {
+                NativeExtensionRegistry.kmip30OperationBuilderSetDeactivationReasonTyped(
+                        builder, code, messageBytes);
+                return null;
+            });
+        } finally {
+            if (messageBytes != null) {
+                java.util.Arrays.fill(messageBytes, (byte) 0);
+            }
+        }
     }
 
     void setDeactivationDate(long unixSeconds) {

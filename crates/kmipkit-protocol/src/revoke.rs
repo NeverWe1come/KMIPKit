@@ -65,6 +65,7 @@ impl RevocationReason {
 pub struct RevokeRequest {
     unique_identifier: Option<UniqueIdentifier>,
     revocation_reason: RevocationReason,
+    reason_omitted: bool,
     revocation_message: Option<String>,
     compromise_occurrence_date: Option<i64>,
 }
@@ -76,6 +77,23 @@ impl RevokeRequest {
         Self {
             unique_identifier: None,
             revocation_reason,
+            reason_omitted: false,
+            revocation_message: None,
+            compromise_occurrence_date: None,
+        }
+    }
+
+    /// Creates a KMIP 3.0 Revoke request without a Revocation Reason.
+    ///
+    /// KMIP 3.0 §6.1.53 makes Revocation Reason optional; KMIP 2.x requires
+    /// it, so the client rejects this request when sending with KMIP 2.0/2.1.
+    /// A Revocation Message cannot be sent without a reason and is ignored.
+    #[must_use]
+    pub const fn without_reason() -> Self {
+        Self {
+            unique_identifier: None,
+            revocation_reason: RevocationReason::UNSPECIFIED,
+            reason_omitted: true,
             revocation_message: None,
             compromise_occurrence_date: None,
         }
@@ -108,10 +126,20 @@ impl RevokeRequest {
         self.unique_identifier.as_ref()
     }
 
-    /// Returns the required raw-preserving Revocation Reason.
+    /// Returns the raw-preserving Revocation Reason.
+    ///
+    /// Returns [`RevocationReason::UNSPECIFIED`] for a request built with
+    /// [`Self::without_reason`]; use [`Self::has_revocation_reason`] to tell
+    /// the cases apart.
     #[must_use]
     pub const fn revocation_reason(&self) -> RevocationReason {
         self.revocation_reason
+    }
+
+    /// Returns whether the request carries a Revocation Reason.
+    #[must_use]
+    pub const fn has_revocation_reason(&self) -> bool {
+        !self.reason_omitted
     }
 
     /// Returns the optional audit-only Revocation Message.
@@ -146,16 +174,18 @@ impl RevokeRequest {
                 common::unique_identifier_value(identifier),
             )?;
         }
-        let mut reason = Structure::new();
-        common::push(
-            &mut reason,
-            REVOCATION_REASON_CODE,
-            Value::enumeration(self.revocation_reason.raw()),
-        )?;
-        if let Some(message) = self.revocation_message {
-            common::push(&mut reason, REVOCATION_MESSAGE, Value::text_string(message))?;
+        if !self.reason_omitted {
+            let mut reason = Structure::new();
+            common::push(
+                &mut reason,
+                REVOCATION_REASON_CODE,
+                Value::enumeration(self.revocation_reason.raw()),
+            )?;
+            if let Some(message) = self.revocation_message {
+                common::push(&mut reason, REVOCATION_MESSAGE, Value::text_string(message))?;
+            }
+            common::push(&mut payload, REVOCATION_REASON, Value::structure(reason))?;
         }
-        common::push(&mut payload, REVOCATION_REASON, Value::structure(reason))?;
         if let Some(date_time) = self.compromise_occurrence_date {
             common::push(
                 &mut payload,
@@ -168,10 +198,11 @@ impl RevokeRequest {
 
     fn validation_report(&self) -> ValidationReport {
         if self.compromise_occurrence_date.is_some()
-            && !matches!(
-                self.revocation_reason.raw(),
-                KEY_COMPROMISE_REASON | CA_COMPROMISE_REASON
-            )
+            && (self.reason_omitted
+                || !matches!(
+                    self.revocation_reason.raw(),
+                    KEY_COMPROMISE_REASON | CA_COMPROMISE_REASON
+                ))
         {
             crate::validation::request_issue_report(
                 "PAYLOAD-POLICY-P005",
@@ -201,6 +232,7 @@ impl fmt::Debug for RevokeRequest {
             .debug_struct("RevokeRequest")
             .field("has_unique_identifier", &self.unique_identifier.is_some())
             .field("revocation_reason", &self.revocation_reason)
+            .field("reason_omitted", &self.reason_omitted)
             .field("has_revocation_message", &self.revocation_message.is_some())
             .field(
                 "compromise_occurrence_date",
@@ -238,9 +270,10 @@ impl RevokeResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(RevokeError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let unique_identifier = if status.raw() == SUCCESS {
             Some(
-                item.with_response_payload(|payload| parse_success_identifier(&payload))
+                item.with_response_payload(|payload| parse_success_identifier(&payload, version))
                     .ok_or(RevokeError::MalformedSuccessPayload)??,
             )
         } else {
@@ -326,8 +359,11 @@ impl Error for RevokeError {
     }
 }
 
-fn parse_success_identifier(payload: &StructureView<'_>) -> Result<UniqueIdentifier, RevokeError> {
-    crate::lifecycle::successful_response_identifier(payload)
+fn parse_success_identifier(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, RevokeError> {
+    crate::lifecycle::successful_response_identifier(payload, version)
         .ok_or(RevokeError::MalformedSuccessPayload)
 }
 

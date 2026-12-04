@@ -133,6 +133,20 @@ fn capability_query_only_reports_c_mapped_nonblocked_capabilities() {
             matches!(kmipkit::capability_is_available(capability), Ok(true)),
             "Rust facade omitted ready manifest capability {capability}"
         );
+        let mut c_available = u8::MAX;
+        assert_eq!(
+            kmipkit_capability_is_available(
+                capability.as_ptr(),
+                capability.len() as u64,
+                &raw mut c_available,
+            ),
+            SUCCESS,
+            "C ABI capability lookup failed for {capability}"
+        );
+        assert_eq!(
+            c_available, 1,
+            "C ABI capability lookup reported unavailable for {capability}"
+        );
     }
     assert!(matches!(
         kmipkit::capability_is_available("rust_transport_exchange"),
@@ -486,6 +500,7 @@ fn source_c_exports() -> Vec<(String, bool)> {
         include_str!("../../src/extension_registry/client_abi/fluent.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_crypto.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_kmip30.rs"),
+        include_str!("../../src/extension_registry/client_abi/fluent_parity.rs"),
     ];
     assert_managed_object_helpers_are_guarded(sources[4]);
     let mut exports: Vec<(String, bool)> = sources
@@ -538,11 +553,20 @@ fn source_c_exports() -> Vec<(String, bool)> {
 
 #[test]
 fn every_exported_c_function_starts_inside_the_shared_panic_boundary() {
-    const INTERNAL_C_SYMBOLS: [&str; 7] = [
+    const INTERNAL_C_SYMBOLS: [&str; 16] = [
         "kmipkit_client_batch_item_response_metadata_v1",
+        "kmipkit_client_batch_item_response_pkcs11_function",
+        "kmipkit_client_batch_item_response_pkcs11_output_parameters_bytes",
+        "kmipkit_client_batch_item_response_pkcs11_return_code",
         "kmipkit_client_batch_item_response_release",
         "kmipkit_client_execute_with_options_and_error_ttlv_v1",
         "kmipkit_last_error_clear",
+        "kmipkit_role_reversed_session_send_discover_versions_v1",
+        "kmipkit_role_reversed_session_send_notify_v1",
+        "kmipkit_role_reversed_session_send_put_v1",
+        "kmipkit_role_reversed_session_send_query_v1",
+        "kmipkit_role_reversed_session_send_set_endpoint_role_v1",
+        "kmipkit_role_reversed_session_set_extension_registry_v1",
         "kmipkit_transport_config_create_v1",
         "kmipkit_transport_config_release",
         "kmipkit_ttlv_value_view_copy_bytes",
@@ -559,6 +583,7 @@ fn every_exported_c_function_starts_inside_the_shared_panic_boundary() {
         include_str!("../../src/extension_registry/client_abi/fluent.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_crypto.rs"),
         include_str!("../../src/extension_registry/client_abi/fluent_kmip30.rs"),
+        include_str!("../../src/extension_registry/client_abi/fluent_parity.rs"),
     ];
     let fluent_symbols: BTreeSet<String> = fluent_c_sources
         .into_iter()

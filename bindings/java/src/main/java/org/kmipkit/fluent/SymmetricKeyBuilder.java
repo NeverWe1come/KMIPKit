@@ -93,6 +93,24 @@ public final class SymmetricKeyBuilder implements AutoCloseable {
         return this;
     }
 
+    /** Sets typed KMIP 2.1 Protection Storage Masks on the Create request. */
+    public SymmetricKeyBuilder protectionStorageMasks(org.kmipkit.ttlv.TtlvStructure masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        NativeHandle.withValues(new NativeHandle[] {handle, masks.nativeHandleOwner()}, values -> {
+            NativeFluentRegistry.symmetricKeyBuilderSetProtectionStorageMasks(values[0], values[1]);
+            return null;
+        });
+        return this;
+    }
+
+    /** Sets typed KMIP 2.1 Protection Storage Masks on the Create request. */
+    public SymmetricKeyBuilder protectionStorageMasks(org.kmipkit.extensions.ProtectionStorageMasks masks) {
+        if (masks == null) throw new InvalidInputException("protection storage masks are invalid");
+        try (org.kmipkit.ttlv.TtlvStructure structure = masks.toTtlv()) {
+            return protectionStorageMasks(structure);
+        }
+    }
+
     /** Adds an explicit generic item; Rust validates known tags and rejects message extensions. */
     public SymmetricKeyBuilder attributeItem(TtlvItem item) {
         return withAttributeItem(item, NativeExtensionRegistry::symmetricKeyBuilderAddAttributeItem);

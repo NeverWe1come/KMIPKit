@@ -251,7 +251,7 @@ final class CryptoOperationsJavaFacadeTest {
                         .build();
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
-            batch.asynchronousIndicator(2);
+            batch.asynchronousIndicator(2).addErrorContinuationValue(1L);
             int index = 0;
             for (Operation operation : OPERATIONS) {
                 for (int outcome = 0; outcome < 3; outcome++) {
@@ -308,7 +308,7 @@ final class CryptoOperationsJavaFacadeTest {
             for (int index = 0; index < parameterTypes.length; index++) {
                 Class<?> type = parameterTypes[index];
                 if (type == UniqueIdentifier.class && includeUniqueIdentifier) {
-                    arguments[index] = UniqueIdentifier.textString(operation.name() + "-key");
+                    arguments[index] = UniqueIdentifier.textString("response-id-secret");
                 } else if (type == TtlvStructure.class && operation.name().equals("hash")) {
                     parameters = hashParameters();
                     arguments[index] = parameters;
@@ -539,7 +539,7 @@ final class CryptoOperationsJavaFacadeTest {
 
     private ClientBatchResponse executeFluentOperation(
             KmipClient client, String operation, CodecLimits limits) throws Exception {
-        UniqueIdentifier id = UniqueIdentifier.textString("fluent-crypto-key");
+        UniqueIdentifier id = UniqueIdentifier.textString("response-id-secret");
         byte[] data = {0x11, 0x22, (byte) 0x83};
         return switch (operation) {
             case "encrypt" -> {

@@ -171,7 +171,15 @@ fn tag(raw: u32) -> kmipkit_ttlv::Tag {
 }
 
 fn key_block() -> KeyBlock {
-    KeyBlock::try_new(KeyFormatType::from_raw(1)).expect("Raw Key Format Type is valid")
+    KeyBlock::try_new(KeyFormatType::from_raw(1))
+        .expect("Raw Key Format Type is valid")
+        .with_cryptographic_properties(Some(3), Some(128))
+}
+
+fn asymmetric_key_block() -> KeyBlock {
+    KeyBlock::try_new(KeyFormatType::from_raw(1))
+        .expect("Raw Key Format Type is valid")
+        .with_cryptographic_properties(Some(4), Some(2048))
 }
 
 fn secret_data_key_block() -> KeyBlock {
@@ -180,7 +188,9 @@ fn secret_data_key_block() -> KeyBlock {
         None,
     )
     .expect("Secret Data Key Value");
-    key_block().with_key_value(KeyBlockValue::Plaintext(key_value))
+    KeyBlock::try_new(KeyFormatType::from_raw(1))
+        .expect("Raw Key Format Type is valid")
+        .with_key_value(KeyBlockValue::Plaintext(key_value))
 }
 
 fn transparent_material_item(format_raw: u32, fields: impl IntoIterator<Item = Item>) -> Item {
@@ -229,13 +239,13 @@ fn all_objects() -> [(u32, Item); 9] {
         ),
         (
             4,
-            PrivateKey::try_new(key_block())
+            PrivateKey::try_new(asymmetric_key_block())
                 .expect("private key")
                 .into_item(),
         ),
         (
             3,
-            PublicKey::try_new(key_block())
+            PublicKey::try_new(asymmetric_key_block())
                 .expect("public key")
                 .into_item(),
         ),
@@ -658,6 +668,16 @@ fn compiled_c_consumer_builds_each_named_object_from_typed_fields() {
             HandleValue::Item(key_block().try_into_item().expect("Key Block Item")),
         )
     };
+    let asymmetric_key_block_field = || {
+        make_handle(
+            Kind::Item,
+            HandleValue::Item(
+                asymmetric_key_block()
+                    .try_into_item()
+                    .expect("Asymmetric Key Block Item"),
+            ),
+        )
+    };
     let cases: [(FieldConstructor, u32, Vec<*mut kmipkit_ttlv_item_t>); 9] = [
         (
             kmipkit_0053_certificate_from_fields,
@@ -675,12 +695,12 @@ fn compiled_c_consumer_builds_each_named_object_from_typed_fields() {
         (
             kmipkit_0053_public_key_from_fields,
             PUBLIC_KEY,
-            vec![key_block_field()],
+            vec![asymmetric_key_block_field()],
         ),
         (
             kmipkit_0053_private_key_from_fields,
             PRIVATE_KEY,
-            vec![key_block_field()],
+            vec![asymmetric_key_block_field()],
         ),
         (
             kmipkit_0053_split_key_from_fields,

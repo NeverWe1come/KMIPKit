@@ -62,6 +62,7 @@ final class NativeFluentRegistry {
 
     static native void createKeyPairBuilderSetAlgorithm(long builder, long algorithm);
 
+    static native void createKeyPairBuilderSetSeed(long builder, byte[] value);
     static native void createKeyPairBuilderSetLength(long builder, int length);
 
     static native void createKeyPairBuilderSetPrivateUsageMask(long builder, int usageMask);
@@ -96,6 +97,15 @@ final class NativeFluentRegistry {
     static native void createKeyPairBuilderAddPublicVendorAttribute(
             long builder, String vendor, String name, long value);
 
+    static native void createKeyPairBuilderSetCommonProtectionStorageMasks(
+            long builder, long masks);
+
+    static native void createKeyPairBuilderSetPrivateProtectionStorageMasks(
+            long builder, long masks);
+
+    static native void createKeyPairBuilderSetPublicProtectionStorageMasks(
+            long builder, long masks);
+
     static native void createKeyPairBuilderValidate(long builder);
 
     static native long createKeyPairBuilderBuildBatchItem(long builder);
@@ -103,6 +113,9 @@ final class NativeFluentRegistry {
     static native long setAttributeBuilderCreate();
 
     static native void setAttributeBuilderSetUniqueIdentifier(long builder, String value);
+
+    static native void setAttributeBuilderSetUniqueIdentifierV1(
+            long builder, int kind, byte[] text, long number);
 
     static native void setAttributeBuilderAddAttributeItem(long builder, long item);
 
@@ -125,6 +138,9 @@ final class NativeFluentRegistry {
 
     static native void addAttributeBuilderSetUniqueIdentifier(long builder, String value);
 
+    static native void addAttributeBuilderSetUniqueIdentifierV1(
+            long builder, int kind, byte[] text, long number);
+
     static native void addAttributeBuilderAddAttributeItem(long builder, long item);
 
     static native void addAttributeBuilderAddCataloguedAttribute(
@@ -146,6 +162,9 @@ final class NativeFluentRegistry {
 
     static native void deleteAttributeBuilderSetUniqueIdentifier(long builder, String value);
 
+    static native void deleteAttributeBuilderSetUniqueIdentifierV1(
+            long builder, int kind, byte[] text, long number);
+
     static native void deleteAttributeBuilderSetCurrentAttributeItem(long builder, long item);
 
     static native void deleteAttributeBuilderSetCataloguedAttribute(long builder, int tag, long value);
@@ -165,4 +184,23 @@ final class NativeFluentRegistry {
             @Nullable AttributeReference reference);
 
     static native long deleteAttributeBuilderBuildBatchItem(long builder);
+
+    static native void symmetricKeyBuilderSetProtectionStorageMasks(long builder, long masks);
+
+    static native long derivationParametersBuilderCreate();
+    static native void derivationParametersBuilderSetCryptographicParameters(
+            long builder, long parameters);
+    static native void derivationParametersBuilderSetInitializationVector(long builder, byte[] bytes);
+    static native void derivationParametersBuilderSetDerivationData(long builder, byte[] bytes);
+    static native void derivationParametersBuilderSetSalt(long builder, byte[] bytes);
+    static native void derivationParametersBuilderSetIterationCount(long builder, int iterationCount);
+    static native void derivationParametersBuilderAddExtensionItem(long builder, long item);
+    static native long derivationParametersBuilderBuild(long builder);
+
+    static native long defaultsInformationBuilderCreate();
+    static native void defaultsInformationBuilderAddObjectDefaults(
+            long builder, long[] objectTypes, boolean singleObjectType, long attributes,
+            @Nullable int[] groupLinkKinds, @Nullable byte[][] groupLinkTexts,
+            @Nullable long[] groupLinkNumbers);
+    static native long defaultsInformationBuilderBuild(long builder);
 }

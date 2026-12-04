@@ -105,6 +105,10 @@ public final class NativeExtensionRegistry {
     public static final int SERVER_REQUEST_DISPATCHER = 82;
     public static final int KMIP30_OPERATION_BUILDER = 84;
     public static final int CREATE_CREDENTIAL_OBJECT = 85;
+    public static final int ONE_TIME_PASSWORD_CREDENTIAL = 86;
+    public static final int ASYNC_REQUEST_ENTRY = 87;
+    public static final int DERIVATION_PARAMETERS_BUILDER = 88;
+    public static final int DEFAULTS_INFORMATION_BUILDER = 89;
 
     public static final int ATTRIBUTE_OPERATION_ADD = 0;
     public static final int ATTRIBUTE_OPERATION_ADJUST = 1;
@@ -176,6 +180,7 @@ public final class NativeExtensionRegistry {
 
     public static native long validationStructure(long structure, String schema);
     public static native long validationRequest(long batchItem);
+    public static native long validationRequestForVersion(long batchItem, int major, int minor);
     public static native boolean validationReportIsValid(long report);
     public static native long validationReportIssueCount(long report);
     public static native String[] validationReportIssueAt(long report, long index);
@@ -195,6 +200,10 @@ public final class NativeExtensionRegistry {
     public static native int deviceCredentialFromTtlv(long structure, long[] outCredential);
     public static native long deviceCredentialTtlvView(long credential);
     public static native long deviceCredentialIntoTtlv(long credential);
+
+    public static native int oneTimePasswordCredentialFromTtlv(long structure, long[] outCredential);
+    public static native long oneTimePasswordCredentialTtlvView(long credential);
+    public static native long oneTimePasswordCredentialIntoTtlv(long credential);
 
     public static native int usernameAndPasswordCredentialFromTtlv(
             long structure, long[] outCredential);
@@ -249,6 +258,13 @@ public final class NativeExtensionRegistry {
     public static native long extensionDefinitionValidate(long definition, long value, long[] codecLimits);
     public static native long clientConfigurationCreate(long registry);
     public static native long clientConfigurationWithWireEncoding(long configuration, int encoding);
+    public static native long clientConfigurationWithStrictEndpointRole(long config);
+    public static native long serverRequestDispatcherCreateStrictEndpointRole();
+    public static native long clientConfigurationWithServerHashedPasswordSecrets(
+            long configuration, byte[] s1, byte[] s2);
+    public static native long clientReverseEndpointRole(long client, long[] limits, long[] timeouts)
+            throws ClientOperationException;
+
     public static native long clientConfigurationWithProtocolVersion(
             long configuration, int major, int minor);
     public static native int clientConfigurationWireEncoding(long configuration);
@@ -264,6 +280,7 @@ public final class NativeExtensionRegistry {
             boolean criticalityIndicator);
     public static native long clientBatchItemWithExtension(long item, long requestExtension);
     public static native long clientBatchItemDiscoverVersions();
+    public static native long clientBatchItemDiscoverVersionsWithVersions(int[] majors, int[] minors);
     public static native long clientBatchItemOperation(long item);
     public static native long clientBatchItemPing();
     public static native long symmetricKeyBuilderCreate();
@@ -292,6 +309,8 @@ public final class NativeExtensionRegistry {
     public static native void kmip30OperationBuilderSetCryptographicParameters(
             long builder, long parameters);
     public static native void kmip30OperationBuilderSetDeactivationReason(long builder, long reason);
+    public static native void kmip30OperationBuilderSetDeactivationReasonTyped(
+            long builder, long code, @Nullable byte[] message);
     public static native void kmip30OperationBuilderSetDeactivationDate(long builder, long unixSeconds);
     public static native void kmip30OperationBuilderSetAsynchronousIndicator(long builder, long value);
     public static native void kmip30OperationBuilderValidate(long builder);
@@ -314,6 +333,10 @@ public final class NativeExtensionRegistry {
     public static native long clientBatchItemCreateKeyPair(long commonAttributes, long privateKeyAttributes,
             long publicKeyAttributes, long commonProtectionStorageMasks,
             long privateProtectionStorageMasks, long publicProtectionStorageMasks);
+    public static native long clientBatchItemCreateKeyPairV2(long commonAttributes, long privateKeyAttributes,
+            long publicKeyAttributes, long commonProtectionStorageMasks,
+            long privateProtectionStorageMasks, long publicProtectionStorageMasks,
+            @Nullable byte[] seed);
     public static native long clientBatchItemCreateSplitKey(long objectType, int parts, int threshold,
             long method, int identifierKind, byte[] identifierText, long identifierNumber,
             byte[] primeFieldSize, long attributes, long protectionStorageMasks);
@@ -379,6 +402,13 @@ public final class NativeExtensionRegistry {
             boolean hasStorageStatusMask, long storageStatusMask,
             boolean hasObjectGroupMember, long objectGroupMember,
             long attributes);
+    public static native long clientBatchItemLocateV2(
+            boolean hasMaximumItems, int maximumItems,
+            boolean hasOffsetItems, int offsetItems,
+            boolean hasStorageStatusMask, long storageStatusMask,
+            boolean hasObjectGroupMember, long objectGroupMember,
+            boolean hasObjectClassMask, long objectClassMask,
+            long attributes);
     public static native long clientBatchItemGetConstraints();
     public static native long clientBatchItemGetAttributeList(
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber);
@@ -424,6 +454,8 @@ public final class NativeExtensionRegistry {
     public static native long clientBatchItemDeriveKey(long objectType, int[] identifierKinds,
             byte[][] identifierTexts, long[] identifierNumbers, long derivationMethod,
             long derivationParameters, long attributes);
+    public static native long clientBatchItemDeriveKeyWithIdPlaceholder(
+            long objectType, long derivationMethod, long derivationParameters, long attributes);
     public static native long clientBatchItemEncrypt(
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
             long parameters, long data, @Nullable byte[] ivCounterNonce,
@@ -450,10 +482,21 @@ public final class NativeExtensionRegistry {
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
             long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] correlationValue,
             int initIndicator, int finalIndicator);
+    public static native long clientBatchItemSignV2(
+            int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
+            long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] correlationValue,
+            int initIndicator, int finalIndicator, int deterministic, @Nullable byte[] contextString,
+            int externalMu, @Nullable byte[] random);
     public static native long clientBatchItemSignatureVerify(
             int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
             long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] signatureData,
             @Nullable byte[] correlationValue, int initIndicator, int finalIndicator);
+    public static native long clientBatchItemSignatureVerifyV2(
+            int identifierKind, @Nullable byte[] identifierText, long identifierNumber,
+            long parameters, long data, @Nullable byte[] digestedData, @Nullable byte[] signatureData,
+            @Nullable byte[] correlationValue, int initIndicator, int finalIndicator,
+            int deterministic, @Nullable byte[] contextString, int externalMu,
+            @Nullable byte[] random);
     public static native long registerRequestCreate(int objectType, long attributes, long object);
     public static native long registerRequestWithOpaqueObjectContext(long request, int context);
     public static native long registerRequestWithProtectionStorageMasks(long request, long masks);
@@ -482,6 +525,8 @@ public final class NativeExtensionRegistry {
             long request, Consumer<ByteBuffer> callback);
     public static native long cancelRequestToTtlvPayload(long request);
     public static native long pollRequestCreate(byte[] correlationValue);
+    public static native long pollRequestCreateWithOriginalOperation(
+            byte[] correlationValue, long originalOperation);
     public static native boolean withPollRequestCorrelationValue(
             long request, Consumer<ByteBuffer> callback);
     public static native long pollRequestToTtlvPayload(long request);
@@ -536,8 +581,14 @@ public final class NativeExtensionRegistry {
     public static native long revokeRequestCreate(int identifierKind,
             @Nullable byte[] identifierText, long identifierNumber, long reason,
             boolean hasCompromiseOccurrenceDate, long compromiseOccurrenceDate);
+    public static native long revokeRequestCreateV2(int identifierKind,
+            @Nullable byte[] identifierText, long identifierNumber, long reason,
+            boolean hasCompromiseOccurrenceDate, long compromiseOccurrenceDate);
     public static native long clientBatchItemRevoke(long request);
     public static native long clientBatchItemWithUniqueBatchItemId(long item, byte[] id);
+    public static native long clientBatchItemWithEphemeral(long item, long mode);
+    public static native long clientBatchItemWithKmip30GroupCompatibility(
+            long item, boolean allowLegacyObjectGroups);
     public static native @Nullable byte[] clientBatchItemUniqueBatchItemId(long item);
     public static native long clientBatchItemExtensionCount(long item);
     public static native long clientBatchItemExtensionIdentityAt(long item, long index);
@@ -558,8 +609,13 @@ public final class NativeExtensionRegistry {
     public static native void clientBatchSetRequestTimestamp(long batch, long timestamp);
     public static native java.util.OptionalLong clientBatchRequestTimestamp(long batch);
     public static native void clientBatchSetOrderOption(long batch, boolean enabled);
+    public static native void clientBatchSetProtocolVersion(long batch, int major, int minor);
     public static native void clientBatchAddErrorContinuationValue(long batch, long value);
     public static native void clientBatchSetClientCorrelationValue(long batch, byte[] value);
+    public static native void clientBatchSetMaximumResponseSize(long batch, int value);
+    public static native void clientBatchSetServerCorrelationValue(long batch, byte[] value);
+    public static native void clientBatchSetAttestationCapableIndicator(long batch, boolean value);
+    public static native void clientBatchAddAttestationType(long batch, long value);
     public static native long clientExecute(long client, long batch, long[] codecLimits);
     public static native long clientExecuteWithOptions(
             long client, long batch, long[] codecLimits, long[] requestTimeouts);
@@ -643,6 +699,7 @@ public final class NativeExtensionRegistry {
     public static native Object[] clientBatchItemResponseImport(long itemResponse);
     public static native Object[] clientBatchItemResponseJoinSplitKey(long itemResponse);
     public static native Object[] clientBatchItemResponseGet(long itemResponse);
+    public static native Object[] clientBatchItemResponseEphemeralIdentifiers(long itemResponse);
     public static native Object[] clientBatchItemResponseLocate(long itemResponse);
     public static native Object[] clientBatchItemResponseGetConstraints(long itemResponse);
     public static native Object[] clientBatchItemResponseGetAttributeList(
@@ -821,6 +878,13 @@ public final class NativeExtensionRegistry {
     public static native byte[][] cryptographicParametersReadFieldsV2(
             long rawParameters, boolean[] outPresent, long[] outValues);
 
+    // CryptographicParameters v3
+    public static native long cryptographicParametersFromFieldsV3(
+            boolean[] present, long[] values, byte[] pSource,
+            byte[] contextString, byte[] seed, byte[] inputKeyMaterial, byte[] random);
+    public static native byte[][] cryptographicParametersReadFieldsV3(
+            long rawParameters, boolean[] outPresent, long[] outValues);
+
     // Link Normalizer
     public static native long linkNormalizerV2ToV3(long rawItem);
     public static native long linkNormalizerV3ToV2(long rawItem);
@@ -871,6 +935,7 @@ public final class NativeExtensionRegistry {
             byte[][] trustCerts, int trustCertsEncoding,
             long readTimeoutMs, long writeTimeoutMs, long maxRequestBytes,
             String targetPath, byte[][] revocationLists, int revocationListsEncoding, int wireEncoding);
+    public static native void clientListenerSetExtensionRegistry(long listener, long registry);
     public static native int clientListenerGetPort(long rawListener);
     public static native long clientListenerAccept(long rawListener, long timeoutMs);
 
@@ -879,19 +944,47 @@ public final class NativeExtensionRegistry {
     public static native long clientListenerConnectionIntoRoleReversed(long rawConnection);
     public static native void clientListenerConnectionClose(long rawConnection);
 
+    public static native void roleReversedSessionSetHashedPassword(
+            long rawSession, byte[] username, long algorithm, byte[] s1, byte[] s2, boolean required);
+    public static native long roleReversedSessionResumeClient(long rawSession, long[] limits, long timeoutMs);
+    public static native void serverRequestDispatcherSetHashedPassword(
+            long dispatcher, byte[] username, long algorithm, byte[] s1, byte[] s2, boolean required);
     public static native long roleReversedSessionRecvBatch(long rawSession, long[] limits, long timeoutMs);
     public static native void roleReversedSessionSendResponse(long rawSession, long rawResponse, long timeoutMs);
+    public static native void roleReversedSessionSetExtensionRegistry(long rawSession, long rawRegistry);
+    public static native long roleReversedSessionSendDiscoverVersions(
+            long rawSession, int major, int minor, int[] protocolVersions, long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendNotify(
+            long rawSession, int major, int minor,
+            int uidKind, byte[] uidText, long uidNumber,
+            long rawAttributes,
+            int[] refKinds, long[] refTags, byte[][] refVendors, byte[][] refNames,
+            long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendPut(
+            long rawSession, int major, int minor, long putFunction,
+            int uidKind, byte[] uidText, long uidNumber,
+            int replacedUidKind, byte[] replacedUidText, long replacedUidNumber,
+            long rawObjectItem, long rawAttributes,
+            long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendQuery(
+            long rawSession, int major, int minor, long[] queryFunctions, long[] limits, long timeoutMs);
+    public static native long roleReversedSessionSendSetEndpointRole(
+            long rawSession, int major, int minor, long endpointRole, long[] limits, long timeoutMs);
     public static native void roleReversedSessionClose(long rawSession);
 
     public static native long incomingServerBatchDecode(byte[] data, int encoding, long[] limits);
+    public static native long incomingServerBatchDecodeWithRegistry(
+            byte[] data, int encoding, long[] limits, long registry);
     public static native int[] incomingServerBatchProtocolVersion(long rawBatch);
     public static native int incomingServerBatchItemCount(long rawBatch);
     public static native long incomingServerBatchItemOperation(long rawBatch, int index);
     public static native byte[] incomingServerBatchItemUniqueBatchItemId(long rawBatch, int index);
     public static native int[] incomingServerBatchItemDiscoverVersions(long rawBatch, int index);
     public static native byte[] incomingServerBatchItemNotify(long rawBatch, int index);
+    public static native Object[] incomingServerBatchItemNotifyV2(long rawBatch, int index);
     public static native Object[] incomingServerBatchItemPutV2(long rawBatch, int index);
     public static native long incomingServerBatchItemQuery(long rawBatch, int index);
+    public static native long[] incomingServerBatchItemQueryFunctions(long rawBatch, int index);
     public static native long incomingServerBatchItemSetEndpointRole(long rawBatch, int index);
 
     public static native long serverRequestDispatcherCreate();
@@ -913,10 +1006,42 @@ public final class NativeExtensionRegistry {
     public static native long s2cQueryRespondWithCapabilitiesV2(
             int major, int minor, long queryFunctionFlags, long[] operations, long[] objectTypes,
             byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation);
+    public static native long s2cQueryRespondWithCapabilitiesV3(
+            int major, int minor, long queryFunctionFlags, long[] operations, long[] objectTypes,
+            @Nullable byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation,
+            long serverInformation, String[] applicationNamespaces, long[] attestationTypes,
+            long[] rngParameters, long[] profileInformation, long[] validationInformation,
+            long[] capabilityInformation, long[] clientRegistrationMethods,
+            long defaultsInformation, long protectionStorageMasks, long[] credentialInformation);
+    public static native long s2cQueryRespondWithCapabilitiesV4(
+            int major, int minor, long[] queryFunctions, long[] operations, long[] objectTypes,
+            @Nullable byte[] vendorIdentification, long[] extensionTags, long[] extensionInformation,
+            long serverInformation, String[] applicationNamespaces, long[] attestationTypes,
+            long[] rngParameters, long[] profileInformation, long[] validationInformation,
+            long[] capabilityInformation, long[] clientRegistrationMethods,
+            long defaultsInformation, long protectionStorageMasks, long[] credentialInformation);
     public static native boolean s2cNotifyRequestValidate(long rawItemView);
     public static native boolean s2cPutRequestValidate(long rawItemView);
     public static native boolean s2cQueryRequestValidate(long rawItemView);
     public static native boolean s2cDiscoverVersionsRequestValidate(long rawItemView);
     public static native long s2cBuildResponseTtlv(
             int major, int minor, long[] rawItemStructures);
+
+    // Phase 2 batch item async response accessors & QueryAsyncRequests entry accessors
+    public static native long[] clientBatchItemResponseCancelV1(long item);
+    public static native long[] clientBatchItemResponsePollV1(long item);
+    public static native long[] clientBatchItemResponseProcessV1(long item);
+    public static native long[] clientBatchItemResponseQueryAsyncRequestsV1(long item);
+    public static native boolean withClientBatchItemResponseCancelCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native boolean withClientBatchItemResponsePollCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native boolean withClientBatchItemResponseProcessCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native boolean withClientBatchItemResponseQueryAsyncRequestsCorrelationValueV1(
+            long item, Consumer<ByteBuffer> callback);
+    public static native long clientBatchItemResponseQueryAsyncRequestsEntryCountV1(long item);
+    public static native long clientBatchItemResponseQueryAsyncRequestsEntryAtV1(long item, long index);
+    public static native Object[] asyncRequestEntryMetadataV1(long entry);
+    public static native long asyncRequestEntryBatchItemTtlvV1(long entry);
 }

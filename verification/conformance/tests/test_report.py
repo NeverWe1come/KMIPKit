@@ -1682,7 +1682,9 @@ mod unrelated {
                 "GITHUB_WORKFLOW_REF": context["workflow_ref"],
                 "GITHUB_RUN_ID": context["run_id"],
                 "GITHUB_RUN_ATTEMPT": context["run_attempt"],
-                "PROFILE_EVIDENCE_MANIFEST": json.dumps(manifest),
+                "CI_NEEDS_JSON": json.dumps(needs),
+                "CI_BRANCH_PROTECTION_JSON": json.dumps(manifest["branch_protection"]),
+                "PROFILE_EVIDENCE_MANIFEST": "",
                 "PROFILE_EVIDENCE_GITHUB_TOKEN": "actions-read-token",
                 "PROFILE_EVIDENCE_BRANCH_PROTECTION_TOKEN": "administration-read-token",
             }
@@ -1748,6 +1750,103 @@ mod unrelated {
         self.assertIn("current protected-release-push verification manifest is unavailable", local_summary)
         self.assertIn("Public claim: no", local_summary)
         self.assertNotIn("123456789", local_summary)
+
+    def test_review_release_manifest_verifies_its_own_protected_branch(self) -> None:
+        from verification.ci.ci_summary import build_evidence_manifest
+        from verification.conformance import report as report_module
+
+        branch = "release/1.0.0-review"
+        ref = f"refs/heads/{branch}"
+        workflow_ref = f"NeverWe1come/KMIPKit/.github/workflows/ci.yml@{ref}"
+        context = {
+            "event_name": "push",
+            "repository": "NeverWe1come/KMIPKit",
+            "ref": ref,
+            "ref_protected": True,
+            "sha": "a" * 40,
+            "workflow_ref": workflow_ref,
+            "run_id": "123456789",
+            "run_attempt": "1",
+        }
+        needs = {
+            job_id: {"result": "success"}
+            for job_id in (
+                "core",
+                "script-contracts",
+                "normative-inventory",
+                "coverage",
+                "coverage-gate",
+                "dependency-policy",
+            )
+        }
+        policy = {
+            "protected": True,
+            "required_pull_request_reviews": {
+                "required_approving_review_count": 0,
+                "dismiss_stale_reviews": True,
+                "require_code_owner_reviews": False,
+                "bypass_pull_request_allowances": {
+                    "users": [],
+                    "teams": [],
+                    "apps": [],
+                },
+            },
+            "enforce_admins": {"enabled": True},
+            "allow_force_pushes": {"enabled": False},
+            "allow_deletions": {"enabled": False},
+        }
+        raw_policy = {key: value for key, value in policy.items() if key != "protected"}
+        manifest = build_evidence_manifest(
+            event_name="push",
+            context=context,
+            needs=needs,
+            branch_protection=policy,
+        )
+        run = {
+            "id": 123456789,
+            "repository": {"full_name": "NeverWe1come/KMIPKit"},
+            "event": "push",
+            "head_branch": branch,
+            "head_sha": context["sha"],
+            "run_attempt": 1,
+            "path": f".github/workflows/ci.yml@{ref}",
+            "status": "in_progress",
+        }
+        jobs = {
+            "total_count": 7,
+            "jobs": [
+                {"name": "Core / ubuntu-latest / Rust 1.94", "status": "completed", "conclusion": "success"},
+                {"name": "Script contracts / ubuntu-latest", "status": "completed", "conclusion": "success"},
+                {"name": "Normative inventory / immutable sources and coverage", "status": "completed", "conclusion": "success"},
+                {"name": "Coverage / ubuntu", "status": "completed", "conclusion": "success"},
+                {"name": "Coverage gate / selected scopes", "status": "completed", "conclusion": "success"},
+                {"name": "Dependency policy / pull request", "status": "completed", "conclusion": "success"},
+                {"name": "Profile evidence / protected release aggregate", "status": "in_progress", "conclusion": None},
+            ],
+        }
+        encoded_branch = "release%2F1.0.0-review"
+
+        def fake_api(path: str, token: str) -> dict[str, object]:
+            self.assertIn(token, {"actions-token", "branch-protection-token"})
+            if path == "/actions/runs/123456789":
+                return run
+            if path == "/actions/runs/123456789/jobs?per_page=100":
+                return jobs
+            if path == f"/branches/{encoded_branch}/protection":
+                return raw_policy
+            self.fail(f"Unexpected GitHub API path: {path}")
+
+        with patch.object(report_module, "_github_api_json", side_effect=fake_api) as api:
+            verified = report_module._verified_current_workflow_evidence(
+                manifest,
+                context,
+                context["sha"],
+                actions_token="actions-token",
+                branch_protection_token="branch-protection-token",
+            )
+
+        self.assertTrue(verified)
+        self.assertEqual(3, api.call_count)
 
     def test_emits_fixed_sections_totals_and_unassigned_requirements(self) -> None:
         report = render_report(report_catalog())

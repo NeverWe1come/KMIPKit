@@ -1,6 +1,6 @@
 //! Shared TTLV mechanics for managed-object lifecycle operations.
 
-use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Tag, Value, ValueView};
+use kmipkit_ttlv::{Item, ModelError, RawTag, Structure, StructureView, Tag, Value};
 
 use crate::{ProtocolCauseCategory, ProtocolError, ProtocolErrorKind, UniqueIdentifier};
 
@@ -11,12 +11,7 @@ pub(crate) fn request_payload(
 ) -> Result<Structure, ProtocolError> {
     let mut payload = Structure::new();
     if let Some(identifier) = unique_identifier {
-        let value = match identifier {
-            UniqueIdentifier::TextString(value) => Value::text_string(value.clone()),
-            UniqueIdentifier::Enumeration(value) => Value::enumeration(*value),
-            UniqueIdentifier::Integer(value) => Value::integer(*value),
-            UniqueIdentifier::Identifier(value) => Value::identifier(value.clone()),
-        };
+        let value = identifier.clone().into_value();
         payload.try_push(item(value)?).map_err(model_error)?;
     }
     Ok(payload)
@@ -24,6 +19,7 @@ pub(crate) fn request_payload(
 
 pub(crate) fn successful_response_identifier(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Option<UniqueIdentifier> {
     let mut identifier = None;
     for field in payload.children() {
@@ -31,21 +27,18 @@ pub(crate) fn successful_response_identifier(
             if identifier.is_some() {
                 return None;
             }
-            identifier = parse_unique_identifier(field);
+            identifier = parse_unique_identifier(field, version);
             identifier.as_ref()?;
         }
     }
     identifier
 }
 
-pub(crate) fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        ValueView::Identifier(value) => Some(UniqueIdentifier::Identifier(value.to_owned())),
-        _ => None,
-    })
+pub(crate) fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn item(value: Value) -> Result<Item, ProtocolError> {

@@ -89,9 +89,9 @@ pub(super) fn date_time(source: &str) -> Result<i64, WireCodecError> {
         let (clock, zone) = time.split_at(index);
         let sign = if zone.starts_with('-') { -1 } else { 1 };
         let (h, m) = zone[1..].split_once(':').ok_or_else(invalid)?;
-        let h = decimal(h, 2)?;
-        let m = decimal(m, 2)?;
-        if h > 14 || m > 59 || (h == 14 && m != 0) {
+        let h: i64 = decimal(h, 2)?;
+        let m: i64 = decimal(m, 2)?;
+        if h > 14 || (h == 14 && m > 0) || m > 59 {
             return Err(invalid());
         }
         (clock, sign * (h * 3600 + m * 60))

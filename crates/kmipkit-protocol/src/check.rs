@@ -166,8 +166,9 @@ impl CheckResponse {
             .map_err(|_| CheckError::MalformedResponseItem)?;
 
         let is_success = status.raw() == SUCCESS;
-        let parsed_payload =
-            item.with_response_payload(|payload| parse_response_payload(&payload, is_success));
+        let version = item.protocol_version();
+        let parsed_payload = item
+            .with_response_payload(|payload| parse_response_payload(&payload, is_success, version));
         let parsed_payload = match parsed_payload {
             Some(payload) => Some(payload?),
             None if is_success => return Err(CheckError::MalformedResponsePayload),
@@ -280,6 +281,7 @@ struct ParsedCheckResponsePayload {
 fn parse_response_payload(
     payload: &StructureView<'_>,
     is_success: bool,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedCheckResponsePayload, CheckError> {
     let mut unique_identifier = None;
     let mut usage_limits_count = None;
@@ -292,7 +294,7 @@ fn parse_response_payload(
                 if unique_identifier.is_some() {
                     return Err(CheckError::MalformedResponsePayload);
                 }
-                let identifier = super::lifecycle::parse_unique_identifier(field)
+                let identifier = super::lifecycle::parse_unique_identifier(field, version)
                     .ok_or(CheckError::MalformedResponsePayload)?;
                 unique_identifier = Some(identifier);
             }

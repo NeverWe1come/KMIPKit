@@ -28,7 +28,7 @@ fn names_all_standard_query_function_values_and_preserves_future_values() {
         QueryFunction::CLIENT_REGISTRATION_METHODS,
         QueryFunction::DEFAULTS_INFORMATION,
         QueryFunction::STORAGE_PROTECTION_MASKS,
-        QueryFunction::PERFORMS_CRL_CHECKS,
+        QueryFunction::CREDENTIAL_INFORMATION,
     ];
     assert_eq!(named.map(QueryFunction::raw), STANDARD_QUERY_FUNCTIONS);
     assert_eq!(QueryFunction::from_raw(0x8000_0042).raw(), 0x8000_0042);
@@ -486,10 +486,10 @@ fn query_response_exposes_all_table_283_members_and_unknown_nested_items() {
         ),
         item(
             QUERY_RESPONSE_TAGS[3],
-            Value::structure(structure([item(
-                0x0042_0012,
-                Value::text_string("server build".to_owned()),
-            )])),
+            Value::structure(structure([
+                item(0x0042_009d, Value::text_string("vendor".to_owned())),
+                item(0x0042_0012, Value::text_string("server build".to_owned())),
+            ])),
         ),
         item(
             QUERY_RESPONSE_TAGS[4],
@@ -499,9 +499,18 @@ fn query_response_exposes_all_table_283_members_and_unknown_nested_items() {
             QUERY_RESPONSE_TAGS[4],
             Value::text_string("urn:app:two".to_owned()),
         ),
-        item(QUERY_RESPONSE_TAGS[5], Value::structure(structure([]))),
+        item(
+            QUERY_RESPONSE_TAGS[5],
+            Value::structure(structure([item(
+                0x0042_00a5,
+                Value::text_string("com.example:ext".to_owned()),
+            )])),
+        ),
         item(QUERY_RESPONSE_TAGS[6], Value::enumeration(0x8000_0045)),
-        item(QUERY_RESPONSE_TAGS[7], Value::structure(structure([]))),
+        item(
+            QUERY_RESPONSE_TAGS[7],
+            Value::structure(structure([item(0x0042_00da, Value::enumeration(1))])),
+        ),
         item(
             QUERY_RESPONSE_TAGS[8],
             Value::structure(structure([
@@ -870,7 +879,7 @@ fn query_response_accepts_empty_protection_storage_masks_list() {
 }
 
 #[test]
-fn query_response_rejects_missing_required_protection_storage_masks_in_structured_form() {
+fn query_response_accepts_missing_protection_storage_masks_like_official_test_cases() {
     let message = response_message(
         QUERY_OPERATION,
         0,
@@ -881,7 +890,10 @@ fn query_response_rejects_missing_required_protection_storage_masks_in_structure
             Value::enumeration(1),
         )])),
     );
-    assert!(QueryResponse::try_from_response_item(response_item(&message)).is_err());
+    // QS-M-1-21 lists only Operation values without Protection Storage Masks.
+    let response = QueryResponse::try_from_response_item(response_item(&message))
+        .expect("Protection Storage Masks may be omitted");
+    assert!(response.protection_storage_masks().is_none());
 }
 
 #[test]

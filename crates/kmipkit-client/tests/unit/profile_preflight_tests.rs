@@ -1589,7 +1589,8 @@ fn execute_link_profile_batch(
             .with_unique_batch_item_id(b"get-attributes".to_vec()),
         ClientBatchItem::new(ClientRequest::discover_versions())
             .with_unique_batch_item_id(b"discover-versions".to_vec()),
-    ]);
+    ])
+    .with_batch_error_continuation_option(1);
 
     client
         .execute_inner(

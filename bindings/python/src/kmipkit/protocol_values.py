@@ -1337,6 +1337,14 @@ class Operation:
     PROCESS = 0x0000003A
     # KMIPKIT-ELEM-ENUM-VALUE-OPERATION-PING-0000003B; KMIPKIT-SRC-spec §11.36
     PING = 0x0000003B
+    # KMIP 3.0 §11.37, Table 584
+    CREATE_GROUP = 0x0000003C
+    OBLITERATE = 0x0000003D
+    CREATE_USER = 0x0000003E
+    CREATE_CREDENTIAL = 0x0000003F
+    DEACTIVATE = 0x00000040
+    ENCAPSULATE = 0x00000041
+    DECAPSULATE = 0x00000042
 
     @staticmethod
     def name(raw: int) -> str | None:
@@ -1401,6 +1409,13 @@ class Operation:
             0x00000039: 'Query Asynchronous Requests',
             0x0000003A: 'Process',
             0x0000003B: 'Ping',
+            0x0000003C: 'Create Group',
+            0x0000003D: 'Obliterate',
+            0x0000003E: 'Create User',
+            0x0000003F: 'Create Credential',
+            0x00000040: 'Deactivate',
+            0x00000041: 'Encapsulate',
+            0x00000042: 'Decapsulate',
         }.get(raw)
 
 class PaddingMethod:
@@ -3902,6 +3917,18 @@ def v3_0_data_name(raw: int) -> str | None:
         0x00000009: 'Decapsulate',
     }.get(raw)
 
+V3_0_EPHEMERAL_DATA = 0x00000001  # kmip-3.0 §11.21, Table 565
+V3_0_EPHEMERAL_EMPTY = 0x00000002  # kmip-3.0 §11.21, Table 565
+V3_0_EPHEMERAL_UNIQUE_IDENTIFIER = 0x00000003  # kmip-3.0 §11.21, Table 565
+
+def v3_0_ephemeral_name(raw: int) -> str | None:
+    """Return the assigned KMIP v3.0 Ephemeral name."""
+    return {
+        0x00000001: 'Data',
+        0x00000002: 'Empty',
+        0x00000003: 'Unique Identifier',
+    }.get(raw)
+
 V3_0_DEACTIVATION_REASON_CODE_UNSPECIFIED = 0x00000001  # kmip-3.0 §11.14, Table 554
 V3_0_DEACTIVATION_REASON_CODE_DEACTIVATION_DATE = 0x00000002  # kmip-3.0 §11.14, Table 554
 V3_0_DEACTIVATION_REASON_CODE_PROTECT_STOP_DATE = 0x00000003  # kmip-3.0 §11.14, Table 554
@@ -4040,6 +4067,7 @@ def v3_0_revocation_reason_code_name(raw: int) -> str | None:
         0x0000000A: 'AA Compromise',
     }.get(raw)
 
+V3_0_UNIQUE_IDENTIFIER_RE_PROVISION = 0x00000012  # kmip-3.0 §11.60, Table 607
 V3_0_UNIQUE_IDENTIFIER_CREATE_USER = 0x00000013  # kmip-3.0 §11.60, Table 607
 V3_0_UNIQUE_IDENTIFIER_CREATE_GROUP = 0x00000014  # kmip-3.0 §11.60, Table 607
 V3_0_UNIQUE_IDENTIFIER_CREATE_CREDENTIAL = 0x00000015  # kmip-3.0 §11.60, Table 607
@@ -4047,6 +4075,7 @@ V3_0_UNIQUE_IDENTIFIER_CREATE_CREDENTIAL = 0x00000015  # kmip-3.0 §11.60, Table
 def v3_0_unique_identifier_name(raw: int) -> str | None:
     """Return the assigned KMIP v3.0 Unique Identifier name."""
     return {
+        0x00000012: 'Re-Provision',
         0x00000013: 'Create User',
         0x00000014: 'Create Group',
         0x00000015: 'Create Credential',
@@ -4177,25 +4206,3 @@ def v3_0_tag_name(raw: int) -> str | None:
         0x004201CA: 'Random',
         0x004201CB: 'Performs CRL Checks',
     }.get(raw)
-
-
-# KMIP 3.0 Ephemeral Mode
-V3_0_EPHEMERAL_MODE_NO = 0x00000001
-V3_0_EPHEMERAL_MODE_IMMEDIATE = 0x00000002
-V3_0_EPHEMERAL_MODE_RETAIN_ON_FAILURE = 0x00000003
-
-
-class EphemeralMode:
-    """Named values for KMIP 3.0 Ephemeral Mode."""
-
-    NO = 0x00000001
-    IMMEDIATE = 0x00000002
-    RETAIN_ON_FAILURE = 0x00000003
-
-    @staticmethod
-    def name(raw: int) -> str | None:
-        return {
-            0x00000001: "No",
-            0x00000002: "Immediate",
-            0x00000003: "Retain on Failure",
-        }.get(raw)

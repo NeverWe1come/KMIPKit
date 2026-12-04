@@ -103,8 +103,16 @@ class FluentApiCatalogConsistencyTests(unittest.TestCase):
             for row in self.base["elements"]
             if row.get("kind") == "tag"
         }
+        v20_assignments = self.tags["v2_0_tags"]
+        self.assertEqual(19, len(v20_assignments))
+        for row in v20_assignments:
+            with self.subTest(tag=row["wire_value"]):
+                value = _numeric(row["wire_value"])
+                self.assertEqual(row["name"], normative_tags.get(value))
+                self.assertEqual("2.0", row["introduced_in"])
+
         assignments = self.tags["v2_1_tags"]
-        self.assertEqual(36, len(assignments))
+        self.assertEqual(17, len(assignments))
         for row in assignments:
             with self.subTest(tag=row["wire_value"]):
                 value = _numeric(row["wire_value"])

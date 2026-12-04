@@ -198,3 +198,23 @@ fn poll_accepts_an_unrecognized_noncritical_message_extension() {
     assert_eq!(outcome.operation(), ClientOperation::Poll);
     assert_eq!(fake.borrow().exchange_count(), 1);
 }
+
+#[test]
+fn batch_poll_accepts_pending_with_default_synchronous_indicator() {
+    let (mut client, _, _) = client_for(ExchangeScript::Success {
+        response: asynchronous_response_bytes(POLL, 2, None, Some(CORRELATION), None),
+        request_write_chunks: Vec::new(),
+    });
+    let response = client
+        .execute(
+            crate::ClientBatch::new(crate::ClientBatchItem::new(crate::ClientRequest::poll(
+                PollRequest::new(CORRELATION),
+            ))),
+            &CodecLimits::defaults(),
+        )
+        .expect("Poll may report that the original operation remains pending");
+    assert_eq!(
+        response.get(0).unwrap().outcome().result().status().raw(),
+        2
+    );
+}

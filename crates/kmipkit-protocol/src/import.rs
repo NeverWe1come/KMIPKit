@@ -167,6 +167,12 @@ impl ImportRequest {
                 &self.object,
                 self.key_wrap_type.is_some(),
             )
+            || crate::key_block::validate_outbound_object_key_block_coherence(
+                self.object_type.raw(),
+                &self.object,
+                &self.attributes,
+            )
+            .is_err()
         {
             return Err(invalid_request());
         }
@@ -294,8 +300,10 @@ impl ImportResponse {
             .map_err(|_| ImportError::MalformedResponseItem)?;
         let unique_identifier = if status.raw() == SUCCESS {
             Some(
-                item.with_response_payload(|payload| parse_success_payload(&payload))
-                    .ok_or(ImportError::MissingSuccessPayload)??,
+                item.with_response_payload(|payload| {
+                    parse_success_payload(&payload, item.protocol_version())
+                })
+                .ok_or(ImportError::MissingSuccessPayload)??,
             )
         } else {
             None
@@ -382,7 +390,10 @@ impl Error for ImportError {
     }
 }
 
-fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier, ImportError> {
+fn parse_success_payload(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, ImportError> {
     let mut unique_identifier = None;
     for field in payload.children() {
         if field.tag().raw() != UNIQUE_IDENTIFIER {
@@ -391,7 +402,7 @@ fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier
         if unique_identifier.is_some() {
             return Err(ImportError::MalformedSuccessPayload);
         }
-        unique_identifier = field.with_value(|value| parse_unique_identifier(&value));
+        unique_identifier = field.with_value(|value| parse_unique_identifier(&value, version));
         if unique_identifier.is_none() {
             return Err(ImportError::MalformedSuccessPayload);
         }
@@ -399,13 +410,11 @@ fn parse_success_payload(payload: &StructureView<'_>) -> Result<UniqueIdentifier
     unique_identifier.ok_or(ImportError::MalformedSuccessPayload)
 }
 
-fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString((*value).to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(**value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(**value)),
-        _ => None,
-    }
+fn parse_unique_identifier(
+    value: &ValueView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_value_for_version(value, version)
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

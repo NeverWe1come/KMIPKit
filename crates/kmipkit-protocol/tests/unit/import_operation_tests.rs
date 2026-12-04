@@ -630,24 +630,34 @@ fn import_accepts_non_key_objects_and_rejects_non_structure_and_invalid_wrap_sta
 
 #[test]
 fn import_response_accepts_all_wire_identifier_forms_and_rejects_malformed_ones() {
-    for (identifier, encoded) in [
-        (
-            UniqueIdentifier::Enumeration(0xF123_4567),
-            Value::enumeration(0xF123_4567),
-        ),
-        (UniqueIdentifier::Integer(-9), Value::integer(-9)),
-    ] {
+    for encoded in [Value::enumeration(0xF123_4567), Value::integer(-9)] {
         let message = response_message(
             SUCCESS,
             None,
             Some(structure([item(UNIQUE_IDENTIFIER, encoded)])),
         );
-        let response = ImportResponse::try_from_response_item(response_item(&message))
-            .expect("unknown and integer identifier values are preserved");
-        assert_eq!(response.unique_identifier(), Some(&identifier));
-        assert!(response.with_ttlv(|ttlv| !ttlv.children().is_empty()));
-        assert!(format!("{response:?}").contains("ImportResponse"));
+        assert_eq!(
+            ImportResponse::try_from_response_item(response_item(&message)).unwrap_err(),
+            ImportError::MalformedSuccessPayload
+        );
     }
+
+    let ok_message = response_message(
+        SUCCESS,
+        None,
+        Some(structure([item(
+            UNIQUE_IDENTIFIER,
+            Value::text_string("imported-1".to_owned()),
+        )])),
+    );
+    let response = ImportResponse::try_from_response_item(response_item(&ok_message))
+        .expect("KMIP 2.x ImportResponse accepts TextString Unique Identifier");
+    assert_eq!(
+        response.unique_identifier(),
+        Some(&UniqueIdentifier::TextString("imported-1".to_owned()))
+    );
+    assert!(response.with_ttlv(|ttlv| !ttlv.children().is_empty()));
+    assert!(format!("{response:?}").contains("ImportResponse"));
 
     let duplicate = response_message(
         SUCCESS,

@@ -202,7 +202,7 @@ fn register_builder_executes_a_credential_with_explicit_kmip30_version() {
         None,
         Some(test_structure([test_item(
             0x0042_0094,
-            Value::text_string("credential-id".to_owned()),
+            Value::identifier("credential-id".to_owned()),
         )])),
     );
     let (mut client, fake, _) = client_for(ExchangeScript::Success {

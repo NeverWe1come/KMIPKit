@@ -13,6 +13,7 @@ import sys
 import tomllib
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
@@ -1578,9 +1579,23 @@ def _verified_current_workflow_evidence(
     """Authenticate current workflow and branch-policy evidence using GitHub's live API."""
     if manifest is None:
         return False
+    try:
+        from verification.ci.ci_summary import expected_workflow_ref, is_protected_release_ref
+    except ImportError:
+        return False
     run_id = context.get("run_id")
     run_attempt = context.get("run_attempt")
     sha = context.get("sha")
+    ref = context.get("ref")
+    if (
+        not is_protected_release_ref(ref)
+        or context.get("ref_protected") is not True
+        or context.get("workflow_ref") != expected_workflow_ref(ref)
+    ):
+        return False
+    branch = ref.removeprefix("refs/heads/")
+    workflow_path = f".github/workflows/ci.yml@{ref}"
+    workflow_branch_path = f".github/workflows/ci.yml@{branch}"
     if (
         not isinstance(run_id, str)
         or re.fullmatch(r"[1-9][0-9]*", run_id) is None
@@ -1603,7 +1618,7 @@ def _verified_current_workflow_evidence(
             or run["id"] != int(run_id)
             or repository.get("full_name") != "NeverWe1come/KMIPKit"
             or run.get("event") != "push"
-            or run.get("head_branch") != "release/1.0.0"
+            or run.get("head_branch") != branch
             or not isinstance(run.get("head_sha"), str)
             or run["head_sha"].lower() != sha.lower()
             or type(run.get("run_attempt")) is not int
@@ -1611,8 +1626,8 @@ def _verified_current_workflow_evidence(
             or run.get("path")
             not in {
                 ".github/workflows/ci.yml",
-                ".github/workflows/ci.yml@release/1.0.0",
-                ".github/workflows/ci.yml@refs/heads/release/1.0.0",
+                workflow_branch_path,
+                workflow_path,
             }
             or run.get("status") != "in_progress"
         ):
@@ -1666,8 +1681,9 @@ def _verified_current_workflow_evidence(
         ):
             return False
 
+        encoded_branch = urllib.parse.quote(branch, safe="")
         raw_policy = _github_api_json(
-            "/branches/release%2F1.0.0/protection", branch_protection_token
+            f"/branches/{encoded_branch}/protection", branch_protection_token
         )
         from verification.ci.branch_protection import normalize_branch_protection
 
@@ -2338,6 +2354,32 @@ def evaluate_current_readiness(
         "run_id": environment.get("GITHUB_RUN_ID", ""),
         "run_attempt": environment.get("GITHUB_RUN_ATTEMPT", ""),
     }
+    if manifest is None and context["event_name"] == "push":
+        try:
+            from verification.ci.ci_summary import (
+                build_evidence_manifest,
+                is_protected_release_ref,
+            )
+
+            if context["ref_protected"] and is_protected_release_ref(context["ref"]):
+                needs = json.loads(
+                    environment.get("CI_NEEDS_JSON", "{}"),
+                    object_pairs_hook=_unique_json_object,
+                )
+                branch_protection = json.loads(
+                    environment.get("CI_BRANCH_PROTECTION_JSON", ""),
+                    object_pairs_hook=_unique_json_object,
+                )
+                manifest = build_evidence_manifest(
+                    event_name=context["event_name"],
+                    context=context,
+                    needs=needs,
+                    branch_protection=branch_protection,
+                )
+        except (ImportError, TypeError, ValueError):
+            # Invalid in-memory inputs stay invalid; they never fall back to
+            # an unverified readiness result.
+            manifest = {"invalid_manifest_input": True}
     head = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
         cwd=repository,

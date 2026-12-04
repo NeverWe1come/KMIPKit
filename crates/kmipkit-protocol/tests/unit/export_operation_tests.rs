@@ -94,6 +94,8 @@ fn exported_key() -> Item {
     let key_block = structure([
         item(KEY_FORMAT_TYPE_IN_OBJECT, Value::enumeration(1)),
         item(KEY_VALUE, Value::structure(value)),
+        item(0x0042_0028, Value::enumeration(0x8000_0001)),
+        item(0x0042_002A, Value::integer(200)),
     ]);
     item(
         SYMMETRIC_KEY,
@@ -277,21 +279,10 @@ fn export_response_exposes_typed_managed_object_and_key_block() {
             item(SYMMETRIC_KEY, Value::structure(structure([]))),
         ])),
     );
-    let malformed_response =
-        ExportResponse::try_from_response_item(response_item(&malformed_message))
-            .expect("generic Export parser retains an object for typed validation");
-    assert!(
-        malformed_response
-            .managed_object()
-            .expect("success response includes the object")
-            .is_err()
-    );
-    assert!(
-        malformed_response
-            .key_block()
-            .expect("success response includes the object")
-            .is_err()
-    );
+    assert!(matches!(
+        ExportResponse::try_from_response_item(response_item(&malformed_message)),
+        Err(ExportError::MalformedSuccessPayload)
+    ));
 }
 
 #[test]
@@ -316,27 +307,52 @@ fn failure_keeps_unknown_result_reason_and_malformed_success_is_rejected() {
 #[test]
 fn export_response_accepts_generic_object_structure_and_all_identifier_forms() {
     let generic_object_tag = 0x0054_1235;
-    for (identifier, identifier_value) in [
+    for (major, minor, identifier, identifier_value) in [
         (
-            UniqueIdentifier::Enumeration(0xF123_4567),
-            Value::enumeration(0xF123_4567),
+            2,
+            1,
+            UniqueIdentifier::TextString("key-export-21".to_owned()),
+            Value::text_string("key-export-21".to_owned()),
         ),
-        (UniqueIdentifier::Integer(-8), Value::integer(-8)),
+        (
+            3,
+            0,
+            UniqueIdentifier::Identifier("key-export-30".to_owned()),
+            Value::identifier("key-export-30".to_owned()),
+        ),
     ] {
-        let message = response_message(
-            SUCCESS,
-            None,
-            Some(structure([
-                item(OBJECT_TYPE, Value::enumeration(0xF123_4568)),
-                item(UNIQUE_IDENTIFIER, identifier_value),
-                item(
-                    ATTRIBUTES,
-                    Value::structure(structure([item(UNKNOWN_VENDOR_TAG, Value::integer(4))])),
-                ),
-                item(generic_object_tag, Value::structure(structure([]))),
-                item(UNKNOWN_VENDOR_TAG, Value::text_string("ignored".to_owned())),
-            ])),
-        );
+        let version = structure([
+            item(0x0042_006A, Value::integer(major)),
+            item(0x0042_006B, Value::integer(minor)),
+        ]);
+        let mut header_fields = vec![
+            item(0x0042_0069, Value::structure(version)),
+            item(0x0042_0092, Value::date_time(1)),
+        ];
+        if major < 3 {
+            header_fields.push(item(0x0042_000D, Value::integer(1)));
+        }
+        let header = structure(header_fields);
+        let payload = structure([
+            item(OBJECT_TYPE, Value::enumeration(0xF123_4568)),
+            item(UNIQUE_IDENTIFIER, identifier_value),
+            item(
+                ATTRIBUTES,
+                Value::structure(structure([item(UNKNOWN_VENDOR_TAG, Value::integer(4))])),
+            ),
+            item(generic_object_tag, Value::structure(structure([]))),
+            item(UNKNOWN_VENDOR_TAG, Value::text_string("ignored".to_owned())),
+        ]);
+        let batch = structure([
+            item(0x0042_005C, Value::enumeration(EXPORT_OPERATION)),
+            item(0x0042_007F, Value::enumeration(SUCCESS)),
+            item(0x0042_007C, Value::structure(payload)),
+        ]);
+        let message = ResponseMessage::try_from_ttlv(structure([
+            item(0x0042_007A, Value::structure(header)),
+            item(0x0042_000F, Value::structure(batch)),
+        ]))
+        .expect("fixture is a valid response");
         let response = ExportResponse::try_from_response_item(response_item(&message))
             .expect("one otherwise-unknown structure can carry the object payload");
         assert_eq!(

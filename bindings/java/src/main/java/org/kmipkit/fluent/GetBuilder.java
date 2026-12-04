@@ -47,6 +47,14 @@ public final class GetBuilder extends TypedOperationBuilder<GetBuilder> {
         return this;
     }
 
+    public GetBuilder keyWrappingSpecificationBuilder(KeyWrappingSpecificationBuilder builder) {
+        ensureOpen();
+        if (builder == null) throw new org.kmipkit.InvalidInputException("key wrapping specification builder cannot be null");
+        try (TtlvStructure built = builder.build()) {
+            return keyWrappingSpecification(built);
+        }
+    }
+
     @Override
     protected GetBuilder self() {
         return this;

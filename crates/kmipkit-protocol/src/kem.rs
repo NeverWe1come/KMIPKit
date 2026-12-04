@@ -40,12 +40,7 @@ fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), Strin
 }
 
 fn identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
 fn append_attributes(payload: &mut Structure, attributes: AttributeSet) -> Result<(), String> {
@@ -106,6 +101,67 @@ macro_rules! impl_optional_kem_request_builders {
     };
 }
 
+/// Typed KMIP 3.0 Deactivation Reason (§6.1.14 / Table 293).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeactivationReason {
+    code: u32,
+    message: Option<String>,
+}
+
+impl DeactivationReason {
+    /// Creates a Deactivation Reason with its required Deactivation Reason Code.
+    #[must_use]
+    pub const fn new(code: u32) -> Self {
+        Self {
+            code,
+            message: None,
+        }
+    }
+
+    /// Supplies the optional Deactivation Message text.
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<String>) -> Self {
+        self.message = Some(message.into());
+        self
+    }
+
+    /// Returns the exact raw Deactivation Reason Code Enumeration.
+    #[must_use]
+    pub const fn code(&self) -> u32 {
+        self.code
+    }
+
+    /// Returns the optional Deactivation Message text.
+    #[must_use]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// Encodes this reason into a `Deactivation Reason` TTLV Structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized error if TTLV encoding fails.
+    pub fn into_ttlv(self) -> Result<Structure, String> {
+        const DEACTIVATION_REASON_CODE_TAG: u32 = 0x0042_01B9;
+        const DEACTIVATION_MESSAGE_TAG: u32 = 0x0042_01B7;
+        let mut structure = Structure::new();
+        push(
+            &mut structure,
+            DEACTIVATION_REASON_CODE_TAG,
+            Value::enumeration(self.code),
+        )?;
+        if let Some(message) = self.message {
+            push(
+                &mut structure,
+                DEACTIVATION_MESSAGE_TAG,
+                Value::text_string(message),
+            )?;
+        }
+        Ok(structure)
+    }
+}
+
 /// A KMIP 3.0 Deactivate request from §6.1.14, Table 293.
 pub struct DeactivateRequest {
     unique_identifier: UniqueIdentifier,
@@ -137,11 +193,33 @@ impl DeactivateRequest {
         self
     }
 
+    /// Adds a typed [`DeactivationReason`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized error if TTLV encoding fails.
+    pub fn with_deactivation_reason_typed(
+        mut self,
+        reason: DeactivationReason,
+    ) -> Result<Self, String> {
+        self.deactivation_reason = Some(reason.into_ttlv()?);
+        Ok(self)
+    }
+
     /// Adds the optional Deactivation Date in KMIP `DateTime` seconds since epoch.
     #[must_use]
     pub const fn with_deactivation_date(mut self, unix_seconds: i64) -> Self {
         self.deactivation_date = Some(unix_seconds);
         self
+    }
+
+    /// Validates a `Deactivation Reason` structure according to KMIP 3.0.
+    ///
+    /// # Errors
+    ///
+    /// Returns a sanitized validation error message if the structure is invalid.
+    pub fn validate_deactivation_reason(reason: &StructureView<'_>) -> Result<(), String> {
+        validate_deactivation_reason(reason)
     }
 
     /// Serializes Table 293 fields in their defined order.
@@ -152,6 +230,7 @@ impl DeactivateRequest {
     pub fn into_ttlv_payload(self) -> Result<Structure, String> {
         let mut payload = optional_identifier_payload(Some(self.unique_identifier))?;
         if let Some(reason) = self.deactivation_reason {
+            validate_deactivation_reason(&reason.view())?;
             push(
                 &mut payload,
                 DEACTIVATION_REASON_TAG,
@@ -163,6 +242,37 @@ impl DeactivateRequest {
         }
         Ok(payload)
     }
+}
+
+fn validate_deactivation_reason(reason: &StructureView<'_>) -> Result<(), String> {
+    const DEACTIVATION_REASON_CODE_TAG: u32 = 0x0042_01B9;
+    const DEACTIVATION_MESSAGE_TAG: u32 = 0x0042_01B7;
+    let mut code_count = 0usize;
+    let mut message_count = 0usize;
+    for child in reason.children() {
+        match child.tag().raw() {
+            DEACTIVATION_REASON_CODE_TAG => {
+                if message_count > 0
+                    || !child.with_value(|v| matches!(v, ValueView::Enumeration(_)))
+                {
+                    return Err("invalid Deactivation Reason Code".to_owned());
+                }
+                code_count += 1;
+            }
+            DEACTIVATION_MESSAGE_TAG => {
+                if !child.with_value(|v| matches!(v, ValueView::TextString(_))) {
+                    return Err("invalid Deactivation Message".to_owned());
+                }
+                message_count += 1;
+            }
+            tag if (0x0054_0000..=0x0054_ffff).contains(&tag) => {}
+            _ => return Err("unexpected field in Deactivation Reason".to_owned()),
+        }
+    }
+    if code_count != 1 || message_count > 1 {
+        return Err("Deactivation Reason requires exactly one Deactivation Reason Code".to_owned());
+    }
+    Ok(())
 }
 
 impl fmt::Debug for DeactivateRequest {
@@ -205,11 +315,12 @@ impl DeactivateResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         parse_typed_success_response_as(
             item,
             DEACTIVATE_OPERATION,
             "Deactivate",
-            |payload| parse_success_identifier(&payload),
+            |payload| parse_success_identifier(&payload, version),
             |result, unique_identifier, response_ttlv| Self {
                 result,
                 unique_identifier,
@@ -345,13 +456,31 @@ impl EncapsulateResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        Self::convert(item, false)
+    }
+
+    /// Parses Encapsulate with intentionally omitted Data.
+    ///
+    /// # Errors
+    ///
+    /// Returns a protocol error if the response is invalid or includes Data.
+    pub fn try_from_response_item_without_data(
+        item: ResponseBatchItemView<'_>,
+    ) -> Result<Self, Kmip30OperationError> {
+        Self::convert(item, true)
+    }
+
+    fn convert(
+        item: ResponseBatchItemView<'_>,
+        omit_data: bool,
+    ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         let (result, parsed, response_ttlv) =
             parse_typed_success_response(item, ENCAPSULATE_OPERATION, "Encapsulate", |payload| {
-                parse_encapsulate_payload(&payload)
+                parse_encapsulate_payload(&payload, omit_data, version)
             })?;
-        let (unique_identifier, data) = parsed.map_or((None, None), |(identifier, data)| {
-            (Some(identifier), Some(data))
-        });
+        let (unique_identifier, data) =
+            parsed.map_or((None, None), |(identifier, data)| (Some(identifier), data));
         Ok(Self {
             result,
             unique_identifier,
@@ -419,7 +548,9 @@ impl fmt::Debug for EncapsulateResponse {
 
 fn parse_encapsulate_payload(
     payload: &StructureView<'_>,
-) -> Result<(UniqueIdentifier, Vec<u8>), Kmip30OperationError> {
+    omit_data: bool,
+    version: crate::ProtocolVersion,
+) -> Result<(UniqueIdentifier, Option<Vec<u8>>), Kmip30OperationError> {
     let mut identifier = None;
     let mut data = None;
     for field in payload.children() {
@@ -428,7 +559,7 @@ fn parse_encapsulate_payload(
                 if identifier.is_some() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
-                identifier = parse_identifier(field);
+                identifier = parse_identifier(field, version);
                 if identifier.is_none() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
@@ -449,13 +580,14 @@ fn parse_encapsulate_payload(
         }
     }
     match (identifier, data) {
-        (Some(identifier), Some(data)) => Ok((identifier, data)),
+        (Some(identifier), data) if data.is_some() != omit_data => Ok((identifier, data)),
         _ => Err(Kmip30OperationError::MalformedSuccessPayload),
     }
 }
 
 fn parse_decapsulate_response_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<UniqueIdentifier, Kmip30OperationError> {
     let mut identifier = None;
     for field in payload.children() {
@@ -464,7 +596,7 @@ fn parse_decapsulate_response_payload(
                 if identifier.is_some() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
-                identifier = parse_identifier(field);
+                identifier = parse_identifier(field, version);
                 if identifier.is_none() {
                     return Err(Kmip30OperationError::MalformedSuccessPayload);
                 }
@@ -480,17 +612,11 @@ fn parse_decapsulate_response_payload(
     identifier.ok_or(Kmip30OperationError::MalformedSuccessPayload)
 }
 
-fn parse_identifier(field: &Item) -> Option<UniqueIdentifier> {
+fn parse_identifier(field: &Item, version: crate::ProtocolVersion) -> Option<UniqueIdentifier> {
     if field.tag().raw() != UNIQUE_IDENTIFIER_TAG {
         return None;
     }
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        ValueView::Identifier(value) => Some(UniqueIdentifier::Identifier(value.to_owned())),
-        _ => None,
-    })
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 /// A KMIP 3.0 Decapsulate request (PQC KEM), serialized in Table 296 order.
@@ -589,11 +715,12 @@ impl DecapsulateResponse {
     pub fn try_from_response_item(
         item: ResponseBatchItemView<'_>,
     ) -> Result<Self, Kmip30OperationError> {
+        let version = item.protocol_version();
         parse_typed_success_response_as(
             item,
             DECAPSULATE_OPERATION,
             "Decapsulate",
-            |payload| parse_decapsulate_response_payload(&payload),
+            |payload| parse_decapsulate_response_payload(&payload, version),
             |result, unique_identifier, response_ttlv| Self {
                 result,
                 unique_identifier,

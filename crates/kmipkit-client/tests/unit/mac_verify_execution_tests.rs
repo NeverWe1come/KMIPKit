@@ -100,7 +100,7 @@ fn response(indicator: u32) -> Vec<u8> {
     let payload = test_structure([
         test_item(
             UNIQUE_IDENTIFIER,
-            Value::text_string("verification-key".to_owned()),
+            Value::text_string("mac-verify-key".to_owned()),
         ),
         test_item(VALIDITY_INDICATOR, Value::enumeration(indicator)),
         test_item(
@@ -118,7 +118,7 @@ fn operation_failure_response() -> Vec<u8> {
 fn response_for_id(id: &[u8], indicator: Option<u32>) -> kmipkit_ttlv::Item {
     let mut payload = vec![test_item(
         UNIQUE_IDENTIFIER,
-        Value::text_string("verification-key".to_owned()),
+        Value::text_string("mac-verify-key".to_owned()),
     )];
     if let Some(indicator) = indicator {
         payload.push(test_item(VALIDITY_INDICATOR, Value::enumeration(indicator)));
@@ -242,7 +242,7 @@ fn nonfinal_mac_verify_response_shape_error_retains_generic_ttlv() {
     let payload = test_structure([
         test_item(
             UNIQUE_IDENTIFIER,
-            Value::text_string("verification-key".to_owned()),
+            Value::text_string("mac-verify-key".to_owned()),
         ),
         test_item(VALIDITY_INDICATOR, Value::enumeration(1)),
         test_item(

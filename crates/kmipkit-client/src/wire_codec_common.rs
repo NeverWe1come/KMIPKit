@@ -31,3 +31,11 @@ impl fmt::Display for WireCodecError {
 }
 
 impl std::error::Error for WireCodecError {}
+
+pub(super) fn profile_enum_name(family: &str, name: &'static str) -> &'static str {
+    if family == "Mask Generator" && name == "MFG1" {
+        "MGF1"
+    } else {
+        name
+    }
+}

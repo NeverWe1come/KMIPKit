@@ -437,28 +437,26 @@ fn request_rejects_attribute_trees_that_exceed_the_ttlv_depth_limit() {
 
 #[test]
 fn response_preserves_unknown_object_type_and_all_unique_identifier_wire_forms() {
-    for identifier in [
+    let message = response_for_payload(success_payload(
+        Value::enumeration(0xf002_0001),
         Value::text_string("id-001".to_owned()),
-        Value::enumeration(0xf001_0001),
-        Value::integer(-17),
-    ] {
-        let message =
-            response_for_payload(success_payload(Value::enumeration(0xf002_0001), identifier));
-        let response = decode_response(&message).expect("all Table 187 identifier types are valid");
-        assert_eq!(
-            response.object_type().map(ObjectType::raw),
-            Some(0xf002_0001)
-        );
-        match (
-            response.unique_identifier(),
-            response.unique_identifier().unwrap(),
-        ) {
-            (_, UniqueIdentifier::TextString(value) | UniqueIdentifier::Identifier(value)) => {
-                assert_eq!(value, "id-001");
-            }
-            (_, UniqueIdentifier::Enumeration(value)) => assert_eq!(*value, 0xf001_0001),
-            (_, UniqueIdentifier::Integer(value)) => assert_eq!(*value, -17),
-        }
+    ));
+    let response = decode_response(&message).expect("TextString identifier is valid in KMIP 2.x");
+    assert_eq!(
+        response.object_type().map(ObjectType::raw),
+        Some(0xf002_0001)
+    );
+    assert_eq!(
+        response.unique_identifier(),
+        Some(&UniqueIdentifier::TextString("id-001".to_owned()))
+    );
+
+    for bad_identifier in [Value::enumeration(0xf001_0001), Value::integer(-17)] {
+        let message = response_for_payload(success_payload(
+            Value::enumeration(0xf002_0001),
+            bad_identifier,
+        ));
+        assert!(decode_response(&message).is_err());
     }
 }
 

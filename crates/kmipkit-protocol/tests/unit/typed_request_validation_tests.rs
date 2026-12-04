@@ -1409,15 +1409,18 @@ fn cryptographic_requests_validate_supplied_parameter_structures() {
             .validate(),
     ];
 
-    for report in reports {
-        assert!(report.issues().iter().any(|issue| {
-            issue.code().as_str() == "PAYLOAD-RULE-R219"
-                && issue
-                    .path()
-                    .to_string()
-                    .ends_with("Cryptographic Parameters.IV Length")
-                && issue.source().to_string() == "KMIP v2.1 §4.16, Table 59"
-        }));
+    for (index, report) in reports.into_iter().enumerate() {
+        assert_eq!(
+            report.issues().iter().any(|issue| {
+                issue.code().as_str() == "PAYLOAD-RULE-R219"
+                    && issue
+                        .path()
+                        .to_string()
+                        .ends_with("Cryptographic Parameters.IV Length")
+                    && issue.source().to_string() == "KMIP v2.1 §4.16, Table 59"
+            }),
+            index < 2
+        );
         assert!(report.issues().iter().any(|issue| {
             issue.code().as_str() == "PAYLOAD-RULE-R220"
                 && issue
@@ -1442,7 +1445,7 @@ fn hash_validation_checks_cryptographic_parameter_requirements() {
 
     let report = request.validate();
 
-    assert!(report.issues().iter().any(|issue| {
+    assert!(!report.issues().iter().any(|issue| {
         issue.code().as_str() == "PAYLOAD-RULE-R219"
             && issue
                 .path()
@@ -1513,7 +1516,7 @@ fn derive_key_validation_recurses_into_cryptographic_parameters() {
 
     let report = request.validate();
 
-    assert!(report.issues().iter().any(|issue| {
+    assert!(!report.issues().iter().any(|issue| {
         issue.code().as_str() == "PAYLOAD-RULE-R219"
             && issue.path().to_string()
                 == "Request Payload.Derivation Parameters.Cryptographic Parameters.IV Length"
@@ -1580,4 +1583,82 @@ fn reprovision_validation_checks_supplied_certificate_shapes() {
             && issue.path().to_string() == "Request Payload.Certificate.Certificate Value"
             && issue.source().to_string() == "KMIP v2.1 §2.1, Table 2"
     }));
+}
+
+#[test]
+fn gcm_iv_length_uses_the_nonce_or_the_requested_random_iv() {
+    const RANDOM_IV: u32 = 0x0042_00c5;
+    const IV_LENGTH: u32 = 0x0042_00cd;
+    const TAG_LENGTH: u32 = 0x0042_00ce;
+    for (nonce, random, bits, valid) in [
+        (Some(12), false, None, true),
+        (Some(12), false, Some(96), true),
+        (Some(12), false, Some(12), false),
+        (Some(0), false, None, false),
+        (None, true, Some(104), true),
+        (None, true, None, true),
+        (None, true, Some(0), false),
+        (None, false, Some(96), false),
+        (None, false, None, false),
+    ] {
+        let mut parameters = gcm_parameters_without_required_lengths();
+        if random {
+            parameters
+                .try_push(schema_item(RANDOM_IV, Value::boolean(true)))
+                .unwrap();
+        }
+        if let Some(bits) = bits {
+            parameters
+                .try_push(schema_item(IV_LENGTH, Value::integer(bits)))
+                .unwrap();
+        }
+        parameters
+            .try_push(schema_item(TAG_LENGTH, Value::integer(16)))
+            .unwrap();
+        let mut request = EncryptRequest::new(
+            None,
+            Some(OperationData::ByteString(SecretBytes::new(vec![1]))),
+        )
+        .with_cryptographic_parameters(parameters);
+        if let Some(nonce) = nonce {
+            request = request.with_iv_counter_nonce(SecretBytes::new(vec![0; nonce]));
+        }
+        assert_eq!(
+            request.validate().is_valid(),
+            valid,
+            "{nonce:?}, {random}, {bits:?}"
+        );
+        assert_eq!(request.to_ttlv_payload().is_ok(), valid);
+    }
+}
+
+#[test]
+fn locate_date_bounds_are_inclusive_ordered_and_limited_to_two() {
+    let make = |dates: &[i64]| {
+        crate::LocateRequest::new(
+            AttributeSet::try_new(
+                dates
+                    .iter()
+                    .map(|date| schema_item(0x0042_0068, Value::date_time(*date))),
+            )
+            .unwrap(),
+        )
+    };
+    let payload = make(&[20, 10]).to_ttlv_payload().unwrap();
+    let view = payload.view();
+    let attrs = view.children()[0].as_structure().unwrap();
+    let values = attrs
+        .children()
+        .iter()
+        .map(|field| {
+            field.with_value(|value| match value {
+                kmipkit_ttlv::ValueView::DateTime(time) => *time,
+                _ => panic!("expected date criterion"),
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(values, [10, 20]);
+    assert!(make(&[10, 10]).to_ttlv_payload().is_ok());
+    assert!(!make(&[10, 20, 30]).validate().is_valid());
+    assert!(make(&[10, 20, 30]).to_ttlv_payload().is_err());
 }

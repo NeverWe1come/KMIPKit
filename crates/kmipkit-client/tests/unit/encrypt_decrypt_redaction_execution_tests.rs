@@ -240,7 +240,7 @@ fn response_bytes(operation: CryptoOperation, response_payload: Option<Structure
 fn successful_payload(operation: CryptoOperation) -> Structure {
     let unique_identifier = test_item(
         UNIQUE_IDENTIFIER,
-        Value::text_string("test-client-output".to_owned()),
+        Value::text_string("test-client-key".to_owned()),
     );
     match operation {
         CryptoOperation::Encrypt => payload([

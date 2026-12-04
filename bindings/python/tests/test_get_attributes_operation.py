@@ -29,7 +29,12 @@ def _get_attributes_response_message() -> bytes:
             ttlv_structure(
                 0x0042_0125,
                 ttlv_item(0x0042_002F, 9, struct.pack(">q", 19)),
-                ttlv_item(0x0042_00FD, 7, b"KMIPKit comment"),
+                ttlv_structure(
+                    0x0042_0008,
+                    ttlv_item(0x0042_009D, 7, b"KMIPKit"),
+                    ttlv_item(0x0042_000A, 7, b"Comment"),
+                    ttlv_item(0x0042_000B, 7, b"KMIPKit comment"),
+                ),
             ),
         ),
     )
@@ -68,7 +73,7 @@ def test_get_attributes_builder_preserves_identifier_and_reference_order(monkeyp
 
     assert omitted == selected == 73
     assert calls == [
-        ("kmipkit_client_batch_item_get_attributes", (None, None, 0)),
+        ("kmipkit_client_batch_item_get_attributes", (None, extensions.ffi.NULL, 0)),
         (
             "kmipkit_client_batch_item_get_attributes",
             (identifier, references, 2),

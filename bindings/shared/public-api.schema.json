@@ -2591,7 +2591,8 @@
           "enum": [
             "four-language",
             "rust-only-adr",
-            "c-only"
+            "c-only",
+            "language-specific"
           ]
         },
         "mappingSemantics": {
@@ -3643,7 +3644,8 @@
           "enum": [
             "four-language",
             "rust-only-adr",
-            "c-only"
+            "c-only",
+            "language-specific"
           ]
         },
         "ownerSpecId": {

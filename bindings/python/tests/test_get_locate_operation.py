@@ -74,8 +74,8 @@ def test_locate_builder_preserves_zero_unknown_bits_and_required_empty_attribute
 
     assert result == 23
     symbol, arguments = calls[0]
-    assert symbol == "kmipkit_client_batch_item_locate"
-    assert arguments == (1, -4, 1, 0, 1, 0x80000001, 1, 0xF1234567, 17)
+    assert symbol == "kmipkit_client_batch_item_locate_v2"
+    assert arguments == (1, -4, 1, 0, 1, 0x80000001, 1, 0xF1234567, 0, 0, 17)
 
 
 def test_get_response_owns_object_and_redacts_its_formatting(monkeypatch) -> None:
@@ -437,3 +437,38 @@ def test_fluent_get_reuses_native_validation_and_accepts_named_selectors() -> No
         builder.key_wrapping_specification(empty)
         with pytest.raises(InvalidInputError):
             builder.validate()
+
+
+# KMIP 3.0 §6.1.11, §6.1.16 and §6.1.34: Seed, client Protocol Versions and
+# Object Class Mask are settable from Python.
+def test_kmip30_request_fields_are_exposed() -> None:
+    with ttlv.ttlv_structure_create() as attributes:
+        with extensions.client_batch_item_locate(attributes, object_class_mask=0x1) as item:
+            assert item is not None
+        with pytest.raises(InvalidInputError):
+            extensions.client_batch_item_locate(
+                attributes, object_group_member=1, object_class_mask=1
+            )
+    with extensions.client_batch_item_create_key_pair(seed=b"\x01" * 32) as item:
+        assert item is not None
+    with extensions.client_batch_item_discover_versions_with_versions([(3, 0), (2, 1)]) as item:
+        assert item is not None
+    with extensions.client_batch_item_discover_versions_with_versions([]) as item:
+        assert item is not None
+
+
+# KMIP 2.1 §8.2-8.3 / KMIP 3.0 §8.1: Request Header options and Ephemeral.
+def test_request_header_options_and_ephemeral_are_exposed() -> None:
+    from kmipkit.protocol import EphemeralMode
+
+    batch = client.Batch.create()
+    try:
+        assert batch.set_maximum_response_size(4096) is batch
+        assert batch.set_server_correlation_value("server-42") is batch
+        assert batch.set_attestation_capable_indicator(False) is batch
+        assert batch.add_attestation_type(1) is batch
+    finally:
+        batch.close()
+    with extensions.client_batch_item_discover_versions() as item:
+        with extensions.with_ephemeral(item, EphemeralMode.DATA) as ephemeral:
+            assert ephemeral is not None

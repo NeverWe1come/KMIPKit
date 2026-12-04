@@ -138,9 +138,9 @@ fn valid_presence_flags_v2(fields: &kmipkit_cryptographic_parameters_fields_v2_t
         && fields.deterministic <= 1
 }
 
-fn build_parameters_v2(
+fn populate_builder_v2(
     fields: &kmipkit_cryptographic_parameters_fields_v2_t,
-) -> Result<CryptographicParameters, i32> {
+) -> Result<CryptographicParametersBuilder, i32> {
     let mut builder = CryptographicParametersBuilder::new();
     if fields.block_cipher_mode_present != 0 {
         builder = builder.with_block_cipher_mode(fields.block_cipher_mode);
@@ -226,7 +226,11 @@ fn build_parameters_v2(
             fields.seed_length,
             MAX_TRANSPORT_MATERIAL_BYTES,
         )?;
-        builder = builder.with_seed(source.to_vec());
+        // Kept for v2 ABI compatibility; Seed is not a KMIP 3.0 member.
+        #[allow(deprecated)]
+        {
+            builder = builder.with_seed(source.to_vec());
+        }
     }
     if fields.input_key_material_present != 0 {
         let source = input_span(
@@ -236,7 +240,15 @@ fn build_parameters_v2(
         )?;
         builder = builder.with_input_key_material(source.to_vec());
     }
-    builder.build().map_err(|error| protocol_status(&error))
+    Ok(builder)
+}
+
+fn build_parameters_v2(
+    fields: &kmipkit_cryptographic_parameters_fields_v2_t,
+) -> Result<CryptographicParameters, i32> {
+    populate_builder_v2(fields)?
+        .build()
+        .map_err(|error| protocol_status(&error))
 }
 
 /// Builds a KMIP 2.1 Cryptographic Parameters value from a versioned field record.
@@ -678,6 +690,342 @@ pub unsafe extern "C" fn kmipkit_cryptographic_parameters_read_fields_v2(
             fields.input_key_material_present = 1;
             fields.input_key_material = value.0;
             fields.input_key_material_length = match u64::try_from(value.1) {
+                Ok(length) => length,
+                Err(_) => return record_ffi_error(ERROR_RESOURCE_LIMIT),
+            };
+        }
+        *output = fields;
+        SUCCESS
+    })
+}
+
+fn valid_presence_flags_v3(fields: &super::kmipkit_cryptographic_parameters_fields_v3_t) -> bool {
+    [
+        fields.block_cipher_mode_present,
+        fields.padding_method_present,
+        fields.hashing_algorithm_present,
+        fields.key_role_type_present,
+        fields.digital_signature_algorithm_present,
+        fields.cryptographic_algorithm_present,
+        fields.random_iv_present,
+        fields.iv_length_present,
+        fields.tag_length_present,
+        fields.fixed_field_length_present,
+        fields.invocation_field_length_present,
+        fields.counter_length_present,
+        fields.initial_counter_value_present,
+        fields.salt_length_present,
+        fields.mask_generator_present,
+        fields.mask_generator_hashing_algorithm_present,
+        fields.p_source_present,
+        fields.trailer_field_present,
+        fields.kem_algorithm_present,
+        fields.deterministic_present,
+        fields.context_string_present,
+        fields.seed_present,
+        fields.input_key_material_present,
+        fields.internal_present,
+        fields.external_mu_present,
+        fields.random_present,
+    ]
+    .into_iter()
+    .all(|value| value <= 1)
+        && fields.random_iv <= 1
+        && fields.deterministic <= 1
+        && fields.internal <= 1
+        && fields.external_mu <= 1
+}
+
+#[allow(clippy::too_many_lines)]
+fn build_parameters_v3(
+    fields: &super::kmipkit_cryptographic_parameters_fields_v3_t,
+) -> Result<CryptographicParameters, i32> {
+    let v2 = kmipkit_cryptographic_parameters_fields_v2_t {
+        struct_size: u32::try_from(size_of::<kmipkit_cryptographic_parameters_fields_v2_t>())
+            .unwrap_or(0),
+        abi_version: 2,
+        block_cipher_mode_present: fields.block_cipher_mode_present,
+        block_cipher_mode: fields.block_cipher_mode,
+        padding_method_present: fields.padding_method_present,
+        padding_method: fields.padding_method,
+        hashing_algorithm_present: fields.hashing_algorithm_present,
+        hashing_algorithm: fields.hashing_algorithm,
+        key_role_type_present: fields.key_role_type_present,
+        key_role_type: fields.key_role_type,
+        digital_signature_algorithm_present: fields.digital_signature_algorithm_present,
+        digital_signature_algorithm: fields.digital_signature_algorithm,
+        cryptographic_algorithm_present: fields.cryptographic_algorithm_present,
+        cryptographic_algorithm: fields.cryptographic_algorithm,
+        random_iv_present: fields.random_iv_present,
+        random_iv: fields.random_iv,
+        iv_length_present: fields.iv_length_present,
+        iv_length: fields.iv_length,
+        tag_length_present: fields.tag_length_present,
+        tag_length: fields.tag_length,
+        fixed_field_length_present: fields.fixed_field_length_present,
+        fixed_field_length: fields.fixed_field_length,
+        invocation_field_length_present: fields.invocation_field_length_present,
+        invocation_field_length: fields.invocation_field_length,
+        counter_length_present: fields.counter_length_present,
+        counter_length: fields.counter_length,
+        initial_counter_value_present: fields.initial_counter_value_present,
+        initial_counter_value: fields.initial_counter_value,
+        salt_length_present: fields.salt_length_present,
+        salt_length: fields.salt_length,
+        mask_generator_present: fields.mask_generator_present,
+        mask_generator: fields.mask_generator,
+        mask_generator_hashing_algorithm_present: fields.mask_generator_hashing_algorithm_present,
+        mask_generator_hashing_algorithm: fields.mask_generator_hashing_algorithm,
+        p_source_present: fields.p_source_present,
+        p_source: fields.p_source,
+        p_source_length: fields.p_source_length,
+        trailer_field_present: fields.trailer_field_present,
+        trailer_field: fields.trailer_field,
+        kem_algorithm_present: fields.kem_algorithm_present,
+        kem_algorithm: fields.kem_algorithm,
+        deterministic_present: fields.deterministic_present,
+        deterministic: fields.deterministic,
+        context_string_present: fields.context_string_present,
+        context_string: fields.context_string,
+        context_string_length: fields.context_string_length,
+        seed_present: fields.seed_present,
+        seed: fields.seed,
+        seed_length: fields.seed_length,
+        input_key_material_present: fields.input_key_material_present,
+        input_key_material: fields.input_key_material,
+        input_key_material_length: fields.input_key_material_length,
+    };
+    let mut builder = populate_builder_v2(&v2)?;
+    if fields.internal_present != 0 {
+        builder = builder.with_internal(fields.internal != 0);
+    }
+    if fields.external_mu_present != 0 {
+        builder = builder.with_external_mu(fields.external_mu != 0);
+    }
+    if fields.random_present != 0 {
+        let source = input_span(
+            fields.random,
+            fields.random_length,
+            MAX_TRANSPORT_MATERIAL_BYTES,
+        )?;
+        builder = builder.with_random(source.to_vec());
+    }
+    builder.build().map_err(|error| protocol_status(&error))
+}
+
+/// Builds a KMIP 3.0 Cryptographic Parameters value from a version 3 field record.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmipkit_cryptographic_parameters_from_fields_v3(
+    fields: *const super::kmipkit_cryptographic_parameters_fields_v3_t,
+    out_parameters: *mut *mut kmipkit_cryptographic_parameters_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let out = out_slot!(out_parameters);
+        if fields.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller promises an aligned, readable v3 fields record for this call.
+        let fields = unsafe { &*fields };
+        if fields.struct_size as usize
+            != size_of::<super::kmipkit_cryptographic_parameters_fields_v3_t>()
+            || fields.abi_version != 3
+            || !valid_presence_flags_v3(fields)
+            || (fields.p_source_present == 0
+                && (!fields.p_source.is_null() || fields.p_source_length != 0))
+            || (fields.context_string_present == 0
+                && (!fields.context_string.is_null() || fields.context_string_length != 0))
+            || (fields.seed_present == 0 && (!fields.seed.is_null() || fields.seed_length != 0))
+            || (fields.input_key_material_present == 0
+                && (!fields.input_key_material.is_null() || fields.input_key_material_length != 0))
+            || (fields.random_present == 0
+                && (!fields.random.is_null() || fields.random_length != 0))
+        {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        if (fields.p_source_present != 0 && fields.p_source_length > MAX_TRANSPORT_MATERIAL_BYTES)
+            || (fields.context_string_present != 0
+                && fields.context_string_length > MAX_TRANSPORT_MATERIAL_BYTES)
+            || (fields.seed_present != 0 && fields.seed_length > MAX_TRANSPORT_MATERIAL_BYTES)
+            || (fields.input_key_material_present != 0
+                && fields.input_key_material_length > MAX_TRANSPORT_MATERIAL_BYTES)
+            || (fields.random_present != 0 && fields.random_length > MAX_TRANSPORT_MATERIAL_BYTES)
+        {
+            return record_ffi_error(ERROR_RESOURCE_LIMIT);
+        }
+        let parameters = match build_parameters_v3(fields) {
+            Ok(parameters) => parameters,
+            Err(status) => return record_ffi_error(status),
+        };
+        *out = try_ffi!(try_make_handle(
+            Kind::CryptographicParameters,
+            HandleValue::CryptographicParameters(parameters),
+        ));
+        SUCCESS
+    })
+}
+
+/// Copies every present Cryptographic Parameters field into a version 3 output record.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_lines)]
+pub unsafe extern "C" fn kmipkit_cryptographic_parameters_read_fields_v3(
+    parameters: *mut kmipkit_cryptographic_parameters_t,
+    out_fields: *mut super::kmipkit_cryptographic_parameters_fields_v3_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        if out_fields.is_null() {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        // SAFETY: the caller promises an initialized, exclusively writable v3 record.
+        let output = unsafe { &mut *out_fields };
+        let Ok(expected_size) =
+            u32::try_from(size_of::<super::kmipkit_cryptographic_parameters_fields_v3_t>())
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        if output.struct_size != expected_size || output.abi_version != 3 {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        }
+        let Ok(v2_size) = u32::try_from(size_of::<kmipkit_cryptographic_parameters_fields_v2_t>())
+        else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let mut v2 = kmipkit_cryptographic_parameters_fields_v2_t {
+            struct_size: v2_size,
+            abi_version: 2,
+            block_cipher_mode_present: 0,
+            block_cipher_mode: 0,
+            padding_method_present: 0,
+            padding_method: 0,
+            hashing_algorithm_present: 0,
+            hashing_algorithm: 0,
+            key_role_type_present: 0,
+            key_role_type: 0,
+            digital_signature_algorithm_present: 0,
+            digital_signature_algorithm: 0,
+            cryptographic_algorithm_present: 0,
+            cryptographic_algorithm: 0,
+            random_iv_present: 0,
+            random_iv: 0,
+            iv_length_present: 0,
+            iv_length: 0,
+            tag_length_present: 0,
+            tag_length: 0,
+            fixed_field_length_present: 0,
+            fixed_field_length: 0,
+            invocation_field_length_present: 0,
+            invocation_field_length: 0,
+            counter_length_present: 0,
+            counter_length: 0,
+            initial_counter_value_present: 0,
+            initial_counter_value: 0,
+            salt_length_present: 0,
+            salt_length: 0,
+            mask_generator_present: 0,
+            mask_generator: 0,
+            mask_generator_hashing_algorithm_present: 0,
+            mask_generator_hashing_algorithm: 0,
+            p_source_present: 0,
+            p_source: ptr::null(),
+            p_source_length: 0,
+            trailer_field_present: 0,
+            trailer_field: 0,
+            kem_algorithm_present: 0,
+            kem_algorithm: 0,
+            deterministic_present: 0,
+            deterministic: 0,
+            context_string_present: 0,
+            context_string: ptr::null(),
+            context_string_length: 0,
+            seed_present: 0,
+            seed: ptr::null(),
+            seed_length: 0,
+            input_key_material_present: 0,
+            input_key_material: ptr::null(),
+            input_key_material_length: 0,
+        };
+        // SAFETY: `v2` is valid, initialized, and exclusively borrowed for this call.
+        let status =
+            unsafe { kmipkit_cryptographic_parameters_read_fields_v2(parameters, &raw mut v2) };
+        if status != SUCCESS {
+            return status;
+        }
+        let handle = read_handle!(parameters, CryptographicParameters);
+        let HandleValue::CryptographicParameters(parameters) = &handle.value else {
+            return record_ffi_error(ERROR_INVALID_INPUT);
+        };
+        let mut fields = super::kmipkit_cryptographic_parameters_fields_v3_t {
+            struct_size: expected_size,
+            abi_version: 3,
+            block_cipher_mode_present: v2.block_cipher_mode_present,
+            block_cipher_mode: v2.block_cipher_mode,
+            padding_method_present: v2.padding_method_present,
+            padding_method: v2.padding_method,
+            hashing_algorithm_present: v2.hashing_algorithm_present,
+            hashing_algorithm: v2.hashing_algorithm,
+            key_role_type_present: v2.key_role_type_present,
+            key_role_type: v2.key_role_type,
+            digital_signature_algorithm_present: v2.digital_signature_algorithm_present,
+            digital_signature_algorithm: v2.digital_signature_algorithm,
+            cryptographic_algorithm_present: v2.cryptographic_algorithm_present,
+            cryptographic_algorithm: v2.cryptographic_algorithm,
+            random_iv_present: v2.random_iv_present,
+            random_iv: v2.random_iv,
+            iv_length_present: v2.iv_length_present,
+            iv_length: v2.iv_length,
+            tag_length_present: v2.tag_length_present,
+            tag_length: v2.tag_length,
+            fixed_field_length_present: v2.fixed_field_length_present,
+            fixed_field_length: v2.fixed_field_length,
+            invocation_field_length_present: v2.invocation_field_length_present,
+            invocation_field_length: v2.invocation_field_length,
+            counter_length_present: v2.counter_length_present,
+            counter_length: v2.counter_length,
+            initial_counter_value_present: v2.initial_counter_value_present,
+            initial_counter_value: v2.initial_counter_value,
+            salt_length_present: v2.salt_length_present,
+            salt_length: v2.salt_length,
+            mask_generator_present: v2.mask_generator_present,
+            mask_generator: v2.mask_generator,
+            mask_generator_hashing_algorithm_present: v2.mask_generator_hashing_algorithm_present,
+            mask_generator_hashing_algorithm: v2.mask_generator_hashing_algorithm,
+            p_source_present: v2.p_source_present,
+            p_source: v2.p_source,
+            p_source_length: v2.p_source_length,
+            trailer_field_present: v2.trailer_field_present,
+            trailer_field: v2.trailer_field,
+            kem_algorithm_present: v2.kem_algorithm_present,
+            kem_algorithm: v2.kem_algorithm,
+            deterministic_present: v2.deterministic_present,
+            deterministic: v2.deterministic,
+            context_string_present: v2.context_string_present,
+            context_string: v2.context_string,
+            context_string_length: v2.context_string_length,
+            seed_present: v2.seed_present,
+            seed: v2.seed,
+            seed_length: v2.seed_length,
+            input_key_material_present: v2.input_key_material_present,
+            input_key_material: v2.input_key_material,
+            input_key_material_length: v2.input_key_material_length,
+            internal_present: 0,
+            internal: 0,
+            external_mu_present: 0,
+            external_mu: 0,
+            random_present: 0,
+            random: ptr::null(),
+            random_length: 0,
+        };
+        if let Some(value) = parameters.internal() {
+            fields.internal_present = 1;
+            fields.internal = u8::from(value);
+        }
+        if let Some(value) = parameters.external_mu() {
+            fields.external_mu_present = 1;
+            fields.external_mu = u8::from(value);
+        }
+        if let Some(value) = parameters.with_random(|bytes| (bytes.as_ptr(), bytes.len())) {
+            fields.random_present = 1;
+            fields.random = value.0;
+            fields.random_length = match u64::try_from(value.1) {
                 Ok(length) => length,
                 Err(_) => return record_ffi_error(ERROR_RESOURCE_LIMIT),
             };

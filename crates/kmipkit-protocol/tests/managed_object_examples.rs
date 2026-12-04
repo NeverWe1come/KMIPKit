@@ -9,12 +9,13 @@ use kmipkit_protocol::{
 #[test]
 fn plaintext_typed_object_uses_direct_object_structure() {
     let material =
-        KeyMaterial::byte_string(1, vec![0xA1, 0xA2]).expect("Raw Key Material is a Byte String");
+        KeyMaterial::byte_string(1, vec![0xA1; 16]).expect("Raw Key Material is a Byte String");
     let key_value = KeyValue::try_new(material, Some(AttributeSet::new()))
         .expect("Key Value contains its required Key Material");
     let key_block = KeyBlock::try_new(KeyFormatType::from_raw(1))
         .expect("Raw Key Format Type")
-        .with_key_value(KeyBlockValue::Plaintext(key_value));
+        .with_key_value(KeyBlockValue::Plaintext(key_value))
+        .with_cryptographic_properties(Some(3), Some(128));
     let symmetric = SymmetricKey::try_new(key_block).expect("valid Symmetric Key");
     let managed = ManagedObject::try_from_item(ObjectType::from_raw(2), symmetric.into_item())
         .expect("Symmetric Key tag matches Object Type");
@@ -33,6 +34,7 @@ fn wrapped_object_keeps_wrapping_metadata_and_uses_byte_string() {
     let key_block = KeyBlock::try_new(KeyFormatType::from_raw(1))
         .expect("Raw Key Format Type")
         .with_key_value(KeyBlockValue::Wrapped(SecretBytes::new(vec![0xB1, 0xB2])))
+        .with_cryptographic_properties(Some(3), Some(128))
         .with_key_wrapping_data(wrapping);
     assert_eq!(
         key_block.key_value_type(),

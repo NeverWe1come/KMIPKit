@@ -2,7 +2,7 @@
 
 use kmipkit_ttlv::{StructureView, ValueView};
 
-use crate::{ProtocolVersion, ResultReason, ResultStatus};
+use crate::{ResultReason, ResultStatus};
 
 use super::{RequestMessage, ResponseMessage};
 
@@ -33,6 +33,12 @@ impl<'a> RequestBatchItemView<'a> {
             message,
             root_index,
         }
+    }
+
+    /// Returns the version of the request containing this item.
+    #[must_use]
+    pub(crate) fn protocol_version(self) -> super::ProtocolVersion {
+        self.message.header().protocol_version()
     }
 
     fn with_batch<R>(self, callback: impl for<'b> FnOnce(StructureView<'b>) -> R) -> Option<R> {
@@ -135,7 +141,10 @@ impl<'a> ResponseBatchItemView<'a> {
         }
     }
 
-    pub(crate) fn protocol_version(self) -> ProtocolVersion {
+    /// Returns the version of the response containing this item.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn protocol_version(self) -> super::ProtocolVersion {
         self.message.header().protocol_version()
     }
 
@@ -397,4 +406,100 @@ fn structure_field<R>(
                 _ => None,
             })
         })
+}
+
+impl ResponseBatchItemView<'_> {
+    #[doc(hidden)]
+    pub fn with_retagged_operation<R>(
+        self,
+        operation: u32,
+        callback: impl for<'b> FnOnce(ResponseBatchItemView<'b>) -> R,
+    ) -> Result<R, crate::ProtocolError> {
+        const RESPONSE_HEADER_TAG: u32 = 0x0042_007A;
+        const BATCH_COUNT_TAG: u32 = 0x0042_000D;
+        const BATCH_ITEM_TAG: u32 = 0x0042_000F;
+
+        if self.operation() == Some(operation) {
+            return Ok(callback(self));
+        }
+
+        let protocol_err = || {
+            crate::ProtocolError::categorized(
+                crate::ProtocolErrorKind::InvalidValue,
+                crate::ProtocolCauseCategory::InvalidValue,
+            )
+        };
+        let checked_tag = |raw: u32| {
+            kmipkit_ttlv::RawTag::new(raw)
+                .and_then(|raw_tag| raw_tag.try_checked())
+                .map_err(|_| protocol_err())
+        };
+
+        let header_index = self.message.header_index();
+        let batch_index = self.root_index;
+        let tree = self.message.with_ttlv(|root| {
+            let children = root.children();
+            let header_view = children
+                .get(header_index)
+                .and_then(kmipkit_ttlv::Item::as_structure)
+                .ok_or_else(protocol_err)?;
+            let batch_view = children
+                .get(batch_index)
+                .and_then(kmipkit_ttlv::Item::as_structure)
+                .ok_or_else(protocol_err)?;
+
+            let mut header = kmipkit_ttlv::Structure::new();
+            for field in header_view.children() {
+                let cloned = if field.tag().raw() == BATCH_COUNT_TAG {
+                    kmipkit_ttlv::Item::new(
+                        checked_tag(BATCH_COUNT_TAG)?,
+                        kmipkit_ttlv::Value::integer(1),
+                    )
+                    .map_err(|_| protocol_err())?
+                } else {
+                    field.try_clone().map_err(|_| protocol_err())?
+                };
+                header.try_push(cloned).map_err(|_| protocol_err())?;
+            }
+
+            let mut batch = kmipkit_ttlv::Structure::new();
+            for field in batch_view.children() {
+                let cloned = if field.tag().raw() == OPERATION {
+                    kmipkit_ttlv::Item::new(
+                        checked_tag(OPERATION)?,
+                        kmipkit_ttlv::Value::enumeration(operation),
+                    )
+                    .map_err(|_| protocol_err())?
+                } else {
+                    field.try_clone().map_err(|_| protocol_err())?
+                };
+                batch.try_push(cloned).map_err(|_| protocol_err())?;
+            }
+
+            let mut message = kmipkit_ttlv::Structure::new();
+            message
+                .try_push(
+                    kmipkit_ttlv::Item::new(
+                        checked_tag(RESPONSE_HEADER_TAG)?,
+                        kmipkit_ttlv::Value::structure(header),
+                    )
+                    .map_err(|_| protocol_err())?,
+                )
+                .map_err(|_| protocol_err())?;
+            message
+                .try_push(
+                    kmipkit_ttlv::Item::new(
+                        checked_tag(BATCH_ITEM_TAG)?,
+                        kmipkit_ttlv::Value::structure(batch),
+                    )
+                    .map_err(|_| protocol_err())?,
+                )
+                .map_err(|_| protocol_err())?;
+            Ok::<_, crate::ProtocolError>(message)
+        })?;
+
+        let message = ResponseMessage::try_from_ttlv(tree).map_err(|_| protocol_err())?;
+        let retagged = message.batch_items().next().ok_or_else(protocol_err)?;
+        Ok(callback(retagged))
+    }
 }

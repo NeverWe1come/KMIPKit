@@ -13,6 +13,8 @@ enum CryptoByteField {
     SignatureData,
     MacData,
     CorrelationValue,
+    ContextString,
+    Random,
 }
 
 struct CryptoRequestParts {
@@ -207,6 +209,18 @@ impl CryptoOperationBuilder {
         if let Some(value) = self.digested_data.as_ref() {
             request = request.with_digested_data(secret_copy(value)?);
         }
+        if let Some(value) = self.deterministic {
+            request = request.with_deterministic(value);
+        }
+        if let Some(value) = self.context_string.as_ref() {
+            request = request.with_context_string(value.to_vec());
+        }
+        if let Some(value) = self.external_mu {
+            request = request.with_external_mu(value);
+        }
+        if let Some(value) = self.random.as_ref() {
+            request = request.with_random(value.to_vec());
+        }
         request = with_cryptographic_framing(
             request,
             parts.correlation_value,
@@ -235,6 +249,18 @@ impl CryptoOperationBuilder {
         }
         if let Some(value) = self.signature_data.as_ref() {
             request = request.with_signature_data(secret_copy(value)?);
+        }
+        if let Some(value) = self.deterministic {
+            request = request.with_deterministic(value);
+        }
+        if let Some(value) = self.context_string.as_ref() {
+            request = request.with_context_string(value.to_vec());
+        }
+        if let Some(value) = self.external_mu {
+            request = request.with_external_mu(value);
+        }
+        if let Some(value) = self.random.as_ref() {
+            request = request.with_random(value.to_vec());
         }
         request = with_cryptographic_framing(
             request,
@@ -337,7 +363,9 @@ fn set_crypto_bytes(
             CryptoByteField::AuthenticatedEncryptionTag => {
                 builder.operation == CryptoOperationKind::Decrypt
             }
-            CryptoByteField::DigestedData => matches!(
+            CryptoByteField::DigestedData
+            | CryptoByteField::ContextString
+            | CryptoByteField::Random => matches!(
                 builder.operation,
                 CryptoOperationKind::Sign | CryptoOperationKind::SignatureVerify
             ),
@@ -362,6 +390,8 @@ fn set_crypto_bytes(
             CryptoByteField::SignatureData => builder.signature_data = Some(bytes),
             CryptoByteField::MacData => builder.mac_data = Some(bytes),
             CryptoByteField::CorrelationValue => builder.correlation_value = Some(bytes),
+            CryptoByteField::ContextString => builder.context_string = Some(bytes),
+            CryptoByteField::Random => builder.random = Some(bytes),
         }
         Ok(())
     })
@@ -690,22 +720,80 @@ pub extern "C" fn kmipkit_crypto_operation_builder_set_final_indicator(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_crypto_operation_builder_set_deterministic(
+    builder: *mut kmipkit_crypto_operation_builder_t,
+    value: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = try_ffi!(optional_indicator(value));
+        try_ffi!(update_crypto_builder(builder, |builder| {
+            if !matches!(
+                builder.operation,
+                CryptoOperationKind::Sign | CryptoOperationKind::SignatureVerify
+            ) {
+                return Err(ERROR_INVALID_INPUT);
+            }
+            builder.deterministic = value;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_crypto_operation_builder_set_context_string(
+    builder: *mut kmipkit_crypto_operation_builder_t,
+    value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(set_crypto_bytes(
+            builder,
+            CryptoByteField::ContextString,
+            value
+        ));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_crypto_operation_builder_set_external_mu(
+    builder: *mut kmipkit_crypto_operation_builder_t,
+    value: u8,
+) -> i32 {
+    ffi_entrypoint(|| {
+        let value = try_ffi!(optional_indicator(value));
+        try_ffi!(update_crypto_builder(builder, |builder| {
+            if !matches!(
+                builder.operation,
+                CryptoOperationKind::Sign | CryptoOperationKind::SignatureVerify
+            ) {
+                return Err(ERROR_INVALID_INPUT);
+            }
+            builder.external_mu = value;
+            Ok(())
+        }));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn kmipkit_crypto_operation_builder_set_random(
+    builder: *mut kmipkit_crypto_operation_builder_t,
+    value: *const kmipkit_byte_span_v1_t,
+) -> i32 {
+    ffi_entrypoint(|| {
+        try_ffi!(set_crypto_bytes(builder, CryptoByteField::Random, value));
+        SUCCESS
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn kmipkit_crypto_operation_builder_set_asynchronous_indicator(
     builder: *mut kmipkit_crypto_operation_builder_t,
     value: u32,
 ) -> i32 {
     ffi_entrypoint(|| {
-        const ENUMERATION_EXTENSION_MIN: u32 = 0x8000_0000;
-        const ENUMERATION_EXTENSION_MAX: u32 = 0x8fff_ffff;
-        const ASYNCHRONOUS_INDICATOR_MIN: u32 =
-            kmipkit_protocol::named_values_generated::values::enumeration::asynchronous_indicator::MANDATORY;
-        const ASYNCHRONOUS_INDICATOR_MAX: u32 =
-            kmipkit_protocol::named_values_generated::values::enumeration::asynchronous_indicator::PROHIBITED;
-        let assigned = (ASYNCHRONOUS_INDICATOR_MIN..=ASYNCHRONOUS_INDICATOR_MAX).contains(&value);
-        let extension = (ENUMERATION_EXTENSION_MIN..=ENUMERATION_EXTENSION_MAX).contains(&value);
-        if !assigned && !extension {
-            return record_ffi_error(ERROR_INVALID_INPUT);
-        }
+        let value = try_ffi!(validate_asynchronous_indicator(value));
         try_ffi!(update_crypto_builder(builder, |builder| {
             builder.asynchronous_indicator = Some(value);
             Ok(())

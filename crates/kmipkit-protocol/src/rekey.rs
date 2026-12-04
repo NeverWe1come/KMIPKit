@@ -289,8 +289,11 @@ impl Error for RekeyError {
 fn parse_success_identifier(
     item: ResponseBatchItemView<'_>,
 ) -> Result<UniqueIdentifier, RekeyError> {
+    let version = item.protocol_version();
     let payload = item
-        .with_response_payload(|payload| super::lifecycle::successful_response_identifier(&payload))
+        .with_response_payload(|payload| {
+            super::lifecycle::successful_response_identifier(&payload, version)
+        })
         .ok_or(RekeyError::MalformedSuccessPayload)?;
     payload.ok_or(RekeyError::MalformedSuccessPayload)
 }

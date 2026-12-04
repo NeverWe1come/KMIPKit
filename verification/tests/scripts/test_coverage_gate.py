@@ -668,6 +668,7 @@ pub struct Callbacks {
             "bindings/java/src/main/java/org/kmipkit/message/package-info.java",
             "bindings/java/src/main/java/org/kmipkit/credentials/CredentialValidationErrorKind.java",
             "bindings/java/src/main/java/org/kmipkit/extensions/NativeAttributeRequests.java",
+            "bindings/java/src/main/java/org/kmipkit/extensions/AsyncResponseSource.java",
             "bindings/java/src/main/java/org/kmipkit/ttlv/NativeTtlvCodec.java",
             "bindings/java/src/main/java/org/kmipkit/ttlv/TtlvDecodeErrorKind.java",
         }
@@ -1452,6 +1453,50 @@ pub struct Callbacks {
         self.require_gate()
         self.assertTrue(GATE.meets_threshold(95, 100, 95))
         self.assertFalse(GATE.meets_threshold(94, 100, 95))
+        self.assertTrue(
+            GATE.meets_threshold(
+                GATE._CHANGED_PRODUCTION_COVERAGE_MINIMUM,
+                100,
+                GATE._CHANGED_PRODUCTION_COVERAGE_MINIMUM,
+            )
+        )
+        self.assertFalse(
+            GATE.meets_threshold(
+                GATE._CHANGED_PRODUCTION_COVERAGE_MINIMUM - 1,
+                100,
+                GATE._CHANGED_PRODUCTION_COVERAGE_MINIMUM,
+            )
+        )
+        self.assertTrue(
+            GATE.meets_threshold(GATE._FFI_COVERAGE_MINIMUM, 100, GATE._FFI_COVERAGE_MINIMUM)
+        )
+        self.assertFalse(
+            GATE.meets_threshold(
+                GATE._FFI_COVERAGE_MINIMUM - 1, 100, GATE._FFI_COVERAGE_MINIMUM
+            )
+        )
+        self.assertTrue(
+            GATE.meets_threshold(GATE._JNI_COVERAGE_MINIMUM, 100, GATE._JNI_COVERAGE_MINIMUM)
+        )
+        self.assertFalse(
+            GATE.meets_threshold(
+                GATE._JNI_COVERAGE_MINIMUM - 1, 100, GATE._JNI_COVERAGE_MINIMUM
+            )
+        )
+        self.assertTrue(
+            GATE.meets_threshold(
+                GATE._WORKSPACE_COVERAGE_MINIMUM,
+                100,
+                GATE._WORKSPACE_COVERAGE_MINIMUM,
+            )
+        )
+        self.assertFalse(
+            GATE.meets_threshold(
+                GATE._WORKSPACE_COVERAGE_MINIMUM - 1,
+                100,
+                GATE._WORKSPACE_COVERAGE_MINIMUM,
+            )
+        )
         self.assertEqual("not applicable", GATE.changed_code_result(set(), {}))
 
     def test_aggregation_fails_when_an_executable_production_file_is_absent_from_reports(self) -> None:

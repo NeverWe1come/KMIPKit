@@ -194,7 +194,7 @@ def test_certify_builders_encode_table_179_fields_and_omissions_over_mtls() -> N
                         0x42015E, ttlv.ttlv_value_integer(3), limits
                     ) as masks,
                 ):
-                    batch = client.Batch.create().set_ordered(True)
+                    batch = client.Batch.create().set_ordered(True).add_error_continuation_value(1)
                     for item_id, identifier, request_type, item_attributes, item_masks in (
                         (
                             b"item-18",

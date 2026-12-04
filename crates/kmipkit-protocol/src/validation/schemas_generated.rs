@@ -154,7 +154,7 @@ pub enum RequestPayloadSchema {
     SetConstraints,
     /// The `SetDefaults` Request Payload schema.
     SetDefaults,
-    /// Client-initiated operation deferred from `KMIPKit` 1.0 to 1.1.
+    /// The `SetEndpointRole` Request Payload schema.
     SetEndpointRole,
     /// The `Sign` Request Payload schema.
     Sign,
@@ -219,10 +219,10 @@ pub(super) fn descriptor(schema: RequestPayloadSchema) -> Option<RequestSchemaDe
         | RequestPayloadSchema::SetAttribute
         | RequestPayloadSchema::SetConstraints
         | RequestPayloadSchema::SetDefaults
+        | RequestPayloadSchema::SetEndpointRole
         | RequestPayloadSchema::Sign
         | RequestPayloadSchema::SignatureVerify
         | RequestPayloadSchema::Validate => descriptor_group_4(schema),
-        RequestPayloadSchema::SetEndpointRole => None,
     }
 }
 
@@ -464,6 +464,10 @@ fn descriptor_group_4(schema: RequestPayloadSchema) -> Option<RequestSchemaDescr
             source: "§6.1.53, Table 328",
             fields: SETDEFAULTS_FIELDS,
         }),
+        RequestPayloadSchema::SetEndpointRole => Some(RequestSchemaDescriptor {
+            source: "§6.1.54, Table 331",
+            fields: super::SET_ENDPOINT_ROLE_FIELDS,
+        }),
         RequestPayloadSchema::Sign => Some(RequestSchemaDescriptor {
             source: "§6.1.55, Table 334",
             fields: SIGN_FIELDS,
@@ -490,7 +494,7 @@ static ADDATTRIBUTE_FIELDS: &[FieldDescriptor] = &[
 
 static ADJUSTATTRIBUTE_FIELDS: &[FieldDescriptor] = &[
     field!(R004 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
-    field!(R005 "Attribute Reference" 0x0042_013b 0x010 1 1 none),
+    field!(R005 "Attribute Reference" 0x0042_013b 0x011 1 1 none),
     field!(R006 "Adjustment Type" 0x0042_0158 0x010 1 1 none),
     field!(R007 "Adjustment Value" 0x0042_0162 0x7ff 0 1 none),
 ];
@@ -564,7 +568,7 @@ static DELEGATEDLOGIN_FIELDS: &[FieldDescriptor] = &[
 static DELETEATTRIBUTE_FIELDS: &[FieldDescriptor] = &[
     field!(R049 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
     field!(R050 "Current Attribute" 0x0042_013c 0x001 0 1 CurrentAttribute),
-    field!(R051 "Attribute Reference" 0x0042_013b 0x010 0 1 none),
+    field!(R051 "Attribute Reference" 0x0042_013b 0x011 0 1 none),
 ];
 
 static DERIVEKEY_FIELDS: &[FieldDescriptor] = &[
@@ -613,7 +617,7 @@ static GETATTRIBUTELIST_FIELDS: &[FieldDescriptor] =
 
 static GETATTRIBUTES_FIELDS: &[FieldDescriptor] = &[
     field!(R077 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
-    field!(R078 "Attribute Reference" 0x0042_013b 0x010 0 many none),
+    field!(R078 "Attribute Reference" 0x0042_013b 0x011 0 many none),
 ];
 
 static GETCONSTRAINTS_FIELDS: &[FieldDescriptor] = &[];
@@ -658,7 +662,7 @@ static LOCATE_FIELDS: &[FieldDescriptor] = &[
     field!(R101 "Offset Items" 0x0042_00d4 0x002 0 1 none),
     field!(R102 "Storage Status Mask" 0x0042_008e 0x002 0 1 none),
     field!(R103 "Object Group Member" 0x0042_00ac 0x010 0 1 none),
-    field!(R104 "Attributes" 0x0042_0125 0x001 1 1 Attributes),
+    field!(R104 "Attributes" 0x0042_0125 0x001 1 1 none),
 ];
 
 static LOG_FIELDS: &[FieldDescriptor] = &[field!(R105 "Log Message" 0x0042_0141 0x040 1 1 none)];
@@ -702,10 +706,10 @@ static OBTAINLEASE_FIELDS: &[FieldDescriptor] =
 static PING_FIELDS: &[FieldDescriptor] = &[];
 
 static PKCS11_FIELDS: &[FieldDescriptor] = &[
-    field!(R127 "PKCS#11 Interface" 0x0042_0159 0x001 0 1 Pkcs11Interface),
+    field!(R127 "PKCS#11 Interface" 0x0042_0159 0x040 0 1 none),
     field!(R128 "PKCS#11 Function" 0x0042_015a 0x012 1 1 none),
     field!(R129 "Correlation Value" 0x0042_00d6 0x080 0 1 none),
-    field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x001 0 1 Pkcs11InputParameters),
+    field!(R130 "PKCS#11 Input Parameters" 0x0042_015b 0x080 0 1 none),
 ];
 
 static POLL_FIELDS: &[FieldDescriptor] =
@@ -769,7 +773,7 @@ static REKEYKEYPAIR_FIELDS: &[FieldDescriptor] = &[
 
 static REVOKE_FIELDS: &[FieldDescriptor] = &[
     field!(R142 "Unique Identifier" 0x0042_0094 0x052 0 1 none),
-    field!(R143 "Revocation Reason" 0x0042_0081 0x011 1 1 RevocationReason),
+    field!(R143 "Revocation Reason" 0x0042_0081 0x011 0 1 RevocationReason),
     field!(R144 "Compromise Occurrence Date" 0x0042_0021 0x100 0 1 none),
 ];
 

@@ -18,6 +18,7 @@ public final class LocateBuilder implements AutoCloseable {
     private Integer offsetItems;
     private Long storageStatusMask;
     private Long objectGroupMember;
+    private Long objectClassMask;
     private RequestOptions options;
     private Long asynchronousIndicator;
 
@@ -48,6 +49,14 @@ public final class LocateBuilder implements AutoCloseable {
     /** Sets the raw-preserving Object Group Member filter. */
     public LocateBuilder objectGroupMember(long value) {
         objectGroupMember = unsigned32(value, "Object Group Member");
+        objectClassMask = null;
+        return this;
+    }
+
+    /** Selects the KMIP 3.0 Object Class Mask. */
+    public LocateBuilder objectClassMask(long value) {
+        objectClassMask = unsigned32(value, "Object Class Mask");
+        objectGroupMember = null;
         return this;
     }
 
@@ -74,6 +83,10 @@ public final class LocateBuilder implements AutoCloseable {
     /** Builds the existing typed batch item without sending it. */
     public ClientBatchItem build() {
         if (attributes == null) throw new InvalidInputException("Locate builder is closed");
+        if (objectClassMask != null) {
+            return ClientBatchItem.locateWithObjectClassMask(
+                    maximumItems, offsetItems, storageStatusMask, objectClassMask, attributes);
+        }
         return ClientBatchItem.locate(
                 maximumItems, offsetItems, storageStatusMask, objectGroupMember, attributes);
     }

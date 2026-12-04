@@ -23,7 +23,7 @@ fn set_attribute_request() -> ClientRequest {
     let item = Item::new(tag, Value::text_string("updated comment".to_owned()))
         .expect("attribute Item is valid");
     ClientRequest::SetAttribute(SetAttributeRequest::new(
-        Some(RESPONSE_FIXTURE_UID.to_owned()),
+        Some("object-7".to_owned()),
         NewAttribute::new(item),
     ))
 }

@@ -82,6 +82,25 @@ fn test_request_header_dynamic_protocol_version() {
 }
 
 #[test]
+fn test_batch_order_option_is_rejected_under_kmip_3_0() {
+    let limits = CodecLimits::defaults();
+    let batch = |version| {
+        let query = |id: &[u8]| {
+            ClientBatchItem::new(ClientRequest::query(kmipkit_protocol::QueryRequest::new([
+                kmipkit_protocol::QueryFunction::OPERATIONS,
+            ])))
+            .with_unique_batch_item_id(id.to_vec())
+        };
+        ClientBatch::from_items([query(b"q1"), query(b"q2")])
+            .with_batch_order_option(true)
+            .with_protocol_version(version)
+    };
+    decode_request_message_for_test(batch(ProtocolVersion::V2_1), &limits)
+        .expect("KMIP 2.1 defines Batch Order Option");
+    assert!(decode_request_message_for_test(batch(ProtocolVersion::V3_0), &limits).is_err());
+}
+
+#[test]
 fn test_version_gate_rejects_unsupported_operation_before_send() {
     // Ping was introduced in KMIP 2.1 (0x0000_003b). Attempting it under KMIP 2.0 must fail NotSent.
     let (mut client, transport, _) = client_for(ExchangeScript::FailBeforeWrite);
@@ -215,4 +234,183 @@ fn kmip20_rotate_only_attribute_mutation_is_not_sent() {
     assert_eq!(error.delivery_state(), Some(RequestDeliveryState::NotSent));
     assert_eq!(transport.borrow().exchange_count(), 0);
     assert!(request_bytes.borrow().is_none());
+}
+
+// KMIP 2.1 §8.3 encodes Ephemeral as a Boolean; KMIP 3.0 §8.1.3 as the
+// Ephemeral Enumeration (§11.21).
+#[test]
+fn test_ephemeral_is_encoded_per_protocol_version() {
+    use kmipkit_protocol::EphemeralMode;
+    let limits = CodecLimits::defaults();
+    let item = || ClientBatchItem::new(ClientRequest::discover_versions());
+
+    let v3 = ClientBatch::new(item().with_ephemeral(EphemeralMode::UniqueIdentifier))
+        .with_protocol_version(ProtocolVersion::V3_0);
+    let message = decode_request_message_for_test(v3, &limits).expect("valid 3.0 message");
+    let batch_item = message.batch_items().next().unwrap();
+    assert_eq!(batch_item.ephemeral_mode(), Some(3));
+
+    let v21 = ClientBatch::new(item().with_ephemeral(EphemeralMode::Data));
+    let message = decode_request_message_for_test(v21, &limits).expect("valid 2.1 message");
+    assert_eq!(
+        message.batch_items().next().unwrap().ephemeral(),
+        Some(true)
+    );
+
+    let unsupported = ClientBatch::new(item().with_ephemeral(EphemeralMode::Empty));
+    assert!(decode_request_message_for_test(unsupported, &limits).is_err());
+}
+
+// KMIP 2.1 §8.2 Request Header optional fields.
+#[test]
+fn test_request_header_optional_fields_are_configurable() {
+    let limits = CodecLimits::defaults();
+    let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::discover_versions()))
+        .with_maximum_response_size(4096)
+        .with_server_correlation_value("server-42".to_owned())
+        .with_attestation_capable_indicator(Some(false))
+        .with_attestation_type(1)
+        .with_attestation_type(2);
+    let message = decode_request_message_for_test(batch, &limits).expect("valid request message");
+    let tags = message.with_ttlv(|tree| {
+        let header = tree.children()[0].as_structure().expect("Request Header");
+        header
+            .children()
+            .iter()
+            .map(|field| field.tag().raw())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        tags,
+        [
+            0x0042_0069, // Protocol Version
+            0x0042_0050, // Maximum Response Size
+            0x0042_0106, // Server Correlation Value
+            0x0042_00D3, // Attestation Capable Indicator
+            0x0042_00C7, // Attestation Type
+            0x0042_00C7, // Attestation Type
+            0x0042_000D, // Batch Count
+        ]
+    );
+}
+
+fn make_test_async_header() -> crate::AsyncRequestHeader {
+    use kmipkit_ttlv::Structure;
+    let item = |raw: u32, val: Value| {
+        Item::new(RawTag::new(raw).unwrap().try_checked().unwrap(), val).unwrap()
+    };
+    let mut cred_val = Structure::new();
+    cred_val
+        .try_push(item(0x0054_0001, Value::text_string("tok".to_owned())))
+        .unwrap();
+    let mut cred = Structure::new();
+    cred.try_push(item(
+        kmipkit_ttlv::KmipTag::CredentialType.as_u32(),
+        Value::enumeration(0x8FFF_0042),
+    ))
+    .unwrap();
+    cred.try_push(item(
+        kmipkit_ttlv::KmipTag::CredentialValue.as_u32(),
+        Value::structure(cred_val),
+    ))
+    .unwrap();
+    let mut auth_tree = Structure::new();
+    auth_tree
+        .try_push(item(
+            kmipkit_ttlv::KmipTag::Credential.as_u32(),
+            Value::structure(cred),
+        ))
+        .unwrap();
+    let auth = kmipkit_protocol::Authentication::try_from_ttlv(auth_tree).expect("valid auth");
+
+    crate::AsyncRequestHeader::new()
+        .with_authentication(auth)
+        .with_client_correlation_value("cli-corr".to_owned())
+        .with_server_correlation_value("srv-corr".to_owned())
+        .with_maximum_response_size(8192)
+        .with_attestation_capable_indicator(true)
+        .with_attestation_types(vec![1])
+        .with_request_time_stamp(1_700_000_000)
+}
+
+#[test]
+fn test_async_request_header_fields_emitted_on_poll_cancel_process_and_qar() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use kmipkit_protocol::{CancelRequest, PollRequest, ProcessRequest, QueryAsyncRequestsRequest};
+    use kmipkit_transport::{Transport, TransportError, TransportResponse};
+
+    struct CapturingTransport(Rc<RefCell<Vec<Vec<u8>>>>);
+    impl Transport for CapturingTransport {
+        fn exchange(
+            &mut self,
+            request: &[u8],
+            _max_response_bytes: usize,
+        ) -> Result<TransportResponse, TransportError> {
+            self.0.borrow_mut().push(request.to_vec());
+            Err(TransportError::new(
+                RequestDeliveryState::NotSent,
+                kmipkit_transport::TransportCauseCategory::Other,
+                std::io::Error::other("captured"),
+            ))
+        }
+    }
+
+    let captured = Rc::new(RefCell::new(Vec::new()));
+    let registry = client_extension_registry(Vec::new(), kmipkit_protocol::extension::defaults())
+        .expect("empty registry");
+    let mut client = crate::Client::for_test_with_configuration(
+        CapturingTransport(Rc::clone(&captured)),
+        ClientConfiguration::new(registry),
+    );
+
+    let limits = CodecLimits::defaults();
+    let opts = RequestOptions::default();
+
+    let _ = client.execute_poll_with_header(
+        PollRequest::new(b"corr-1"),
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let _ = client.execute_cancel_with_header(
+        CancelRequest::new(b"corr-2"),
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let _ = client.execute_process_with_header(
+        ProcessRequest::new(b"corr-3"),
+        None,
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let _ = client.execute_query_async_requests_with_header(
+        QueryAsyncRequestsRequest::new(),
+        None,
+        make_test_async_header(),
+        &limits,
+        &opts,
+    );
+    let requests = captured.borrow();
+    assert_eq!(requests.len(), 4);
+    for sent in requests.iter() {
+        let tree = kmipkit_ttlv::codec::decode(sent).expect("valid TTLV request");
+        let root = tree.as_structure().expect("RequestMessage");
+        let req_header = root.children()[0].as_structure().expect("RequestHeader");
+        let tags: Vec<u32> = req_header
+            .children()
+            .iter()
+            .map(|c| c.tag().raw())
+            .collect();
+        assert!(tags.contains(&0x0042_000C)); // Authentication
+        assert!(tags.contains(&0x0042_0105)); // Client Correlation Value
+        assert!(tags.contains(&0x0042_0106)); // Server Correlation Value
+        assert!(tags.contains(&0x0042_0050)); // Maximum Response Size
+        assert!(tags.contains(&0x0042_00D3)); // Attestation Capable Indicator
+        assert!(tags.contains(&0x0042_00C7)); // Attestation Type
+        assert!(tags.contains(&0x0042_0092)); // Time Stamp
+    }
 }

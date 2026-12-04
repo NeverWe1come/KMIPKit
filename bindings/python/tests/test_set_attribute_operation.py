@@ -153,10 +153,10 @@ def test_set_attribute_executes_once_maps_only_successful_results_and_borrows_it
                 configuration, mtls_transport_config(port, _TLS_FIXTURES)
             ) as kmip,
         ):
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             request_items.append(
                 extensions.client_batch_item_set_attribute(
-                    extensions.UniqueIdentifier.text_string("request-object-3"),
+                    extensions.UniqueIdentifier.text_string("server-object-9"),
                     attributes[0],
                 )
             )
@@ -191,7 +191,7 @@ def test_set_attribute_executes_once_maps_only_successful_results_and_borrows_it
         assert len(received) == 1, "the client must use one exchange for the batch"
         assert received[0].count(ttlv_enumeration(0x42005C, 0x31)) == 2
         assert ttlv_enumeration(0x42005C, 0x3B) in received[0]
-        assert ttlv_item(0x420094, 7, b"request-object-3") in received[0]
+        assert ttlv_item(0x420094, 7, b"server-object-9") in received[0]
         assert ttlv_item(0x420094, 7, b"request-object-4") in received[0]
         assert received[0].count(b"\x42\x00\x94") == 2
         assert ttlv_structure(

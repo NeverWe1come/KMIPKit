@@ -103,6 +103,20 @@ public final class ClientBatch implements AutoCloseable {
         return this;
     }
 
+    /** Overrides the KMIP protocol version for this batch. */
+    public ClientBatch protocolVersion(org.kmipkit.protocol.VersionGate.ProtocolVersion version) {
+        if (version == null) {
+            throw new InvalidInputException("protocol version is invalid");
+        }
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetProtocolVersion(
+                    batch, version.major(), version.minor());
+            return null;
+        });
+        return this;
+    }
+
     /**
      * Appends a caller-selected KMIP Batch Error Continuation Option value.
      * Duplicate or unassigned values are rejected when the batch is executed.
@@ -132,6 +146,54 @@ public final class ClientBatch implements AutoCloseable {
         NativeExtensionRegistry.ensureLoaded();
         handle.withValue(batch -> {
             NativeExtensionRegistry.clientBatchSetClientCorrelationValue(batch, copy);
+            return null;
+        });
+        return this;
+    }
+
+    /** Sets the Request Header Maximum Response Size. */
+    public ClientBatch maximumResponseSize(int value) {
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetMaximumResponseSize(batch, value);
+            return null;
+        });
+        return this;
+    }
+
+    /** Sets the exact UTF-8 Server Correlation Value bytes. */
+    public ClientBatch serverCorrelationValue(byte[] value) {
+        if (value == null) {
+            throw new InvalidInputException("server correlation value is invalid");
+        }
+        if (value.length > MAX_CORRELATION_BYTES) {
+            throw new ResourceLimitException("server correlation value exceeds the configured limit");
+        }
+        byte[] copy = value.clone();
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetServerCorrelationValue(batch, copy);
+            return null;
+        });
+        return this;
+    }
+
+    /** Sets the Attestation Capable Indicator; the default is to send {@code true}. */
+    public ClientBatch attestationCapableIndicator(boolean value) {
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchSetAttestationCapableIndicator(batch, value);
+            return null;
+        });
+        return this;
+    }
+
+    /** Appends one raw Attestation Type Enumeration value to the Request Header. */
+    public ClientBatch addAttestationType(long value) {
+        validateUint32(value, "attestation type");
+        NativeExtensionRegistry.ensureLoaded();
+        handle.withValue(batch -> {
+            NativeExtensionRegistry.clientBatchAddAttestationType(batch, value);
             return null;
         });
         return this;

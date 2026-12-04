@@ -1,5 +1,6 @@
 package org.kmipkit.extensions;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -17,8 +18,11 @@ import org.kmipkit.ResourceLimitException;
 import org.kmipkit.credentials.SecretBytes;
 import org.kmipkit.internal.NativeHandle;
 import org.kmipkit.ttlv.CodecLimits;
+import org.kmipkit.ttlv.TtlvItemType;
 import org.kmipkit.ttlv.TtlvItemView;
 import org.kmipkit.ttlv.TtlvStructure;
+import org.kmipkit.ttlv.TtlvStructureView;
+import org.kmipkit.ttlv.TtlvValueView;
 import org.jspecify.annotations.Nullable;
 
 /** Common, operation-independent metadata for one response batch item. */
@@ -623,6 +627,14 @@ public final class ClientBatchItemResult implements AutoCloseable {
         return parseGetResponse(values);
     }
 
+    /** Returns the validated identifiers retained by a KMIP 3.0 Ephemeral response. */
+    public List<UniqueIdentifier> ephemeralUniqueIdentifiers() {
+        Object[] identifiers = handle.withValue(NativeExtensionRegistry::clientBatchItemResponseEphemeralIdentifiers);
+        List<UniqueIdentifier> result = new ArrayList<>(identifiers.length);
+        for (Object identifier : identifiers) result.add(identifierRecord(identifier));
+        return List.copyOf(result);
+    }
+
     /** Returns the ordered Locate identifiers and optional Located Items value. */
     public Optional<LocateResponse> locateResponse() {
         NativeExtensionRegistry.ensureLoaded();
@@ -696,6 +708,121 @@ public final class ClientBatchItemResult implements AutoCloseable {
         NativeExtensionRegistry.ensureLoaded();
         Object[] values = handle.withValue(NativeExtensionRegistry::clientBatchItemResponseExport);
         return parseExportResponse(values);
+    }
+
+    /** Returns the generic response payload for a batched Poll batch item when present. */
+    public Optional<TtlvStructure> pollResponse() {
+        if (operation() != 0x1AL) {
+            return Optional.empty();
+        }
+        return raw();
+    }
+
+    /** Returns the generic response payload for a batched Query Asynchronous Requests item when present. */
+    public Optional<TtlvStructure> queryAsyncRequestsResponse() {
+        if (operation() != 0x39L) {
+            return Optional.empty();
+        }
+        return raw();
+    }
+
+    /** Returns a typed Cancel response view when this item holds a Cancel result. */
+    public Optional<AsyncCancelResponse> cancelResponse() {
+        long[] values = readTypedAsyncResponse(0x19L, NativeExtensionRegistry::clientBatchItemResponseCancelV1);
+        if (values == null) return Optional.empty();
+        OptionalLong cancelResult = values[4] == 0 ? OptionalLong.empty() : OptionalLong.of(values[5]);
+        return Optional.of(new AsyncCancelResponse(asyncSource(cancelResult,
+                NativeExtensionRegistry::withClientBatchItemResponseCancelCorrelationValueV1), values));
+    }
+
+    /** Returns a typed Poll response view when this item holds a Poll result. */
+    public Optional<AsyncPollResponse> typedPollResponse() {
+        long[] values = readTypedAsyncResponse(0x1AL, NativeExtensionRegistry::clientBatchItemResponsePollV1);
+        if (values == null) return Optional.empty();
+        return Optional.of(new AsyncPollResponse(asyncSource(OptionalLong.empty(),
+                NativeExtensionRegistry::withClientBatchItemResponsePollCorrelationValueV1), values));
+    }
+
+    /** Returns a typed Process response view when this item holds a Process result. */
+    public Optional<AsyncProcessResponse> processResponse() {
+        long[] values = readTypedAsyncResponse(0x3AL, NativeExtensionRegistry::clientBatchItemResponseProcessV1);
+        if (values == null) return Optional.empty();
+        return Optional.of(new AsyncProcessResponse(asyncSource(OptionalLong.empty(),
+                NativeExtensionRegistry::withClientBatchItemResponseProcessCorrelationValueV1), values));
+    }
+
+    /** Returns a typed Query Asynchronous Requests response view when this item holds that result. */
+    public Optional<AsyncQueryAsyncRequestsResponse> typedQueryAsyncRequestsResponse() {
+        long[] values = readTypedAsyncResponse(
+                0x39L, NativeExtensionRegistry::clientBatchItemResponseQueryAsyncRequestsV1);
+        if (values == null) return Optional.empty();
+        return Optional.of(new AsyncQueryAsyncRequestsResponse(asyncSource(OptionalLong.empty(),
+                NativeExtensionRegistry::withClientBatchItemResponseQueryAsyncRequestsCorrelationValueV1),
+                values));
+    }
+
+    /** Returns parsed Table 286 entries from a Query Asynchronous Requests response; callers must close each entry. */
+    public Optional<List<AsyncRequestEntry>> queryAsyncRequestsEntries() {
+        NativeExtensionRegistry.ensureLoaded();
+        long count = handle.withValue(
+                NativeExtensionRegistry::clientBatchItemResponseQueryAsyncRequestsEntryCountV1);
+        if (count < 0) {
+            return Optional.empty();
+        }
+        if (count > MAX_NATIVE_ARRAY_ELEMENTS) {
+            throw new ResourceLimitException("async request entry count exceeds bound");
+        }
+        List<AsyncRequestEntry> entries = new ArrayList<>((int) count);
+        try {
+            for (long i = 0; i < count; i++) {
+                final long index = i;
+                long rawEntry = handle.withValue(item ->
+                        NativeExtensionRegistry.clientBatchItemResponseQueryAsyncRequestsEntryAtV1(item, index));
+                if (rawEntry <= 0) {
+                    throw new InvalidInputException("native async request entry is missing");
+                }
+                entries.add(new AsyncRequestEntry(rawEntry));
+            }
+            return Optional.of(List.copyOf(entries));
+        } catch (RuntimeException | Error error) {
+            for (AsyncRequestEntry entry : entries) {
+                entry.close();
+            }
+            throw error;
+        }
+    }
+
+    private long[] readTypedAsyncResponse(
+            long expectedOperation, java.util.function.LongFunction<long[]> reader) {
+        NativeExtensionRegistry.ensureLoaded();
+        long[] values = handle.withValue(reader);
+        if (values == null) return null;
+        AsyncOperationOutcome.validateTypedResponseValues(values, expectedOperation);
+        return values;
+    }
+
+    private AsyncResponseSource asyncSource(
+            OptionalLong cancellationResult,
+            java.util.function.BiFunction<Long, java.util.function.Consumer<java.nio.ByteBuffer>, Boolean> correlationReader) {
+        return new AsyncResponseSource() {
+            @Override public AsyncOperationMetadataV1 metadataV1() {
+                return new AsyncOperationMetadataV1(metadataV2(), cancellationResult);
+            }
+            @Override public Optional<TtlvStructure> responsePayloadTtlv() { return raw(); }
+            @Override public void ensureOpen() { handle.get(); }
+            @Override public boolean withCancelCorrelationValue(
+                    java.util.function.Consumer<java.nio.ByteBuffer> callback) {
+                if (callback == null) throw new InvalidInputException("asynchronous correlation callback is invalid");
+                NativeExtensionRegistry.ensureLoaded();
+                return handle.withValue(item -> correlationReader.apply(item, callback));
+            }
+            @Override public boolean withAsynchronousCorrelationValue(
+                    java.util.function.Consumer<java.nio.ByteBuffer> callback) {
+                if (callback == null) throw new InvalidInputException("asynchronous correlation callback is invalid");
+                NativeExtensionRegistry.ensureLoaded();
+                return handle.withValue(item -> correlationReader.apply(item, callback));
+            }
+        };
     }
 
     /**
@@ -1746,6 +1873,96 @@ public final class ClientBatchItemResult implements AutoCloseable {
 
         /** Returns the optional complete Return Code Structure copy. */
         public Optional<TtlvStructure> returnCodeTtlv() { return Optional.ofNullable(returnCodeTtlv); }
+
+        /** Returns the opaque PKCS#11 Output Parameters bytes without requiring TTLV traversal. */
+        public Optional<byte[]> outputParametersBytes() {
+            if (outputParametersTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = outputParametersTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.ByteString
+                            ? Optional.of(val.bytes())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the standard PKCS#11 Function Enumeration code, if present. */
+        public Optional<Long> functionCode() {
+            if (functionTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = functionTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.Enumeration
+                            ? Optional.of(val.enumeration())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the vendor PKCS#11 Function Integer value, if present. */
+        public Optional<Integer> vendorFunction() {
+            if (functionTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = functionTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.Integer
+                            ? Optional.of(val.integer())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the PKCS#11 Return Code Enumeration value, if present. */
+        public Optional<Long> returnCode() {
+            if (returnCodeTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = returnCodeTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.Enumeration
+                            ? Optional.of(val.enumeration())
+                            : Optional.empty();
+                }
+            }
+        }
+
+        /** Returns the PKCS#11 Interface UTF-8 name, if present. */
+        public Optional<String> interfaceName() {
+            if (interfaceTtlv == null) {
+                return Optional.empty();
+            }
+            try (TtlvStructureView view = interfaceTtlv.view()) {
+                if (view.itemCount() != 1) {
+                    return Optional.empty();
+                }
+                try (TtlvItemView item = view.itemAt(0);
+                        TtlvValueView val = item.value()) {
+                    return val.itemType() == TtlvItemType.TextString
+                            ? Optional.of(new String(val.bytes(), StandardCharsets.UTF_8))
+                            : Optional.empty();
+                }
+            }
+        }
 
         @Override public void close() {
             if (interfaceTtlv != null) interfaceTtlv.close();

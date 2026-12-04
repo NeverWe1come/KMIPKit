@@ -6,9 +6,9 @@ import org.kmipkit.ttlv.TtlvStructure;
 
 /** Owner-backed common view of one typed asynchronous operation response. */
 public abstract class AsyncOperationResponseV1 {
-    private final AsyncOperationOutcome owner;
+    private final AsyncResponseSource owner;
 
-    AsyncOperationResponseV1(AsyncOperationOutcome owner) {
+    AsyncOperationResponseV1(AsyncResponseSource owner) {
         this.owner = owner;
     }
 

@@ -188,7 +188,7 @@ fn revoke_sends_table_295_and_exposes_table_296_identifier_once() {
         None,
         Some(test_structure([test_item(
             UNIQUE_IDENTIFIER,
-            Value::text_string("revoked-object".to_owned()),
+            Value::text_string("revoke-target".to_owned()),
         )])),
     );
     let (mut client, fake, captured) = client_for(ExchangeScript::Success {
@@ -218,7 +218,7 @@ fn revoke_sends_table_295_and_exposes_table_296_identifier_once() {
     assert_eq!(outcome.result().status().raw(), SUCCESS);
     assert_eq!(
         typed.unique_identifier(),
-        Some(&UniqueIdentifier::TextString("revoked-object".to_owned()))
+        Some(&UniqueIdentifier::TextString("revoke-target".to_owned()))
     );
     let captured = captured.borrow();
     let request = captured

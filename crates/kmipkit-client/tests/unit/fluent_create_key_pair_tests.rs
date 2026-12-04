@@ -91,19 +91,16 @@ fn key_pair_builder_requires_distinct_explicit_algorithm_and_length_values() {
     );
 
     let (mut client, _, _) = client_for(ExchangeScript::FailBeforeWrite);
-    let length_error = client
+    let no_length_req = client
         .request()
         .create_key_pair()
-        .algorithm(CryptographicAlgorithm::from_raw(RSA))
+        .algorithm(CryptographicAlgorithm::from_raw(4)) // ECDSA
         .private_name(PRIVATE_SENTINEL)
         .build()
-        .expect_err("algorithm does not select a key length");
-    assert_eq!(length_error, FluentBuildError::MissingCreateKeyPairLength);
-    assert_ne!(algorithm_error, length_error);
+        .expect("curve/parameter-defined algorithms do not require length");
+    assert!(no_length_req.has_common_attributes());
 
-    for error in [algorithm_error, length_error] {
-        assert!(!format!("{error:?} {error}").contains(PRIVATE_SENTINEL));
-    }
+    assert!(!format!("{algorithm_error:?} {algorithm_error}").contains(PRIVATE_SENTINEL));
 }
 
 #[test]
@@ -531,23 +528,18 @@ fn key_pair_builder_preserves_exchange_options_and_explicit_prohibited_async_ind
 
 #[test]
 fn key_pair_builder_missing_required_values_are_not_sent() {
-    for missing_algorithm in [true, false] {
-        let (mut client, transport, captured) = client_for(ExchangeScript::FailBeforeWrite);
-        let builder = client
-            .request()
-            .create_key_pair()
-            .private_name(PRIVATE_SENTINEL);
-        let builder = if missing_algorithm {
-            builder.length(2048)
-        } else {
-            builder.algorithm(CryptographicAlgorithm::from_raw(RSA))
-        };
-        let error = builder.execute(&CodecLimits::defaults()).unwrap_err();
-        assert_eq!(error.delivery_state(), Some(RequestDeliveryState::NotSent));
-        assert_eq!(transport.borrow().exchange_count(), 0);
-        assert!(captured.borrow().is_none());
-        assert!(!format!("{error:?} {error}").contains(PRIVATE_SENTINEL));
-    }
+    let (mut client, transport, captured) = client_for(ExchangeScript::FailBeforeWrite);
+    let error = client
+        .request()
+        .create_key_pair()
+        .private_name(PRIVATE_SENTINEL)
+        .length(2048)
+        .execute(&CodecLimits::defaults())
+        .unwrap_err();
+    assert_eq!(error.delivery_state(), Some(RequestDeliveryState::NotSent));
+    assert_eq!(transport.borrow().exchange_count(), 0);
+    assert!(captured.borrow().is_none());
+    assert!(!format!("{error:?} {error}").contains(PRIVATE_SENTINEL));
 }
 
 #[test]
@@ -592,18 +584,11 @@ fn key_pair_validation_is_local_non_consuming_and_matches_construction() {
     assert_grouped_key_pair(&builder.build().unwrap().into_ttlv_payload().unwrap());
     assert_eq!(transport.borrow().exchange_count(), 0);
 
-    for (algorithm, length, expected) in [
-        (
-            None,
-            Some(2048),
-            FluentBuildError::MissingCreateKeyPairAlgorithm,
-        ),
-        (
-            Some(RSA),
-            None,
-            FluentBuildError::MissingCreateKeyPairLength,
-        ),
-    ] {
+    for (algorithm, length, expected) in [(
+        None,
+        Some(2048),
+        FluentBuildError::MissingCreateKeyPairAlgorithm,
+    )] {
         let (mut client, transport, _) = client_for(ExchangeScript::FailBeforeWrite);
         let mut builder = client
             .request()

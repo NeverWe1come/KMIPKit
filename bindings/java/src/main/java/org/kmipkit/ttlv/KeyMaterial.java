@@ -94,4 +94,44 @@ public final class KeyMaterial extends ManagedTtlvValue {
     /** Reads the RSA Private Key's optional CRT coefficient. */
     public byte[] crtCoefficient() { return readBytesField(0x00420027); }
 
+    /** Creates a fluent builder for composing validated {@link KeyMaterial}. */
+    public static Builder builder(long formatRaw) { return new Builder(formatRaw); }
+
+    /** Fluent builder for composing format-specific KMIP Key Material. */
+    public static final class Builder implements AutoCloseable {
+        private final long formatRaw;
+        private final TtlvFieldListBuilder fields = new TtlvFieldListBuilder();
+
+        private Builder(long formatRaw) {
+            if (formatRaw < 0 || formatRaw > 0xffff_ffffL) {
+                throw new InvalidInputException("Key Material format is invalid");
+            }
+            this.formatRaw = formatRaw;
+        }
+
+        public Builder keyByteString(byte[] bytes) { fields.addBytes(0x0042003f, bytes); return this; }
+        public Builder modulus(byte[] bytes) { fields.addBigInteger(0x00420052, bytes); return this; }
+        public Builder publicExponent(byte[] bytes) { fields.addBigInteger(0x0042006c, bytes); return this; }
+        public Builder privateExponent(byte[] bytes) { fields.addBigInteger(0x00420063, bytes); return this; }
+        public Builder p(byte[] bytes) { fields.addBigInteger(0x0042005e, bytes); return this; }
+        public Builder q(byte[] bytes) { fields.addBigInteger(0x00420071, bytes); return this; }
+        public Builder g(byte[] bytes) { fields.addBigInteger(0x00420037, bytes); return this; }
+        public Builder x(byte[] bytes) { fields.addBigInteger(0x0042009f, bytes); return this; }
+        public Builder y(byte[] bytes) { fields.addBigInteger(0x004200a0, bytes); return this; }
+        public Builder j(byte[] bytes) { fields.addBigInteger(0x0042003e, bytes); return this; }
+        public Builder d(byte[] bytes) { fields.addBigInteger(0x0042002e, bytes); return this; }
+        public Builder qString(byte[] bytes) { fields.addBytes(0x00420072, bytes); return this; }
+        public Builder recommendedCurve(long value) { fields.addEnumeration(0x00420075, value); return this; }
+        public Builder primeExponentP(byte[] bytes) { fields.addBigInteger(0x00420060, bytes); return this; }
+        public Builder primeExponentQ(byte[] bytes) { fields.addBigInteger(0x00420061, bytes); return this; }
+        public Builder crtCoefficient(byte[] bytes) { fields.addBigInteger(0x00420027, bytes); return this; }
+        public Builder fieldBytes(int rawTag, byte[] bytes) { fields.addBytes(rawTag, bytes); return this; }
+        public Builder fieldBigInteger(int rawTag, byte[] bytes) { fields.addBigInteger(rawTag, bytes); return this; }
+        public Builder fieldEnumeration(int rawTag, long value) { fields.addEnumeration(rawTag, value); return this; }
+        public Builder fieldInteger(int rawTag, int value) { fields.addInteger(rawTag, value); return this; }
+        public Builder field(TtlvItem item) { fields.addItem(item); return this; }
+        public KeyMaterial build() { return fields.build(items -> KeyMaterial.fromFields(formatRaw, items)); }
+        @Override public void close() { fields.close(); }
+    }
+
 }

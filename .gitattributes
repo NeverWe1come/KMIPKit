@@ -2,3 +2,23 @@
 # These upstream artifacts are reviewed through source inventories and checksums.
 verification/conformance/oasis/**/upstream/* -text -diff
 verification/conformance/oasis/**/fixtures/*.xml -text -diff
+
+# Generated API artifacts are compared byte-for-byte by the contract checks.
+# Keep their working-tree line endings stable on Windows as well as Unix.
+bindings/shared/public-api.json text eol=lf
+bindings/shared/public-api.schema.json text eol=lf
+verification/conformance/catalog/kmip-2.1.json text eol=lf
+verification/api/catalog/kmip-3.0-draft-api.json text eol=lf
+verification/api/kmip30_draft_api.py text eol=lf
+crates/kmipkit-ffi/src/extension_registry_generated.rs text eol=lf
+bindings/c/include/kmipkit.h text eol=lf
+bindings/java/src/main/java/org/kmipkit/generated/ExtensionRegistryApi.java text eol=lf
+bindings/java/src/test/java/org/kmipkit/generated/ExtensionRegistryParityFixtures.java text eol=lf
+bindings/python/src/kmipkit/_generated/extension_registry.py text eol=lf
+bindings/shared/fixtures/extensions/generated/registry_parity.json text eol=lf
+crates/kmipkit-ffi/src/public_api_generated.rs text eol=lf
+bindings/java/src/main/java/org/kmipkit/generated/PublicApi.java text eol=lf
+bindings/java/src/test/java/org/kmipkit/generated/PublicApiParityFixtures.java text eol=lf
+bindings/python/src/kmipkit/_generated/public_api.py text eol=lf
+bindings/shared/fixtures/api/generated/public_api_parity.json text eol=lf
+bindings/shared/fixtures/api/generated/kmipkit_internal.h text eol=lf

@@ -116,6 +116,26 @@ impl DecryptRequest {
         self.cryptographic_parameters.as_ref()
     }
 
+    pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {
+        self.cryptographic_parameters
+            .as_ref()
+            .map_or(Ok(()), |parameters| {
+                crate::cryptographic_parameters::validate_gcm_parameters(
+                    &parameters.view(),
+                    self.iv_counter_nonce
+                        .as_ref()
+                        .map(|bytes| bytes.with_bytes(<[u8]>::len)),
+                    self.authenticated_encryption_tag
+                        .as_ref()
+                        .map(|bytes| bytes.with_bytes(<[u8]>::len)),
+                    self.correlation_value
+                        .as_ref()
+                        .is_some_and(|bytes| !bytes.with_bytes(<[u8]>::is_empty))
+                        && self.init_indicator != Some(true),
+                )
+            })
+    }
+
     /// Supplies typed Cryptographic Parameters for this request.
     #[must_use]
     pub fn with_typed_cryptographic_parameters(
@@ -151,6 +171,40 @@ impl DecryptRequest {
     pub const fn with_final_indicator(mut self, value: bool) -> Self {
         self.final_indicator = Some(value);
         self
+    }
+
+    /// Returns whether this request initializes a multipart Decrypt operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        crate::multipart::is_multipart_init(self.init_indicator, self.final_indicator)
+    }
+
+    /// Returns whether this request finalizes a multipart Decrypt operation.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation_value.is_some()
+            && matches!(self.final_indicator, Some(true))
+            && !matches!(self.init_indicator, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    #[doc(hidden)]
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation_value
+            .as_ref()
+            .map(|bytes| bytes.with_bytes(f))
+    }
+
+    /// Returns the request-derived response framing context.
+    #[must_use]
+    pub fn response_context(&self) -> crate::CryptographicOperationResponseContext {
+        crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        )
     }
 
     /// Supplies optional Authenticated Encryption Additional Data (§7.3).
@@ -330,7 +384,9 @@ impl DecryptResponse {
         }
 
         let parsed = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(DecryptError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -425,6 +481,7 @@ struct ParsedSuccessPayload {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedSuccessPayload, DecryptError> {
     let mut unique_identifier = None;
     let mut data = None;
@@ -436,7 +493,7 @@ fn parse_success_payload(
                 if unique_identifier.is_some() {
                     return Err(DecryptError::MalformedSuccessPayload);
                 }
-                unique_identifier = parse_unique_identifier(field);
+                unique_identifier = parse_unique_identifier(field, version);
                 if unique_identifier.is_none() {
                     return Err(DecryptError::MalformedSuccessPayload);
                 }
@@ -463,13 +520,11 @@ fn parse_success_payload(
     })
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        _ => None,
-    })
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn assign_byte_string(field: &mut Option<SecretBytes>, item: &Item) -> Result<(), DecryptError> {
@@ -507,10 +562,7 @@ pub(crate) fn validate_request_payload(payload: &Structure) -> Result<(), Protoc
         }
 
         let valid = field.with_value(|value| match raw_tag {
-            UNIQUE_IDENTIFIER => matches!(
-                value,
-                ValueView::TextString(_) | ValueView::Enumeration(_) | ValueView::Integer(_)
-            ),
+            UNIQUE_IDENTIFIER => UniqueIdentifier::is_wire_encoding(&value),
             CRYPTOGRAPHIC_PARAMETERS => match value {
                 ValueView::Structure(parameters) => {
                     validate_cryptographic_parameters_view(&parameters).is_ok()
@@ -553,6 +605,8 @@ pub(crate) fn validate_request_payload(payload: &Structure) -> Result<(), Protoc
         }
     }
 
+    crate::cryptographic_parameters::validate_gcm_request(&payload.view())
+        .map_err(|_| invalid_request_payload())?;
     crate::multipart::validate_data_multipart_shape(
         has_data,
         has_correlation_value,
@@ -584,12 +638,7 @@ fn request_singleton_index(raw_tag: u32) -> Option<usize> {
 }
 
 fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

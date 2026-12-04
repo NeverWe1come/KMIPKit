@@ -109,6 +109,132 @@ impl EncryptRequest {
         self.cryptographic_parameters.as_ref()
     }
 
+    /// Returns the expected GCM IV length in bits when determined by this request.
+    #[must_use]
+    pub fn expected_gcm_iv_bits(&self) -> Option<i32> {
+        self.cryptographic_parameters
+            .as_ref()
+            .and_then(|parameters| {
+                crate::cryptographic_parameters::gcm_iv_length(
+                    &parameters.view(),
+                    self.iv_counter_nonce
+                        .as_ref()
+                        .map(|nonce| nonce.with_bytes(<[u8]>::len)),
+                )
+            })
+    }
+
+    /// Returns the expected server-generated GCM IV length in bits when this
+    /// request asks for `Random IV = true` without supplying an explicit
+    /// `IV/Counter/Nonce`.
+    #[must_use]
+    pub fn expected_gcm_random_iv_bits(&self) -> Option<i32> {
+        let initial_or_single =
+            self.correlation_value.is_none() || self.init_indicator == Some(true);
+        if !initial_or_single || self.iv_counter_nonce.is_some() {
+            return None;
+        }
+        self.cryptographic_parameters
+            .as_ref()
+            .and_then(|parameters| {
+                crate::cryptographic_parameters::gcm_random_iv_length(&parameters.view())
+            })
+    }
+
+    /// Returns whether this request initializes a multipart Encrypt operation
+    /// (`Init Indicator = true` and `Final Indicator` false or omitted).
+    #[must_use]
+    pub const fn is_multipart_init(&self) -> bool {
+        crate::multipart::is_multipart_init(self.init_indicator, self.final_indicator)
+    }
+
+    /// Returns whether this request finalizes a multipart Encrypt operation.
+    #[must_use]
+    pub const fn is_multipart_final(&self) -> bool {
+        self.correlation_value.is_some()
+            && matches!(self.final_indicator, Some(true))
+            && !matches!(self.init_indicator, Some(true))
+    }
+
+    /// Passes the caller-supplied multipart Correlation Value bytes without cloning.
+    pub fn inspect_correlation_value<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        self.correlation_value
+            .as_ref()
+            .map(|bytes| bytes.with_bytes(f))
+    }
+
+    /// Returns the configured GCM Authenticated Encryption Tag length in bytes
+    /// regardless of multipart framing.
+    #[must_use]
+    pub fn configured_gcm_tag_bytes(&self) -> Option<usize> {
+        self.cryptographic_parameters
+            .as_ref()
+            .and_then(|parameters| {
+                crate::cryptographic_parameters::gcm_tag_length_bytes(&parameters.view())
+            })
+    }
+
+    /// Returns the expected GCM Authenticated Encryption Tag length in bytes
+    /// when required for this request.
+    #[must_use]
+    pub fn expected_gcm_tag_bytes(&self) -> Option<usize> {
+        let context = crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        );
+        if context == crate::CryptographicOperationResponseContext::MultipartNonFinal {
+            return None;
+        }
+        self.configured_gcm_tag_bytes()
+    }
+
+    /// Returns the optional multipart Correlation Value Byte String.
+    #[must_use]
+    pub const fn correlation_value(&self) -> Option<&SecretBytes> {
+        self.correlation_value.as_ref()
+    }
+
+    /// Returns the optional caller-controlled Init Indicator.
+    #[must_use]
+    pub const fn init_indicator(&self) -> Option<bool> {
+        self.init_indicator
+    }
+
+    /// Returns the optional caller-controlled Final Indicator.
+    #[must_use]
+    pub const fn final_indicator(&self) -> Option<bool> {
+        self.final_indicator
+    }
+
+    /// Classifies this Encrypt request's multipart framing context.
+    #[must_use]
+    pub fn response_context(&self) -> crate::CryptographicOperationResponseContext {
+        crate::cryptographic_operation::response_context_from_framing(
+            self.correlation_value.is_some(),
+            self.init_indicator,
+            self.final_indicator,
+        )
+    }
+
+    pub(crate) fn validate_gcm_parameters(&self) -> Result<(), &'static str> {
+        self.cryptographic_parameters
+            .as_ref()
+            .map_or(Ok(()), |parameters| {
+                crate::cryptographic_parameters::validate_gcm_parameters(
+                    &parameters.view(),
+                    self.iv_counter_nonce
+                        .as_ref()
+                        .map(|bytes| bytes.with_bytes(<[u8]>::len)),
+                    None,
+                    self.correlation_value
+                        .as_ref()
+                        .is_some_and(|bytes| !bytes.with_bytes(<[u8]>::is_empty))
+                        && self.init_indicator != Some(true),
+                )
+            })
+    }
+
     /// Supplies typed Cryptographic Parameters for this request.
     #[must_use]
     pub fn with_typed_cryptographic_parameters(
@@ -181,6 +307,11 @@ impl EncryptRequest {
                 Some(parameters),
             )?
             .ok_or_else(invalid_request_payload)?;
+            let parameters = if self.iv_counter_nonce.is_none() {
+                crate::cryptographic_parameters::with_gcm_default_iv_length(parameters)?
+            } else {
+                parameters
+            };
             push(
                 &mut payload,
                 CRYPTOGRAPHIC_PARAMETERS,
@@ -315,7 +446,9 @@ impl EncryptResponse {
         }
 
         let parsed = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(EncryptError::MissingSuccessPayload)??;
         Ok(Self {
             result,
@@ -325,6 +458,128 @@ impl EncryptResponse {
             correlation_value: parsed.correlation_value,
             authenticated_encryption_tag: parsed.authenticated_encryption_tag,
         })
+    }
+
+    /// Converts one completed Encrypt response batch item and validates GCM
+    /// response invariants derived from the originating [`EncryptRequest`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError`] if standard Encrypt response parsing fails or if
+    /// GCM response IV/Tag requirements from `request` are violated.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &EncryptRequest,
+    ) -> Result<Self, EncryptError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_multipart_init_correlation(request.is_multipart_init())?;
+        response.validate_gcm_response_for_context(
+            request.response_context(),
+            request.expected_gcm_random_iv_bits(),
+            request.expected_gcm_iv_bits(),
+            request.expected_gcm_tag_bytes(),
+        )?;
+        Ok(response)
+    }
+
+    /// Validates that a successful response to a multipart Encrypt initialization
+    /// request includes a non-empty `Correlation Value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError::MalformedSuccessPayload`] if `requires_correlation`
+    /// is true on a successful response and `Correlation Value` is missing or empty.
+    pub fn validate_multipart_init_correlation(
+        &self,
+        requires_correlation: bool,
+    ) -> Result<(), EncryptError> {
+        crate::cryptographic_operation::validate_multipart_init_correlation_value(
+            self.result.status().raw(),
+            requires_correlation,
+            self.correlation_value.as_ref(),
+        )
+        .map_err(|_| EncryptError::MalformedSuccessPayload)
+    }
+
+    /// Validates GCM IV and Authenticated Encryption Tag presence, absence on
+    /// non-final multipart chunks, and byte lengths for a successful Encrypt response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError::MalformedSuccessPayload`] if a non-final multipart
+    /// response unexpectedly includes `Authenticated Encryption Tag`, or if
+    /// [`Self::validate_gcm_response`] fails.
+    #[doc(hidden)]
+    pub fn validate_gcm_response_for_context(
+        &self,
+        response_context: crate::CryptographicOperationResponseContext,
+        expected_random_iv_bits: Option<i32>,
+        expected_iv_bits: Option<i32>,
+        expected_tag_bytes: Option<usize>,
+    ) -> Result<(), EncryptError> {
+        if self.result.status().raw() == SUCCESS
+            && response_context == crate::CryptographicOperationResponseContext::MultipartNonFinal
+            && self.authenticated_encryption_tag.is_some()
+        {
+            return Err(EncryptError::MalformedSuccessPayload);
+        }
+        self.validate_gcm_response(
+            expected_random_iv_bits,
+            expected_iv_bits,
+            expected_tag_bytes,
+        )
+    }
+
+    /// Validates GCM IV and Authenticated Encryption Tag presence and byte
+    /// lengths for a successful Encrypt response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EncryptError::MalformedSuccessPayload`] if `Random IV = true`
+    /// requested a generated IV and it is missing/empty/wrong-sized, if a
+    /// returned IV has the wrong bit length, or if a required GCM Tag is
+    /// missing/empty/wrong-sized.
+    pub fn validate_gcm_response(
+        &self,
+        expected_random_iv_bits: Option<i32>,
+        expected_iv_bits: Option<i32>,
+        expected_tag_bytes: Option<usize>,
+    ) -> Result<(), EncryptError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        let check_iv_bits = |expected_bits: i32, iv: &SecretBytes| -> Result<(), EncryptError> {
+            let expected_bits = usize::try_from(expected_bits)
+                .map_err(|_| EncryptError::MalformedSuccessPayload)?;
+            let valid = iv.with_bytes(|bytes| {
+                !bytes.is_empty() && bytes.len().checked_mul(8) == Some(expected_bits)
+            });
+            valid
+                .then_some(())
+                .ok_or(EncryptError::MalformedSuccessPayload)
+        };
+        if let Some(expected_bits) = expected_random_iv_bits {
+            let iv = self
+                .iv_counter_nonce
+                .as_ref()
+                .ok_or(EncryptError::MalformedSuccessPayload)?;
+            check_iv_bits(expected_bits, iv)?;
+        } else if let Some(expected_bits) = expected_iv_bits
+            && let Some(iv) = self.iv_counter_nonce.as_ref()
+        {
+            check_iv_bits(expected_bits, iv)?;
+        }
+        if let Some(expected_bytes) = expected_tag_bytes {
+            let tag = self
+                .authenticated_encryption_tag
+                .as_ref()
+                .ok_or(EncryptError::MalformedSuccessPayload)?;
+            let valid = tag.with_bytes(|bytes| !bytes.is_empty() && bytes.len() == expected_bytes);
+            if !valid {
+                return Err(EncryptError::MalformedSuccessPayload);
+            }
+        }
+        Ok(())
     }
 
     /// Returns the exact KMIP operation result.
@@ -426,6 +681,7 @@ struct ParsedSuccessPayload {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<ParsedSuccessPayload, EncryptError> {
     let mut unique_identifier = None;
     let mut data = None;
@@ -439,7 +695,7 @@ fn parse_success_payload(
                 if unique_identifier.is_some() {
                     return Err(EncryptError::MalformedSuccessPayload);
                 }
-                unique_identifier = parse_unique_identifier(field);
+                unique_identifier = parse_unique_identifier(field, version);
                 if unique_identifier.is_none() {
                     return Err(EncryptError::MalformedSuccessPayload);
                 }
@@ -470,13 +726,11 @@ fn parse_success_payload(
     })
 }
 
-fn parse_unique_identifier(field: &Item) -> Option<UniqueIdentifier> {
-    field.with_value(|value| match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString(value.to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(*value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(*value)),
-        _ => None,
-    })
+fn parse_unique_identifier(
+    field: &Item,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_item_for_version(field, version)
 }
 
 fn assign_byte_string(field: &mut Option<SecretBytes>, item: &Item) -> Result<(), EncryptError> {
@@ -517,10 +771,7 @@ pub(crate) fn validate_request_payload(payload: &Structure) -> Result<(), Protoc
         }
 
         let valid = field.with_value(|value| match raw_tag {
-            UNIQUE_IDENTIFIER => matches!(
-                value,
-                ValueView::TextString(_) | ValueView::Enumeration(_) | ValueView::Integer(_)
-            ),
+            UNIQUE_IDENTIFIER => UniqueIdentifier::is_wire_encoding(&value),
             CRYPTOGRAPHIC_PARAMETERS => match value {
                 ValueView::Structure(parameters) => {
                     validate_cryptographic_parameters_view(&parameters).is_ok()
@@ -560,6 +811,8 @@ pub(crate) fn validate_request_payload(payload: &Structure) -> Result<(), Protoc
         }
     }
 
+    crate::cryptographic_parameters::validate_gcm_request(&payload.view())
+        .map_err(|_| invalid_request_payload())?;
     crate::multipart::validate_data_multipart_shape(
         has_data,
         has_correlation_value,
@@ -590,12 +843,7 @@ fn request_singleton_index(raw_tag: u32) -> Option<usize> {
 }
 
 fn unique_identifier_value(identifier: UniqueIdentifier) -> Value {
-    match identifier {
-        UniqueIdentifier::TextString(value) => Value::text_string(value),
-        UniqueIdentifier::Enumeration(value) => Value::enumeration(value),
-        UniqueIdentifier::Integer(value) => Value::integer(value),
-        UniqueIdentifier::Identifier(value) => Value::identifier(value),
-    }
+    identifier.into_value()
 }
 
 fn push(payload: &mut Structure, raw_tag: u32, value: Value) -> Result<(), ProtocolError> {

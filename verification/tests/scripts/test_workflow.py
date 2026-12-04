@@ -214,18 +214,29 @@ class WorkflowContractTests(unittest.TestCase):
         push = re.search(r"(?ms)^  push:\s*\n(.*?)(?=^  [a-z][\w-]*:|\Z)", trigger.group(1))
         self.assertIsNotNone(push, "The workflow must run on release pushes.")
         self.assertRegex(push.group(1), r"(?m)^\s+- release/1\.0\.0$")
+        self.assertRegex(push.group(1), r"(?m)^\s+- release/1\.0\.0-review$")
 
         for job_id in self.RELEASE_EVIDENCE_JOB_IDS:
             job = self.require_job(contents, job_id)
             self.assertIn("github.event_name == 'push'", job, job_id)
             self.assertIn("github.ref == 'refs/heads/release/1.0.0'", job, job_id)
+            self.assertIn("github.ref == 'refs/heads/release/1.0.0-review'", job, job_id)
 
         release_job = self.require_job(contents, "release-summary")
         self.assertIn("environment: release-evidence", release_job)
         self.assertRegex(release_job, r"(?ms)^    permissions:\n      actions: read\n      contents: read$")
+        self.assertIn("github.ref == 'refs/heads/release/1.0.0'", release_job)
+        self.assertIn("github.ref == 'refs/heads/release/1.0.0-review'", release_job)
+        self.assertIn("github.ref_protected == true", release_job)
         self.assertIn("permission-administration: read", release_job)
-        self.assertIn("branches/release%2F1.0.0/protection", release_job)
-        self.assertIn("PROFILE_EVIDENCE_MANIFEST", release_job)
+        self.assertIn("PROFILE_EVIDENCE_BRANCH: ${{ github.ref_name }}", release_job)
+        self.assertIn('branches/${encoded_branch}/protection', release_job)
+        self.assertIn("CI_NEEDS_JSON: ${{ toJSON(needs) }}", release_job)
+        self.assertIn(
+            "CI_BRANCH_PROTECTION_JSON: ${{ steps.branch-protection.outputs.policy_json }}",
+            release_job,
+        )
+        self.assertNotIn("PROFILE_EVIDENCE_MANIFEST", release_job)
         self.assertIn("PROFILE_EVIDENCE_GITHUB_TOKEN: ${{ github.token }}", release_job)
         self.assertIn(
             "PROFILE_EVIDENCE_BRANCH_PROTECTION_TOKEN: ${{ steps.branch-protection-token.outputs.token }}",
@@ -248,6 +259,23 @@ class WorkflowContractTests(unittest.TestCase):
             "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # actions/create-github-app-token v3.2.0",
             release_job,
         )
+
+    def test_protected_release_pull_request_aggregate_uses_ci_only_premerge_evidence(self) -> None:
+        contents = self.require_workflow()
+        job = self.require_job(contents, "pull-request-release-summary")
+        self.assertIn("name: Profile evidence / protected release aggregate", job)
+        self.assertIn("github.event_name == 'pull_request'", job)
+        self.assertIn("github.event.pull_request.base.ref == 'release/1.0.0-review'", job)
+        self.assertIn("github.event.pull_request.base.repo.full_name == 'NeverWe1come/KMIPKit'", job)
+        self.assertIn("github.event.pull_request.head.repo.full_name == 'NeverWe1come/KMIPKit'", job)
+        self.assertIn("needs.impact-plan.outputs.full == 'true'", job)
+        self.assertIn("CI_NEEDS_JSON: ${{ toJSON(needs) }}", job)
+        self.assertIn("Record pre-merge release evidence boundary", job)
+        self.assertIn("Live branch-protection policy is verified", job)
+        self.assertNotIn("environment: release-evidence", job)
+        self.assertNotIn("secrets.", job)
+        self.assertNotIn("actions/create-github-app-token", job)
+        self.assertNotIn("administration:", job)
 
     def test_push_coverage_uses_the_webhook_before_sha(self) -> None:
         contents = self.require_workflow()

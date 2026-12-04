@@ -570,6 +570,8 @@ pub enum OperationCode {
     SetAttribute = 0x0000_0031,
     /// `SET_ENDPOINT_ROLE` (`0x0000_0032`)
     SetEndpointRole = 0x0000_0032,
+    /// `PKCS#11` (`0x0000_0033`)
+    Pkcs11 = 0x0000_0033,
     /// `INTEROP` (`0x0000_0034`)
     Interop = 0x0000_0034,
     /// `RE_PROVISION` (`0x0000_0035`)
@@ -586,17 +588,31 @@ pub enum OperationCode {
     Process = 0x0000_003A,
     /// `PING` (`0x0000_003B`)
     Ping = 0x0000_003B,
-    /// `KEM_ENCRYPT` (`0x0000_003C`)
-    KemEncrypt = 0x0000_003C,
-    /// `KEM_DECRYPT` (`0x0000_003D`)
-    KemDecrypt = 0x0000_003D,
+    /// `CREATE_GROUP` (`0x0000_003C`, KMIP 3.0)
+    CreateGroup = 0x0000_003C,
+    /// `OBLITERATE` (`0x0000_003D`, KMIP 3.0)
+    Obliterate = 0x0000_003D,
+    /// `CREATE_USER` (`0x0000_003E`, KMIP 3.0)
+    CreateUser = 0x0000_003E,
+    /// `CREATE_CREDENTIAL` (`0x0000_003F`, KMIP 3.0)
+    CreateCredential = 0x0000_003F,
+    /// `DEACTIVATE` (`0x0000_0040`, KMIP 3.0)
+    Deactivate = 0x0000_0040,
     /// `ENCAPSULATE` (`0x0000_0041`, KMIP 3.0)
     Encapsulate = 0x0000_0041,
     /// `DECAPSULATE` (`0x0000_0042`, KMIP 3.0)
     Decapsulate = 0x0000_0042,
 }
 
+#[allow(non_upper_case_globals)]
 impl OperationCode {
+    /// Former name of `CreateGroup`; KMIP 3.0 §11.37 assigns `0x3C` to Create Group.
+    #[deprecated(note = "use OperationCode::CreateGroup (KMIP 3.0 §11.37)")]
+    pub const KemEncrypt: Self = Self::CreateGroup;
+    /// Former name of `Obliterate`; KMIP 3.0 §11.37 assigns `0x3D` to Obliterate.
+    #[deprecated(note = "use OperationCode::Obliterate (KMIP 3.0 §11.37)")]
+    pub const KemDecrypt: Self = Self::Obliterate;
+
     /// Returns the 32-bit enumeration value.
     #[inline]
     #[must_use]
@@ -660,6 +676,7 @@ impl OperationCode {
             0x0000_0030 => Some(Self::AdjustAttribute),
             0x0000_0031 => Some(Self::SetAttribute),
             0x0000_0032 => Some(Self::SetEndpointRole),
+            0x0000_0033 => Some(Self::Pkcs11),
             0x0000_0034 => Some(Self::Interop),
             0x0000_0035 => Some(Self::ReProvision),
             0x0000_0036 => Some(Self::SetDefaults),
@@ -668,8 +685,11 @@ impl OperationCode {
             0x0000_0039 => Some(Self::QueryAsynchronousRequests),
             0x0000_003A => Some(Self::Process),
             0x0000_003B => Some(Self::Ping),
-            0x0000_003C => Some(Self::KemEncrypt),
-            0x0000_003D => Some(Self::KemDecrypt),
+            0x0000_003C => Some(Self::CreateGroup),
+            0x0000_003D => Some(Self::Obliterate),
+            0x0000_003E => Some(Self::CreateUser),
+            0x0000_003F => Some(Self::CreateCredential),
+            0x0000_0040 => Some(Self::Deactivate),
             _ => None,
         }
     }
@@ -690,7 +710,10 @@ pub enum ObjectTypeCode {
     PrivateKey = 0x0000_0004,
     /// `Split Key` (`0x0000_0005`)
     SplitKey = 0x0000_0005,
-    /// `Template` (`0x0000_0006`)
+    /// `Template` (`0x0000_0006`), a KMIP 1.x object type.
+    ///
+    /// KMIP 2.0, 2.1 and 3.0 list `0x0000_0006` as `(Reserved)`.
+    #[deprecated(note = "KMIP 2.0, 2.1 and 3.0 reserve Object Type 0x00000006")]
     Template = 0x0000_0006,
     /// `Secret Data` (`0x0000_0007`)
     SecretData = 0x0000_0007,
@@ -704,6 +727,14 @@ pub enum ObjectTypeCode {
     UserObject = 0x0000_000B,
     /// `Group Object (KMIP 3.0+)` (`0x0000_000C`)
     GroupObject = 0x0000_000C,
+    /// `Password Credential (KMIP 3.0+)` (`0x0000_000D`)
+    PasswordCredential = 0x0000_000D,
+    /// `Device Credential (KMIP 3.0+)` (`0x0000_000E`)
+    DeviceCredential = 0x0000_000E,
+    /// `One Time Password Credential (KMIP 3.0+)` (`0x0000_000F`)
+    OneTimePasswordCredential = 0x0000_000F,
+    /// `Hashed Password Credential (KMIP 3.0+)` (`0x0000_0010`)
+    HashedPasswordCredential = 0x0000_0010,
 }
 
 impl ObjectTypeCode {
@@ -723,6 +754,7 @@ impl ObjectTypeCode {
             0x0000_0003 => Some(Self::PublicKey),
             0x0000_0004 => Some(Self::PrivateKey),
             0x0000_0005 => Some(Self::SplitKey),
+            #[allow(deprecated)]
             0x0000_0006 => Some(Self::Template),
             0x0000_0007 => Some(Self::SecretData),
             0x0000_0008 => Some(Self::OpaqueObject),
@@ -730,6 +762,10 @@ impl ObjectTypeCode {
             0x0000_000A => Some(Self::CertificateRequest),
             0x0000_000B => Some(Self::UserObject),
             0x0000_000C => Some(Self::GroupObject),
+            0x0000_000D => Some(Self::PasswordCredential),
+            0x0000_000E => Some(Self::DeviceCredential),
+            0x0000_000F => Some(Self::OneTimePasswordCredential),
+            0x0000_0010 => Some(Self::HashedPasswordCredential),
             _ => None,
         }
     }
@@ -776,7 +812,7 @@ impl KeyLifecycleState {
     }
 }
 
-/// Post-Quantum Cryptography (PQC) KEM Algorithm Enumeration codes (OASIS Table 573 / Tag 0x4201C3).
+/// KMIP 3.0 KEM Algorithm Enumeration codes (§11.26, Table 572; Tag `0x4201C3`).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u32)]
 pub enum KemAlgorithmCode {
@@ -784,14 +820,11 @@ pub enum KemAlgorithmCode {
     Rsasve = 0x0000_0001,
     /// `DHKEM` (`0x0000_0002`)
     Dhkem = 0x0000_0002,
-    /// `ML-KEM` (`0x0000_0003`)
+    /// `MLKEM` (`0x0000_0003`)
+    ///
+    /// The parameter set (ML-KEM-512/768/1024) is carried by the Cryptographic
+    /// Algorithm, not by the KEM Algorithm.
     Mlkem = 0x0000_0003,
-    /// `ML-KEM-512 (FIPS 203)` (`0x0000_0004`)
-    MlKem512 = 0x0000_0004,
-    /// `ML-KEM-768 (FIPS 203)` (`0x0000_0005`)
-    MlKem768 = 0x0000_0005,
-    /// `ML-KEM-1024 (FIPS 203)` (`0x0000_0006`)
-    MlKem1024 = 0x0000_0006,
 }
 
 impl KemAlgorithmCode {
@@ -809,33 +842,40 @@ impl KemAlgorithmCode {
             0x0000_0001 => Some(Self::Rsasve),
             0x0000_0002 => Some(Self::Dhkem),
             0x0000_0003 => Some(Self::Mlkem),
-            0x0000_0004 => Some(Self::MlKem512),
-            0x0000_0005 => Some(Self::MlKem768),
-            0x0000_0006 => Some(Self::MlKem1024),
             _ => None,
         }
     }
 }
 
-/// KMIP 3.0 Ephemeral Enumeration codes (Tag `0x420154`).
+/// KMIP 3.0 Ephemeral Enumeration codes (§11.21, Table 565; Tag `0x420154`).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u32)]
 pub enum EphemeralMode {
-    /// Legacy variant name. KMIP 3.0 uses this value to omit Data.
-    No = 0x0000_0001,
-    /// Legacy variant name. KMIP 3.0 uses this value for an empty response payload.
-    Immediate = 0x0000_0002,
-    /// Legacy variant name. KMIP 3.0 uses this value to retain only Unique Identifier.
-    RetainOnFailure = 0x0000_0003,
+    /// `Data`: omits Data from the response payload.
+    Data = 0x0000_0001,
+    /// `Empty`: returns an empty response payload.
+    Empty = 0x0000_0002,
+    /// `Unique Identifier`: retains only Unique Identifier in the response payload.
+    UniqueIdentifier = 0x0000_0003,
 }
 
+#[allow(non_upper_case_globals)]
 impl EphemeralMode {
     /// Omits Data from the response payload.
-    pub const DATA: Self = Self::No;
+    pub const DATA: Self = Self::Data;
     /// Omits all fields from the response payload.
-    pub const EMPTY: Self = Self::Immediate;
+    pub const EMPTY: Self = Self::Empty;
     /// Retains only Unique Identifier in the response payload.
-    pub const UNIQUE_IDENTIFIER: Self = Self::RetainOnFailure;
+    pub const UNIQUE_IDENTIFIER: Self = Self::UniqueIdentifier;
+    /// Former non-normative name of [`EphemeralMode::Data`].
+    #[deprecated(note = "use EphemeralMode::Data (KMIP 3.0 §11.21)")]
+    pub const No: Self = Self::Data;
+    /// Former non-normative name of [`EphemeralMode::Empty`].
+    #[deprecated(note = "use EphemeralMode::Empty (KMIP 3.0 §11.21)")]
+    pub const Immediate: Self = Self::Empty;
+    /// Former non-normative name of [`EphemeralMode::UniqueIdentifier`].
+    #[deprecated(note = "use EphemeralMode::UniqueIdentifier (KMIP 3.0 §11.21)")]
+    pub const RetainOnFailure: Self = Self::UniqueIdentifier;
 
     /// Returns the 32-bit enumeration value.
     #[inline]
@@ -848,9 +888,9 @@ impl EphemeralMode {
     #[must_use]
     pub const fn from_u32(raw: u32) -> Option<Self> {
         match raw {
-            0x0000_0001 => Some(Self::No),
-            0x0000_0002 => Some(Self::Immediate),
-            0x0000_0003 => Some(Self::RetainOnFailure),
+            0x0000_0001 => Some(Self::Data),
+            0x0000_0002 => Some(Self::Empty),
+            0x0000_0003 => Some(Self::UniqueIdentifier),
             _ => None,
         }
     }

@@ -5,8 +5,8 @@ use std::fmt;
 
 use kmipkit_ttlv::{Structure, StructureView, Value};
 
+use crate::UniqueIdentifier;
 use crate::asynchronous::{is_success, item, model_error};
-use crate::attribute::copy_text_string;
 use crate::{
     AttributeReference, KmipOperationResult, ProtocolCauseCategory, ProtocolError,
     ProtocolErrorKind, ResponseBatchItemView, ResultMessage, ResultValidationError,
@@ -58,7 +58,7 @@ impl AdjustmentType {
 /// does not apply the adjustment locally or synthesize a default value.
 #[derive(Debug)]
 pub struct AdjustAttributeRequest {
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
     attribute_reference: AttributeReference,
     adjustment_type: AdjustmentType,
     adjustment_value: Option<Value>,
@@ -75,7 +75,7 @@ impl AdjustAttributeRequest {
         adjustment_value: Option<Value>,
     ) -> Self {
         Self {
-            unique_identifier,
+            unique_identifier: unique_identifier.map(UniqueIdentifier::TextString),
             attribute_reference,
             adjustment_type,
             adjustment_value,
@@ -85,7 +85,23 @@ impl AdjustAttributeRequest {
     /// Returns the optional exact Unique Identifier.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Replaces the Unique Identifier with an exact wire encoding, such as
+    /// [`UniqueIdentifier::id_placeholder`] or a KMIP 3.0 Identifier.
+    #[must_use]
+    pub fn with_unique_identifier(mut self, unique_identifier: UniqueIdentifier) -> Self {
+        self.unique_identifier = Some(unique_identifier);
+        self
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 
     /// Returns the exact Attribute Reference selected by the caller.
@@ -126,7 +142,7 @@ impl AdjustAttributeRequest {
             payload
                 .try_push(item(
                     UNIQUE_IDENTIFIER,
-                    Value::text_string(unique_identifier.clone()),
+                    unique_identifier.clone().into_value(),
                 )?)
                 .map_err(model_error)?;
         }
@@ -155,7 +171,7 @@ impl AdjustAttributeRequest {
 #[derive(Debug)]
 pub struct AdjustAttributeResponse {
     result: KmipOperationResult,
-    unique_identifier: Option<String>,
+    unique_identifier: Option<UniqueIdentifier>,
 }
 
 impl AdjustAttributeResponse {
@@ -190,8 +206,9 @@ impl AdjustAttributeResponse {
             });
         }
 
+        let version = item.protocol_version();
         let unique_identifier = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| parse_success_payload(&payload, version))
             .ok_or(AdjustAttributeError::MissingSuccessPayload)??;
 
         Ok(Self {
@@ -211,7 +228,15 @@ impl AdjustAttributeResponse {
     /// Non-success results return `None`.
     #[must_use]
     pub fn unique_identifier(&self) -> Option<&str> {
-        self.unique_identifier.as_deref()
+        self.unique_identifier
+            .as_ref()
+            .and_then(UniqueIdentifier::as_text)
+    }
+
+    /// Returns the optional Unique Identifier with its exact wire encoding.
+    #[must_use]
+    pub const fn unique_identifier_value(&self) -> Option<&UniqueIdentifier> {
+        self.unique_identifier.as_ref()
     }
 }
 
@@ -265,18 +290,10 @@ impl Error for AdjustAttributeError {
     }
 }
 
-fn parse_success_payload(payload: &StructureView<'_>) -> Result<String, AdjustAttributeError> {
-    let fields = payload.children();
-    if fields.len() != 1 {
-        return Err(AdjustAttributeError::MalformedSuccessPayload);
-    }
-    let field = fields
-        .first()
-        .ok_or(AdjustAttributeError::MalformedSuccessPayload)?;
-    if field.tag().raw() != UNIQUE_IDENTIFIER {
-        return Err(AdjustAttributeError::MalformedSuccessPayload);
-    }
-    field
-        .with_value(|value| copy_text_string(&value))
+fn parse_success_payload(
+    payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
+) -> Result<UniqueIdentifier, AdjustAttributeError> {
+    crate::attribute::parse_single_uid_response_payload(payload, version)
         .ok_or(AdjustAttributeError::MalformedSuccessPayload)
 }

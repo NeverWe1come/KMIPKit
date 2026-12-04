@@ -61,7 +61,7 @@ def test_modify_attribute_builder_preserves_optional_current_and_required_new(
     assert calls == [
         (
             "kmipkit_client_batch_item_modify_attribute",
-            (None, None, new_handle),
+            (None, extensions.ffi.NULL, new_handle),
             (),
         ),
         (

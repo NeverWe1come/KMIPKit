@@ -513,3 +513,58 @@ fn normative_json_wire_samples_decode_and_emit_equivalent_profile_documents() {
         );
     }
 }
+
+#[test]
+fn attribute_reference_enumeration_accepts_tag_names_and_kmip30_derivation_link_alias() {
+    let attr_ref = decode(
+        br#"{"tag":"AttributeReference","type":"Enumeration","value":"ActivationDate"}"#,
+        &CodecLimits::defaults(),
+    )
+    .unwrap();
+    assert_eq!(attr_ref.tag().raw(), 0x0042_013B);
+    assert!(
+        attr_ref.with_value(|v| matches!(v, kmipkit_ttlv::ValueView::Enumeration(&0x0042_0001)))
+    );
+
+    let link_item = decode(
+        br#"{"tag":"DerivationObjectLink","type":"Reference","value":"base-key"}"#,
+        &CodecLimits::defaults(),
+    )
+    .unwrap();
+    assert_eq!(link_item.tag().raw(), 0x0042_0192);
+}
+
+#[test]
+fn datetime_with_fractional_seconds_and_offset_decodes_as_utc() {
+    let frac = decode(
+        br#"{"tag":"ActivationDate","type":"DateTime","value":"2016-01-04T11:47:46.123Z"}"#,
+        &CodecLimits::defaults(),
+    )
+    .unwrap();
+    let utc = decode(
+        br#"{"tag":"ActivationDate","type":"DateTime","value":"2016-01-04T11:47:46Z"}"#,
+        &CodecLimits::defaults(),
+    )
+    .unwrap();
+    let offset = decode(
+        br#"{"tag":"ActivationDate","type":"DateTime","value":"2016-01-04T12:47:46+01:00"}"#,
+        &CodecLimits::defaults(),
+    )
+    .unwrap();
+    frac.with_value(|a| {
+        utc.with_value(|b| match (a, b) {
+            (kmipkit_ttlv::ValueView::DateTime(x), kmipkit_ttlv::ValueView::DateTime(y)) => {
+                assert_eq!(x, y);
+            }
+            _ => panic!("expected DateTime"),
+        });
+    });
+    offset.with_value(|a| {
+        utc.with_value(|b| match (a, b) {
+            (kmipkit_ttlv::ValueView::DateTime(x), kmipkit_ttlv::ValueView::DateTime(y)) => {
+                assert_eq!(x, y);
+            }
+            _ => panic!("expected DateTime"),
+        });
+    });
+}

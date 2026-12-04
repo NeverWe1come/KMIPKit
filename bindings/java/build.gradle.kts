@@ -35,6 +35,12 @@ version = "1.0.0"
 description = "KMIPKit Java 17 bindings, version 1.0.0 (unreleased)"
 
 repositories {
+    // GitHub-hosted CI runners can hit transient Maven Central rate limits.
+    // Google's documented Maven Central mirror serves the same coordinates.
+    maven {
+        name = "googleMavenCentralMirror"
+        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+    }
     mavenCentral()
 }
 

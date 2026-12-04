@@ -106,6 +106,38 @@ pub struct kmipkit_server_request_dispatcher_t {
 pub struct kmipkit_profile_readiness_t {
     _private: [u8; 0],
 }
+#[repr(C)]
+pub struct kmipkit_fluent_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_protection_storage_masks_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_attribute_set_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_key_wrapping_specification_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_one_time_password_credential_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_derivation_parameters_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_defaults_information_builder_t {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct kmipkit_async_request_entry_t {
+    _private: [u8; 0],
+}
 
 /// Common result fields for one explicit asynchronous follow-up operation.
 #[repr(C)]
@@ -142,6 +174,25 @@ pub struct kmipkit_client_async_operation_response_v1_t {
     pub has_response_payload: u32,
     pub reserved: u32,
     pub response_payload_member_count: u64,
+}
+/// Fixed-width typed view of one Query Asynchronous Requests entry (Table 286).
+/// Borrowed byte spans remain valid only while the entry handle is open.
+#[repr(C)]
+#[derive(Default)]
+pub struct kmipkit_async_request_entry_v1_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub operation: u32,
+    pub processing_stage: u32,
+    pub submission_date: i64,
+    pub has_result_status: u32,
+    pub result_status: u32,
+    pub has_result_reason: u32,
+    pub result_reason: u32,
+    pub has_batch_item: u32,
+    pub has_result_message: u32,
+    pub asynchronous_correlation_value: kmipkit_byte_span_v1_t,
+    pub result_message: kmipkit_byte_span_v1_t,
 }
 #[repr(C)]
 pub struct kmipkit_usage_allocation_context_t {
@@ -730,6 +781,8 @@ pub const KMIPKIT_UNIQUE_IDENTIFIER_KIND_TEXT_STRING: u32 = 1;
 pub const KMIPKIT_UNIQUE_IDENTIFIER_KIND_ENUMERATION: u32 = 2;
 pub const KMIPKIT_UNIQUE_IDENTIFIER_KIND_INTEGER: u32 = 3;
 pub const KMIPKIT_UNIQUE_IDENTIFIER_KIND_IDENTIFIER: u32 = 4;
+pub const KMIPKIT_UNIQUE_IDENTIFIER_KIND_REFERENCE: u32 = 5;
+pub const KMIPKIT_UNIQUE_IDENTIFIER_KIND_NAME_REFERENCE: u32 = 6;
 
 /// One explicitly encoded transport certificate, key, or revocation input.
 #[repr(C)]
@@ -877,6 +930,72 @@ pub struct kmipkit_cryptographic_parameters_fields_v2_t {
     pub input_key_material_length: u64,
 }
 
+/// Versioned input/output for constructing KMIP 3.0 Cryptographic Parameters.
+/// Appends KMIP 3.0 Internal, External Mu, and Random fields without altering v2.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct kmipkit_cryptographic_parameters_fields_v3_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub block_cipher_mode_present: u8,
+    pub block_cipher_mode: u32,
+    pub padding_method_present: u8,
+    pub padding_method: u32,
+    pub hashing_algorithm_present: u8,
+    pub hashing_algorithm: u32,
+    pub key_role_type_present: u8,
+    pub key_role_type: u32,
+    pub digital_signature_algorithm_present: u8,
+    pub digital_signature_algorithm: u32,
+    pub cryptographic_algorithm_present: u8,
+    pub cryptographic_algorithm: u32,
+    pub random_iv_present: u8,
+    pub random_iv: u8,
+    pub iv_length_present: u8,
+    pub iv_length: i32,
+    pub tag_length_present: u8,
+    pub tag_length: i32,
+    pub fixed_field_length_present: u8,
+    pub fixed_field_length: i32,
+    pub invocation_field_length_present: u8,
+    pub invocation_field_length: i32,
+    pub counter_length_present: u8,
+    pub counter_length: i32,
+    pub initial_counter_value_present: u8,
+    pub initial_counter_value: i32,
+    pub salt_length_present: u8,
+    pub salt_length: i32,
+    pub mask_generator_present: u8,
+    pub mask_generator: u32,
+    pub mask_generator_hashing_algorithm_present: u8,
+    pub mask_generator_hashing_algorithm: u32,
+    pub p_source_present: u8,
+    pub p_source: *const u8,
+    pub p_source_length: u64,
+    pub trailer_field_present: u8,
+    pub trailer_field: i32,
+    pub kem_algorithm_present: u8,
+    pub kem_algorithm: u32,
+    pub deterministic_present: u8,
+    pub deterministic: u8,
+    pub context_string_present: u8,
+    pub context_string: *const u8,
+    pub context_string_length: u64,
+    pub seed_present: u8,
+    pub seed: *const u8,
+    pub seed_length: u64,
+    pub input_key_material_present: u8,
+    pub input_key_material: *const u8,
+    pub input_key_material_length: u64,
+    pub internal_present: u8,
+    pub internal: u8,
+    pub external_mu_present: u8,
+    pub external_mu: u8,
+    pub random_present: u8,
+    pub random: *const u8,
+    pub random_length: u64,
+}
+
 /// Caller-owned object state for one request batch item.
 #[repr(C)]
 pub struct kmipkit_profile_object_state_v1_t {
@@ -1020,6 +1139,36 @@ pub struct kmipkit_s2c_capabilities_v2_t {
     pub extension_information: *const *mut kmipkit_extension_information_t,
     pub extension_information_count: u32,
     pub reserved: u32,
+}
+
+/// S2C Query capabilities (ABI version 3) exposing all KMIP 2.1/3.0 Query fields.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct kmipkit_s2c_capabilities_v3_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub base: kmipkit_s2c_capabilities_v2_t,
+    pub server_information: *mut kmipkit_ttlv_structure_t,
+    pub application_namespaces: *const kmipkit_byte_span_v1_t,
+    pub application_namespaces_count: u32,
+    pub attestation_types_count: u32,
+    pub attestation_types: *const u32,
+    pub rng_parameters: *const *mut kmipkit_ttlv_structure_t,
+    pub rng_parameters_count: u32,
+    pub profile_information_count: u32,
+    pub profile_information: *const *mut kmipkit_ttlv_structure_t,
+    pub validation_information: *const *mut kmipkit_ttlv_structure_t,
+    pub validation_information_count: u32,
+    pub capability_information_count: u32,
+    pub capability_information: *const *mut kmipkit_ttlv_structure_t,
+    pub client_registration_methods: *const u32,
+    pub client_registration_methods_count: u32,
+    pub reserved: u32,
+    pub defaults_information: *mut kmipkit_ttlv_structure_t,
+    pub protection_storage_masks: *mut kmipkit_ttlv_structure_t,
+    pub credential_information: *const *mut kmipkit_ttlv_structure_t,
+    pub credential_information_count: u32,
+    pub reserved2: u32,
 }
 
 /// Operation result populated by C application callbacks for Server-to-Client operations (ABI version 1).
@@ -1375,6 +1524,80 @@ pub struct kmipkit_server_request_handler_v6_t {
             item_view: *const kmipkit_server_request_item_view_v1_t,
             query_function_flags: u32,
             out_capabilities: *mut kmipkit_s2c_capabilities_v2_t,
+            out_result: *mut kmipkit_s2c_operation_result_v1_t,
+        ) -> u32,
+    >,
+}
+
+/// S2C handler (ABI version 7) extending v6 with v3 Query capabilities and
+/// exact Unique Identifier encoding for Notify.
+#[derive(Clone, Copy)]
+#[repr(C)]
+#[allow(clippy::type_complexity)]
+pub struct kmipkit_server_request_handler_v7_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub base: kmipkit_server_request_handler_v6_t,
+    pub handle_query_v3: Option<
+        unsafe extern "C" fn(
+            user_data: *mut core::ffi::c_void,
+            item_view: *const kmipkit_server_request_item_view_v1_t,
+            query_function_flags: u32,
+            out_capabilities: *mut kmipkit_s2c_capabilities_v3_t,
+            out_result: *mut kmipkit_s2c_operation_result_v1_t,
+        ) -> u32,
+    >,
+    pub handle_notify_v2: Option<
+        unsafe extern "C" fn(
+            user_data: *mut core::ffi::c_void,
+            item_view: *const kmipkit_server_request_item_view_v1_t,
+            unique_identifier: *const kmipkit_unique_identifier_v1_t,
+            attributes_ttlv_data: *const u8,
+            attributes_ttlv_length: u64,
+            deleted_references_ttlv_data: *const u8,
+            deleted_references_ttlv_length: u64,
+            out_result: *mut kmipkit_s2c_operation_result_v1_t,
+        ) -> u32,
+    >,
+}
+
+/// An ordered native field for nested structures and attributes in the C fluent API.
+#[repr(C)]
+pub struct kmipkit_fluent_field_v1_t {
+    pub tag: u32,
+    pub item_type: u32,
+    pub number: i64,
+    pub bytes: kmipkit_byte_span_v1_t,
+    pub children: *const Self,
+    pub child_count: u64,
+}
+
+/// S2C v8 handler with optional transaction callbacks for Undo batches.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct kmipkit_server_request_handler_v8_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub base: kmipkit_server_request_handler_v7_t,
+    pub begin_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void) -> u8>,
+    pub commit_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void)>,
+    pub rollback_undo_batch: Option<unsafe extern "C" fn(user_data: *mut core::ffi::c_void)>,
+}
+
+/// S2C v9 handler passing the full list of raw `QueryFunction` codes without 32-bit truncation.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct kmipkit_server_request_handler_v9_t {
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub base: kmipkit_server_request_handler_v8_t,
+    pub handle_query_v4: Option<
+        unsafe extern "C" fn(
+            user_data: *mut core::ffi::c_void,
+            item_view: *const kmipkit_server_request_item_view_v1_t,
+            query_functions: *const u32,
+            query_function_count: u64,
+            out_capabilities: *mut kmipkit_s2c_capabilities_v3_t,
             out_result: *mut kmipkit_s2c_operation_result_v1_t,
         ) -> u32,
     >,

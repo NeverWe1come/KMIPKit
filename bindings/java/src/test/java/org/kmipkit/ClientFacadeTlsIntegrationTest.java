@@ -53,6 +53,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.kmipkit.extensions.AttributeReference;
 import org.kmipkit.extensions.AsyncOperationOutcome;
 import org.kmipkit.extensions.AsyncPollResponse;
+import org.kmipkit.extensions.AsyncRequestEntry;
 import org.kmipkit.extensions.BatchOutcomeKind;
 import org.kmipkit.extensions.Client;
 import org.kmipkit.extensions.ClientBatch;
@@ -63,6 +64,7 @@ import org.kmipkit.extensions.ClientConfiguration;
 import org.kmipkit.extensions.ClientExtensionRegistry;
 import org.kmipkit.extensions.ExtensionRegistryLimits;
 import org.kmipkit.extensions.ProtocolVersion;
+import org.kmipkit.extensions.QueryAsyncRequestsRequest;
 import org.kmipkit.extensions.RegisterRequest;
 import org.kmipkit.extensions.RevocationReason;
 import org.kmipkit.extensions.RevokeRequest;
@@ -194,7 +196,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create().ordered(true);
+                ClientBatch batch = ClientBatch.create().ordered(true).addErrorContinuationValue(1L);
                 TtlvStructure createAttributes = TtlvStructure.create();
                 TtlvStructure rekeyAttributes = rekeyRequestStructure(
                         0x4200fd,
@@ -230,14 +232,14 @@ final class ClientFacadeTlsIntegrationTest {
             batch.add(ClientBatchItem.check(UniqueIdentifier.integer(-7), null, null, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(2)));
             batch.add(ClientBatchItem.get(
-                    UniqueIdentifier.textString("get-text"), 0xf1234567L,
-                    0xf1234568L, 0xf1234569L, null)
+                    UniqueIdentifier.textString("get-text"), 0x81234567L,
+                    0xf1234568L, 0x81234569L, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(3)));
             batch.add(ClientBatchItem.get(UniqueIdentifier.integer(-7), null, null, null, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(4)));
             batch.add(ClientBatchItem.export(
-                    UniqueIdentifier.textString("export-text"), 0xfedcba98L,
-                    0xfedcba99L, 0xfedcba9aL, null)
+                    UniqueIdentifier.textString("export-text"), 0x8edcba98L,
+                    0xfedcba99L, 0x8edcba9aL, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(5)));
             batch.add(ClientBatchItem.export(UniqueIdentifier.integer(-7), null, null, null, null)
                     .withUniqueBatchItemId(uniqueBatchItemId(6)));
@@ -379,9 +381,9 @@ final class ClientFacadeTlsIntegrationTest {
                 structure(0x420079,
                         item(0x420094, TtlvItemType.TextString.code(),
                                 "get-text".getBytes(StandardCharsets.UTF_8)),
-                        enumeration(0x420042, 0xf1234567),
+                        enumeration(0x420042, 0x81234567),
                         enumeration(0x4200f8, 0xf1234568),
-                        enumeration(0x420041, 0xf1234569))));
+                        enumeration(0x420041, 0x81234569))));
         expectedBatchItems.write(structure(0x42000f,
                 enumeration(0x42005c, 10),
                 item(0x420093, TtlvItemType.ByteString.code(), uniqueBatchItemId(4)),
@@ -392,9 +394,9 @@ final class ClientFacadeTlsIntegrationTest {
                 structure(0x420079,
                         item(0x420094, TtlvItemType.TextString.code(),
                                 "export-text".getBytes(StandardCharsets.UTF_8)),
-                        enumeration(0x420042, 0xfedcba98),
+                        enumeration(0x420042, 0x8edcba98),
                         enumeration(0x4200f8, 0xfedcba99),
-                        enumeration(0x420041, 0xfedcba9a))));
+                        enumeration(0x420041, 0x8edcba9a))));
         expectedBatchItems.write(structure(0x42000f,
                 enumeration(0x42005c, 43),
                 item(0x420093, TtlvItemType.ByteString.code(), uniqueBatchItemId(6)),
@@ -827,9 +829,9 @@ final class ClientFacadeTlsIntegrationTest {
                 }
                 try (TtlvStructure queryPayload = queryResult.queryResponse().orElseThrow();
                         TtlvStructureView payloadView = queryPayload.view();
-                        TtlvItemView masksItem = payloadView.itemAt(1);
+                        TtlvItemView masksItem = payloadView.itemAt(3);
                         Tag masksTag = masksItem.tag()) {
-                    assertEquals(2, payloadView.itemCount());
+                    assertEquals(5, payloadView.itemCount());
                     assertEquals(0x42015f, masksTag.raw());
                     assertEquals(TtlvItemType.Structure, masksItem.itemType());
                     try (TtlvValueView masksValue = masksItem.value();
@@ -850,7 +852,7 @@ final class ClientFacadeTlsIntegrationTest {
                 }
                 try (TtlvStructure queryPayload = queryResult.raw().orElseThrow();
                         TtlvStructureView queryPayloadView = queryPayload.view();
-                        TtlvItemView serverInformationItem = queryPayloadView.itemAt(0);
+                        TtlvItemView serverInformationItem = queryPayloadView.itemAt(2);
                         Tag serverInformationTag = serverInformationItem.tag();
                         TtlvValueView serverInformationValue = serverInformationItem.value();
                         TtlvStructureView serverInformation = serverInformationValue.structure();
@@ -868,7 +870,7 @@ final class ClientFacadeTlsIntegrationTest {
                 }
             }
             try (retainedQueryRaw; TtlvStructureView detachedView = retainedQueryRaw.view()) {
-                assertEquals(2, detachedView.itemCount(),
+                assertEquals(5, detachedView.itemCount(),
                         "the copied raw payload survives closing its response owner");
             }
             request = peer.get(15, TimeUnit.SECONDS);
@@ -1025,7 +1027,7 @@ final class ClientFacadeTlsIntegrationTest {
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
             ClientBatchItem modifyAttribute = ClientBatchItem.modifyAttribute(
-                    UniqueIdentifier.textString("object-7"), currentAttribute, newAttribute);
+                    UniqueIdentifier.textString("modified-object-1"), currentAttribute, newAttribute);
             assertTrue(currentAttribute.nativeHandleOwner().get() != 0,
                     "Modify Attribute borrows its Current Attribute input");
             assertTrue(newAttribute.nativeHandleOwner().get() != 0,
@@ -1051,7 +1053,7 @@ final class ClientFacadeTlsIntegrationTest {
 
         assertContains(request, enumeration(0x42005c, 0x0e));
         assertContains(request,
-                item(0x420094, 7, "object-7".getBytes(StandardCharsets.UTF_8)));
+                item(0x420094, 7, "modified-object-1".getBytes(StandardCharsets.UTF_8)));
         assertContains(request, structure(0x42013c,
                 item(0x4200fd, 7, "old comment".getBytes(StandardCharsets.UTF_8))));
         assertContains(request, structure(0x42013d,
@@ -1104,7 +1106,7 @@ final class ClientFacadeTlsIntegrationTest {
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
             ClientBatchItem setAttribute = ClientBatchItem.setAttribute(
-                    UniqueIdentifier.textString("object-7"), newAttribute);
+                    UniqueIdentifier.textString("set-object-1"), newAttribute);
             assertTrue(newAttribute.nativeHandleOwner().get() != 0,
                     "Set Attribute borrows its New Attribute input");
             batch.add(setAttribute);
@@ -1126,7 +1128,7 @@ final class ClientFacadeTlsIntegrationTest {
 
         assertContains(request, enumeration(0x42005c, 0x31));
         assertContains(request,
-                item(0x420094, 7, "object-7".getBytes(StandardCharsets.UTF_8)));
+                item(0x420094, 7, "set-object-1".getBytes(StandardCharsets.UTF_8)));
         assertContains(request, structure(0x42013d,
                 structure(0x42000a,
                         item(0x4200a5, 7, "new name".getBytes(StandardCharsets.UTF_8)),
@@ -1180,7 +1182,7 @@ final class ClientFacadeTlsIntegrationTest {
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
             ClientBatchItem deleteAttribute = ClientBatchItem.deleteAttribute(
-                    UniqueIdentifier.textString("object-7"),
+                    UniqueIdentifier.textString("deleted-object-1"),
                     currentAttribute,
                     AttributeReference.name("KMIPKit", "Comment"));
             assertTrue(currentAttribute.nativeHandleOwner().get() != 0,
@@ -1204,7 +1206,7 @@ final class ClientFacadeTlsIntegrationTest {
 
         assertContains(request, enumeration(0x42005c, 0x0f));
         assertContains(request,
-                item(0x420094, 7, "object-7".getBytes(StandardCharsets.UTF_8)));
+                item(0x420094, 7, "deleted-object-1".getBytes(StandardCharsets.UTF_8)));
         assertContains(request, structure(0x42013c,
                 item(0x4200fd, 7, "old comment".getBytes(StandardCharsets.UTF_8))));
         assertContains(request, structure(0x42013b,
@@ -1387,7 +1389,7 @@ final class ClientFacadeTlsIntegrationTest {
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
             ClientBatchItem adjustAttribute = ClientBatchItem.adjustAttribute(
-                    UniqueIdentifier.textString("object-7"),
+                    UniqueIdentifier.textString("adjusted-object-1"),
                     AttributeReference.tag(0x42000aL), 1L, adjustmentValue);
             assertTrue(adjustmentValue.handle() != 0,
                     "Adjust Attribute borrows its generic Adjustment Value");
@@ -1411,7 +1413,7 @@ final class ClientFacadeTlsIntegrationTest {
         assertContains(request, enumeration(0x42013b, 0x42000a));
         assertContains(request, enumeration(0x420158, 1));
         assertContains(request, item(0x420162, 2, integer(5)));
-        assertContains(request, item(0x420094, 7, "object-7".getBytes(StandardCharsets.UTF_8)));
+        assertContains(request, item(0x420094, 7, "adjusted-object-1".getBytes(StandardCharsets.UTF_8)));
         assertTrue(peer.isDone());
     }
 
@@ -1465,7 +1467,7 @@ final class ClientFacadeTlsIntegrationTest {
                 ClientBatch batch = ClientBatch.create();
                 TtlvStructure function = pkcs11Structure(0x42015a, TtlvValue.Integer(-12345), limits);
                 TtlvStructure interfaceStructure = pkcs11Structure(0x420159,
-                        TtlvValue.TextString("test-interface".getBytes(StandardCharsets.US_ASCII), limits),
+                        TtlvValue.TextString("PKCS 11".getBytes(StandardCharsets.US_ASCII), limits),
                         limits);
                 TtlvStructure inputParameters = pkcs11Structure(0x42015b,
                         TtlvValue.ByteString("opaque-input".getBytes(StandardCharsets.US_ASCII), limits),
@@ -1484,13 +1486,12 @@ final class ClientFacadeTlsIntegrationTest {
             listener.close();
         }
 
-        byte[] interfaceField = structure(0x420159,
-                item(0x420159, 7, "test-interface".getBytes(StandardCharsets.US_ASCII)));
-        byte[] functionField = structure(0x42015a,
-                item(0x42015a, 2, integer(-12345)));
+        // The official PKCS11-M test cases encode the KMIP §§7.26-7.30 fields flat.
+        byte[] interfaceField = item(0x420159, 7,
+                "PKCS 11".getBytes(StandardCharsets.US_ASCII));
+        byte[] functionField = item(0x42015a, 2, integer(-12345));
         byte[] correlationField = item(0x4200d6, 8, correlation);
-        byte[] inputField = structure(0x42015b,
-                item(0x42015b, 8, "opaque-input".getBytes(StandardCharsets.US_ASCII)));
+        byte[] inputField = item(0x42015b, 8, "opaque-input".getBytes(StandardCharsets.US_ASCII));
         assertEncodedInOrder(request, interfaceField, functionField, correlationField, inputField);
 
         ClientBatchItemResult.Pkcs11Response pkcs11Response = result.pkcs11Response().orElseThrow();
@@ -1537,24 +1538,22 @@ final class ClientFacadeTlsIntegrationTest {
             assertFalse(expectedTags.contains(0x420159L), "absent Interface remains absent");
             assertFalse(expectedTags.contains(0x42015bL), "absent Input Parameters remain absent");
             int fieldOffset = correlationCase.equals("absent") ? 0 : 1;
-            assertNestedInteger(payloadView, 0, fixtureHexField(expectedFunction, "tag"),
-                    Math.toIntExact(fixtureLongField(expectedFunction, "childValue")));
+            try (TtlvItemView functionItem = payloadView.itemAt(0);
+                    TtlvValueView functionValue = functionItem.value()) {
+                assertEquals(Math.toIntExact(fixtureLongField(expectedFunction, "childValue")),
+                        functionValue.integer());
+            }
             if (!correlationCase.equals("absent")) {
                 assertBytesAt(payloadView, 1, fixtureHexField(expectedCorrelation, "tag"),
                         correlationCase.equals("presentEmpty") ? new byte[0]
                                 : fixtureHexBytes(expectedCorrelation, "hex"));
             }
-            assertNestedBytes(payloadView, 1 + fieldOffset,
+            assertBytesAt(payloadView, 1 + fieldOffset,
                     fixtureHexField(expectedOutputParameters, "tag"),
                     fixtureHexBytes(expectedOutputParameters, "childHex"));
             try (TtlvItemView returnItem = payloadView.itemAt(2 + fieldOffset);
-                    TtlvValueView returnValue = returnItem.value();
-                    TtlvStructureView returnCode = returnValue.structure();
-                    TtlvItemView codeItem = returnCode.itemAt(0);
-                    TtlvValueView codeValue = codeItem.value()) {
-                assertEquals(fixtureHexField(expectedPkcs11ReturnCode, "childTag"),
-                        tagAt(returnCode, 0));
-                assertEquals(expectedReturnCode, codeValue.enumeration());
+                    TtlvValueView returnValue = returnItem.value()) {
+                assertEquals(expectedReturnCode, returnValue.enumeration());
             }
             try (TtlvItemView vendorItem = payloadView.itemAt(3 + fieldOffset);
                     Tag vendorTag = vendorItem.tag();
@@ -1626,14 +1625,14 @@ final class ClientFacadeTlsIntegrationTest {
                     NativeBridgeCoverageTest.assertResponseMappers(result, "queryResponse");
                     assertEquals(0x18, result.operation());
                     assertNotNull(queryPayload);
-                    assertEquals(7, typedQuery.fieldCount());
+                    assertEquals(8, typedQuery.fieldCount());
                     assertEquals(List.of(0x3bL, 0x3bL), typedQuery.operations());
                     assertEquals(List.of("namespace-a", "namespace-b"),
                             typedQuery.applicationNamespaces());
-                    assertEquals(0x0054_1234, typedQuery.fieldAt(2).tag());
+                    assertEquals(0x0054_1234, typedQuery.fieldAt(3).tag());
                     assertEquals(org.kmipkit.extensions.QueryResponseFieldKind.UNKNOWN,
-                            typedQuery.fieldAt(2).kind());
-                    try (TtlvItemView unknown = typedQuery.fieldAt(2).item().orElseThrow();
+                            typedQuery.fieldAt(3).kind());
+                    try (TtlvItemView unknown = typedQuery.fieldAt(3).item().orElseThrow();
                             Tag unknownTag = unknown.tag()) {
                         assertEquals(0x0054_1234, unknownTag.raw());
                     }
@@ -1804,20 +1803,22 @@ final class ClientFacadeTlsIntegrationTest {
             unboundedTimeoutWithDuration[1] = 1;
             assertNativeRequestOptionsRejected(client, unboundedTimeoutWithDuration);
 
-            ClientBatch batch = ClientBatch.create();
+            ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
             batch.asynchronousIndicator(2)
                     .add(ClientBatchItem.discoverVersions().withUniqueBatchItemId(requestIds.get(0)))
                     .add(ClientBatchItem.discoverVersions().withUniqueBatchItemId(requestIds.get(1)))
                     .add(ClientBatchItem.discoverVersions().withUniqueBatchItemId(requestIds.get(2)))
                     .add(ClientBatchItem.discoverVersions().withUniqueBatchItemId(uniqueBatchItemId(3)))
-                    .add(ClientBatchItem.create(createObjectType, createAttributes, createMasks)
+                    .add(ClientBatchItem.create(
+                                    SharedCapabilityParityFixtureTest.numberField(createExpected, "responseObjectType"),
+                                    createAttributes, createMasks)
                             .withUniqueBatchItemId(uniqueBatchItemId(4)))
                     .add(ClientBatchItem.create(7, createAttributes, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(5)))
                     .add(ClientBatchItem.createKeyPair(commonAttributes, privateAttributes,
                                     publicAttributes, commonMasks, null, publicMasks)
                             .withUniqueBatchItemId(uniqueBatchItemId(6)))
-                    .add(ClientBatchItem.createSplitKey(7, UniqueIdentifier.integer(-7), -3, 2,
+                    .add(ClientBatchItem.createSplitKey(7, UniqueIdentifier.integer(-7), 4, 2,
                                     3, new byte[] {0, 0, 0, 0, 0, 0, 0, 17}, splitAttributes, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(7)))
                     .add(ClientBatchItem.create(7, createAttributes, null)
@@ -1826,7 +1827,7 @@ final class ClientFacadeTlsIntegrationTest {
                                     1L, null, null, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(9)))
                     .add(ClientBatchItem.getUsageAllocation(
-                                    UniqueIdentifier.textString("allocation-request"), 3L)
+                                    UniqueIdentifier.textString("allocation-object"), 3L)
                             .withUniqueBatchItemId(uniqueBatchItemId(10)))
                     .add(ClientBatchItem.check(UniqueIdentifier.textString("check-key"),
                                     3L, 2, 60L)
@@ -1840,8 +1841,8 @@ final class ClientFacadeTlsIntegrationTest {
                                             UniqueIdentifier.integer(-17)),
                                     0xfeed_beefL, derivationParameters, derivedAttributes)
                             .withUniqueBatchItemId(uniqueBatchItemId(13)))
-                    .add(ClientBatchItem.export(UniqueIdentifier.textString("export-source"),
-                                    0xfedc_ba98L, 0xfedc_ba99L, 0xfedc_ba9aL, null)
+                    .add(ClientBatchItem.export(UniqueIdentifier.textString("export-secret-id"),
+                                    0x8000_ba98L, 0xfedc_ba99L, 0x8edc_ba9aL, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(14)))
                     .add(ClientBatchItem.export(null, null, null, null, null)
                             .withUniqueBatchItemId(uniqueBatchItemId(15)))
@@ -1984,10 +1985,10 @@ final class ClientFacadeTlsIntegrationTest {
                         createResponse.objectType());
                 assertEquals(SharedCapabilityParityFixtureTest.numberField(createExpected, "resultStatus"),
                         created.resultStatus());
-                assertEquals(UniqueIdentifier.Kind.INTEGER, createResponse.uniqueIdentifier().kind());
-                assertEquals("Integer", SharedCapabilityParityFixtureTest.stringField(createIdentifier, "wireType"));
-                assertEquals(SharedCapabilityParityFixtureTest.numberField(createIdentifier, "integer"),
-                        createResponse.uniqueIdentifier().number());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, createResponse.uniqueIdentifier().kind());
+                assertEquals("TextString", SharedCapabilityParityFixtureTest.stringField(createIdentifier, "wireType"));
+                assertEquals(SharedCapabilityParityFixtureTest.stringField(createIdentifier, "text"),
+                        createResponse.uniqueIdentifier().text());
                 assertTrue(created.resultMessage().isEmpty());
                 assertTrue(Boolean.parseBoolean(SharedCapabilityParityFixtureTest.stringOrBooleanField(
                         createExpected, "resultMessagePresencePreserved")));
@@ -2008,13 +2009,13 @@ final class ClientFacadeTlsIntegrationTest {
                         keyPair.createKeyPairResponse().orElseThrow();
                 assertEquals(SharedCapabilityParityFixtureTest.numberField(keyPairExpected, "resultStatus"),
                         keyPair.resultStatus());
-                assertEquals(UniqueIdentifier.Kind.ENUMERATION,
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         keyPairResponse.privateKeyUniqueIdentifier().kind());
                 assertEquals(SharedCapabilityParityFixtureTest.stringField(
-                                keyPairPrivateIdentifier, "wireType"), "Enumeration");
-                assertEquals(SharedCapabilityParityFixtureTest.numberField(
-                                keyPairPrivateIdentifier, "enumeration"),
-                        keyPairResponse.privateKeyUniqueIdentifier().number());
+                                keyPairPrivateIdentifier, "wireType"), "TextString");
+                assertEquals(SharedCapabilityParityFixtureTest.stringField(
+                                keyPairPrivateIdentifier, "text"),
+                        keyPairResponse.privateKeyUniqueIdentifier().text());
                 assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         keyPairResponse.publicKeyUniqueIdentifier().kind());
                 assertEquals(SharedCapabilityParityFixtureTest.stringField(
@@ -2032,11 +2033,11 @@ final class ClientFacadeTlsIntegrationTest {
                 assertEquals(4, splitIdentifiers.size());
                 assertEquals(UniqueIdentifier.Kind.TEXT_STRING, splitIdentifiers.get(0).kind());
                 assertEquals("part-a", splitIdentifiers.get(0).text());
-                assertEquals(UniqueIdentifier.Kind.ENUMERATION, splitIdentifiers.get(1).kind());
-                assertEquals(0xffff_ffffL, splitIdentifiers.get(1).number());
-                assertEquals(UniqueIdentifier.Kind.INTEGER, splitIdentifiers.get(2).kind());
-                assertEquals(-7, splitIdentifiers.get(2).number());
-                assertEquals("part-a", splitIdentifiers.get(3).text());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, splitIdentifiers.get(1).kind());
+                assertEquals("part-b", splitIdentifiers.get(1).text());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, splitIdentifiers.get(2).kind());
+                assertEquals("part-c", splitIdentifiers.get(2).text());
+                assertEquals("part-d", splitIdentifiers.get(3).text());
 
                 ClientBatchItemResult.CreateResponse textCreateResponse =
                         textCreated.createResponse().orElseThrow();
@@ -2193,7 +2194,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 exportResponse.attributes().orElseThrow().view();
                         TtlvStructureView exportObject = exportResponse.anyObject().orElseThrow().view()) {
                     assertEquals(0, exported.resultStatus());
-                    assertEquals(0xfedc_ba98L, exportResponse.objectTypeRaw().orElseThrow());
+                    assertEquals(2L, exportResponse.objectTypeRaw().orElseThrow());
                     assertEquals("export-secret-id", exportResponse.uniqueIdentifier().orElseThrow().text());
                     assertTagOrder(exportTtlv, 0x42005c, 0x420093, 0x42007f, 0x42007c);
                     assertTagOrder(exportAttributes, 0x42001d);
@@ -2299,17 +2300,17 @@ final class ClientFacadeTlsIntegrationTest {
                     new byte[] {request[0], request[1], request[2]});
             assertContains(request, new byte[] {
                 0x42, 0x00, 0x57, 0x05, 0x00, 0x00, 0x00, 0x04,
-                (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff
+                0x00, 0x00, 0x00, 0x07
             });
             assertContains(request, new byte[] {0x42, 0x01, 0x25, 0x01, 0x00, 0x00, 0x00, 0x00});
             assertContains(request, new byte[] {0x42, 0x01, 0x5f, 0x01, 0x00, 0x00, 0x00, 0x00});
             assertContains(request, structure(0x420126,
-                    enumeration(0x540001, 0xdead_beef), enumeration(0x540001, 0xdead_beef)));
+                    enumeration(0x540001, 0x8000_0001), enumeration(0x540001, 0x8000_0001)));
             assertContains(request, structure(0x420127,
-                    enumeration(0x420028, 0xdead_beef),
-                    enumeration(0x540002, 0xdead_beef), enumeration(0x540002, 0xdead_beef)));
+                    enumeration(0x420028, 0x8000_0001),
+                    enumeration(0x540002, 0x8000_0001), enumeration(0x540002, 0x8000_0001)));
             assertContains(request, structure(0x420128,
-                    enumeration(0x420028, 0xdead_beef), enumeration(0x540003, 0xdead_beef)));
+                    enumeration(0x420028, 0x8000_0001), enumeration(0x540003, 0x8000_0001)));
             assertContains(request, structure(0x420163));
             assertContains(request, structure(0x420165));
             assertTrue(containsOrderedDeriveKeyIdentifiersInBatchItem(request,
@@ -2755,18 +2756,18 @@ final class ClientFacadeTlsIntegrationTest {
                 Client client = Client.create(extensions, transport);
                 TtlvStructure attributes = TtlvStructure.create()) {
             ClientBatch batch = ClientBatch.create();
-            batch.add(ClientBatchItem.createSplitKey(7, null, 2, 2, 1, null, attributes, null));
+            batch.add(ClientBatchItem.createSplitKey(7, null, identifierCount, 2, 1, null, attributes, null));
             try (ClientBatchResponse response = client.execute(batch, limits);
                     ClientBatchItemResult result = response.itemAt(0)) {
                 NativeBridgeCoverageTest.assertResponseMappers(result, "createSplitKeyUniqueIdentifiers");
                 List<UniqueIdentifier> identifiers = result.createSplitKeyUniqueIdentifiers()
                         .orElseThrow();
                 assertEquals(identifierCount, identifiers.size());
-                assertEquals(UniqueIdentifier.Kind.INTEGER, identifiers.get(0).kind());
-                assertEquals(0, identifiers.get(0).number());
-                assertEquals(50_000, identifiers.get(50_000).number());
-                assertEquals(identifierCount - 1,
-                        identifiers.get(identifiers.size() - 1).number());
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING, identifiers.get(0).kind());
+                assertEquals("split-0", identifiers.get(0).text());
+                assertEquals("split-50000", identifiers.get(50_000).text());
+                assertEquals("split-" + (identifierCount - 1),
+                        identifiers.get(identifiers.size() - 1).text());
             }
             assertTrue(peer.get(12, TimeUnit.SECONDS).length >= 8);
         } finally {
@@ -3327,10 +3328,10 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.revoke(RevokeRequest.create(
-                    UniqueIdentifier.textString("existing-revoke-target"),
+                    UniqueIdentifier.textString("revoked-server-id"),
                     RevocationReason.create(2, "operator audit"),
                     1_700_000_000L)).withUniqueBatchItemId(uniqueBatchItemId(0)));
             batch.add(ClientBatchItem.revoke(RevokeRequest.create(
@@ -3425,7 +3426,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-target"))
                     .withUniqueBatchItemId(uniqueBatchItemId(0)));
@@ -3714,6 +3715,71 @@ final class ClientFacadeTlsIntegrationTest {
     }
 
     @Test
+    void queryAsyncRequestsEntriesExposeMetadataAndBatchItemAcrossJni() throws Exception {
+        byte[] serverCertificatePem = testFixture("server-cert.pem");
+        byte[] serverPrivateKeyPem = testFixture("server-key.pem");
+        byte[] clientCertificatePem = testFixture("client-cert.pem");
+        byte[] clientPrivateKeyPem = testFixture("client-key.pem");
+        X509Certificate clientCertificate = testCertificate(clientCertificatePem);
+        SSLServerSocket listener = deterministicMtlsListener(
+                serverCertificatePem, serverPrivateKeyPem, clientCertificate);
+
+        byte[] correlation = {0, (byte) 0xfe, 0x31};
+        byte[] batchItem = structure(0x42000f, enumeration(0x42005c, 0x1a));
+        byte[] entry = structure(0x420173,
+                item(0x420006, TtlvItemType.ByteString.code(), correlation),
+                enumeration(0x42005c, 0x1a),
+                item(0x420174, TtlvItemType.DateTime.code(), longInteger(1)),
+                enumeration(0x420175, 2),
+                enumeration(0x42007f, 1),
+                enumeration(0x42007e, 5),
+                item(0x42007d, TtlvItemType.TextString.code(),
+                        "completed asynchronously".getBytes(StandardCharsets.UTF_8)),
+                batchItem);
+        byte[] payload = structure(0x42007c, entry);
+        FutureTask<byte[]> peer = new FutureTask<>(() -> serveOneResponse(
+                listener, singleAsyncResponseMessage(0x39, 0, null, payload)));
+        Thread peerThread = new Thread(peer, "kmipkit-java-query-async-entries-fixture");
+        peerThread.setDaemon(true);
+        peerThread.start();
+
+        try (ClientExtensionRegistry registry = ClientExtensionRegistry.create(
+                        List.of(), ExtensionRegistryLimits.defaults());
+                ClientConfiguration extensions = ClientConfiguration.create(registry);
+                TransportConfiguration transport = TransportConfiguration.builder()
+                        .rawTls("127.0.0.1", listener.getLocalPort())
+                        .clientIdentityPem(new byte[][] {clientCertificatePem}, clientPrivateKeyPem)
+                        .trustCertificatesPem(new byte[][] {serverCertificatePem})
+                        .build();
+                Client client = Client.create(extensions, transport);
+                QueryAsyncRequestsRequest query = QueryAsyncRequestsRequest.create();
+                ClientBatchItem queryItem = ClientBatchItem.queryAsyncRequests(query);
+                ClientBatch batch = ClientBatch.create().add(queryItem);
+                ClientBatchResponse response = client.execute(batch, CodecLimits.defaults());
+                ClientBatchItemResult result = response.itemAt(0)) {
+            List<AsyncRequestEntry> entries = result.queryAsyncRequestsEntries().orElseThrow();
+            assertEquals(1, entries.size());
+            try (AsyncRequestEntry asyncEntry = entries.get(0)) {
+                assertEquals(0x1a, asyncEntry.operation());
+                assertEquals(2, asyncEntry.processingStage());
+                assertEquals(1_000_000, asyncEntry.submissionDate());
+                assertEquals(1, asyncEntry.resultStatus().orElseThrow());
+                assertEquals(5, asyncEntry.resultReason().orElseThrow());
+                assertEquals("completed asynchronously", asyncEntry.resultMessage().orElseThrow());
+                assertTrue(asyncEntry.hasBatchItem());
+                assertArrayEquals(correlation, asyncEntry.asynchronousCorrelationValue());
+                try (TtlvStructure ttlv = asyncEntry.batchItemTtlv().orElseThrow();
+                        TtlvStructureView view = ttlv.view()) {
+                    assertEquals(1, view.itemCount());
+                }
+            }
+            assertTrue(peer.get(12, TimeUnit.SECONDS).length > 0);
+        } finally {
+            listener.close();
+        }
+    }
+
+    @Test
     void defaultAsyncOperationsUseTheirNativeJniEntrypoints() throws Exception {
         byte[] serverCertificatePem = testFixture("server-cert.pem");
         byte[] serverPrivateKeyPem = testFixture("server-key.pem");
@@ -3952,13 +4018,13 @@ final class ClientFacadeTlsIntegrationTest {
                         .build();
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
-            batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-request"))
+            batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-result-secret"))
                     .withUniqueBatchItemId(uniqueBatchItemId(0)));
-            batch.add(ClientBatchItem.archive(UniqueIdentifier.textString("archive-request"))
+            batch.add(ClientBatchItem.archive(UniqueIdentifier.enumeration(0x8fed_cba9L))
                     .withUniqueBatchItemId(uniqueBatchItemId(1)));
-            batch.add(ClientBatchItem.destroy(UniqueIdentifier.textString("destroy-request"))
+            batch.add(ClientBatchItem.destroy(UniqueIdentifier.integer(-723))
                     .withUniqueBatchItemId(uniqueBatchItemId(2)));
-            batch.add(ClientBatchItem.recover(UniqueIdentifier.textString("recover-request"))
+            batch.add(ClientBatchItem.recover(UniqueIdentifier.textString("recover-result-secret"))
                     .withUniqueBatchItemId(uniqueBatchItemId(3)));
 
             try (ClientBatchResponse response = client.execute(batch, CodecLimits.defaults());
@@ -3976,15 +4042,15 @@ final class ClientFacadeTlsIntegrationTest {
 
                 ClientBatchItemResult.ArchiveResponse archiveResponse =
                         archive.archiveResponse().orElseThrow();
-                assertEquals(UniqueIdentifier.Kind.ENUMERATION,
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         archiveResponse.uniqueIdentifier().kind());
-                assertEquals(0x8fed_cba9L, archiveResponse.uniqueIdentifier().number());
+                assertEquals("archive-result-secret", archiveResponse.uniqueIdentifier().text());
 
                 ClientBatchItemResult.DestroyResponse destroyResponse =
                         destroy.destroyResponse().orElseThrow();
-                assertEquals(UniqueIdentifier.Kind.INTEGER,
+                assertEquals(UniqueIdentifier.Kind.TEXT_STRING,
                         destroyResponse.uniqueIdentifier().kind());
-                assertEquals(-723, destroyResponse.uniqueIdentifier().number());
+                assertEquals("destroy-result-secret", destroyResponse.uniqueIdentifier().text());
 
                 ClientBatchItemResult.RecoverResponse recoverResponse =
                         recover.recoverResponse().orElseThrow();
@@ -4143,7 +4209,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create();
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
                 TtlvStructure constraints = TtlvStructure.create()) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.setConstraints(constraints)
@@ -4227,7 +4293,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create();
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
                 TtlvStructure defaultsInformation = TtlvStructure.create()) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.setDefaults()
@@ -4410,7 +4476,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.rekey(UniqueIdentifier.textString("existing-success"),
                     null, null, null).withUniqueBatchItemId(uniqueBatchItemId(0)));
@@ -4510,7 +4576,8 @@ final class ClientFacadeTlsIntegrationTest {
                         .build();
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
-            batch.add(ClientBatchItem.rngRetrieve(-17).withUniqueBatchItemId(uniqueBatchItemId(0)));
+            int expectedLength = RNG_RETRIEVED_SENTINEL.getBytes(StandardCharsets.US_ASCII).length;
+            batch.add(ClientBatchItem.rngRetrieve(expectedLength).withUniqueBatchItemId(uniqueBatchItemId(0)));
             batch.add(ClientBatchItem.rngSeed(seed).withUniqueBatchItemId(uniqueBatchItemId(1)));
 
             try (ClientBatchResponse response = client.execute(batch, CodecLimits.defaults());
@@ -4550,7 +4617,8 @@ final class ClientFacadeTlsIntegrationTest {
         }
 
         assertContains(request, enumeration(0x42005c, 0x25));
-        assertContains(request, item(0x4200c4, 2, integer(-17)));
+        assertContains(request, item(0x4200c4, 2,
+                integer(RNG_RETRIEVED_SENTINEL.getBytes(StandardCharsets.US_ASCII).length)));
         assertContains(request, enumeration(0x42005c, 0x26));
         assertTrue(containsTtlvItem(request, item(0x4200c2, 8, seed)),
                 "RNG Seed must preserve caller-supplied bytes");
@@ -4594,7 +4662,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.rngRetrieve(8).withUniqueBatchItemId(uniqueBatchItemId(0)));
             batch.add(ClientBatchItem.rngRetrieve(8).withUniqueBatchItemId(uniqueBatchItemId(1)));
@@ -4690,7 +4758,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create();
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
                 TtlvStructure createAttributes = TtlvStructure.create();
                 ClientBatchItem create = ClientBatchItem.create(4, createAttributes, null)) {
             batch.asynchronousIndicator(1);
@@ -4861,7 +4929,7 @@ final class ClientFacadeTlsIntegrationTest {
                         .build();
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
-            batch.add(ClientBatchItem.obtainLease(UniqueIdentifier.textString("lease-request-id"))
+            batch.add(ClientBatchItem.obtainLease(UniqueIdentifier.textString("leased-object"))
                     .withUniqueBatchItemId(uniqueBatchItemId(0)));
 
             ClientBatchItemResult.ObtainLeaseResponse lease;
@@ -5418,7 +5486,7 @@ final class ClientFacadeTlsIntegrationTest {
                 int rawTag = Integer.parseInt(fixtureTag.substring(2), 16);
                 try (RawTag raw = RawTag.fromRaw(rawTag);
                         Tag tag = raw.checked();
-                        TtlvValue value = TtlvValue.Enumeration(0xdead_beefL);
+                        TtlvValue value = TtlvValue.Enumeration(0x8000_0001L);
                         TtlvItem item = TtlvItem.create(tag, value, limits)) {
                     attributes = TtlvStructure.withItem(attributes, item, limits);
                 }
@@ -5550,11 +5618,11 @@ final class ClientFacadeTlsIntegrationTest {
         String operationName = cryptoOperationName(operation);
         byte[] previousPartCorrelation = new byte[] {0x41, 0x00, (byte) 0xf2};
         if ("macVerify".equals(operationName)) {
-            return ClientBatchItem.macVerify(UniqueIdentifier.textString("mac-verify-key"), null, null, null,
+            return ClientBatchItem.macVerify(UniqueIdentifier.textString("response-id-secret"), null, null, null,
                     previousPartCorrelation, Boolean.FALSE, Boolean.TRUE);
         }
         if ("signatureVerify".equals(operationName)) {
-            return ClientBatchItem.signatureVerify(UniqueIdentifier.textString("signature-verify-key"),
+            return ClientBatchItem.signatureVerify(UniqueIdentifier.textString("response-id-secret"),
                     null, null, null, null,
                     previousPartCorrelation, Boolean.FALSE, Boolean.TRUE);
         }
@@ -5819,9 +5887,8 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x42006b, 2, integer(1)));
         byte[] header = structure(0x42007a, version, item(0x420092, 9, longInteger(1)),
                 item(0x42000d, 2, integer(1)));
-        byte[] functionField = structure(Math.toIntExact(fixtureHexField(function, "tag")),
-                item(Math.toIntExact(fixtureHexField(function, "childTag")), 2,
-                        integer(Math.toIntExact(fixtureLongField(function, "childValue")))));
+        byte[] functionField = item(Math.toIntExact(fixtureHexField(function, "tag")), 2,
+                integer(Math.toIntExact(fixtureLongField(function, "childValue"))));
         long correlationTag = fixtureHexField(correlationValue, "tag");
         byte[] correlationBytes = switch (correlationCase) {
             case "nonempty" -> fixtureHexBytes(correlationValue, "hex");
@@ -5831,12 +5898,10 @@ final class ClientFacadeTlsIntegrationTest {
         };
         byte[] correlationField = correlationBytes == null ? null
                 : item(Math.toIntExact(correlationTag), 8, correlationBytes);
-        byte[] outputField = structure(Math.toIntExact(fixtureHexField(outputParameters, "tag")),
-                item(Math.toIntExact(fixtureHexField(outputParameters, "childTag")), 8,
-                        fixtureHexBytes(outputParameters, "childHex")));
-        byte[] returnCodeField = structure(Math.toIntExact(fixtureHexField(returnCode, "tag")),
-                enumeration(Math.toIntExact(fixtureHexField(returnCode, "childTag")),
-                        (int) fixtureHexField(returnCode, "childValue")));
+        byte[] outputField = item(Math.toIntExact(fixtureHexField(outputParameters, "tag")), 8,
+                fixtureHexBytes(outputParameters, "childHex"));
+        byte[] returnCodeField = enumeration(Math.toIntExact(fixtureHexField(returnCode, "tag")),
+                (int) fixtureHexField(returnCode, "childValue"));
         byte[] vendorField = item(Math.toIntExact(fixtureHexField(vendorExtension, "tag")), 2,
                 integer(Math.toIntExact(fixtureLongField(vendorExtension, "integer"))));
         List<byte[]> responseFields = new ArrayList<>();
@@ -5939,38 +6004,6 @@ final class ClientFacadeTlsIntegrationTest {
             }
         }
         return -1;
-    }
-
-    private static void assertNestedInteger(
-            TtlvStructureView structure, long index, long expectedTag, int expectedValue) {
-        try (TtlvItemView outer = structure.itemAt(index);
-                Tag outerTag = outer.tag();
-                TtlvValueView outerValue = outer.value();
-                TtlvStructureView nested = outerValue.structure();
-                TtlvItemView inner = nested.itemAt(0);
-                Tag innerTag = inner.tag();
-                TtlvValueView innerValue = inner.value()) {
-            assertEquals(expectedTag, outerTag.raw());
-            assertEquals(1, nested.itemCount());
-            assertEquals(expectedTag, innerTag.raw());
-            assertEquals(expectedValue, innerValue.integer());
-        }
-    }
-
-    private static void assertNestedBytes(
-            TtlvStructureView structure, long index, long expectedTag, byte[] expectedBytes) {
-        try (TtlvItemView outer = structure.itemAt(index);
-                Tag outerTag = outer.tag();
-                TtlvValueView outerValue = outer.value();
-                TtlvStructureView nested = outerValue.structure();
-                TtlvItemView inner = nested.itemAt(0);
-                Tag innerTag = inner.tag();
-                TtlvValueView innerValue = inner.value()) {
-            assertEquals(expectedTag, outerTag.raw());
-            assertEquals(1, nested.itemCount());
-            assertEquals(expectedTag, innerTag.raw());
-            assertArrayEquals(expectedBytes, bytesFrom(innerValue));
-        }
     }
 
     private static void assertBytesAt(
@@ -6159,7 +6192,8 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x420093, 8, uniqueBatchItemId(3)),
                 item(0x42007f, 5, integer(0)), structure(0x42007c));
         byte[] createPayload = structure(0x42007c,
-                enumeration(0x420057, 7), item(0x420094, 2, integer(-8)));
+                enumeration(0x420057, 7),
+                item(0x420094, 7, "created-object-1".getBytes(StandardCharsets.UTF_8)));
         byte[] createItem = structure(0x42000f,
                 enumeration(0x42005c, 1), item(0x420093, 8, uniqueBatchItemId(4)),
                 enumeration(0x42007f, 0), createPayload);
@@ -6168,16 +6202,16 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42007f, 1), enumeration(0x42007e, 5),
                 item(0x42007d, 7, creationFailureMessage.getBytes(StandardCharsets.UTF_8)));
         byte[] createKeyPairPayload = structure(0x42007c,
-                enumeration(0x420066, 0xffff_ffff),
+                item(0x420066, 7, "private-key-1".getBytes(StandardCharsets.UTF_8)),
                 item(0x42006f, 7, "public-key-α".getBytes(StandardCharsets.UTF_8)));
         byte[] createKeyPairItem = structure(0x42000f,
                 enumeration(0x42005c, 2), item(0x420093, 8, uniqueBatchItemId(6)),
                 enumeration(0x42007f, 0), createKeyPairPayload);
         byte[] createSplitKeyPayload = structure(0x42007c,
                 item(0x420094, 7, "part-a".getBytes(StandardCharsets.UTF_8)),
-                enumeration(0x420094, 0xffff_ffff),
-                item(0x420094, 2, integer(-7)),
-                item(0x420094, 7, "part-a".getBytes(StandardCharsets.UTF_8)));
+                item(0x420094, 7, "part-b".getBytes(StandardCharsets.UTF_8)),
+                item(0x420094, 7, "part-c".getBytes(StandardCharsets.UTF_8)),
+                item(0x420094, 7, "part-d".getBytes(StandardCharsets.UTF_8)));
         byte[] createSplitKeyItem = structure(0x42000f,
                 enumeration(0x42005c, 40), item(0x420093, 8, uniqueBatchItemId(7)),
                 enumeration(0x42007f, 0), createSplitKeyPayload);
@@ -6223,9 +6257,14 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x0042_001d, 1));
         byte[] exportObject = structure(0x0042_008f,
                 structure(0x0042_0040,
-                        item(0x0042_0045, 8, "KMIPKit-export-sentinel".getBytes(StandardCharsets.US_ASCII))));
+                        enumeration(0x0042_0042, 0x8000_ba98),
+                        item(0x0042_0045, 8, "KMIPKit-export-sentinel".getBytes(StandardCharsets.US_ASCII)),
+                        structure(0x0042_0046,
+                                enumeration(0x0042_009e, 1),
+                                structure(0x0042_0036,
+                                        item(0x0042_0094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII))))));
         byte[] exportPayload = structure(0x42007c,
-                enumeration(0x0042_0057, 0xfedc_ba98),
+                enumeration(0x0042_0057, 2),
                 item(0x0042_0094, 7, "export-secret-id".getBytes(StandardCharsets.UTF_8)),
                 exportAttributes, exportObject);
         byte[] exportItem = structure(0x42000f,
@@ -6245,7 +6284,7 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42007f, 1), enumeration(0x42007e, 5));
         byte[] getObject = structure(0x42008f,
                 structure(0x420040,
-                        enumeration(0x420042, 1),
+                        enumeration(0x420042, 2),
                         structure(0x420045,
                                 item(0x420043, 8, "KMIPKit-get-response-sentinel".getBytes(StandardCharsets.US_ASCII))),
                         structure(0x540001, item(0x540002, 2, integer(0x1234)))));
@@ -6317,10 +6356,13 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42007f, 0),
                 structure(0x42007c), responseExtension);
         byte[] queryPayload = structure(0x42007c,
+                enumeration(0x42005c, 0x18),
+                enumeration(0x420057, 2),
                 structure(0x420088,
                         structure(0x540001, item(0x540002, 2, integer(0x1234)))),
                 structure(0x42015f,
-                        structure(0x540001, item(0x540002, 2, integer(0x1234)))));
+                        structure(0x540001, item(0x540002, 2, integer(0x1234)))),
+                item(0x42009d, 7, "FixtureVendor".getBytes(StandardCharsets.UTF_8)));
         byte[] queryItem = structure(0x42000f,
                 enumeration(0x42005c, 0x18),
                 item(0x420093, 8, queryId),
@@ -6374,9 +6416,11 @@ final class ClientFacadeTlsIntegrationTest {
         byte[] header = structure(0x42007a, version, item(0x420092, 9, longInteger(1)),
                 item(0x42000d, 2, integer(1)));
         byte[] serverInformation = structure(0x420088,
+                item(0x42009d, 7, "FixtureVendor".getBytes(StandardCharsets.UTF_8)),
                 item(0x0054_0001, 7, "server-extension".getBytes(StandardCharsets.UTF_8)));
         byte[] payload = structure(0x42007c,
                 enumeration(0x42005c, 0x3b),
+                enumeration(0x420057, 2),
                 item(0x420003, 7, "namespace-a".getBytes(StandardCharsets.UTF_8)),
                 item(0x0054_1234, 7, "vendor-extension".getBytes(StandardCharsets.UTF_8)),
                 enumeration(0x42005c, 0x3b),
@@ -6468,7 +6512,8 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x42000d, 2, integer(1)));
         ByteArrayOutputStream identifiers = new ByteArrayOutputStream();
         for (int index = 0; index < identifierCount; index++) {
-            identifiers.write(item(0x420094, 2, integer(index)));
+            identifiers.write(item(0x420094, 7,
+                    ("split-" + index).getBytes(StandardCharsets.US_ASCII)));
         }
         byte[] payload = structure(0x42007c, identifiers.toByteArray());
         byte[] responseItem = structure(0x42000f, item(0x42005c, 5, integer(40)),
@@ -6593,7 +6638,10 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x420092, 9, longInteger(1)), item(0x42000d, 2, integer(1)));
         byte[] attributes = structure(0x420125,
                 item(0x42002f, 9, longInteger(19)),
-                item(0x4200fd, 7, "KMIPKit comment".getBytes(StandardCharsets.UTF_8)));
+                structure(0x420008,
+                        item(0x42009d, 7, "KMIPKit".getBytes(StandardCharsets.UTF_8)),
+                        item(0x42000a, 7, "Comment".getBytes(StandardCharsets.UTF_8)),
+                        item(0x42000b, 7, "KMIPKit comment".getBytes(StandardCharsets.UTF_8))));
         byte[] payload = structure(0x42007c,
                 item(0x420094, 7, "object-7".getBytes(StandardCharsets.UTF_8)), attributes);
         byte[] responseItem = structure(0x42000f,
@@ -6766,9 +6814,16 @@ final class ClientFacadeTlsIntegrationTest {
         byte[] attributes = structure(0x420125, enumeration(0x42001d, 1));
         byte[] anyObject = structure(0x42008f,
                 structure(0x420040,
-                        item(0x420045, 8, "KMIPKit-export-fixture".getBytes(StandardCharsets.US_ASCII))));
+                        enumeration(0x420042, 1),
+                        item(0x420045, 8, "KMIPKit-export-fixture".getBytes(StandardCharsets.US_ASCII)),
+                        enumeration(0x420028, 3),
+                        item(0x42002a, 2, integer(128)),
+                        structure(0x420046,
+                                enumeration(0x42009e, 1),
+                                structure(0x420036,
+                                        item(0x420094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII))))));
         byte[] payload = structure(0x42007c,
-                enumeration(0x420057, 7),
+                enumeration(0x420057, 2),
                 item(0x420094, 7, "export-fixture".getBytes(StandardCharsets.UTF_8)),
                 attributes,
                 anyObject);
@@ -6787,11 +6842,18 @@ final class ClientFacadeTlsIntegrationTest {
                 item(0x42000d, 2, integer(1)));
         byte[] object = structure(0x42008f,
                 structure(0x420040,
+                        enumeration(0x420042, 1),
                         item(0x420045, 8,
-                                "KMIPKit-get-fixture".getBytes(StandardCharsets.US_ASCII))));
+                                "KMIPKit-get-fixture".getBytes(StandardCharsets.US_ASCII)),
+                        enumeration(0x420028, 3),
+                        item(0x42002a, 2, integer(128)),
+                        structure(0x420046,
+                                enumeration(0x42009e, 1),
+                                structure(0x420036,
+                                        item(0x420094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII))))));
         byte[] payload = structure(0x42007c,
                 enumeration(0x420057, 2),
-                item(0x420094, 2, integer(-17)),
+                item(0x420094, 7, "get-fixture-key".getBytes(StandardCharsets.US_ASCII)),
                 object);
         byte[] responseItem = structure(0x42000f,
                 enumeration(0x42005c, 10),
@@ -6811,7 +6873,14 @@ final class ClientFacadeTlsIntegrationTest {
             case 1 -> structure(0x42007c, enumeration(0x420057, 2), identifier);
             case 10 -> structure(0x42007c, enumeration(0x420057, 2), identifier,
                     structure(0x42008f, structure(0x420040,
-                            item(0x420045, 8, "fluent-key-material".getBytes(StandardCharsets.US_ASCII)))));
+                            enumeration(0x420042, 1),
+                            item(0x420045, 8, "fluent-key-material".getBytes(StandardCharsets.US_ASCII)),
+                            enumeration(0x420028, 3),
+                            item(0x42002a, 2, integer(128)),
+                            structure(0x420046,
+                                    enumeration(0x42009e, 1),
+                                    structure(0x420036,
+                                            item(0x420094, 7, "wrap-k".getBytes(StandardCharsets.US_ASCII)))))));
             case 20 -> structure(0x42007c, identifier);
             case 0x08, 0x12, 0x13, 0x15, 0x16 -> structure(0x42007c, identifier);
             case 0x3b -> structure(0x42007c);
@@ -6837,12 +6906,14 @@ final class ClientFacadeTlsIntegrationTest {
                 enumeration(0x42005c, 0x15),
                 item(0x420093, 8, uniqueBatchItemId(1)),
                 enumeration(0x42007f, 0),
-                structure(0x42007c, enumeration(0x420094, (int) 0x8fed_cba9L)));
+                structure(0x42007c,
+                        item(0x420094, 7, "archive-result-secret".getBytes(StandardCharsets.UTF_8))));
         byte[] destroy = structure(0x42000f,
                 enumeration(0x42005c, 0x14),
                 item(0x420093, 8, uniqueBatchItemId(2)),
                 enumeration(0x42007f, 0),
-                structure(0x42007c, item(0x420094, 2, integer(-723))));
+                structure(0x42007c,
+                        item(0x420094, 7, "destroy-result-secret".getBytes(StandardCharsets.UTF_8))));
         byte[] recover = structure(0x42000f,
                 enumeration(0x42005c, 0x16),
                 item(0x420093, 8, uniqueBatchItemId(3)),

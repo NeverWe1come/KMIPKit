@@ -149,8 +149,9 @@ impl ReProvisionResponse {
         let result_message = item.with_result_message(|text| ResultMessage::new(text.to_owned()));
         let result = KmipOperationResult::new(status, item.result_reason(), result_message)
             .map_err(ReProvisionError::InvalidOperationResult)?;
+        let version = item.protocol_version();
         let unique_identifier = if status.raw() == SUCCESS {
-            item.with_response_payload(|payload| parse_success_identifier(&payload))
+            item.with_response_payload(|payload| parse_success_identifier(&payload, version))
                 .transpose()?
                 .flatten()
         } else {
@@ -245,6 +246,7 @@ impl Error for ReProvisionError {
 
 fn parse_success_identifier(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<Option<UniqueIdentifier>, ReProvisionError> {
     let mut identifier = None;
     for field in payload.children() {
@@ -252,7 +254,7 @@ fn parse_success_identifier(
             if identifier.is_some() {
                 return Err(ReProvisionError::MalformedSuccessPayload);
             }
-            identifier = crate::lifecycle::parse_unique_identifier(field);
+            identifier = crate::lifecycle::parse_unique_identifier(field, version);
             if identifier.is_none() {
                 return Err(ReProvisionError::MalformedSuccessPayload);
             }

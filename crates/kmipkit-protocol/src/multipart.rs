@@ -35,3 +35,12 @@ pub(crate) fn validate_data_multipart_shape(
         Ok(())
     }
 }
+
+/// Returns whether a multipart request is a non-final initialization part
+/// (`Init Indicator = true` and `Final Indicator` false or omitted).
+pub(crate) const fn is_multipart_init(
+    init_indicator: Option<bool>,
+    final_indicator: Option<bool>,
+) -> bool {
+    matches!(init_indicator, Some(true)) && !matches!(final_indicator, Some(true))
+}

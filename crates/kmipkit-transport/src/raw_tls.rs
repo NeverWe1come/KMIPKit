@@ -16,7 +16,7 @@ use crate::resolver::{ResolveFailure, Resolver};
 use crate::secret::SecretBuffer;
 #[cfg(test)]
 use crate::secret::SecretBufferObserver;
-use crate::timeout::DeadlineIo;
+use crate::timeout::{DeadlineIo, DeadlineIoControl};
 use crate::tls::{self, TlsClientConfig};
 #[path = "wire_framing.rs"]
 pub(crate) mod wire_framing;
@@ -53,6 +53,7 @@ use std::{
 const RESPONSE_HEADER_LEN: usize = 8;
 // OASIS KMIP v2.1 §8.4 Table 397 uses Response Message, whose assigned tag is §11.56.
 const RESPONSE_STRUCTURE_TAG: [u8; 3] = [0x42, 0x00, 0x7B];
+const REQUEST_STRUCTURE_TAG: [u8; 3] = [0x42, 0x00, 0x78];
 const TTLV_STRUCTURE_TYPE: u8 = 0x01;
 
 /// A serialized synchronous adapter for raw TTLV over TLS 1.3 with mutual TLS.
@@ -76,6 +77,8 @@ pub struct RawTlsTransport {
     tls: TlsClientConfig,
     resolver: Resolver,
     worker: Option<ClientWorker>,
+    retained: Option<Arc<ReversalSlot>>,
+    resumed: Option<Arc<ReversalSlot>>,
     #[cfg(test)]
     observer: Option<SecretBufferObserver>,
     #[cfg(test)]
@@ -106,6 +109,8 @@ impl RawTlsTransport {
             tls,
             resolver: Resolver::system(),
             worker: None,
+            retained: None,
+            resumed: None,
             #[cfg(test)]
             observer: None,
             #[cfg(test)]
@@ -115,6 +120,33 @@ impl RawTlsTransport {
             #[cfg(test)]
             candidate_event_observer: None,
         })
+    }
+
+    /// Preserves the raw TLS connection used by the next exchange for role reversal.
+    ///
+    /// Call this only for an explicit Set Endpoint Role exchange. After validating
+    /// the response, consume this transport to take ownership of the connection.
+    pub fn prepare_role_reversal(&mut self) {
+        self.retained = Some(
+            self.resumed
+                .clone()
+                .unwrap_or_else(|| Arc::new(std::sync::Mutex::new(None))),
+        );
+    }
+
+    /// Takes ownership of the connection retained after an exchange.
+    #[must_use]
+    pub fn into_role_reversed(mut self) -> Option<RawTlsRoleReversedStream> {
+        let connection = self.retained.take()?;
+        connection.lock().ok()?.as_ref()?;
+        Some(RawTlsRoleReversedStream::from_channel(
+            ClientRoleReversedChannel {
+                worker: self.worker.take(),
+                connection,
+                policy: self.configuration.timeouts(),
+                transport: Some(self),
+            },
+        ))
     }
 
     /// Exchanges caller-supplied request bytes with per-call timeout overrides.
@@ -186,6 +218,82 @@ impl RawTlsTransport {
             )
         })?;
 
+        if let Some(connection) = self.resumed.clone() {
+            return self.exchange_resumed(
+                connection,
+                request_owner,
+                wire_encoding,
+                policy,
+                total_deadline,
+                max_response_bytes,
+            );
+        }
+
+        self.exchange_fresh(
+            request_owner,
+            wire_encoding,
+            policy,
+            total_deadline,
+            max_response_bytes,
+        )
+    }
+
+    fn exchange_resumed(
+        &mut self,
+        connection: Arc<ReversalSlot>,
+        request_owner: SecretBuffer,
+        wire_encoding: WireEncoding,
+        policy: TimeoutPolicy,
+        total_deadline: Option<Instant>,
+        max_response_bytes: usize,
+    ) -> Result<TransportResponse, TransportError> {
+        if wire_encoding != WireEncoding::Ttlv {
+            return Err(reversal_unavailable());
+        }
+        let worker = self.worker.as_ref().ok_or_else(reversal_unavailable)?;
+        worker
+            .exchange(total_deadline, move |control| async move {
+                let mut channel = connection
+                    .lock()
+                    .map_err(|_| reversal_unavailable())?
+                    .take()
+                    .ok_or_else(reversal_unavailable)?;
+                channel
+                    .deadlines
+                    .begin_exchange(
+                        timeout_duration(policy.read()),
+                        timeout_duration(policy.write()),
+                        total_deadline,
+                        control.clone(),
+                    )
+                    .map_err(|error| io_error(error, control.delivery_state()))?;
+                channel.control = control;
+                let response = channel
+                    .exchange(
+                        request_owner.as_slice(),
+                        WireEncoding::Ttlv,
+                        max_response_bytes,
+                        #[cfg(test)]
+                        None,
+                        #[cfg(test)]
+                        None,
+                    )
+                    .await?;
+                channel.deadlines.finish_exchange();
+                *connection.lock().map_err(|_| reversal_unavailable())? = Some(channel);
+                Ok(response)
+            })
+            .map_err(worker_error)
+    }
+
+    fn exchange_fresh(
+        &mut self,
+        request_owner: SecretBuffer,
+        wire_encoding: WireEncoding,
+        policy: TimeoutPolicy,
+        total_deadline: Option<Instant>,
+        max_response_bytes: usize,
+    ) -> Result<TransportResponse, TransportError> {
         self.tls
             .refresh_if_changed(&mut self.configuration)
             .map_err(|error| {
@@ -196,6 +304,7 @@ impl RawTlsTransport {
                 )
             })?;
 
+        let retained = self.retained.clone();
         let host = self.host.clone();
         let port = self.port;
         let resolver = self.resolver.clone();
@@ -227,6 +336,7 @@ impl RawTlsTransport {
                     total_deadline,
                     max_response_bytes,
                     control,
+                    retained,
                     #[cfg(test)]
                     response_allocation_observer,
                     #[cfg(test)]
@@ -322,6 +432,7 @@ async fn exchange_on_worker(
     total_deadline: Option<Instant>,
     max_response_bytes: usize,
     control: ExchangeControl,
+    retained: Option<Arc<ReversalSlot>>,
     #[cfg(test)] response_allocation_observer: Option<ResponseAllocationObserver>,
     #[cfg(test)] candidate_event_observer: Option<CandidateEventObserver>,
 ) -> Result<TransportResponse, TransportError> {
@@ -348,7 +459,8 @@ async fn exchange_on_worker(
     )
     .await?;
 
-    RawTlsConnection::new(tls_stream, policy, total_deadline, control)
+    let mut connection = RawTlsConnection::new(tls_stream, policy, total_deadline, control);
+    let response = connection
         .exchange(
             request.as_slice(),
             wire_encoding,
@@ -358,12 +470,18 @@ async fn exchange_on_worker(
             #[cfg(test)]
             candidate_event_observer,
         )
-        .await
+        .await?;
+    if let Some(retained) = retained {
+        connection.deadlines.finish_exchange();
+        *retained.lock().map_err(|_| reversal_unavailable())? = Some(connection);
+    }
+    Ok(response)
 }
 
 /// Owns one raw TLS stream for one request/response exchange.
 struct RawTlsConnection {
     io: DeadlineIo<TlsStream<TcpStream>>,
+    deadlines: DeadlineIoControl,
     control: ExchangeControl,
 }
 
@@ -374,21 +492,22 @@ impl RawTlsConnection {
         total_deadline: Option<Instant>,
         control: ExchangeControl,
     ) -> Self {
+        let (io, deadlines) = DeadlineIo::new_reusable(
+            stream,
+            timeout_duration(policy.read()),
+            timeout_duration(policy.write()),
+            total_deadline,
+            control.clone(),
+        );
         Self {
-            io: DeadlineIo::new(
-                stream,
-                timeout_duration(policy.read()),
-                timeout_duration(policy.write()),
-                total_deadline,
-                control.clone(),
-            ),
+            io,
+            deadlines,
             control,
         }
     }
 
-    /// Consumes this connection so every return path drops the raw TLS stream.
     async fn exchange(
-        mut self,
+        &mut self,
         request: &[u8],
         wire_encoding: WireEncoding,
         max_response_bytes: usize,
@@ -434,6 +553,193 @@ impl RawTlsConnection {
     }
 }
 
+pub(crate) trait RoleReversedChannel: Send {
+    fn recv(
+        &mut self,
+        max_bytes: usize,
+        timeout: Option<Duration>,
+    ) -> Result<TransportResponse, TransportError>;
+    fn send(&mut self, bytes: &[u8], timeout: Option<Duration>) -> Result<(), TransportError>;
+    fn close(&mut self) -> Result<(), TransportError>;
+    fn resume_client(&mut self) -> Option<RawTlsTransport> {
+        None
+    }
+}
+
+/// An established TLS connection operating in role-reversed mode.
+///
+/// In this mode, the client listens for incoming Server-to-Client requests
+/// over the established TLS channel and returns responses.
+pub struct RawTlsRoleReversedStream {
+    channel: Box<dyn RoleReversedChannel>,
+}
+
+impl RawTlsRoleReversedStream {
+    pub(crate) fn from_channel(channel: impl RoleReversedChannel + 'static) -> Self {
+        Self {
+            channel: Box::new(channel),
+        }
+    }
+
+    /// Reads one incoming server request from the stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError`] if reading fails.
+    pub fn recv_server_request(
+        &mut self,
+        max_bytes: usize,
+        timeout: Option<Duration>,
+    ) -> Result<TransportResponse, TransportError> {
+        self.channel.recv(max_bytes, timeout)
+    }
+
+    /// Sends a client response to the server.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError`] if writing fails.
+    pub fn send_client_response(
+        &mut self,
+        response_bytes: &[u8],
+        timeout: Option<Duration>,
+    ) -> Result<(), TransportError> {
+        self.channel.send(response_bytes, timeout)
+    }
+
+    /// Reactivates an outbound raw TLS transport on this connection.
+    #[must_use]
+    pub fn resume_client(&mut self) -> Option<RawTlsTransport> {
+        self.channel.resume_client()
+    }
+
+    /// Closes the role-reversed stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError`] if closing fails.
+    pub fn close(&mut self) -> Result<(), TransportError> {
+        self.channel.close()
+    }
+}
+
+type ReversalSlot = std::sync::Mutex<Option<RawTlsConnection>>;
+
+struct ClientRoleReversedChannel {
+    worker: Option<ClientWorker>,
+    connection: Arc<ReversalSlot>,
+    policy: TimeoutPolicy,
+    transport: Option<RawTlsTransport>,
+}
+
+impl ClientRoleReversedChannel {
+    fn exchange(
+        &self,
+        timeout: Option<Duration>,
+        request: Option<SecretBuffer>,
+        max_bytes: usize,
+    ) -> Result<TransportResponse, TransportError> {
+        let worker = self.worker.as_ref().ok_or_else(reversal_unavailable)?;
+        let policy = self.policy;
+        let deadline = if let Some(timeout) = timeout {
+            Some(
+                Instant::now()
+                    .checked_add(timeout)
+                    .ok_or_else(reversal_unavailable)?,
+            )
+        } else {
+            validated_total_deadline(policy, Instant::now())
+                .map_err(|error| io_error(error, RequestDeliveryState::NotSent))?
+        };
+        let slot = Arc::clone(&self.connection);
+        worker
+            .exchange(deadline, move |control| async move {
+                let mut connection = slot
+                    .lock()
+                    .map_err(|_| reversal_unavailable())?
+                    .take()
+                    .ok_or_else(reversal_unavailable)?;
+                connection
+                    .deadlines
+                    .begin_exchange(
+                        timeout_duration(policy.read()),
+                        timeout_duration(policy.write()),
+                        deadline,
+                        control.clone(),
+                    )
+                    .map_err(|error| io_error(error, control.delivery_state()))?;
+                if !control.commit_dispatch() {
+                    return Err(reversal_unavailable());
+                }
+                let response = if let Some(bytes) = request {
+                    tokio::io::AsyncWriteExt::write_all(&mut connection.io, bytes.as_slice())
+                        .await
+                        .map_err(|error| io_error(error, control.delivery_state()))?;
+                    tokio::io::AsyncWriteExt::flush(&mut connection.io)
+                        .await
+                        .map_err(|error| io_error(error, control.delivery_state()))?;
+                    TransportResponse::new(Vec::new())
+                } else {
+                    read_ttlv_frame(
+                        &mut connection.io,
+                        REQUEST_STRUCTURE_TAG,
+                        max_bytes,
+                        &control,
+                        #[cfg(test)]
+                        None,
+                    )
+                    .await?
+                };
+                connection.deadlines.finish_exchange();
+                *slot.lock().map_err(|_| reversal_unavailable())? = Some(connection);
+                Ok(response)
+            })
+            .map_err(worker_error)
+    }
+}
+
+impl RoleReversedChannel for ClientRoleReversedChannel {
+    fn recv(
+        &mut self,
+        max_bytes: usize,
+        timeout: Option<Duration>,
+    ) -> Result<TransportResponse, TransportError> {
+        self.exchange(timeout, None, max_bytes)
+    }
+
+    fn send(&mut self, bytes: &[u8], timeout: Option<Duration>) -> Result<(), TransportError> {
+        let request = SecretBuffer::try_copy_from_slice(bytes)
+            .map_err(|error| io_error(error, RequestDeliveryState::NotSent))?;
+        self.exchange(timeout, Some(request), 0).map(|_| ())
+    }
+
+    fn resume_client(&mut self) -> Option<RawTlsTransport> {
+        let mut transport = self.transport.take()?;
+        transport.worker = self.worker.take();
+        transport.resumed = Some(Arc::clone(&self.connection));
+        Some(transport)
+    }
+
+    fn close(&mut self) -> Result<(), TransportError> {
+        if self.worker.take().is_none() {
+            return Ok(());
+        }
+        self.connection
+            .lock()
+            .map_err(|_| reversal_unavailable())?
+            .take();
+        Ok(())
+    }
+}
+
+fn reversal_unavailable() -> TransportError {
+    safe_error(
+        RequestDeliveryState::NotSent,
+        TransportCauseCategory::Other,
+        io::Error::other("role-reversed connection is unavailable"),
+    )
+}
+
 fn minimum_response_bytes(encoding: WireEncoding) -> usize {
     if encoding == WireEncoding::Ttlv {
         RESPONSE_HEADER_LEN
@@ -456,6 +762,27 @@ where
         return read_text_response(reader, wire_encoding, max_response_bytes, control).await;
     }
 
+    read_ttlv_frame(
+        reader,
+        RESPONSE_STRUCTURE_TAG,
+        max_response_bytes,
+        control,
+        #[cfg(test)]
+        allocation_observer,
+    )
+    .await
+}
+
+async fn read_ttlv_frame<R>(
+    reader: &mut R,
+    expected_tag: [u8; 3],
+    max_response_bytes: usize,
+    control: &ExchangeControl,
+    #[cfg(test)] allocation_observer: Option<ResponseAllocationObserver>,
+) -> Result<TransportResponse, TransportError>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
     let mut header = Zeroizing::new([0_u8; RESPONSE_HEADER_LEN]);
     tokio::io::AsyncReadExt::read_exact(reader, &mut header[..1])
         .await
@@ -467,7 +794,7 @@ where
         .await
         .map_err(|error| io_error(error, control.delivery_state()))?;
 
-    let response_value_len = response_value_length(&header[..]).ok_or_else(|| {
+    let response_value_len = ttlv_value_length(&header[..], expected_tag).ok_or_else(|| {
         safe_error(
             control.delivery_state(),
             TransportCauseCategory::Other,
@@ -666,9 +993,15 @@ async fn connect_and_handshake(
     }
 }
 
+#[cfg(test)]
+#[allow(dead_code)] // Used by the source-including transport contract tests.
 fn response_value_length(header: &[u8]) -> Option<usize> {
+    ttlv_value_length(header, RESPONSE_STRUCTURE_TAG)
+}
+
+fn ttlv_value_length(header: &[u8], expected_tag: [u8; 3]) -> Option<usize> {
     if header.len() != RESPONSE_HEADER_LEN
-        || header[..3] != RESPONSE_STRUCTURE_TAG
+        || header[..3] != expected_tag
         || header[3] != TTLV_STRUCTURE_TYPE
     {
         return None;

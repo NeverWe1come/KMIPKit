@@ -204,8 +204,8 @@ fn explicit_request_identifier() -> UniqueIdentifier {
 #[test]
 fn archive_success_returns_server_result_without_claiming_archival_completion() {
     for (request_identifier, response_identifier) in [
-        (Some("requested-object"), "server-returned-object"),
-        (Some("another-requested-object"), "server-returned-object"),
+        (Some("requested-object"), "requested-object"),
+        (Some("another-requested-object"), "another-requested-object"),
     ] {
         let response = response_bytes(
             SUCCESS,

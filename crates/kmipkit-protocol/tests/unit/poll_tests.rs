@@ -170,3 +170,152 @@ fn poll_rejects_a_response_for_a_different_operation() {
         Err(AsynchronousOperationError::UnexpectedOperation)
     ));
 }
+
+#[test]
+fn poll_terminal_validates_all_kmip30_ephemeral_modes() {
+    use crate::EphemeralMode;
+
+    const HASH_OP: u32 = 0x27;
+    const GET_OP: u32 = 0x0A;
+    const UID_TAG: u32 = 0x0042_0094;
+    const DATA_TAG: u32 = 0x0042_00C2;
+
+    for op in [HASH_OP, POLL] {
+        let valid_hash = response_message(op, 0, None, None, Some(structure([])));
+        let valid_item = valid_hash.batch_items().next().expect("response item");
+        assert!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                valid_item,
+                Some(HASH_OP),
+                Some(EphemeralMode::Data),
+            )
+            .is_ok()
+        );
+
+        let invalid_hash = response_message(
+            op,
+            0,
+            None,
+            None,
+            Some(structure([item(DATA_TAG, Value::byte_string(vec![1, 2]))])),
+        );
+        let invalid_item = invalid_hash.batch_items().next().expect("response item");
+        assert!(matches!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                invalid_item,
+                Some(HASH_OP),
+                Some(EphemeralMode::Data),
+            ),
+            Err(AsynchronousOperationError::MalformedResponsePayload)
+        ));
+    }
+
+    for op in [GET_OP, POLL] {
+        let empty_get = response_message(op, 0, None, None, Some(structure([])));
+        assert!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                empty_get.batch_items().next().expect("item"),
+                Some(GET_OP),
+                Some(EphemeralMode::Empty),
+            )
+            .is_ok()
+        );
+
+        let non_empty_get = response_message(
+            op,
+            0,
+            None,
+            None,
+            Some(structure([item(
+                UID_TAG,
+                Value::text_string("obj-1".into()),
+            )])),
+        );
+        assert!(matches!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                non_empty_get.batch_items().next().expect("item"),
+                Some(GET_OP),
+                Some(EphemeralMode::Empty),
+            ),
+            Err(AsynchronousOperationError::MalformedResponsePayload)
+        ));
+
+        assert!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                non_empty_get.batch_items().next().expect("item"),
+                Some(GET_OP),
+                Some(EphemeralMode::UniqueIdentifier),
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                empty_get.batch_items().next().expect("item"),
+                Some(GET_OP),
+                Some(EphemeralMode::UniqueIdentifier),
+            ),
+            Err(AsynchronousOperationError::MalformedResponsePayload)
+        ));
+    }
+}
+
+#[test]
+fn poll_ephemeral_unique_identifier_enforces_exact_cardinality_for_activate_and_lifecycle_ops() {
+    use crate::EphemeralMode;
+    const ACTIVATE_OP: u32 = 0x0000_0012;
+    const REVOKE_OP: u32 = 0x0000_0013;
+    const DESTROY_OP: u32 = 0x0000_0014;
+    const REKEY_OP: u32 = 0x0000_0004;
+
+    for op in [ACTIVATE_OP, REVOKE_OP, DESTROY_OP, REKEY_OP] {
+        for returned_op in [0x0000_001A, op] {
+            let zero_uids = response_message(returned_op, 0, None, None, Some(structure([])));
+            assert!(matches!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                    zero_uids.batch_items().next().expect("item"),
+                    Some(op),
+                    Some(EphemeralMode::UniqueIdentifier),
+                ),
+                Err(AsynchronousOperationError::MalformedResponsePayload)
+            ));
+
+            let two_uids = response_message(
+                returned_op,
+                0,
+                None,
+                None,
+                Some(structure([
+                    item(0x0042_0094, Value::text_string("id-1".to_owned())),
+                    item(0x0042_0094, Value::text_string("id-2".to_owned())),
+                ])),
+            );
+            assert!(matches!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                    two_uids.batch_items().next().expect("item"),
+                    Some(op),
+                    Some(EphemeralMode::UniqueIdentifier),
+                ),
+                Err(AsynchronousOperationError::MalformedResponsePayload)
+            ));
+
+            let one_uid = response_message(
+                returned_op,
+                0,
+                None,
+                None,
+                Some(structure([item(
+                    0x0042_0094,
+                    Value::text_string("id-1".to_owned()),
+                )])),
+            );
+            assert!(
+                PollResponse::try_from_polled_operation_item_for_operation_with_ephemeral(
+                    one_uid.batch_items().next().expect("item"),
+                    Some(op),
+                    Some(EphemeralMode::UniqueIdentifier),
+                )
+                .is_ok()
+            );
+        }
+    }
+}

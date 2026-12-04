@@ -26,6 +26,7 @@ _ACTIVE_CREDENTIAL_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
 _ACTIVE_CREDENTIAL_VALUE_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
 _ACTIVE_ATTESTATION_CREDENTIAL_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
 _ACTIVE_DEVICE_CREDENTIAL_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
+_ACTIVE_ONE_TIME_PASSWORD_CREDENTIAL_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
 _ACTIVE_USERNAME_PASSWORD_CREDENTIAL_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
 _ACTIVE_HASHED_PASSWORD_CREDENTIAL_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
 _ACTIVE_AUTHENTICATION_VIEWS: WeakKeyDictionary[object, int] = WeakKeyDictionary()
@@ -785,6 +786,69 @@ class DeviceCredential(NativeHandle):
         return _wrap_owned_handle(Structure, handle)
 
 
+class OneTimePasswordCredential(NativeHandle):
+    """Validated One-Time Password Credential Value preserving its exact original TTLV."""
+
+    __slots__ = ("__weakref__",)
+
+    _release_name = "kmipkit_one_time_password_credential_release"
+
+    @classmethod
+    def from_ttlv(cls, structure: Structure) -> OneTimePasswordCredential:
+        """Consume and validate a TTLV Structure using KMIP 2.1 Table 414 rules."""
+        handle = _new_handle(
+            "kmipkit_one_time_password_credential_t",
+            lib.kmipkit_one_time_password_credential_from_ttlv,
+            structure,
+            consumed=(0,),
+            restore_on_statuses=(errors._SHARED_OWNER_STATUS,),
+            credential_validation_error=True,
+        )
+        return _wrap_owned_handle(cls, handle)
+
+    @synchronized_native_call
+    def with_ttlv(self, callback: Callable[[TtlvStructureView], _T]) -> _T:
+        """Lend the original ordered TTLV and close the read-only view on return."""
+        if not callable(callback):
+            errors.raise_for_status(4)
+        view_handle = _new_handle(
+            "kmipkit_ttlv_structure_view_t",
+            lib.kmipkit_one_time_password_credential_ttlv_view,
+            self._pointer(),
+        )
+        view = _wrap_owned_handle(TtlvStructureView, view_handle, owner=self)
+        previous_view_count = _ACTIVE_ONE_TIME_PASSWORD_CREDENTIAL_VIEWS.get(self, 0)
+        _ACTIVE_ONE_TIME_PASSWORD_CREDENTIAL_VIEWS[self] = previous_view_count + 1
+        try:
+            return callback(view)
+        finally:
+            try:
+                view.close()
+            finally:
+                if previous_view_count:
+                    _ACTIVE_ONE_TIME_PASSWORD_CREDENTIAL_VIEWS[self] = previous_view_count
+                else:
+                    _ACTIVE_ONE_TIME_PASSWORD_CREDENTIAL_VIEWS.pop(self, None)
+
+    @synchronized_native_call
+    def into_ttlv(self) -> Structure:
+        """Transfer the original ordered TTLV Structure without rebuilding it."""
+        if _ACTIVE_ONE_TIME_PASSWORD_CREDENTIAL_VIEWS.get(self, 0):
+            errors.raise_for_status(4)
+        handle = _new_handle(
+            "kmipkit_ttlv_structure_t",
+            lib.kmipkit_one_time_password_credential_into_ttlv,
+            self,
+            consumed=(0,),
+            restore_on_statuses=(errors._SHARED_OWNER_STATUS,),
+        )
+        return _wrap_owned_handle(Structure, handle)
+
+    def __repr__(self) -> str:
+        state = "closed" if self.closed else "open"
+        return f"OneTimePasswordCredential({state}, value=[REDACTED])"
+
+
 class UsernameAndPasswordCredential(NativeHandle):
     """Validated Username and Password Credential Value preserving its exact TTLV."""
 
@@ -980,6 +1044,7 @@ __all__ = [
     "HashedPasswordCredential",
     "HashedPasswordTimestampSequence",
     "Nonce",
+    "OneTimePasswordCredential",
     "SecretBytes",
     "SecretText",
     "UsernameAndPasswordCredential",

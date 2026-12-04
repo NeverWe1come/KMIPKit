@@ -216,8 +216,8 @@ impl LocateRequest {
     /// Builds the ordered Request Payload Structure from Table 247.
     ///
     /// This consumes the validated criteria and moves each Attribute item into
-    /// the required outer Attributes Structure without changing its value,
-    /// repetition, or order.
+    /// the required outer Attributes Structure. Each date range is sent as
+    /// two inclusive bounds, with the earlier value first.
     ///
     /// # Errors
     ///
@@ -226,11 +226,17 @@ impl LocateRequest {
     pub fn to_ttlv_payload(self) -> Result<Structure, ProtocolError> {
         let mut payload = Structure::new();
         if let Some(maximum_items) = self.maximum_items {
+            if maximum_items < 0 {
+                return Err(invalid_date_criterion());
+            }
             payload
                 .try_push(item(MAXIMUM_ITEMS, Value::integer(maximum_items))?)
                 .map_err(protocol_model_error)?;
         }
         if let Some(offset_items) = self.offset_items {
+            if offset_items < 0 {
+                return Err(invalid_date_criterion());
+            }
             payload
                 .try_push(item(OFFSET_ITEMS, Value::integer(offset_items))?)
                 .map_err(protocol_model_error)?;
@@ -259,7 +265,26 @@ impl LocateRequest {
         }
 
         let mut attributes = Structure::new();
-        for attribute in self.attributes.into_items() {
+        let mut criteria = self.attributes.into_items();
+        let mut bounds = std::collections::HashMap::new();
+        for index in 0..criteria.len() {
+            let tag = criteria[index].tag().raw();
+            if !is_date_criterion(tag) {
+                continue;
+            }
+            let current = criterion_date(&criteria[index])?;
+            let (first, paired) = bounds.entry(tag).or_insert((index, false));
+            if *first != index {
+                if *paired {
+                    return Err(invalid_date_criterion());
+                }
+                *paired = true;
+                if criterion_date(&criteria[*first])? > current {
+                    criteria.swap(*first, index);
+                }
+            }
+        }
+        for attribute in criteria {
             attributes
                 .try_push(attribute)
                 .map_err(protocol_model_error)?;
@@ -269,6 +294,25 @@ impl LocateRequest {
             .map_err(protocol_model_error)?;
         Ok(payload)
     }
+}
+
+pub(crate) fn is_date_criterion(tag: u32) -> bool {
+    crate::attribute_types_generated::expected_types(tag)
+        .is_some_and(|types| types.contains(&kmipkit_ttlv::ItemType::DateTime))
+}
+
+fn invalid_date_criterion() -> ProtocolError {
+    ProtocolError::categorized(
+        ProtocolErrorKind::InvalidValue,
+        ProtocolCauseCategory::InvalidValue,
+    )
+}
+
+fn criterion_date(item: &Item) -> Result<i64, ProtocolError> {
+    item.with_value(|value| match value {
+        ValueView::DateTime(date) => Ok(*date),
+        _ => Err(invalid_date_criterion()),
+    })
 }
 
 impl fmt::Debug for LocateRequest {
@@ -317,13 +361,54 @@ impl LocateResponse {
         }
 
         let (located_items, unique_identifiers) = item
-            .with_response_payload(|payload| parse_success_payload(&payload))
+            .with_response_payload(|payload| {
+                parse_success_payload(&payload, item.protocol_version())
+            })
             .ok_or(LocateError::MissingSuccessPayload)??;
         Ok(Self {
             result,
             located_items,
             unique_identifiers,
         })
+    }
+
+    /// Converts one completed Locate response batch item and validates any
+    /// caller-supplied `Maximum Items` bound from [`LocateRequest`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LocateError`] if standard Locate response parsing fails or if
+    /// the response returns more `Unique Identifier` items than `Maximum Items`.
+    pub fn try_from_response_item_for_request(
+        item: ResponseBatchItemView<'_>,
+        request: &LocateRequest,
+    ) -> Result<Self, LocateError> {
+        let response = Self::try_from_response_item(item)?;
+        response.validate_maximum_items(request.maximum_items())?;
+        Ok(response)
+    }
+
+    /// Validates that a successful Locate response does not return more
+    /// `Unique Identifier` items than the request's `Maximum Items`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LocateError::MalformedSuccessPayload`] if `maximum_items` is
+    /// negative or exceeded by `unique_identifiers.len()`.
+    #[doc(hidden)]
+    pub fn validate_maximum_items(&self, maximum_items: Option<i32>) -> Result<(), LocateError> {
+        if self.result.status().raw() != SUCCESS {
+            return Ok(());
+        }
+        if let Some(max_items) = maximum_items {
+            let Ok(max_items) = usize::try_from(max_items) else {
+                return Err(LocateError::MalformedSuccessPayload);
+            };
+            if self.unique_identifiers.len() > max_items {
+                return Err(LocateError::MalformedSuccessPayload);
+            }
+        }
+        Ok(())
     }
 
     /// Returns the complete KMIP result, including status and optional reason
@@ -404,6 +489,7 @@ impl Error for LocateError {
 
 fn parse_success_payload(
     payload: &StructureView<'_>,
+    version: crate::ProtocolVersion,
 ) -> Result<(Option<i32>, Vec<UniqueIdentifier>), LocateError> {
     let mut located_items = None;
     let mut unique_identifiers = Vec::new();
@@ -416,7 +502,7 @@ fn parse_success_payload(
                     return Err(LocateError::MalformedSuccessPayload);
                 }
                 located_items = field.with_value(|value| match value {
-                    ValueView::Integer(value) => Some(*value),
+                    ValueView::Integer(value) if *value >= 0 => Some(*value),
                     _ => None,
                 });
                 if located_items.is_none() {
@@ -426,7 +512,7 @@ fn parse_success_payload(
             UNIQUE_IDENTIFIER => {
                 saw_unique_identifier = true;
                 let identifier = field
-                    .with_value(|value| parse_unique_identifier(&value))
+                    .with_value(|value| parse_unique_identifier(&value, version))
                     .ok_or(LocateError::MalformedSuccessPayload)?;
                 unique_identifiers.push(identifier);
             }
@@ -434,16 +520,20 @@ fn parse_success_payload(
         }
     }
 
+    if let Some(count) = located_items
+        && usize::try_from(count).is_ok_and(|limit| unique_identifiers.len() > limit)
+    {
+        return Err(LocateError::MalformedSuccessPayload);
+    }
+
     Ok((located_items, unique_identifiers))
 }
 
-fn parse_unique_identifier(value: &ValueView<'_>) -> Option<UniqueIdentifier> {
-    match value {
-        ValueView::TextString(value) => Some(UniqueIdentifier::TextString((*value).to_owned())),
-        ValueView::Enumeration(value) => Some(UniqueIdentifier::Enumeration(**value)),
-        ValueView::Integer(value) => Some(UniqueIdentifier::Integer(**value)),
-        _ => None,
-    }
+fn parse_unique_identifier(
+    value: &ValueView<'_>,
+    version: crate::ProtocolVersion,
+) -> Option<UniqueIdentifier> {
+    UniqueIdentifier::from_response_value_for_version(value, version)
 }
 
 fn item(raw_tag: u32, value: Value) -> Result<Item, ProtocolError> {

@@ -10,18 +10,13 @@ import org.kmipkit.extensions.UniqueIdentifier;
 import org.kmipkit.ttlv.CodecLimits;
 
 /** Typed Get Attribute List request preserving an omitted identifier. */
-public final class GetAttributeListBuilder {
+public final class GetAttributeListBuilder implements AutoCloseable {
     private final KmipClient client;
     private final UniqueIdentifier uniqueIdentifier;
     private RequestOptions options;
     private Long asynchronousIndicator;
 
     GetAttributeListBuilder(KmipClient client, UniqueIdentifier uniqueIdentifier) {
-        if (uniqueIdentifier != null
-                && uniqueIdentifier.kind() != UniqueIdentifier.Kind.TEXT_STRING) {
-            throw new InvalidInputException(
-                    "Get Attribute List Unique Identifier must be a Text String");
-        }
         this.client = client;
         this.uniqueIdentifier = uniqueIdentifier;
     }
@@ -71,4 +66,7 @@ public final class GetAttributeListBuilder {
                     : client.executeWithOptions(batch, limits, options);
         }
     }
+
+    @Override
+    public void close() {}
 }

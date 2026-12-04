@@ -11,25 +11,20 @@ use crate::execute_test_support::{asynchronous_response_bytes, test_item, test_s
 
 const SET_ENDPOINT_ROLE: u32 = 0x0000_0032;
 const ENDPOINT_ROLE: u32 = 0x0042_0151;
-const VENDOR_IDENTIFICATION: u32 = 0x0042_009d;
 
 #[test]
 fn set_endpoint_role_success_execution_and_accessors() {
-    let payload = test_structure([
-        test_item(ENDPOINT_ROLE, kmipkit_ttlv::Value::enumeration(2)), // Server
-        test_item(
-            VENDOR_IDENTIFICATION,
-            kmipkit_ttlv::Value::text_string("KMIPKitServer".to_string()),
-        ),
-    ]);
+    let payload = test_structure([test_item(
+        ENDPOINT_ROLE,
+        kmipkit_ttlv::Value::enumeration(2),
+    )]);
     let response = asynchronous_response_bytes(SET_ENDPOINT_ROLE, 0, None, None, Some(payload));
     let (mut client, transport, _) = client_for(ExchangeScript::Success {
         response,
         request_write_chunks: vec![2, 5],
     });
 
-    let req = SetEndpointRoleRequest::new(EndpointRole::SERVER)
-        .with_vendor_identification("KMIPKitServer");
+    let req = SetEndpointRoleRequest::new(EndpointRole::SERVER);
     let item_resp = client
         .set_endpoint_role(req, &CodecLimits::defaults())
         .expect("set_endpoint_role succeeds");
@@ -51,8 +46,8 @@ fn set_endpoint_role_success_execution_and_accessors() {
     let view = item_resp.outcome().response();
     assert!(view.set_endpoint_role().is_some());
     assert_eq!(
-        view.set_endpoint_role().unwrap().vendor_identification(),
-        Some("KMIPKitServer")
+        view.set_endpoint_role().unwrap().endpoint_role(),
+        Some(EndpointRole::SERVER)
     );
     assert_eq!(view.result().status().raw(), 0);
     assert!(format!("{view:?}").contains("SetEndpointRole"));

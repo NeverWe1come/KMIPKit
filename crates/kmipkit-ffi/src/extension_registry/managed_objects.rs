@@ -239,6 +239,10 @@ managed_object_constructor!(kmipkit_secret_data_from_fields, 7);
 managed_object_constructor!(kmipkit_opaque_object_from_fields, 8);
 managed_object_constructor!(kmipkit_pgp_key_from_fields, 9);
 managed_object_constructor!(kmipkit_certificate_request_from_fields, 10);
+managed_object_constructor!(kmipkit_password_credential_from_fields, 13);
+managed_object_constructor!(kmipkit_device_credential_from_fields, 14);
+managed_object_constructor!(kmipkit_one_time_password_credential_from_fields, 15);
+managed_object_constructor!(kmipkit_hashed_password_credential_from_fields, 16);
 
 /// Builds a source-ordered Key Block from caller-owned field Items.
 #[unsafe(no_mangle)]

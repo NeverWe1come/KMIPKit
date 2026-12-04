@@ -50,6 +50,9 @@ PR_ONLY_JOBS = tuple(label for label, _ in PR_REQUIRED_JOBS)
 KNOWN_RESULTS = {"success", "failure", "cancelled", "skipped"}
 CANONICAL_REPOSITORY = "NeverWe1come/KMIPKit"
 RELEASE_REF = "refs/heads/release/1.0.0"
+PROTECTED_RELEASE_REFS = frozenset(
+    {RELEASE_REF, "refs/heads/release/1.0.0-review"}
+)
 EXPECTED_WORKFLOW_REF = (
     f"{CANONICAL_REPOSITORY}/.github/workflows/ci.yml@{RELEASE_REF}"
 )
@@ -73,6 +76,18 @@ MATRIX_JOB_IDS = {
 }
 IMPACT_API = None
 IMPACT_API_ERROR: Exception | None = None
+
+
+def is_protected_release_ref(ref: Any) -> bool:
+    """Return whether a ref is an explicitly supported protected release branch."""
+    return isinstance(ref, str) and ref in PROTECTED_RELEASE_REFS
+
+
+def expected_workflow_ref(ref: str) -> str:
+    """Return the trusted workflow identity for a supported release branch."""
+    if not is_protected_release_ref(ref):
+        raise ValueError("verification evidence requires a supported protected release ref")
+    return f"{CANONICAL_REPOSITORY}/.github/workflows/ci.yml@{ref}"
 
 
 def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -178,11 +193,12 @@ def build_evidence_manifest(
     run_attempt = context.get("run_attempt")
     if repository != CANONICAL_REPOSITORY:
         raise ValueError("verification evidence repository does not match")
-    if ref != RELEASE_REF or ref_protected is not True:
-        raise ValueError("verification evidence requires the protected release ref")
+    if not is_protected_release_ref(ref) or ref_protected is not True:
+        raise ValueError("verification evidence requires a supported protected release ref")
     if not isinstance(sha, str) or re.fullmatch(r"[0-9a-fA-F]{40,64}", sha) is None:
         raise ValueError("checked-out commit is missing or malformed")
-    if workflow_ref != EXPECTED_WORKFLOW_REF:
+    trusted_workflow_ref = expected_workflow_ref(ref)
+    if workflow_ref != trusted_workflow_ref:
         raise ValueError("verification evidence workflow does not match")
     if not _positive_decimal(run_id) or not _positive_decimal(run_attempt):
         raise ValueError("current workflow run identity is missing or malformed")
@@ -203,11 +219,11 @@ def build_evidence_manifest(
         "schema_version": EVIDENCE_MANIFEST_SCHEMA_VERSION,
         "repository": CANONICAL_REPOSITORY,
         "event_name": event_name,
-        "ref": RELEASE_REF,
+        "ref": ref,
         "ref_protected": True,
         "branch_protection": _normalized_branch_protection(branch_protection),
         "checked_out_commit": sha.lower(),
-        "workflow_ref": EXPECTED_WORKFLOW_REF,
+        "workflow_ref": trusted_workflow_ref,
         "run_id": run_id,
         "run_attempt": run_attempt,
         "checks": checks,
@@ -247,15 +263,20 @@ def validate_evidence_manifest(
         or manifest.get("schema_version") != EVIDENCE_MANIFEST_SCHEMA_VERSION
     ):
         raise ValueError("verification manifest schema is unsupported")
+    current_ref = current_context.get("ref")
+    if not is_protected_release_ref(current_ref):
+        raise ValueError("verification manifest ref is not an allowed release branch")
+    trusted_workflow_ref = expected_workflow_ref(current_ref)
     context_pairs = (
         ("repository", CANONICAL_REPOSITORY),
-        ("ref", RELEASE_REF),
         ("ref_protected", True),
-        ("workflow_ref", EXPECTED_WORKFLOW_REF),
+        ("workflow_ref", trusted_workflow_ref),
     )
     for field, expected in context_pairs:
         if current_context.get(field) != expected or manifest.get(field) != expected:
             raise ValueError(f"verification manifest {field} does not match the current run")
+    if manifest.get("ref") != current_ref:
+        raise ValueError("verification manifest ref does not match the current run")
     if (
         type(current_context.get("ref_protected")) is not bool
         or type(manifest.get("ref_protected")) is not bool
@@ -577,7 +598,7 @@ def build_summary(
         rows.append(f"| Branch coverage | {branch_text} |")
     elif (
         event_name == "push"
-        and context.get("ref") == RELEASE_REF
+        and is_protected_release_ref(context.get("ref"))
         and context.get("ref_protected") is True
     ):
         rows, required_results = _render_required_rows(RELEASE_EVIDENCE_REQUIRED_JOBS, needs)
@@ -706,7 +727,7 @@ def main() -> int:
             "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF", ""),
             "server_url": os.environ.get("GITHUB_SERVER_URL", "https://github.com"),
         }
-        if event_name == "push" and context["ref"] == RELEASE_REF:
+        if event_name == "push" and is_protected_release_ref(context["ref"]):
             policy_json = os.environ.get("CI_BRANCH_PROTECTION_JSON", "")
             branch_protection = json.loads(policy_json, object_pairs_hook=_unique_json_object)
             manifest = build_evidence_manifest(
@@ -730,14 +751,7 @@ def main() -> int:
         Path(summary_path).write_text(markdown, encoding="utf-8", newline="\n")
         _write_console(markdown)
         with Path(output_path).open("a", encoding="utf-8", newline="\n") as output:
-            output_lines = []
-            if manifest is not None and renderer_succeeded and exit_code == 0:
-                output_lines.append(
-                    "profile_evidence_manifest="
-                    + json.dumps(manifest, separators=(",", ":"), sort_keys=True)
-                )
-            output_lines.append(f"summary_written={'true' if renderer_succeeded else 'false'}")
-            output.write("\n".join(output_lines) + "\n")
+            output.write(f"summary_written={'true' if renderer_succeeded else 'false'}\n")
     except OSError as error:
         print(f"CI run summary could not be written: {error}", file=sys.stderr)
         return 1
