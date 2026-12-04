@@ -818,7 +818,7 @@ fn defaults_information_c_builder_covers_single_multi_and_group_link_entries() {
 fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() {
     unsafe {
         macro_rules! exercise_builder {
-            ($builder:expr) => {{
+            ($builder:expr, $unique_batch_id:expr, $client_correlation:expr, $server_correlation:expr) => {{
                 let builder = $builder;
                 assert_eq!(
                     kmipkit_kmip30_operation_builder_set_asynchronous_indicator(builder, 1),
@@ -831,7 +831,7 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
                 assert_eq!(
                     kmipkit_kmip30_operation_builder_set_unique_batch_item_id_v1(
                         builder,
-                        &raw const unique_batch_id,
+                        $unique_batch_id,
                     ),
                     0
                 );
@@ -866,14 +866,14 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
                 assert_eq!(
                     kmipkit_kmip30_operation_builder_set_client_correlation_value_v1(
                         builder,
-                        &raw const client_correlation,
+                        $client_correlation,
                     ),
                     0
                 );
                 assert_eq!(
                     kmipkit_kmip30_operation_builder_set_server_correlation_value_v1(
                         builder,
-                        &raw const server_correlation,
+                        $server_correlation,
                     ),
                     0
                 );
@@ -971,7 +971,12 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
             kmipkit_kmip30_operation_builder_set_attributes(credential, attributes),
             0
         );
-        exercise_builder!(credential);
+        exercise_builder!(
+            credential,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
         kmipkit_create_credential_object_release(credential_object);
 
         let mut group = ptr::null_mut();
@@ -983,7 +988,12 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
             kmipkit_kmip30_operation_builder_set_attributes(group, attributes),
             0
         );
-        exercise_builder!(group);
+        exercise_builder!(
+            group,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
 
         let mut user = ptr::null_mut();
         assert_eq!(
@@ -994,7 +1004,12 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
             kmipkit_kmip30_operation_builder_set_attributes(user, attributes),
             0
         );
-        exercise_builder!(user);
+        exercise_builder!(
+            user,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
 
         let mut deactivate = ptr::null_mut();
         assert_eq!(
@@ -1018,7 +1033,12 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
             kmipkit_kmip30_operation_builder_set_deactivation_date(deactivate, 1_700_000_000),
             0
         );
-        exercise_builder!(deactivate);
+        exercise_builder!(
+            deactivate,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
 
         let ciphertext_bytes = b"ciphertext";
         let ciphertext = kmipkit_byte_span_v1_t {
@@ -1038,7 +1058,12 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
             kmipkit_kmip30_operation_builder_set_attributes(decapsulate, attributes),
             0
         );
-        exercise_builder!(decapsulate);
+        exercise_builder!(
+            decapsulate,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
 
         let mut encapsulate = ptr::null_mut();
         assert_eq!(
@@ -1049,14 +1074,24 @@ fn kmip30_operation_builders_and_envelope_setters_are_exercised_through_c_abi() 
             kmipkit_kmip30_operation_builder_set_attributes(encapsulate, attributes),
             0
         );
-        exercise_builder!(encapsulate);
+        exercise_builder!(
+            encapsulate,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
 
         let mut obliterate = ptr::null_mut();
         assert_eq!(
             kmipkit_obliterate_builder_create(&raw const identifier, &raw mut obliterate),
             0
         );
-        exercise_builder!(obliterate);
+        exercise_builder!(
+            obliterate,
+            &raw const unique_batch_id,
+            &raw const client_correlation,
+            &raw const server_correlation
+        );
 
         kmipkit_attribute_set_release(attributes);
         kmipkit_attribute_set_builder_release(attributes_builder);
