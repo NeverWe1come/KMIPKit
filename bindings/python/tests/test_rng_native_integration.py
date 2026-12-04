@@ -195,7 +195,7 @@ def test_rng_operations_cross_native_cffi_over_mutual_tls() -> None:
     seed_response: client.RngSeedResponse | None = None
     try:
         with configuration, client.Client.create(configuration, _transport(port)) as kmip_client:
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             batch.set_asynchronous_indicator(1)
             batch.add_item(extensions.with_unique_batch_item_id(
                 extensions.client_batch_item_rng_retrieve(len(_RETRIEVED)), _BATCH_IDS[0]
@@ -276,7 +276,7 @@ def test_rng_failure_and_pending_cross_native_cffi_with_pending_typed_responses(
     seed_pending_response: client.RngSeedResponse | None = None
     try:
         with configuration, client.Client.create(configuration, _transport(port)) as kmip_client:
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             batch.set_asynchronous_indicator(1)
             batch.add_item(extensions.with_unique_batch_item_id(
                 extensions.client_batch_item_rng_retrieve(8), _ASYNC_BATCH_IDS[0]

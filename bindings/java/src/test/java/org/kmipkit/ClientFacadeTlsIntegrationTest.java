@@ -194,7 +194,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create().ordered(true);
+                ClientBatch batch = ClientBatch.create().ordered(true).addErrorContinuationValue(1L);
                 TtlvStructure createAttributes = TtlvStructure.create();
                 TtlvStructure rekeyAttributes = rekeyRequestStructure(
                         0x4200fd,
@@ -1801,7 +1801,7 @@ final class ClientFacadeTlsIntegrationTest {
             unboundedTimeoutWithDuration[1] = 1;
             assertNativeRequestOptionsRejected(client, unboundedTimeoutWithDuration);
 
-            ClientBatch batch = ClientBatch.create();
+            ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
             batch.asynchronousIndicator(2)
                     .add(ClientBatchItem.discoverVersions().withUniqueBatchItemId(requestIds.get(0)))
                     .add(ClientBatchItem.discoverVersions().withUniqueBatchItemId(requestIds.get(1)))
@@ -3326,7 +3326,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.revoke(RevokeRequest.create(
                     UniqueIdentifier.textString("revoked-server-id"),
@@ -3424,7 +3424,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.activate(UniqueIdentifier.textString("activate-target"))
                     .withUniqueBatchItemId(uniqueBatchItemId(0)));
@@ -4142,7 +4142,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create();
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
                 TtlvStructure constraints = TtlvStructure.create()) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.setConstraints(constraints)
@@ -4226,7 +4226,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create();
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
                 TtlvStructure defaultsInformation = TtlvStructure.create()) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.setDefaults()
@@ -4409,7 +4409,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.rekey(UniqueIdentifier.textString("existing-success"),
                     null, null, null).withUniqueBatchItemId(uniqueBatchItemId(0)));
@@ -4595,7 +4595,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create()) {
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L)) {
             batch.asynchronousIndicator(1);
             batch.add(ClientBatchItem.rngRetrieve(8).withUniqueBatchItemId(uniqueBatchItemId(0)));
             batch.add(ClientBatchItem.rngRetrieve(8).withUniqueBatchItemId(uniqueBatchItemId(1)));
@@ -4691,7 +4691,7 @@ final class ClientFacadeTlsIntegrationTest {
                                 TransportConfiguration.Timeout.bounded(Duration.ofSeconds(8)))
                         .build();
                 Client client = Client.create(extensions, transport);
-                ClientBatch batch = ClientBatch.create();
+                ClientBatch batch = ClientBatch.create().addErrorContinuationValue(1L);
                 TtlvStructure createAttributes = TtlvStructure.create();
                 ClientBatchItem create = ClientBatchItem.create(4, createAttributes, null)) {
             batch.asynchronousIndicator(1);

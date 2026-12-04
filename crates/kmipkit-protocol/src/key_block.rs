@@ -693,6 +693,17 @@ fn validate_object_key_block_constraints(
     {
         return Err(ManagedObjectError::InvalidFieldCombination);
     }
+    if object_tag == PUBLIC_KEY_TAG
+        && let Some(kct) = parsed.key_compression_type
+    {
+        validate_ec_point_key_compression_coherence(
+            item,
+            parsed.key_format_type.raw(),
+            kct.raw(),
+            effective_alg,
+            effective_len,
+        )?;
+    }
     if object_tag == SYMMETRIC_KEY_TAG
         && let (Some(alg_raw), Some(bits)) = (effective_alg, effective_len)
     {
@@ -1174,8 +1185,12 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
                 return Ok(());
             };
             let mut key_format_type = None;
+            let mut key_compression_type = None;
             let mut kb_alg = None;
+            let mut kb_len = None;
             let mut kv_alg = None;
+            let mut kv_len = None;
+            let mut has_wrapping = false;
             for child in kb_fields.children() {
                 match child.tag().raw() {
                     KEY_FORMAT_TYPE => {
@@ -1190,9 +1205,11 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
                         if let Some(raw) = child.with_value(|v| match v {
                             ValueView::Enumeration(raw) => Some(*raw),
                             _ => None,
-                        }) && !is_valid_key_compression_type(raw)
-                        {
-                            return Err(ManagedObjectError::InvalidFieldCombination);
+                        }) {
+                            if !is_valid_key_compression_type(raw) {
+                                return Err(ManagedObjectError::InvalidFieldCombination);
+                            }
+                            key_compression_type = Some(raw);
                         }
                     }
                     CRYPTOGRAPHIC_ALGORITHM => {
@@ -1203,19 +1220,44 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
                             kb_alg = Some(raw);
                         }
                     }
+                    CRYPTOGRAPHIC_LENGTH => {
+                        if let Some(raw) = child.with_value(|v| match v {
+                            ValueView::Integer(raw) => Some(*raw),
+                            _ => None,
+                        }) {
+                            kb_len = Some(raw);
+                        }
+                    }
                     KEY_VALUE => {
-                        if let Ok((alg, _)) =
+                        if let Ok((alg, len)) =
                             extract_key_value_attribute_crypto_properties(child, None)
                         {
                             kv_alg = alg;
+                            kv_len = len;
                         }
+                    }
+                    KEY_WRAPPING_DATA => {
+                        has_wrapping = true;
                     }
                     _ => {}
                 }
             }
             let effective_alg = kb_alg.or(kv_alg).or(outer_alg);
+            let effective_len = kb_len.or(kv_len);
             if let Some(fmt) = key_format_type {
                 validate_object_format_algorithm_coherence(object_tag, fmt, effective_alg)?;
+                if object_tag == PUBLIC_KEY_TAG
+                    && !has_wrapping
+                    && let Some(kct) = key_compression_type
+                {
+                    validate_ec_point_key_compression_coherence(
+                        kb,
+                        fmt,
+                        kct,
+                        effective_alg,
+                        effective_len,
+                    )?;
+                }
             } else if let Some(alg) = effective_alg
                 && !is_extension_code(alg)
             {
@@ -1225,6 +1267,274 @@ pub(crate) fn validate_outbound_object_key_block_coherence(
                     _ => true,
                 };
                 if !alg_allowed_for_object {
+                    return Err(ManagedObjectError::InvalidFieldCombination);
+                }
+            }
+            Ok(())
+        })
+    })
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum EcCurveFieldKind {
+    Prime,
+    Binary,
+    MontgomeryOrEdwards,
+}
+
+const fn ec_curve_metadata(curve_raw: u32) -> Option<(EcCurveFieldKind, usize)> {
+    match curve_raw {
+        0x0000_0001 | 0x0000_0017 | 0x0000_0022 | 0x0000_0023 | 0x0000_0039 | 0x0000_003A => {
+            Some((EcCurveFieldKind::Prime, 24))
+        }
+        0x0000_0004 | 0x0000_0018 | 0x0000_003B | 0x0000_003C => {
+            Some((EcCurveFieldKind::Prime, 28))
+        }
+        0x0000_0007 | 0x0000_0019 | 0x0000_003D | 0x0000_003E => {
+            Some((EcCurveFieldKind::Prime, 32))
+        }
+        0x0000_000A | 0x0000_0041 | 0x0000_0042 => Some((EcCurveFieldKind::Prime, 48)),
+        0x0000_000D => Some((EcCurveFieldKind::Prime, 66)),
+        0x0000_0010 | 0x0000_0011 => Some((EcCurveFieldKind::Prime, 14)),
+        0x0000_0012 | 0x0000_0013 => Some((EcCurveFieldKind::Prime, 16)),
+        0x0000_0014 | 0x0000_0015 | 0x0000_0016 | 0x0000_0037 | 0x0000_0038 => {
+            Some((EcCurveFieldKind::Prime, 20))
+        }
+        0x0000_0024 | 0x0000_0025 | 0x0000_0026 => Some((EcCurveFieldKind::Prime, 30)),
+        0x0000_003F | 0x0000_0040 => Some((EcCurveFieldKind::Prime, 40)),
+        0x0000_0043 | 0x0000_0044 => Some((EcCurveFieldKind::Prime, 64)),
+        0x0000_0002 | 0x0000_0003 | 0x0000_001E | 0x0000_0027 | 0x0000_0028 | 0x0000_0029 => {
+            Some((EcCurveFieldKind::Binary, 21))
+        }
+        0x0000_0005 | 0x0000_0006 | 0x0000_0021 | 0x0000_002F | 0x0000_0030 | 0x0000_0031
+        | 0x0000_004A | 0x0000_004B => Some((EcCurveFieldKind::Binary, 30)),
+        0x0000_0008 | 0x0000_0009 => Some((EcCurveFieldKind::Binary, 36)),
+        0x0000_000B | 0x0000_000C => Some((EcCurveFieldKind::Binary, 52)),
+        0x0000_000E | 0x0000_000F => Some((EcCurveFieldKind::Binary, 72)),
+        0x0000_001A | 0x0000_001B => Some((EcCurveFieldKind::Binary, 15)),
+        0x0000_001C | 0x0000_001D => Some((EcCurveFieldKind::Binary, 17)),
+        0x0000_001F | 0x0000_0020 => Some((EcCurveFieldKind::Binary, 25)),
+        0x0000_002A | 0x0000_0047 => Some((EcCurveFieldKind::Binary, 22)),
+        0x0000_002B | 0x0000_002C | 0x0000_002D | 0x0000_0048 | 0x0000_0049 => {
+            Some((EcCurveFieldKind::Binary, 24))
+        }
+        0x0000_002E => Some((EcCurveFieldKind::Binary, 26)),
+        0x0000_0032 => Some((EcCurveFieldKind::Binary, 34)),
+        0x0000_0033 => Some((EcCurveFieldKind::Binary, 38)),
+        0x0000_0034 => Some((EcCurveFieldKind::Binary, 45)),
+        0x0000_0035 => Some((EcCurveFieldKind::Binary, 46)),
+        0x0000_0036 => Some((EcCurveFieldKind::Binary, 54)),
+        0x0000_0045 | 0x0000_004C | 0x0000_004E | 0x0000_004F => {
+            Some((EcCurveFieldKind::MontgomeryOrEdwards, 32))
+        }
+        0x0000_0046 | 0x0000_004D => Some((EcCurveFieldKind::MontgomeryOrEdwards, 56)),
+        _ => None,
+    }
+}
+
+fn read_der_tlv(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = data.split_first()?;
+    let (&len_byte, rest) = rest.split_first()?;
+    let (len, rest) = if len_byte & 0x80 == 0 {
+        (usize::from(len_byte), rest)
+    } else {
+        let num_bytes = usize::from(len_byte & 0x7F);
+        if num_bytes == 0 || num_bytes > 4 || rest.len() < num_bytes {
+            return None;
+        }
+        let mut len = 0_usize;
+        for &b in &rest[..num_bytes] {
+            len = (len << 8) | usize::from(b);
+        }
+        (len, &rest[num_bytes..])
+    };
+    if rest.len() < len {
+        return None;
+    }
+    Some((tag, &rest[..len], &rest[len..]))
+}
+
+fn spki_ec_curve_from_oid(oid: &[u8]) -> Option<(EcCurveFieldKind, usize)> {
+    match oid {
+        [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x01] => Some((EcCurveFieldKind::Prime, 24)), // P-192
+        [0x2B, 0x81, 0x04, 0x00, 0x21] => Some((EcCurveFieldKind::Prime, 28)), // P-224
+        [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07] => Some((EcCurveFieldKind::Prime, 32)), // P-256
+        [0x2B, 0x81, 0x04, 0x00, 0x22] => Some((EcCurveFieldKind::Prime, 48)), // P-384
+        [0x2B, 0x81, 0x04, 0x00, 0x23] => Some((EcCurveFieldKind::Prime, 66)), // P-521
+        [0x2B, 0x81, 0x04, 0x00, 0x0A] => Some((EcCurveFieldKind::Prime, 32)), // secp256k1
+        _ => None,
+    }
+}
+
+fn extract_spki_ec_point(der: &[u8]) -> Option<(Option<(EcCurveFieldKind, usize)>, &[u8])> {
+    let (0x30, spki_body, _) = read_der_tlv(der)? else {
+        return None;
+    };
+    let (0x30, alg_body, after_alg) = read_der_tlv(spki_body)? else {
+        return None;
+    };
+    let (0x06, alg_oid, alg_params) = read_der_tlv(alg_body)? else {
+        return None;
+    };
+    let (0x03, bit_string, _) = read_der_tlv(after_alg)? else {
+        return None;
+    };
+    let (&0x00, point) = bit_string.split_first()? else {
+        return None;
+    };
+    // Ed25519 / Ed448 / X25519 / X448 OIDs (1.3.101.110..113)
+    if matches!(alg_oid, [0x2B, 0x65, 0x6E | 0x6F | 0x70 | 0x71]) {
+        return Some((Some((EcCurveFieldKind::MontgomeryOrEdwards, 32)), point));
+    }
+    // id-ecPublicKey (1.2.840.10045.2.1)
+    if alg_oid == [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01] {
+        let curve = read_der_tlv(alg_params)
+            .and_then(|(tag, oid, _)| (tag == 0x06).then(|| spki_ec_curve_from_oid(oid)).flatten());
+        return Some((curve, point));
+    }
+    None
+}
+
+fn validate_ec_point_key_compression_coherence(
+    key_block_item: &Item,
+    key_format_type: u32,
+    key_compression_type: u32,
+    effective_alg: Option<u32>,
+    effective_len: Option<i32>,
+) -> Result<(), ManagedObjectError> {
+    const RECOMMENDED_CURVE: u32 = 0x0042_0075;
+    const Q_STRING: u32 = 0x0042_0072;
+
+    if !matches!(key_compression_type, 0x0000_0001..=0x0000_0004) {
+        return Ok(());
+    }
+    // Montgomery/Edwards algorithms never have X9.62 compression.
+    if effective_alg
+        .is_some_and(|alg| matches!(alg, 0x0000_0037 | 0x0000_0038 | 0x0000_005A | 0x0000_005B))
+    {
+        return Err(ManagedObjectError::InvalidFieldCombination);
+    }
+
+    key_block_item.with_value(|kb_val| {
+        let ValueView::Structure(kb_fields) = kb_val else {
+            return Ok(());
+        };
+        if kb_fields
+            .children()
+            .iter()
+            .any(|c| c.tag().raw() == KEY_WRAPPING_DATA)
+        {
+            return Ok(());
+        }
+        let Some(key_value) = kb_fields
+            .children()
+            .iter()
+            .find(|c| c.tag().raw() == KEY_VALUE)
+        else {
+            return Ok(());
+        };
+        if key_value.item_type() != ItemType::Structure {
+            return Ok(());
+        }
+        key_value.with_value(|kv_val| {
+            let ValueView::Structure(kv_fields) = kv_val else {
+                return Ok(());
+            };
+            let Some(km) = kv_fields
+                .children()
+                .iter()
+                .find(|c| c.tag().raw() == KEY_MATERIAL)
+            else {
+                return Ok(());
+            };
+            let mut curve_meta: Option<(EcCurveFieldKind, usize)> = None;
+            let mut owned_point: Option<Vec<u8>> = None;
+
+            match (key_format_type, km.item_type()) {
+                (0x0000_0015, ItemType::Structure) => {
+                    km.with_value(|km_val| {
+                        if let ValueView::Structure(km_fields) = km_val {
+                            for child in km_fields.children() {
+                                if child.tag().raw() == RECOMMENDED_CURVE
+                                    && let Some(raw) = child.with_value(|v| match v {
+                                        ValueView::Enumeration(raw) => Some(*raw),
+                                        _ => None,
+                                    })
+                                {
+                                    curve_meta = ec_curve_metadata(raw);
+                                } else if child.tag().raw() == Q_STRING
+                                    && let Some(bytes) = child.with_value(|v| match v {
+                                        ValueView::ByteString(b) => Some(b.to_vec()),
+                                        _ => None,
+                                    })
+                                {
+                                    owned_point = Some(bytes);
+                                }
+                            }
+                        }
+                    });
+                }
+                (0x0000_0001, ItemType::ByteString)
+                    if effective_alg.is_some_and(is_ec_family_algorithm) =>
+                {
+                    owned_point = km.with_value(|v| match v {
+                        ValueView::ByteString(b) => Some(b.to_vec()),
+                        _ => None,
+                    });
+                }
+                (0x0000_0005, ItemType::ByteString) => {
+                    km.with_value(|v| {
+                        if let ValueView::ByteString(der) = v
+                            && let Some((meta, point)) = extract_spki_ec_point(der)
+                        {
+                            curve_meta = meta;
+                            owned_point = Some(point.to_vec());
+                        }
+                    });
+                }
+                _ => return Ok(()),
+            }
+
+            if let Some((field_kind, _)) = curve_meta {
+                match (field_kind, key_compression_type) {
+                    (EcCurveFieldKind::MontgomeryOrEdwards, _)
+                    | (EcCurveFieldKind::Binary, 0x0000_0002)
+                    | (EcCurveFieldKind::Prime, 0x0000_0003) => {
+                        return Err(ManagedObjectError::InvalidFieldCombination);
+                    }
+                    _ => {}
+                }
+            }
+
+            let Some(point) = owned_point else {
+                return Ok(());
+            };
+            let Some(&prefix) = point.first() else {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            };
+            let valid_prefix = match key_compression_type {
+                0x0000_0001 => prefix == 0x04,
+                0x0000_0002 | 0x0000_0003 => matches!(prefix, 0x02 | 0x03),
+                0x0000_0004 => matches!(prefix, 0x06 | 0x07),
+                _ => true,
+            };
+            if !valid_prefix {
+                return Err(ManagedObjectError::InvalidFieldCombination);
+            }
+
+            let field_bytes = curve_meta.map(|(_, bytes)| bytes).or_else(|| {
+                effective_len
+                    .and_then(|bits| usize::try_from(bits).ok())
+                    .filter(|&bits| bits > 0)
+                    .map(|bits| bits.div_ceil(8))
+            });
+            if let Some(fb) = field_bytes {
+                let expected_len = match key_compression_type {
+                    0x0000_0001 | 0x0000_0004 => 1 + 2 * fb,
+                    0x0000_0002 | 0x0000_0003 => 1 + fb,
+                    _ => point.len(),
+                };
+                if point.len() != expected_len {
                     return Err(ManagedObjectError::InvalidFieldCombination);
                 }
             }

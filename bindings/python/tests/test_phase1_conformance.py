@@ -477,3 +477,25 @@ def test_python_client_rejects_unassigned_key_compression_type_before_send() -> 
                     .with_key_compression_type(bad_compression) \
                     .build_batch_item() \
                     .encode_request((major, minor))
+
+
+def test_python_client_rejects_unassigned_wrapping_method_and_encoding_option() -> None:
+    import kmipkit
+    from kmipkit import ttlv
+
+    with ttlv.codec_limits_defaults() as limits:
+        for major, minor in [(2, 0), (2, 1), (3, 0)]:
+            for wm, eo in ((0, 1), (6, 1), (1, 0), (1, 3)):
+                with pytest.raises(Exception):
+                    uid_tag = ttlv.ttlv_raw_tag_create(0x0042_0094)
+                    with uid_tag:
+                        pass
+                    kmipkit.GetBuilder() \
+                        .with_unique_identifier("k-1") \
+                        .with_key_wrapping_specification({
+                            "wrapping_method": wm,
+                            "encryption_key_information": {"unique_identifier": "kek-1"},
+                            "encoding_option": eo,
+                        }) \
+                        .build_batch_item() \
+                        .encode_request((major, minor))

@@ -281,7 +281,7 @@ def test_pair_rekey_cffi_preserves_both_ids_failure_pending_and_owned_response()
             client.Client.create(config, transport) as kmip,
             ttlv.codec_limits_defaults() as limits,
         ):
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             batch.set_asynchronous_indicator(1)
             with ttlv.ttlv_structure_create() as attributes:
                 create = extensions.client_batch_item_create(4, attributes)

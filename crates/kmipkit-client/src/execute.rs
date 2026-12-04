@@ -9434,7 +9434,12 @@ fn validate_outbound_crypto_fields_in_structure(
     const CRYPTOGRAPHIC_ALGORITHM: u32 = 0x0042_0028;
     const CRYPTOGRAPHIC_LENGTH: u32 = 0x0042_002A;
     const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
+    const ENCRYPTION_KEY_INFORMATION: u32 = 0x0042_0036;
     const KEY_COMPRESSION_TYPE: u32 = 0x0042_0041;
+    const MAC_SIGNATURE_KEY_INFORMATION: u32 = 0x0042_004E;
+    const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
+    const WRAPPING_METHOD: u32 = 0x0042_009E;
+    const ENCODING_OPTION: u32 = 0x0042_00A3;
 
     for item in structure.children() {
         match item.tag().raw() {
@@ -9481,6 +9486,42 @@ fn validate_outbound_crypto_fields_in_structure(
                 if !valid {
                     return Err(protocol_error(ProtocolErrorKind::InvalidValue));
                 }
+            }
+            WRAPPING_METHOD => {
+                let valid = item.with_value(|value| match value {
+                    ValueView::Enumeration(raw) => kmipkit_protocol::is_valid_wrapping_method(*raw),
+                    _ => true,
+                });
+                if !valid {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+            }
+            ENCODING_OPTION => {
+                let valid = item.with_value(|value| match value {
+                    ValueView::Enumeration(raw) => kmipkit_protocol::is_valid_encoding_option(*raw),
+                    _ => true,
+                });
+                if !valid {
+                    return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                }
+            }
+            ENCRYPTION_KEY_INFORMATION | MAC_SIGNATURE_KEY_INFORMATION => {
+                item.with_value(|value| match value {
+                    ValueView::Structure(nested) => {
+                        for child in nested.children() {
+                            if child.tag().raw() == UNIQUE_IDENTIFIER
+                                && !kmipkit_protocol::is_valid_key_information_identifier_type_for_version(
+                                    child.item_type(),
+                                    version,
+                                )
+                            {
+                                return Err(protocol_error(ProtocolErrorKind::InvalidValue));
+                            }
+                        }
+                        validate_outbound_crypto_fields_in_structure(&nested, version)
+                    }
+                    _ => Ok(()),
+                })?;
             }
             _ => {
                 item.with_value(|value| match value {
@@ -10734,9 +10775,7 @@ fn validate_batch_continuation_semantics(
                 }
             }
         }
-        (true, BATCH_ERROR_CONTINUATION_STOP)
-            if options.batch_error_continuation.encoded == Some(BATCH_ERROR_CONTINUATION_STOP) =>
-        {
+        (true, BATCH_ERROR_CONTINUATION_STOP) => {
             if let Some(failed_idx) = first_failed_req_idx
                 && association[failed_idx + 1..].iter().any(Option::is_some)
             {

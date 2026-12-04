@@ -4633,7 +4633,8 @@ static int execute_request_builders_wire_from_c(
     }
 
     /* The fake peer supplies ID Placeholder context and success/failure batch results. */
-    if (kmipkit_client_execute(client, &batch, limits, &response) != 0 || response == 0 ||
+    if (kmipkit_client_batch_add_error_continuation_value(batch, 1) != 0 ||
+        kmipkit_client_execute(client, &batch, limits, &response) != 0 || response == 0 ||
         kmipkit_client_batch_response_item_count(response, &response_count) != 0 ||
         response_count != 28) {
         result = 22;
@@ -5365,6 +5366,9 @@ static int execute_public_tls_request(
     if (kmipkit_client_execute(client, &batch, (kmipkit_codec_limits_t *)client, &response)
             != T076_ERROR_INVALID_INPUT ||
         batch == 0 || response != 0) {
+        goto cleanup;
+    }
+    if (kmipkit_client_batch_add_error_continuation_value(batch, 1) != 0) {
         goto cleanup;
     }
     const int32_t execute_status = kmipkit_client_execute(client, &batch, limits, &response);

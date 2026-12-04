@@ -166,7 +166,7 @@ def test_rekey_success_ttlv_outlives_source_and_failures_expose_no_success_resul
                         0x42015E, ttlv.ttlv_value_integer(3), limits
                     ) as masks,
                 ):
-                    batch = client.Batch.create()
+                    batch = client.Batch.create().add_error_continuation_value(1)
                     batch.set_asynchronous_indicator(1)
                     for index, (identifier, batch_id) in enumerate(zip(
                         ("existing-success", "existing-failure", "existing-pending"), _BATCH_IDS,

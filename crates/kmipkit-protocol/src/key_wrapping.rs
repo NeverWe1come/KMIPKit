@@ -19,6 +19,44 @@ const ENCODING_OPTION: u32 = 0x0042_00A3;
 const UNIQUE_IDENTIFIER: u32 = 0x0042_0094;
 const CRYPTOGRAPHIC_PARAMETERS: u32 = 0x0042_002B;
 
+/// Returns `true` when `raw` is a valid KMIP `Wrapping Method` enumeration code
+/// (`0x0000_0001..=0x0000_0005` or vendor extension `0x8000_0000..=0x8FFF_FFFF`).
+#[must_use]
+pub const fn is_valid_wrapping_method(raw: u32) -> bool {
+    matches!(raw, 0x0000_0001..=0x0000_0005 | 0x8000_0000..=0x8FFF_FFFF)
+}
+
+/// Returns `true` when `raw` is a valid KMIP `Encoding Option` enumeration code
+/// (`0x0000_0001..=0x0000_0002` or vendor extension `0x8000_0000..=0x8FFF_FFFF`).
+#[must_use]
+pub const fn is_valid_encoding_option(raw: u32) -> bool {
+    matches!(raw, 0x0000_0001..=0x0000_0002 | 0x8000_0000..=0x8FFF_FFFF)
+}
+
+/// Returns `true` when `item_type` is permitted for `Unique Identifier` inside
+/// `Encryption Key Information` or `MAC/Signature Key Information` for `version`.
+#[must_use]
+pub const fn is_valid_key_information_identifier_type_for_version(
+    item_type: ItemType,
+    version: crate::ProtocolVersion,
+) -> bool {
+    if version.major() >= 3 {
+        matches!(
+            item_type,
+            ItemType::Identifier
+                | ItemType::Reference
+                | ItemType::NameReference
+                | ItemType::Enumeration
+                | ItemType::Integer
+        )
+    } else {
+        matches!(
+            item_type,
+            ItemType::TextString | ItemType::Enumeration | ItemType::Integer
+        )
+    }
+}
+
 fn structure_item(
     raw: u32,
     fields: impl IntoIterator<Item = Item>,
@@ -226,10 +264,14 @@ impl KeyWrappingData {
                     return Err(ManagedObjectError::IncorrectFieldType);
                 }
                 if position == 0 {
-                    wrapping_method = child.with_value(|value| match value {
+                    let method = child.with_value(|value| match value {
                         ValueView::Enumeration(raw) => Some(*raw),
                         _ => None, // COVERAGE-EXCLUDE: ItemType::Enumeration guarantees this ValueView variant.
                     });
+                    if method.is_some_and(|raw| !is_valid_wrapping_method(raw)) {
+                        return Err(ManagedObjectError::InvalidFieldCombination);
+                    }
+                    wrapping_method = method;
                 }
                 if position == 1 {
                     validate_key_information_for_version(
@@ -244,6 +286,15 @@ impl KeyWrappingData {
                         MAC_SIGNATURE_KEY_INFORMATION,
                         version,
                     )?;
+                }
+                if position == 5 {
+                    let encoding = child.with_value(|value| match value {
+                        ValueView::Enumeration(raw) => Some(*raw),
+                        _ => None, // COVERAGE-EXCLUDE: ItemType::Enumeration guarantees this ValueView variant.
+                    });
+                    if encoding.is_some_and(|raw| !is_valid_encoding_option(raw)) {
+                        return Err(ManagedObjectError::InvalidFieldCombination);
+                    }
                 }
                 present[position] = true;
                 last_position = Some(position);
@@ -437,7 +488,13 @@ fn validate_key_information_for_version(
                 return Err(ManagedObjectError::IncorrectFieldOrder);
             }
             if position == 0 {
-                if !key_information_identifier_type(child.item_type()) {
+                let valid_type = match version {
+                    Some(v) => {
+                        is_valid_key_information_identifier_type_for_version(child.item_type(), v)
+                    }
+                    None => key_information_identifier_type(child.item_type()),
+                };
+                if !valid_type {
                     return Err(ManagedObjectError::IncorrectFieldType);
                 }
                 identifier = true;

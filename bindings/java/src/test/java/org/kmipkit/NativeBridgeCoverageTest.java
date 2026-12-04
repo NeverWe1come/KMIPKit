@@ -512,6 +512,7 @@ final class NativeBridgeCoverageTest {
 
             try (ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.rekey(UniqueIdentifier.textString("existing-success"),
                                 null, null, null).withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.rekey(UniqueIdentifier.textString("existing-failure"),
@@ -552,6 +553,7 @@ final class NativeBridgeCoverageTest {
             try (TtlvStructure constraints = TtlvStructure.create();
                     ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.setConstraints(constraints).withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.setConstraints(constraints).withUniqueBatchItemId(batchItemId(1)))
                         .add(ClientBatchItem.setConstraints(constraints).withUniqueBatchItemId(batchItemId(2)));
@@ -567,6 +569,7 @@ final class NativeBridgeCoverageTest {
 
             try (ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.setDefaults().withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.setDefaults().withUniqueBatchItemId(batchItemId(1)))
                         .add(ClientBatchItem.setDefaults().withUniqueBatchItemId(batchItemId(2)));
@@ -613,6 +616,7 @@ final class NativeBridgeCoverageTest {
             try (TtlvStructure createAttributes = TtlvStructure.create();
                     ClientBatch batch = ClientBatch.create()) {
                 batch.asynchronousIndicator(1)
+                        .addErrorContinuationValue(1L)
                         .add(ClientBatchItem.create(4, createAttributes, null)
                                 .withUniqueBatchItemId(batchItemId(0)))
                         .add(ClientBatchItem.rekeyKeyPair(null, null, null, null, null, null, null, null)

@@ -87,7 +87,8 @@ fn get_and_locate_operations_keep_completed_and_pending_response_views() {
         )))
         .with_unique_batch_item_id(b"locate-pending".to_vec()),
     ])
-    .with_asynchronous_indicator(2);
+    .with_asynchronous_indicator(2)
+    .with_batch_error_continuation_option(1);
 
     let response = client
         .execute(batch, &CodecLimits::defaults())

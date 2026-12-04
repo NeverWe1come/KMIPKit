@@ -153,7 +153,7 @@ def test_set_attribute_executes_once_maps_only_successful_results_and_borrows_it
                 configuration, mtls_transport_config(port, _TLS_FIXTURES)
             ) as kmip,
         ):
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             request_items.append(
                 extensions.client_batch_item_set_attribute(
                     extensions.UniqueIdentifier.text_string("server-object-9"),

@@ -227,7 +227,9 @@ pub use key_material::{
     TransparentSymmetricKey, expected_key_material_item_type,
 };
 pub use key_wrapping::{
-    EncryptionKeyInformation, KeyWrappingData, KeyWrappingSpecification, MacSignatureKeyInformation,
+    EncryptionKeyInformation, KeyWrappingData, KeyWrappingSpecification,
+    MacSignatureKeyInformation, is_valid_encoding_option,
+    is_valid_key_information_identifier_type_for_version, is_valid_wrapping_method,
 };
 pub use kmip30_operations::{
     CreateCredentialObject, CreateCredentialRequest, CreateCredentialResponse, CreateGroupRequest,

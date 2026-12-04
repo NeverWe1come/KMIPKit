@@ -84,7 +84,7 @@ fn key_wrapping_setters_update_decoded_tree_and_preserve_extensions() {
 
     let parsed = KeyWrappingData::try_from_item(source).expect("read valid wrapper");
     let parsed = parsed
-        .with_encoding_option(7)
+        .with_encoding_option(0x8000_0007)
         .with_iv_counter_nonce(vec![0xA5]);
     assert_eq!(
         parsed
@@ -93,7 +93,7 @@ fn key_wrapping_setters_update_decoded_tree_and_preserve_extensions() {
                 _ => 0,
             }))
             .expect("raw view reflects decoded-model mutation"),
-        7
+        0x8000_0007
     );
     let item = parsed.into_item().expect("mutated wrapper remains valid");
 
@@ -109,7 +109,7 @@ fn key_wrapping_setters_update_decoded_tree_and_preserve_extensions() {
                     ValueView::Enumeration(raw) => *raw,
                     _ => 0,
                 }),
-                7
+                0x8000_0007
             );
             assert_eq!(fields[4].tag().raw(), 0x0054_0101);
         }

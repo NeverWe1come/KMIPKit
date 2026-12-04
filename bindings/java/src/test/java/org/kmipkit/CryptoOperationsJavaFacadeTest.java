@@ -251,7 +251,7 @@ final class CryptoOperationsJavaFacadeTest {
                         .build();
                 Client client = Client.create(extensions, transport);
                 ClientBatch batch = ClientBatch.create()) {
-            batch.asynchronousIndicator(2);
+            batch.asynchronousIndicator(2).addErrorContinuationValue(1L);
             int index = 0;
             for (Operation operation : OPERATIONS) {
                 for (int outcome = 0; outcome < 3; outcome++) {

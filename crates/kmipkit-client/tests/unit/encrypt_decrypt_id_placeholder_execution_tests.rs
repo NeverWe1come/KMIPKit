@@ -193,7 +193,8 @@ fn explicit_id_placeholder_get_after_certify_is_sent_once() {
             GET_BATCH_ID,
         ),
     ])
-    .with_batch_order_option(true);
+    .with_batch_order_option(true)
+    .with_batch_error_continuation_option(1);
 
     let response = client
         .execute(batch, &CodecLimits::defaults())
@@ -284,7 +285,8 @@ fn attribute_lookup_without_identifier_is_allowed_after_a_placeholder_producer()
         let batch = ClientBatch::from_items([
             batch_item(certify_placeholder_producer(), CREATE_BATCH_ID),
             batch_item(request, consumer_id),
-        ]);
+        ])
+        .with_batch_error_continuation_option(1);
 
         client
             .execute(batch, &CodecLimits::defaults())
@@ -309,7 +311,8 @@ fn omitted_identifier_after_ping_is_rejected_before_send() {
         batch_item(ClientRequest::ping(), b"ping-before-encrypt"),
         batch_item(encrypt_without_identifier(), ENCRYPT_BATCH_ID),
     ])
-    .with_batch_order_option(true);
+    .with_batch_order_option(true)
+    .with_batch_error_continuation_option(1);
 
     assert_rejected_before_send(batch);
 }
@@ -344,7 +347,8 @@ fn later_encrypt_omits_identifier_with_batch_order_enabled() {
         batch_item(ClientRequest::Create(create_request()), CREATE_BATCH_ID),
         batch_item(encrypt_without_identifier(), ENCRYPT_BATCH_ID),
     ])
-    .with_batch_order_option(true);
+    .with_batch_order_option(true)
+    .with_batch_error_continuation_option(1);
 
     let response = client
         .execute(batch, &CodecLimits::defaults())
@@ -452,7 +456,8 @@ fn create_split_key_is_eligible_as_a_later_placeholder_producer() {
         ),
         batch_item(encrypt_without_identifier(), ENCRYPT_BATCH_ID),
     ])
-    .with_batch_order_option(true);
+    .with_batch_order_option(true)
+    .with_batch_error_continuation_option(1);
 
     let response = client
         .execute(batch, &CodecLimits::defaults())

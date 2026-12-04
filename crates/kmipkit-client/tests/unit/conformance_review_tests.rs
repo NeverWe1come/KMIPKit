@@ -4115,7 +4115,7 @@ fn get_and_export_enforce_key_wrap_type_not_wrapped_and_wrapping_spec() {
     use kmipkit_protocol::{ExportRequest, GetRequest, KeyWrapType};
 
     let limits = CodecLimits::defaults();
-    let wrapped_obj = |with_wrapping_data: bool, byte_key_value: bool| {
+    let wrapped_obj = |version: ProtocolVersion, with_wrapping_data: bool, byte_key_value: bool| {
         let kv = if byte_key_value {
             test_item(0x0042_0045, Value::byte_string(vec![0xAA; 16]))
         } else {
@@ -4134,22 +4134,18 @@ fn get_and_export_enforce_key_wrap_type_not_wrapped_and_wrapping_spec() {
             test_item(0x0042_002A, Value::integer(128)),
         ];
         if with_wrapping_data {
-            let wrap_uid = if cfg!(test) {
-                Value::text_string("k-wrap".to_owned())
+            let wrap_uid = if version.major() >= 3 {
+                Value::identifier("k-wrap".to_owned())
             } else {
                 Value::text_string("k-wrap".to_owned())
             };
-            let _ = wrap_uid;
             kb_fields.push(test_item(
                 0x0042_0046,
                 Value::structure(test_structure([
                     test_item(0x0042_009E, Value::enumeration(1)),
                     test_item(
                         0x0042_0036,
-                        Value::structure(test_structure([test_item(
-                            0x0042_0094,
-                            Value::text_string("k-wrap".to_owned()),
-                        )])),
+                        Value::structure(test_structure([test_item(0x0042_0094, wrap_uid)])),
                     ),
                 ])),
             ));
@@ -4188,7 +4184,7 @@ fn get_and_export_enforce_key_wrap_type_not_wrapped_and_wrapping_spec() {
             if op == 0x2B {
                 fields.push(test_item(0x0042_0125, Value::structure(Structure::new())));
             }
-            fields.push(wrapped_obj(with_wd, byte_kv));
+            fields.push(wrapped_obj(version, with_wd, byte_kv));
             test_structure(fields)
         };
 
@@ -8560,5 +8556,217 @@ fn conformance_ordered_undo_and_stop_batch_validation() {
         client
             .execute(batch_unordered, &limits)
             .expect("unordered Undo in 2.x with Failed + Undone must succeed");
+    }
+}
+
+#[test]
+fn conformance_implicit_stop_wrapping_enums_ec_compression_and_key_info_uid() {
+    use kmipkit_protocol::{GetRequest, PutFunction, ServerPutRequest, UniqueIdentifier};
+
+    let limits = CodecLimits::defaults();
+    let id1: Option<&[u8]> = Some(b"i1");
+    let id2: Option<&[u8]> = Some(b"i2");
+
+    let make_header = |version: ProtocolVersion, count: i32| {
+        let mut header_fields = vec![
+            test_item(
+                0x0042_0069,
+                Value::structure(test_structure([
+                    test_item(0x0042_006A, Value::integer(i32::from(version.major()))),
+                    test_item(0x0042_006B, Value::integer(i32::from(version.minor()))),
+                ])),
+            ),
+            test_item(0x0042_0092, Value::date_time(1)),
+        ];
+        if version != ProtocolVersion::V3_0 {
+            header_fields.push(test_item(0x0042_000D, Value::integer(count)));
+        }
+        test_item(0x0042_007A, Value::structure(test_structure(header_fields)))
+    };
+
+    let query_result = |status: u32, batch_id: Option<&[u8]>| {
+        let mut fields = vec![test_item(0x0042_005C, Value::enumeration(0x18))];
+        if let Some(id) = batch_id {
+            fields.push(test_item(0x0042_0093, Value::byte_string(id.to_vec())));
+        }
+        fields.push(test_item(0x0042_007F, Value::enumeration(status)));
+        if status == 1 {
+            fields.push(test_item(0x0042_007E, Value::enumeration(1)));
+        } else if status == 0 {
+            fields.push(test_item(
+                0x0042_007C,
+                Value::structure(test_structure([test_item(
+                    0x0042_005C,
+                    Value::enumeration(0x18),
+                )])),
+            ));
+        }
+        test_item(0x0042_000F, Value::structure(test_structure(fields)))
+    };
+
+    for version in VERSIONS {
+        let b1 = (version != ProtocolVersion::V3_0).then_some(id1.unwrap());
+        let b2 = (version != ProtocolVersion::V3_0).then_some(id2.unwrap());
+        let make_q = |id: Option<&[u8]>| {
+            let item = ClientBatchItem::new(ClientRequest::Query(QueryRequest::new(vec![
+                QueryFunction::OPERATIONS,
+            ])));
+            if let Some(id_bytes) = id {
+                item.with_unique_batch_item_id(id_bytes.to_vec())
+            } else {
+                item
+            }
+        };
+
+        // 1. Implicit Stop (omitted Batch Error Continuation Option): [Failed, Success] rejected!
+        let mut batch_implicit_stop = ClientBatch::new(make_q(b1)).with_protocol_version(version);
+        batch_implicit_stop.push(make_q(b2));
+        let resp_bad = crate::execute::encode_message_for_test(
+            test_structure([
+                make_header(version, 2),
+                query_result(1, b1),
+                query_result(0, b2),
+            ]),
+            &limits,
+        )
+        .unwrap();
+        let (mut client, _, _) = client_for(fixture(resp_bad));
+        assert!(
+            client.execute(batch_implicit_stop, &limits).is_err(),
+            "implicit Stop must reject [Failed, Success] in {version:?}"
+        );
+
+        // Implicit Stop: [Success, Failed] and truncated [Failed] accepted!
+        let mut batch_ok = ClientBatch::new(make_q(b1)).with_protocol_version(version);
+        batch_ok.push(make_q(b2));
+        let resp_ok = crate::execute::encode_message_for_test(
+            test_structure([
+                make_header(version, 2),
+                query_result(0, b1),
+                query_result(1, b2),
+            ]),
+            &limits,
+        )
+        .unwrap();
+        let (mut client, _, _) = client_for(fixture(resp_ok));
+        client.execute(batch_ok, &limits).unwrap();
+
+        // 2. Outbound KeyWrappingSpecification with WrappingMethod=0 / EncodingOption=0 -> rejected.
+        for (wm, eo) in [(0, 1), (6, 1), (1, 0), (1, 3)] {
+            let enc_uid = if version == ProtocolVersion::V3_0 {
+                Value::identifier("kek-1".to_string())
+            } else {
+                Value::text_string("kek-1".to_string())
+            };
+            let spec = test_structure([
+                test_item(0x0042_009E, Value::enumeration(wm)),
+                test_item(
+                    0x0042_0036,
+                    Value::structure(test_structure([test_item(0x0042_0094, enc_uid)])),
+                ),
+                test_item(0x0042_00A3, Value::enumeration(eo)),
+            ]);
+            let get = GetRequest::new()
+                .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_string()))
+                .with_key_wrapping_specification(spec);
+            let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get)))
+                .with_protocol_version(version);
+            let (mut client, _, _) = client_for(fixture(Vec::new()));
+            assert!(
+                client.execute(batch, &limits).is_err(),
+                "wrapping_method={wm} encoding_option={eo} must fail in {version:?}"
+            );
+        }
+
+        // 3. KeyCompressionType vs EC point coherence in Put S2C (before handler / emission).
+        let p256_uncompressed = {
+            let mut v = vec![0x04_u8];
+            v.extend([0x11_u8; 64]);
+            v
+        };
+        let bad_ec_pub = test_item(
+            0x0042_006D,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(0x15)), // Transparent EC Public Key
+                    test_item(0x0042_0041, Value::enumeration(2)), // X9.62 Compressed Prime (mismatch!)
+                    test_item(
+                        0x0042_0045,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0043,
+                            Value::structure(test_structure([
+                                test_item(0x0042_0075, Value::enumeration(7)), // P-256
+                                test_item(
+                                    0x0042_0072,
+                                    Value::byte_string(p256_uncompressed.clone()),
+                                ),
+                            ])),
+                        )])),
+                    ),
+                    test_item(0x0042_0028, Value::enumeration(6)), // ECDSA
+                    test_item(0x0042_002A, Value::integer(256)),
+                ])),
+            )])),
+        );
+        assert!(
+            ServerPutRequest::new(PutFunction::NEW, "ec-1".to_owned(), None, bad_ec_pub, None)
+                .to_ttlv_payload_for_version(version)
+                .is_err(),
+            "P-256 uncompressed point with Compressed Prime must fail in {version:?}"
+        );
+
+        let good_ec_pub = test_item(
+            0x0042_006D,
+            Value::structure(test_structure([test_item(
+                0x0042_0040,
+                Value::structure(test_structure([
+                    test_item(0x0042_0042, Value::enumeration(0x15)),
+                    test_item(0x0042_0041, Value::enumeration(1)), // Uncompressed
+                    test_item(
+                        0x0042_0045,
+                        Value::structure(test_structure([test_item(
+                            0x0042_0043,
+                            Value::structure(test_structure([
+                                test_item(0x0042_0075, Value::enumeration(7)), // P-256
+                                test_item(0x0042_0072, Value::byte_string(p256_uncompressed)),
+                            ])),
+                        )])),
+                    ),
+                    test_item(0x0042_0028, Value::enumeration(6)),
+                    test_item(0x0042_002A, Value::integer(256)),
+                ])),
+            )])),
+        );
+        assert!(
+            ServerPutRequest::new(PutFunction::NEW, "ec-1".to_owned(), None, good_ec_pub, None)
+                .to_ttlv_payload_for_version(version)
+                .is_ok(),
+            "P-256 uncompressed point with Uncompressed must succeed in {version:?}"
+        );
+
+        // 4. Key Information Unique Identifier type per version (3.0 rejects TextString, 2.x rejects Identifier).
+        let wrong_uid = if version.major() >= 3 {
+            Value::text_string("kek-legacy".to_string())
+        } else {
+            Value::identifier("kek-v3".to_string())
+        };
+        let bad_spec = test_structure([
+            test_item(0x0042_009E, Value::enumeration(1)),
+            test_item(
+                0x0042_0036,
+                Value::structure(test_structure([test_item(0x0042_0094, wrong_uid)])),
+            ),
+        ]);
+        let get_wrong_uid = GetRequest::new()
+            .with_unique_identifier(UniqueIdentifier::TextString("k-1".to_string()))
+            .with_key_wrapping_specification(bad_spec);
+        let batch = ClientBatch::new(ClientBatchItem::new(ClientRequest::Get(get_wrong_uid)))
+            .with_protocol_version(version);
+        let (mut client, _, _) = client_for(fixture(Vec::new()));
+        assert!(
+            client.execute(batch, &limits).is_err(),
+            "wrong KeyInfo UniqueIdentifier type must be rejected in {version:?}"
+        );
     }
 }

@@ -246,7 +246,7 @@ def test_lifecycle_ids_and_failure_pending_responses_cross_native_cffi_once() ->
     result: client.BatchResult | None = None
     try:
         with configuration, client.Client.create(configuration, _transport(port)) as kmip_client:
-            batch = client.Batch.create()
+            batch = client.Batch.create().add_error_continuation_value(1)
             batch.set_asynchronous_indicator(1)
             batch.add_item(extensions.with_unique_batch_item_id(
                 extensions.client_batch_item_activate(
