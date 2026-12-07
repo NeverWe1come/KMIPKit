@@ -6,18 +6,39 @@
 //!   enforces that no KMIP tag value is written by hand outside generated code
 //!   (see `docs/decisions/0005-no-hardcoded-protocol-constants.md`).
 //!
-//! Planned: `extract-spec` and `codegen` (see `docs/codegen.md`).
+//! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
+//! - `codegen [--check]`: generates Rust from `spec/` (see `docs/codegen.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
 
+mod codegen;
+mod csv;
+mod docx;
+mod extract;
 mod hardcoded_tags;
+mod ident;
+
+/// The KMIP versions whose specifications are extracted, oldest first. Must
+/// match `kmipkit::Version::ALL`.
+pub(crate) const VERSIONS: [&str; 3] = ["2.0", "2.1", "3.0"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check") => check(),
+        Some("extract-spec") => match args.get(1) {
+            Some(dir) => report(extract::run(Path::new(dir), &repo_root().join("spec"))),
+            None => {
+                eprintln!("usage: cargo xtask extract-spec <docs-dir>");
+                ExitCode::FAILURE
+            }
+        },
+        Some("codegen") => report(codegen::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
         Some("help" | "--help" | "-h") | None => {
             print_help();
             ExitCode::SUCCESS
@@ -34,9 +55,21 @@ fn print_help() {
     println!(
         "usage: cargo xtask <command>\n\n\
          commands:\n  \
-         check    run repository rules (no hand-written KMIP tags)\n  \
-         help     show this message"
+         check                    run repository rules (no hand-written KMIP tags)\n  \
+         extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
+         codegen [--check]        generate Rust from spec/ (--check: fail if out of date)\n  \
+         help                     show this message"
     );
+}
+
+fn report(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Root of the repository (two levels above this crate's manifest).

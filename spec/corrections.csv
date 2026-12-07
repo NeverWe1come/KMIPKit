@@ -1,0 +1,5 @@
+version,table,value,document_name,corrected_name,reason
+2.0,Certificate Type,00000002,(PGP,PGP,"Typo in the KMIP 2.0 table: a stray opening parenthesis. KMIP 2.1 and 3.0 name the same value PGP."
+2.0,Mask Generator,00000001,MFG1,MGF1,"Typo in the table: the function is MGF1 (RFC 8017, §B.2.1), as the specification's own text and the OASIS test cases (e.g. CS-AC-M-OAEP-3-30) write it."
+2.1,Mask Generator,00000001,MFG1,MGF1,"Typo in the table: the function is MGF1 (RFC 8017, §B.2.1), as the specification's own text and the OASIS test cases (e.g. CS-AC-M-OAEP-3-30) write it."
+3.0,Mask Generator,00000001,MFG1,MGF1,"Typo in the table: the function is MGF1 (RFC 8017, §B.2.1), as the specification's own text and the OASIS test cases (e.g. CS-AC-M-OAEP-3-30) write it."

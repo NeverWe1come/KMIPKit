@@ -54,6 +54,7 @@ Requires Rust 1.94 or newer.
 cargo build --workspace
 cargo test --workspace
 cargo xtask check
+cargo xtask codegen --check
 ```
 
 ## Documentation

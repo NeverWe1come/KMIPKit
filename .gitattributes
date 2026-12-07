@@ -1,0 +1,2 @@
+# Collapse generated code in GitHub diffs.
+crates/kmipkit/src/spec/generated/** linguist-generated=true

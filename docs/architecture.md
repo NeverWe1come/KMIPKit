@@ -21,7 +21,7 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** only `version` exists today. The rest is the plan, built in the
+> **Status:** `version` and `spec` exist today. The rest is the plan, built in the
 > order given at the end of this document.
 
 ## Layers
@@ -31,10 +31,12 @@ The three supported versions (`Version::V2_0`, `V2_1`, `V3_0`) and `VersionSet`,
 used everywhere to say "this exists in these versions".
 
 ### `spec` (generated)
-One Rust enum per KMIP concept: `Tag`, `ObjectType`, `Operation`,
-`ResultReason`, ... plus bit-flag types for masks. Every tag, value and bit
-knows the versions in which it is defined. This is the **only** place where
-protocol numbers appear. See [codegen.md](codegen.md).
+One Rust enum per KMIP concept: `Tag` (414 tags), 66 enumerations such as
+`ObjectType`, `Operation` or `ResultReason`, and 4 bit-mask types such as
+`CryptographicUsageMask`. Every tag, value and bit knows the versions in which
+it is defined. This is the **only** place where protocol numbers appear.
+Shared behaviour lives in the hand-written traits `Enumeration` and `Mask`
+(`spec/mod.rs`). See [codegen.md](codegen.md).
 
 ### `ttlv`
 A tree of TTLV values (`Structure`, `Integer`, `TextString`, ...) and the binary
@@ -94,14 +96,14 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | `cargo xtask check` today; spec extraction and code generation next. |
+| `crates/xtask` | `cargo xtask check`, `extract-spec` and `codegen`. |
 | `spec/` | Tables extracted from the specification (input to code generation). |
 | `bindings/` | Future C ABI (`crates/kmipkit-ffi`) and Java and Python bindings. Their generated enums will come from the same `spec/` tables. |
 
 ## Build order
 
 1. Repository skeleton, CI, documentation. *(done)*
-2. Spec extraction and generated `spec` module.
+2. Spec extraction and generated `spec` module. *(done)*
 3. `ttlv`.
 4. `codec` (XML first, needed to read the OASIS test vectors; then JSON).
 5. `protocol::message`, objects and attributes.

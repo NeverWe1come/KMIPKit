@@ -13,7 +13,7 @@ env:
 
 jobs:
   checks:
-    name: fmt, clippy, test, doc, xtask check
+    name: fmt, clippy, test, doc, repository rules
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +32,8 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - name: Repository rules
         run: cargo xtask check
+      - name: Generated code is up to date
+        run: cargo xtask codegen --check
 
   msrv:
     name: minimum supported Rust version

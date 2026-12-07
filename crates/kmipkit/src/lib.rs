@@ -14,7 +14,10 @@
 //! ## Modules
 //!
 //! - [`version`]: the supported KMIP versions and version sets.
+//! - [`spec`]: tags, enumerations and bit masks generated from the
+//!   specification.
 
+pub mod spec;
 pub mod version;
 
 pub use version::{Version, VersionSet};

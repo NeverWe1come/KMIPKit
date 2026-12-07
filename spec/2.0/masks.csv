@@ -1,0 +1,45 @@
+mask,name,value
+Cryptographic Usage Mask,Sign,00000001
+Cryptographic Usage Mask,Verify,00000002
+Cryptographic Usage Mask,Encrypt,00000004
+Cryptographic Usage Mask,Decrypt,00000008
+Cryptographic Usage Mask,Wrap Key,00000010
+Cryptographic Usage Mask,Unwrap Key,00000020
+Cryptographic Usage Mask,(Reserved),00000040
+Cryptographic Usage Mask,MAC Generate,00000080
+Cryptographic Usage Mask,MAC Verify,00000100
+Cryptographic Usage Mask,Derive Key,00000200
+Cryptographic Usage Mask,(Reserved),00000400
+Cryptographic Usage Mask,Key Agreement,00000800
+Cryptographic Usage Mask,Certificate Sign,00001000
+Cryptographic Usage Mask,CRL Sign,00002000
+Cryptographic Usage Mask,(Reserved),00004000
+Cryptographic Usage Mask,(Reserved),00008000
+Cryptographic Usage Mask,(Reserved),00010000
+Cryptographic Usage Mask,(Reserved),00020000
+Cryptographic Usage Mask,(Reserved),00040000
+Cryptographic Usage Mask,(Reserved),00080000
+Cryptographic Usage Mask,Authenticate,00100000
+Cryptographic Usage Mask,Unrestricted,00200000
+Cryptographic Usage Mask,FPE Encrypt,00400000
+Cryptographic Usage Mask,FPE Decrypt,00800000
+Cryptographic Usage Mask,Extensions,XXX00000
+Protection Storage Mask,Software,00000001
+Protection Storage Mask,Hardware,00000002
+Protection Storage Mask,On Processor,00000004
+Protection Storage Mask,On System,00000008
+Protection Storage Mask,Off System,00000010
+Protection Storage Mask,Hypervisor,00000020
+Protection Storage Mask,Operating System,00000040
+Protection Storage Mask,Container,00000080
+Protection Storage Mask,On Premises,00000100
+Protection Storage Mask,Off Premises,00000200
+Protection Storage Mask,Self Managed,00000400
+Protection Storage Mask,Outsourced,00000800
+Protection Storage Mask,Validated,00001000
+Protection Storage Mask,Same Jurisdiction,00002000
+Protection Storage Mask,Extensions,XXXXXXX0
+Storage Status Mask,On-line storage,00000001
+Storage Status Mask,Archival storage,00000002
+Storage Status Mask,Destroyed storage,00000004
+Storage Status Mask,Extensions,XXXXXXX0

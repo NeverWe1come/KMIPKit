@@ -20,7 +20,7 @@ document sets firm rules. The reasoning is in
 | Kind of difference | Example | Where it is handled |
 |---|---|---|
 | A tag, value or mask bit exists only in some versions | `ObjectType::User` is 3.0 only | Generated `VersionSet`. Encoding a value outside its versions is an error. |
-| A tag changes type between versions | *Name* is a Structure in 2.x and a Text String in 3.0 | Generated tag table (type per version), used by the decoder and by the attribute model. |
+| A tag changes type between versions | *Name* is a Structure in 2.x and a Text String in 3.0 | The typed model in `protocol` (attributes and payloads), which decodes and encodes each field for the given `Version`. The specification's tag tables do not record types, so this is not generated. |
 | A tag becomes reserved | *Batch Count* is reserved in 3.0 | Generated `VersionSet` (the tag simply is not in 3.0). |
 | The message layout changes | 3.0 drops *Batch Count* and *Unique Batch Item ID* and matches batch items by position | `protocol::message`, and only there. |
 | An operation's payload changes | A field added in 3.0, or *Unique Identifier* becoming required | That operation's `encode`/`decode`, with a `match` on `Version`. |
@@ -38,8 +38,20 @@ document sets firm rules. The reasoning is in
    returns an error that says which version it needs, for example
    `"Object Type User requires KMIP 3.0; the server negotiated 2.1"`.
 5. **Unknown values are not fatal.** Servers may send values from newer
-   versions or vendor extensions. Generated enums keep them (for example
-   `ObjectType::Unknown(u32)`) instead of failing to decode the whole message.
+   versions or vendor extensions. Generated enums only list the values the
+   specification defines (`ObjectType::from_value` returns `None` for others);
+   the protocol layer keeps unknown values as raw numbers instead of failing to
+   decode the whole message. Masks keep undefined bits.
+
+## In code
+
+```rust
+use kmipkit::spec::{Enumeration, Operation, Tag};
+use kmipkit::{Version, VersionSet};
+
+assert_eq!(Operation::Ping.versions(), VersionSet::since(Version::V2_1));
+assert!(!Tag::BatchCount.is_defined_in(Version::V3_0)); // reserved in 3.0
+```
 
 ## Adding a new KMIP version
 
