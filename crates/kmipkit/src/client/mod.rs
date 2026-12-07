@@ -44,7 +44,7 @@ use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use crate::protocol::operations::{DiscoverVersionsRequest, Operation, Payload, ProtocolVersion};
 use crate::protocol::{self, Enumerated};
-use crate::spec::{ResultReason, ResultStatus};
+use crate::spec::{self, ResultReason, ResultStatus};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Transport};
 use crate::ttlv::{self, Limits};
@@ -75,6 +75,10 @@ pub enum Error {
     },
     /// The response is valid KMIP but is not an answer to the request.
     UnexpectedResponse(String),
+    /// The server accepted the request and is performing it asynchronously:
+    /// ask for the result later with [`Client::poll`] and this *Asynchronous
+    /// Correlation Value*.
+    Pending(Vec<u8>),
     /// The server supports none of the KMIP versions this library does.
     NoCommonVersion {
         /// The versions the server offered.
@@ -104,6 +108,7 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Error::UnexpectedResponse(what) => write!(f, "unexpected response: {what}"),
+            Error::Pending(_) => write!(f, "the server is performing the request asynchronously"),
             Error::NoCommonVersion { server } => {
                 f.write_str("the server supports no KMIP version this library does; it offers")?;
                 for version in server {
@@ -122,9 +127,10 @@ impl std::error::Error for Error {
             Error::Protocol(error) => Some(error),
             Error::Encode(error) => Some(error),
             Error::Decode(error) => Some(error),
-            Error::Server { .. } | Error::UnexpectedResponse(_) | Error::NoCommonVersion { .. } => {
-                None
-            }
+            Error::Server { .. }
+            | Error::UnexpectedResponse(_)
+            | Error::Pending(_)
+            | Error::NoCommonVersion { .. } => None,
         }
     }
 }
@@ -259,6 +265,11 @@ impl Client {
                 response.batch_items.len()
             )));
         };
+        if item.result_status == ResultStatus::OperationPending
+            && let Some(correlation_value) = &item.asynchronous_correlation_value
+        {
+            return Err(Error::Pending(correlation_value.clone()));
+        }
         if !item.is_success() {
             return Err(Error::Server {
                 status: item.result_status,
@@ -266,8 +277,10 @@ impl Client {
                 message: item.result_message.clone(),
             });
         }
+        // A Poll is answered with the result of the operation polled.
         if let Some(operation) = item.operation
             && operation != O::OPERATION
+            && O::OPERATION != spec::Operation::Poll
         {
             return Err(Error::UnexpectedResponse(format!(
                 "the result of {operation} for a {} request",

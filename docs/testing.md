@@ -89,11 +89,25 @@ among them decode into their own `KeyMaterial` layout, none as
 EC or Seed transparent keys and only one kind of 3.0 credential object; those
 are covered by unit tests only.
 
-`oasis_operations.rs` reads the payload of every batch item whose operation is
-implemented into its request or response type and writes it back: 2,573
-payloads today, with no known deviations. It prints how many payloads belong to
-operations that are not implemented yet, so the gap is visible until it is
-zero.
+`oasis_operations.rs` reads the payload of every batch item into the request
+or response type of its operation and writes it back: 8,391 payloads of 64
+operations. It would print how many payloads belong to operations that are not
+implemented; there are none. It has one known deviation:
+
+| Error | Files | Why |
+|---|---|---|
+| `unexpected Certificate Request in Request Payload` | 8 payloads of *Certify* and *Re-certify* in 2.x vectors | They carry the certificate request in a *Certificate Request* Byte String, as KMIP 1.x did; since 2.0 the field is *Certificate Request Value*. |
+
+Where the vectors are more permissive than the tables without contradicting
+them, the types follow the vectors and their documentation says so: responses
+without the fields of an ephemeral result, *Process* returning its correlation
+value, *Set Constraints* without constraints, *Object Defaults* with an
+*Object Types* list.
+
+`client_calls.rs` checks the other end of the operations: in every version,
+one fluent call per operation reaches the server with that operation's value,
+and the set of operations sent equals the set the generated tables define for
+the version (except *Notify* and *Put*, which only servers send).
 
 ## The fake server
 

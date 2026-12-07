@@ -21,9 +21,9 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** every layer up to `client` exists, with TLS as the only transport
-> and the first four operations (Create, Get, Destroy, Discover Versions). The
-> remaining operations, HTTPS and `s2c` are the plan, built in the order given at the end of this document.
+> **Status:** every layer up to `client` exists, with every client-to-server
+> operation of KMIP 2.0, 2.1 and 3.0 and TLS as the only transport. HTTPS and
+> `s2c` are the plan, built in the order given at the end of this document.
 
 ## Layers
 
@@ -105,7 +105,16 @@ The typed model of KMIP:
   the fields of a payload); the request also implements `Operation`, which
   names the operation and its response type (see
   [decision 0006](decisions/0006-request-response-per-operation.md)).
-  *(exists: Create, Get, Destroy, Discover Versions)*
+  The payloads are declared as tables with the `payload!` and `structure!`
+  macros of `layout` (see [adding-an-operation.md](adding-an-operation.md));
+  the few a table cannot express are written by hand and say why.
+  *(exists: all 64 client-to-server operations)*
+- `layout`: the vocabulary of those tables. A field is `kind[tag]`: how often
+  it appears (`Required`, `Optional`, `Repeated`, or `Target` for the *Unique
+  Identifier* that 2.x lets a request omit) and how its value is encoded
+  (`Integer`, `TextString`, `Enumerate<T>`, `Typed<T>`, ...). The macros only
+  call `fields::Reader` and `fields::Writer`, so declared and hand-written
+  structures behave the same. *(exists)*
 
 Everything in `protocol` is pure: it turns typed values into TTLV and back for a
 given `Version`, without I/O.
@@ -148,10 +157,16 @@ version negotiation, and fluent calls such as
 
 - Each operation is a method of `Client` returning a `Call<Request>`; methods
   of the call only fill the `protocol` request type, and contain no encoding
-  logic. `send()` returns the operation's response type.
+  logic. `send()` returns the operation's response type. The methods of
+  `Client` take what the operation always needs, those of the call what is
+  asked most often, and `Call::with` reaches every other field. They are in
+  `client/calls/`, one file per group: `objects`, `attributes`,
+  `cryptography`, `server`.
 - `Client::send(&request)` is the single place where a request becomes a
   message, travels and has its response checked. Server failures are returned
-  as `Err(Error::Server { status, reason, message })`.
+  as `Err(Error::Server { status, reason, message })`; a request the server
+  performs asynchronously as `Err(Error::Pending(correlation value))`, to
+  `poll` later.
 - The version is negotiated with *Discover Versions* (asked in 3.0, then 2.1,
   then 2.0, without credentials) unless the application fixes it.
 - `Client::over(transport, version)` accepts any `Transport`, which is how the
@@ -193,7 +208,7 @@ client.encrypt(&key, data).send()
    objects *(done)*.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
    client, to validate the design early. *(done)*
-7. The remaining operations, by group.
+7. The remaining operations, by group. *(done)*
 8. HTTPS.
 9. Server-to-client operations.
 10. Interoperability testing against real servers.

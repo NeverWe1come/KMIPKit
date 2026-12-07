@@ -25,7 +25,7 @@ document sets firm rules. The reasoning is in
 | An object exists only in some versions | The credential objects (*Password Credential*, ...) and the *Seed Private Key* key format are 3.0 only | Generated `VersionSet` of the object's tag and of the *Key Format Type* value; `protocol::objects` has no version comparison of its own. |
 | A tag becomes reserved | *Batch Count* is reserved in 3.0 | Generated `VersionSet` (the tag simply is not in 3.0). `fields::Reader` and `fields::Writer` refuse to read or write a tag outside its versions, so most such differences need no code at all. |
 | The message layout changes | 3.0 drops *Batch Count* and *Unique Batch Item ID* and matches batch items by position | `protocol::message`, and only there (its module documentation has the full table). |
-| An operation's payload changes | *Unique Identifier* is optional in the requests of 2.x (ID Placeholder) and required in 3.0 | That operation's `encode`/`decode`, with an exhaustive `match` on `Version`; rules shared by many operations are one function in `protocol/operations/mod.rs` (`put_target`, `take_target`). |
+| An operation's payload changes | *Unique Identifier* is optional in the requests of 2.x (ID Placeholder) and required in 3.0 | A field *kind* with an exhaustive `match` on `Version`, used in that operation's table: `Target` in `protocol/layout.rs` for this rule, which many operations share; a kind local to the operation's file otherwise (`Reason` in `revoke.rs`). |
 
 ## Rules
 

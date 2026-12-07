@@ -78,6 +78,13 @@ simple_encoding!(
     DateTime,
     fields::date_time
 );
+simple_encoding!(
+    /// Microseconds since the Unix epoch.
+    DateTimeExtended,
+    i64,
+    DateTimeExtended,
+    fields::date_time_extended
+);
 simple_encoding!(Boolean, bool, Boolean, fields::boolean);
 simple_encoding!(Integer, i32, Integer, fields::integer);
 simple_encoding!(LongInteger, i64, LongInteger, fields::long_integer);

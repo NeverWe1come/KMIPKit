@@ -2,8 +2,9 @@
 
 Each KMIP operation is one self-contained file in
 `crates/kmipkit/src/protocol/operations/`, readable side by side with the
-specification. `destroy.rs` is the shortest complete example; `get.rs` shows
-optional fields and a nested structure.
+specification: the payloads are declared as tables, like the specification's
+own. `revoke.rs` is a short complete example; `query.rs` shows nested
+structures; `register.rs` shows a payload written by hand.
 
 ## Steps
 
@@ -11,34 +12,78 @@ optional fields and a nested structure.
    3.0). Note the request and response payload tables, which fields are
    required in which version, and the error table.
 2. **Look at the vectors**: which shapes of the payload appear in
-   `tests/vectors/oasis/` (field order, optional fields, value types).
+   `tests/vectors/oasis/` (optional fields, value types). Where the vectors
+   and the tables disagree, follow the more permissive of the two and say so
+   in the module comment (for example, *Process* in `process.rs`).
 3. **Create the file** `operations/<operation_name>.rs` with:
    - A module comment citing the section of the specification and saying how
      the versions differ.
-   - `XxxRequest` and `XxxResponse` structs with one public field per row of
-     the payload tables, in the same order. Fields use typed values (generated
-     enums, `Attribute`, `Identifier`, `ManagedObject`), never raw TTLV.
-   - `impl Payload` for both: `encode(&self, Version) -> Vec<Ttlv>` and
-     `decode(&[Ttlv], Version)`, written with `fields::Writer` and
-     `fields::Reader` like every other structure in `protocol`
-     (`Writer::new(Tag::RequestPayload, version)` ... `into_fields()`;
-     `Reader::of_fields(Tag::RequestPayload, fields, version)` ... `finish()`).
-   - `impl Operation for XxxRequest` with the operation's value and
-     `type Response = XxxResponse`.
+   - The request and the response, each declared with `payload!`: one line per
+     row of the specification's table, in the same order.
+   - `operation!(XxxRequest, Xxx, XxxResponse)`, which names the operation's
+     value and its response type.
+
+   ```rust,ignore
+   payload! {
+       /// The request payload of *Revoke*.
+       pub struct RevokeRequest in RequestPayload {
+           /// *Unique Identifier* of the object to revoke.
+           pub unique_identifier: Option<Identifier> = Target[UniqueIdentifier],
+           /// *Compromise Occurrence Date*.
+           pub compromise_occurrence_date: Option<i64> = Optional<DateTime>[CompromiseOccurrenceDate],
+       }
+   }
+
+   operation!(RevokeRequest, Revoke, RevokeResponse);
+   ```
+
+   Each line is `field: Rust type = kind[tag]`. The kinds and encodings are in
+   `protocol/layout.rs`:
+
+   | Kind | Field | Rust type |
+   |---|---|---|
+   | `Required<E>` | always present | `T` |
+   | `Optional<E>` | may be absent | `Option<T>` |
+   | `Repeated<E>` | zero or more times | `Vec<T>` |
+   | `Target` | the *Unique Identifier* of a request: optional in 2.x, required in 3.0 | `Option<Identifier>` |
+
+   | Encoding `E` | Value `T` |
+   |---|---|
+   | `Integer`, `LongInteger`, `Interval`, `Boolean`, `TextString`, `ByteString`, `BigInteger`, `DateTime`, `DateTimeExtended` | the matching Rust type |
+   | `Enumerate<X>` | `Enumerated<X>`, for a generated enumeration `X` |
+   | `ExtensionEnumeration` | `u32`, for enumerations KMIP does not list |
+   | `BitMask<X>` | a generated mask `X` |
+   | `Typed<X>` | any structure `X` (declared with `structure!`, or with a hand-written `Item`) |
+   | `Attributes`, `OneAttribute`, `StorageMasks` | `Vec<Attribute>`, `Attribute`, `Vec<ProtectionStorageMask>` |
+
+   An optional list is `Option<Vec<_>>`: an empty structure on the wire is
+   not the same as none, and nothing is dropped.
+
+   Structures that only this operation uses are declared in the same file
+   with `structure!` (same syntax, without `in ...`); those shared by several
+   operations live in `operations/data.rs`.
 4. **Declare it** in `operations/mod.rs` (`mod` and `pub use`).
-5. **Handle version differences inside the file**, with an exhaustive `match`
-   on `Version` (see [versioning.md](versioning.md)). Fields that merely do
-   not exist in a version need no code: `Reader` and `Writer` check every tag
-   against its generated `VersionSet`. A rule shared by several operations is
-   a function in `operations/mod.rs` (for example `put_target` and
-   `take_target` for the *Unique Identifier* of a request).
-6. **Add the fluent call** in `client/calls.rs`: a method of `Client` that
-   builds the request with its required values, and an `impl Call<'_,
-   XxxRequest>` with one method per optional field. They only fill the request.
-7. **Test it:**
-   - add the operation to `check_payload` in
+5. **Handle version differences.** Fields that merely do not exist in a
+   version need no code: `Reader` and `Writer` check every tag against its
+   generated `VersionSet`. A field whose rule changes between versions gets
+   its own kind: a small type implementing `layout::Field` with an exhaustive
+   `match` on `Version` (see `Target` in `layout.rs`, or `Reason` in
+   `revoke.rs`); see [versioning.md](versioning.md).
+6. **Write the payload by hand only if a table cannot express it**: a field
+   whose tag depends on its value (the managed object of *Register*), or a
+   payload that belongs to another operation (*Poll*). Implement `Payload`
+   with `fields::Reader` and `fields::Writer`, reusing the kinds for the
+   ordinary fields, and leave a comment saying why it is hand-written.
+7. **Add the fluent call** in the file of `client/calls/` for its group: a
+   method of `Client` that takes what the operation always needs, and methods
+   of `Call<'_, XxxRequest>` for what is asked most often. Every other field
+   is reachable with `Call::with`. They only fill the request.
+8. **Test it:**
+   - add the operation to the `implemented!` table of
      `crates/kmipkit/tests/oasis_operations.rs`: every payload of the
      operation in the vectors must then round-trip;
+   - add its call to `call_everything` in `tests/client_calls.rs`, which
+     fails while an operation of the specification has no call;
    - unit tests for what the vectors do not cover: fields they never use,
      rejection in versions that do not define the operation or a field;
    - if the fake server (`tests/fake/mod.rs`) can answer it in a few lines, a

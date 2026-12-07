@@ -1380,6 +1380,130 @@ mod operations {
     }
 
     #[test]
+    fn query_keeps_what_vendors_add_to_server_information() {
+        use crate::protocol::operations::{
+            ExtensionInformation, QueryRequest, QueryResponse, ServerInformation,
+        };
+        use crate::spec::{ItemType, QueryFunction};
+
+        let vendor_item = Ttlv::new(Tag::ServerUri, Value::TextString("kms.example".into()));
+        let response = QueryResponse {
+            vendor_identification: Some("Example".into()),
+            server_information: Some(ServerInformation {
+                server_name: Some("kms-1".into()),
+                build_date: Some("2026-12-07".into()),
+                alternate_failover_endpoints: vec!["kms-2".into(), "kms-3".into()],
+                vendor_specific: vec![vendor_item.clone()],
+                ..ServerInformation::default()
+            }),
+            extension_information: vec![ExtensionInformation {
+                extension_name: "x-colour".into(),
+                extension_tag: Some(0x54_0001),
+                extension_type: Some(ItemType::TextString.into()),
+                extension_enumeration: None,
+                extension_attribute: Some(true),
+                extension_parent_structure_tag: None,
+                extension_description: Some("a colour".into()),
+            }],
+            ..QueryResponse::default()
+        };
+        for version in Version::ALL {
+            let fields = round_trip(&response, version);
+            assert_eq!(
+                tags(&fields),
+                [
+                    Tag::VendorIdentification,
+                    Tag::ServerInformation,
+                    Tag::ExtensionInformation
+                ]
+            );
+            // The vendor's items come last, as they were.
+            assert_eq!(fields[1].children().last(), Some(&vendor_item));
+
+            let request = QueryRequest {
+                query_functions: vec![QueryFunction::QueryServerInformation.into()],
+                object_groups: None,
+            };
+            assert_eq!(tags(&round_trip(&request, version)), [Tag::QueryFunction]);
+        }
+        // Credential Information is KMIP 3.0.
+        let response = QueryResponse {
+            credential_information: Some(Default::default()),
+            ..QueryResponse::default()
+        };
+        round_trip(&response, Version::V3_0);
+        assert!(matches!(
+            response.encode(Version::V2_1),
+            Err(Error::NotInVersion { .. })
+        ));
+    }
+
+    #[test]
+    fn object_groups_are_names_in_2_x_and_links_in_3_0() {
+        use crate::protocol::operations::{
+            Constraint, Constraints, ObjectGroups, SetConstraintsRequest,
+        };
+
+        let request = |group: Identifier| SetConstraintsRequest {
+            constraints: Some(Constraints {
+                constraints: vec![Constraint {
+                    object_groups: Some(ObjectGroups {
+                        groups: vec![group],
+                    }),
+                    ..Constraint::default()
+                }],
+            }),
+        };
+        let group_item = |fields: &[Ttlv]| {
+            let constraint = &fields[0].children()[0];
+            constraint.children()[0].children()[0].clone()
+        };
+
+        let named = request("payments".into());
+        let item = group_item(&round_trip(&named, Version::V2_1));
+        assert_eq!(item.tag, Tag::ObjectGroup);
+        assert_eq!(item.value, Value::TextString("payments".into()));
+
+        let linked = request(Identifier::Name("payments".into()));
+        let item = group_item(&round_trip(&linked, Version::V3_0));
+        assert_eq!(item.tag, Tag::GroupLink);
+        assert_eq!(item.value, Value::NameReference("payments".into()));
+        assert!(matches!(
+            linked.encode(Version::V2_1),
+            Err(Error::NotInVersion { .. })
+        ));
+        // Constraints do not exist in KMIP 2.0.
+        assert!(named.encode(Version::V2_0).is_err());
+    }
+
+    #[test]
+    fn a_lease_time_is_a_duration_or_an_end() {
+        use crate::protocol::operations::{LeaseTime, LoginRequest};
+
+        for (lease_time, value) in [
+            (LeaseTime::Interval(60), Value::Interval(60)),
+            (
+                LeaseTime::DateTime(1_800_000_000),
+                Value::DateTime(1_800_000_000),
+            ),
+        ] {
+            let request = LoginRequest {
+                lease_time: Some(lease_time),
+                request_count: Some(5),
+                usage_limits: None,
+            };
+            let fields = round_trip(&request, Version::V3_0);
+            assert_eq!(tags(&fields), [Tag::LeaseTime, Tag::RequestCount]);
+            assert_eq!(fields[0].value, value);
+        }
+        let text = [Ttlv::new(Tag::LeaseTime, Value::TextString("1h".into()))];
+        assert!(matches!(
+            LoginRequest::decode(&text, Version::V3_0),
+            Err(Error::WrongType { .. })
+        ));
+    }
+
+    #[test]
     fn create_writes_its_fields_in_table_order() {
         assert_eq!(CreateRequest::OPERATION, spec::Operation::Create);
         let request = CreateRequest {

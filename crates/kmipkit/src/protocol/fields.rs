@@ -95,6 +95,12 @@ impl<'a> Reader<'a> {
         std::iter::from_fn(|| self.optional(tag)).collect()
     }
 
+    /// Every remaining field, in order: for the structures that hold items
+    /// the specification does not define.
+    pub(crate) fn rest(&mut self) -> Vec<&'a Ttlv> {
+        self.items.iter_mut().filter_map(Option::take).collect()
+    }
+
     /// Fails if a field was left: one that does not exist in this version, one
     /// that does not belong in this structure, or an extra copy.
     pub(crate) fn finish(self) -> Result<()> {

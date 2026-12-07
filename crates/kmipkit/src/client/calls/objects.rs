@@ -1,0 +1,480 @@
+//! Calls that create, store, fetch and retire managed objects.
+
+use super::{Call, calls_on_one_object, calls_with_attributes};
+use crate::client::Client;
+use crate::protocol::attributes::{Attribute, Name, RevocationReason};
+use crate::protocol::objects::ManagedObject;
+use crate::protocol::operations::{
+    ActivateRequest, ArchiveRequest, CertifyRequest, CheckRequest, CreateCredentialRequest,
+    CreateGroupRequest, CreateKeyPairRequest, CreateRequest, CreateSplitKeyRequest,
+    CreateUserRequest, DeactivateRequest, DerivationParameters, DeriveKeyRequest, DestroyRequest,
+    ExportRequest, GetRequest, GetUsageAllocationRequest, ImportRequest, JoinSplitKeyRequest,
+    KeyWrappingSpecification, LocateRequest, ObliterateRequest, ObtainLeaseRequest,
+    ReCertifyRequest, ReKeyKeyPairRequest, ReKeyRequest, ReProvisionRequest, RecoverRequest,
+    RegisterRequest, RevokeRequest, ValidateRequest,
+};
+use crate::protocol::{Enumerated, Identifier};
+use crate::spec::{
+    CredentialType, CryptographicAlgorithm, CryptographicUsageMask, DerivationMethod,
+    KeyCompressionType, KeyFormatType, KeyWrapType, ObjectType, SplitKeyMethod,
+};
+
+calls_on_one_object! {
+    /// *Destroy*: destroys the key material of an object.
+    destroy => DestroyRequest,
+    /// *Activate*: makes an object usable for cryptography.
+    activate => ActivateRequest,
+    /// *Archive*: lets the server move an object to offline storage.
+    archive => ArchiveRequest,
+    /// *Recover*: brings an archived object back online.
+    recover => RecoverRequest,
+    /// *Obtain Lease*: asks how long the client may keep using its copy of
+    /// an object.
+    obtain_lease => ObtainLeaseRequest,
+}
+
+impl Client {
+    /// *Create*: generates an object of `object_type` on the server. Give
+    /// its attributes with the methods of the call.
+    pub fn create(&mut self, object_type: ObjectType) -> Call<'_, CreateRequest> {
+        self.call(CreateRequest {
+            object_type: object_type.into(),
+            attributes: Vec::new(),
+            protection_storage_masks: None,
+        })
+    }
+
+    /// *Create*: generates a symmetric key for `algorithm`, `length` bits
+    /// long.
+    pub fn create_symmetric_key(
+        &mut self,
+        algorithm: CryptographicAlgorithm,
+        length: i32,
+    ) -> Call<'_, CreateRequest> {
+        self.create(ObjectType::SymmetricKey)
+            .attribute(Attribute::CryptographicAlgorithm(algorithm.into()))
+            .attribute(Attribute::CryptographicLength(length))
+    }
+
+    /// *Create*: generates an AES key of 128, 192 or 256 bits.
+    pub fn create_aes_key(&mut self, length: i32) -> Call<'_, CreateRequest> {
+        self.create_symmetric_key(CryptographicAlgorithm::Aes, length)
+    }
+
+    /// *Create Key Pair*: generates a public and private key pair for
+    /// `algorithm`, `length` bits long.
+    pub fn create_key_pair(
+        &mut self,
+        algorithm: CryptographicAlgorithm,
+        length: i32,
+    ) -> Call<'_, CreateKeyPairRequest> {
+        self.call(CreateKeyPairRequest::default())
+            .attribute(Attribute::CryptographicAlgorithm(algorithm.into()))
+            .attribute(Attribute::CryptographicLength(length))
+    }
+
+    /// *Register*: stores on the server an object the client has.
+    pub fn register(&mut self, object: ManagedObject) -> Call<'_, RegisterRequest> {
+        self.call(RegisterRequest {
+            object_type: object.object_type().into(),
+            attributes: Vec::new(),
+            object,
+            protection_storage_masks: None,
+        })
+    }
+
+    /// *Import*: stores an object exported from another server, under the
+    /// unique identifier it had there.
+    pub fn import(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+        object: ManagedObject,
+    ) -> Call<'_, ImportRequest> {
+        self.call(ImportRequest {
+            unique_identifier: unique_identifier.into(),
+            object_type: object.object_type().into(),
+            replace_existing: None,
+            key_wrap_type: None,
+            attributes: Vec::new(),
+            object,
+        })
+    }
+
+    /// *Get*: returns an object.
+    pub fn get(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, GetRequest> {
+        self.call(GetRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            ..GetRequest::default()
+        })
+    }
+
+    /// *Export*: returns an object with all its attributes, to import it
+    /// into another server.
+    pub fn export(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, ExportRequest> {
+        self.call(ExportRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            ..ExportRequest::default()
+        })
+    }
+
+    /// *Locate*: finds the objects that have the attributes given with the
+    /// methods of the call; all objects, if none is given.
+    pub fn locate(&mut self) -> Call<'_, LocateRequest> {
+        self.call(LocateRequest {
+            maximum_items: None,
+            offset_items: None,
+            storage_status_mask: None,
+            object_group_member: None,
+            object_class_mask: None,
+            attributes: Vec::new(),
+        })
+    }
+
+    /// *Check*: asks whether an object may be used as the methods of the
+    /// call describe, without using it.
+    pub fn check(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, CheckRequest> {
+        self.call(CheckRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            usage_limits_count: None,
+            cryptographic_usage_mask: None,
+            lease_time: None,
+        })
+    }
+
+    /// *Get Usage Allocation*: reserves `count` units of the usage limits of
+    /// an object.
+    pub fn get_usage_allocation(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+        count: i64,
+    ) -> Call<'_, GetUsageAllocationRequest> {
+        self.call(GetUsageAllocationRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            usage_limits_count: count,
+        })
+    }
+
+    /// *Revoke*: declares that an object must no longer be used, and why.
+    pub fn revoke(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+        reason: RevocationReason,
+    ) -> Call<'_, RevokeRequest> {
+        self.call(RevokeRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            revocation_reason: Some(reason),
+            compromise_occurrence_date: None,
+        })
+    }
+
+    /// *Deactivate*: ends the active life of an object. KMIP 3.0.
+    pub fn deactivate(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+    ) -> Call<'_, DeactivateRequest> {
+        self.call(DeactivateRequest {
+            unique_identifier: unique_identifier.into(),
+            deactivation_reason: None,
+            deactivation_date: None,
+        })
+    }
+
+    /// *Obliterate*: removes every trace of a destroyed object. KMIP 3.0.
+    pub fn obliterate(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+    ) -> Call<'_, ObliterateRequest> {
+        self.call(ObliterateRequest {
+            unique_identifier: unique_identifier.into(),
+        })
+    }
+
+    /// *Re-key*: replaces a symmetric key with a new one that has the same
+    /// attributes.
+    pub fn re_key(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, ReKeyRequest> {
+        self.call(ReKeyRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            ..ReKeyRequest::default()
+        })
+    }
+
+    /// *Re-key Key Pair*: replaces a key pair, named by its private key, with
+    /// a new one that has the same attributes.
+    pub fn re_key_key_pair(
+        &mut self,
+        private_key_unique_identifier: impl Into<Identifier>,
+    ) -> Call<'_, ReKeyKeyPairRequest> {
+        self.call(ReKeyKeyPairRequest {
+            private_key_unique_identifier: Some(private_key_unique_identifier.into()),
+            ..ReKeyKeyPairRequest::default()
+        })
+    }
+
+    /// *Certify*: asks the server to issue a certificate for a public key or
+    /// a certificate request object.
+    pub fn certify(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+    ) -> Call<'_, CertifyRequest> {
+        self.call(CertifyRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            ..CertifyRequest::default()
+        })
+    }
+
+    /// *Re-certify*: renews a certificate.
+    pub fn re_certify(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+    ) -> Call<'_, ReCertifyRequest> {
+        self.call(ReCertifyRequest {
+            unique_identifier: Some(unique_identifier.into()),
+            ..ReCertifyRequest::default()
+        })
+    }
+
+    /// *Derive Key*: derives a symmetric key or secret data (`object_type`)
+    /// from an object the server holds. Its attributes, the length among
+    /// them, are given with the methods of the call.
+    pub fn derive_key(
+        &mut self,
+        object_type: ObjectType,
+        unique_identifier: impl Into<Identifier>,
+        method: DerivationMethod,
+        parameters: DerivationParameters,
+    ) -> Call<'_, DeriveKeyRequest> {
+        self.call(DeriveKeyRequest {
+            object_type: object_type.into(),
+            unique_identifiers: vec![unique_identifier.into()],
+            derivation_method: method.into(),
+            derivation_parameters: parameters,
+            attributes: Vec::new(),
+        })
+    }
+
+    /// *Create Split Key*: generates a key split into `parts` parts, any
+    /// `threshold` of which rebuild it.
+    pub fn create_split_key(
+        &mut self,
+        parts: i32,
+        threshold: i32,
+        method: SplitKeyMethod,
+    ) -> Call<'_, CreateSplitKeyRequest> {
+        self.call(CreateSplitKeyRequest {
+            object_type: ObjectType::SplitKey.into(),
+            unique_identifier: None,
+            split_key_parts: parts,
+            split_key_threshold: threshold,
+            split_key_method: method.into(),
+            prime_field_size: None,
+            attributes: Vec::new(),
+            protection_storage_masks: None,
+        })
+    }
+
+    /// *Join Split Key*: rebuilds an object of `object_type` from the parts
+    /// of a split key.
+    pub fn join_split_key<I>(
+        &mut self,
+        object_type: ObjectType,
+        parts: impl IntoIterator<Item = I>,
+    ) -> Call<'_, JoinSplitKeyRequest>
+    where
+        I: Into<Identifier>,
+    {
+        self.call(JoinSplitKeyRequest {
+            object_type: object_type.into(),
+            unique_identifiers: parts.into_iter().map(Into::into).collect(),
+            secret_data_type: None,
+            attributes: None,
+            protection_storage_masks: None,
+        })
+    }
+
+    /// *Validate*: asks the server to validate a certificate chain, given
+    /// with [`Call::with`] as certificates or as the identifiers of
+    /// certificate objects.
+    pub fn validate(&mut self) -> Call<'_, ValidateRequest> {
+        self.call(ValidateRequest::default())
+    }
+
+    /// *Re-provision*: replaces the client's own credential, given with
+    /// [`Call::with`] as a certificate request or a certificate.
+    pub fn re_provision(&mut self) -> Call<'_, ReProvisionRequest> {
+        self.call(ReProvisionRequest::default())
+    }
+
+    /// *Create User*: creates a user. KMIP 3.0.
+    pub fn create_user(&mut self) -> Call<'_, CreateUserRequest> {
+        self.call(CreateUserRequest {
+            attributes: Vec::new(),
+        })
+    }
+
+    /// *Create Group*: creates a group of users. KMIP 3.0.
+    pub fn create_group(&mut self) -> Call<'_, CreateGroupRequest> {
+        self.call(CreateGroupRequest {
+            attributes: Vec::new(),
+        })
+    }
+
+    /// *Create Credential*: stores a credential a user can authenticate
+    /// with: a password, device, hashed password or one-time password
+    /// credential object, or a certificate. KMIP 3.0.
+    pub fn create_credential(
+        &mut self,
+        credential_type: CredentialType,
+        credential: ManagedObject,
+    ) -> Call<'_, CreateCredentialRequest> {
+        self.call(CreateCredentialRequest {
+            credential_type: credential_type.into(),
+            attributes: Vec::new(),
+            credential,
+        })
+    }
+}
+
+calls_with_attributes!(required:
+    CreateRequest, RegisterRequest, ImportRequest, LocateRequest, DeriveKeyRequest,
+    CreateSplitKeyRequest, CreateUserRequest, CreateGroupRequest, CreateCredentialRequest
+);
+calls_with_attributes!(optional:
+    ReKeyRequest, CertifyRequest, ReCertifyRequest, JoinSplitKeyRequest
+);
+
+/// Declares `usage` for the calls that create an object with attributes.
+macro_rules! calls_with_usage {
+    ($($request:ident),*) => {
+        $(
+            impl Call<'_, $request> {
+                /// Says what the new object may be used for, for example
+                /// `CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT`.
+                pub fn usage(self, usage: CryptographicUsageMask) -> Self {
+                    self.attribute(Attribute::CryptographicUsageMask(usage))
+                }
+            }
+        )*
+    };
+}
+
+calls_with_usage!(CreateRequest, RegisterRequest, DeriveKeyRequest);
+
+impl Call<'_, CreateKeyPairRequest> {
+    /// Adds an attribute for both keys.
+    pub fn attribute(mut self, attribute: Attribute) -> Self {
+        let attributes = &mut self.request.common_attributes;
+        attributes.get_or_insert_default().push(attribute);
+        self
+    }
+
+    /// Adds an attribute for the private key.
+    pub fn private_key_attribute(mut self, attribute: Attribute) -> Self {
+        let attributes = &mut self.request.private_key_attributes;
+        attributes.get_or_insert_default().push(attribute);
+        self
+    }
+
+    /// Adds an attribute for the public key.
+    pub fn public_key_attribute(mut self, attribute: Attribute) -> Self {
+        let attributes = &mut self.request.public_key_attributes;
+        attributes.get_or_insert_default().push(attribute);
+        self
+    }
+
+    /// Says what each key may be used for: for example,
+    /// `CryptographicUsageMask::SIGN` and `CryptographicUsageMask::VERIFY`.
+    pub fn usage(self, private: CryptographicUsageMask, public: CryptographicUsageMask) -> Self {
+        self.private_key_attribute(Attribute::CryptographicUsageMask(private))
+            .public_key_attribute(Attribute::CryptographicUsageMask(public))
+    }
+}
+
+/// Declares the methods that say how a key should be returned.
+macro_rules! calls_that_return_keys {
+    ($($request:ident),*) => {
+        $(
+            impl Call<'_, $request> {
+                /// Asks for the key in this format.
+                pub fn key_format(mut self, format: impl Into<Enumerated<KeyFormatType>>) -> Self {
+                    self.request.key_format_type = Some(format.into());
+                    self
+                }
+
+                /// Asks for a key that was registered wrapped either as
+                /// registered or unwrapped.
+                pub fn key_wrap_type(
+                    mut self,
+                    wrap_type: impl Into<Enumerated<KeyWrapType>>,
+                ) -> Self {
+                    self.request.key_wrap_type = Some(wrap_type.into());
+                    self
+                }
+
+                /// Asks for an elliptic curve public key with this
+                /// compression.
+                pub fn key_compression(
+                    mut self,
+                    compression: impl Into<Enumerated<KeyCompressionType>>,
+                ) -> Self {
+                    self.request.key_compression_type = Some(compression.into());
+                    self
+                }
+
+                /// Asks the server to wrap the key before returning it.
+                pub fn wrapped_with(mut self, specification: KeyWrappingSpecification) -> Self {
+                    self.request.key_wrapping_specification = Some(specification);
+                    self
+                }
+            }
+        )*
+    };
+}
+
+calls_that_return_keys!(GetRequest, ExportRequest);
+
+impl Call<'_, ImportRequest> {
+    /// Replaces the object that already has this unique identifier, if any.
+    pub fn replace_existing(mut self) -> Self {
+        self.request.replace_existing = Some(true);
+        self
+    }
+}
+
+impl Call<'_, LocateRequest> {
+    /// Returns at most this many identifiers.
+    pub fn maximum_items(mut self, maximum: i32) -> Self {
+        self.request.maximum_items = Some(maximum);
+        self
+    }
+
+    /// Skips this many matches first.
+    pub fn offset_items(mut self, offset: i32) -> Self {
+        self.request.offset_items = Some(offset);
+        self
+    }
+}
+
+impl Call<'_, CheckRequest> {
+    /// Asks whether the object may be used for all of `usage`.
+    pub fn usage(mut self, usage: CryptographicUsageMask) -> Self {
+        self.request.cryptographic_usage_mask = Some(usage);
+        self
+    }
+}
+
+impl Call<'_, RevokeRequest> {
+    /// Says when the object was compromised, in seconds since the Unix
+    /// epoch.
+    pub fn compromised_at(mut self, date: i64) -> Self {
+        self.request.compromise_occurrence_date = Some(date);
+        self
+    }
+}
+
+impl Call<'_, CreateSplitKeyRequest> {
+    /// Splits this existing key instead of generating a new one.
+    pub fn of(mut self, unique_identifier: impl Into<Identifier>) -> Self {
+        self.request.unique_identifier = Some(unique_identifier.into());
+        self
+    }
+}

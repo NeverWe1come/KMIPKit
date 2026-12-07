@@ -5,12 +5,14 @@
 use std::fmt;
 
 use crate::Version;
-use crate::protocol::attributes::CryptographicParameters;
+use crate::protocol::attributes::{Attribute, CryptographicParameters};
 use crate::protocol::fields::{self, Item, Reader, Result, Writer};
-use crate::protocol::layout::{ByteString, Integer, Optional, Repeated, Typed};
+use crate::protocol::layout::{
+    Attributes, ByteString, Enumerate, Integer, Optional, Repeated, Required, Typed,
+};
 use crate::protocol::objects::KeyInformation;
-use crate::protocol::{Enumerated, Error};
-use crate::spec::{self, EncodingOption, ItemType, Tag, WrappingMethod};
+use crate::protocol::{Enumerated, Error, Identifier};
+use crate::spec::{self, EncodingOption, ItemType, ObjectType, Operation, Tag, WrappingMethod};
 use crate::ttlv::{TagId, Ttlv, Value};
 
 /// *Attribute Reference*: names an attribute, without a value.
@@ -262,5 +264,144 @@ structure! {
         pub salt: Option<Vec<u8>> = Optional<ByteString>[Salt],
         /// *Iteration Count*, for PBKDF2.
         pub iteration_count: Option<i32> = Optional<Integer>[IterationCount],
+    }
+}
+
+/// *Lease Time* of a ticket: how long it lasts, or when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaseTime {
+    /// The ticket lasts this many seconds.
+    Interval(u32),
+    /// The ticket ends at this time, in seconds since the Unix epoch.
+    DateTime(i64),
+}
+
+impl Item for LeaseTime {
+    fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
+        let value = match *self {
+            LeaseTime::Interval(seconds) => Value::Interval(seconds),
+            LeaseTime::DateTime(end) => Value::DateTime(end),
+        };
+        fields::item(tag, value, version)
+    }
+
+    fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<LeaseTime> {
+        match item.value {
+            Value::Interval(seconds) => Ok(LeaseTime::Interval(seconds)),
+            Value::DateTime(end) => Ok(LeaseTime::DateTime(end)),
+            _ => Err(fields::wrong_type(item, ItemType::Interval)),
+        }
+    }
+}
+
+structure! {
+    /// *Operations*: a list of operations.
+    #[derive(Default)]
+    pub struct Operations {
+        /// *Operation*, once for each.
+        pub operations: Vec<Enumerated<Operation>> = Repeated<Enumerate<Operation>>[Operation],
+    }
+}
+
+structure! {
+    /// *Object Types*: a list of object types.
+    #[derive(Default)]
+    pub struct ObjectTypes {
+        /// *Object Type*, once for each.
+        pub object_types: Vec<Enumerated<ObjectType>> = Repeated<Enumerate<ObjectType>>[ObjectType],
+    }
+}
+
+/// *Object Groups*: a list of object groups.
+///
+/// KMIP 2.x names each group with an *Object Group* Text String
+/// ([`Identifier::Id`]); KMIP 3.0 refers to each group object with a *Group
+/// Link*, a Reference or a Name Reference ([`Identifier::Reference`],
+/// [`Identifier::Name`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ObjectGroups {
+    /// The groups.
+    pub groups: Vec<Identifier>,
+}
+
+// Written by hand: the tag of the field depends on the version.
+impl Item for ObjectGroups {
+    fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
+        let mut groups = Writer::new(tag, version)?;
+        for group in &self.groups {
+            groups.put_item(group.encode(group_tag(version), version)?);
+        }
+        Ok(groups.finish())
+    }
+
+    fn decode(item: &Ttlv, tag: Tag, version: Version) -> Result<ObjectGroups> {
+        let mut groups = Reader::new(item, tag, version)?;
+        let decoded = ObjectGroups {
+            groups: groups
+                .repeated(group_tag(version))
+                .into_iter()
+                .map(|group| Identifier::decode(group, version))
+                .collect::<Result<_>>()?,
+        };
+        groups.finish()?;
+        Ok(decoded)
+    }
+}
+
+/// The tag of each group of an [`ObjectGroups`].
+fn group_tag(version: Version) -> Tag {
+    match version {
+        Version::V2_0 | Version::V2_1 => Tag::ObjectGroup,
+        Version::V3_0 => Tag::GroupLink,
+    }
+}
+
+structure! {
+    /// *Object Defaults*: the attributes the server gives to new objects of
+    /// some types when the client does not.
+    ///
+    /// The specification's table has one *Object Type*; its test cases use
+    /// either that or an *Object Types* list, so both are accepted and at
+    /// least one is expected.
+    pub struct ObjectDefaults {
+        /// *Object Type* the defaults are for.
+        pub object_type: Option<Enumerated<ObjectType>> = Optional<Enumerate<ObjectType>>[ObjectType],
+        /// *Object Types* the defaults are for.
+        pub object_types: Option<ObjectTypes> = Optional<Typed<ObjectTypes>>[ObjectTypes],
+        /// *Attributes*: the defaults.
+        pub attributes: Vec<Attribute> = Required<Attributes>[Attributes],
+        /// *Object Groups* whose members the defaults are for.
+        pub object_groups: Option<ObjectGroups> = Optional<Typed<ObjectGroups>>[ObjectGroups],
+    }
+}
+
+structure! {
+    /// *Defaults Information*: the defaults of the server.
+    #[derive(Default)]
+    pub struct DefaultsInformation {
+        /// *Object Defaults*, once for each set of object types.
+        pub object_defaults: Vec<ObjectDefaults> = Repeated<Typed<ObjectDefaults>>[ObjectDefaults],
+    }
+}
+
+structure! {
+    /// *Constraint*: attribute values the server requires of some objects.
+    #[derive(Default)]
+    pub struct Constraint {
+        /// *Object Types* the constraint applies to.
+        pub object_types: Option<ObjectTypes> = Optional<Typed<ObjectTypes>>[ObjectTypes],
+        /// *Object Groups* whose members the constraint applies to.
+        pub object_groups: Option<ObjectGroups> = Optional<Typed<ObjectGroups>>[ObjectGroups],
+        /// *Attributes*: the values required.
+        pub attributes: Option<Vec<Attribute>> = Optional<Attributes>[Attributes],
+    }
+}
+
+structure! {
+    /// *Constraints*: the constraints the server applies.
+    #[derive(Default)]
+    pub struct Constraints {
+        /// *Constraint*, once for each.
+        pub constraints: Vec<Constraint> = Repeated<Typed<Constraint>>[Constraint],
     }
 }

@@ -309,6 +309,16 @@ impl Ticket {
     }
 }
 
+impl fields::Item for Ticket {
+    fn encode(&self, _tag: Tag, version: Version) -> Result<Ttlv> {
+        Ticket::encode(self, version)
+    }
+
+    fn decode(item: &Ttlv, _tag: Tag, version: Version) -> Result<Ticket> {
+        Ticket::decode(item, version)
+    }
+}
+
 impl Nonce {
     /// Writes the *Nonce* structure.
     pub fn encode(&self, version: Version) -> Result<Ttlv> {

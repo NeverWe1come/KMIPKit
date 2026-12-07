@@ -1,0 +1,195 @@
+//! Calls about the server itself: what it supports, how it behaves, sessions
+//! and asynchronous requests.
+
+use super::Call;
+use crate::client::Client;
+use crate::protocol::credential::Ticket;
+use crate::protocol::operations::{
+    CancelRequest, Constraints, DefaultsInformation, DelegatedLoginRequest,
+    DiscoverVersionsRequest, GetConstraintsRequest, InteropRequest, LeaseTime, LogRequest,
+    LoginRequest, LogoutRequest, PingRequest, Pkcs11Request, PollRequest, ProcessRequest,
+    QueryAsynchronousRequestsRequest, QueryRequest, Rights, SetConstraintsRequest,
+    SetDefaultsRequest, SetEndpointRoleRequest,
+};
+use crate::spec::{EndpointRole, InteropFunction, QueryFunction};
+
+impl Client {
+    /// *Discover Versions*: asks which KMIP versions the server supports,
+    /// its preferred one first.
+    pub fn discover_versions(&mut self) -> Call<'_, DiscoverVersionsRequest> {
+        self.call(DiscoverVersionsRequest::default())
+    }
+
+    /// *Query*: asks what the server supports and who it is; each function
+    /// fills its part of the response.
+    pub fn query(
+        &mut self,
+        functions: impl IntoIterator<Item = QueryFunction>,
+    ) -> Call<'_, QueryRequest> {
+        self.call(QueryRequest {
+            query_functions: functions.into_iter().map(Into::into).collect(),
+            object_groups: None,
+        })
+    }
+
+    /// *Ping*: checks that the server answers. KMIP 2.1 and 3.0.
+    pub fn ping(&mut self) -> Call<'_, PingRequest> {
+        self.call(PingRequest::default())
+    }
+
+    /// *Log*: asks the server to write a message in its log.
+    pub fn log(&mut self, message: impl Into<String>) -> Call<'_, LogRequest> {
+        self.call(LogRequest {
+            log_message: message.into(),
+        })
+    }
+
+    /// *Login*: asks for a ticket to authenticate later requests with.
+    pub fn login(&mut self) -> Call<'_, LoginRequest> {
+        self.call(LoginRequest::default())
+    }
+
+    /// *Delegated Login*: asks for a ticket to give to someone else, which
+    /// lets its holder do only what `rights` lists.
+    pub fn delegated_login(&mut self, rights: Rights) -> Call<'_, DelegatedLoginRequest> {
+        self.call(DelegatedLoginRequest {
+            rights,
+            ..DelegatedLoginRequest::default()
+        })
+    }
+
+    /// *Logout*: ends the life of a ticket.
+    pub fn logout(&mut self, ticket: Ticket) -> Call<'_, LogoutRequest> {
+        self.call(LogoutRequest { ticket })
+    }
+
+    /// *Set Defaults*: replaces the attributes the server gives to new
+    /// objects when the client does not; with `None`, the server returns to
+    /// its own. KMIP 2.1 and 3.0.
+    pub fn set_defaults(
+        &mut self,
+        defaults: Option<DefaultsInformation>,
+    ) -> Call<'_, SetDefaultsRequest> {
+        self.call(SetDefaultsRequest {
+            defaults_information: defaults,
+        })
+    }
+
+    /// *Set Constraints*: replaces the constraints the server applies to the
+    /// attributes of objects; with `None`, it applies none. KMIP 2.1 and
+    /// 3.0.
+    pub fn set_constraints(
+        &mut self,
+        constraints: Option<Constraints>,
+    ) -> Call<'_, SetConstraintsRequest> {
+        self.call(SetConstraintsRequest { constraints })
+    }
+
+    /// *Get Constraints*: asks which constraints the server applies to the
+    /// attributes of objects. KMIP 2.1 and 3.0.
+    pub fn get_constraints(&mut self) -> Call<'_, GetConstraintsRequest> {
+        self.call(GetConstraintsRequest::default())
+    }
+
+    /// *Set Endpoint Role*: asks to exchange the roles of client and server
+    /// on this connection, so that the server can send requests.
+    pub fn set_endpoint_role(&mut self, role: EndpointRole) -> Call<'_, SetEndpointRoleRequest> {
+        self.call(SetEndpointRoleRequest {
+            endpoint_role: role.into(),
+        })
+    }
+
+    /// *PKCS#11*: calls a function of the PKCS#11 API on the server.
+    /// `function` is its number in the PKCS#11 profile.
+    pub fn pkcs11(&mut self, function: u32) -> Call<'_, Pkcs11Request> {
+        self.call(Pkcs11Request {
+            interface: None,
+            function,
+            correlation_value: None,
+            input_parameters: None,
+        })
+    }
+
+    /// *Interop*: tells the server where the interoperability test case
+    /// `identifier` begins and ends.
+    pub fn interop(
+        &mut self,
+        function: InteropFunction,
+        identifier: impl Into<String>,
+    ) -> Call<'_, InteropRequest> {
+        self.call(InteropRequest {
+            interop_function: function.into(),
+            interop_identifier: identifier.into(),
+        })
+    }
+
+    /// *Poll*: asks for the result of a request the server is performing
+    /// asynchronously ([`Error::Pending`](crate::Error::Pending) gave its
+    /// correlation value). The response is that of the operation polled:
+    /// read it with `PollResponse::payload`.
+    pub fn poll(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, PollRequest> {
+        self.call(PollRequest {
+            asynchronous_correlation_value: correlation_value.into(),
+        })
+    }
+
+    /// *Cancel*: asks the server to stop performing an asynchronous request.
+    pub fn cancel(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, CancelRequest> {
+        self.call(CancelRequest {
+            asynchronous_correlation_value: correlation_value.into(),
+        })
+    }
+
+    /// *Process*: asks the server to start performing an asynchronous
+    /// request without waiting for its result. KMIP 2.1 and 3.0.
+    pub fn process(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, ProcessRequest> {
+        self.call(ProcessRequest {
+            asynchronous_correlation_value: correlation_value.into(),
+        })
+    }
+
+    /// *Query Asynchronous Requests*: asks which requests the server is
+    /// performing asynchronously and how far each one is. KMIP 2.1 and 3.0.
+    pub fn query_asynchronous_requests(&mut self) -> Call<'_, QueryAsynchronousRequestsRequest> {
+        self.call(QueryAsynchronousRequestsRequest::default())
+    }
+}
+
+/// Declares the methods that limit the ticket a login asks for.
+macro_rules! calls_for_tickets {
+    ($($request:ident),*) => {
+        $(
+            impl Call<'_, $request> {
+                /// Asks for a ticket that lasts this long.
+                pub fn lease_time(mut self, lease_time: LeaseTime) -> Self {
+                    self.request.lease_time = Some(lease_time);
+                    self
+                }
+
+                /// Asks for a ticket good for this many requests.
+                pub fn request_count(mut self, count: i32) -> Self {
+                    self.request.request_count = Some(count);
+                    self
+                }
+            }
+        )*
+    };
+}
+
+calls_for_tickets!(LoginRequest, DelegatedLoginRequest);
+
+impl Call<'_, Pkcs11Request> {
+    /// Gives the input parameters of the function, encoded as the PKCS#11
+    /// profile says.
+    pub fn input(mut self, parameters: impl Into<Vec<u8>>) -> Self {
+        self.request.input_parameters = Some(parameters.into());
+        self
+    }
+
+    /// Continues the PKCS#11 session whose first response had this
+    /// *Correlation Value*.
+    pub fn correlation_value(mut self, correlation_value: impl Into<Vec<u8>>) -> Self {
+        self.request.correlation_value = Some(correlation_value.into());
+        self
+    }
+}

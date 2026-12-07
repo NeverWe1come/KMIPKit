@@ -23,8 +23,9 @@ versions **2.0**, **2.1** and **3.0** (draft).
 
 ## What it looks like
 
-This works today (Create, Get, Destroy and Discover Versions, over TLS); the
-remaining operations are being added with the same shape:
+This works today, over TLS; every client-to-server operation of the
+specification has a call of the same shape (HTTPS and the server-to-client
+operations are next):
 
 ```rust
 use kmipkit::Client;
