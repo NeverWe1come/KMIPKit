@@ -114,9 +114,18 @@ fn write_item(
 /// The JSON text of a value that is not a structure.
 fn value_json(tag: TagId, value: &Value) -> String {
     match value {
-        // Masks too: bit names are optional in the Profiles and not every
-        // server reads them (Cosmian KMS does not); every server reads a
-        // number.
+        // INTEROP
+        // Date:     2026-12-07
+        // Server:   Cosmian KMS 5.30.0
+        // Change:   a mask (Cryptographic Usage Mask...) is written as a
+        //           number, like any other Integer, never as bit names
+        //           ("Encrypt|Decrypt"). The decoder still reads both.
+        // Reason:   the server rejects a request whose mask is written
+        //           with names.
+        // Standard: both forms are valid: a mask "can also be encoded as a
+        //           String containing mask components" (KMIP Profiles 2.1
+        //           §5.5.1.6.4, Integer - Special case for Masks).
+        // Tested:   `encodes_compactly` (codec/tests.rs); docs/interop.md.
         Value::Integer(v) => v.to_string(),
         Value::LongInteger(v) | Value::DateTimeExtended(v) => {
             if v.unsigned_abs() < EXACT_LIMIT.unsigned_abs() {

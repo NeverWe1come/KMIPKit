@@ -12,9 +12,10 @@ use kmipkit::protocol::operations::{CreateRequest, ProtocolVersion};
 use kmipkit::protocol::{self, Identifier};
 use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, KeyFormatType, ObjectType, Operation,
-    ResultReason, ResultStatus,
+    ResultReason, ResultStatus, Tag,
 };
 use kmipkit::transport::{self, Transport};
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version, ttlv};
 
 #[test]
@@ -57,6 +58,45 @@ fn negotiation_fails_without_a_common_version() {
         Client::negotiate(Refuses),
         Err(Error::Server { .. })
     ));
+}
+
+/// INTEROP (Cosmian KMS 5.30.0): the server answers a KMIP 3.0 request with a
+/// message that says 3.0 in its header but is laid out as in 2.x. See the
+/// note in `Client::negotiate`.
+#[test]
+fn negotiation_goes_on_after_an_unreadable_answer() {
+    /// Sets the major version of every *Protocol Version* in `item` to 3.
+    fn claim_3_0(item: &mut Ttlv) {
+        if item.tag == Tag::ProtocolVersionMajor {
+            item.value = Value::Integer(3);
+        }
+        if let Value::Structure(children) = &mut item.value {
+            children.iter_mut().for_each(claim_3_0);
+        }
+    }
+
+    struct MislabelsItsRefusal(Shared);
+    impl Transport for MislabelsItsRefusal {
+        fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+            let asked_in_3_0 = ttlv::decode(request).is_ok_and(|request| {
+                let header = request.child(Tag::RequestHeader);
+                let version = header.and_then(|header| header.child(Tag::ProtocolVersion));
+                let major = version.and_then(|version| version.child(Tag::ProtocolVersionMajor));
+                major.is_some_and(|major| major.value == Value::Integer(3))
+            });
+            if !asked_in_3_0 {
+                return self.0.exchange(request);
+            }
+            let refusal = failure(Version::V2_1, ResultReason::InvalidMessage);
+            let mut refusal = ttlv::decode(&refusal).unwrap();
+            claim_3_0(&mut refusal);
+            Ok(ttlv::encode(&refusal).unwrap())
+        }
+    }
+
+    let server = Shared::new(&[Version::V2_1, Version::V2_0]);
+    let client = Client::negotiate(MislabelsItsRefusal(server)).unwrap();
+    assert_eq!(client.version(), Version::V2_1);
 }
 
 #[test]

@@ -48,6 +48,44 @@ what failed. A difference between a server and the specification is recorded
 as a row first; whether and where the code accommodates it is decided
 afterwards.
 
+## Marking code written for a server
+
+Code that exists only because a particular server (or device) behaves
+differently from the specification carries a note **at the place where it
+does so**, in this form:
+
+```rust
+// INTEROP
+// Date:     2026-12-07
+// Server:   Cosmian KMS 5.30.0
+// Change:   what the code does that it would not do otherwise.
+// Reason:   what the server does, as observed.
+// Standard: what the specification or the Profiles say, with the section.
+// Tested:   the test that fails without the change; docs/interop.md.
+```
+
+| Field | Content |
+|---|---|
+| `Date` | When the difference was observed, `YYYY-MM-DD`. |
+| `Server` | Product and exact version. Several lines if several servers need the same change. |
+| `Change` | The behaviour added, and what stays as the specification says. |
+| `Reason` | What the server sent or refused. Facts, not guesses about why. |
+| `Standard` | The rule the server departs from, with document and section, so that a reader can check it. |
+| `Tested` | A test that runs without the server and reproduces what it does. |
+
+Rules:
+
+- The word `INTEROP` alone on the first line, so that
+  `grep -rn "INTEROP" crates/` lists every accommodation in the code.
+- Every note has a row in the table of its server below, and every row that
+  says the library does something has a note.
+- An accommodation must not change what is sent to servers that follow the
+  specification in a way they could reject. If it would, it becomes an
+  option instead of the default.
+- When a server version stops needing a change, the note says so (a second
+  `Date` line); the code is removed when no supported version needs it.
+
+
 | Date | Server | KMIP | Transport | Result |
 |---|---|---|---|---|
 | 2026-12-07 | Cosmian KMS 5.30.0 (Docker, non-FIPS, mutual TLS) | 2.1 (negotiated), 2.0 | TTLV over TLS, port 5696 | All four tests pass. |
@@ -61,12 +99,12 @@ afterwards.
 The server supports KMIP 1.0 to 2.1, not 3.0. What it does differently from
 the specification, and what the library does about it:
 
-| Difference | Handling |
-|---|---|
-| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. |
-| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. |
-| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name, which the server accepts. |
-| The TLS port keeps the connection open after a response. | Nothing: the client reuses it. |
+| Difference | Handling | `INTEROP` note |
+|---|---|---|
+| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. | `client/mod.rs` |
+| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
+| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name, which the server accepts. | `spec/mod.rs` |
+| The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
 
 Not exercised yet against this server: key pairs, signatures, MAC,
 certificates, attribute changes, *Export*/*Import*, *Re-key*, split keys.

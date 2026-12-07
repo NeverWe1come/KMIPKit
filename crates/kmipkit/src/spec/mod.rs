@@ -193,10 +193,20 @@ pub(crate) struct ValueNames {
 pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
     TagValues::Enumeration(ValueNames {
         name_of: |v| T::from_value(v).map(Enumeration::wire_name),
-        // The normalized name or, failing that, the one value whose name
-        // differs from `n` only in underscores: servers do not agree on
-        // where normalization puts them ("SHA_256", "SHA256",
-        // "Invalid_Message").
+        // INTEROP
+        // Date:     2026-12-07
+        // Server:   Cosmian KMS 5.30.0
+        // Change:   when reading XML or JSON, a name that is not the
+        //           normalized one is also accepted if exactly one value
+        //           has a name that differs from it only in underscores.
+        //           Writing always uses the normalized name.
+        // Reason:   the server writes "SHA256" and "Invalid_Message", and
+        //           reads the normalized names without complaint.
+        // Standard: the normalized names are "SHA_256" and
+        //           "InvalidMessage" (KMIP Profiles 2.1 §5.4.1.1 for XML
+        //           and §5.5.1.1 for JSON, Normalizing Names).
+        // Tested:   `enumeration_names_are_read_with_or_without_underscores`
+        //           (codec/tests.rs); docs/interop.md.
         value_of: |n| {
             let exact = T::from_wire_name(n).map(Enumeration::value);
             exact.or_else(|| {

@@ -33,6 +33,12 @@ accepted.
   or the generator in `crates/xtask`, then regenerate.
 - **No `unsafe`** in the library (`unsafe_code` is forbidden).
 - **Every public item is documented.**
+- **Code written for one server says so.** Anything done only because a
+  particular server or device departs from the specification carries an
+  `INTEROP` note where it is done: date, server and version, change, reason
+  and what the standard says. The format is in
+  [`docs/interop.md`](docs/interop.md#marking-code-written-for-a-server);
+  reviewers enforce it.
 - **Tests are never disabled silently.** No `#[cfg(any())]`, no commented-out
   tests. A known failure is marked `#[ignore = "reason and tracking note"]`.
 

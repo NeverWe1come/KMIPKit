@@ -225,8 +225,24 @@ impl Client {
                     return Ok(client);
                 }
                 // A server that does not speak this version refuses the
-                // request, or answers in a way that is not valid in it (Cosmian
-                // KMS answers a 3.0 request with a 2.x message that says 3.0).
+                // request (`Error::Server`).
+                //
+                // INTEROP
+                // Date:     2026-12-07
+                // Server:   Cosmian KMS 5.30.0
+                // Change:   an answer that cannot be read (`Protocol`,
+                //           `Decode`, `Transport(Encoding)`) also counts as a
+                //           refusal of this version, and the next one is tried.
+                // Reason:   the server answers a KMIP 3.0 request with a
+                //           message whose header says 3.0 but has the 2.x
+                //           layout (Batch Count) and, in JSON, the Result
+                //           Reason "Unsupported_Protocol_Version".
+                // Standard: a message has the layout of the version in its
+                //           header (KMIP 2.1 §9.16 and 3.0 §9.14, Protocol
+                //           Version), and the names of the Profiles
+                //           ("UnsupportedProtocolVersion").
+                // Tested:   `negotiation_goes_on_after_an_unreadable_answer`
+                //           (tests/client.rs); docs/interop.md.
                 Err(
                     error @ (Error::Server { .. }
                     | Error::Protocol(_)
