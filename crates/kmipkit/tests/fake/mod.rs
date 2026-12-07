@@ -1,0 +1,230 @@
+//! A minimal KMIP server for tests, written with the same `protocol` types
+//! as the client: it keeps symmetric keys in memory and answers Create, Get,
+//! Destroy and Discover Versions.
+//!
+//! It is a [`Transport`] itself (requests are handled in place, without a
+//! network), and `tls.rs` puts it behind a real TLS listener.
+#![allow(dead_code)] // each test binary uses a different part
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use kmipkit::Version;
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::message::{
+    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
+};
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+use kmipkit::protocol::operations::{
+    CreateRequest, CreateResponse, DestroyRequest, DestroyResponse, DiscoverVersionsRequest,
+    DiscoverVersionsResponse, GetRequest, GetResponse, Payload, ProtocolVersion,
+};
+use kmipkit::protocol::{Error, Identifier};
+use kmipkit::spec::{CryptographicAlgorithm, Operation, ResultReason, ResultStatus};
+use kmipkit::transport::{self, Transport};
+use kmipkit::ttlv::{self, Ttlv};
+
+/// The time stamp of every response: 2001-01-01T00:00:00Z.
+const NOW: i64 = 978_307_200;
+
+/// The server's state.
+pub struct FakeServer {
+    /// The versions it accepts messages in, the preferred one first.
+    pub versions: Vec<Version>,
+    /// What it answers to Discover Versions, if not `versions`.
+    pub advertised: Option<Vec<ProtocolVersion>>,
+    /// Every request message received, oldest first.
+    pub received: Vec<RequestMessage>,
+    objects: HashMap<String, ManagedObject>,
+    created: u8,
+}
+
+/// Why a batch item failed: reason and message.
+type Failure = (ResultReason, String);
+
+impl FakeServer {
+    /// A server that accepts `versions`, the preferred one first.
+    pub fn new(versions: &[Version]) -> FakeServer {
+        FakeServer {
+            versions: versions.to_vec(),
+            advertised: None,
+            received: Vec::new(),
+            objects: HashMap::new(),
+            created: 0,
+        }
+    }
+
+    /// The number of objects stored.
+    pub fn stored(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// Answers one encoded request message.
+    pub fn handle(&mut self, request: &[u8]) -> Vec<u8> {
+        let response = match ttlv::decode(request).map(|tree| RequestMessage::decode(&tree)) {
+            Ok(Ok(request)) if self.versions.contains(&request.header.version) => {
+                let version = request.header.version;
+                let results = request.batch_items.iter();
+                let results = results.map(|item| self.result(item, version)).collect();
+                self.received.push(request);
+                ResponseMessage {
+                    header: ResponseHeader::new(version, NOW),
+                    batch_items: results,
+                }
+            }
+            // A version this server does not speak, or not a valid message:
+            // answered in the server's preferred version.
+            Ok(_) | Err(_) => ResponseMessage {
+                header: ResponseHeader::new(self.versions[0], NOW),
+                batch_items: vec![failure(
+                    None,
+                    (
+                        ResultReason::InvalidMessage,
+                        "cannot read the request".into(),
+                    ),
+                )],
+            },
+        };
+        ttlv::encode(&response.encode().expect("valid response")).expect("encodable response")
+    }
+
+    fn result(&mut self, item: &RequestBatchItem, version: Version) -> ResponseBatchItem {
+        let fields = &item.payload;
+        let payload = match item.operation.known() {
+            Some(Operation::Create) => self.create(fields, version),
+            Some(Operation::Get) => self.get(fields, version),
+            Some(Operation::Destroy) => self.destroy(fields, version),
+            Some(Operation::DiscoverVersions) => self.discover_versions(fields, version),
+            _ => Err((
+                ResultReason::OperationNotSupported,
+                format!("{} is not supported", item.operation),
+            )),
+        };
+        match payload {
+            Ok(payload) => ResponseBatchItem::success(item.operation, payload),
+            Err(why) => failure(item.operation.known(), why),
+        }
+    }
+
+    fn create(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = CreateRequest::decode(fields, version).map_err(invalid)?;
+        let length = request
+            .attributes
+            .iter()
+            .find_map(|attribute| match attribute {
+                Attribute::CryptographicLength(length) => Some(*length),
+                _ => None,
+            });
+        let Some(length) = length.filter(|length| length % 8 == 0 && *length > 0) else {
+            return Err((
+                ResultReason::InvalidField,
+                "Create needs a Cryptographic Length".into(),
+            ));
+        };
+        self.created += 1;
+        let id = format!("fake-{}", self.created);
+        let key = vec![self.created; length as usize / 8];
+        let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length);
+        self.objects
+            .insert(id.clone(), ManagedObject::SymmetricKey(key));
+        let response = CreateResponse {
+            object_type: request.object_type,
+            unique_identifier: id.into(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn get(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = GetRequest::decode(fields, version).map_err(invalid)?;
+        let id = target(request.unique_identifier)?;
+        let object = self.objects.get(&id).ok_or_else(|| not_found(&id))?;
+        let response = GetResponse {
+            object_type: object.object_type().into(),
+            unique_identifier: id.into(),
+            object: object.clone(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn destroy(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = DestroyRequest::decode(fields, version).map_err(invalid)?;
+        let id = target(request.unique_identifier)?;
+        self.objects.remove(&id).ok_or_else(|| not_found(&id))?;
+        let response = DestroyResponse {
+            unique_identifier: id.into(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn discover_versions(&self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = DiscoverVersionsRequest::decode(fields, version).map_err(invalid)?;
+        let own = self
+            .versions
+            .iter()
+            .map(|version| ProtocolVersion::from(*version));
+        let asked = request.protocol_versions;
+        let response = DiscoverVersionsResponse {
+            protocol_versions: match &self.advertised {
+                Some(advertised) => advertised.clone(),
+                None => own
+                    .filter(|v| asked.is_empty() || asked.contains(v))
+                    .collect(),
+            },
+        };
+        response.encode(version).map_err(invalid)
+    }
+}
+
+fn target(identifier: Option<Identifier>) -> Result<String, Failure> {
+    match identifier {
+        Some(Identifier::Id(id)) => Ok(id),
+        other => Err((
+            ResultReason::InvalidField,
+            format!("cannot find an object by {other:?}"),
+        )),
+    }
+}
+
+fn not_found(id: &str) -> Failure {
+    (ResultReason::ItemNotFound, format!("no object {id}"))
+}
+
+fn invalid(error: Error) -> Failure {
+    (ResultReason::InvalidMessage, error.to_string())
+}
+
+fn failure(operation: Option<Operation>, (reason, message): Failure) -> ResponseBatchItem {
+    ResponseBatchItem {
+        operation: operation.map(Into::into),
+        unique_batch_item_id: None,
+        result_status: ResultStatus::OperationFailed.into(),
+        result_reason: Some(reason.into()),
+        result_message: Some(message),
+        asynchronous_correlation_value: None,
+        payload: None,
+        message_extensions: Vec::new(),
+    }
+}
+
+impl Transport for FakeServer {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        Ok(self.handle(request))
+    }
+}
+
+/// A fake server that a test can still look at after giving it to a client.
+#[derive(Clone)]
+pub struct Shared(pub Rc<RefCell<FakeServer>>);
+
+impl Shared {
+    pub fn new(versions: &[Version]) -> Shared {
+        Shared(Rc::new(RefCell::new(FakeServer::new(versions))))
+    }
+}
+
+impl Transport for Shared {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        Ok(self.0.borrow_mut().handle(request))
+    }
+}

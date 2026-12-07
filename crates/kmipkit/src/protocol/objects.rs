@@ -159,6 +159,15 @@ managed_objects! {
 }
 
 impl ManagedObject {
+    /// The key (or secret) as bytes, if the object has one in a Byte String
+    /// format (Raw, PKCS#8...) that is not wrapped.
+    pub fn key_bytes(&self) -> Option<&[u8]> {
+        match self.key_block()?.key_material()? {
+            KeyMaterial::Bytes(bytes) => Some(bytes),
+            _ => None,
+        }
+    }
+
     /// The key block of the object, if it is one that has it.
     pub fn key_block(&self) -> Option<&KeyBlock> {
         match self {

@@ -8,13 +8,22 @@ Each KMIP operation has its own file with an `XxxRequest` and an `XxxResponse`
 type. Requests implement a common trait:
 
 ```rust,ignore
-pub trait Operation {
+/// The payload of a request or of a response.
+pub trait Payload: Sized {
+    fn encode(&self, version: Version) -> Result<Vec<Ttlv>, Error>;
+    fn decode(fields: &[Ttlv], version: Version) -> Result<Self, Error>;
+}
+
+/// A request payload.
+pub trait Operation: Payload {
     const OPERATION: spec::Operation;
-    type Response;
-    fn encode(&self, version: Version) -> Result<Ttlv, Error>;
-    fn decode_response(ttlv: &Ttlv, version: Version) -> Result<Self::Response, Error>;
+    type Response: Payload;
 }
 ```
+
+Requests and responses can both be written and read, so the same types serve
+the client and the server side of the server-to-client operations (and the
+fake server of the tests).
 
 The fluent API in `client` is a thin layer that builds these request values.
 

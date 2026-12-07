@@ -11,6 +11,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+openssl = "0.10"
 roxmltree = "0.21"
 serde_json = "1"
 

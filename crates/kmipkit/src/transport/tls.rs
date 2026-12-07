@@ -1,0 +1,388 @@
+//! TTLV over TLS: the transport every KMIP server offers, on port 5696.
+//!
+//! Each message is written as it is; the receiver finds where it ends from
+//! the length in the first eight bytes (KMIP *Message Encoding*, TTLV).
+//!
+//! TLS is OpenSSL (see `docs/decisions/0008-tls-with-openssl.md`). The
+//! connection always requires TLS 1.2 or later and, unless
+//! [`TlsConfig::insecure_skip_verification`] is called, a server certificate
+//! that chains to a trusted authority and matches the server's name.
+//!
+//! ```no_run
+//! use kmipkit::transport::tls::{TlsConfig, TlsTransport};
+//!
+//! let config = TlsConfig::new()
+//!     .ca_file("ca.pem")
+//!     .identity_files("client-cert.pem", "client-key.pem");
+//! let transport = TlsTransport::connect("kms.example.com", 5696, &config)?;
+//! # Ok::<(), kmipkit::transport::Error>(())
+//! ```
+
+use std::fmt;
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use openssl::error::ErrorStack;
+use openssl::pkcs12::Pkcs12;
+use openssl::pkey::{PKey, Private};
+use openssl::ssl::{SslConnector, SslMethod, SslStream, SslVerifyMode, SslVersion};
+use openssl::x509::X509;
+
+use super::{Error, Transport};
+use crate::ttlv::{self, HEADER_LEN, Limits};
+
+/// The port KMIP servers listen on.
+pub const DEFAULT_PORT: u16 = 5696;
+
+/// PEM data, or the file to read it from when connecting.
+#[derive(Clone)]
+enum Pem {
+    File(PathBuf),
+    Bytes(Vec<u8>),
+}
+
+impl Pem {
+    fn read(&self) -> Result<Vec<u8>, Error> {
+        match self {
+            Pem::Bytes(bytes) => Ok(bytes.clone()),
+            Pem::File(path) => std::fs::read(path)
+                .map_err(|e| Error::Configuration(format!("cannot read {}: {e}", path.display()))),
+        }
+    }
+}
+
+/// The certificate and private key the client presents to the server.
+#[derive(Clone)]
+enum Identity {
+    Pem { certificates: Pem, key: Pem },
+    Pkcs12 { archive: Vec<u8>, password: String },
+}
+
+/// How to open a TLS connection: whom to trust, who we are, how long to wait.
+///
+/// The defaults are: trust the system's certificate authorities, present no
+/// client certificate, verify the server's certificate and name, TLS 1.2 or
+/// later with OpenSSL's default cipher suites, and a 30 second timeout.
+#[derive(Clone)]
+pub struct TlsConfig {
+    authorities: Vec<Pem>,
+    identity: Option<Identity>,
+    server_name: Option<String>,
+    verify: bool,
+    cipher_list: Option<String>,
+    cipher_suites: Option<String>,
+    timeout: Option<Duration>,
+    limits: Limits,
+}
+
+impl Default for TlsConfig {
+    fn default() -> TlsConfig {
+        TlsConfig::new()
+    }
+}
+
+impl TlsConfig {
+    /// The default settings.
+    pub fn new() -> TlsConfig {
+        TlsConfig {
+            authorities: Vec::new(),
+            identity: None,
+            server_name: None,
+            verify: true,
+            cipher_list: None,
+            cipher_suites: None,
+            timeout: Some(Duration::from_secs(30)),
+            limits: Limits::default(),
+        }
+    }
+
+    /// Trusts the certificate authorities in a PEM file, instead of the
+    /// system's. May be called several times.
+    pub fn ca_file(mut self, path: impl Into<PathBuf>) -> TlsConfig {
+        self.authorities.push(Pem::File(path.into()));
+        self
+    }
+
+    /// Trusts the certificate authorities in PEM data, instead of the
+    /// system's. May be called several times.
+    pub fn ca_pem(mut self, pem: impl Into<Vec<u8>>) -> TlsConfig {
+        self.authorities.push(Pem::Bytes(pem.into()));
+        self
+    }
+
+    /// Presents the client certificate in a PEM file (followed by its chain,
+    /// if any) with the private key in another, not encrypted.
+    pub fn identity_files(
+        mut self,
+        certificates: impl Into<PathBuf>,
+        key: impl Into<PathBuf>,
+    ) -> TlsConfig {
+        self.identity = Some(Identity::Pem {
+            certificates: Pem::File(certificates.into()),
+            key: Pem::File(key.into()),
+        });
+        self
+    }
+
+    /// Like [`TlsConfig::identity_files`], with the PEM data itself.
+    pub fn identity_pem(
+        mut self,
+        certificates: impl Into<Vec<u8>>,
+        key: impl Into<Vec<u8>>,
+    ) -> TlsConfig {
+        self.identity = Some(Identity::Pem {
+            certificates: Pem::Bytes(certificates.into()),
+            key: Pem::Bytes(key.into()),
+        });
+        self
+    }
+
+    /// Presents the client certificate and key of a PKCS#12 archive (a
+    /// `.p12` or `.pfx` file's contents).
+    pub fn identity_pkcs12(
+        mut self,
+        archive: impl Into<Vec<u8>>,
+        password: impl Into<String>,
+    ) -> TlsConfig {
+        self.identity = Some(Identity::Pkcs12 {
+            archive: archive.into(),
+            password: password.into(),
+        });
+        self
+    }
+
+    /// The name the server's certificate must be for, when it is not the
+    /// host name used to connect (connecting by IP address, for example).
+    pub fn server_name(mut self, name: impl Into<String>) -> TlsConfig {
+        self.server_name = Some(name.into());
+        self
+    }
+
+    /// Accepts any server certificate. The connection is then encrypted but
+    /// not authenticated: anyone able to intercept it can read and change
+    /// every message. Only for tests against servers with throwaway
+    /// certificates.
+    pub fn insecure_skip_verification(mut self) -> TlsConfig {
+        self.verify = false;
+        self
+    }
+
+    /// The TLS 1.2 cipher suites to offer, in OpenSSL's cipher list format
+    /// (for example `"ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256"`).
+    pub fn cipher_list(mut self, list: impl Into<String>) -> TlsConfig {
+        self.cipher_list = Some(list.into());
+        self
+    }
+
+    /// The TLS 1.3 cipher suites to offer, separated by colons (for example
+    /// `"TLS_AES_256_GCM_SHA384"`).
+    pub fn cipher_suites(mut self, suites: impl Into<String>) -> TlsConfig {
+        self.cipher_suites = Some(suites.into());
+        self
+    }
+
+    /// How long to wait for the connection to open and for each read and
+    /// write; `None` waits for ever.
+    pub fn timeout(mut self, timeout: Option<Duration>) -> TlsConfig {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The largest response accepted (see [`Limits`]).
+    pub fn limits(mut self, limits: Limits) -> TlsConfig {
+        self.limits = limits;
+        self
+    }
+
+    fn connector(&self) -> Result<SslConnector, Error> {
+        let invalid = |what: &str| {
+            let what = what.to_string();
+            move |e: ErrorStack| Error::Configuration(format!("{what}: {e}"))
+        };
+        let mut builder = SslConnector::builder(SslMethod::tls_client())
+            .map_err(invalid("cannot initialise OpenSSL"))?;
+        builder
+            .set_min_proto_version(Some(SslVersion::TLS1_2))
+            .map_err(invalid("cannot require TLS 1.2"))?;
+        if let Some(list) = &self.cipher_list {
+            builder
+                .set_cipher_list(list)
+                .map_err(invalid("invalid cipher list"))?;
+        }
+        if let Some(suites) = &self.cipher_suites {
+            builder
+                .set_ciphersuites(suites)
+                .map_err(invalid("invalid cipher suites"))?;
+        }
+        if !self.authorities.is_empty() {
+            // Replace the system's authorities, which the builder starts with.
+            let mut store = openssl::x509::store::X509StoreBuilder::new()
+                .map_err(invalid("cannot initialise OpenSSL"))?;
+            for authority in &self.authorities {
+                let certificates = X509::stack_from_pem(&authority.read()?)
+                    .map_err(invalid("invalid CA certificate"))?;
+                if certificates.is_empty() {
+                    return Err(Error::Configuration("no CA certificate in the PEM".into()));
+                }
+                for certificate in certificates {
+                    store
+                        .add_cert(certificate)
+                        .map_err(invalid("invalid CA certificate"))?;
+                }
+            }
+            builder.set_cert_store(store.build());
+        }
+        match &self.identity {
+            None => {}
+            Some(Identity::Pem { certificates, key }) => {
+                let chain = X509::stack_from_pem(&certificates.read()?)
+                    .map_err(invalid("invalid client certificate"))?;
+                let key = PKey::private_key_from_pem(&key.read()?)
+                    .map_err(invalid("invalid client private key"))?;
+                set_identity(&mut builder, chain, &key)?;
+            }
+            Some(Identity::Pkcs12 { archive, password }) => {
+                let parsed = Pkcs12::from_der(archive)
+                    .and_then(|archive| archive.parse2(password))
+                    .map_err(invalid("invalid PKCS#12 archive"))?;
+                let key = parsed.pkey.ok_or_else(|| {
+                    Error::Configuration("the PKCS#12 archive has no private key".into())
+                })?;
+                let mut chain = Vec::from_iter(parsed.cert);
+                chain.extend(parsed.ca.into_iter().flatten());
+                set_identity(&mut builder, chain, &key)?;
+            }
+        }
+        if !self.verify {
+            builder.set_verify(SslVerifyMode::NONE);
+        }
+        Ok(builder.build())
+    }
+}
+
+/// Uses the first certificate of `chain` as the client's and sends the rest
+/// with it.
+fn set_identity(
+    builder: &mut openssl::ssl::SslConnectorBuilder,
+    chain: Vec<X509>,
+    key: &PKey<Private>,
+) -> Result<(), Error> {
+    let invalid = |e: ErrorStack| Error::Configuration(format!("invalid client identity: {e}"));
+    let mut chain = chain.into_iter();
+    let certificate = chain
+        .next()
+        .ok_or_else(|| Error::Configuration("no client certificate".into()))?;
+    builder.set_certificate(&certificate).map_err(invalid)?;
+    for intermediate in chain {
+        builder
+            .add_extra_chain_cert(intermediate)
+            .map_err(invalid)?;
+    }
+    builder.set_private_key(key).map_err(invalid)?;
+    builder.check_private_key().map_err(invalid)
+}
+
+impl fmt::Debug for TlsConfig {
+    /// Shows the settings, never keys or passwords.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsConfig")
+            .field("authorities", &self.authorities.len())
+            .field("identity", &self.identity.is_some())
+            .field("server_name", &self.server_name)
+            .field("verify", &self.verify)
+            .field("cipher_list", &self.cipher_list)
+            .field("cipher_suites", &self.cipher_suites)
+            .field("timeout", &self.timeout)
+            .field("limits", &self.limits)
+            .finish()
+    }
+}
+
+/// An open TLS connection to a KMIP server.
+pub struct TlsTransport {
+    stream: SslStream<TcpStream>,
+    limits: Limits,
+}
+
+impl TlsTransport {
+    /// Opens a connection to `host:port` and completes the TLS handshake.
+    pub fn connect(host: &str, port: u16, config: &TlsConfig) -> Result<TlsTransport, Error> {
+        let connector = config.connector()?;
+        let tcp = connect_tcp(host, port, config.timeout)?;
+        tcp.set_read_timeout(config.timeout)?;
+        tcp.set_write_timeout(config.timeout)?;
+        tcp.set_nodelay(true)?;
+        let mut settings = connector
+            .configure()
+            .map_err(|e| Error::Configuration(e.to_string()))?;
+        settings.set_verify_hostname(config.verify);
+        let name = config.server_name.as_deref().unwrap_or(host);
+        let stream = settings
+            .connect(name, tcp)
+            .map_err(|e| Error::Handshake(e.to_string()))?;
+        Ok(TlsTransport {
+            stream,
+            limits: config.limits,
+        })
+    }
+
+    /// The TLS version in use, such as `"TLSv1.3"`.
+    pub fn tls_version(&self) -> &'static str {
+        self.stream.ssl().version_str()
+    }
+
+    /// The cipher suite in use, by its OpenSSL name.
+    pub fn cipher_suite(&self) -> Option<&'static str> {
+        self.stream
+            .ssl()
+            .current_cipher()
+            .map(|cipher| cipher.name())
+    }
+}
+
+/// Connects to the first address of `host` that accepts.
+fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpStream, Error> {
+    let mut last_error = None;
+    for address in (host, port).to_socket_addrs()? {
+        let attempt = match timeout {
+            Some(timeout) => TcpStream::connect_timeout(&address, timeout),
+            None => TcpStream::connect(address),
+        };
+        match attempt {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(Error::Io(last_error.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{host} has no address"),
+        )
+    })))
+}
+
+impl Transport for TlsTransport {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        self.stream.write_all(request)?;
+        self.stream.flush()?;
+        let mut header = [0; HEADER_LEN];
+        self.stream.read_exact(&mut header)?;
+        let length = ttlv::message_length(&header, &self.limits).map_err(Error::Framing)?;
+        let mut response = vec![0; length];
+        response[..HEADER_LEN].copy_from_slice(&header);
+        self.stream.read_exact(&mut response[HEADER_LEN..])?;
+        Ok(response)
+    }
+}
+
+impl fmt::Debug for TlsTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsTransport")
+            .field("peer", &self.stream.get_ref().peer_addr().ok())
+            .field("tls_version", &self.tls_version())
+            .field("cipher_suite", &self.cipher_suite())
+            .finish()
+    }
+}

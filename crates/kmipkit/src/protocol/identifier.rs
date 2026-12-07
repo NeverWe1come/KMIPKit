@@ -1,5 +1,7 @@
 //! How one managed object refers to another.
 
+use std::fmt;
+
 use super::fields::{self, Result};
 use super::{Enumerated, Error};
 use crate::Version;
@@ -92,5 +94,25 @@ impl From<&str> for Identifier {
 impl From<String> for Identifier {
     fn from(id: String) -> Identifier {
         Identifier::Id(id)
+    }
+}
+
+impl From<&Identifier> for Identifier {
+    fn from(id: &Identifier) -> Identifier {
+        id.clone()
+    }
+}
+
+impl fmt::Display for Identifier {
+    /// The identifier as text: the id or name itself, the specification name
+    /// of a placeholder, or the index.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Identifier::Id(text) | Identifier::Reference(text) | Identifier::Name(text) => {
+                f.write_str(text)
+            }
+            Identifier::Placeholder(placeholder) => placeholder.fmt(f),
+            Identifier::Index(index) => index.fmt(f),
+        }
     }
 }

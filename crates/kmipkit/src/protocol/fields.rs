@@ -45,6 +45,26 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Starts reading `fields`, the contents of a structure with tag `parent`
+    /// (a payload, which `message` keeps as its list of fields).
+    pub(crate) fn of_fields(parent: Tag, fields: &'a [Ttlv], version: Version) -> Reader<'a> {
+        Reader {
+            parent: parent.into(),
+            version,
+            items: fields.iter().map(Some).collect(),
+        }
+    }
+
+    /// The first remaining field whose tag satisfies `wanted`.
+    pub(crate) fn optional_where(&mut self, wanted: impl Fn(Tag) -> bool) -> Option<&'a Ttlv> {
+        let tag = self
+            .items
+            .iter()
+            .flatten()
+            .find_map(|item| item.tag.known().filter(|tag| wanted(*tag)))?;
+        self.optional(tag)
+    }
+
     /// The first remaining field with this tag. A tag that does not exist in
     /// the reader's version is never taken, so `finish` reports it.
     pub(crate) fn optional(&mut self, tag: Tag) -> Option<&'a Ttlv> {
@@ -143,6 +163,11 @@ impl Writer {
     /// Adds an already encoded structure.
     pub(crate) fn put_item(&mut self, item: Ttlv) {
         self.items.push(item);
+    }
+
+    /// The fields written, without the structure around them.
+    pub(crate) fn into_fields(self) -> Vec<Ttlv> {
+        self.items
     }
 
     /// The finished structure.

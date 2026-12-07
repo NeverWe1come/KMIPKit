@@ -21,6 +21,8 @@ defaults following the KMIP profiles.
 - A system OpenSSL (or a vendored build) is required to compile.
 - Hostname verification, minimum protocol version and timeouts must be set
   explicitly and are covered by tests.
-- Open question, to decide when the transport is built: whether the default
-  TLS 1.2 suite list follows the profile strictly or also enables ECDHE-GCM
-  suites, which many real servers require.
+- Open question: whether the default TLS 1.2 suite list follows the profile
+  strictly or also enables ECDHE-GCM suites, which many real servers require.
+  Until it is decided, the transport uses OpenSSL's default suites (which
+  include both kinds at the default security level) and applications can set
+  their own with `TlsConfig::cipher_list` and `TlsConfig::cipher_suites`.

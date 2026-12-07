@@ -3,8 +3,9 @@
 A client library for the OASIS **Key Management Interoperability Protocol (KMIP)**,
 versions **2.0**, **2.1** and **3.0** (draft).
 
-> **Status: early development.** The repository currently contains the
-> foundations only. Nothing here is ready for production use.
+> **Status: early development.** The protocol core, TLS and the first
+> operations work; most operations are still to come. Nothing here is ready for
+> production use.
 
 ## Goals
 
@@ -20,20 +21,28 @@ versions **2.0**, **2.1** and **3.0** (draft).
 - **Multi-language.** Rust first; a C ABI and Java and Python bindings will
   follow, built on the same Rust core.
 
-## What it will look like
+## What it looks like
 
-The high-level API is being designed; this is the intended shape, not working
-code yet:
+This works today (Create, Get, Destroy and Discover Versions, over TLS); the
+remaining operations are being added with the same shape:
 
-```rust,ignore
-let mut kms = Client::connect(Config::tls("kms.example.com:5696").ca(ca).identity(id))?;
+```rust
+use kmipkit::Client;
+use kmipkit::spec::CryptographicUsageMask;
+use kmipkit::transport::tls::TlsConfig;
 
-let key = kms.create_aes_key(256)
+let tls = TlsConfig::new()
+    .ca_file("ca.pem")
+    .identity_files("client-cert.pem", "client-key.pem");
+let mut kms = Client::builder("kms.example.com").tls(tls).connect()?;
+
+let key = kms
+    .create_aes_key(256)
     .name("payments")
-    .usage(Usage::ENCRYPT | Usage::DECRYPT)
+    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
     .send()?;
-
-let ciphertext = kms.encrypt(&key, b"hello").aes_gcm().send()?;
+let bytes = kms.get(&key.unique_identifier).send()?;
+kms.destroy(&key.unique_identifier).send()?;
 ```
 
 ## Repository layout

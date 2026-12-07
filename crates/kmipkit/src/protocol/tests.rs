@@ -1346,3 +1346,230 @@ mod objects {
         }
     }
 }
+
+mod operations {
+    use crate::Version;
+    use crate::protocol::attributes::Attribute;
+    use crate::protocol::objects::{KeyBlock, KeyInformation, ManagedObject};
+    use crate::protocol::operations::{
+        CreateRequest, CreateResponse, DestroyRequest, DiscoverVersionsRequest,
+        DiscoverVersionsResponse, GetRequest, GetResponse, KeyWrappingSpecification, Operation,
+        Payload, ProtocolVersion,
+    };
+    use crate::protocol::{Error, Identifier};
+    use crate::spec::{
+        self, CryptographicAlgorithm, EncodingOption, KeyFormatType, ObjectType,
+        ProtectionStorageMask, Tag, UniqueIdentifier, WrappingMethod,
+    };
+    use crate::ttlv::{Ttlv, Value};
+
+    fn round_trip<P: Payload + PartialEq + std::fmt::Debug>(
+        payload: &P,
+        version: Version,
+    ) -> Vec<Ttlv> {
+        let fields = payload.encode(version).unwrap();
+        assert_eq!(P::decode(&fields, version).as_ref(), Ok(payload));
+        fields
+    }
+
+    fn tags(fields: &[Ttlv]) -> Vec<Tag> {
+        fields
+            .iter()
+            .map(|field| field.tag.known().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn create_writes_its_fields_in_table_order() {
+        assert_eq!(CreateRequest::OPERATION, spec::Operation::Create);
+        let request = CreateRequest {
+            object_type: ObjectType::SymmetricKey.into(),
+            attributes: vec![Attribute::CryptographicLength(256)],
+            protection_storage_masks: vec![
+                ProtectionStorageMask::SOFTWARE,
+                ProtectionStorageMask::HARDWARE | ProtectionStorageMask::ON_PREMISES,
+            ],
+        };
+        let response = CreateResponse {
+            object_type: ObjectType::SymmetricKey.into(),
+            unique_identifier: "id".into(),
+        };
+        for version in Version::ALL {
+            let fields = round_trip(&request, version);
+            assert_eq!(
+                tags(&fields),
+                [
+                    Tag::ObjectType,
+                    Tag::Attributes,
+                    Tag::ProtectionStorageMasks
+                ]
+            );
+            assert_eq!(tags(fields[2].children()), [Tag::ProtectionStorageMask; 2]);
+            assert_eq!(
+                tags(&round_trip(&response, version)),
+                [Tag::ObjectType, Tag::UniqueIdentifier]
+            );
+
+            // Any order is read; an extra field is not.
+            let mut reversed = fields.clone();
+            reversed.reverse();
+            assert_eq!(
+                CreateRequest::decode(&reversed, version).as_ref(),
+                Ok(&request)
+            );
+            reversed.push(Ttlv::new(Tag::BatchCount, Value::Integer(1)));
+            assert!(CreateRequest::decode(&reversed, version).is_err());
+            assert!(matches!(
+                CreateRequest::decode(&fields[1..], version),
+                Err(Error::Missing {
+                    tag: Tag::ObjectType,
+                    ..
+                })
+            ));
+        }
+        // No masks, no structure.
+        let plain = CreateRequest {
+            protection_storage_masks: vec![],
+            ..request
+        };
+        assert_eq!(round_trip(&plain, Version::V2_1).len(), 2);
+    }
+
+    #[test]
+    fn the_target_is_optional_in_2_x_and_required_in_3_0() {
+        let placeholder = Identifier::Placeholder(UniqueIdentifier::IdPlaceholder.into());
+        for version in [Version::V2_0, Version::V2_1] {
+            assert!(
+                round_trip(
+                    &DestroyRequest {
+                        unique_identifier: None
+                    },
+                    version
+                )
+                .is_empty()
+            );
+            assert!(round_trip(&GetRequest::default(), version).is_empty());
+        }
+        for request in [None, Some(placeholder.clone())] {
+            let request = DestroyRequest {
+                unique_identifier: request,
+            };
+            match &request.unique_identifier {
+                Some(_) => assert_eq!(round_trip(&request, Version::V3_0).len(), 1),
+                None => assert!(matches!(
+                    request.encode(Version::V3_0),
+                    Err(Error::Missing {
+                        tag: Tag::UniqueIdentifier,
+                        ..
+                    })
+                )),
+            }
+        }
+        assert!(matches!(
+            GetRequest::default().encode(Version::V3_0),
+            Err(Error::Missing { .. })
+        ));
+        assert!(matches!(
+            GetRequest::decode(&[], Version::V3_0),
+            Err(Error::Missing { .. })
+        ));
+        assert!(matches!(
+            DestroyRequest::decode(&[], Version::V3_0),
+            Err(Error::Missing { .. })
+        ));
+    }
+
+    #[test]
+    fn get_with_a_wrapping_specification() {
+        let request = GetRequest {
+            unique_identifier: Some("key".into()),
+            key_format_type: Some(KeyFormatType::Raw.into()),
+            key_wrap_type: Some(spec::KeyWrapType::AsRegistered.into()),
+            key_compression_type: Some(
+                spec::KeyCompressionType::EcPublicKeyTypeUncompressed.into(),
+            ),
+            key_wrapping_specification: Some(KeyWrappingSpecification {
+                wrapping_method: WrappingMethod::Encrypt.into(),
+                encryption_key_information: Some(KeyInformation {
+                    unique_identifier: "kek".into(),
+                    cryptographic_parameters: None,
+                }),
+                mac_signature_key_information: None,
+                attribute_names: vec!["Name".into(), "State".into()],
+                encoding_option: Some(EncodingOption::TtlvEncoding.into()),
+            }),
+        };
+        for version in Version::ALL {
+            let fields = round_trip(&request, version);
+            assert_eq!(
+                tags(&fields),
+                [
+                    Tag::UniqueIdentifier,
+                    Tag::KeyFormatType,
+                    Tag::KeyWrapType,
+                    Tag::KeyCompressionType,
+                    Tag::KeyWrappingSpecification
+                ]
+            );
+            // The names of the attributes to wrap changed tag in 3.0.
+            let names = match version {
+                Version::V2_0 | Version::V2_1 => Tag::AttributeName,
+                Version::V3_0 => Tag::AttributeReference,
+            };
+            assert_eq!(
+                tags(fields[4].children()),
+                [
+                    Tag::WrappingMethod,
+                    Tag::EncryptionKeyInformation,
+                    names,
+                    names,
+                    Tag::EncodingOption
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn get_response_carries_any_managed_object() {
+        let key = KeyBlock::raw([7; 16], CryptographicAlgorithm::Aes, 128);
+        for object in [
+            ManagedObject::SymmetricKey(key.clone()),
+            ManagedObject::PrivateKey(key),
+        ] {
+            let response = GetResponse {
+                object_type: object.object_type().into(),
+                unique_identifier: "id".into(),
+                object,
+            };
+            let fields = round_trip(&response, Version::V2_1);
+            assert_eq!(fields[2].tag, response.object.tag());
+            assert!(matches!(
+                GetResponse::decode(&fields[..2], Version::V2_1),
+                Err(Error::Invalid { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn discover_versions_lists_any_version() {
+        let versions = vec![
+            Version::V3_0.into(),
+            Version::V2_1.into(),
+            ProtocolVersion { major: 1, minor: 4 },
+        ];
+        assert_eq!(versions[0].supported(), Some(Version::V3_0));
+        assert_eq!(versions[2].supported(), None);
+        for version in Version::ALL {
+            let request = DiscoverVersionsRequest {
+                protocol_versions: versions.clone(),
+            };
+            let fields = round_trip(&request, version);
+            assert_eq!(tags(&fields), [Tag::ProtocolVersion; 3]);
+            let response = DiscoverVersionsResponse {
+                protocol_versions: versions.clone(),
+            };
+            assert_eq!(round_trip(&response, version), fields);
+            assert!(round_trip(&DiscoverVersionsRequest::default(), version).is_empty());
+        }
+    }
+}

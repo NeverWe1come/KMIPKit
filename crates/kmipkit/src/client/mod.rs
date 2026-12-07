@@ -1,0 +1,340 @@
+//! The client: what applications use to talk to a KMIP server.
+//!
+//! ```no_run
+//! use kmipkit::Client;
+//! use kmipkit::spec::CryptographicUsageMask;
+//! use kmipkit::transport::tls::TlsConfig;
+//!
+//! let tls = TlsConfig::new()
+//!     .ca_file("ca.pem")
+//!     .identity_files("client-cert.pem", "client-key.pem");
+//! let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+//!
+//! let created = client
+//!     .create_aes_key(256)
+//!     .name("backups")
+//!     .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+//!     .send()?;
+//! let key = client.get(&created.unique_identifier).send()?;
+//! assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
+//! client.destroy(&created.unique_identifier).send()?;
+//! # Ok::<(), kmipkit::Error>(())
+//! ```
+//!
+//! Every operation is a method of [`Client`] that returns a [`Call`]: the
+//! request, which further methods refine and [`Call::send`] sends, returning
+//! the operation's response type from
+//! [`protocol::operations`]. The methods only
+//! fill request values; [`Client::send`] is the one place where a request
+//! becomes a message, travels, and its response is checked.
+//!
+//! The KMIP version is agreed with the server when connecting (*Discover
+//! Versions*), unless [`ClientBuilder::version`] fixes it. Requests are
+//! written, and responses read, for that version; the calls are the same for
+//! every version.
+
+mod calls;
+
+pub use calls::Call;
+
+use std::fmt;
+
+use crate::Version;
+use crate::protocol::credential::Credential;
+use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
+use crate::protocol::operations::{DiscoverVersionsRequest, Operation, Payload, ProtocolVersion};
+use crate::protocol::{self, Enumerated};
+use crate::spec::{ResultReason, ResultStatus};
+use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
+use crate::transport::{self, Transport};
+use crate::ttlv::{self, Limits};
+
+/// Why a call to the server failed.
+#[derive(Debug)]
+pub enum Error {
+    /// The message could not be exchanged: no connection, a TLS failure, a
+    /// timeout.
+    Transport(transport::Error),
+    /// The request cannot be written for the connection's KMIP version (for
+    /// example, it uses something that version does not have), or the
+    /// server's response is not valid KMIP.
+    Protocol(protocol::Error),
+    /// The request is too large or too deeply nested to encode.
+    Encode(ttlv::EncodeError),
+    /// The server's response is not valid TTLV.
+    Decode(ttlv::DecodeError),
+    /// The server understood the request and refused or failed to do it.
+    Server {
+        /// *Result Status*: *Operation Failed*, *Operation Pending* or
+        /// *Operation Undone*.
+        status: Enumerated<ResultStatus>,
+        /// *Result Reason*: why.
+        reason: Option<Enumerated<ResultReason>>,
+        /// *Result Message*: the server's explanation, for people.
+        message: Option<String>,
+    },
+    /// The response is valid KMIP but is not an answer to the request.
+    UnexpectedResponse(String),
+    /// The server supports none of the KMIP versions this library does.
+    NoCommonVersion {
+        /// The versions the server offered.
+        server: Vec<ProtocolVersion>,
+    },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Transport(error) => error.fmt(f),
+            Error::Protocol(error) => error.fmt(f),
+            Error::Encode(error) => write!(f, "cannot encode the request: {error}"),
+            Error::Decode(error) => write!(f, "the response is not valid TTLV: {error}"),
+            Error::Server {
+                status,
+                reason,
+                message,
+            } => {
+                write!(f, "the server answered {status}")?;
+                if let Some(reason) = reason {
+                    write!(f, " ({reason})")?;
+                }
+                if let Some(message) = message {
+                    write!(f, ": {message}")?;
+                }
+                Ok(())
+            }
+            Error::UnexpectedResponse(what) => write!(f, "unexpected response: {what}"),
+            Error::NoCommonVersion { server } => {
+                f.write_str("the server supports no KMIP version this library does; it offers")?;
+                for version in server {
+                    write!(f, " {}.{}", version.major, version.minor)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::Transport(error) => Some(error),
+            Error::Protocol(error) => Some(error),
+            Error::Encode(error) => Some(error),
+            Error::Decode(error) => Some(error),
+            Error::Server { .. } | Error::UnexpectedResponse(_) | Error::NoCommonVersion { .. } => {
+                None
+            }
+        }
+    }
+}
+
+impl From<transport::Error> for Error {
+    fn from(error: transport::Error) -> Error {
+        Error::Transport(error)
+    }
+}
+
+impl From<protocol::Error> for Error {
+    fn from(error: protocol::Error) -> Error {
+        Error::Protocol(error)
+    }
+}
+
+impl From<ttlv::EncodeError> for Error {
+    fn from(error: ttlv::EncodeError) -> Error {
+        Error::Encode(error)
+    }
+}
+
+impl From<ttlv::DecodeError> for Error {
+    fn from(error: ttlv::DecodeError) -> Error {
+        Error::Decode(error)
+    }
+}
+
+/// A connection to a KMIP server.
+///
+/// See the [module documentation](self).
+pub struct Client {
+    transport: Box<dyn Transport>,
+    version: Version,
+    credentials: Vec<Credential>,
+    limits: Limits,
+}
+
+impl Client {
+    /// Starts configuring a connection to `host` over TLS.
+    pub fn builder(host: impl Into<String>) -> ClientBuilder {
+        ClientBuilder {
+            host: host.into(),
+            port: DEFAULT_PORT,
+            tls: TlsConfig::new(),
+            version: None,
+            credentials: Vec::new(),
+        }
+    }
+
+    /// A client that speaks KMIP `version` over an open transport, without
+    /// asking the server whether it supports it.
+    pub fn over(transport: impl Transport + 'static, version: Version) -> Client {
+        Client {
+            transport: Box::new(transport),
+            version,
+            credentials: Vec::new(),
+            limits: Limits::default(),
+        }
+    }
+
+    /// A client over an open transport that speaks the newest KMIP version
+    /// the server and this library share.
+    ///
+    /// It asks with *Discover Versions*, first in a KMIP 3.0 message and, if
+    /// the server refuses that, in 2.1 and then 2.0.
+    pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
+        let mut client = Client::over(transport, Version::LATEST);
+        let newest_first = || Version::ALL.into_iter().rev();
+        let request = DiscoverVersionsRequest {
+            protocol_versions: newest_first().map(ProtocolVersion::from).collect(),
+        };
+        let mut refusal = None;
+        for version in newest_first() {
+            client.version = version;
+            // Discover Versions needs no authentication, so no credentials.
+            match client.exchange(&request, &[]) {
+                Ok(response) => {
+                    let server = response.protocol_versions;
+                    let Some(shared) = server.iter().find_map(|listed| listed.supported()) else {
+                        return Err(Error::NoCommonVersion { server });
+                    };
+                    client.version = shared;
+                    return Ok(client);
+                }
+                Err(error @ Error::Server { .. }) => refusal = Some(error),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(refusal.expect("there is at least one version"))
+    }
+
+    /// Sends `credential` with every request from now on. May be called
+    /// several times; the credentials are sent in that order.
+    pub fn add_credential(&mut self, credential: Credential) {
+        self.credentials.push(credential);
+    }
+
+    /// The KMIP version this client speaks.
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    /// Sends one request and returns its response, or the server's refusal
+    /// as [`Error::Server`].
+    ///
+    /// The methods for each operation (`create_aes_key`, `get`, ...) end
+    /// here; use it directly for a request built by hand.
+    pub fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
+        let credentials = std::mem::take(&mut self.credentials);
+        let result = self.exchange(request, &credentials);
+        self.credentials = credentials;
+        result
+    }
+
+    fn exchange<O: Operation>(
+        &mut self,
+        request: &O,
+        credentials: &[Credential],
+    ) -> Result<O::Response, Error> {
+        let item = RequestBatchItem::new(O::OPERATION, request.encode(self.version)?);
+        let mut message = RequestMessage::new(self.version, vec![item]);
+        message.header.credentials = credentials.to_vec();
+        let bytes = ttlv::encode(&message.encode()?)?;
+
+        let bytes = self.transport.exchange(&bytes)?;
+        let response = ResponseMessage::decode(&ttlv::decode_with(&bytes, &self.limits)?)?;
+
+        let [item] = response.batch_items.as_slice() else {
+            return Err(Error::UnexpectedResponse(format!(
+                "{} batch items for one request",
+                response.batch_items.len()
+            )));
+        };
+        if !item.is_success() {
+            return Err(Error::Server {
+                status: item.result_status,
+                reason: item.result_reason,
+                message: item.result_message.clone(),
+            });
+        }
+        if let Some(operation) = item.operation
+            && operation != O::OPERATION
+        {
+            return Err(Error::UnexpectedResponse(format!(
+                "the result of {operation} for a {} request",
+                Enumerated::Known(O::OPERATION)
+            )));
+        }
+        // The server says which version it wrote the response in.
+        let fields = item.payload.as_deref().unwrap_or_default();
+        Ok(O::Response::decode(fields, response.header.version)?)
+    }
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("version", &self.version)
+            .field("credentials", &self.credentials.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The settings of a connection; made by [`Client::builder`].
+#[derive(Debug, Clone)]
+pub struct ClientBuilder {
+    host: String,
+    port: u16,
+    tls: TlsConfig,
+    version: Option<Version>,
+    credentials: Vec<Credential>,
+}
+
+impl ClientBuilder {
+    /// The server's port, if it is not 5696.
+    pub fn port(mut self, port: u16) -> ClientBuilder {
+        self.port = port;
+        self
+    }
+
+    /// The TLS settings: certificate authorities, client certificate,
+    /// timeout.
+    pub fn tls(mut self, tls: TlsConfig) -> ClientBuilder {
+        self.tls = tls;
+        self
+    }
+
+    /// Speaks this KMIP version, without asking the server which ones it
+    /// supports.
+    pub fn version(mut self, version: Version) -> ClientBuilder {
+        self.version = Some(version);
+        self
+    }
+
+    /// Sends this credential with every request (see
+    /// [`Client::add_credential`]).
+    pub fn credential(mut self, credential: Credential) -> ClientBuilder {
+        self.credentials.push(credential);
+        self
+    }
+
+    /// Connects, and agrees on the KMIP version unless one was fixed.
+    pub fn connect(self) -> Result<Client, Error> {
+        let transport = TlsTransport::connect(&self.host, self.port, &self.tls)?;
+        let mut client = match self.version {
+            Some(version) => Client::over(transport, version),
+            None => Client::negotiate(transport)?,
+        };
+        client.credentials = self.credentials;
+        Ok(client)
+    }
+}

@@ -21,9 +21,9 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** `version`, `spec`, `ttlv`, `codec` and, in `protocol`, messages,
-> credentials, attributes and managed objects exist today. The rest is the plan, built in the
-> order given at the end of this document.
+> **Status:** every layer up to `client` exists, with TLS as the only transport
+> and the first four operations (Create, Get, Destroy, Discover Versions). The
+> remaining operations, HTTPS and `s2c` are the plan, built in the order given at the end of this document.
 
 ## Layers
 
@@ -100,9 +100,12 @@ The typed model of KMIP:
   KMIP 3.0 credential objects), the `KeyBlock` they carry and `KeyMaterial`,
   with one variant per *Transparent* key layout. `Debug` output never shows
   key material. *(exists)*
-- `operations/`: one file per operation, each with a `XxxRequest` and
-  `XxxResponse` type implementing the `Operation` trait (see
+- `operations/`: one file per operation, each with an `XxxRequest` and an
+  `XxxResponse` type. Both implement `Payload` (`encode` to and `decode` from
+  the fields of a payload); the request also implements `Operation`, which
+  names the operation and its response type (see
   [decision 0006](decisions/0006-request-response-per-operation.md)).
+  *(exists: Create, Get, Destroy, Discover Versions)*
 
 Everything in `protocol` is pure: it turns typed values into TTLV and back for a
 given `Version`, without I/O.
@@ -123,18 +126,36 @@ behaviour:
 
 A message is read in the version its own header declares; a version this
 library does not support is `Error::UnsupportedVersion`. Batch item payloads
-are kept as their list of fields: the operation types (next) decode them.
+are kept as their list of fields: the operation types decode them.
 
 ### `transport`
-Moves bytes. Raw TLS on port 5696 and HTTPS (HTTP/1.1 `POST`), both on OpenSSL.
-Synchronous; an asynchronous variant can be added later without changing the
-layers below, because they never do I/O.
+Moves bytes: the `Transport` trait has one method, `exchange(request bytes) ->
+response bytes`. Raw TLS on port 5696 (`transport::tls`, *exists*) and HTTPS
+(HTTP/1.1 `POST`, planned), both on OpenSSL. Synchronous; an asynchronous
+variant can be added later without changing the layers below, because they
+never do I/O.
+
+`TlsConfig` holds the settings: certificate authorities, client certificate
+(PEM or PKCS#12), server name, cipher suites, timeout. TLS 1.2 is the minimum
+and the server's certificate and name are verified unless
+`insecure_skip_verification()` is called. Errors say which stage failed:
+`Configuration`, `Io`, `Handshake` or `Framing`.
 
 ### `client`
-What applications use: `Client::connect(...)`, version negotiation, and fluent
-builders such as `client.create_aes_key(256).name("x").send()`. Builders only
-assemble `protocol` request types; they contain no encoding logic. Server
-failures are returned as `Err(Error::Server { .. })`.
+What applications use *(exists)*: `Client::builder(host).tls(config).connect()`,
+version negotiation, and fluent calls such as
+`client.create_aes_key(256).name("x").send()`.
+
+- Each operation is a method of `Client` returning a `Call<Request>`; methods
+  of the call only fill the `protocol` request type, and contain no encoding
+  logic. `send()` returns the operation's response type.
+- `Client::send(&request)` is the single place where a request becomes a
+  message, travels and has its response checked. Server failures are returned
+  as `Err(Error::Server { status, reason, message })`.
+- The version is negotiated with *Discover Versions* (asked in 3.0, then 2.1,
+  then 2.0, without credentials) unless the application fixes it.
+- `Client::over(transport, version)` accepts any `Transport`, which is how the
+  tests run the client against an in-memory server.
 
 ### `s2c`
 Server-to-client support in two modes: reversing roles on an existing
@@ -171,7 +192,7 @@ client.encrypt(&key, data).send()
 5. `protocol`: messages and credentials *(done)*; attributes *(done)*; managed
    objects *(done)*.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
-   client, to validate the design early.
+   client, to validate the design early. *(done)*
 7. The remaining operations, by group.
 8. HTTPS.
 9. Server-to-client operations.

@@ -10,8 +10,9 @@ checks that the code agrees with itself is of little value.
 |---|---|---|
 | Unit tests | Small pieces of logic, edge cases, error paths. | `#[cfg(test)] mod tests` next to the code, or a `tests.rs` beside the module. |
 | Specification examples | The encoding examples printed in the Profiles. | `crates/kmipkit/tests/profiles_examples.rs` |
-| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs`, `oasis_attributes.rs` and `oasis_objects.rs`, vectors in `tests/vectors/oasis/` |
-| Transport tests | TLS and HTTPS against an OpenSSL server on localhost. | `crates/kmipkit/tests/` (planned). |
+| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs`, `oasis_attributes.rs`, `oasis_objects.rs` and `oasis_operations.rs`, vectors in `tests/vectors/oasis/` |
+| Client tests | The client end to end against a small KMIP server written with the same `protocol` types: negotiation, operations, credentials, failures. | `crates/kmipkit/tests/client.rs`, server in `tests/fake/mod.rs` |
+| Transport tests | The same server behind a real TLS listener on localhost, with certificates made by the test: verification, client certificates, minimum TLS version, timeouts. HTTPS is planned. | `crates/kmipkit/tests/tls.rs` |
 | Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
 
 ## Specification examples
@@ -87,6 +88,25 @@ among them decode into their own `KeyMaterial` layout, none as
 `KeyMaterial::Other`. There are no known deviations. The vectors have no DH,
 EC or Seed transparent keys and only one kind of 3.0 credential object; those
 are covered by unit tests only.
+
+`oasis_operations.rs` reads the payload of every batch item whose operation is
+implemented into its request or response type and writes it back: 2,573
+payloads today, with no known deviations. It prints how many payloads belong to
+operations that are not implemented yet, so the gap is visible until it is
+zero.
+
+## The fake server
+
+`tests/fake/mod.rs` is a KMIP server in about two hundred lines: it decodes
+requests and encodes responses with `protocol`, and keeps keys in memory. It is
+not an independent implementation, so it proves nothing about encoding (the
+vectors do that); it exists to test what the vectors cannot: the client's
+behaviour over a conversation (negotiation, credentials, error reporting) and
+the transport.
+
+A negative test must show that its server works: `tls_older_than_1_2_is_refused`
+first connects a lenient OpenSSL client to the TLS 1.1 server, then checks that
+KMIPKit refuses it.
 
 ## Rules
 

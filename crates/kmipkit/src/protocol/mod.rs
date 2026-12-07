@@ -11,6 +11,7 @@
 //! - [`attributes`]: the typed attributes of managed objects.
 //! - [`objects`]: managed objects (keys, certificates...) and their key
 //!   blocks.
+//! - [`operations`]: one request and one response type per operation.
 //! - [`Identifier`]: how one object refers to another.
 //!
 //! # Conventions
@@ -33,6 +34,7 @@ mod fields;
 mod identifier;
 pub mod message;
 pub mod objects;
+pub mod operations;
 
 pub use identifier::Identifier;
 
