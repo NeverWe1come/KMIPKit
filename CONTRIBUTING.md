@@ -1,0 +1,64 @@
+# Contributing to KMIPKit
+
+Thank you for helping. KMIPKit aims to be a KMIP client that anyone can read,
+audit and extend, so the rules below favour clarity over cleverness.
+
+## Before you start
+
+1. Read [`docs/architecture.md`](docs/architecture.md) to see where things live.
+2. Read [`docs/versioning.md`](docs/versioning.md): every change touches KMIP
+   versions somehow, and there are strict rules about where version-specific
+   logic may go.
+3. Skim the [decision records](docs/decisions/) to learn why things are the way
+   they are. If you want to change one of those decisions, propose a new record.
+
+## The specification is the source of truth
+
+- Behaviour must follow the OASIS KMIP specification, not another
+  implementation. Cite the section you implement in the doc comment, for every
+  version it applies to (for example `KMIP 2.1 §6.1.11, KMIP 3.0 §6.1.12`).
+- When the specification is ambiguous or contradicts itself, document the
+  choice in the code and, if it affects behaviour, in a decision record.
+
+## Hard rules
+
+These are checked by CI; a pull request or commit that breaks them will not be
+accepted.
+
+- **No hand-written protocol constants.** Tags, enumeration values and mask bits
+  come from the generated code in `crates/kmipkit/src/**/generated/`. Write
+  `Tag::UniqueIdentifier`, never its number. `cargo xtask check` enforces this
+  for tags; reviewers enforce it for everything else.
+- **No generated code edited by hand.** Change the extracted tables in `spec/`
+  or the generator in `crates/xtask`, then regenerate.
+- **No `unsafe`** in the library (`unsafe_code` is forbidden).
+- **Every public item is documented.**
+- **Tests are never disabled silently.** No `#[cfg(any())]`, no commented-out
+  tests. A known failure is marked `#[ignore = "reason and tracking note"]`.
+
+## Local checks
+
+Run these before committing; CI runs the same commands.
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo xtask check
+```
+
+## Style
+
+- Prefer one obvious way of doing something. Avoid abstractions that only have
+  one user.
+- Keep files focused: one KMIP operation per file, one concept per module.
+- Error messages should tell the user what to do, in terms of the high-level
+  API where possible.
+- Commit messages: a short imperative summary line, a blank line, then the why.
+
+## Workflow
+
+During the initial build-out, changes are committed directly to `master`
+(see [decision 0009](docs/decisions/0009-commit-directly-to-master.md)). Keep
+each commit self-contained, building and passing all checks.

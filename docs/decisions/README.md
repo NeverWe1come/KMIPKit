@@ -1,0 +1,20 @@
+# Architecture decision records
+
+Each record explains one decision: the context, what was decided, and its
+consequences. Records are never rewritten to change a decision; a new record
+supersedes the old one and both stay.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-rewrite-from-the-specification.md) | Rewrite from the specification | Accepted |
+| [0002](0002-scope.md) | Scope: a complete KMIP 2.0/2.1/3.0 client | Accepted |
+| [0003](0003-repository-layout.md) | Repository layout | Accepted |
+| [0004](0004-generic-enums-with-version-metadata.md) | One type per concept, with version metadata | Accepted |
+| [0005](0005-no-hardcoded-protocol-constants.md) | No hand-written protocol constants | Accepted |
+| [0006](0006-request-response-per-operation.md) | One Request and Response type per operation | Accepted |
+| [0007](0007-synchronous-first-io-free-core.md) | Synchronous first, I/O-free core | Accepted |
+| [0008](0008-tls-with-openssl.md) | TLS with OpenSSL | Accepted |
+| [0009](0009-commit-directly-to-master.md) | Commit directly to `master` | Accepted |
+
+To add a record, copy the structure of an existing one, take the next number,
+and add it to this table.

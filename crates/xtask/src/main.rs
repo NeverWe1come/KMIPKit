@@ -1,0 +1,95 @@
+//! Repository tooling for KMIPKit, run with `cargo xtask <command>`.
+//!
+//! Commands:
+//!
+//! - `check`: repository rules that `cargo clippy` cannot express. Today it
+//!   enforces that no KMIP tag value is written by hand outside generated code
+//!   (see `docs/decisions/0005-no-hardcoded-protocol-constants.md`).
+//!
+//! Planned: `extract-spec` and `codegen` (see `docs/codegen.md`).
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::{env, fs};
+
+mod hardcoded_tags;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("check") => check(),
+        Some("help" | "--help" | "-h") | None => {
+            print_help();
+            ExitCode::SUCCESS
+        }
+        Some(other) => {
+            eprintln!("unknown command `{other}`\n");
+            print_help();
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_help() {
+    println!(
+        "usage: cargo xtask <command>\n\n\
+         commands:\n  \
+         check    run repository rules (no hand-written KMIP tags)\n  \
+         help     show this message"
+    );
+}
+
+/// Root of the repository (two levels above this crate's manifest).
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("xtask lives in <root>/crates/xtask")
+        .to_path_buf()
+}
+
+fn check() -> ExitCode {
+    let src = repo_root().join("crates/kmipkit/src");
+    let violations = match hardcoded_tags::scan_dir(&src) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("error: cannot scan {}: {e}", src.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    if violations.is_empty() {
+        println!("check: ok (no hand-written KMIP tags outside generated code)");
+        return ExitCode::SUCCESS;
+    }
+    for v in &violations {
+        let path = v.path.strip_prefix(repo_root()).unwrap_or(&v.path);
+        eprintln!(
+            "{}:{}: hand-written KMIP tag `{}`; use the generated `Tag` enum instead",
+            path.display(),
+            v.line,
+            v.literal
+        );
+    }
+    eprintln!("check: {} violation(s)", violations.len());
+    ExitCode::FAILURE
+}
+
+/// Recursively lists `.rs` files under `dir`, skipping any directory named
+/// `generated`.
+pub(crate) fn rust_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(fs::DirEntry::path);
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|n| n == "generated") {
+                continue;
+            }
+            out.extend(rust_files(&path)?);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}

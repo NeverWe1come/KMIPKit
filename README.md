@@ -1,0 +1,66 @@
+# KMIPKit
+
+A client library for the OASIS **Key Management Interoperability Protocol (KMIP)**,
+versions **2.0**, **2.1** and **3.0** (draft).
+
+> **Status: early development.** The repository currently contains the
+> foundations only. Nothing here is ready for production use.
+
+## Goals
+
+- **Complete client.** Every client-to-server (C2S) and server-to-client (S2C)
+  operation of KMIP 2.0, 2.1 and 3.0.
+- **Easy to use.** A typed, fluent, high-level API: you should be able to create
+  a key or encrypt data without knowing what a KMIP tag, TTLV or a batch item is.
+- **Easy to audit.** Small, readable modules that map one-to-one to sections of
+  the specification. Protocol constants are generated from the specification,
+  never typed by hand.
+- **All encodings and transports.** TTLV, JSON and XML, over TLS (port 5696) and
+  HTTPS, with TLS provided by OpenSSL.
+- **Multi-language.** Rust first; a C ABI and Java and Python bindings will
+  follow, built on the same Rust core.
+
+## What it will look like
+
+The high-level API is being designed; this is the intended shape, not working
+code yet:
+
+```rust,ignore
+let mut kms = Client::connect(Config::tls("kms.example.com:5696").ca(ca).identity(id))?;
+
+let key = kms.create_aes_key(256)
+    .name("payments")
+    .usage(Usage::ENCRYPT | Usage::DECRYPT)
+    .send()?;
+
+let ciphertext = kms.encrypt(&key, b"hello").aes_gcm().send()?;
+```
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `crates/kmipkit` | The Rust library. |
+| `crates/xtask` | Repository tooling: spec extraction, code generation, checks. |
+| `bindings/` | Bindings for other languages (planned). |
+| `spec/` | Tables extracted from the OASIS specification; the single source for generated code. |
+| `docs/` | Developer documentation and architecture decision records. |
+
+## Building
+
+Requires Rust 1.94 or newer.
+
+```bash
+cargo build --workspace
+cargo test --workspace
+cargo xtask check
+```
+
+## Documentation
+
+Start with [`docs/README.md`](docs/README.md). Contributors should read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

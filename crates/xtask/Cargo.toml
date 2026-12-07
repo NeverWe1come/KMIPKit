@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+description = "Repository tooling for KMIPKit (spec extraction, code generation, checks)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

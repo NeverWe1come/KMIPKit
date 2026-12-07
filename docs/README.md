@@ -1,0 +1,36 @@
+# KMIPKit developer documentation
+
+This folder is written for people who work **on** KMIPKit. User-facing
+documentation will live in the crate's rustdoc.
+
+| Document | Read it when |
+|---|---|
+| [architecture.md](architecture.md) | You want to know where something lives and how a request flows. |
+| [versioning.md](versioning.md) | You touch anything that differs between KMIP 2.0, 2.1 and 3.0 (almost everything). |
+| [codegen.md](codegen.md) | You need a tag, enumeration or mask, or the spec tables change. |
+| [adding-an-operation.md](adding-an-operation.md) | You implement a KMIP operation. |
+| [testing.md](testing.md) | You write or run tests. |
+| [decisions/](decisions/) | You wonder *why* something is done a certain way. |
+
+## Reference material
+
+The OASIS documents this project implements:
+
+| Version | Specification | Profiles | Test cases |
+|---|---|---|---|
+| 2.0 | KMIP Specification v2.0 (OASIS Standard) | KMIP Profiles v2.0 | KMIP Test Cases v2.0 |
+| 2.1 | KMIP Specification v2.1 (OASIS Standard) | KMIP Profiles v2.1 | KMIP Test Cases v2.1 |
+| 3.0 | KMIP Specification v3.0 (draft) | KMIP Profiles v3.0 (csd02) | KMIP Test Cases v3.0 (cnd01) |
+
+They are published at <https://docs.oasis-open.org/kmip/>.
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **C2S** | Client-to-server operation: the client sends the request. |
+| **S2C** | Server-to-client operation: the server sends the request and the client answers (Discover Versions, Notify, Put, Query, Set Endpoint Role). |
+| **TTLV** | Tag-Type-Length-Value, KMIP's binary encoding. |
+| **Tag** | A 3-byte number identifying a field, such as *Unique Identifier*. |
+| **Batch item** | One operation inside a request or response message. |
+| **Managed object** | A key, certificate, secret or other object stored by the server. |
