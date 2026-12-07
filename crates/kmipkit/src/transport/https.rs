@@ -151,9 +151,8 @@ struct Response {
 }
 
 impl Response {
-    /// Reads one response. The body is what `Content-Length` says, the
-    /// chunks of a chunked transfer or, with neither, everything until the
-    /// server closes the connection.
+    /// Reads one response. Without a length, its body is everything until
+    /// the server closes the connection.
     fn read(stream: &mut impl Read, limits: &Limits) -> Result<Response, Error> {
         // Nothing follows a response until the next request is sent, so the
         // reader's buffer never holds bytes that belong to anything else.
@@ -168,12 +167,43 @@ impl Response {
             )));
         };
         let reason = parts.next().unwrap_or_default().to_string();
+        let rest = Rest::read(&mut reader, version, true, limits)?;
+        Ok(Response {
+            status,
+            reason,
+            body: rest.body,
+            keep_alive: rest.keep_alive,
+        })
+    }
+}
 
+/// What follows the first line of an HTTP message, request or response.
+pub(super) struct Rest {
+    /// The value of `Content-Type`.
+    pub(super) content_type: String,
+    pub(super) body: Vec<u8>,
+    /// Whether the sender keeps the connection open for another message.
+    pub(super) keep_alive: bool,
+}
+
+impl Rest {
+    /// Reads the headers and the body of a message whose first line said
+    /// `version` (`HTTP/1.0` or `HTTP/1.1`). The body is what
+    /// `Content-Length` says or the chunks of a chunked transfer; with
+    /// neither, everything until the connection closes if `to_the_end`
+    /// (a response), nothing otherwise (a request).
+    pub(super) fn read(
+        reader: &mut impl BufRead,
+        version: &str,
+        to_the_end: bool,
+        limits: &Limits,
+    ) -> Result<Rest, Error> {
+        let mut content_type = String::new();
         let mut length = None;
         let mut chunked = false;
         let mut keep_alive = version != "HTTP/1.0";
         for count in 0.. {
-            let line = read_line(&mut reader)?;
+            let line = read_line(reader)?;
             if line.is_empty() {
                 break;
             }
@@ -185,6 +215,7 @@ impl Response {
             }
             let value = value.trim();
             match name.to_ascii_lowercase().as_str() {
+                "content-type" => content_type = value.to_string(),
                 "content-length" => {
                     let parsed = value
                         .parse::<usize>()
@@ -203,20 +234,20 @@ impl Response {
 
         let too_large = || {
             Error::Http(format!(
-                "the response is larger than {} bytes",
+                "the message is larger than {} bytes",
                 limits.max_message_size
             ))
         };
         let mut body = Vec::new();
         if chunked {
             loop {
-                let line = read_line(&mut reader)?;
+                let line = read_line(reader)?;
                 let size = line.split(';').next().unwrap_or_default().trim();
                 let size = usize::from_str_radix(size, 16)
                     .map_err(|_| Error::Http(format!("invalid chunk size {line:?}")))?;
                 if size == 0 {
                     // Trailers, if any, up to the empty line.
-                    while !read_line(&mut reader)?.is_empty() {}
+                    while !read_line(reader)?.is_empty() {}
                     break;
                 }
                 if size > limits.max_message_size - body.len() {
@@ -225,7 +256,7 @@ impl Response {
                 let start = body.len();
                 body.resize(start + size, 0);
                 reader.read_exact(&mut body[start..])?;
-                read_line(&mut reader)?;
+                read_line(reader)?;
             }
         } else if let Some(length) = length {
             if length > limits.max_message_size {
@@ -233,7 +264,7 @@ impl Response {
             }
             body.resize(length, 0);
             reader.read_exact(&mut body)?;
-        } else {
+        } else if to_the_end {
             keep_alive = false;
             let limit = limits.max_message_size as u64 + 1;
             reader.by_ref().take(limit).read_to_end(&mut body)?;
@@ -241,17 +272,16 @@ impl Response {
                 return Err(too_large());
             }
         }
-        Ok(Response {
-            status,
-            reason,
+        Ok(Rest {
+            content_type,
             body,
             keep_alive,
         })
     }
 }
 
-/// Reads one line of the head of a response, without its line break.
-fn read_line(reader: &mut impl BufRead) -> Result<String, Error> {
+/// Reads one line of the head of a message, without its line break.
+pub(super) fn read_line(reader: &mut impl BufRead) -> Result<String, Error> {
     let mut line = Vec::new();
     let limit = MAX_LINE as u64 + 1;
     reader.by_ref().take(limit).read_until(b'\n', &mut line)?;
@@ -266,7 +296,7 @@ fn read_line(reader: &mut impl BufRead) -> Result<String, Error> {
     if line.last() == Some(&b'\r') {
         line.pop();
     }
-    String::from_utf8(line).map_err(|_| Error::Http("the response head is not text".into()))
+    String::from_utf8(line).map_err(|_| Error::Http("the head of the message is not text".into()))
 }
 
 #[cfg(test)]

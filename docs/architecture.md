@@ -21,9 +21,10 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** every layer up to `client` exists: every client-to-server
+> **Status:** every layer exists: every client-to-server and server-to-client
 > operation of KMIP 2.0, 2.1 and 3.0, over TLS and HTTPS, in TTLV, JSON and
-> XML. `s2c` is the plan, built in the order given at the end of this document.
+> XML. What remains is testing against real servers (the last step of the
+> build order at the end of this document).
 
 ## Layers
 
@@ -108,7 +109,8 @@ The typed model of KMIP:
   The payloads are declared as tables with the `payload!` and `structure!`
   macros of `layout` (see [adding-an-operation.md](adding-an-operation.md));
   the few a table cannot express are written by hand and say why.
-  *(exists: all 64 client-to-server operations)*
+  *(exists: all 64 client-to-server operations, and Notify and Put, which
+  only servers send)*
 - `layout`: the vocabulary of those tables. A field is `kind[tag]`: how often
   it appears (`Required`, `Optional`, `Repeated`, or `Target` for the *Unique
   Identifier* that 2.x lets a request omit) and how its value is encoded
@@ -139,7 +141,8 @@ are kept as their list of fields: the operation types decode them.
 
 ### `transport`
 Moves bytes: the `Transport` trait has one method, `exchange(request bytes) ->
-response bytes`, both in TTLV. Straight over TLS on port 5696
+response bytes`, both in TTLV (and `Responder` is its reverse, for
+[`s2c`](#s2c)). Straight over TLS on port 5696
 (`transport::tls`) and HTTPS (`transport::https`: HTTP/1.1 `POST` to `/kmip`),
 both on OpenSSL *(exist)*. Synchronous; an asynchronous variant can be added
 later without changing the layers below, because they never do I/O.
@@ -180,10 +183,28 @@ version negotiation, and fluent calls such as
   tests run the client against an in-memory server.
 
 ### `s2c`
-Server-to-client support in two modes: reversing roles on an existing
-connection (*Set Endpoint Role*) and a listener for incoming server
-connections. Applications implement a handler (`on_notify`, `on_put`); Discover
-Versions and Query are answered by default implementations.
+Answering the requests a server sends *(exists)*. Applications implement
+`s2c::Handler` (`on_put`, `on_notify`, and optionally `on_query`); *Discover
+Versions*, *Query* and *Set Endpoint Role* are answered by the library.
+
+- `s2c::respond(handler, request bytes, now) -> Reply` is the whole logic and
+  does no I/O: it decodes the request message, answers every batch item (a
+  refusal of the handler, an operation a client does not perform or a payload
+  that cannot be read become failed batch items) and encodes the response. A
+  request that cannot be read at all is still answered, with *Invalid
+  Message*.
+- `s2c::serve(connection, handler)` loops over a `transport::Responder` (a
+  connection on which the other end sends the requests: `receive`, `reply`)
+  until the server closes it or gives the client role back.
+- Requests arrive in two ways. **On the client's connection**:
+  `Client::serve(handler)` sends *Set Endpoint Role* and then serves on the
+  same transport (`Transport::responder()`; the TLS transport has one, HTTPS
+  does not, as the profile makes the client an HTTPS server instead). **On a
+  connection the server opens**: `transport::listener::Listener` accepts it,
+  over TLS or as HTTPS `POST` requests, in any encoding.
+- A listener must be given a certificate and the authority of the servers it
+  accepts: what arrives is key material. Accepting anyone is a separate,
+  explicitly named setting for tests.
 
 ## How a request flows
 
@@ -217,5 +238,5 @@ client.encrypt(&key, data).send()
    client, to validate the design early. *(done)*
 7. The remaining operations, by group. *(done)*
 8. HTTPS, and JSON and XML on both transports. *(done)*
-9. Server-to-client operations.
+9. Server-to-client operations. *(done)*
 10. Interoperability testing against real servers.

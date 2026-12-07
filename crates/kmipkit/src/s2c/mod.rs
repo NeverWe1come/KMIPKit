@@ -1,0 +1,307 @@
+//! Server-to-client operations: answering the requests a KMIP server sends.
+//!
+//! A server may push objects to a client (*Put*), tell it that attributes
+//! changed (*Notify*), and ask what it supports (*Query*, *Discover
+//! Versions*). The application says what to do with the first two by
+//! implementing [`Handler`]; the library answers the other two, reads the
+//! requests and writes the responses.
+//!
+//! ```no_run
+//! use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
+//! use kmipkit::s2c::{Handler, Refusal};
+//!
+//! struct Keys;
+//!
+//! impl Handler for Keys {
+//!     fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
+//!         println!("received {}", put.unique_identifier);
+//!         Ok(())
+//!     }
+//!
+//!     fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal> {
+//!         println!("{} changed", notification.unique_identifier);
+//!         Ok(())
+//!     }
+//! }
+//! ```
+//!
+//! Server requests arrive in one of two ways:
+//!
+//! - **On the client's own connection**, after the two ends exchange roles
+//!   with *Set Endpoint Role*: [`Client::serve`](crate::Client::serve).
+//! - **On a connection the server opens**, to a port the application listens
+//!   on: [`transport::listener`] accepts it and
+//!   [`serve`] answers on it.
+//!
+//! Both end in [`respond`], which turns one request message into its
+//! response without any I/O.
+//!
+//! The server is authenticated by TLS, when the connection is opened;
+//! credentials in the header of its requests are not looked at.
+//!
+//! Specification: *Server-to-Client Operations* (KMIP 2.0, 2.1 and 3.0).
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::Version;
+use crate::protocol::Enumerated;
+use crate::protocol::message::{
+    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
+};
+use crate::protocol::operations::{
+    DiscoverVersionsRequest, DiscoverVersionsResponse, NotifyRequest, NotifyResponse, Payload,
+    ProtocolVersion, PutRequest, PutResponse, QueryRequest, QueryResponse, SetEndpointRoleRequest,
+    SetEndpointRoleResponse,
+};
+use crate::spec::{
+    EndpointRole, Enumeration, ObjectType, Operation, QueryFunction, ResultReason, ResultStatus,
+};
+use crate::transport::{self, Responder};
+use crate::ttlv::{self, Limits};
+
+/// The operations a server may ask of a client.
+pub const OPERATIONS: [Operation; 5] = [
+    Operation::DiscoverVersions,
+    Operation::Notify,
+    Operation::Put,
+    Operation::Query,
+    Operation::SetEndpointRole,
+];
+
+/// What the application does with what a server sends.
+pub trait Handler {
+    /// The server sent an object, new or replacing another. Returning `Ok`
+    /// tells the server the client has it.
+    fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal>;
+
+    /// The server says attributes of an object changed or were deleted.
+    fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal>;
+
+    /// The server asks what the client supports. The default answer lists
+    /// the operations of this module and every object type of `version`;
+    /// override it to say more (*Vendor Identification*, profiles...) or
+    /// less.
+    fn on_query(
+        &mut self,
+        query: QueryRequest,
+        version: Version,
+    ) -> Result<QueryResponse, Refusal> {
+        Ok(default_query(&query, version))
+    }
+}
+
+/// Why a request of the server is refused: what the response carries as
+/// *Result Reason* and *Result Message*.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// *Result Reason*.
+    pub reason: ResultReason,
+    /// *Result Message*: text for people.
+    pub message: String,
+}
+
+impl Refusal {
+    /// A refusal with this reason and message.
+    pub fn new(reason: ResultReason, message: impl Into<String>) -> Refusal {
+        Refusal {
+            reason,
+            message: message.into(),
+        }
+    }
+}
+
+/// The response to a request message, and the role this end has after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    /// The encoded response message.
+    pub message: Vec<u8>,
+    /// [`EndpointRole::Server`] while the peer may keep sending requests;
+    /// [`EndpointRole::Client`] once it asked, with *Set Endpoint Role*, to
+    /// have the roles back as they were.
+    pub role: EndpointRole,
+}
+
+/// Why [`serve`] returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// The server closed the connection.
+    Closed,
+    /// The server gave the client its role back (*Set Endpoint Role*): the
+    /// connection is the client's to send requests on again.
+    RolesRestored,
+}
+
+/// Answers the requests that arrive on `connection` until the server closes
+/// it or gives the client role back.
+pub fn serve(
+    connection: &mut dyn Responder,
+    handler: &mut dyn Handler,
+) -> Result<End, transport::Error> {
+    while let Some(request) = connection.receive()? {
+        let reply = respond(handler, &request, now());
+        connection.reply(&reply.message)?;
+        if reply.role == EndpointRole::Client {
+            return Ok(End::RolesRestored);
+        }
+    }
+    Ok(End::Closed)
+}
+
+/// Seconds since the Unix epoch, for the time stamp of a response.
+fn now() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+    elapsed.map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+/// Turns one encoded request message into its encoded response, asking
+/// `handler` what to do with each *Put* and *Notify*. `now` is the time
+/// stamp of the response, in seconds since the Unix epoch.
+///
+/// Every request gets a response: one that cannot be read is answered with
+/// an *Invalid Message* failure in the newest KMIP version.
+pub fn respond(handler: &mut dyn Handler, request: &[u8], now: i64) -> Reply {
+    let request = ttlv::decode_with(request, &Limits::default())
+        .map_err(|error| error.to_string())
+        .and_then(|tree| RequestMessage::decode(&tree).map_err(|error| error.to_string()));
+    let mut role = EndpointRole::Server;
+    let response = match request {
+        Ok(request) => {
+            let version = request.header.version;
+            let answer = |item| answer(handler, item, version, &mut role);
+            ResponseMessage {
+                header: ResponseHeader::new(version, now),
+                batch_items: request.batch_items.iter().map(answer).collect(),
+            }
+        }
+        Err(why) => {
+            let refusal = Refusal::new(ResultReason::InvalidMessage, why);
+            ResponseMessage {
+                header: ResponseHeader::new(Version::LATEST, now),
+                batch_items: vec![failure(None, refusal)],
+            }
+        }
+    };
+    let version = response.header.version;
+    let message = encode(&response).unwrap_or_else(|why| {
+        // Nothing this module builds should fail to encode; if something
+        // does, the server still gets an answer.
+        let refusal = Refusal::new(ResultReason::GeneralFailure, why);
+        let response = ResponseMessage {
+            header: ResponseHeader::new(version, now),
+            batch_items: vec![failure(None, refusal)],
+        };
+        encode(&response).expect("a failure without an operation can always be written")
+    });
+    Reply { message, role }
+}
+
+/// Encodes a response message, in TTLV.
+fn encode(response: &ResponseMessage) -> Result<Vec<u8>, String> {
+    let tree = response.encode().map_err(|error| error.to_string())?;
+    ttlv::encode(&tree).map_err(|error| error.to_string())
+}
+
+/// The response batch item for one request batch item.
+fn answer(
+    handler: &mut dyn Handler,
+    item: &RequestBatchItem,
+    version: Version,
+    role: &mut EndpointRole,
+) -> ResponseBatchItem {
+    let fields = item.payload.as_slice();
+    let invalid = |error: crate::protocol::Error| {
+        Refusal::new(ResultReason::InvalidMessage, error.to_string())
+    };
+    let payload = match item.operation.known() {
+        Some(Operation::DiscoverVersions) => DiscoverVersionsRequest::decode(fields, version)
+            .map_err(invalid)
+            .map(|request| discover_versions(&request).encode(version)),
+        Some(Operation::Query) => QueryRequest::decode(fields, version)
+            .map_err(invalid)
+            .and_then(|query| handler.on_query(query, version))
+            .map(|response| response.encode(version)),
+        Some(Operation::Put) => PutRequest::decode(fields, version)
+            .map_err(invalid)
+            .and_then(|put| handler.on_put(put))
+            .map(|()| PutResponse::default().encode(version)),
+        Some(Operation::Notify) => NotifyRequest::decode(fields, version)
+            .map_err(invalid)
+            .and_then(|notification| handler.on_notify(notification))
+            .map(|()| NotifyResponse::default().encode(version)),
+        Some(Operation::SetEndpointRole) => SetEndpointRoleRequest::decode(fields, version)
+            .map_err(invalid)
+            .and_then(|request| {
+                let asked = request.endpoint_role.known().ok_or_else(|| {
+                    Refusal::new(ResultReason::InvalidField, "unknown Endpoint Role")
+                })?;
+                *role = asked;
+                let response = SetEndpointRoleResponse {
+                    endpoint_role: request.endpoint_role,
+                };
+                Ok(response.encode(version))
+            }),
+        _ => Err(Refusal::new(
+            ResultReason::OperationNotSupported,
+            format!("a client does not perform {}", item.operation),
+        )),
+    };
+    let mut response = match payload {
+        Ok(Ok(payload)) => ResponseBatchItem::success(item.operation, payload),
+        // What the handler returned cannot be written in this version.
+        Ok(Err(error)) => {
+            let refusal = Refusal::new(ResultReason::GeneralFailure, error.to_string());
+            failure(Some(item.operation), refusal)
+        }
+        Err(refusal) => failure(Some(item.operation), refusal),
+    };
+    response.unique_batch_item_id = item.unique_batch_item_id.clone();
+    response
+}
+
+/// A failed batch item.
+fn failure(operation: Option<Enumerated<Operation>>, refusal: Refusal) -> ResponseBatchItem {
+    ResponseBatchItem {
+        operation,
+        unique_batch_item_id: None,
+        result_status: ResultStatus::OperationFailed.into(),
+        result_reason: Some(refusal.reason.into()),
+        result_message: Some(refusal.message),
+        asynchronous_correlation_value: None,
+        payload: None,
+        message_extensions: Vec::new(),
+    }
+}
+
+/// The versions this library supports, its preferred (newest) first: all of
+/// them, or those among the ones the server lists.
+fn discover_versions(request: &DiscoverVersionsRequest) -> DiscoverVersionsResponse {
+    let asked = &request.protocol_versions;
+    let own = Version::ALL.into_iter().rev().map(ProtocolVersion::from);
+    DiscoverVersionsResponse {
+        protocol_versions: own
+            .filter(|version| asked.is_empty() || asked.contains(version))
+            .collect(),
+    }
+}
+
+/// The answer to *Query* for a client that performs [`OPERATIONS`] and
+/// accepts every object type of `version`.
+pub fn default_query(query: &QueryRequest, version: Version) -> QueryResponse {
+    let asks = |function: QueryFunction| query.query_functions.contains(&function.into());
+    let defined = |versions: crate::VersionSet| versions.contains(version);
+    let mut response = QueryResponse::default();
+    if asks(QueryFunction::QueryOperations) {
+        response.operations = OPERATIONS.map(Into::into).to_vec();
+    }
+    if asks(QueryFunction::QueryObjects) {
+        response.object_types = ObjectType::ENTRIES
+            .iter()
+            .filter(|entry| defined(entry.versions))
+            .map(|entry| entry.item.into())
+            .collect();
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests;

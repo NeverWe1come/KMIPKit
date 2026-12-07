@@ -3,10 +3,10 @@
 A client library for the OASIS **Key Management Interoperability Protocol (KMIP)**,
 versions **2.0**, **2.1** and **3.0** (draft).
 
-> **Status: early development.** Every client-to-server operation works over
-> TLS and HTTPS, in TTLV, JSON and XML, tested against the OASIS test cases;
-> the server-to-client operations and testing against real servers are still
-> to come. Nothing here is ready for production use.
+> **Status: early development.** Every operation of the specification works,
+> client-to-server and server-to-client, over TLS and HTTPS, in TTLV, JSON and
+> XML, tested against the OASIS test cases; testing against real servers is
+> still to come. Nothing here is ready for production use.
 
 ## Goals
 
@@ -25,9 +25,9 @@ versions **2.0**, **2.1** and **3.0** (draft).
 ## What it looks like
 
 This works today; every client-to-server operation of the specification has
-a call of the same shape (the server-to-client operations are next). Add
-`.https()` or `.encoding(Encoding::Json)` to the builder for the other
-transports:
+a call of the same shape. Add `.https()` or `.encoding(Encoding::Json)` to
+the builder for the other transports; `kmipkit::s2c` answers the requests a
+server sends (*Put*, *Notify*...):
 
 ```rust
 use kmipkit::Client;

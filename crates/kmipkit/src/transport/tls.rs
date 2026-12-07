@@ -30,10 +30,13 @@ use std::time::Duration;
 use openssl::error::ErrorStack;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
-use openssl::ssl::{SslConnector, SslMethod, SslStream, SslVerifyMode, SslVersion};
+use openssl::ssl::{
+    SslConnector, SslContextBuilder, SslMethod, SslStream, SslVerifyMode, SslVersion,
+};
 use openssl::x509::X509;
+use openssl::x509::store::{X509Store, X509StoreBuilder};
 
-use super::{Encoding, Error, Transport};
+use super::{Encoding, Error, Responder, Transport};
 use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
@@ -41,13 +44,13 @@ pub const DEFAULT_PORT: u16 = 5696;
 
 /// PEM data, or the file to read it from when connecting.
 #[derive(Clone)]
-enum Pem {
+pub(super) enum Pem {
     File(PathBuf),
     Bytes(Vec<u8>),
 }
 
 impl Pem {
-    fn read(&self) -> Result<Vec<u8>, Error> {
+    pub(super) fn read(&self) -> Result<Vec<u8>, Error> {
         match self {
             Pem::Bytes(bytes) => Ok(bytes.clone()),
             Pem::File(path) => std::fs::read(path)
@@ -58,7 +61,7 @@ impl Pem {
 
 /// The certificate and private key the client presents to the server.
 #[derive(Clone)]
-enum Identity {
+pub(super) enum Identity {
     Pem { certificates: Pem, key: Pem },
     Pkcs12 { archive: Vec<u8>, password: String },
 }
@@ -223,10 +226,6 @@ impl TlsConfig {
     }
 
     fn connector(&self) -> Result<SslConnector, Error> {
-        let invalid = |what: &str| {
-            let what = what.to_string();
-            move |e: ErrorStack| Error::Configuration(format!("{what}: {e}"))
-        };
         let mut builder = SslConnector::builder(SslMethod::tls_client())
             .map_err(invalid("cannot initialise OpenSSL"))?;
         builder
@@ -244,42 +243,10 @@ impl TlsConfig {
         }
         if !self.authorities.is_empty() {
             // Replace the system's authorities, which the builder starts with.
-            let mut store = openssl::x509::store::X509StoreBuilder::new()
-                .map_err(invalid("cannot initialise OpenSSL"))?;
-            for authority in &self.authorities {
-                let certificates = X509::stack_from_pem(&authority.read()?)
-                    .map_err(invalid("invalid CA certificate"))?;
-                if certificates.is_empty() {
-                    return Err(Error::Configuration("no CA certificate in the PEM".into()));
-                }
-                for certificate in certificates {
-                    store
-                        .add_cert(certificate)
-                        .map_err(invalid("invalid CA certificate"))?;
-                }
-            }
-            builder.set_cert_store(store.build());
+            builder.set_cert_store(trust_store(&self.authorities)?);
         }
-        match &self.identity {
-            None => {}
-            Some(Identity::Pem { certificates, key }) => {
-                let chain = X509::stack_from_pem(&certificates.read()?)
-                    .map_err(invalid("invalid client certificate"))?;
-                let key = PKey::private_key_from_pem(&key.read()?)
-                    .map_err(invalid("invalid client private key"))?;
-                set_identity(&mut builder, chain, &key)?;
-            }
-            Some(Identity::Pkcs12 { archive, password }) => {
-                let parsed = Pkcs12::from_der(archive)
-                    .and_then(|archive| archive.parse2(password))
-                    .map_err(invalid("invalid PKCS#12 archive"))?;
-                let key = parsed.pkey.ok_or_else(|| {
-                    Error::Configuration("the PKCS#12 archive has no private key".into())
-                })?;
-                let mut chain = Vec::from_iter(parsed.cert);
-                chain.extend(parsed.ca.into_iter().flatten());
-                set_identity(&mut builder, chain, &key)?;
-            }
+        if let Some(identity) = &self.identity {
+            identity.apply(&mut builder)?;
         }
         if !self.verify {
             builder.set_verify(SslVerifyMode::NONE);
@@ -288,18 +255,68 @@ impl TlsConfig {
     }
 }
 
-/// Uses the first certificate of `chain` as the client's and sends the rest
-/// with it.
+/// Maps an OpenSSL error to a configuration error that says what was being
+/// set.
+fn invalid(what: &str) -> impl Fn(ErrorStack) -> Error + '_ {
+    move |error| Error::Configuration(format!("{what}: {error}"))
+}
+
+/// A certificate store with the authorities of these PEMs and no others.
+pub(super) fn trust_store(authorities: &[Pem]) -> Result<X509Store, Error> {
+    let mut store = X509StoreBuilder::new().map_err(invalid("cannot initialise OpenSSL"))?;
+    for authority in authorities {
+        let certificates =
+            X509::stack_from_pem(&authority.read()?).map_err(invalid("invalid CA certificate"))?;
+        if certificates.is_empty() {
+            return Err(Error::Configuration("no CA certificate in the PEM".into()));
+        }
+        for certificate in certificates {
+            store
+                .add_cert(certificate)
+                .map_err(invalid("invalid CA certificate"))?;
+        }
+    }
+    Ok(store.build())
+}
+
+impl Identity {
+    /// Makes this the certificate and key a TLS context presents.
+    pub(super) fn apply(&self, builder: &mut SslContextBuilder) -> Result<(), Error> {
+        match self {
+            Identity::Pem { certificates, key } => {
+                let chain = X509::stack_from_pem(&certificates.read()?)
+                    .map_err(invalid("invalid certificate"))?;
+                let key = PKey::private_key_from_pem(&key.read()?)
+                    .map_err(invalid("invalid private key"))?;
+                set_identity(builder, chain, &key)
+            }
+            Identity::Pkcs12 { archive, password } => {
+                let parsed = Pkcs12::from_der(archive)
+                    .and_then(|archive| archive.parse2(password))
+                    .map_err(invalid("invalid PKCS#12 archive"))?;
+                let key = parsed.pkey.ok_or_else(|| {
+                    Error::Configuration("the PKCS#12 archive has no private key".into())
+                })?;
+                let mut chain = Vec::from_iter(parsed.cert);
+                chain.extend(parsed.ca.into_iter().flatten());
+                set_identity(builder, chain, &key)
+            }
+        }
+    }
+}
+
+/// Uses the first certificate of `chain` as the one presented and sends the
+/// rest with it.
 fn set_identity(
-    builder: &mut openssl::ssl::SslConnectorBuilder,
+    builder: &mut SslContextBuilder,
     chain: Vec<X509>,
     key: &PKey<Private>,
 ) -> Result<(), Error> {
-    let invalid = |e: ErrorStack| Error::Configuration(format!("invalid client identity: {e}"));
+    let invalid = |e: ErrorStack| Error::Configuration(format!("invalid identity: {e}"));
     let mut chain = chain.into_iter();
     let certificate = chain
         .next()
-        .ok_or_else(|| Error::Configuration("no client certificate".into()))?;
+        .ok_or_else(|| Error::Configuration("no certificate in the PEM".into()))?;
     builder.set_certificate(&certificate).map_err(invalid)?;
     for intermediate in chain {
         builder
@@ -392,6 +409,27 @@ impl Transport for TlsTransport {
         self.stream.flush()?;
         let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
         self.encoding.read(response, &self.limits)
+    }
+
+    fn responder(&mut self) -> Option<&mut dyn Responder> {
+        Some(self)
+    }
+}
+
+impl Responder for TlsTransport {
+    fn receive(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        let request = self
+            .encoding
+            .read_from_or_end(&mut self.stream, &self.limits)?;
+        request
+            .map(|request| self.encoding.read(request, &self.limits))
+            .transpose()
+    }
+
+    fn reply(&mut self, response: &[u8]) -> Result<(), Error> {
+        let response = self.encoding.write(response, &self.limits)?;
+        self.stream.write_all(&response)?;
+        Ok(self.stream.flush()?)
     }
 }
 

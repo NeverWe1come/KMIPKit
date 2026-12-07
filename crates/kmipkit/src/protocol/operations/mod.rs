@@ -66,12 +66,14 @@ mod logout;
 mod mac;
 mod mac_verify;
 mod modify_attribute;
+mod notify;
 mod obliterate;
 mod obtain_lease;
 mod ping;
 mod pkcs11;
 mod poll;
 mod process;
+mod put;
 mod query;
 mod query_asynchronous_requests;
 mod re_certify;
@@ -136,12 +138,14 @@ pub use logout::{LogoutRequest, LogoutResponse};
 pub use mac::{MacRequest, MacResponse};
 pub use mac_verify::{MacVerifyRequest, MacVerifyResponse};
 pub use modify_attribute::{ModifyAttributeRequest, ModifyAttributeResponse};
+pub use notify::{NotifyRequest, NotifyResponse};
 pub use obliterate::{ObliterateRequest, ObliterateResponse};
 pub use obtain_lease::{ObtainLeaseRequest, ObtainLeaseResponse};
 pub use ping::{PingRequest, PingResponse};
 pub use pkcs11::{Pkcs11Request, Pkcs11Response};
 pub use poll::{PollRequest, PollResponse};
 pub use process::{ProcessRequest, ProcessResponse};
+pub use put::{PutRequest, PutResponse};
 pub use query::{
     CapabilityInformation, CredentialInformation, ExtensionInformation, ProfileInformation,
     ProfileVersion, QueryRequest, QueryResponse, ServerInformation, ValidationInformation,

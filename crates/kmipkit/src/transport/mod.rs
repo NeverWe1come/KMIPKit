@@ -8,7 +8,10 @@
 //!   must offer (port 5696).
 //! - [`https`]: each message as the body of an HTTP `POST` over TLS.
 //!
-//! Both write messages in TTLV unless set to another [`Encoding`] (JSON or
+//! - [`listener`]: accepting the connections a server opens to send its own
+//!   requests (see [`s2c`](crate::s2c)), over TLS or HTTPS.
+//!
+//! All write messages in TTLV unless set to another [`Encoding`] (JSON or
 //! XML); whichever they use on the connection, they take and return TTLV.
 //!
 //! Anything that implements [`Transport`] can be given to
@@ -17,6 +20,7 @@
 
 mod encoding;
 pub mod https;
+pub mod listener;
 pub mod tls;
 
 pub use encoding::Encoding;
@@ -33,11 +37,33 @@ pub trait Transport {
     /// After an error the connection is in an unknown state and must not be
     /// used again.
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error>;
+
+    /// The same connection as a [`Responder`], if the server can send
+    /// requests on it once the two ends exchange roles (*Set Endpoint
+    /// Role*). `None`, the default, for transports that only work one way.
+    fn responder(&mut self) -> Option<&mut dyn Responder> {
+        None
+    }
+}
+
+/// A connection on which the other end sends the requests: the reverse of a
+/// [`Transport`].
+pub trait Responder {
+    /// Waits for the next request. `None` if the other end closed the
+    /// connection instead of sending one.
+    fn receive(&mut self) -> Result<Option<Vec<u8>>, Error>;
+
+    /// Sends the response to the request just received.
+    fn reply(&mut self, response: &[u8]) -> Result<(), Error>;
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         (**self).exchange(request)
+    }
+
+    fn responder(&mut self) -> Option<&mut dyn Responder> {
+        (**self).responder()
     }
 }
 

@@ -1,0 +1,308 @@
+//! `respond`: one request message in, its response out, without I/O.
+
+use super::*;
+use crate::protocol::attributes::Attribute;
+use crate::protocol::objects::{KeyBlock, ManagedObject};
+use crate::protocol::operations::{Operation as Request, PingRequest};
+use crate::protocol::{Identifier, operations};
+use crate::spec::{CryptographicAlgorithm, PutFunction, Tag};
+
+const NOW: i64 = 1_800_000_000;
+
+/// Keeps what it is given; refuses objects whose identifier is `refused`.
+#[derive(Default)]
+struct Recorder {
+    puts: Vec<PutRequest>,
+    notifications: Vec<NotifyRequest>,
+}
+
+impl Handler for Recorder {
+    fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
+        if put.unique_identifier == Identifier::from("refused") {
+            return Err(Refusal::new(ResultReason::PermissionDenied, "not that one"));
+        }
+        self.puts.push(put);
+        Ok(())
+    }
+
+    fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal> {
+        self.notifications.push(notification);
+        Ok(())
+    }
+}
+
+fn put(id: &str) -> PutRequest {
+    PutRequest {
+        unique_identifier: id.into(),
+        put_function: PutFunction::New.into(),
+        replaced_unique_identifier: None,
+        object: ManagedObject::SymmetricKey(KeyBlock::raw(
+            vec![7; 16],
+            CryptographicAlgorithm::Aes,
+            128,
+        )),
+        attributes: Some(vec![Attribute::CryptographicLength(128)]),
+    }
+}
+
+fn message(version: Version, items: Vec<RequestBatchItem>) -> Vec<u8> {
+    let message = RequestMessage::new(version, items);
+    ttlv::encode(&message.encode().unwrap()).unwrap()
+}
+
+fn item<O: Request>(request: &O, version: Version) -> RequestBatchItem {
+    RequestBatchItem::new(O::OPERATION, request.encode(version).unwrap())
+}
+
+/// Sends one request and returns the reply and its only batch item.
+fn ask<O: Request>(
+    handler: &mut dyn Handler,
+    request: &O,
+    version: Version,
+) -> (Reply, ResponseBatchItem) {
+    let reply = respond(
+        handler,
+        &message(version, vec![item(request, version)]),
+        NOW,
+    );
+    let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+    assert_eq!(response.header.version, version);
+    assert_eq!(response.header.time_stamp, NOW);
+    let [item] = <[ResponseBatchItem; 1]>::try_from(response.batch_items).unwrap();
+    assert_eq!(item.operation, Some(O::OPERATION.into()));
+    (reply, item)
+}
+
+fn payload<O: Request>(item: &ResponseBatchItem, version: Version) -> O::Response {
+    assert!(item.is_success(), "{item:?}");
+    O::Response::decode(item.payload.as_deref().unwrap(), version).unwrap()
+}
+
+#[test]
+fn put_and_notify_reach_the_handler_in_every_version() {
+    for version in Version::ALL {
+        let mut handler = Recorder::default();
+        let request = put("key-1");
+        let (reply, item) = ask(&mut handler, &request, version);
+        assert_eq!(reply.role, EndpointRole::Server);
+        assert_eq!(
+            payload::<PutRequest>(&item, version),
+            PutResponse::default()
+        );
+        assert_eq!(handler.puts, [request]);
+
+        let notification = NotifyRequest {
+            unique_identifier: "key-1".into(),
+            attributes: Some(vec![Attribute::CryptographicLength(256)]),
+            deleted_attributes: vec![Tag::Name.into()],
+        };
+        let (_, item) = ask(&mut handler, &notification, version);
+        payload::<NotifyRequest>(&item, version);
+        assert_eq!(handler.notifications, [notification]);
+    }
+}
+
+#[test]
+fn a_refusal_of_the_handler_is_the_result_of_the_batch_item() {
+    let mut handler = Recorder::default();
+    let (_, item) = ask(&mut handler, &put("refused"), Version::V2_1);
+    assert_eq!(item.result_status, ResultStatus::OperationFailed);
+    assert_eq!(
+        item.result_reason,
+        Some(ResultReason::PermissionDenied.into())
+    );
+    assert_eq!(item.result_message.as_deref(), Some("not that one"));
+    assert!(item.payload.is_none());
+    assert!(handler.puts.is_empty());
+}
+
+#[test]
+fn discover_versions_lists_the_shared_versions_newest_first() {
+    let mut handler = Recorder::default();
+    let mut versions = |asked: Vec<ProtocolVersion>| {
+        let request = DiscoverVersionsRequest {
+            protocol_versions: asked,
+        };
+        let (_, item) = ask(&mut handler, &request, Version::V2_0);
+        payload::<DiscoverVersionsRequest>(&item, Version::V2_0).protocol_versions
+    };
+    let all: Vec<ProtocolVersion> = [Version::V3_0, Version::V2_1, Version::V2_0]
+        .map(Into::into)
+        .to_vec();
+    assert_eq!(versions(vec![]), all);
+    let old = ProtocolVersion { major: 1, minor: 4 };
+    assert_eq!(
+        versions(vec![old, Version::V2_0.into(), Version::V2_1.into()]),
+        all[1..]
+    );
+    assert_eq!(versions(vec![old]), []);
+}
+
+#[test]
+fn query_is_answered_for_the_client() {
+    let mut handler = Recorder::default();
+    let mut query = |functions: &[QueryFunction], version| {
+        let request = QueryRequest {
+            query_functions: functions.iter().map(|f| (*f).into()).collect(),
+            object_groups: None,
+        };
+        let (_, item) = ask(&mut handler, &request, version);
+        payload::<QueryRequest>(&item, version)
+    };
+    let both = [QueryFunction::QueryOperations, QueryFunction::QueryObjects];
+    let answer = query(&both, Version::V2_1);
+    assert_eq!(answer.operations, OPERATIONS);
+    // Users are objects only in KMIP 3.0.
+    assert!(
+        answer
+            .object_types
+            .contains(&ObjectType::SymmetricKey.into())
+    );
+    assert!(!answer.object_types.contains(&ObjectType::User.into()));
+    assert!(
+        query(&both, Version::V3_0)
+            .object_types
+            .contains(&ObjectType::User.into())
+    );
+
+    let only_objects = query(&[QueryFunction::QueryObjects], Version::V3_0);
+    assert!(only_objects.operations.is_empty());
+    assert_eq!(
+        query(&[QueryFunction::QueryServerInformation], Version::V3_0),
+        QueryResponse::default()
+    );
+}
+
+#[test]
+fn set_endpoint_role_gives_the_client_role_back() {
+    let mut handler = Recorder::default();
+    for role in [EndpointRole::Server, EndpointRole::Client] {
+        let request = SetEndpointRoleRequest {
+            endpoint_role: role.into(),
+        };
+        let (reply, item) = ask(&mut handler, &request, Version::V3_0);
+        assert_eq!(reply.role, role);
+        let accepted = payload::<SetEndpointRoleRequest>(&item, Version::V3_0);
+        assert_eq!(accepted.endpoint_role, role);
+    }
+}
+
+#[test]
+fn what_a_client_does_not_perform_is_refused() {
+    let mut handler = Recorder::default();
+    let (_, item) = ask(&mut handler, &PingRequest::default(), Version::V3_0);
+    assert_eq!(
+        item.result_reason,
+        Some(ResultReason::OperationNotSupported.into())
+    );
+    assert_eq!(
+        item.result_message.as_deref(),
+        Some("a client does not perform Ping")
+    );
+
+    // A Put without its fields.
+    let empty = RequestBatchItem::new(Operation::Put, vec![]);
+    let reply = respond(&mut handler, &message(Version::V3_0, vec![empty]), NOW);
+    let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+    let item = &response.batch_items[0];
+    assert_eq!(
+        item.result_reason,
+        Some(ResultReason::InvalidMessage.into())
+    );
+    assert!(handler.puts.is_empty());
+}
+
+#[test]
+fn every_item_of_a_batch_is_answered_in_order() {
+    let version = Version::V2_1;
+    let mut handler = Recorder::default();
+    let mut items = vec![
+        item(&put("a"), version),
+        item(&put("refused"), version),
+        item(&put("b"), version),
+    ];
+    for (index, item) in items.iter_mut().enumerate() {
+        item.unique_batch_item_id = Some(vec![index as u8]);
+    }
+    let reply = respond(&mut handler, &message(version, items), NOW);
+    let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+    let results: Vec<_> = response
+        .batch_items
+        .iter()
+        .map(|item| {
+            (
+                item.unique_batch_item_id.clone().unwrap(),
+                item.is_success(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        results,
+        [(vec![0], true), (vec![1], false), (vec![2], true)]
+    );
+    let stored: Vec<_> = handler
+        .puts
+        .iter()
+        .map(|put| put.unique_identifier.to_string())
+        .collect();
+    assert_eq!(stored, ["a", "b"]);
+}
+
+#[test]
+fn a_request_that_cannot_be_read_is_still_answered() {
+    let mut handler = Recorder::default();
+    // Not TTLV, and a response where a request should be.
+    let response = ResponseMessage {
+        header: ResponseHeader::new(Version::V2_1, NOW),
+        batch_items: vec![ResponseBatchItem::success(Operation::Put, vec![])],
+    };
+    let not_a_request = ttlv::encode(&response.encode().unwrap()).unwrap();
+    for request in [&b"GET / HTTP/1.1\r\n\r\n"[..], &not_a_request] {
+        let reply = respond(&mut handler, request, NOW);
+        assert_eq!(reply.role, EndpointRole::Server);
+        let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+        assert_eq!(response.header.version, Version::LATEST);
+        let item = &response.batch_items[0];
+        assert_eq!(item.operation, None);
+        assert_eq!(
+            item.result_reason,
+            Some(ResultReason::InvalidMessage.into())
+        );
+    }
+}
+
+#[test]
+fn handlers_can_answer_query_themselves() {
+    struct Vendor;
+    impl Handler for Vendor {
+        fn on_put(&mut self, _: PutRequest) -> Result<(), Refusal> {
+            Ok(())
+        }
+        fn on_notify(&mut self, _: NotifyRequest) -> Result<(), Refusal> {
+            Ok(())
+        }
+        fn on_query(
+            &mut self,
+            query: QueryRequest,
+            version: Version,
+        ) -> Result<QueryResponse, Refusal> {
+            Ok(QueryResponse {
+                vendor_identification: Some("Example".into()),
+                // Credential Information does not exist before KMIP 3.0.
+                credential_information: Some(operations::CredentialInformation::default()),
+                ..default_query(&query, version)
+            })
+        }
+    }
+    let request = QueryRequest::default();
+    let (_, item) = ask(&mut Vendor, &request, Version::V3_0);
+    let answer = payload::<QueryRequest>(&item, Version::V3_0);
+    assert_eq!(answer.vendor_identification.as_deref(), Some("Example"));
+
+    // An answer the version cannot express is a failure, not a panic.
+    let (_, item) = ask(&mut Vendor, &request, Version::V2_1);
+    assert_eq!(
+        item.result_reason,
+        Some(ResultReason::GeneralFailure.into())
+    );
+}

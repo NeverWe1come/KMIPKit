@@ -8,10 +8,9 @@
 //! layers exist and are documented, but the public entry point is a typed,
 //! fluent client.
 //!
-//! **Status:** early development. The protocol core, TLS and the first
-//! operations (Create, Get, Destroy, Discover Versions) work; see
-//! `docs/architecture.md` for the module layout and build order. Start at
-//! [`Client`].
+//! **Status:** early development. Every operation of the specification works
+//! over TLS and HTTPS, in TTLV, JSON and XML; see `docs/architecture.md` for
+//! the module layout and build order. Start at [`Client`].
 //!
 //! ## Modules
 //!
@@ -22,12 +21,14 @@
 //! - [`codec`]: the XML and JSON encodings of the same tree.
 //! - [`protocol`]: the typed model of KMIP: messages, attributes, objects and
 //!   operations.
-//! - [`transport`]: moving encoded messages to a server (TLS).
+//! - [`transport`]: moving encoded messages to a server (TLS and HTTPS).
 //! - [`client`]: the fluent client applications use.
+//! - [`s2c`]: answering the requests a server sends to a client.
 
 pub mod client;
 pub mod codec;
 pub mod protocol;
+pub mod s2c;
 pub mod spec;
 pub mod transport;
 pub mod ttlv;

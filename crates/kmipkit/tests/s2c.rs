@@ -1,0 +1,364 @@
+//! Server-to-client operations over real connections: on the client's own
+//! connection after exchanging roles, and on connections a server opens to a
+//! listener, over TLS and HTTPS.
+//!
+//! The part of the server is played by this library's own client: a KMIP
+//! server that sends requests is a client for as long as it does.
+
+mod certificates;
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use certificates::Certificates;
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::message::{
+    RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
+};
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+use kmipkit::protocol::operations::{
+    NotifyRequest, Payload, PutRequest, SetEndpointRoleRequest, SetEndpointRoleResponse,
+};
+use kmipkit::s2c::{self, End, Handler, Refusal};
+use kmipkit::spec::{
+    CryptographicAlgorithm, EndpointRole, Operation, PutFunction, QueryFunction, ResultReason, Tag,
+};
+use kmipkit::transport::listener::{Listener, ListenerConfig};
+use kmipkit::transport::tls::TlsConfig;
+use kmipkit::transport::{self, Encoding, Transport};
+use kmipkit::{Client, Error, Version, ttlv};
+use openssl::ssl::{SslStream, SslVersion};
+
+/// Records what the server sent, in order; refuses the object `"refused"`.
+#[derive(Clone, Default)]
+struct Recorder(Arc<Mutex<Vec<String>>>);
+
+impl Recorder {
+    fn seen(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl Handler for Recorder {
+    fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
+        let id = put.unique_identifier.to_string();
+        if id == "refused" {
+            return Err(Refusal::new(ResultReason::PermissionDenied, "not that one"));
+        }
+        let bytes = put.object.key_bytes().map_or(0, <[u8]>::len);
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("put {id} ({bytes} bytes)"));
+        Ok(())
+    }
+
+    fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal> {
+        let id = notification.unique_identifier;
+        self.0.lock().unwrap().push(format!("notify {id}"));
+        Ok(())
+    }
+}
+
+fn put(id: &str) -> PutRequest {
+    PutRequest {
+        unique_identifier: id.into(),
+        put_function: PutFunction::New.into(),
+        replaced_unique_identifier: None,
+        object: ManagedObject::SymmetricKey(KeyBlock::raw(
+            vec![7; 32],
+            CryptographicAlgorithm::Aes,
+            256,
+        )),
+        attributes: None,
+    }
+}
+
+fn notify(id: &str) -> NotifyRequest {
+    NotifyRequest {
+        unique_identifier: id.into(),
+        attributes: Some(vec![Attribute::CryptographicLength(256)]),
+        deleted_attributes: vec![Tag::Name.into()],
+    }
+}
+
+/// What a server does once it may send requests: push two objects, one of
+/// which the client refuses, notify, and ask what the client supports.
+fn act_as_server(client: &mut Client) {
+    client.send(&put("key-1")).unwrap();
+    match client.send(&put("refused")) {
+        Err(Error::Server {
+            reason, message, ..
+        }) => {
+            assert_eq!(reason.unwrap(), ResultReason::PermissionDenied);
+            assert_eq!(message.as_deref(), Some("not that one"));
+        }
+        other => panic!("{other:?}"),
+    }
+    client.send(&notify("key-1")).unwrap();
+    let supported = client
+        .query([QueryFunction::QueryOperations])
+        .send()
+        .unwrap();
+    assert_eq!(supported.operations, s2c::OPERATIONS);
+    let versions = client.discover_versions().send().unwrap();
+    assert_eq!(versions.protocol_versions.len(), Version::ALL.len());
+}
+
+const SEEN: [&str; 2] = ["put key-1 (32 bytes)", "notify key-1"];
+
+/// An accepted TLS connection as a transport, shared so that the test's
+/// server can use it both to answer and, through a `Client`, to ask.
+#[derive(Clone)]
+struct Accepted(Arc<Mutex<SslStream<TcpStream>>>);
+
+impl Accepted {
+    fn read(&self) -> Vec<u8> {
+        let mut stream = self.0.lock().unwrap();
+        let mut header = [0; ttlv::HEADER_LEN];
+        stream.read_exact(&mut header).unwrap();
+        let length = ttlv::message_length(&header, &ttlv::Limits::default()).unwrap();
+        let mut message = vec![0; length];
+        message[..ttlv::HEADER_LEN].copy_from_slice(&header);
+        stream.read_exact(&mut message[ttlv::HEADER_LEN..]).unwrap();
+        message
+    }
+
+    fn write(&self, message: &[u8]) {
+        self.0.lock().unwrap().write_all(message).unwrap();
+    }
+
+    /// Reads a *Set Endpoint Role* request and accepts it.
+    fn accept_role(&self, expected: EndpointRole) {
+        let request = RequestMessage::decode(&ttlv::decode(&self.read()).unwrap()).unwrap();
+        let version = request.header.version;
+        let item = &request.batch_items[0];
+        assert_eq!(item.operation, Operation::SetEndpointRole);
+        let asked = SetEndpointRoleRequest::decode(&item.payload, version).unwrap();
+        assert_eq!(asked.endpoint_role, expected);
+        let accepted = SetEndpointRoleResponse {
+            endpoint_role: asked.endpoint_role,
+        };
+        let payload = accepted.encode(version).unwrap();
+        let response = ResponseMessage {
+            header: ResponseHeader::new(version, 0),
+            batch_items: vec![ResponseBatchItem::success(
+                Operation::SetEndpointRole,
+                payload,
+            )],
+        };
+        self.write(&ttlv::encode(&response.encode().unwrap()).unwrap());
+    }
+}
+
+impl Transport for Accepted {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        self.write(request);
+        Ok(self.read())
+    }
+}
+
+#[test]
+fn the_server_sends_requests_on_the_clients_connection() {
+    let version = Version::V3_0;
+    let certificates = Certificates::new();
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let stream = acceptor.accept(listener.accept().unwrap().0).unwrap();
+        let connection = Accepted(Arc::new(Mutex::new(stream)));
+        // The client asks to become the server...
+        connection.accept_role(EndpointRole::Server);
+        // ...the server sends its requests and gives the role back...
+        let mut as_client = Client::over(connection.clone(), version);
+        act_as_server(&mut as_client);
+        let restored = as_client.set_endpoint_role(EndpointRole::Client).send();
+        assert_eq!(restored.unwrap().endpoint_role, EndpointRole::Client);
+        // ...and the client is a client again.
+        connection.accept_role(EndpointRole::Server);
+        // This time the server just closes the connection.
+    });
+
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(version)
+        .connect()
+        .unwrap();
+    let mut handler = Recorder::default();
+    assert_eq!(client.serve(&mut handler).unwrap(), End::RolesRestored);
+    assert_eq!(handler.seen(), SEEN);
+    assert_eq!(client.serve(&mut handler).unwrap(), End::Closed);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_transport_that_only_works_one_way_cannot_serve() {
+    struct OneWay;
+    impl Transport for OneWay {
+        fn exchange(&mut self, _request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+            panic!("nothing should be sent");
+        }
+    }
+    let mut client = Client::over(OneWay, Version::V3_0);
+    let error = client.serve(&mut Recorder::default()).unwrap_err();
+    assert!(matches!(
+        error,
+        Error::Transport(transport::Error::Configuration(_))
+    ));
+}
+
+/// Starts a listener that serves connections one after another, and returns
+/// its port and what each connection ended with.
+fn listen(
+    config: ListenerConfig,
+    handler: Recorder,
+) -> (u16, mpsc::Receiver<Result<End, transport::Error>>) {
+    let listener = Listener::bind("127.0.0.1:0", &config).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (ends, results) = mpsc::channel();
+    thread::spawn(move || {
+        let mut handler = handler;
+        loop {
+            let end = listener.accept().and_then(|mut connection| {
+                assert!(connection.peer_certificate().is_some());
+                s2c::serve(&mut connection, &mut handler)
+            });
+            if ends.send(end).is_err() {
+                break;
+            }
+        }
+    });
+    (port, results)
+}
+
+/// The settings of a listener that presents the `localhost` certificate and
+/// accepts servers with a certificate of the test's authority.
+fn listener_config(certificates: &Certificates) -> ListenerConfig {
+    ListenerConfig::new()
+        .identity_pem(
+            certificates.server.certificate_pem(),
+            certificates.server.key_pem(),
+        )
+        .ca_pem(certificates.authority.certificate_pem())
+        .timeout(Some(Duration::from_secs(10)))
+}
+
+#[test]
+fn a_server_connects_to_the_listener_over_tls_and_https() {
+    let certificates = Certificates::new();
+    let server = || {
+        Client::builder("localhost")
+            .tls(certificates.config())
+            .version(Version::V2_1)
+    };
+
+    // Straight over TLS, in TTLV and in XML.
+    for encoding in [Encoding::Ttlv, Encoding::Xml] {
+        let handler = Recorder::default();
+        let config = listener_config(&certificates).encoding(encoding);
+        let (port, ends) = listen(config, handler.clone());
+        let mut client = server().port(port).encoding(encoding).connect().unwrap();
+        act_as_server(&mut client);
+        drop(client);
+        assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
+        assert_eq!(handler.seen(), SEEN);
+    }
+
+    // Over HTTPS, each request in the encoding its Content-Type says.
+    let handler = Recorder::default();
+    let (port, ends) = listen(listener_config(&certificates).https(), handler.clone());
+    for encoding in [Encoding::Ttlv, Encoding::Json, Encoding::Xml] {
+        let mut client = server()
+            .port(port)
+            .https()
+            .encoding(encoding)
+            .connect()
+            .unwrap();
+        act_as_server(&mut client);
+        drop(client);
+        assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
+    }
+    assert_eq!(handler.seen(), [SEEN, SEEN, SEEN].concat());
+
+    // Another path is refused in HTTP, and the connection stays usable.
+    let mut elsewhere = server().port(port).https_path("/other").connect().unwrap();
+    let error = elsewhere.send(&put("key-2")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "HTTP request failed: the server answered 404 Not Found"
+    );
+    drop(elsewhere);
+    assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
+    assert_eq!(handler.seen().len(), 6);
+}
+
+#[test]
+fn the_listener_accepts_only_servers_it_can_authenticate() {
+    let certificates = Certificates::new();
+    let handler = Recorder::default();
+    let (port, ends) = listen(listener_config(&certificates), handler.clone());
+
+    // No certificate, and one of an authority the listener does not know.
+    let anonymous = TlsConfig::new().ca_pem(certificates.authority.certificate_pem());
+    let stranger = Certificates::new();
+    let unknown = anonymous
+        .clone()
+        .identity_pem(stranger.client.certificate_pem(), stranger.client.key_pem());
+    for config in [anonymous, unknown] {
+        let result = Client::builder("localhost")
+            .port(port)
+            .tls(config.timeout(Some(Duration::from_secs(10))))
+            .version(Version::V2_1)
+            .connect()
+            .and_then(|mut client| client.send(&put("key-1")));
+        assert!(matches!(result, Err(Error::Transport(_))), "{result:?}");
+        assert!(matches!(
+            ends.recv().unwrap(),
+            Err(transport::Error::Handshake(_))
+        ));
+    }
+    assert!(handler.seen().is_empty());
+
+    // The listener is still there for a server it knows.
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .connect()
+        .unwrap();
+    client.send(&put("key-1")).unwrap();
+    drop(client);
+    assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
+    assert_eq!(handler.seen(), SEEN[..1]);
+}
+
+#[test]
+fn a_listener_needs_a_certificate_and_an_authority() {
+    let certificates = Certificates::new();
+    let bind = |config: ListenerConfig| match Listener::bind("127.0.0.1:0", &config) {
+        Err(transport::Error::Configuration(reason)) => reason,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        bind(ListenerConfig::new()),
+        "a listener needs a certificate"
+    );
+    let identity = || {
+        ListenerConfig::new().identity_pem(
+            certificates.server.certificate_pem(),
+            certificates.server.key_pem(),
+        )
+    };
+    assert!(bind(identity()).contains("certificate authority"));
+    assert!(bind(identity().ca_pem("not PEM")).contains("CA certificate"));
+    // Accepting anyone has to be asked for.
+    let open = Listener::bind("127.0.0.1:0", &identity().insecure_accept_anyone()).unwrap();
+    assert!(format!("{open:?}").contains("127.0.0.1"));
+    assert!(!format!("{:?}", identity()).contains("PRIVATE"));
+}

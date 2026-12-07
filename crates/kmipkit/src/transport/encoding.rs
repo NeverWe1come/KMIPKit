@@ -90,6 +90,22 @@ impl Encoding {
     }
 }
 
+impl Encoding {
+    /// Like [`Encoding::read_from`], for a stream the other end may have
+    /// closed instead of sending a message: `None` then.
+    pub(super) fn read_from_or_end(
+        self,
+        stream: &mut impl Read,
+        limits: &Limits,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let mut first = [0];
+        if stream.read(&mut first)? == 0 {
+            return Ok(None);
+        }
+        self.read_from(&mut first.chain(stream), limits).map(Some)
+    }
+}
+
 /// Finds the end of a document as its bytes arrive.
 trait DocumentEnd {
     /// Takes the next byte; true if it is the last one of the document.

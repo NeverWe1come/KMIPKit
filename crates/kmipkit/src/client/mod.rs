@@ -44,7 +44,8 @@ use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use crate::protocol::operations::{DiscoverVersionsRequest, Operation, Payload, ProtocolVersion};
 use crate::protocol::{self, Enumerated};
-use crate::spec::{self, ResultReason, ResultStatus};
+use crate::s2c;
+use crate::spec::{self, EndpointRole, ResultReason, ResultStatus};
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
@@ -236,6 +237,33 @@ impl Client {
     /// The KMIP version this client speaks.
     pub fn version(&self) -> Version {
         self.version
+    }
+
+    /// Exchanges roles with the server (*Set Endpoint Role*) and answers the
+    /// requests it then sends on this connection: objects it pushes,
+    /// notifications, queries (see [`s2c`]).
+    ///
+    /// Returns when the server gives the client role back, after which the
+    /// client can send requests again, or closes the connection. Waiting for
+    /// each request is subject to the timeout of the transport; set it to
+    /// `None` to wait for as long as it takes.
+    pub fn serve(&mut self, handler: &mut dyn s2c::Handler) -> Result<s2c::End, Error> {
+        let one_way = || {
+            let reason = "this transport cannot receive requests from the server";
+            Error::Transport(transport::Error::Configuration(reason.into()))
+        };
+        if self.transport.responder().is_none() {
+            return Err(one_way());
+        }
+        let role = EndpointRole::Server;
+        let accepted = self.set_endpoint_role(role).send()?.endpoint_role;
+        if accepted != role {
+            return Err(Error::UnexpectedResponse(format!(
+                "the server took the role {accepted} instead of exchanging roles"
+            )));
+        }
+        let connection = self.transport.responder().ok_or_else(one_way)?;
+        Ok(s2c::serve(connection, handler)?)
     }
 
     /// Sends one request and returns its response, or the server's refusal
