@@ -10,7 +10,7 @@ checks that the code agrees with itself is of little value.
 |---|---|---|
 | Unit tests | Small pieces of logic, edge cases, error paths. | `#[cfg(test)] mod tests` next to the code, or a `tests.rs` beside the module. |
 | Specification examples | The encoding examples printed in the Profiles. | `crates/kmipkit/tests/profiles_examples.rs` |
-| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs` and `oasis_messages.rs`, vectors in `tests/vectors/oasis/` |
+| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs` and `oasis_attributes.rs`, vectors in `tests/vectors/oasis/` |
 | Transport tests | TLS and HTTPS against an OpenSSL server on localhost. | `crates/kmipkit/tests/` (planned). |
 | Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
 
@@ -73,6 +73,12 @@ The typed model rejects three more messages, listed in `oasis_messages.rs`:
 | `Result Reason Unknown Object Group does not exist in KMIP 3.0` | `TC-MD-6-30` | Value `0x4A` is *Unknown Object Group* in 2.1 and reserved in 3.0. |
 
 The other 7,408 messages round-trip through the typed model.
+
+`oasis_attributes.rs` does the same for every attribute in the vectors (inside
+*Attributes*, *Common Attributes*, *Private/Public Key Attributes*, *New
+Attribute* and *Current Attribute*): all 5,444 decode into a typed
+`Attribute`, none as `Attribute::Other`, and re-encode to the same item. There
+are no known deviations.
 
 ## Rules
 
