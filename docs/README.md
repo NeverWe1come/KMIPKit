@@ -10,6 +10,7 @@ documentation will live in the crate's rustdoc.
 | [codegen.md](codegen.md) | You need a tag, enumeration or mask, or the spec tables change. |
 | [adding-an-operation.md](adding-an-operation.md) | You implement a KMIP operation. |
 | [testing.md](testing.md) | You write or run tests. |
+| [interop.md](interop.md) | You test against a real KMIP server. |
 | [decisions/](decisions/) | You wonder *why* something is done a certain way. |
 
 ## Reference material

@@ -14,7 +14,7 @@ checks that the code agrees with itself is of little value.
 | Client tests | The client end to end against a small KMIP server written with the same `protocol` types: negotiation, operations, credentials, failures. | `crates/kmipkit/tests/client.rs`, server in `tests/fake/mod.rs` |
 | Transport tests | The same server behind a real TLS listener on localhost, with certificates made by the test: verification, client certificates, minimum TLS version, timeouts. For HTTPS, a small HTTP server written for the tests, which checks the requests against the *HTTPS Profiles* and answers as real servers may (keep-alive, close, chunked); every encoding on both transports. | `crates/kmipkit/tests/tls.rs`, `crates/kmipkit/tests/https.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
-| Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
+| Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). Opt-in, because it needs a server: see [interop.md](interop.md). | `crates/kmipkit/tests/interop.rs` |
 
 ## Specification examples
 

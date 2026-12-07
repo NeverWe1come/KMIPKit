@@ -239,4 +239,5 @@ client.encrypt(&key, data).send()
 7. The remaining operations, by group. *(done)*
 8. HTTPS, and JSON and XML on both transports. *(done)*
 9. Server-to-client operations. *(done)*
-10. Interoperability testing against real servers.
+10. Interoperability testing against real servers. *(the tests exist, see
+    [interop.md](interop.md); no server tested yet)*
