@@ -4,9 +4,10 @@
 //! Specification: *Decapsulate* in *Client-to-Server Operations* (KMIP 3.0
 //! only).
 
+use crate::Secret;
 use crate::protocol::Identifier;
 use crate::protocol::attributes::{Attribute, CryptographicParameters};
-use crate::protocol::layout::{Attributes, ByteString, Optional, Required, Typed};
+use crate::protocol::layout::{Attributes, Optional, Required, SecretByteString, Typed};
 
 payload! {
     /// The request payload of *Decapsulate*.
@@ -17,7 +18,7 @@ payload! {
         /// if absent, those of the key are used.
         pub cryptographic_parameters: Option<CryptographicParameters> = Optional<Typed<CryptographicParameters>>[CryptographicParameters],
         /// *Data*: the encapsulated secret received from the peer.
-        pub data: Vec<u8> = Required<ByteString>[Data],
+        pub data: Secret<Vec<u8>> = Required<SecretByteString>[Data],
         /// *Attributes* of the new secret.
         pub attributes: Option<Vec<Attribute>> = Optional<Attributes>[Attributes],
     }

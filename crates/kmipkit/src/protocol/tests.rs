@@ -491,11 +491,11 @@ fn credentials() -> Vec<Credential> {
             username: "ana".into(),
             timestamp: 978_307_200_000_000,
             hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
-            hashed_password: vec![0xAA; 32],
+            hashed_password: vec![0xAA; 32].into(),
         },
         Credential::Ticket(Ticket {
             ticket_type: TicketType::Login.into(),
-            ticket_value: vec![0xBB; 16],
+            ticket_value: vec![0xBB; 16].into(),
         }),
         Credential::Other {
             credential_type: Enumerated::Unknown(0x8000_0001),
@@ -1009,7 +1009,7 @@ mod objects {
     fn every_object_round_trips() {
         let mut with_attributes = aes();
         with_attributes.key_value = Some(KeyValue::Plain {
-            key_material: KeyMaterial::Bytes(vec![1, 2, 3]),
+            key_material: KeyMaterial::Bytes(vec![1, 2, 3].into()),
             attributes: vec![Attribute::CryptographicLength(24)],
         });
         let objects = [
@@ -1019,17 +1019,26 @@ mod objects {
             }),
             ManagedObject::OpaqueObject(OpaqueObject {
                 opaque_data_type: 0x8000_0001,
-                opaque_data_value: vec![1, 2, 3],
+                opaque_data_value: vec![1, 2, 3].into(),
             }),
             ManagedObject::PgpKey(PgpKey {
                 pgp_key_version: 4,
                 key_block: aes(),
             }),
-            ManagedObject::PrivateKey(block(KeyFormatType::Pkcs8, KeyMaterial::Bytes(vec![9; 8]))),
-            ManagedObject::PublicKey(block(KeyFormatType::X509, KeyMaterial::Bytes(vec![7; 8]))),
+            ManagedObject::PrivateKey(block(
+                KeyFormatType::Pkcs8,
+                KeyMaterial::Bytes(vec![9; 8].into()),
+            )),
+            ManagedObject::PublicKey(block(
+                KeyFormatType::X509,
+                KeyMaterial::Bytes(vec![7; 8].into()),
+            )),
             ManagedObject::SecretData(SecretData {
                 secret_data_type: SecretDataType::Password.into(),
-                key_block: block(KeyFormatType::Opaque, KeyMaterial::Bytes(b"pw".to_vec())),
+                key_block: block(
+                    KeyFormatType::Opaque,
+                    KeyMaterial::Bytes(b"pw".to_vec().into()),
+                ),
             }),
             ManagedObject::SplitKey(SplitKey {
                 split_key_parts: 5,
@@ -1060,12 +1069,12 @@ mod objects {
         let n = |byte: u8| vec![byte; 8];
         let curve = RecommendedCurve::P256.into();
         let materials = [
-            KeyMaterial::TransparentSymmetricKey { key: n(1) },
+            KeyMaterial::TransparentSymmetricKey { key: n(1).into() },
             KeyMaterial::TransparentDsaPrivateKey {
                 p: n(1),
                 q: n(2),
                 g: n(3),
-                x: n(4),
+                x: n(4).into(),
             },
             KeyMaterial::TransparentDsaPublicKey {
                 p: n(1),
@@ -1075,13 +1084,13 @@ mod objects {
             },
             KeyMaterial::TransparentRsaPrivateKey {
                 modulus: n(1),
-                private_exponent: Some(n(2)),
+                private_exponent: Some(n(2).into()),
                 public_exponent: None,
-                p: Some(n(3)),
-                q: Some(n(4)),
+                p: Some(n(3).into()),
+                q: Some(n(4).into()),
                 prime_exponent_p: None,
                 prime_exponent_q: None,
-                crt_coefficient: Some(n(5)),
+                crt_coefficient: Some(n(5).into()),
             },
             KeyMaterial::TransparentRsaPublicKey {
                 modulus: n(1),
@@ -1092,7 +1101,7 @@ mod objects {
                 q: Some(n(2)),
                 g: n(3),
                 j: None,
-                x: n(4),
+                x: n(4).into(),
             },
             KeyMaterial::TransparentDhPublicKey {
                 p: n(1),
@@ -1103,7 +1112,7 @@ mod objects {
             },
             KeyMaterial::TransparentEcPrivateKey {
                 recommended_curve: curve,
-                d: n(1),
+                d: n(1).into(),
             },
             KeyMaterial::TransparentEcPublicKey {
                 recommended_curve: curve,
@@ -1149,7 +1158,9 @@ mod objects {
     fn material_must_match_the_format() {
         let key = ManagedObject::SymmetricKey(block(
             KeyFormatType::Raw,
-            KeyMaterial::TransparentSymmetricKey { key: vec![1] },
+            KeyMaterial::TransparentSymmetricKey {
+                key: vec![1].into(),
+            },
         ));
         assert!(matches!(
             key.encode(Version::V2_1),
@@ -1159,7 +1170,9 @@ mod objects {
         // A structure where the format calls for bytes.
         let mut item = ManagedObject::SymmetricKey(block(
             KeyFormatType::TransparentSymmetricKey,
-            KeyMaterial::TransparentSymmetricKey { key: vec![1] },
+            KeyMaterial::TransparentSymmetricKey {
+                key: vec![1].into(),
+            },
         ))
         .encode(Version::V2_1)
         .unwrap();
@@ -1240,7 +1253,7 @@ mod objects {
                 password: Some("hunter2".into()),
                 password_salt: Some(vec![0xAA; 4]),
                 password_salt_algorithm: Some(CryptographicAlgorithm::HmacSha256.into()),
-                salted_password: Some(vec![0xAB; 4]),
+                salted_password: Some(vec![0xAB; 4].into()),
                 iteration_count: Some(1000),
             }),
             ManagedObject::DeviceCredential(DeviceCredential {
@@ -1252,14 +1265,14 @@ mod objects {
                 otp_algorithm: OtpAlgorithm::Totp.into(),
                 otp_digest: Some(CryptographicAlgorithm::HmacSha1.into()),
                 otp_serial: Some("serial".into()),
-                otp_seed: Some(vec![0xAC; 4]),
+                otp_seed: Some(vec![0xAC; 4].into()),
                 otp_interval: Some(30),
                 otp_digits: Some(6),
             }),
             ManagedObject::HashedPasswordCredential(HashedPasswordCredential {
                 hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
-                hashed_username_password: vec![0xAD; 4],
-                hashed_password_username: vec![0xAE; 4],
+                hashed_username_password: vec![0xAD; 4].into(),
+                hashed_password_username: vec![0xAE; 4].into(),
             }),
         ]
     }
@@ -1287,7 +1300,7 @@ mod objects {
         let seed = ManagedObject::PrivateKey(block(
             KeyFormatType::SeedPrivateKey,
             KeyMaterial::SeedPrivateKey {
-                seed: Some(vec![1; 32]),
+                seed: Some(vec![1; 32].into()),
                 key: None,
             },
         ));
@@ -1334,7 +1347,7 @@ mod objects {
             KeyFormatType::TransparentEcPrivateKey,
             KeyMaterial::TransparentEcPrivateKey {
                 recommended_curve: RecommendedCurve::P256.into(),
-                d: vec![0xAF; 4],
+                d: vec![0xAF; 4].into(),
             },
         )));
         let debug = format!("{objects:?}");

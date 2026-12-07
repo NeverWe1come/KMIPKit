@@ -7,6 +7,8 @@
 
 use std::io::Read;
 
+use zeroize::Zeroizing;
+
 use super::Error;
 use crate::codec;
 use crate::ttlv::{self, Limits};
@@ -36,32 +38,40 @@ impl Encoding {
     }
 
     /// Writes a TTLV message in this encoding.
-    pub(super) fn write(self, message: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+    ///
+    /// The result is erased when dropped: it holds whatever secrets the
+    /// message does.
+    pub(super) fn write(
+        self,
+        message: &[u8],
+        limits: &Limits,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
         let text = |encode: fn(&ttlv::Ttlv) -> Result<String, codec::Error>| {
             let tree = ttlv::decode_with(message, limits).map_err(Error::Framing)?;
             let text = encode(&tree).map_err(|e| Error::Encoding(e.to_string()))?;
-            Ok(text.into_bytes())
+            Ok(Zeroizing::new(text.into_bytes()))
         };
         match self {
-            Encoding::Ttlv => Ok(message.to_vec()),
+            Encoding::Ttlv => Ok(Zeroizing::new(message.to_vec())),
             Encoding::Json => text(codec::json::encode),
             Encoding::Xml => text(codec::xml::encode),
         }
     }
 
     /// Reads a message in this encoding and returns it in TTLV.
+    /// The text of a JSON or XML message is erased here; the TTLV returned
+    /// is the caller's to erase.
     pub(super) fn read(self, message: Vec<u8>, limits: &Limits) -> Result<Vec<u8>, Error> {
-        let text = |decode: fn(&str, &Limits) -> Result<ttlv::Ttlv, codec::Error>| {
-            let invalid = |why: String| Error::Encoding(why);
-            let text = std::str::from_utf8(&message).map_err(|e| invalid(e.to_string()))?;
-            let tree = decode(text, limits).map_err(|e| invalid(e.to_string()))?;
-            ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))
+        let decode: fn(&str, &Limits) -> Result<ttlv::Ttlv, codec::Error> = match self {
+            Encoding::Ttlv => return Ok(message),
+            Encoding::Json => codec::json::decode_with,
+            Encoding::Xml => codec::xml::decode_with,
         };
-        match self {
-            Encoding::Ttlv => Ok(message),
-            Encoding::Json => text(codec::json::decode_with),
-            Encoding::Xml => text(codec::xml::decode_with),
-        }
+        let message = Zeroizing::new(message);
+        let invalid = |why: String| Error::Encoding(why);
+        let text = std::str::from_utf8(&message).map_err(|e| invalid(e.to_string()))?;
+        let tree = decode(text, limits).map_err(|e| invalid(e.to_string()))?;
+        ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))
     }
 
     /// Reads one message in this encoding from a stream that has nothing

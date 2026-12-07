@@ -3,7 +3,8 @@
 //! Specification: *RNG Retrieve* in *Client-to-Server Operations* (KMIP 2.0,
 //! 2.1 and 3.0). The same payloads in the three versions.
 
-use crate::protocol::layout::{ByteString, Integer, Required};
+use crate::Secret;
+use crate::protocol::layout::{Integer, Required, SecretByteString};
 
 payload! {
     /// The request payload of *RNG Retrieve*.
@@ -19,6 +20,6 @@ payload! {
     /// The response payload of *RNG Retrieve*.
     pub struct RngRetrieveResponse in ResponsePayload {
         /// *Data*: the random bytes.
-        pub data: Vec<u8> = Required<ByteString>[Data],
+        pub data: Secret<Vec<u8>> = Required<SecretByteString>[Data],
     }
 }

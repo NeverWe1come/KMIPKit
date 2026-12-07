@@ -17,10 +17,12 @@
 //! - The *Unique Identifier* inside [`KeyInformation`] follows the rules of
 //!   [`Identifier`] for each version.
 //!
-//! Big integers (the numbers of a transparent key) are `Vec<u8>`: big-endian
-//! two's complement, as in TTLV. `Debug` output never shows key material,
-//! passwords, seeds or hashes.
+//! Big integers (the numbers of a transparent key) are bytes: big-endian
+//! two's complement, as in TTLV. Key material, the private numbers,
+//! passwords, seeds and hashes are [`Secret`]s: erased from memory when
+//! dropped, and never shown by `Debug`. Public numbers are `Vec<u8>`.
 
+use crate::Secret;
 use std::fmt;
 
 use super::attributes::{Attribute, CryptographicParameters};
@@ -39,27 +41,28 @@ fn bytes(bytes: &[u8]) -> Value {
     Value::ByteString(bytes.to_vec())
 }
 
-fn optional_bytes(bytes: &Option<Vec<u8>>) -> Option<Value> {
-    bytes.clone().map(Value::ByteString)
+fn optional_bytes(bytes: &Option<impl AsRef<[u8]>>) -> Option<Value> {
+    bytes.as_ref().map(|bytes| self::bytes(bytes.as_ref()))
 }
 
 fn big(number: &[u8]) -> Value {
     Value::BigInteger(number.to_vec())
 }
 
-fn optional_big(number: &Option<Vec<u8>>) -> Option<Value> {
-    number.clone().map(Value::BigInteger)
+fn optional_big(number: &Option<impl AsRef<[u8]>>) -> Option<Value> {
+    number.as_ref().map(|number| big(number.as_ref()))
 }
 
-fn optional_text(text: &Option<String>) -> Option<Value> {
-    text.clone().map(Value::TextString)
+fn optional_text(text: &Option<impl AsRef<str>>) -> Option<Value> {
+    let text = text.as_ref()?;
+    Some(Value::TextString(text.as_ref().to_string()))
 }
 
-fn number(reader: &mut Reader<'_>, tag: Tag) -> Result<Vec<u8>> {
+fn number<B: From<Vec<u8>>>(reader: &mut Reader<'_>, tag: Tag) -> Result<B> {
     reader.required(tag).and_then(fields::big_integer)
 }
 
-fn optional_number(reader: &mut Reader<'_>, tag: Tag) -> Result<Option<Vec<u8>>> {
+fn optional_number<B: From<Vec<u8>>>(reader: &mut Reader<'_>, tag: Tag) -> Result<Option<B>> {
     reader.optional(tag).map(fields::big_integer).transpose()
 }
 
@@ -259,7 +262,7 @@ pub struct OpaqueObject {
     /// extension range.
     pub opaque_data_type: u32,
     /// *Opaque Data Value*.
-    pub opaque_data_value: Vec<u8>,
+    pub opaque_data_value: Secret<Vec<u8>>,
 }
 
 impl Item for OpaqueObject {
@@ -438,7 +441,7 @@ pub struct KeyBlock {
 impl KeyBlock {
     /// A key block holding `bytes` in the *Raw* format, not wrapped.
     pub fn raw(
-        bytes: impl Into<Vec<u8>>,
+        bytes: impl Into<Secret<Vec<u8>>>,
         algorithm: CryptographicAlgorithm,
         length: i32,
     ) -> KeyBlock {
@@ -574,11 +577,11 @@ impl KeyValue {
 pub enum KeyMaterial {
     /// Raw, Opaque, PKCS#1, PKCS#8, X.509, ECPrivateKey, PKCS#12, PKCS#10 and
     /// vendor formats that are a Byte String.
-    Bytes(Vec<u8>),
+    Bytes(Secret<Vec<u8>>),
     /// *Transparent Symmetric Key*.
     TransparentSymmetricKey {
         /// *Key*.
-        key: Vec<u8>,
+        key: Secret<Vec<u8>>,
     },
     /// *Transparent DSA Private Key*.
     TransparentDsaPrivateKey {
@@ -589,7 +592,7 @@ pub enum KeyMaterial {
         /// *G*.
         g: Vec<u8>,
         /// *X*.
-        x: Vec<u8>,
+        x: Secret<Vec<u8>>,
     },
     /// *Transparent DSA Public Key*.
     TransparentDsaPublicKey {
@@ -607,19 +610,19 @@ pub enum KeyMaterial {
         /// *Modulus*.
         modulus: Vec<u8>,
         /// *Private Exponent*.
-        private_exponent: Option<Vec<u8>>,
+        private_exponent: Option<Secret<Vec<u8>>>,
         /// *Public Exponent*.
         public_exponent: Option<Vec<u8>>,
         /// *P*.
-        p: Option<Vec<u8>>,
+        p: Option<Secret<Vec<u8>>>,
         /// *Q*.
-        q: Option<Vec<u8>>,
+        q: Option<Secret<Vec<u8>>>,
         /// *Prime Exponent P*.
-        prime_exponent_p: Option<Vec<u8>>,
+        prime_exponent_p: Option<Secret<Vec<u8>>>,
         /// *Prime Exponent Q*.
-        prime_exponent_q: Option<Vec<u8>>,
+        prime_exponent_q: Option<Secret<Vec<u8>>>,
         /// *CRT Coefficient*.
-        crt_coefficient: Option<Vec<u8>>,
+        crt_coefficient: Option<Secret<Vec<u8>>>,
     },
     /// *Transparent RSA Public Key*.
     TransparentRsaPublicKey {
@@ -639,7 +642,7 @@ pub enum KeyMaterial {
         /// *J*.
         j: Option<Vec<u8>>,
         /// *X*.
-        x: Vec<u8>,
+        x: Secret<Vec<u8>>,
     },
     /// *Transparent DH Public Key*.
     TransparentDhPublicKey {
@@ -659,7 +662,7 @@ pub enum KeyMaterial {
         /// *Recommended Curve*.
         recommended_curve: Enumerated<RecommendedCurve>,
         /// *D*.
-        d: Vec<u8>,
+        d: Secret<Vec<u8>>,
     },
     /// *Transparent EC Public Key*.
     TransparentEcPublicKey {
@@ -672,9 +675,9 @@ pub enum KeyMaterial {
     /// expanded key, or both. KMIP 3.0.
     SeedPrivateKey {
         /// *Seed*.
-        seed: Option<Vec<u8>>,
+        seed: Option<Secret<Vec<u8>>>,
         /// *Key*.
-        key: Option<Vec<u8>>,
+        key: Option<Secret<Vec<u8>>>,
     },
     /// The fields of a structure in a format this library has no layout for
     /// (a vendor format), kept as received.
@@ -790,8 +793,8 @@ impl KeyMaterial {
     }
 
     fn decode(item: &Ttlv, format: Enumerated<KeyFormatType>, version: Version) -> Result<Self> {
-        if let Value::ByteString(value) = &item.value {
-            return Ok(KeyMaterial::Bytes(value.clone()));
+        if matches!(item.value, Value::ByteString(_)) {
+            return fields::bytes(item).map(KeyMaterial::Bytes);
         }
         let mut material = Reader::new(item, Tag::KeyMaterial, version)?;
         let Some(format) = format.known() else {
@@ -1012,13 +1015,13 @@ impl Item for KeyInformation {
 #[derive(Clone, PartialEq, Eq)]
 pub struct PasswordCredential {
     /// *Password*.
-    pub password: Option<String>,
+    pub password: Option<Secret<String>>,
     /// *Password Salt*.
     pub password_salt: Option<Vec<u8>>,
     /// *Password Salt Algorithm*.
     pub password_salt_algorithm: Option<Enumerated<CryptographicAlgorithm>>,
     /// *Salted Password*.
-    pub salted_password: Option<Vec<u8>>,
+    pub salted_password: Option<Secret<Vec<u8>>>,
     /// *Iteration Count*.
     pub iteration_count: Option<i32>,
 }
@@ -1141,7 +1144,7 @@ pub struct OtpCredential {
     /// *OTP Serial*.
     pub otp_serial: Option<String>,
     /// *OTP Seed*.
-    pub otp_seed: Option<Vec<u8>>,
+    pub otp_seed: Option<Secret<Vec<u8>>>,
     /// *OTP Interval*, in seconds.
     pub otp_interval: Option<u32>,
     /// *OTP Digits*.
@@ -1210,9 +1213,9 @@ pub struct HashedPasswordCredential {
     /// *Hashing Algorithm*.
     pub hashing_algorithm: Option<Enumerated<HashingAlgorithm>>,
     /// *Hashed Username Password*: the hash of username then password.
-    pub hashed_username_password: Vec<u8>,
+    pub hashed_username_password: Secret<Vec<u8>>,
     /// *Hashed Password Username*: the hash of password then username.
-    pub hashed_password_username: Vec<u8>,
+    pub hashed_password_username: Secret<Vec<u8>>,
 }
 
 impl Item for HashedPasswordCredential {

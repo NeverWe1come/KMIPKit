@@ -1,0 +1,79 @@
+# Secrets in memory
+
+Freeing memory does not clear it. A key that the library held in a `Vec<u8>`
+stays in the process until something else overwrites it, and can end up in a
+core dump, in swap, or in the answer to a bug that reads memory it should not.
+KMIPKit overwrites with zeros the memory it controls that may hold a secret,
+using the [`zeroize`](https://docs.rs/zeroize) crate so that the compiler
+cannot optimize the write away. The reasons are in
+[decision 0011](decisions/0011-erase-secrets-with-zeroize.md).
+
+This reduces how long a secret lives in memory. It does not make the process
+safe to inspect while it runs: see [What is not erased](#what-is-not-erased).
+
+## What is erased, and when
+
+| Where | What | How |
+|---|---|---|
+| `protocol` types | The fields listed below | They are `Secret<Vec<u8>>` or `Secret<String>` (`src/secret.rs`), erased when dropped. |
+| `ttlv` | Every Byte String, Big Integer and string of every tree | `impl Drop for Value`. A tree cannot tell a key from a certificate, so it erases them all. |
+| `ttlv::encode` | — | Allocates the buffer once, at its final size: a buffer that grows leaves copies behind. |
+| `client` | The encoded request and the encoded response | `Zeroizing<Vec<u8>>` in `Client::exchange`. |
+| `s2c` | The encoded request received from the server | `Zeroizing<Vec<u8>>` in `s2c::serve`. |
+| `transport` | What is written to the connection; the JSON or XML text received | `Encoding::write` returns `Zeroizing`; `Encoding::read` erases the text. |
+| `transport` | The PEM data and PKCS#12 archive of the TLS identity, and its password | `Zeroizing` in `TlsConfig` and `ListenerConfig`, and in every copy read from them. |
+
+### The secret fields
+
+A field is a `Secret` if its **tag** can hold a secret, whoever sends it:
+
+| Type | Fields |
+|---|---|
+| `KeyMaterial` | `Bytes`; the private numbers of the transparent keys (`key`, `x`, `d`, `private_exponent`, `p` and `q` of RSA, `prime_exponent_p`, `prime_exponent_q`, `crt_coefficient`); `seed` and `key` of *Seed Private Key*. Public numbers and domain parameters are plain `Vec<u8>`. |
+| `OpaqueObject` | `opaque_data_value` |
+| `PasswordCredential`, `OtpCredential`, `HashedPasswordCredential` | `password`, `salted_password`, `otp_seed`, both hashes |
+| `Credential`, `Ticket` | every `password`, `one_time_password`, `hashed_password`, `ticket_value` |
+| `Data` and every *Data* field of a payload | the data of *Encrypt*, *Decrypt*, *Sign*, *MAC*, *Hash*, *RNG Retrieve*, *RNG Seed*, *Encapsulate*, *Decapsulate*... in both directions. A ciphertext is erased too: the tag does not say which it is. |
+| `DerivationParameters` | `derivation_data` |
+| `CreateKeyPairRequest` | `seed` |
+| `Pkcs11Request`, `Pkcs11Response` | the input and output parameters (they can carry a PIN) |
+
+Wrapped key values, initialization vectors, signatures, MACs, salts,
+certificates and correlation values are not secrets and stay `Vec<u8>`.
+
+When you add a field, use `SecretByteString` instead of `ByteString` in the
+layout (or `Secret<...>` as the field type in hand-written code;
+`fields::bytes` and `fields::text` return whichever the field is) if its tag
+is in this table or belongs in it, and add it here.
+
+## Using a `Secret`
+
+```rust
+let key = client.get(&id).send()?.object;      // erased when `key` is dropped
+let bytes: &[u8] = key.key_bytes().unwrap();   // borrow: no copy
+
+let plaintext = client.decrypt(&id, ciphertext).send()?.data.unwrap();
+plaintext.len();                               // reads like a Vec<u8>
+let copy = plaintext.to_vec();                 // a copy: yours to erase
+```
+
+A `Secret` dereferences to the value inside, cannot be moved out of, prints
+as `<redacted>` and compares in constant time. Anything that takes
+`impl Into<Secret<Vec<u8>>>` accepts a `Vec<u8>` (which it takes over and
+erases) or a slice or array (which it copies: the original is the caller's).
+
+## What is not erased
+
+- **Copies the application makes**: `to_vec()`, `clone()` of the inner value,
+  the slice or array a `Secret` was built from.
+- **OpenSSL's memory**: TLS records and the parsed private key. OpenSSL
+  cleanses its own buffers when it frees them.
+- **JSON and XML**: the text is built in strings that grow, and parsed by
+  `serde_json` and `roxmltree`, which keep their own copies. The final text
+  is erased; those intermediate copies are not. Use TTLV where this matters.
+- **HTTPS**: the buffer of the HTTP reader (8 KiB of the last message read).
+- **Strings that are not secrets by type** but could be by content, outside
+  a TTLV tree: for example a *Name* attribute. Inside a tree they are erased.
+- **The stack and registers**, and anything the operating system copied
+  (swap, hibernation). Lock memory or disable swap and core dumps at the
+  deployment level if the threat model needs it.

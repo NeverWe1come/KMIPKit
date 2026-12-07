@@ -22,6 +22,8 @@ fn bytes(parts: &[&[u8]]) -> Vec<u8> {
 fn assert_wire(item: &Ttlv, expected: &[u8]) {
     let encoded = encode(item).unwrap();
     assert_eq!(encoded, expected, "encoding of {item:?}");
+    // A buffer that grows leaves copies that nothing erases.
+    assert_eq!(encoded.capacity(), encoded.len(), "allocated once");
     assert_eq!(&decode(expected).unwrap(), item, "decoding of {item:?}");
 }
 

@@ -10,8 +10,11 @@
 //! return an empty payload then.
 
 use super::Data;
+use crate::Secret;
 use crate::protocol::attributes::CryptographicParameters;
-use crate::protocol::layout::{Boolean, ByteString, Enumerate, Optional, Target, Typed};
+use crate::protocol::layout::{
+    Boolean, ByteString, Enumerate, Optional, SecretByteString, Target, Typed,
+};
 use crate::protocol::{Enumerated, Identifier};
 use crate::spec::ValidityIndicator;
 
@@ -60,7 +63,7 @@ payload! {
         pub validity_indicator: Option<Enumerated<ValidityIndicator>> = Optional<Enumerate<ValidityIndicator>>[ValidityIndicator],
         /// *Data* recovered from the signature, for signature schemes with
         /// recovery.
-        pub data: Option<Vec<u8>> = Optional<ByteString>[Data],
+        pub data: Option<Secret<Vec<u8>>> = Optional<SecretByteString>[Data],
         /// *Correlation Value*: to give in the next request of a multi-part
         /// operation.
         pub correlation_value: Option<Vec<u8>> = Optional<ByteString>[CorrelationValue],

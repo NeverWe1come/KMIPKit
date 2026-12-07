@@ -5,8 +5,9 @@
 //! requests (*Init Indicator*, *Correlation Value*, *Final Indicator*).
 
 use super::Data;
+use crate::Secret;
 use crate::protocol::attributes::CryptographicParameters;
-use crate::protocol::layout::{Boolean, ByteString, Optional, Required, Typed};
+use crate::protocol::layout::{Boolean, ByteString, Optional, Required, SecretByteString, Typed};
 
 payload! {
     /// The request payload of *Hash*.
@@ -34,7 +35,7 @@ payload! {
     #[derive(Default)]
     pub struct HashResponse in ResponsePayload {
         /// *Data*: the digest.
-        pub data: Option<Vec<u8>> = Optional<ByteString>[Data],
+        pub data: Option<Secret<Vec<u8>>> = Optional<SecretByteString>[Data],
         /// *Correlation Value*: to give in the next request of a multi-part
         /// operation.
         pub correlation_value: Option<Vec<u8>> = Optional<ByteString>[CorrelationValue],

@@ -195,6 +195,7 @@ dependencies = [
  "openssl",
  "roxmltree",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]

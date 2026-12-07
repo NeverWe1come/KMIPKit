@@ -55,6 +55,8 @@ functions (KMIP §10.1 in all three versions).
   (the encoder always writes zeros).
 - **Bounded:** `Limits` caps message size (16 MiB) and nesting depth (64) by
   default; `message_length` reads a header to frame messages on a stream.
+- **Erased:** dropping a `Value` overwrites its bytes and text with zeros,
+  and `encode` allocates its buffer once. See [secrets.md](secrets.md).
 - **Version-agnostic:** it accepts every item type, including the KMIP 3.0
   ones. Whether an item type or tag is valid for the negotiated version is
   checked by `protocol`.

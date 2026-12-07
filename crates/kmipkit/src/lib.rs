@@ -24,15 +24,18 @@
 //! - [`transport`]: moving encoded messages to a server (TLS and HTTPS).
 //! - [`client`]: the fluent client applications use.
 //! - [`s2c`]: answering the requests a server sends to a client.
+//! - [`secret`]: values that are erased from memory when dropped.
 
 pub mod client;
 pub mod codec;
 pub mod protocol;
 pub mod s2c;
+pub mod secret;
 pub mod spec;
 pub mod transport;
 pub mod ttlv;
 pub mod version;
 
 pub use client::{Client, Error};
+pub use secret::Secret;
 pub use version::{Version, VersionSet};

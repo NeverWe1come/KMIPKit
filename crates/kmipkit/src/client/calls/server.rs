@@ -2,6 +2,7 @@
 //! and asynchronous requests.
 
 use super::Call;
+use crate::Secret;
 use crate::client::Client;
 use crate::protocol::credential::Ticket;
 use crate::protocol::operations::{
@@ -181,7 +182,7 @@ calls_for_tickets!(LoginRequest, DelegatedLoginRequest);
 impl Call<'_, Pkcs11Request> {
     /// Gives the input parameters of the function, encoded as the PKCS#11
     /// profile says.
-    pub fn input(mut self, parameters: impl Into<Vec<u8>>) -> Self {
+    pub fn input(mut self, parameters: impl Into<Secret<Vec<u8>>>) -> Self {
         self.request.input_parameters = Some(parameters.into());
         self
     }

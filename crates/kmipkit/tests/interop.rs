@@ -72,7 +72,7 @@ fn connect() -> Client {
     if let Some(username) = variable("USERNAME") {
         builder = builder.credential(Credential::UsernameAndPassword {
             username,
-            password: variable("PASSWORD"),
+            password: variable("PASSWORD").map(Into::into),
         });
     }
     let client = builder
@@ -233,7 +233,7 @@ fn the_server_encrypts_and_decrypts() {
         .send()
         .expect("Encrypt");
     let ciphertext = encrypted.data.expect("ciphertext");
-    assert_ne!(ciphertext, plaintext);
+    assert_ne!(ciphertext, plaintext.into());
 
     let mut decrypt = client.decrypt(&id, ciphertext).parameters(gcm());
     if let Some(iv) = encrypted.iv_counter_nonce {
@@ -243,6 +243,6 @@ fn the_server_encrypts_and_decrypts() {
         decrypt = decrypt.tag(tag);
     }
     let decrypted = decrypt.send().expect("Decrypt");
-    assert_eq!(decrypted.data.as_deref(), Some(&plaintext[..]));
+    assert_eq!(decrypted.data, Some(plaintext.into()));
     clean_up(&mut client, &id);
 }

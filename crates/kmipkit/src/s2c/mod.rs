@@ -43,6 +43,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use zeroize::Zeroizing;
+
 use crate::Version;
 use crate::protocol::Enumerated;
 use crate::protocol::message::{
@@ -138,6 +140,8 @@ pub fn serve(
     handler: &mut dyn Handler,
 ) -> Result<End, transport::Error> {
     while let Some(request) = connection.receive()? {
+        // Erased when dropped: a Put carries an object.
+        let request = Zeroizing::new(request);
         let reply = respond(handler, &request, now());
         connection.reply(&reply.message)?;
         if reply.role == EndpointRole::Client {

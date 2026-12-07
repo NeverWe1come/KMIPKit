@@ -29,7 +29,7 @@ fn call_everything(client: &mut Client) {
     let parameters = CryptographicParameters::default;
     let ticket = Ticket {
         ticket_type: TicketType::Login.into(),
-        ticket_value: vec![1],
+        ticket_value: vec![1].into(),
     };
     let reason = RevocationReason {
         code: RevocationReasonCode::KeyCompromise.into(),

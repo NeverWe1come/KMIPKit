@@ -107,8 +107,8 @@ impl ListenerConfig {
         key: impl Into<Vec<u8>>,
     ) -> ListenerConfig {
         self.identity = Some(Identity::Pem {
-            certificates: Pem::Bytes(certificates.into()),
-            key: Pem::Bytes(key.into()),
+            certificates: Pem::bytes(certificates),
+            key: Pem::bytes(key),
         });
         self
     }
@@ -119,10 +119,7 @@ impl ListenerConfig {
         archive: impl Into<Vec<u8>>,
         password: impl Into<String>,
     ) -> ListenerConfig {
-        self.identity = Some(Identity::Pkcs12 {
-            archive: archive.into(),
-            password: password.into(),
-        });
+        self.identity = Some(Identity::pkcs12(archive, password));
         self
     }
 
@@ -136,7 +133,7 @@ impl ListenerConfig {
     /// Accepts servers whose certificate is signed by an authority in this
     /// PEM data. May be called several times.
     pub fn ca_pem(mut self, pem: impl Into<Vec<u8>>) -> ListenerConfig {
-        self.authorities.push(Pem::Bytes(pem.into()));
+        self.authorities.push(Pem::bytes(pem));
         self
     }
 

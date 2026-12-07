@@ -2,13 +2,15 @@
 //!
 //! Specification: *Operations Data Structures* (KMIP 2.0, 2.1 and 3.0).
 
+use crate::Secret;
 use std::fmt;
 
 use crate::Version;
 use crate::protocol::attributes::{Attribute, CryptographicParameters};
 use crate::protocol::fields::{self, Item, Reader, Result, Writer};
 use crate::protocol::layout::{
-    Attributes, ByteString, Enumerate, Integer, Optional, Repeated, Required, Typed,
+    Attributes, ByteString, Enumerate, Integer, Optional, Repeated, Required, SecretByteString,
+    Typed,
 };
 use crate::protocol::objects::KeyInformation;
 use crate::protocol::{Enumerated, Error, Identifier};
@@ -197,7 +199,7 @@ impl Item for KeyWrappingSpecification {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Data {
     /// The data.
-    Bytes(Vec<u8>),
+    Bytes(Secret<Vec<u8>>),
     /// The output of the most recent operation of this kind in the batch
     /// (the *Data* enumeration).
     OutputOf(Enumerated<spec::Data>),
@@ -206,22 +208,16 @@ pub enum Data {
     Index(i32),
 }
 
-impl From<Vec<u8>> for Data {
-    fn from(bytes: Vec<u8>) -> Data {
-        Data::Bytes(bytes)
-    }
-}
-
-impl From<&[u8]> for Data {
-    fn from(bytes: &[u8]) -> Data {
-        Data::Bytes(bytes.to_vec())
+impl<T: Into<Secret<Vec<u8>>>> From<T> for Data {
+    fn from(bytes: T) -> Data {
+        Data::Bytes(bytes.into())
     }
 }
 
 impl Item for Data {
     fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         match self {
-            Data::Bytes(bytes) => fields::item(tag, Value::ByteString(bytes.clone()), version),
+            Data::Bytes(bytes) => fields::item(tag, Value::ByteString(bytes.to_vec()), version),
             Data::OutputOf(operation) => fields::enumeration_item(tag, *operation, version),
             Data::Index(index) => fields::item(tag, Value::Integer(*index), version),
         }
@@ -229,7 +225,7 @@ impl Item for Data {
 
     fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<Data> {
         match &item.value {
-            Value::ByteString(bytes) => Ok(Data::Bytes(bytes.clone())),
+            Value::ByteString(_) => fields::bytes(item).map(Data::Bytes),
             Value::Enumeration(operation) => Ok(Data::OutputOf(Enumerated::from_value(*operation))),
             Value::Integer(index) => Ok(Data::Index(*index)),
             _ => Err(fields::wrong_type(item, ItemType::ByteString)),
@@ -259,7 +255,7 @@ structure! {
         pub initialization_vector: Option<Vec<u8>> = Optional<ByteString>[InitializationVector],
         /// *Derivation Data*: data to derive from, unless it is in secret
         /// data objects named by the request.
-        pub derivation_data: Vec<Vec<u8>> = Repeated<ByteString>[DerivationData],
+        pub derivation_data: Vec<Secret<Vec<u8>>> = Repeated<SecretByteString>[DerivationData],
         /// *Salt*, for PBKDF2.
         pub salt: Option<Vec<u8>> = Optional<ByteString>[Salt],
         /// *Iteration Count*, for PBKDF2.

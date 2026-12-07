@@ -267,10 +267,11 @@ pub(crate) fn interval(item: &Ttlv) -> Result<u32> {
     }
 }
 
-/// A big integer: big-endian two's complement bytes.
-pub(crate) fn big_integer(item: &Ttlv) -> Result<Vec<u8>> {
+/// A big integer: big-endian two's complement bytes, as a `Vec<u8>` or a
+/// [`Secret`](crate::Secret); the field it is read into decides.
+pub(crate) fn big_integer<B: From<Vec<u8>>>(item: &Ttlv) -> Result<B> {
     match &item.value {
-        Value::BigInteger(value) => Ok(value.clone()),
+        Value::BigInteger(value) => Ok(value.clone().into()),
         _ => Err(wrong_type(item, ItemType::BigInteger)),
     }
 }
@@ -298,16 +299,20 @@ pub(crate) fn extension_enumeration(item: &Ttlv) -> Result<u32> {
     }
 }
 
-pub(crate) fn text(item: &Ttlv) -> Result<String> {
+/// Text, as a `String` or a [`Secret`](crate::Secret); the field it is read
+/// into decides.
+pub(crate) fn text<S: From<String>>(item: &Ttlv) -> Result<S> {
     match &item.value {
-        Value::TextString(value) => Ok(value.clone()),
+        Value::TextString(value) => Ok(value.clone().into()),
         _ => Err(wrong_type(item, ItemType::TextString)),
     }
 }
 
-pub(crate) fn bytes(item: &Ttlv) -> Result<Vec<u8>> {
+/// Bytes, as a `Vec<u8>` or a [`Secret`](crate::Secret); the field they are
+/// read into decides.
+pub(crate) fn bytes<B: From<Vec<u8>>>(item: &Ttlv) -> Result<B> {
     match &item.value {
-        Value::ByteString(value) => Ok(value.clone()),
+        Value::ByteString(value) => Ok(value.clone().into()),
         _ => Err(wrong_type(item, ItemType::ByteString)),
     }
 }

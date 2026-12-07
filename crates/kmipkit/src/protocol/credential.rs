@@ -12,6 +12,7 @@
 //!
 //! `Debug` output never shows passwords, hashes or ticket values.
 
+use crate::Secret;
 use std::fmt;
 
 use super::fields::{self, Reader, Result, Writer};
@@ -28,14 +29,14 @@ pub enum Credential {
         /// *Username*.
         username: String,
         /// *Password*.
-        password: Option<String>,
+        password: Option<Secret<String>>,
     },
     /// *Device*: identifies a device rather than a person.
     Device {
         /// *Device Serial Number*.
         device_serial_number: Option<String>,
         /// *Password*.
-        password: Option<String>,
+        password: Option<Secret<String>>,
         /// *Device Identifier*.
         device_identifier: Option<String>,
         /// *Network Identifier*.
@@ -61,9 +62,9 @@ pub enum Credential {
         /// *Username*.
         username: String,
         /// *Password*.
-        password: Option<String>,
+        password: Option<Secret<String>>,
         /// *One Time Password*.
-        one_time_password: String,
+        one_time_password: Secret<String>,
     },
     /// *Hashed Password*.
     HashedPassword {
@@ -76,7 +77,7 @@ pub enum Credential {
         /// *Hashing Algorithm*; SHA-256 if absent.
         hashing_algorithm: Option<Enumerated<HashingAlgorithm>>,
         /// *Hashed Password*.
-        hashed_password: Vec<u8>,
+        hashed_password: Secret<Vec<u8>>,
     },
     /// *Ticket*: a ticket obtained from a previous *Login*.
     Ticket(Ticket),
@@ -96,7 +97,7 @@ pub struct Ticket {
     /// *Ticket Type*.
     pub ticket_type: Enumerated<TicketType>,
     /// *Ticket Value*.
-    pub ticket_value: Vec<u8>,
+    pub ticket_value: Secret<Vec<u8>>,
 }
 
 /// A *Nonce*: issued by the server in a response header and returned by the
@@ -130,13 +131,12 @@ impl Credential {
         let mut credential = Writer::new(Tag::Credential, version)?;
         credential.put_enumeration(Tag::CredentialType, self.credential_type())?;
         let mut value = Writer::new(Tag::CredentialValue, version)?;
-        let text = |text: &String| Value::TextString(text.clone());
-        let optional_text = |text: &Option<String>| text.clone().map(Value::TextString);
+        let text = |text: &str| Value::TextString(text.to_string());
         let optional_bytes = |bytes: &Option<Vec<u8>>| bytes.clone().map(Value::ByteString);
         match self {
             Credential::UsernameAndPassword { username, password } => {
                 value.put(Tag::Username, text(username))?;
-                value.put_optional(Tag::Password, optional_text(password))?;
+                value.put_optional(Tag::Password, password.as_deref().map(|p| text(p)))?;
             }
             Credential::Device {
                 device_serial_number,
@@ -146,12 +146,24 @@ impl Credential {
                 machine_identifier,
                 media_identifier,
             } => {
-                value.put_optional(Tag::DeviceSerialNumber, optional_text(device_serial_number))?;
-                value.put_optional(Tag::Password, optional_text(password))?;
-                value.put_optional(Tag::DeviceIdentifier, optional_text(device_identifier))?;
-                value.put_optional(Tag::NetworkIdentifier, optional_text(network_identifier))?;
-                value.put_optional(Tag::MachineIdentifier, optional_text(machine_identifier))?;
-                value.put_optional(Tag::MediaIdentifier, optional_text(media_identifier))?;
+                value.put_optional(
+                    Tag::DeviceSerialNumber,
+                    device_serial_number.as_deref().map(text),
+                )?;
+                value.put_optional(Tag::Password, password.as_deref().map(|p| text(p)))?;
+                value.put_optional(
+                    Tag::DeviceIdentifier,
+                    device_identifier.as_deref().map(text),
+                )?;
+                value.put_optional(
+                    Tag::NetworkIdentifier,
+                    network_identifier.as_deref().map(text),
+                )?;
+                value.put_optional(
+                    Tag::MachineIdentifier,
+                    machine_identifier.as_deref().map(text),
+                )?;
+                value.put_optional(Tag::MediaIdentifier, media_identifier.as_deref().map(text))?;
             }
             Credential::Attestation {
                 nonce,
@@ -176,7 +188,7 @@ impl Credential {
                 one_time_password,
             } => {
                 value.put(Tag::Username, text(username))?;
-                value.put_optional(Tag::Password, optional_text(password))?;
+                value.put_optional(Tag::Password, password.as_deref().map(|p| text(p)))?;
                 value.put(Tag::OneTimePassword, text(one_time_password))?;
             }
             Credential::HashedPassword {
@@ -190,7 +202,7 @@ impl Credential {
                 value.put_optional_enumeration(Tag::HashingAlgorithm, *hashing_algorithm)?;
                 value.put(
                     Tag::HashedPassword,
-                    Value::ByteString(hashed_password.clone()),
+                    Value::ByteString(hashed_password.to_vec()),
                 )?;
             }
             Credential::Ticket(ticket) => value.put_item(ticket.encode(version)?),
@@ -224,7 +236,6 @@ impl Credential {
             });
         };
         let mut value = Reader::new(raw, Tag::CredentialValue, version)?;
-        let mut optional_text = |tag| value.optional(tag).map(fields::text).transpose();
         let decoded = match known {
             CredentialType::UsernameAndPassword => Credential::UsernameAndPassword {
                 username: fields::text(value.required(Tag::Username)?)?,
@@ -233,14 +244,21 @@ impl Credential {
                     .map(fields::text)
                     .transpose()?,
             },
-            CredentialType::Device => Credential::Device {
-                device_serial_number: optional_text(Tag::DeviceSerialNumber)?,
-                password: optional_text(Tag::Password)?,
-                device_identifier: optional_text(Tag::DeviceIdentifier)?,
-                network_identifier: optional_text(Tag::NetworkIdentifier)?,
-                machine_identifier: optional_text(Tag::MachineIdentifier)?,
-                media_identifier: optional_text(Tag::MediaIdentifier)?,
-            },
+            CredentialType::Device => {
+                let password = value
+                    .optional(Tag::Password)
+                    .map(fields::text)
+                    .transpose()?;
+                let mut optional_text = |tag| value.optional(tag).map(fields::text).transpose();
+                Credential::Device {
+                    device_serial_number: optional_text(Tag::DeviceSerialNumber)?,
+                    password,
+                    device_identifier: optional_text(Tag::DeviceIdentifier)?,
+                    network_identifier: optional_text(Tag::NetworkIdentifier)?,
+                    machine_identifier: optional_text(Tag::MachineIdentifier)?,
+                    media_identifier: optional_text(Tag::MediaIdentifier)?,
+                }
+            }
             CredentialType::Attestation => Credential::Attestation {
                 nonce: Nonce::decode(value.required(Tag::Nonce)?, version)?,
                 attestation_type: fields::enumeration(value.required(Tag::AttestationType)?)?,
@@ -292,7 +310,7 @@ impl Ticket {
         ticket.put_enumeration(Tag::TicketType, self.ticket_type)?;
         ticket.put(
             Tag::TicketValue,
-            Value::ByteString(self.ticket_value.clone()),
+            Value::ByteString(self.ticket_value.to_vec()),
         )?;
         Ok(ticket.finish())
     }
@@ -340,8 +358,7 @@ impl Nonce {
     }
 }
 
-/// Shown in place of a secret in `Debug` output.
-pub(super) const REDACTED: &str = "<redacted>";
+pub(super) use crate::secret::REDACTED;
 
 impl fmt::Debug for Credential {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

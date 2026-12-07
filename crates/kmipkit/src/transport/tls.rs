@@ -35,6 +35,7 @@ use openssl::ssl::{
 };
 use openssl::x509::X509;
 use openssl::x509::store::{X509Store, X509StoreBuilder};
+use zeroize::Zeroizing;
 
 use super::{Encoding, Error, Responder, Transport};
 use crate::ttlv::Limits;
@@ -43,17 +44,25 @@ use crate::ttlv::Limits;
 pub const DEFAULT_PORT: u16 = 5696;
 
 /// PEM data, or the file to read it from when connecting.
+///
+/// The data can be a private key, so it is erased when dropped, in the
+/// configuration and in every copy read from it.
 #[derive(Clone)]
 pub(super) enum Pem {
     File(PathBuf),
-    Bytes(Vec<u8>),
+    Bytes(Zeroizing<Vec<u8>>),
 }
 
 impl Pem {
-    pub(super) fn read(&self) -> Result<Vec<u8>, Error> {
+    pub(super) fn bytes(pem: impl Into<Vec<u8>>) -> Pem {
+        Pem::Bytes(Zeroizing::new(pem.into()))
+    }
+
+    pub(super) fn read(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
         match self {
             Pem::Bytes(bytes) => Ok(bytes.clone()),
             Pem::File(path) => std::fs::read(path)
+                .map(Zeroizing::new)
                 .map_err(|e| Error::Configuration(format!("cannot read {}: {e}", path.display()))),
         }
     }
@@ -62,8 +71,14 @@ impl Pem {
 /// The certificate and private key the client presents to the server.
 #[derive(Clone)]
 pub(super) enum Identity {
-    Pem { certificates: Pem, key: Pem },
-    Pkcs12 { archive: Vec<u8>, password: String },
+    Pem {
+        certificates: Pem,
+        key: Pem,
+    },
+    Pkcs12 {
+        archive: Zeroizing<Vec<u8>>,
+        password: Zeroizing<String>,
+    },
 }
 
 /// How to open a TLS connection: whom to trust, who we are, how long to wait.
@@ -114,7 +129,7 @@ impl TlsConfig {
     /// Trusts the certificate authorities in PEM data, instead of the
     /// system's. May be called several times.
     pub fn ca_pem(mut self, pem: impl Into<Vec<u8>>) -> TlsConfig {
-        self.authorities.push(Pem::Bytes(pem.into()));
+        self.authorities.push(Pem::bytes(pem));
         self
     }
 
@@ -139,8 +154,8 @@ impl TlsConfig {
         key: impl Into<Vec<u8>>,
     ) -> TlsConfig {
         self.identity = Some(Identity::Pem {
-            certificates: Pem::Bytes(certificates.into()),
-            key: Pem::Bytes(key.into()),
+            certificates: Pem::bytes(certificates),
+            key: Pem::bytes(key),
         });
         self
     }
@@ -152,10 +167,7 @@ impl TlsConfig {
         archive: impl Into<Vec<u8>>,
         password: impl Into<String>,
     ) -> TlsConfig {
-        self.identity = Some(Identity::Pkcs12 {
-            archive: archive.into(),
-            password: password.into(),
-        });
+        self.identity = Some(Identity::pkcs12(archive, password));
         self
     }
 
@@ -280,6 +292,13 @@ pub(super) fn trust_store(authorities: &[Pem]) -> Result<X509Store, Error> {
 }
 
 impl Identity {
+    pub(super) fn pkcs12(archive: impl Into<Vec<u8>>, password: impl Into<String>) -> Identity {
+        Identity::Pkcs12 {
+            archive: Zeroizing::new(archive.into()),
+            password: Zeroizing::new(password.into()),
+        }
+    }
+
     /// Makes this the certificate and key a TLS context presents.
     pub(super) fn apply(&self, builder: &mut SslContextBuilder) -> Result<(), Error> {
         match self {

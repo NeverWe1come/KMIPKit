@@ -4,13 +4,14 @@
 //! Specification: *RNG Seed* in *Client-to-Server Operations* (KMIP 2.0, 2.1
 //! and 3.0). The same payloads in the three versions.
 
-use crate::protocol::layout::{ByteString, Integer, Required};
+use crate::Secret;
+use crate::protocol::layout::{Integer, Required, SecretByteString};
 
 payload! {
     /// The request payload of *RNG Seed*.
     pub struct RngSeedRequest in RequestPayload {
         /// *Data*: the seed material.
-        pub data: Vec<u8> = Required<ByteString>[Data],
+        pub data: Secret<Vec<u8>> = Required<SecretByteString>[Data],
     }
 }
 

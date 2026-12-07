@@ -4,9 +4,10 @@
 //! Specification: *Encapsulate* in *Client-to-Server Operations* (KMIP 3.0
 //! only).
 
+use crate::Secret;
 use crate::protocol::Identifier;
 use crate::protocol::attributes::{Attribute, CryptographicParameters};
-use crate::protocol::layout::{Attributes, ByteString, Optional, Required, Typed};
+use crate::protocol::layout::{Attributes, Optional, Required, SecretByteString, Typed};
 
 payload! {
     /// The request payload of *Encapsulate*.
@@ -29,6 +30,6 @@ payload! {
         /// *Unique Identifier* of the new secret data.
         pub unique_identifier: Identifier = Required<Typed<Identifier>>[UniqueIdentifier],
         /// *Data*: the encapsulated secret, to send to the peer.
-        pub data: Vec<u8> = Required<ByteString>[Data],
+        pub data: Secret<Vec<u8>> = Required<SecretByteString>[Data],
     }
 }

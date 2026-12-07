@@ -93,7 +93,7 @@ impl Item for Name {
                 name.finish()?;
                 Ok(decoded)
             }
-            Version::V3_0 => fields::text(item).map(Name::new),
+            Version::V3_0 => fields::text::<String>(item).map(Name::new),
         }
     }
 }
@@ -152,7 +152,7 @@ impl Item for RotateName {
                 name.finish()?;
                 Ok(decoded)
             }
-            Version::V3_0 => fields::text(item).map(RotateName::new),
+            Version::V3_0 => fields::text::<String>(item).map(RotateName::new),
         }
     }
 }

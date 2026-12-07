@@ -36,6 +36,8 @@ use std::fmt;
 pub use decode::{DecodeError, DecodeErrorKind, Limits, decode, decode_with, message_length};
 pub use encode::{EncodeError, encode};
 
+use zeroize::Zeroize;
+
 use crate::spec::{EXTENSION_TAGS, Enumeration, ItemType, Tag, UNUSED_TAGS};
 
 /// Length of an item header: 3 bytes of tag, 1 of type and 4 of length.
@@ -123,6 +125,30 @@ pub enum Value {
     Reference(String),
     /// A UTF-8 name reference (KMIP 3.0).
     NameReference(String),
+}
+
+impl Drop for Value {
+    /// Overwrites bytes and text with zeros before the memory is released.
+    ///
+    /// A tree cannot tell a key from a certificate, so every byte string, big
+    /// integer and string is wiped (see `docs/secrets.md`).
+    fn drop(&mut self) {
+        match self {
+            Value::BigInteger(bytes) | Value::ByteString(bytes) => bytes.zeroize(),
+            Value::TextString(text)
+            | Value::Identifier(text)
+            | Value::Reference(text)
+            | Value::NameReference(text) => text.zeroize(),
+            Value::Structure(_)
+            | Value::Integer(_)
+            | Value::LongInteger(_)
+            | Value::Enumeration(_)
+            | Value::Boolean(_)
+            | Value::DateTime(_)
+            | Value::Interval(_)
+            | Value::DateTimeExtended(_) => {}
+        }
+    }
 }
 
 impl Value {

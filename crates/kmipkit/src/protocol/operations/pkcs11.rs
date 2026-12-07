@@ -5,7 +5,10 @@
 //! parameters and the return codes are those of the PKCS#11 specification;
 //! this library carries them as numbers and bytes.
 
-use crate::protocol::layout::{ByteString, ExtensionEnumeration, Optional, Required, TextString};
+use crate::Secret;
+use crate::protocol::layout::{
+    ByteString, ExtensionEnumeration, Optional, Required, SecretByteString, TextString,
+};
 
 payload! {
     /// The request payload of *PKCS#11*.
@@ -20,7 +23,7 @@ payload! {
         /// session; the server gives it in its first response.
         pub correlation_value: Option<Vec<u8>> = Optional<ByteString>[CorrelationValue],
         /// *PKCS#11 Input Parameters*, encoded as the PKCS#11 profile says.
-        pub input_parameters: Option<Vec<u8>> = Optional<ByteString>[Pkcs11InputParameters],
+        pub input_parameters: Option<Secret<Vec<u8>>> = Optional<SecretByteString>[Pkcs11InputParameters],
     }
 }
 
@@ -39,7 +42,7 @@ payload! {
         /// session; the server gives it in its first response.
         pub correlation_value: Option<Vec<u8>> = Optional<ByteString>[CorrelationValue],
         /// *PKCS#11 Output Parameters*, encoded as the PKCS#11 profile says.
-        pub output_parameters: Option<Vec<u8>> = Optional<ByteString>[Pkcs11OutputParameters],
+        pub output_parameters: Option<Secret<Vec<u8>>> = Optional<SecretByteString>[Pkcs11OutputParameters],
         /// *PKCS#11 Return Code*: a `CK_RV` value.
         pub return_code: u32 = Required<ExtensionEnumeration>[Pkcs11ReturnCode],
     }

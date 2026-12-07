@@ -5,6 +5,7 @@
 //! `&[u8]` is accepted wherever a [`Data`] is.
 
 use super::Call;
+use crate::Secret;
 use crate::client::Client;
 use crate::protocol::Identifier;
 use crate::protocol::attributes::CryptographicParameters;
@@ -125,7 +126,7 @@ impl Client {
 
     /// *RNG Seed*: gives the server's random number generator more seed
     /// material.
-    pub fn rng_seed(&mut self, seed: impl Into<Vec<u8>>) -> Call<'_, RngSeedRequest> {
+    pub fn rng_seed(&mut self, seed: impl Into<Secret<Vec<u8>>>) -> Call<'_, RngSeedRequest> {
         self.call(RngSeedRequest { data: seed.into() })
     }
 
@@ -147,7 +148,7 @@ impl Client {
     pub fn decapsulate(
         &mut self,
         unique_identifier: impl Into<Identifier>,
-        encapsulated: impl Into<Vec<u8>>,
+        encapsulated: impl Into<Secret<Vec<u8>>>,
     ) -> Call<'_, DecapsulateRequest> {
         self.call(DecapsulateRequest {
             unique_identifier: unique_identifier.into(),

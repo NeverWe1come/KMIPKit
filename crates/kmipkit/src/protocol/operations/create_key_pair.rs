@@ -4,9 +4,12 @@
 //! Specification: *Create Key Pair* in *Client-to-Server Operations* (KMIP
 //! 2.0, 2.1 and 3.0). KMIP 3.0 adds the *Seed*.
 
+use crate::Secret;
 use crate::protocol::Identifier;
 use crate::protocol::attributes::Attribute;
-use crate::protocol::layout::{Attributes, ByteString, Optional, Required, StorageMasks, Typed};
+use crate::protocol::layout::{
+    Attributes, Optional, Required, SecretByteString, StorageMasks, Typed,
+};
 use crate::spec::ProtectionStorageMask;
 
 payload! {
@@ -28,7 +31,7 @@ payload! {
         pub public_protection_storage_masks: Option<Vec<ProtectionStorageMask>> = Optional<StorageMasks>[PublicProtectionStorageMasks],
         /// *Seed* to generate the keys from, for algorithms that allow it.
         /// KMIP 3.0.
-        pub seed: Option<Vec<u8>> = Optional<ByteString>[Seed],
+        pub seed: Option<Secret<Vec<u8>>> = Optional<SecretByteString>[Seed],
     }
 }
 

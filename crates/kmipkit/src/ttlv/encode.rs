@@ -9,10 +9,44 @@ use crate::spec::Enumeration;
 ///
 /// Fails only if the tree is deeper than [`Limits::default`] allows or an item
 /// is longer than the 4-byte length field can express.
+///
+/// The buffer is allocated once, at its final size: a buffer that grows
+/// leaves copies of what it held, which nothing could erase afterwards.
 pub fn encode(item: &Ttlv) -> Result<Vec<u8>, EncodeError> {
-    let mut out = Vec::new();
-    write_item(&mut out, item, 1, Limits::default().max_depth)?;
+    let length = encoded_length(item, 1, Limits::default().max_depth)?;
+    let mut out = Vec::with_capacity(length);
+    write_item(&mut out, item)?;
+    debug_assert_eq!(out.len(), length);
     Ok(out)
+}
+
+/// The number of bytes `item` takes when encoded, padding included. Fails
+/// if it is nested deeper than `max_depth`.
+fn encoded_length(item: &Ttlv, depth: usize, max_depth: usize) -> Result<usize, EncodeError> {
+    if depth > max_depth {
+        return Err(EncodeError::TooDeep { max_depth });
+    }
+    let value = match &item.value {
+        Value::Structure(children) => {
+            let mut total = 0;
+            for child in children {
+                total += encoded_length(child, depth + 1, max_depth)?;
+            }
+            total
+        }
+        Value::Integer(_) | Value::Enumeration(_) | Value::Interval(_) => 4,
+        Value::LongInteger(_)
+        | Value::DateTime(_)
+        | Value::DateTimeExtended(_)
+        | Value::Boolean(_) => 8,
+        Value::BigInteger(bytes) => bytes.len() + padding(bytes.len()),
+        Value::TextString(s)
+        | Value::Identifier(s)
+        | Value::Reference(s)
+        | Value::NameReference(s) => s.len(),
+        Value::ByteString(bytes) => bytes.len(),
+    };
+    Ok(HEADER_LEN + value + padding(value))
 }
 
 /// Error returned by [`encode`].
@@ -40,15 +74,8 @@ impl fmt::Display for EncodeError {
 
 impl std::error::Error for EncodeError {}
 
-fn write_item(
-    out: &mut Vec<u8>,
-    item: &Ttlv,
-    depth: usize,
-    max_depth: usize,
-) -> Result<(), EncodeError> {
-    if depth > max_depth {
-        return Err(EncodeError::TooDeep { max_depth });
-    }
+/// Appends `item`, whose depth [`encoded_length`] has already checked.
+fn write_item(out: &mut Vec<u8>, item: &Ttlv) -> Result<(), EncodeError> {
     let header_at = out.len();
     out.extend_from_slice(&item.tag.raw().to_be_bytes()[1..]);
     out.push(item_type_byte(&item.value));
@@ -58,7 +85,7 @@ fn write_item(
     match &item.value {
         Value::Structure(children) => {
             for child in children {
-                write_item(out, child, depth + 1, max_depth)?;
+                write_item(out, child)?;
             }
         }
         Value::Integer(v) => out.extend_from_slice(&v.to_be_bytes()),

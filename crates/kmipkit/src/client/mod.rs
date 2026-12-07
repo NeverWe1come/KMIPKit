@@ -39,6 +39,8 @@ pub use calls::Call;
 
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 use crate::Version;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
@@ -295,9 +297,11 @@ impl Client {
         let item = RequestBatchItem::new(O::OPERATION, request.encode(self.version)?);
         let mut message = RequestMessage::new(self.version, vec![item]);
         message.header.credentials = credentials.to_vec();
-        let bytes = ttlv::encode(&message.encode()?)?;
+        // Both encoded messages are erased when dropped, like the trees they
+        // are converted from and to: a request or a response can carry a key.
+        let bytes = Zeroizing::new(ttlv::encode(&message.encode()?)?);
 
-        let bytes = self.transport.exchange(&bytes)?;
+        let bytes = Zeroizing::new(self.transport.exchange(&bytes)?);
         let response = ResponseMessage::decode(&ttlv::decode_with(&bytes, &self.limits)?)?;
 
         let [item] = response.batch_items.as_slice() else {

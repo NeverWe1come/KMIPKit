@@ -9,9 +9,10 @@
 //! payload then.
 
 use super::Data;
+use crate::Secret;
 use crate::protocol::Identifier;
 use crate::protocol::attributes::CryptographicParameters;
-use crate::protocol::layout::{Boolean, ByteString, Optional, Target, Typed};
+use crate::protocol::layout::{Boolean, ByteString, Optional, SecretByteString, Target, Typed};
 
 payload! {
     /// The request payload of *Encrypt*.
@@ -53,7 +54,7 @@ payload! {
         /// for an ephemeral result.
         pub unique_identifier: Option<Identifier> = Optional<Typed<Identifier>>[UniqueIdentifier],
         /// *Data*: the ciphertext.
-        pub data: Option<Vec<u8>> = Optional<ByteString>[Data],
+        pub data: Option<Secret<Vec<u8>>> = Optional<SecretByteString>[Data],
         /// *IV/Counter/Nonce* the server generated, if it was asked to.
         pub iv_counter_nonce: Option<Vec<u8>> = Optional<ByteString>[IvCounterNonce],
         /// *Correlation Value*: to give in the next request of a multi-part

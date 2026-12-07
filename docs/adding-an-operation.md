@@ -50,6 +50,7 @@ structures; `register.rs` shows a payload written by hand.
    | Encoding `E` | Value `T` |
    |---|---|
    | `Integer`, `LongInteger`, `Interval`, `Boolean`, `TextString`, `ByteString`, `BigInteger`, `DateTime`, `DateTimeExtended` | the matching Rust type |
+   | `SecretByteString` | `Secret<Vec<u8>>`: a Byte String whose tag can hold a secret (*Data*, a seed...), erased from memory when dropped. See [secrets.md](secrets.md) |
    | `Enumerate<X>` | `Enumerated<X>`, for a generated enumeration `X` |
    | `ExtensionEnumeration` | `u32`, for enumerations KMIP does not list |
    | `BitMask<X>` | a generated mask `X` |

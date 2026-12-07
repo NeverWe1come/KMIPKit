@@ -36,9 +36,9 @@ use std::marker::PhantomData;
 use super::attributes::Attribute;
 use super::fields::{self, Item, Reader, Result, Writer};
 use super::{Enumerated, Error, Identifier};
-use crate::Version;
 use crate::spec::{self, Enumeration, Mask, Tag};
 use crate::ttlv::{Ttlv, Value};
+use crate::{Secret, Version};
 
 // --- How a value is encoded as one item -------------------------------------------
 
@@ -104,6 +104,21 @@ simple_encoding!(
 );
 simple_encoding!(TextString, String, TextString, fields::text);
 simple_encoding!(ByteString, Vec<u8>, ByteString, fields::bytes);
+
+/// A Byte String that holds a secret (see [`Secret`]).
+pub(crate) struct SecretByteString;
+
+impl Encoding for SecretByteString {
+    type Value = Secret<Vec<u8>>;
+
+    fn encode(value: &Secret<Vec<u8>>, tag: Tag, version: Version) -> Result<Ttlv> {
+        fields::item(tag, Value::ByteString(value.to_vec()), version)
+    }
+
+    fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<Secret<Vec<u8>>> {
+        fields::bytes(item)
+    }
+}
 
 /// An Enumeration with a table in the specification.
 pub(crate) struct Enumerate<T>(PhantomData<T>);
