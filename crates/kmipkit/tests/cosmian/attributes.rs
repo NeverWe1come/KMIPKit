@@ -1,0 +1,906 @@
+//! Attributes: for each one the server says it supports, whether a client
+//! can set it, read it back and find objects by it, or, for the ones only
+//! the server sets, whether the server sets it.
+
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::attributes::{
+    AlternativeName, ApplicationSpecificInformation, Attribute, CryptographicDomainParameters,
+    CryptographicParameters, Link, Name, RevocationReason, RotateName, UsageLimits,
+    VendorAttribute,
+};
+use kmipkit::protocol::objects::{Certificate, ManagedObject, OpaqueObject};
+use kmipkit::protocol::operations::{AttributeReference, GetAttributesRequest};
+use kmipkit::spec::{
+    AlternativeNameType, BlockCipherMode, CertificateType, CryptographicAlgorithm,
+    CryptographicUsageMask, Enumeration, KeyFormatType, LinkType, NistKeyType, ObjectType,
+    PaddingMethod, ProtectionLevel, ProtectionStorageMask, RecommendedCurve, RevocationReasonCode,
+    State, Tag, UsageLimitsUnit,
+};
+use kmipkit::ttlv::{Ttlv, Value};
+
+use super::harness::{Area, Checked, Fail, Outcome, Raw, Session, ensure};
+use super::kit::{self, cipher_usage};
+use super::local;
+use super::operations::self_signed;
+
+const AREA: Area = Area::Attribute;
+
+/// A date far in the future: 1 January 2100.
+const LATER: i64 = 4_102_444_800;
+
+pub fn run(s: &mut Session) {
+    set_by_the_client(s);
+    set_by_the_server(s);
+    special_cases(s);
+}
+
+/// How to ask for an attribute.
+fn reference(attribute: &Attribute) -> AttributeReference {
+    match attribute {
+        Attribute::Vendor(vendor) => AttributeReference::Vendor {
+            vendor_identification: vendor.vendor_identification.clone(),
+            attribute_name: vendor.attribute_name.clone(),
+        },
+        other => AttributeReference::Standard(other.tag()),
+    }
+}
+
+fn read(
+    s: &mut Session,
+    id: &Identifier,
+    reference: AttributeReference,
+) -> Checked<Vec<Attribute>> {
+    Ok(s.go("Get Attributes", |c| {
+        c.get_attributes(id).attribute(reference)
+    })?
+    .attributes)
+}
+
+/// Whether the object has the attribute with the value the client gave it.
+/// The server may add what it computes (the count of Usage Limits).
+fn has(found: &[Attribute], expected: &Attribute) -> bool {
+    found.iter().any(|attribute| match (attribute, expected) {
+        (Attribute::UsageLimits(found), Attribute::UsageLimits(expected)) => {
+            found.total == expected.total && found.unit == expected.unit
+        }
+        _ => attribute == expected,
+    })
+}
+
+fn expect_attribute(s: &mut Session, id: &Identifier, expected: &Attribute) -> Checked {
+    let found = match read(s, id, reference(expected)) {
+        Ok(found) => found,
+        Err(Fail(Outcome::Library { step, error })) => {
+            // The library cannot read the response: say whether the value
+            // is there, for the report, and keep the failure.
+            let request = GetAttributesRequest {
+                unique_identifier: Some(id.clone()),
+                attribute_references: vec![reference(expected)],
+            };
+            if let Ok(answer) = kit::send_tolerant(s, "Get Attributes", &request) {
+                s.note(format!(
+                    "read by hand, accepting the server's encoding, the value is {}",
+                    if has(&answer.attributes, expected) {
+                        "the one that was set"
+                    } else {
+                        "another"
+                    }
+                ));
+            }
+            return Err(Fail(Outcome::Library { step, error }));
+        }
+        Err(other) => return Err(other),
+    };
+    ensure(has(&found, expected), || {
+        if found.is_empty() {
+            "Get Attributes does not return the attribute".into()
+        } else {
+            format!("Get Attributes returns {found:?}")
+        }
+    })
+}
+
+/// When a client may set an attribute.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Settable {
+    /// When the object is created and later.
+    Always,
+    /// Only when the object is created.
+    AtCreation,
+}
+
+fn set_by_the_client(s: &mut Session) {
+    use Settable::{Always, AtCreation};
+    let attributes: Vec<(&str, Attribute, Settable)> = vec![
+        ("Activation Date", Attribute::ActivationDate(LATER), Always),
+        (
+            "Alternative Name",
+            Attribute::AlternativeName(AlternativeName {
+                value: "kmipkit-interop-alternative".into(),
+                name_type: AlternativeNameType::UninterpretedTextString.into(),
+            }),
+            Always,
+        ),
+        (
+            "Application Specific Information",
+            Attribute::ApplicationSpecificInformation(ApplicationSpecificInformation {
+                namespace: "kmipkit-interop".into(),
+                data: Some("application data".into()),
+            }),
+            Always,
+        ),
+        (
+            "Comment",
+            Attribute::Comment("a comment by kmipkit-interop".into()),
+            Always,
+        ),
+        (
+            "Contact Information",
+            Attribute::ContactInformation("kmipkit-interop@example.com".into()),
+            Always,
+        ),
+        (
+            "Cryptographic Parameters",
+            Attribute::CryptographicParameters(CryptographicParameters {
+                block_cipher_mode: Some(BlockCipherMode::Cbc.into()),
+                padding_method: Some(PaddingMethod::Pkcs5.into()),
+                ..CryptographicParameters::default()
+            }),
+            Always,
+        ),
+        (
+            "Cryptographic Usage Mask",
+            Attribute::CryptographicUsageMask(
+                CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::WRAP_KEY,
+            ),
+            AtCreation,
+        ),
+        (
+            "Deactivation Date",
+            Attribute::DeactivationDate(LATER + 86_400),
+            Always,
+        ),
+        (
+            "Description",
+            Attribute::Description("a description by kmipkit-interop".into()),
+            Always,
+        ),
+        ("Extractable", Attribute::Extractable(false), AtCreation),
+        (
+            "Link",
+            Attribute::Link(Link {
+                link_type: LinkType::ParentLink.into(),
+                linked_object: Identifier::from("kmipkit-interop-parent"),
+            }),
+            Always,
+        ),
+        (
+            "Name",
+            Attribute::Name(Name::new("kmipkit-interop-named")),
+            Always,
+        ),
+        (
+            "NIST Key Type",
+            Attribute::NistKeyType(NistKeyType::SymmetricDataEncryptionKey.into()),
+            Always,
+        ),
+        (
+            "Object Group",
+            Attribute::ObjectGroup("kmipkit-interop-group".into()),
+            Always,
+        ),
+        (
+            "PKCS#12 Friendly Name",
+            Attribute::Pkcs12FriendlyName("kmipkit-interop-friendly".into()),
+            Always,
+        ),
+        (
+            "Process Start Date",
+            Attribute::ProcessStartDate(LATER + 3_600),
+            Always,
+        ),
+        (
+            "Protect Stop Date",
+            Attribute::ProtectStopDate(LATER + 7_200),
+            Always,
+        ),
+        (
+            "Protection Level",
+            Attribute::ProtectionLevel(ProtectionLevel::High.into()),
+            Always,
+        ),
+        (
+            "Protection Period",
+            Attribute::ProtectionPeriod(86_400),
+            Always,
+        ),
+        (
+            "Protection Storage Mask",
+            Attribute::ProtectionStorageMask(
+                ProtectionStorageMask::SOFTWARE | ProtectionStorageMask::ON_SYSTEM,
+            ),
+            AtCreation,
+        ),
+        ("Quantum Safe", Attribute::QuantumSafe(true), Always),
+        ("Rotate Automatic", Attribute::RotateAutomatic(true), Always),
+        ("Rotate Interval", Attribute::RotateInterval(86_400), Always),
+        (
+            "Rotate Name",
+            Attribute::RotateName(RotateName::new("kmipkit-interop-rotated")),
+            Always,
+        ),
+        ("Rotate Offset", Attribute::RotateOffset(3_600), Always),
+        ("Sensitive", Attribute::Sensitive(true), Always),
+        (
+            "Usage Limits",
+            Attribute::UsageLimits(UsageLimits {
+                total: 1000,
+                count: None,
+                unit: UsageLimitsUnit::Object.into(),
+            }),
+            AtCreation,
+        ),
+        (
+            "Vendor Attribute",
+            Attribute::Vendor(VendorAttribute {
+                vendor_identification: "kmipkit".into(),
+                attribute_name: "interop".into(),
+                attribute_value: Some(Value::TextString("a vendor value".into())),
+            }),
+            Always,
+        ),
+    ];
+
+    for (row, attribute, settable) in attributes {
+        s.check(
+            AREA,
+            row,
+            "set with Create and read back",
+            &format!(
+                "Create (AES-256, the attribute {attribute:?}); Get Attributes (the attribute)"
+            ),
+            |s| {
+                let id = create_with(s, &attribute)?;
+                expect_attribute(s, &id, &attribute)
+            },
+        );
+        if settable == Settable::Always {
+            s.check(
+                AREA,
+                row,
+                "set on an existing object and read back",
+                &format!("Create (AES-256); Add Attribute ({attribute:?}); Get Attributes (the attribute)"),
+                |s| {
+                    let id = kit::create_aes(s, 256, cipher_usage())?;
+                    s.go("Add Attribute", |c| c.add_attribute(&id, attribute.clone()))?;
+                    expect_attribute(s, &id, &attribute)
+                },
+            );
+        }
+        s.check(
+            Area::Operation,
+            "Locate",
+            &format!("by {row}"),
+            &format!("Create (AES-256, the attribute {attribute:?}); Create another without it; Locate (the attribute)"),
+            |s| {
+                let with = create_with(s, &attribute)?;
+                let without = kit::create_aes(s, 256, cipher_usage())?;
+                let found = s
+                    .go("Locate", |c| c.locate().attribute(attribute.clone()))?
+                    .unique_identifiers;
+                ensure(found.contains(&with), || {
+                    format!("Locate does not find the object ({} others found)", found.len())
+                })?;
+                ensure(!found.contains(&without), || {
+                    "Locate also finds the object that does not have the attribute".into()
+                })
+            },
+        );
+    }
+}
+
+/// *Create*: an AES-256 key with this attribute.
+fn create_with(s: &mut Session, attribute: &Attribute) -> Checked<Identifier> {
+    let usage = match attribute {
+        Attribute::CryptographicUsageMask(_) => None,
+        _ => Some(cipher_usage()),
+    };
+    let created = s.go("Create", |c| {
+        let call = c.create_aes_key(256).attribute(attribute.clone());
+        match usage {
+            Some(usage) => call.usage(usage),
+            None => call,
+        }
+    })?;
+    s.track(&created.unique_identifier);
+    Ok(created.unique_identifier)
+}
+
+/// The object on which an attribute the server sets is read.
+#[derive(Clone, Copy)]
+enum Fixture {
+    /// A key just created.
+    NewKey,
+    /// A key created and activated.
+    ActiveKey,
+    /// A key revoked as compromised, with a Compromise Occurrence Date.
+    CompromisedKey,
+    /// A key revoked and destroyed.
+    DestroyedKey,
+    /// The key that replaced another in Re-key.
+    ReplacementKey,
+    /// The private key of an EC P-256 pair the server generated.
+    EcPrivateKey,
+    /// A registered X.509 certificate.
+    Certificate,
+    /// A certificate the server issued with Certify.
+    IssuedCertificate,
+    /// A registered opaque object.
+    OpaqueObject,
+}
+
+impl Fixture {
+    fn sent(self) -> &'static str {
+        match self {
+            Fixture::NewKey => "Create (AES-256)",
+            Fixture::ActiveKey => "Create (AES-256); Activate",
+            Fixture::CompromisedKey => {
+                "Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)"
+            }
+            Fixture::DestroyedKey => "Create (AES-256); Activate; Revoke; Destroy",
+            Fixture::ReplacementKey => "Create (AES-256); Activate; Re-key",
+            Fixture::EcPrivateKey => "Create Key Pair (EC, P-256)",
+            Fixture::Certificate => "Register (Certificate, X.509, self-signed here)",
+            Fixture::IssuedCertificate => "Create Key Pair (RSA-2048); Certify (self-signed)",
+            Fixture::OpaqueObject => "Register (Opaque Object)",
+        }
+    }
+
+    fn make(self, s: &mut Session) -> Checked<Identifier> {
+        match self {
+            Fixture::NewKey => kit::create_aes(s, 256, cipher_usage()),
+            Fixture::ActiveKey => kit::active_aes(s, 256, cipher_usage()),
+            Fixture::CompromisedKey => {
+                let id = kit::active_aes(s, 256, cipher_usage())?;
+                let reason = RevocationReason {
+                    code: RevocationReasonCode::KeyCompromise.into(),
+                    message: Some("kmipkit interoperability test".into()),
+                };
+                s.go("Revoke", |c| {
+                    c.revoke(&id, reason).compromised_at(1_700_000_000)
+                })?;
+                Ok(id)
+            }
+            Fixture::DestroyedKey => {
+                let id = kit::active_aes(s, 256, cipher_usage())?;
+                kit::revoke(s, &id, RevocationReasonCode::CessationOfOperation)?;
+                s.go("Destroy", |c| c.destroy(&id))?;
+                Ok(id)
+            }
+            Fixture::ReplacementKey => {
+                let old = kit::active_aes(s, 256, cipher_usage())?;
+                let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
+                s.track(&new);
+                Ok(new)
+            }
+            Fixture::EcPrivateKey => Ok(kit::create_key_pair(
+                s,
+                CryptographicAlgorithm::Ec,
+                Some(256),
+                Some(RecommendedCurve::P256.into()),
+                CryptographicUsageMask::SIGN,
+                CryptographicUsageMask::VERIFY,
+            )?
+            .0),
+            Fixture::Certificate => {
+                let der = local::ok(local::certificate(local::rsa(), CERTIFICATE_NAME))?;
+                kit::register(
+                    s,
+                    ManagedObject::Certificate(Certificate {
+                        certificate_type: CertificateType::X509.into(),
+                        certificate_value: der,
+                    }),
+                    Vec::new(),
+                )
+            }
+            Fixture::IssuedCertificate => Ok(self_signed(s, CERTIFICATE_NAME)?.0),
+            Fixture::OpaqueObject => kit::register(
+                s,
+                ManagedObject::OpaqueObject(OpaqueObject {
+                    opaque_data_type: OPAQUE_DATA_TYPE,
+                    opaque_data_value: kit::bytes(95, 64).into(),
+                }),
+                Vec::new(),
+            ),
+        }
+    }
+}
+
+const CERTIFICATE_NAME: &str = "kmipkit-interop-attributes";
+
+/// An extension value: the standard defines no Opaque Data Type.
+const OPAQUE_DATA_TYPE: u32 = 0x8000_0001;
+
+/// Whether the value the server set is the one it must be; `None` when any
+/// value will do.
+type Expected = Option<fn(&Attribute) -> bool>;
+
+fn set_by_the_server(s: &mut Session) {
+    use Fixture as F;
+    let attributes: Vec<(&str, Tag, Fixture, Expected)> = vec![
+        ("Activation Date", Tag::ActivationDate, F::ActiveKey, None),
+        (
+            "Always Sensitive",
+            Tag::AlwaysSensitive,
+            F::NewKey,
+            Some(|a| *a == Attribute::AlwaysSensitive(false)),
+        ),
+        (
+            "Certificate Attributes",
+            Tag::CertificateSubjectCn,
+            F::Certificate,
+            Some(|a| *a == Attribute::CertificateSubjectCn(CERTIFICATE_NAME.into())),
+        ),
+        (
+            "Certificate Attributes",
+            Tag::CertificateIssuerCn,
+            F::Certificate,
+            Some(|a| *a == Attribute::CertificateIssuerCn(CERTIFICATE_NAME.into())),
+        ),
+        (
+            "Certificate Attributes",
+            Tag::CertificateSubjectCn,
+            F::IssuedCertificate,
+            Some(|a| *a == Attribute::CertificateSubjectCn(CERTIFICATE_NAME.into())),
+        ),
+        (
+            "Certificate Length",
+            Tag::CertificateLength,
+            F::Certificate,
+            Some(|a| matches!(a, Attribute::CertificateLength(length) if *length > 500)),
+        ),
+        (
+            "Certificate Length",
+            Tag::CertificateLength,
+            F::IssuedCertificate,
+            None,
+        ),
+        (
+            "Certificate Type",
+            Tag::CertificateType,
+            F::IssuedCertificate,
+            Some(|a| *a == Attribute::CertificateType(CertificateType::X509.into())),
+        ),
+        (
+            "Digital Signature Algorithm",
+            Tag::DigitalSignatureAlgorithm,
+            F::IssuedCertificate,
+            None,
+        ),
+        (
+            "X.509 Certificate Identifier",
+            Tag::X509CertificateIdentifier,
+            F::IssuedCertificate,
+            None,
+        ),
+        (
+            "X.509 Certificate Issuer",
+            Tag::X509CertificateIssuer,
+            F::IssuedCertificate,
+            None,
+        ),
+        (
+            "X.509 Certificate Subject",
+            Tag::X509CertificateSubject,
+            F::IssuedCertificate,
+            None,
+        ),
+        ("Link", Tag::Link, F::IssuedCertificate, None),
+        (
+            "Certificate Type",
+            Tag::CertificateType,
+            F::Certificate,
+            Some(|a| *a == Attribute::CertificateType(CertificateType::X509.into())),
+        ),
+        (
+            "Compromise Date",
+            Tag::CompromiseDate,
+            F::CompromisedKey,
+            None,
+        ),
+        (
+            "Compromise Occurrence Date",
+            Tag::CompromiseOccurrenceDate,
+            F::CompromisedKey,
+            Some(|a| *a == Attribute::CompromiseOccurrenceDate(1_700_000_000)),
+        ),
+        (
+            "Cryptographic Algorithm",
+            Tag::CryptographicAlgorithm,
+            F::NewKey,
+            Some(|a| *a == Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into())),
+        ),
+        (
+            "Cryptographic Domain Parameters",
+            Tag::CryptographicDomainParameters,
+            F::EcPrivateKey,
+            Some(
+                |a| matches!(a, Attribute::CryptographicDomainParameters(CryptographicDomainParameters { recommended_curve: Some(curve), .. }) if *curve == RecommendedCurve::P256),
+            ),
+        ),
+        (
+            "Cryptographic Length",
+            Tag::CryptographicLength,
+            F::NewKey,
+            Some(|a| *a == Attribute::CryptographicLength(256)),
+        ),
+        (
+            "Deactivation Date",
+            Tag::DeactivationDate,
+            F::DestroyedKey,
+            None,
+        ),
+        ("Destroy Date", Tag::DestroyDate, F::DestroyedKey, None),
+        (
+            "Digest",
+            Tag::Digest,
+            F::NewKey,
+            Some(
+                |a| matches!(a, Attribute::Digest(digest) if digest.digest_value.as_ref().is_some_and(|value| !value.is_empty())),
+            ),
+        ),
+        (
+            "Digital Signature Algorithm",
+            Tag::DigitalSignatureAlgorithm,
+            F::Certificate,
+            None,
+        ),
+        (
+            "Extractable",
+            Tag::Extractable,
+            F::NewKey,
+            Some(|a| *a == Attribute::Extractable(true)),
+        ),
+        (
+            "Fresh",
+            Tag::Fresh,
+            F::NewKey,
+            Some(|a| *a == Attribute::Fresh(true)),
+        ),
+        ("Initial Date", Tag::InitialDate, F::NewKey, None),
+        (
+            "Key Format Type",
+            Tag::KeyFormatType,
+            F::NewKey,
+            Some(
+                |a| matches!(a, Attribute::KeyFormatType(format) if *format == KeyFormatType::Raw || *format == KeyFormatType::TransparentSymmetricKey),
+            ),
+        ),
+        ("Key Value Location", Tag::KeyValueLocation, F::NewKey, None),
+        (
+            "Key Value Present",
+            Tag::KeyValuePresent,
+            F::NewKey,
+            Some(|a| *a == Attribute::KeyValuePresent(true)),
+        ),
+        ("Last Change Date", Tag::LastChangeDate, F::NewKey, None),
+        ("Lease Time", Tag::LeaseTime, F::NewKey, None),
+        (
+            "Link",
+            Tag::Link,
+            F::EcPrivateKey,
+            Some(
+                |a| matches!(a, Attribute::Link(link) if link.link_type == LinkType::PublicKeyLink),
+            ),
+        ),
+        (
+            "Never Extractable",
+            Tag::NeverExtractable,
+            F::NewKey,
+            Some(|a| *a == Attribute::NeverExtractable(false)),
+        ),
+        (
+            "Object Type",
+            Tag::ObjectType,
+            F::NewKey,
+            Some(|a| *a == Attribute::ObjectType(ObjectType::SymmetricKey.into())),
+        ),
+        (
+            "Opaque Data Type",
+            Tag::OpaqueDataType,
+            F::OpaqueObject,
+            Some(|a| *a == Attribute::OpaqueDataType(OPAQUE_DATA_TYPE)),
+        ),
+        (
+            "Original Creation Date",
+            Tag::OriginalCreationDate,
+            F::NewKey,
+            None,
+        ),
+        (
+            "Random Number Generator",
+            Tag::RandomNumberGenerator,
+            F::NewKey,
+            None,
+        ),
+        (
+            "Revocation Reason",
+            Tag::RevocationReason,
+            F::CompromisedKey,
+            Some(
+                |a| matches!(a, Attribute::RevocationReason(reason) if reason.code == RevocationReasonCode::KeyCompromise),
+            ),
+        ),
+        ("Rotate Date", Tag::RotateDate, F::ReplacementKey, None),
+        (
+            "Rotate Generation",
+            Tag::RotateGeneration,
+            F::ReplacementKey,
+            Some(|a| matches!(a, Attribute::RotateGeneration(generation) if *generation >= 1)),
+        ),
+        (
+            "Rotate Latest",
+            Tag::RotateLatest,
+            F::ReplacementKey,
+            Some(|a| *a == Attribute::RotateLatest(true)),
+        ),
+        (
+            "Sensitive",
+            Tag::Sensitive,
+            F::NewKey,
+            Some(|a| *a == Attribute::Sensitive(false)),
+        ),
+        (
+            "State",
+            Tag::State,
+            F::ActiveKey,
+            Some(|a| *a == Attribute::State(State::Active.into())),
+        ),
+        (
+            "State",
+            Tag::State,
+            F::DestroyedKey,
+            Some(|a| *a == Attribute::State(State::Destroyed.into())),
+        ),
+        ("Unique Identifier", Tag::UniqueIdentifier, F::NewKey, None),
+        (
+            "X.509 Certificate Identifier",
+            Tag::X509CertificateIdentifier,
+            F::Certificate,
+            None,
+        ),
+        (
+            "X.509 Certificate Issuer",
+            Tag::X509CertificateIssuer,
+            F::Certificate,
+            None,
+        ),
+        (
+            "X.509 Certificate Subject",
+            Tag::X509CertificateSubject,
+            F::Certificate,
+            None,
+        ),
+    ];
+    for (row, tag, fixture, expected) in attributes {
+        s.check(
+            AREA,
+            row,
+            &format!("set by the server: {} after {}", tag.name(), fixture.sent()),
+            &format!("{}; Get Attributes ({})", fixture.sent(), tag.name()),
+            |s| {
+                let id = fixture.make(s)?;
+                let found = read(s, &id, tag.into())?;
+                let Some(attribute) = found.iter().find(|attribute| attribute.tag() == tag) else {
+                    return Err(Fail::wrong("Get Attributes does not return the attribute"));
+                };
+                s.note(format!("the server's value: {attribute:?}"));
+                if tag == Tag::UniqueIdentifier {
+                    ensure(
+                        *attribute == Attribute::UniqueIdentifier(id.clone()),
+                        || format!("the attribute is {attribute:?}"),
+                    )?;
+                }
+                match expected {
+                    Some(expected) => ensure(expected(attribute), || {
+                        format!("the attribute is {attribute:?}")
+                    }),
+                    None => Ok(()),
+                }
+            },
+        );
+    }
+}
+
+fn special_cases(s: &mut Session) {
+    s.check(
+        AREA,
+        "Rotate Name",
+        "written as a Text String, as KMIP 3.0 writes it",
+        "Create (AES-256, Rotate Name as a Text String); Get Attributes (Rotate Name), read by hand",
+        |s| {
+            let value = "kmipkit-interop-rotated";
+            let attribute = Attribute::Other(Ttlv::new(Tag::RotateName, Value::TextString(value.into())));
+            let id = create_with(s, &attribute)?;
+            let request = GetAttributesRequest {
+                unique_identifier: Some(id.clone()),
+                attribute_references: vec![Tag::RotateName.into()],
+            };
+            let fields = s.send("Get Attributes", &Raw(request))?.0;
+            let found = fields
+                .iter()
+                .filter_map(|field| field.child(Tag::RotateName))
+                .any(|item| item.value == Value::TextString(value.into()));
+            ensure(found, || {
+                format!("Get Attributes returns {fields:?}")
+            })
+        },
+    );
+
+    s.check(
+        AREA,
+        "Archive Date",
+        "set by the server: Archive Date after Archive",
+        "Create (AES-256); Archive; Get Attributes (Archive Date)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            s.go("Archive", |c| c.archive(&id))?;
+            let found = kit::attribute(s, &id, Tag::ArchiveDate)?;
+            ensure(found.is_some(), || {
+                "Get Attributes does not return the attribute".into()
+            })
+        },
+    );
+
+    s.check(
+        AREA,
+        "Short Unique Identifier",
+        "set by the server, as the library reads it",
+        "Create (AES-256); Get Attributes (Short Unique Identifier)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            let found = kit::attribute(s, &id, Tag::ShortUniqueIdentifier)?;
+            ensure(
+                matches!(&found, Some(Attribute::ShortUniqueIdentifier(short)) if !short.is_empty()),
+                || format!("Get Attributes returns {found:?}"),
+            )
+        },
+    );
+    s.check(
+        AREA,
+        "Short Unique Identifier",
+        "set by the server, accepting a Text String where the standard has a Byte String",
+        "Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            let request = GetAttributesRequest {
+                unique_identifier: Some(id.clone()),
+                attribute_references: vec![Tag::ShortUniqueIdentifier.into()],
+            };
+            let found = kit::send_tolerant(s, "Get Attributes", &request)?.attributes;
+            let Some(Attribute::ShortUniqueIdentifier(short)) = found.first() else {
+                return Err(Fail::wrong(format!("Get Attributes returns {found:?}")));
+            };
+            s.note(format!(
+                "{} bytes: {:?}",
+                short.len(),
+                String::from_utf8_lossy(short)
+            ));
+            ensure(!short.is_empty(), || {
+                "the Short Unique Identifier is empty".into()
+            })
+        },
+    );
+
+    s.check(
+        AREA,
+        "Sensitive",
+        "a sensitive key is not returned in the clear",
+        "Create (AES-256, Sensitive true); Get",
+        |s| {
+            let id = create_with(s, &Attribute::Sensitive(true))?;
+            refused_in_the_clear(s, &id)
+        },
+    );
+    s.check(
+        AREA,
+        "Always Sensitive",
+        "true for a key created sensitive",
+        "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
+        |s| {
+            let id = create_with(s, &Attribute::Sensitive(true))?;
+            let found = kit::attribute(s, &id, Tag::AlwaysSensitive)?;
+            ensure(found == Some(Attribute::AlwaysSensitive(true)), || {
+                format!("Get Attributes returns {found:?}")
+            })
+        },
+    );
+    s.check(
+        AREA,
+        "Extractable",
+        "a key that is not extractable is not returned",
+        "Create (AES-256, Extractable false); Get",
+        |s| {
+            let id = create_with(s, &Attribute::Extractable(false))?;
+            refused_in_the_clear(s, &id)
+        },
+    );
+    s.check(
+        AREA,
+        "Never Extractable",
+        "true for a key created not extractable",
+        "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
+        |s| {
+            let id = create_with(s, &Attribute::Extractable(false))?;
+            let found = kit::attribute(s, &id, Tag::NeverExtractable)?;
+            ensure(found == Some(Attribute::NeverExtractable(true)), || {
+                format!("Get Attributes returns {found:?}")
+            })
+        },
+    );
+    s.check(
+        AREA,
+        "Fresh",
+        "false once the key has been returned",
+        "Create (AES-256); Get; Get Attributes (Fresh)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            kit::get(s, &id)?;
+            let found = kit::attribute(s, &id, Tag::Fresh)?;
+            ensure(found == Some(Attribute::Fresh(false)), || {
+                format!("Get Attributes returns {found:?}")
+            })
+        },
+    );
+    s.check(
+        AREA,
+        "Usage Limits",
+        "the count goes down with use",
+        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes (Usage Limits)",
+        |s| {
+            let limits = Attribute::UsageLimits(UsageLimits {
+                total: 2,
+                count: None,
+                unit: UsageLimitsUnit::Object.into(),
+            });
+            let id = create_with(s, &limits)?;
+            kit::activate(s, &id)?;
+            let mut refused = false;
+            for _ in 0..3 {
+                refused = s
+                    .go("Encrypt", |c| c.encrypt(&id, kit::bytes(96, 16)))
+                    .is_err();
+            }
+            let found = kit::attribute(s, &id, Tag::UsageLimits)?;
+            s.note(format!("after three uses: {found:?}"));
+            ensure(refused, || {
+                "a key limited to two uses encrypted three times".into()
+            })
+        },
+    );
+    s.check(
+        AREA,
+        "Activation Date",
+        "a date in the past at Create makes the key Active",
+        "Create (AES-256, Activation Date in the past); Get Attributes (State)",
+        |s| {
+            let id = create_with(s, &Attribute::ActivationDate(1_700_000_000))?;
+            kit::expect_state(s, &id, State::Active)
+        },
+    );
+}
+
+/// *Get* must not return the key value in the clear.
+fn refused_in_the_clear(s: &mut Session, id: &Identifier) -> Checked {
+    match s.go("Get", |c| c.get(id)) {
+        Err(Fail(Outcome::Refused { reason, .. })) => {
+            s.note(format!("Get is refused with {reason}"));
+            Ok(())
+        }
+        Err(other) => Err(other),
+        Ok(got) => Err(Fail::wrong(format!(
+            "Get returns {}",
+            kit::describe(&got.object)
+        ))),
+    }
+}

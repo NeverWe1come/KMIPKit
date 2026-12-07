@@ -1,0 +1,2193 @@
+//! One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
+//! server says it does not support included.
+
+use kmipkit::protocol::attributes::{
+    Attribute, CryptographicParameters, Link, Name, RevocationReason, UsageLimits,
+};
+use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject};
+use kmipkit::protocol::operations::{
+    AdjustmentValue, AttributeReference, Constraint, Constraints, DefaultsInformation,
+    DerivationParameters, LeaseTime, NotifyRequest, ObjectDefaults, ObjectTypes, ProtocolVersion,
+    PutRequest, Right, Rights,
+};
+use kmipkit::protocol::{Enumerated, Identifier};
+use kmipkit::spec::{
+    AdjustmentType, BlockCipherMode, CertificateRequestType, CertificateType,
+    CryptographicAlgorithm, CryptographicUsageMask, DerivationMethod, EXTENSION_TAGS, EndpointRole,
+    Enumeration, HashingAlgorithm, InteropFunction, LinkType, ObjectType, PaddingMethod,
+    PutFunction, QueryFunction, RevocationReasonCode, SplitKeyMethod, State, Tag, UsageLimitsUnit,
+    ValidityIndicator,
+};
+use kmipkit::ttlv::{TagId, Ttlv, Value};
+use openssl::nid::Nid;
+
+use super::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use super::kit::{self, cipher_usage, mac_usage};
+use super::local;
+
+const OP: Area = Area::Operation;
+
+pub fn run(s: &mut Session) {
+    discovery(s);
+    life_cycle(s);
+    storing(s);
+    attributes(s);
+    cryptography(s);
+    key_derivation_and_rotation(s);
+    certificates(s);
+    split_keys(s);
+    sessions(s);
+    unsupported(s);
+}
+
+fn gcm() -> CryptographicParameters {
+    kit::mode(CryptographicAlgorithm::Aes, BlockCipherMode::Gcm, None)
+}
+
+// --- Discover Versions, Query, Ping, Log ----------------------------------------
+
+fn discovery(s: &mut Session) {
+    let version = s.version();
+    s.check(
+        OP,
+        "Discover Versions",
+        "without a list",
+        "Discover Versions with no Protocol Version",
+        |s| {
+            let answer = s.go("Discover Versions", |c| c.discover_versions())?;
+            let listed: Vec<String> = answer
+                .protocol_versions
+                .iter()
+                .map(|v| format!("{}.{}", v.major, v.minor))
+                .collect();
+            s.note(format!("versions: {}", listed.join(", ")));
+            ensure(
+                answer
+                    .protocol_versions
+                    .contains(&ProtocolVersion::from(version)),
+                || format!("{version} is not among {listed:?}"),
+            )
+        },
+    );
+    s.check(
+        OP,
+        "Discover Versions",
+        "with the client's list",
+        "Discover Versions with Protocol Version 3.0, 2.1, 2.0",
+        |s| {
+            let answer = s.go("Discover Versions", |c| {
+                c.discover_versions().with(|request| {
+                    request.protocol_versions = kmipkit::Version::ALL
+                        .into_iter()
+                        .rev()
+                        .map(ProtocolVersion::from)
+                        .collect();
+                })
+            })?;
+            let listed: Vec<(i32, i32)> = answer
+                .protocol_versions
+                .iter()
+                .map(|v| (v.major, v.minor))
+                .collect();
+            ensure(listed == [(2, 1), (2, 0)], || {
+                format!("the server answered {listed:?}, expected the versions shared: 2.1, 2.0")
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Query",
+        "operations, objects, server information",
+        "Query with Query Operations, Query Objects, Query Server Information",
+        |s| {
+            let functions = [
+                QueryFunction::QueryOperations,
+                QueryFunction::QueryObjects,
+                QueryFunction::QueryServerInformation,
+            ];
+            let answer = s.go("Query", |c| c.query(functions))?;
+            let operations: Vec<String> =
+                answer.operations.iter().map(ToString::to_string).collect();
+            s.note(format!("operations: {}", operations.join(", ")));
+            let objects: Vec<String> = answer
+                .object_types
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            s.note(format!("object types: {}", objects.join(", ")));
+            s.note(format!("vendor: {:?}", answer.vendor_identification));
+            ensure(!answer.operations.is_empty(), || "no operations".into())?;
+            ensure(!answer.object_types.is_empty(), || "no object types".into())?;
+            ensure(answer.server_information.is_some(), || {
+                "no Server Information".into()
+            })
+        },
+    );
+    s.also(Area::BaseObject, "Server Information");
+
+    let others: [(QueryFunction, &str, Option<&str>); 11] = [
+        (
+            QueryFunction::QueryApplicationNamespaces,
+            "Query Application Namespaces",
+            None,
+        ),
+        (
+            QueryFunction::QueryExtensionList,
+            "Query Extension List",
+            Some("Extension Information"),
+        ),
+        (
+            QueryFunction::QueryExtensionMap,
+            "Query Extension Map",
+            Some("Extension Information"),
+        ),
+        (
+            QueryFunction::QueryAttestationTypes,
+            "Query Attestation Types",
+            None,
+        ),
+        (
+            QueryFunction::QueryRNGs,
+            "Query RNGs",
+            Some("RNG Parameters"),
+        ),
+        (
+            QueryFunction::QueryValidations,
+            "Query Validations",
+            Some("Validation Information"),
+        ),
+        (
+            QueryFunction::QueryProfiles,
+            "Query Profiles",
+            Some("Profile Information"),
+        ),
+        (
+            QueryFunction::QueryCapabilities,
+            "Query Capabilities",
+            Some("Capability Information"),
+        ),
+        (
+            QueryFunction::QueryClientRegistrationMethods,
+            "Query Client Registration Methods",
+            None,
+        ),
+        (
+            QueryFunction::QueryDefaultsInformation,
+            "Query Defaults Information",
+            None,
+        ),
+        (
+            QueryFunction::QueryStorageProtectionMasks,
+            "Query Storage Protection Masks",
+            None,
+        ),
+    ];
+    for (function, label, base_object) in others {
+        // The operation works when the server answers; the base object
+        // counts as supported only if the answer carries it.
+        s.check(OP, "Query", label, &format!("Query with {label}"), |s| {
+            s.go("Query", |c| c.query([function])).map(|_| ())
+        });
+        let Some(base_object) = base_object else {
+            continue;
+        };
+        s.check(
+            Area::BaseObject,
+            base_object,
+            &format!("returned by {label}"),
+            &format!("Query with {label}"),
+            |s| {
+                let answer = s.go("Query", |c| c.query([function]))?;
+                let count = match function {
+                    QueryFunction::QueryExtensionList | QueryFunction::QueryExtensionMap => {
+                        answer.extension_information.len()
+                    }
+                    QueryFunction::QueryRNGs => answer.rng_parameters.len(),
+                    QueryFunction::QueryValidations => answer.validation_information.len(),
+                    QueryFunction::QueryProfiles => answer.profile_information.len(),
+                    _ => answer.capability_information.len(),
+                };
+                ensure(count > 0, || format!("the response has no {base_object}"))
+            },
+        );
+    }
+
+    s.check(OP, "Ping", "plain", "Ping", |s| {
+        s.go("Ping", |c| c.ping()).map(|_| ())
+    });
+    s.check(OP, "Log", "a message", "Log with a Log Message", |s| {
+        s.go("Log", |c| {
+            c.log("kmipkit-interop: a line for the server's log")
+        })
+        .map(|_| ())
+    });
+}
+
+// --- Create, Activate, Revoke, Destroy, Locate, Check ---------------------------
+
+fn life_cycle(s: &mut Session) {
+    s.check(
+        OP,
+        "Create",
+        "AES-256 symmetric key",
+        "Create (Symmetric Key, AES, 256, Encrypt|Decrypt, Name); Get; Get Attributes (State)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            let key = kit::get_bytes(s, &id)?;
+            ensure(key.len() == 32, || {
+                format!("the key has {} bytes", key.len())
+            })?;
+            kit::expect_state(s, &id, State::PreActive)
+        },
+    );
+
+    s.check(
+        OP,
+        "Get",
+        "a Deactivated key",
+        "Create; Activate; Revoke (Cessation of Operation); Get",
+        |s| {
+            let id = kit::active_aes(s, 256, cipher_usage())?;
+            kit::revoke(s, &id, RevocationReasonCode::CessationOfOperation)?;
+            kit::expect_state(s, &id, State::Deactivated)?;
+            let key = kit::get_bytes(s, &id)?;
+            ensure(key.len() == 32, || {
+                format!("the key has {} bytes", key.len())
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Get",
+        "a Compromised key",
+        "Create; Activate; Revoke (Key Compromise); Get",
+        |s| {
+            let id = kit::active_aes(s, 256, cipher_usage())?;
+            kit::revoke(s, &id, RevocationReasonCode::KeyCompromise)?;
+            kit::expect_state(s, &id, State::Compromised)?;
+            let key = kit::get_bytes(s, &id)?;
+            ensure(key.len() == 32, || {
+                format!("the key has {} bytes", key.len())
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Activate",
+        "a Pre-Active key",
+        "Create; Activate; Get Attributes (State)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            kit::activate(s, &id)?;
+            kit::expect_state(s, &id, State::Active)
+        },
+    );
+
+    s.check(
+        OP,
+        "Revoke",
+        "Cessation of Operation",
+        "Create; Activate; Revoke (Cessation of Operation); Get Attributes (State)",
+        |s| {
+            let id = kit::active_aes(s, 256, cipher_usage())?;
+            kit::revoke(s, &id, RevocationReasonCode::CessationOfOperation)?;
+            kit::expect_state(s, &id, State::Deactivated)
+        },
+    );
+    s.check(
+        OP,
+        "Revoke",
+        "Key Compromise with a Compromise Occurrence Date",
+        "Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (State)",
+        |s| {
+            let id = kit::active_aes(s, 256, cipher_usage())?;
+            let reason = RevocationReason {
+                code: RevocationReasonCode::KeyCompromise.into(),
+                message: None,
+            };
+            s.go("Revoke", |c| c.revoke(&id, reason).compromised_at(1_700_000_000))?;
+            kit::expect_state(s, &id, State::Compromised)
+        },
+    );
+
+    s.check(
+        OP,
+        "Destroy",
+        "a Pre-Active key",
+        "Create; Destroy; Get (must fail); Get Attributes (State)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            s.go("Destroy", |c| c.destroy(&id))?;
+            match s.go("Get", |c| c.get(&id)) {
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!("Get after Destroy: {reason}"));
+                }
+                Err(other) => return Err(other),
+                Ok(_) => return Err(Fail::wrong("Get returns the key after Destroy")),
+            }
+            match kit::state(s, &id) {
+                Ok(state) => ensure(state == State::Destroyed, || {
+                    format!("the State after Destroy is {state}")
+                }),
+                // A server may forget a destroyed object altogether.
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!("Get Attributes after Destroy: {reason}"));
+                    Ok(())
+                }
+                Err(other) => Err(other),
+            }
+        },
+    );
+    s.check(
+        OP,
+        "Destroy",
+        "an Active key is refused",
+        "Create; Activate; Destroy (must fail)",
+        |s| {
+            let id = kit::active_aes(s, 256, cipher_usage())?;
+            match s.go("Destroy", |c| c.destroy(&id)) {
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!("refused with {reason}"));
+                    Ok(())
+                }
+                Err(other) => Err(other),
+                Ok(_) => Err(Fail::wrong("an Active key was destroyed")),
+            }
+        },
+    );
+
+    s.check(
+        OP,
+        "Locate",
+        "by Name",
+        "Create with a Name; Locate (Name)",
+        |s| {
+            let name = s.name();
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(128).name(&name).usage(cipher_usage())
+                })?
+                .unique_identifier;
+            s.track(&id);
+            let found = s.go("Locate", |c| c.locate().name(&name))?;
+            ensure(found.unique_identifiers == [id.clone()], || {
+                format!(
+                    "Locate found {:?}, expected [{id}]",
+                    found.unique_identifiers
+                )
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Locate",
+        "by several attributes",
+        "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+        |s| {
+            let name = s.name();
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(192).name(&name).usage(cipher_usage())
+                })?
+                .unique_identifier;
+            s.track(&id);
+            let found = s.go("Locate", |c| {
+                c.locate()
+                    .name(&name)
+                    .attribute(Attribute::ObjectType(ObjectType::SymmetricKey.into()))
+                    .attribute(Attribute::CryptographicAlgorithm(
+                        CryptographicAlgorithm::Aes.into(),
+                    ))
+                    .attribute(Attribute::CryptographicLength(192))
+            })?;
+            ensure(found.unique_identifiers == [id.clone()], || {
+                format!(
+                    "Locate found {:?}, expected [{id}]",
+                    found.unique_identifiers
+                )
+            })?;
+            let none = s.go("Locate", |c| {
+                c.locate()
+                    .name(&name)
+                    .attribute(Attribute::CryptographicLength(256))
+            })?;
+            ensure(none.unique_identifiers.is_empty(), || {
+                format!(
+                    "Locate with another Cryptographic Length still found {:?}",
+                    none.unique_identifiers
+                )
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Locate",
+        "Maximum Items and Offset Items",
+        "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, then Offset Items 2",
+        |s| {
+            let group = s.name();
+            let mut ids = Vec::new();
+            for _ in 0..3 {
+                let id = s
+                    .go("Create", |c| {
+                        c.create_aes_key(128)
+                            .usage(cipher_usage())
+                            .attribute(Attribute::ObjectGroup(group.clone()))
+                    })?
+                    .unique_identifier;
+                s.track(&id);
+                ids.push(id);
+            }
+            let by_group = || Attribute::ObjectGroup(group.clone());
+            let all = s.go("Locate", |c| c.locate().attribute(by_group()))?;
+            ensure(all.unique_identifiers.len() == 3, || {
+                format!("Locate (Object Group) found {} of 3", all.unique_identifiers.len())
+            })?;
+            let first = s.go("Locate", |c| c.locate().attribute(by_group()).maximum_items(2))?;
+            ensure(first.unique_identifiers.len() == 2, || {
+                format!("Maximum Items 2 returned {}", first.unique_identifiers.len())
+            })?;
+            s.note(format!("Located Items: {:?}", first.located_items));
+            let rest = s.go("Locate", |c| {
+                c.locate()
+                    .attribute(by_group())
+                    .maximum_items(2)
+                    .offset_items(2)
+            })?;
+            ensure(rest.unique_identifiers.len() == 1, || {
+                format!("Offset Items 2 returned {}", rest.unique_identifiers.len())
+            })?;
+            ensure(!first.unique_identifiers.contains(&rest.unique_identifiers[0]), || {
+                "Offset Items returned an identifier of the first page".into()
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Locate",
+        "by State",
+        "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
+        |s| {
+            let name = s.name();
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(128).name(&name).usage(cipher_usage())
+                })?
+                .unique_identifier;
+            s.track(&id);
+            kit::activate(s, &id)?;
+            let state = |state: State| Attribute::State(state.into());
+            let active = s.go("Locate", |c| {
+                c.locate().name(&name).attribute(state(State::Active))
+            })?;
+            ensure(active.unique_identifiers == [id.clone()], || {
+                format!("Locate (Active) found {:?}", active.unique_identifiers)
+            })?;
+            let pre = s.go("Locate", |c| {
+                c.locate().name(&name).attribute(state(State::PreActive))
+            })?;
+            ensure(pre.unique_identifiers.is_empty(), || {
+                format!("Locate (Pre-Active) found {:?}", pre.unique_identifiers)
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Check",
+        "Cryptographic Usage Mask",
+        "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask)",
+        |s| {
+            let id = kit::active_aes(s, 256, cipher_usage())?;
+            let allowed = s.go("Check", |c| c.check(&id).usage(CryptographicUsageMask::ENCRYPT))?;
+            ensure(allowed.unique_identifier == id, || {
+                format!("Check answered for {}", allowed.unique_identifier)
+            })?;
+            // KMIP: if the check fails, the response carries the value that
+            // would pass (2.1 §6.1.8).
+            match s.go("Check", |c| c.check(&id).usage(CryptographicUsageMask::SIGN)) {
+                Ok(answer) => {
+                    s.note(format!(
+                        "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask {:?}",
+                        answer.cryptographic_usage_mask
+                    ));
+                    ensure(answer.cryptographic_usage_mask.is_some(), || {
+                        "Check (Sign) passed on a key that cannot sign, returning no mask".into()
+                    })
+                }
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!("Check (Sign) refused with {reason}"));
+                    Ok(())
+                }
+                Err(other) => Err(other),
+            }
+        },
+    );
+}
+
+// --- Register, Get, Export, Import ----------------------------------------------
+
+fn storing(s: &mut Session) {
+    s.check(
+        OP,
+        "Register",
+        "AES-256 symmetric key",
+        "Register (Symmetric Key, Raw key block); Get",
+        |s| {
+            let material = kit::bytes(1, 32);
+            let id =
+                kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
+            let got = kit::get_bytes(s, &id)?;
+            ensure(got == material, || "Get returned other key material".into())
+        },
+    );
+    s.also(OP, "Get");
+    s.also(Area::BaseObject, "Key Block");
+    s.also(Area::BaseObject, "Key Value");
+
+    // Cosmian KMS sends Short Unique Identifier as a Text String, which the
+    // library rejects; the second variant reads the response accepting it,
+    // to check the rest.
+    for (variant, tolerant) in [
+        (
+            "a symmetric key with its attributes, as the library reads it",
+            false,
+        ),
+        (
+            "a symmetric key with its attributes, accepting a Text String as Short Unique Identifier",
+            true,
+        ),
+    ] {
+        s.check(
+            OP,
+            "Export",
+            variant,
+            "Register (AES-256); Activate; Export",
+            |s| {
+                let material = kit::bytes(2, 32);
+                let id = kit::register_symmetric(
+                    s,
+                    CryptographicAlgorithm::Aes,
+                    &material,
+                    cipher_usage(),
+                )?;
+                let exported = if tolerant {
+                    kit::export(s, &id, |_| ())?
+                } else {
+                    s.go("Export", |c| c.export(&id))?
+                };
+                ensure(exported.object.key_bytes() == Some(&material[..]), || {
+                    format!("Export returned {}", kit::describe(&exported.object))
+                })?;
+                let has = |tag: Tag| exported.attributes.iter().any(|a| a.tag() == tag);
+                let missing: Vec<&str> = [
+                    Tag::State,
+                    Tag::CryptographicAlgorithm,
+                    Tag::CryptographicLength,
+                    Tag::CryptographicUsageMask,
+                    Tag::Name,
+                ]
+                .into_iter()
+                .filter(|tag| !has(*tag))
+                .map(Tag::name)
+                .collect();
+                ensure(missing.is_empty(), || {
+                    format!("the exported attributes lack {}", missing.join(", "))
+                })
+            },
+        );
+    }
+
+    s.check(
+        OP,
+        "Import",
+        "what Export returned, under a new identifier",
+        "Register; Export (read accepting a Text String as Short Unique Identifier); Import (new Unique Identifier, the exported object and attributes); Get; Get Attributes",
+        |s| {
+            let material = kit::bytes(3, 32);
+            let id = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
+            let exported = kit::export(s, &id, |_| ())?;
+            let new_id = s.name();
+            // The attributes that describe the object, not the ones that
+            // identify the original.
+            let attributes: Vec<Attribute> = exported
+                .attributes
+                .iter()
+                .filter(|a| {
+                    [
+                        Tag::CryptographicAlgorithm,
+                        Tag::CryptographicLength,
+                        Tag::CryptographicUsageMask,
+                        Tag::State,
+                        Tag::ActivationDate,
+                    ]
+                    .into_iter()
+                    .any(|tag| a.tag() == tag)
+                })
+                .cloned()
+                .collect();
+            let imported = s.go("Import", |c| {
+                c.import(new_id.as_str(), exported.object.clone())
+                    .with(|request| request.attributes = attributes)
+            })?;
+            s.track(&imported.unique_identifier);
+            ensure(imported.unique_identifier == Identifier::from(new_id.as_str()), || {
+                format!(
+                    "Import stored the object as {} instead of {new_id}",
+                    imported.unique_identifier
+                )
+            })?;
+            let got = kit::get_bytes(s, &imported.unique_identifier)?;
+            ensure(got == material, || "Get returned other key material".into())?;
+            kit::expect_state(s, &imported.unique_identifier, State::Active)
+        },
+    );
+    s.check(
+        OP,
+        "Import",
+        "Replace Existing",
+        "Import (new identifier); Import again with Replace Existing and other material; Get",
+        |s| {
+            let new_id = s.name();
+            let attributes =
+                || kit::key_attributes(CryptographicAlgorithm::Aes, 256, cipher_usage());
+            let key = |seed: u8| {
+                ManagedObject::SymmetricKey(KeyBlock::raw(
+                    kit::bytes(seed, 32),
+                    CryptographicAlgorithm::Aes,
+                    256,
+                ))
+            };
+            let first = s.go("Import", |c| {
+                c.import(new_id.as_str(), key(4))
+                    .with(|request| request.attributes = attributes())
+            })?;
+            s.track(&first.unique_identifier);
+            match s.go("Import again without Replace Existing", |c| {
+                c.import(new_id.as_str(), key(5))
+                    .with(|request| request.attributes = attributes())
+            }) {
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!(
+                        "a second Import without Replace Existing: {reason}"
+                    ));
+                }
+                Err(other) => return Err(other),
+                Ok(_) => {
+                    return Err(Fail::wrong(
+                        "Import over an existing identifier without Replace Existing succeeded",
+                    ));
+                }
+            }
+            s.go("Import with Replace Existing", |c| {
+                c.import(new_id.as_str(), key(5))
+                    .replace_existing()
+                    .with(|request| request.attributes = attributes())
+            })?;
+            let got = kit::get_bytes(s, &first.unique_identifier)?;
+            ensure(got == kit::bytes(5, 32), || {
+                "Get returned the material of the first Import".into()
+            })
+        },
+    );
+}
+
+// --- Attribute operations --------------------------------------------------------
+
+fn attributes(s: &mut Session) {
+    s.check(
+        OP,
+        "Get Attributes",
+        "named attributes",
+        "Create; Get Attributes (State, Cryptographic Algorithm, Cryptographic Length, Cryptographic Usage Mask, Name, Object Type)",
+        |s| {
+            let name = s.name();
+            let id = s
+                .go("Create", |c| c.create_aes_key(256).name(&name).usage(cipher_usage()))?
+                .unique_identifier;
+            s.track(&id);
+            let wanted = [
+                Tag::State,
+                Tag::CryptographicAlgorithm,
+                Tag::CryptographicLength,
+                Tag::CryptographicUsageMask,
+                Tag::Name,
+                Tag::ObjectType,
+            ];
+            let found = kit::attributes(s, &id, &wanted)?;
+            let expected = [
+                Attribute::State(State::PreActive.into()),
+                Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+                Attribute::CryptographicLength(256),
+                Attribute::CryptographicUsageMask(cipher_usage()),
+                Attribute::Name(Name::new(&name)),
+                Attribute::ObjectType(ObjectType::SymmetricKey.into()),
+            ];
+            for attribute in &expected {
+                ensure(found.contains(attribute), || {
+                    format!("{attribute:?} is not among {found:?}")
+                })?;
+            }
+            ensure(found.len() == expected.len(), || {
+                format!("asked for {} attributes, received {}: {found:?}", expected.len(), found.len())
+            })
+        },
+    );
+    for (variant, tolerant) in [
+        ("all attributes, as the library reads them", false),
+        (
+            "all attributes, accepting a Text String as Short Unique Identifier",
+            true,
+        ),
+    ] {
+        s.check(
+            OP,
+            "Get Attributes",
+            variant,
+            "Create; Get Attributes with no Attribute Reference",
+            |s| {
+                let id = kit::create_aes(s, 256, cipher_usage())?;
+                let found = if tolerant {
+                    kit::all_attributes(s, &id)?
+                } else {
+                    kit::attributes(s, &id, &[])?
+                };
+                let names: Vec<String> = found.iter().map(|a| a.tag().to_string()).collect();
+                s.note(format!("attributes: {}", names.join(", ")));
+                let others: Vec<String> = found
+                    .iter()
+                    .filter_map(|a| match a {
+                        Attribute::Other(item) => Some(item.tag.to_string()),
+                        _ => None,
+                    })
+                    .collect();
+                if !others.is_empty() {
+                    s.note(format!("not KMIP attributes: {}", others.join(", ")));
+                }
+                ensure(found.iter().any(|a| a.tag() == Tag::State), || {
+                    format!("no State among {names:?}")
+                })
+            },
+        );
+    }
+
+    s.check(
+        OP,
+        "Get Attribute List",
+        "a symmetric key",
+        "Create; Get Attribute List",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            let list = s.go("Get Attribute List", |c| c.get_attribute_list(&id))?;
+            let names: Vec<String> = list
+                .attribute_references
+                .iter()
+                .map(|reference| match reference {
+                    AttributeReference::Standard(tag) => tag.to_string(),
+                    AttributeReference::Vendor {
+                        vendor_identification,
+                        attribute_name,
+                    } => format!("{vendor_identification}:{attribute_name}"),
+                })
+                .collect();
+            s.note(format!("attributes: {}", names.join(", ")));
+            for tag in [Tag::State, Tag::CryptographicAlgorithm, Tag::Name] {
+                ensure(
+                    list.attribute_references
+                        .contains(&AttributeReference::from(tag)),
+                    || format!("{} is not in the list {names:?}", tag.name()),
+                )?;
+            }
+            Ok(())
+        },
+    );
+
+    s.check(
+        OP,
+        "Add Attribute",
+        "a single-valued attribute not yet set",
+        "Create; Add Attribute (Comment); Get Attributes (Comment)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            let comment = Attribute::Comment("added by kmipkit".into());
+            s.go("Add Attribute", |c| c.add_attribute(&id, comment.clone()))?;
+            let found = kit::attribute(s, &id, Tag::Comment)?;
+            ensure(found.as_ref() == Some(&comment), || {
+                format!("Get Attributes returned {found:?}")
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Add Attribute",
+        "another instance of a multi-valued attribute",
+        "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)",
+        |s| {
+            let first = s.name();
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256).name(&first).usage(cipher_usage())
+                })?
+                .unique_identifier;
+            s.track(&id);
+            let second = s.name();
+            s.go("Add Attribute", |c| {
+                c.add_attribute(&id, Attribute::Name(Name::new(&second)))
+            })?;
+            let names = kit::attributes(s, &id, &[Tag::Name])?;
+            for name in [&first, &second] {
+                ensure(names.contains(&Attribute::Name(Name::new(name))), || {
+                    format!("the Name {name} is not among {names:?}")
+                })?;
+            }
+            Ok(())
+        },
+    );
+
+    s.check(
+        OP,
+        "Set Attribute",
+        "replace the value of an attribute",
+        "Create; Set Attribute (Description) twice; Get Attributes (Description)",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            s.go("Set Attribute", |c| {
+                c.set_attribute(&id, Attribute::Description("first".into()))
+            })?;
+            let second = Attribute::Description("second".into());
+            s.go("Set Attribute", |c| c.set_attribute(&id, second.clone()))?;
+            let found = kit::attributes(s, &id, &[Tag::Description])?;
+            ensure(found == [second.clone()], || {
+                format!("Get Attributes returned {found:?}")
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Modify Attribute",
+        "a single-valued attribute",
+        "Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get Attributes",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            s.go("Add Attribute", |c| {
+                c.add_attribute(&id, Attribute::Comment("before".into()))
+            })?;
+            let after = Attribute::Comment("after".into());
+            s.go("Modify Attribute", |c| c.modify_attribute(&id, after.clone()))?;
+            let found = kit::attributes(s, &id, &[Tag::Comment])?;
+            ensure(found == [after.clone()], || {
+                format!("Get Attributes returned {found:?}")
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Modify Attribute",
+        "one instance of a multi-valued attribute",
+        "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another Name); Get Attributes",
+        |s| {
+            let first = s.name();
+            let id = s
+                .go("Create", |c| c.create_aes_key(256).name(&first).usage(cipher_usage()))?
+                .unique_identifier;
+            s.track(&id);
+            let second = Attribute::Name(Name::new(s.name()));
+            s.go("Modify Attribute", |c| {
+                c.modify_attribute(&id, second.clone())
+                    .replacing(Attribute::Name(Name::new(&first)))
+            })?;
+            let found = kit::attributes(s, &id, &[Tag::Name])?;
+            ensure(found == [second.clone()], || {
+                format!("Get Attributes returned {found:?}")
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Delete Attribute",
+        "by Attribute Reference",
+        "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get Attributes",
+        |s| {
+            let id = kit::create_aes(s, 256, cipher_usage())?;
+            s.go("Add Attribute", |c| {
+                c.add_attribute(&id, Attribute::Comment("to delete".into()))
+            })?;
+            s.go("Delete Attribute", |c| c.delete_attribute(&id, Tag::Comment))?;
+            let found = kit::attribute(s, &id, Tag::Comment)?;
+            ensure(found.is_none(), || format!("the Comment is still there: {found:?}"))
+        },
+    );
+    s.check(
+        OP,
+        "Delete Attribute",
+        "by Current Attribute",
+        "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+        |s| {
+            let first = s.name();
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256).name(&first).usage(cipher_usage())
+                })?
+                .unique_identifier;
+            s.track(&id);
+            let second = s.name();
+            s.go("Add Attribute", |c| {
+                c.add_attribute(&id, Attribute::Name(Name::new(&second)))
+            })?;
+            s.go("Delete Attribute", |c| {
+                c.delete_attribute(&id, Tag::Name).with(|request| {
+                    request.attribute_reference = None;
+                    request.current_attribute = Some(Attribute::Name(Name::new(&second)));
+                })
+            })?;
+            let found = kit::attributes(s, &id, &[Tag::Name])?;
+            ensure(found == [Attribute::Name(Name::new(&first))], || {
+                format!("Get Attributes returned {found:?}")
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Adjust Attribute",
+        "increment an Interval",
+        "Create (Protection Period 100); Adjust Attribute (Protection Period, Increment, 5); Get Attributes",
+        |s| {
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256)
+                        .usage(cipher_usage())
+                        .attribute(Attribute::ProtectionPeriod(100))
+                })?
+                .unique_identifier;
+            s.track(&id);
+            s.go("Adjust Attribute", |c| {
+                c.adjust_attribute(&id, Tag::ProtectionPeriod, AdjustmentType::Increment)
+                    .by(AdjustmentValue::Interval(5))
+            })?;
+            let found = kit::attribute(s, &id, Tag::ProtectionPeriod)?;
+            ensure(found == Some(Attribute::ProtectionPeriod(105)), || {
+                format!("Get Attributes returned {found:?}")
+            })
+        },
+    );
+}
+
+// --- Encrypt, Decrypt, Sign, Signature Verify, MAC, MAC Verify, Hash, RNG -------
+
+fn cryptography(s: &mut Session) {
+    s.check(
+        OP,
+        "Encrypt",
+        "AES-256-GCM, IV from the server",
+        "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL",
+        |s| {
+            let material = kit::bytes(6, 32);
+            let id =
+                kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
+            let plaintext = b"interoperability with Cosmian KMS";
+            let encrypted = s.go("Encrypt", |c| {
+                c.encrypt(&id, &plaintext[..]).parameters(gcm())
+            })?;
+            let ciphertext = encrypted.data.ok_or_else(|| Fail::wrong("no Data"))?;
+            let iv = encrypted
+                .iv_counter_nonce
+                .ok_or_else(|| Fail::wrong("no IV/Counter/Nonce in the response"))?;
+            let tag = encrypted
+                .authenticated_encryption_tag
+                .ok_or_else(|| Fail::wrong("no Authenticated Encryption Tag in the response"))?;
+            let opened = local::open(
+                local::aes_gcm(&material),
+                &material,
+                &iv,
+                &[],
+                &ciphertext,
+                &tag,
+            );
+            ensure(opened.as_deref().ok() == Some(&plaintext[..]), || {
+                "OpenSSL cannot decrypt what the server encrypted".into()
+            })
+        },
+    );
+    s.also(Area::BaseObject, "Data");
+    s.also(Area::BaseObject, "Authenticated Encryption Tag");
+    s.check(
+        OP,
+        "Decrypt",
+        "AES-256-GCM, encrypted here",
+        "Register; Activate; encrypt here with OpenSSL; Decrypt (AES, GCM, IV, tag)",
+        |s| {
+            let material = kit::bytes(7, 32);
+            let id =
+                kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
+            let plaintext = b"interoperability with Cosmian KMS";
+            let iv = kit::bytes(8, 12);
+            let (ciphertext, tag) = local::ok(local::seal(
+                local::aes_gcm(&material),
+                &material,
+                &iv,
+                &[],
+                plaintext,
+            ))?;
+            let decrypted = s.go("Decrypt", |c| {
+                c.decrypt(&id, ciphertext).parameters(gcm()).iv(iv).tag(tag)
+            })?;
+            ensure(decrypted.data == Some(plaintext.into()), || {
+                "Decrypt returned other data".into()
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Sign",
+        "RSA-2048, RSASSA-PSS with SHA-256",
+        "Create Key Pair (RSA 2048); Activate; Sign (RSA, PSS, SHA-256); Get the public key; verify here with OpenSSL",
+        |s| {
+            let (private, public) = kit::key_pair(
+                s,
+                CryptographicAlgorithm::Rsa,
+                Some(2048),
+                None,
+                CryptographicUsageMask::SIGN,
+                CryptographicUsageMask::VERIFY,
+            )?;
+            let data = b"signed by the server";
+            let parameters = kit::padded(
+                CryptographicAlgorithm::Rsa,
+                Some(PaddingMethod::Pss),
+                Some(HashingAlgorithm::Sha256),
+            );
+            let signed = s.go("Sign", |c| c.sign(&private, &data[..]).parameters(parameters))?;
+            let signature = signed.signature_data.ok_or_else(|| Fail::wrong("no Signature Data"))?;
+            let spki = kit::block_bytes(&kit::get_block(s, &public, Some(kmipkit::spec::KeyFormatType::Pkcs8))?)?;
+            let key = local::ok(openssl::pkey::PKey::public_key_from_der(&spki))?;
+            let valid = local::ok(local::verify(
+                &key,
+                Some(HashingAlgorithm::Sha256),
+                Some(local::RsaScheme::Pss),
+                data,
+                &signature,
+            ))?;
+            ensure(valid, || "OpenSSL does not accept the server's signature".into())
+        },
+    );
+    s.also(Area::BaseObject, "Signature Data");
+    s.check(
+        OP,
+        "Signature Verify",
+        "RSA-2048, RSASSA-PSS with SHA-256, signed here",
+        "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature Verify (valid, then altered data)",
+        |s| {
+            let key = local::rsa();
+            let spki = local::ok(key.public_key_to_der())?;
+            let block = kit::key_block(
+                kmipkit::spec::KeyFormatType::Pkcs8,
+                &spki,
+                CryptographicAlgorithm::Rsa,
+                2048,
+            );
+            let public = kit::register(
+                s,
+                ManagedObject::PublicKey(block),
+                kit::key_attributes(CryptographicAlgorithm::Rsa, 2048, CryptographicUsageMask::VERIFY),
+            )?;
+            kit::activate(s, &public)?;
+            let data = b"signed by the client";
+            let signature = local::ok(local::sign(
+                key,
+                Some(HashingAlgorithm::Sha256),
+                Some(local::RsaScheme::Pss),
+                data,
+            ))?;
+            let parameters = || {
+                kit::padded(
+                    CryptographicAlgorithm::Rsa,
+                    Some(PaddingMethod::Pss),
+                    Some(HashingAlgorithm::Sha256),
+                )
+            };
+            let verified = s.go("Signature Verify", |c| {
+                c.signature_verify(&public, &data[..], signature.clone())
+                    .parameters(parameters())
+            })?;
+            ensure(verified.validity_indicator == Some(ValidityIndicator::Valid.into()), || {
+                format!("a valid signature gives {:?}", verified.validity_indicator)
+            })?;
+            expect_invalid(s, "Signature Verify of altered data", |s| {
+                Ok(s.go("Signature Verify of altered data", |c| {
+                    c.signature_verify(&public, &b"signed by someone else"[..], signature.clone())
+                        .parameters(parameters())
+                })?
+                .validity_indicator)
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "MAC",
+        "HMAC-SHA256",
+        "Register (HMAC-SHA256 key); Activate; MAC; compare with OpenSSL",
+        |s| {
+            let material = kit::bytes(9, 32);
+            let id = kit::register_symmetric(
+                s,
+                CryptographicAlgorithm::HmacSha256,
+                &material,
+                mac_usage(),
+            )?;
+            let data = b"authenticated by the server";
+            let parameters = kit::padded(CryptographicAlgorithm::HmacSha256, None, None);
+            let mac = s.go("MAC", |c| c.mac(&id, &data[..]).parameters(parameters))?;
+            let expected = local::hmac(HashingAlgorithm::Sha256, &material, data);
+            ensure(mac.mac_data == expected, || {
+                format!(
+                    "MAC Data is {}, OpenSSL computes {}",
+                    kit::hex(mac.mac_data.as_deref().unwrap_or_default()),
+                    kit::hex(expected.as_deref().unwrap_or_default())
+                )
+            })
+        },
+    );
+    s.also(Area::BaseObject, "MAC Data");
+    s.check(
+        OP,
+        "MAC Verify",
+        "HMAC-SHA256, computed here",
+        "Register (HMAC-SHA256 key); Activate; MAC Verify (valid, then altered data)",
+        |s| {
+            let material = kit::bytes(10, 32);
+            let id = kit::register_symmetric(
+                s,
+                CryptographicAlgorithm::HmacSha256,
+                &material,
+                mac_usage(),
+            )?;
+            let data = b"authenticated by the client";
+            let mac = local::hmac(HashingAlgorithm::Sha256, &material, data).expect("HMAC-SHA256");
+            let parameters = || kit::padded(CryptographicAlgorithm::HmacSha256, None, None);
+            let verified = s.go("MAC Verify", |c| {
+                c.mac_verify(&id, &data[..], mac.clone())
+                    .parameters(parameters())
+            })?;
+            ensure(
+                verified.validity_indicator == Some(ValidityIndicator::Valid.into()),
+                || format!("a valid MAC gives {:?}", verified.validity_indicator),
+            )?;
+            expect_invalid(s, "MAC Verify of altered data", |s| {
+                Ok(s.go("MAC Verify of altered data", |c| {
+                    c.mac_verify(&id, &b"something else"[..], mac.clone())
+                        .parameters(parameters())
+                })?
+                .validity_indicator)
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Hash",
+        "SHA-256",
+        "Hash (SHA-256); compare with OpenSSL",
+        |s| {
+            let data = b"abc";
+            let parameters = CryptographicParameters {
+                hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
+                ..CryptographicParameters::default()
+            };
+            let hashed = s.go("Hash", |c| c.hash(parameters, &data[..]))?;
+            let expected = local::hashed(HashingAlgorithm::Sha256, data).expect("SHA-256");
+            ensure(hashed.data == Some(expected.into()), || {
+                "the digest is not SHA-256 of the data".into()
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "RNG Retrieve",
+        "32 bytes",
+        "RNG Retrieve (Data Length 32), twice",
+        |s| {
+            let first = s.go("RNG Retrieve", |c| c.rng_retrieve(32))?.data;
+            let second = s.go("RNG Retrieve", |c| c.rng_retrieve(32))?.data;
+            ensure(first.len() == 32 && second.len() == 32, || {
+                format!(
+                    "the server returned {} and {} bytes",
+                    first.len(),
+                    second.len()
+                )
+            })?;
+            ensure(first != second, || {
+                "two requests returned the same bytes".into()
+            })
+        },
+    );
+    s.also(Area::BaseObject, "Data Length");
+    s.check(
+        OP,
+        "RNG Seed",
+        "32 bytes",
+        "RNG Seed (Data: 32 bytes)",
+        |s| {
+            let seeded = s.go("RNG Seed", |c| c.rng_seed(kit::bytes(11, 32)))?;
+            s.note(format!(
+                "Data Length in the response: {}",
+                seeded.data_length
+            ));
+            ensure((0..=32).contains(&seeded.data_length), || {
+                format!("the server says it used {} of 32 bytes", seeded.data_length)
+            })
+        },
+    );
+}
+
+/// Runs a verification that must not say *Valid*: the server may answer
+/// *Invalid* or refuse.
+fn expect_invalid(
+    s: &mut Session,
+    what: &str,
+    verify: impl FnOnce(&mut Session) -> Checked<Option<Enumerated<ValidityIndicator>>>,
+) -> Checked {
+    match verify(s) {
+        Ok(indicator) => ensure(indicator == Some(ValidityIndicator::Invalid.into()), || {
+            format!("{what} gives {indicator:?}, expected Invalid")
+        }),
+        Err(Fail(Outcome::Refused { reason, .. })) => {
+            s.note(format!(
+                "{what}: refused with {reason} instead of answering Invalid"
+            ));
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
+// --- Derive Key, Re-key, Re-key Key Pair, Create Key Pair -----------------------
+
+fn key_derivation_and_rotation(s: &mut Session) {
+    s.check(
+        OP,
+        "Create Key Pair",
+        "RSA-2048",
+        "Create Key Pair (RSA, 2048, Sign / Verify); Get both; Get Attributes (Link)",
+        |s| {
+            let (private, public) = kit::create_key_pair(
+                s,
+                CryptographicAlgorithm::Rsa,
+                Some(2048),
+                None,
+                CryptographicUsageMask::SIGN,
+                CryptographicUsageMask::VERIFY,
+            )?;
+            let private_object = kit::get(s, &private)?;
+            ensure(
+                private_object.object_type() == ObjectType::PrivateKey,
+                || format!("the private key is a {}", kit::describe(&private_object)),
+            )?;
+            let public_object = kit::get(s, &public)?;
+            ensure(public_object.object_type() == ObjectType::PublicKey, || {
+                format!("the public key is a {}", kit::describe(&public_object))
+            })?;
+            expect_link(s, &private, LinkType::PublicKeyLink, &public)?;
+            expect_link(s, &public, LinkType::PrivateKeyLink, &private)
+        },
+    );
+
+    s.check(
+        OP,
+        "Derive Key",
+        "PBKDF2 with HMAC-SHA256",
+        "Register (Secret Data, Password, Derive Key); Activate; Derive Key (PBKDF2, SHA-256, salt, 1000 iterations, AES-256); Get; compare with OpenSSL",
+        |s| {
+            let password = b"correct horse battery staple".to_vec();
+            let base = register_password(s, &password)?;
+            let salt = kit::bytes(12, 16);
+            let parameters = DerivationParameters {
+                cryptographic_parameters: Some(CryptographicParameters {
+                    hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
+                    ..CryptographicParameters::default()
+                }),
+                initialization_vector: None,
+                derivation_data: Vec::new(),
+                salt: Some(salt.clone()),
+                iteration_count: Some(1000),
+            };
+            let derived = s.go("Derive Key", |c| {
+                c.derive_key(ObjectType::SymmetricKey, &base, DerivationMethod::Pbkdf2, parameters)
+                    .attribute(Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()))
+                    .attribute(Attribute::CryptographicLength(256))
+                    .usage(cipher_usage())
+            })?;
+            s.track(&derived.unique_identifier);
+            let key = kit::get_bytes(s, &derived.unique_identifier)?;
+            let expected = local::pbkdf2(HashingAlgorithm::Sha256, &password, &salt, 1000, 32);
+            ensure(Some(&key) == expected.as_ref(), || {
+                "the derived key is not PBKDF2-HMAC-SHA256 of the password".into()
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Re-key",
+        "an Active AES key",
+        "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both",
+        |s| {
+            let old = kit::active_aes(s, 256, cipher_usage())?;
+            let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
+            s.track(&new);
+            ensure(new != old, || "Re-key returned the same Unique Identifier".into())?;
+            let new_key = s
+                .go("Get the new key", |c| c.get(&new))?
+                .object
+                .key_bytes()
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default();
+            // Cosmian KMS deactivates the old key, and does not let Get
+            // read a Deactivated key: see "Get / a Deactivated key".
+            let old_key = kit::export(s, &old, |_| ())?
+                .object
+                .key_bytes()
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default();
+            let state = kit::state(s, &old)?;
+            s.note(format!("State of the old key: {state}"));
+            ensure(new_key.len() == 32 && new_key != old_key, || {
+                "the new key is not a different 256-bit key".into()
+            })?;
+            expect_link(s, &new, LinkType::ReplacedObjectLink, &old)?;
+            expect_link(s, &old, LinkType::ReplacementObjectLink, &new)
+        },
+    );
+    s.check(
+        OP,
+        "Re-key",
+        "with an Offset",
+        "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+        |s| {
+            let old = kit::active_aes(s, 256, cipher_usage())?;
+            let new = s
+                .go("Re-key", |c| {
+                    c.re_key(&old).with(|request| request.offset = Some(3600))
+                })?
+                .unique_identifier;
+            s.track(&new);
+            ensure(new != old, || {
+                "Re-key returned the same Unique Identifier".into()
+            })?;
+            let state = kit::state(s, &new)?;
+            s.note(format!("State of the new key: {state}"));
+            // Activation Date = Initial Date + Offset, so the key is not
+            // active yet (2.1 §6.1.40).
+            ensure(state == State::PreActive, || {
+                format!(
+                    "the new key is {state}; with an Offset in the future it must be Pre-Active"
+                )
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Re-key Key Pair",
+        "an Active RSA-2048 pair",
+        "Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old private keys",
+        |s| {
+            let (private, _public) = kit::key_pair(
+                s,
+                CryptographicAlgorithm::Rsa,
+                Some(2048),
+                None,
+                CryptographicUsageMask::SIGN,
+                CryptographicUsageMask::VERIFY,
+            )?;
+            let new = s.go("Re-key Key Pair", |c| c.re_key_key_pair(&private))?;
+            s.track(&new.public_key_unique_identifier);
+            s.track(&new.private_key_unique_identifier);
+            ensure(new.private_key_unique_identifier != private, || {
+                "Re-key Key Pair returned the same private key".into()
+            })?;
+            expect_link(
+                s,
+                &new.private_key_unique_identifier,
+                LinkType::PublicKeyLink,
+                &new.public_key_unique_identifier,
+            )?;
+            expect_link(
+                s,
+                &new.private_key_unique_identifier,
+                LinkType::ReplacedObjectLink,
+                &private,
+            )?;
+            expect_link(
+                s,
+                &private,
+                LinkType::ReplacementObjectLink,
+                &new.private_key_unique_identifier,
+            )
+        },
+    );
+}
+
+/// Registers and activates a password as Secret Data to derive keys from.
+pub fn register_password(s: &mut Session, password: &[u8]) -> Checked<Identifier> {
+    let bits = (password.len() * 8) as i32;
+    let secret = kmipkit::protocol::objects::SecretData {
+        secret_data_type: kmipkit::spec::SecretDataType::Password.into(),
+        key_block: KeyBlock {
+            cryptographic_algorithm: None,
+            ..KeyBlock::raw(password, CryptographicAlgorithm::Aes, bits)
+        },
+    };
+    let id = kit::register(
+        s,
+        ManagedObject::SecretData(secret),
+        vec![Attribute::CryptographicUsageMask(
+            CryptographicUsageMask::DERIVE_KEY,
+        )],
+    )?;
+    kit::activate(s, &id)?;
+    Ok(id)
+}
+
+/// Fails unless `from` has a Link of `link_type` to `to`.
+pub fn expect_link(
+    s: &mut Session,
+    from: &Identifier,
+    link_type: LinkType,
+    to: &Identifier,
+) -> Checked {
+    let links = kit::attributes(s, from, &[Tag::Link])?;
+    let wanted = Attribute::Link(Link {
+        link_type: link_type.into(),
+        linked_object: to.clone(),
+    });
+    ensure(links.contains(&wanted), || {
+        format!(
+            "{from} has no {} to {to}; its links: {links:?}",
+            Enumerated::Known(link_type)
+        )
+    })
+}
+
+// --- Certify, Re-certify, Validate ------------------------------------------------
+
+/// The attributes of a certificate subject, as KMIP 2.x defines them: one
+/// attribute each.
+fn subject_attributes(common_name: &str) -> Vec<Attribute> {
+    vec![
+        Attribute::CertificateSubjectCn(common_name.into()),
+        Attribute::CertificateSubjectO("KMIPKit interoperability".into()),
+        Attribute::CertificateSubjectC("ES".into()),
+    ]
+}
+
+/// The same subject inside the structure Cosmian KMS reads: *Certificate
+/// Attributes*, with the first extension tag after the reserved one.
+fn cosmian_subject(common_name: &str) -> Attribute {
+    let text = |tag: Tag, value: &str| Ttlv::new(tag, Value::TextString(value.into()));
+    // Cosmian KMS 5.30.0, `crate/kmip/src/kmip_2_1/kmip_types.rs`: its own
+    // tag for the structure, the second of the extension range.
+    let tag = TagId::new(EXTENSION_TAGS.start() + 1).expect("an extension tag");
+    let mut fields = vec![
+        text(Tag::CertificateSubjectCn, common_name),
+        text(Tag::CertificateSubjectO, "KMIPKit interoperability"),
+        text(Tag::CertificateSubjectOu, ""),
+        text(Tag::CertificateSubjectEmail, ""),
+        text(Tag::CertificateSubjectC, "ES"),
+        text(Tag::CertificateSubjectSt, ""),
+        text(Tag::CertificateSubjectL, ""),
+        text(Tag::CertificateSubjectUid, ""),
+        text(Tag::CertificateSubjectSerialNumber, ""),
+        text(Tag::CertificateSubjectTitle, ""),
+        text(Tag::CertificateSubjectDc, ""),
+        text(Tag::CertificateSubjectDnQualifier, ""),
+    ];
+    for tag in [
+        Tag::CertificateIssuerCn,
+        Tag::CertificateIssuerO,
+        Tag::CertificateIssuerOu,
+        Tag::CertificateIssuerEmail,
+        Tag::CertificateIssuerC,
+        Tag::CertificateIssuerSt,
+        Tag::CertificateIssuerL,
+        Tag::CertificateIssuerUid,
+        Tag::CertificateIssuerSerialNumber,
+        Tag::CertificateIssuerTitle,
+        Tag::CertificateIssuerDc,
+        Tag::CertificateIssuerDnQualifier,
+    ] {
+        fields.push(text(tag, ""));
+    }
+    Attribute::Other(Ttlv::structure(tag, fields))
+}
+
+/// *Certify* a new RSA public key, self-signed, with the subject given the
+/// way Cosmian reads it. Returns the certificate, the private and the public
+/// key.
+pub fn self_signed(
+    s: &mut Session,
+    common_name: &str,
+) -> Checked<(Identifier, Identifier, Identifier)> {
+    let (private, public) = kit::key_pair(
+        s,
+        CryptographicAlgorithm::Rsa,
+        Some(2048),
+        None,
+        CryptographicUsageMask::SIGN | CryptographicUsageMask::CERTIFICATE_SIGN,
+        CryptographicUsageMask::VERIFY,
+    )?;
+    let certificate = s
+        .go("Certify", |c| {
+            c.certify(&public)
+                .attribute(Attribute::CertificateType(CertificateType::X509.into()))
+                .attribute(cosmian_subject(common_name))
+        })?
+        .unique_identifier;
+    s.track(&certificate);
+    Ok((certificate, private, public))
+}
+
+fn expect_certificate(s: &mut Session, id: &Identifier, common_name: &str) -> Checked {
+    let object = kit::get(s, id)?;
+    let ManagedObject::Certificate(certificate) = &object else {
+        return Err(Fail::wrong(format!(
+            "Get returned a {}",
+            kit::describe(&object)
+        )));
+    };
+    let parsed = local::ok(openssl::x509::X509::from_der(
+        &certificate.certificate_value,
+    ))?;
+    let subject = format!("{:?}", parsed.subject_name());
+    s.note(format!("subject: {subject}"));
+    ensure(subject.contains(common_name), || {
+        format!("the subject {subject} does not have the common name {common_name}")
+    })
+}
+
+fn certificates(s: &mut Session) {
+    s.check(
+        OP,
+        "Certify",
+        "a public key, subject as KMIP attributes",
+        "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); Get; parse the certificate",
+        |s| {
+            let (_private, public) = kit::key_pair(
+                s,
+                CryptographicAlgorithm::Rsa,
+                Some(2048),
+                None,
+                CryptographicUsageMask::SIGN | CryptographicUsageMask::CERTIFICATE_SIGN,
+                CryptographicUsageMask::VERIFY,
+            )?;
+            let common_name = s.name();
+            let certificate = s
+                .go("Certify", |c| {
+                    let mut call = c
+                        .certify(&public)
+                        .attribute(Attribute::CertificateType(CertificateType::X509.into()));
+                    for attribute in subject_attributes(&common_name) {
+                        call = call.attribute(attribute);
+                    }
+                    call
+                })?
+                .unique_identifier;
+            s.track(&certificate);
+            expect_certificate(s, &certificate, &common_name)?;
+            expect_link(s, &certificate, LinkType::PublicKeyLink, &public)?;
+            expect_link(s, &public, LinkType::CertificateLink, &certificate)
+        },
+    );
+    s.check(
+        OP,
+        "Certify",
+        "a public key, subject in Cosmian's Certificate Attributes structure",
+        "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with Cosmian's extension tag); Get; parse the certificate",
+        |s| {
+            let common_name = s.name();
+            let (certificate, _private, public) = self_signed(s, &common_name)?;
+            expect_certificate(s, &certificate, &common_name)?;
+            expect_link(s, &certificate, LinkType::PublicKeyLink, &public)?;
+            expect_link(s, &public, LinkType::CertificateLink, &certificate)
+        },
+    );
+    s.check(
+        OP,
+        "Certify",
+        "a PKCS#10 certificate request, signed by an issuer on the server",
+        "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link to the issuer's private key); Get; verify the signature with the issuer's certificate",
+        |s| {
+            let issuer_name = s.name();
+            let (issuer_certificate, issuer_private, _public) = self_signed(s, &issuer_name)?;
+            let common_name = s.name();
+            let request = local::ok(local::certificate_request(local::rsa(), &common_name))?;
+            let certificate = s
+                .go("Certify a certificate request", |c| {
+                    c.certify("")
+                        .with(|r| {
+                            r.unique_identifier = None;
+                            r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
+                            r.certificate_request_value = Some(request);
+                        })
+                        .attribute(Attribute::Link(Link {
+                            link_type: LinkType::PrivateKeyLink.into(),
+                            linked_object: issuer_private.clone(),
+                        }))
+                })?
+                .unique_identifier;
+            s.track(&certificate);
+            expect_certificate(s, &certificate, &common_name)?;
+            let issued = kit::get(s, &certificate)?;
+            let issuer = kit::get(s, &issuer_certificate)?;
+            let (ManagedObject::Certificate(issued), ManagedObject::Certificate(issuer)) =
+                (&issued, &issuer)
+            else {
+                return Err(Fail::wrong("Get did not return certificates"));
+            };
+            let issued = local::ok(openssl::x509::X509::from_der(&issued.certificate_value))?;
+            let issuer = local::ok(openssl::x509::X509::from_der(&issuer.certificate_value))?;
+            let issuer_key = local::ok(issuer.public_key())?;
+            ensure(local::ok(issued.verify(&issuer_key))?, || {
+                "the certificate is not signed by the issuer".into()
+            })
+        },
+    );
+
+    s.check(
+        OP,
+        "Re-certify",
+        "a self-signed certificate",
+        "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)",
+        |s| {
+            let common_name = s.name();
+            let (certificate, _private, _public) = self_signed(s, &common_name)?;
+            let _ = kit::activate(s, &certificate);
+            let renewed = s
+                .go("Re-certify", |c| c.re_certify(&certificate))?
+                .unique_identifier;
+            s.track(&renewed);
+            ensure(renewed != certificate, || {
+                "Re-certify returned the same Unique Identifier".into()
+            })?;
+            expect_certificate(s, &renewed, &common_name)?;
+            expect_link(s, &renewed, LinkType::ReplacedObjectLink, &certificate)?;
+            expect_link(s, &certificate, LinkType::ReplacementObjectLink, &renewed)
+        },
+    );
+
+    s.check(
+        OP,
+        "Validate",
+        "a certificate in the request",
+        "Validate (Certificate: self-signed, made here)",
+        |s| {
+            let der = local::ok(local::certificate(
+                local::ec(Nid::X9_62_PRIME256V1),
+                "kmipkit-interop-validate",
+            ))?;
+            let answer = s.go("Validate", |c| {
+                c.validate().with(|request| {
+                    request.certificates = vec![Certificate {
+                        certificate_type: CertificateType::X509.into(),
+                        certificate_value: der,
+                    }];
+                })
+            })?;
+            s.note(format!("Validity Indicator: {}", answer.validity_indicator));
+            ensure(
+                answer.validity_indicator == ValidityIndicator::Valid,
+                || {
+                    format!(
+                        "a valid self-signed certificate is {}",
+                        answer.validity_indicator
+                    )
+                },
+            )
+        },
+    );
+    s.check(
+        OP,
+        "Validate",
+        "a certificate on the server",
+        "Certify (self-signed); Validate (Unique Identifier)",
+        |s| {
+            let common_name = s.name();
+            let (certificate, _private, _public) = self_signed(s, &common_name)?;
+            let answer = s.go("Validate", |c| {
+                c.validate()
+                    .with(|request| request.unique_identifiers = vec![certificate.clone()])
+            })?;
+            s.note(format!("Validity Indicator: {}", answer.validity_indicator));
+            ensure(
+                answer.validity_indicator == ValidityIndicator::Valid,
+                || {
+                    format!(
+                        "a valid self-signed certificate is {}",
+                        answer.validity_indicator
+                    )
+                },
+            )
+        },
+    );
+}
+
+// --- Create Split Key, Join Split Key ----------------------------------------------
+
+fn split_keys(s: &mut Session) {
+    for (method, label) in [
+        (SplitKeyMethod::Xor, "XOR"),
+        (
+            SplitKeyMethod::PolynomialSharingGf2_8,
+            "Polynomial Sharing GF(2^8)",
+        ),
+        (
+            SplitKeyMethod::PolynomialSharingGf2_16,
+            "Polynomial Sharing GF(2^16)",
+        ),
+        (
+            SplitKeyMethod::PolynomialSharingPrimeField,
+            "Polynomial Sharing Prime Field",
+        ),
+    ] {
+        // XOR needs every part.
+        let (parts, threshold) = if method == SplitKeyMethod::Xor {
+            (3, 3)
+        } else {
+            (5, 3)
+        };
+        s.check(
+            OP,
+            "Create Split Key",
+            &format!("a new key, {label}"),
+            &format!("Create Split Key ({parts} parts, threshold {threshold}, {label}, AES-256); Get Attributes (Object Type) of each part"),
+            |s| {
+                let ids = create_split_key(s, method, parts, threshold, None)?;
+                ensure(ids.len() == parts as usize, || {
+                    format!("the server returned {} identifiers for {parts} parts", ids.len())
+                })?;
+                for (index, id) in ids.iter().enumerate() {
+                    let found = kit::attribute(s, id, Tag::ObjectType)?;
+                    ensure(
+                        found == Some(Attribute::ObjectType(ObjectType::SplitKey.into())),
+                        || format!("the Object Type of part {} is {found:?}", index + 1),
+                    )?;
+                }
+                Ok(())
+            },
+        );
+        if method == SplitKeyMethod::Xor {
+            s.check(
+                Area::ObjectType,
+                "Split Key",
+                "Get a part that Create Split Key made",
+                "Create Split Key (3 parts, XOR, AES-256); Get each part",
+                |s| {
+                    let ids = create_split_key(s, method, parts, threshold, None)?;
+                    for (index, id) in ids.iter().enumerate() {
+                        let object = kit::get(s, id)?;
+                        let ManagedObject::SplitKey(split) = &object else {
+                            return Err(Fail::wrong(format!(
+                                "part {} is a {}",
+                                index + 1,
+                                kit::describe(&object)
+                            )));
+                        };
+                        ensure(
+                            split.split_key_parts == parts
+                                && split.split_key_threshold == threshold,
+                            || {
+                                format!(
+                                    "part {} says {} parts, threshold {}",
+                                    index + 1,
+                                    split.split_key_parts,
+                                    split.split_key_threshold
+                                )
+                            },
+                        )?;
+                    }
+                    Ok(())
+                },
+            );
+        }
+        s.check(
+            OP,
+            "Join Split Key",
+            &format!("the threshold of the parts of an existing key, {label}"),
+            &format!("Register (AES-256); Create Split Key (of that key, {parts} parts, threshold {threshold}, {label}); Join Split Key ({threshold} parts); Get; compare"),
+            |s| {
+                let material = kit::bytes(13, 32);
+                let original =
+                    kit::register_symmetric(s, CryptographicAlgorithm::Aes, &material, cipher_usage())?;
+                let ids = create_split_key(s, method, parts, threshold, Some(&original))?;
+                let chosen: Vec<Identifier> = ids.iter().rev().take(threshold as usize).cloned().collect();
+                let joined = s
+                    .go("Join Split Key", |c| {
+                        c.join_split_key(ObjectType::SymmetricKey, chosen)
+                            .attribute(Attribute::CryptographicAlgorithm(
+                                CryptographicAlgorithm::Aes.into(),
+                            ))
+                            .attribute(Attribute::CryptographicLength(256))
+                            .attribute(Attribute::CryptographicUsageMask(cipher_usage()))
+                    })?
+                    .unique_identifier;
+                s.track(&joined);
+                let key = kit::get_bytes(s, &joined)?;
+                ensure(key == material, || {
+                    "the joined key is not the key that was split".into()
+                })
+            },
+        );
+    }
+}
+
+fn create_split_key(
+    s: &mut Session,
+    method: SplitKeyMethod,
+    parts: i32,
+    threshold: i32,
+    of: Option<&Identifier>,
+) -> Checked<Vec<Identifier>> {
+    let name = s.name();
+    let created = s.go("Create Split Key", |c| {
+        let call = c
+            .create_split_key(parts, threshold, method)
+            .attribute(Attribute::CryptographicAlgorithm(
+                CryptographicAlgorithm::Aes.into(),
+            ))
+            .attribute(Attribute::CryptographicLength(256))
+            .attribute(Attribute::CryptographicUsageMask(cipher_usage()))
+            .name(name);
+        match of {
+            Some(id) => call.of(id),
+            None => call,
+        }
+    })?;
+    for id in &created.unique_identifiers {
+        s.track(id);
+    }
+    Ok(created.unique_identifiers)
+}
+
+// --- Login, Logout, constraints, defaults -------------------------------------------
+
+fn sessions(s: &mut Session) {
+    s.check(
+        OP,
+        "Login",
+        "a ticket that authenticates later requests",
+        "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential",
+        |s| {
+            let ticket = s
+                .go("Login", |c| {
+                    c.login()
+                        .lease_time(LeaseTime::Interval(60))
+                        .request_count(5)
+                })?
+                .ticket;
+            s.note(format!("ticket of {} bytes", ticket.ticket_value.len()));
+            s.with_credential(Credential::Ticket(ticket.clone()))?;
+            let result = s.go("Query with the ticket", |c| {
+                c.query([QueryFunction::QueryServerInformation])
+            });
+            s.reconnect();
+            let _ = s.go("Logout", |c| c.logout(ticket));
+            result.map(|_| ())
+        },
+    );
+    s.also(Area::BaseObject, "Credential");
+    s.check(
+        OP,
+        "Logout",
+        "the ticket stops working",
+        "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)",
+        |s| {
+            let ticket = s.go("Login", |c| c.login())?.ticket;
+            s.go("Logout", |c| c.logout(ticket.clone()))?;
+            s.with_credential(Credential::Ticket(ticket))?;
+            let result = s.go("Query with the ticket", |c| {
+                c.query([QueryFunction::QueryServerInformation])
+            });
+            s.reconnect();
+            match result {
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!("after Logout the ticket is refused with {reason}"));
+                    Ok(())
+                }
+                Err(other) => Err(other),
+                Ok(_) => Err(Fail::wrong("the ticket still works after Logout")),
+            }
+        },
+    );
+    s.check(
+        OP,
+        "Delegated Login",
+        "rights over one operation",
+        "Delegated Login (Rights: Operations [Get])",
+        |s| {
+            let rights = Rights {
+                rights: vec![Right {
+                    usage_limits: None,
+                    operations: Some(kmipkit::protocol::operations::Operations {
+                        operations: vec![kmipkit::spec::Operation::Get.into()],
+                    }),
+                    objects: None,
+                    object_groups: None,
+                }],
+            };
+            s.go("Delegated Login", |c| c.delegated_login(rights))
+                .map(|_| ())
+        },
+    );
+
+    s.check(
+        OP,
+        "Set Constraints",
+        "a constraint every object of this suite satisfies, then none",
+        "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
+        |s| {
+            let constraints = Constraints {
+                constraints: vec![Constraint {
+                    object_types: Some(ObjectTypes {
+                        object_types: [
+                            ObjectType::Certificate,
+                            ObjectType::SymmetricKey,
+                            ObjectType::PublicKey,
+                            ObjectType::PrivateKey,
+                            ObjectType::SplitKey,
+                            ObjectType::SecretData,
+                            ObjectType::OpaqueObject,
+                            ObjectType::PgpKey,
+                            ObjectType::CertificateRequest,
+                        ]
+                        .map(Into::into)
+                        .to_vec(),
+                    }),
+                    object_groups: None,
+                    attributes: None,
+                }],
+            };
+            s.go("Set Constraints", |c| c.set_constraints(Some(constraints.clone())))?;
+            let set = s.go("Get Constraints", |c| c.get_constraints());
+            // Whatever happened, the server must not keep the constraints.
+            let cleared = s.go("Set Constraints (none)", |c| c.set_constraints(None));
+            let set = set?;
+            cleared?;
+            ensure(set.constraints.as_ref() == Some(&constraints), || {
+                format!("Get Constraints returned {:?}", set.constraints)
+            })?;
+            let none = s.go("Get Constraints", |c| c.get_constraints())?;
+            ensure(none.constraints.as_ref().is_none_or(|c| c.constraints.is_empty()), || {
+                format!("after clearing, Get Constraints returned {:?}", none.constraints)
+            })
+        },
+    );
+    s.check(
+        OP,
+        "Get Constraints",
+        "with no constraints set",
+        "Get Constraints",
+        |s| {
+            let none = s.go("Get Constraints", |c| c.get_constraints())?;
+            ensure(
+                none.constraints
+                    .as_ref()
+                    .is_none_or(|c| c.constraints.is_empty()),
+                || format!("Get Constraints returned {:?}", none.constraints),
+            )
+        },
+    );
+
+    s.check(
+        OP,
+        "Set Defaults",
+        "a default Cryptographic Length for symmetric keys",
+        "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults (none)",
+        |s| {
+            let defaults = DefaultsInformation {
+                object_defaults: vec![ObjectDefaults {
+                    object_type: Some(ObjectType::SymmetricKey.into()),
+                    object_types: None,
+                    attributes: vec![Attribute::CryptographicLength(256)],
+                    object_groups: None,
+                }],
+            };
+            let set = s.go("Set Defaults", |c| c.set_defaults(Some(defaults)));
+            if set.is_ok() {
+                let _ = s.go("Set Defaults (none)", |c| c.set_defaults(None));
+            }
+            set.map(|_| ())
+        },
+    );
+}
+
+// --- Operations the server is expected to refuse --------------------------------------
+
+fn unsupported(s: &mut Session) {
+    s.check(OP, "Archive", "an Active key", "Create; Archive", |s| {
+        let id = kit::create_aes(s, 256, cipher_usage())?;
+        s.go("Archive", |c| c.archive(&id)).map(|_| ())
+    });
+    s.check(OP, "Recover", "a key", "Create; Recover", |s| {
+        let id = kit::create_aes(s, 256, cipher_usage())?;
+        s.go("Recover", |c| c.recover(&id)).map(|_| ())
+    });
+    s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", |s| {
+        let id = kit::create_aes(s, 256, cipher_usage())?;
+        s.go("Obtain Lease", |c| c.obtain_lease(&id)).map(|_| ())
+    });
+    s.check(
+        OP,
+        "Get Usage Allocation",
+        "a key with Usage Limits",
+        "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)",
+        |s| {
+            let id = s
+                .go("Create", |c| {
+                    c.create_aes_key(256)
+                        .usage(cipher_usage())
+                        .attribute(Attribute::UsageLimits(UsageLimits {
+                            total: 1000,
+                            count: None,
+                            unit: UsageLimitsUnit::Object.into(),
+                        }))
+                })?
+                .unique_identifier;
+            s.track(&id);
+            s.go("Get Usage Allocation", |c| c.get_usage_allocation(&id, 10))
+                .map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "Cancel",
+        "an unknown Asynchronous Correlation Value",
+        "Cancel (Asynchronous Correlation Value: 8 bytes)",
+        |s| s.go("Cancel", |c| c.cancel(kit::bytes(14, 8))).map(|_| ()),
+    );
+    s.check(
+        OP,
+        "Poll",
+        "an unknown Asynchronous Correlation Value",
+        "Poll (Asynchronous Correlation Value: 8 bytes)",
+        |s| s.go("Poll", |c| c.poll(kit::bytes(14, 8))).map(|_| ()),
+    );
+    s.check(
+        OP,
+        "Process",
+        "an unknown Asynchronous Correlation Value",
+        "Process (Asynchronous Correlation Value: 8 bytes)",
+        |s| {
+            s.go("Process", |c| c.process(kit::bytes(14, 8)))
+                .map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "Query Asynchronous Requests",
+        "all requests",
+        "Query Asynchronous Requests with no filter",
+        |s| {
+            s.go("Query Asynchronous Requests", |c| {
+                c.query_asynchronous_requests()
+            })
+            .map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "Notify",
+        "sent by the client",
+        "Notify (Unique Identifier, Attributes: State) as a client request",
+        |s| {
+            let request = NotifyRequest {
+                unique_identifier: "kmipkit-interop-notify".into(),
+                attributes: Some(vec![Attribute::State(State::Active.into())]),
+                deleted_attributes: Vec::new(),
+            };
+            s.send("Notify", &request).map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "Put",
+        "sent by the client",
+        "Put (Unique Identifier, Put Function New, a Symmetric Key) as a client request",
+        |s| {
+            let request = PutRequest {
+                unique_identifier: "kmipkit-interop-put".into(),
+                put_function: PutFunction::New.into(),
+                replaced_unique_identifier: None,
+                object: ManagedObject::SymmetricKey(KeyBlock::raw(
+                    kit::bytes(15, 16),
+                    CryptographicAlgorithm::Aes,
+                    128,
+                )),
+                attributes: None,
+            };
+            s.send("Put", &request).map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "Set Endpoint Role",
+        "the client asks to be the server",
+        "Set Endpoint Role (Server)",
+        |s| {
+            let result = s.go("Set Endpoint Role", |c| {
+                c.set_endpoint_role(EndpointRole::Server)
+            });
+            // If the server agreed, the connection is now the other way
+            // round.
+            s.reconnect();
+            result.map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "PKCS#11",
+        "C_Initialize",
+        "PKCS#11 (Function 1, C_Initialize)",
+        |s| s.go("PKCS#11", |c| c.pkcs11(1)).map(|_| ()),
+    );
+    s.check(
+        OP,
+        "Interop",
+        "Begin",
+        "Interop (Begin, an identifier)",
+        |s| {
+            s.go("Interop", |c| {
+                c.interop(InteropFunction::Begin, "kmipkit-interop")
+            })
+            .map(|_| ())
+        },
+    );
+    s.check(
+        OP,
+        "Re-Provision",
+        "with a certificate request",
+        "Re-Provision (Certificate Request: PKCS#10)",
+        |s| {
+            let request = local::ok(local::certificate_request(
+                local::rsa(),
+                "kmipkit-interop-client",
+            ))?;
+            s.go("Re-Provision", |c| {
+                c.re_provision().with(|r| {
+                    r.certificate_request = Some(kmipkit::protocol::objects::CertificateRequest {
+                        certificate_request_type: CertificateRequestType::Pkcs10.into(),
+                        certificate_request_value: request,
+                    });
+                })
+            })
+            .map(|_| ())
+        },
+    );
+}

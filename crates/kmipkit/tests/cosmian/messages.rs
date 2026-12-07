@@ -1,0 +1,315 @@
+//! What a message can ask for beyond one operation: batches, the ID
+//! Placeholder, what to do when a request of a batch fails, and the
+//! Asynchronous Indicator.
+
+use kmipkit::protocol::Identifier;
+use kmipkit::spec::{
+    AsynchronousIndicator, BatchErrorContinuationOption, QueryFunction, ResultStatus,
+};
+use kmipkit::{Error, codec};
+
+use super::harness::{Area, Fail, Session, ensure};
+use super::kit::{self, cipher_usage};
+
+const AREA: Area = Area::Message;
+
+pub fn run(s: &mut Session) {
+    batches(s);
+    asynchronous(s);
+}
+
+/// Whether the object exists, by asking for its attributes.
+fn exists(s: &mut Session, id: &Identifier) -> bool {
+    s.go("Get Attributes", |c| c.get_attributes(id)).is_ok() || kit::all_attributes(s, id).is_ok()
+}
+
+fn batches(s: &mut Session) {
+    s.check(
+        AREA,
+        "Batch: several operations in one message",
+        "Create, Create and Query",
+        "One message with Create (AES-256), Create (AES-128) and Query (Query Operations); then Get of each key",
+        |s| {
+            let (first_name, second_name) = (s.name(), s.name());
+            let client = s.client()?;
+            let first = client
+                .create_aes_key(256)
+                .name(first_name)
+                .usage(cipher_usage())
+                .into_request();
+            let second = client
+                .create_aes_key(128)
+                .name(second_name)
+                .usage(cipher_usage())
+                .into_request();
+            let query = client.query([QueryFunction::QueryOperations]).into_request();
+            let mut batch = client.batch();
+            let (first, second, query) = (
+                batch.add(&first).map_err(|e| s_fail("Batch", e))?,
+                batch.add(&second).map_err(|e| s_fail("Batch", e))?,
+                batch.add(&query).map_err(|e| s_fail("Batch", e))?,
+            );
+            let results = batch.send().map_err(|e| s_fail("Batch", e))?;
+            ensure(results.len() == 3, || {
+                format!("{} answers for 3 requests", results.len())
+            })?;
+            let first = results.get(&first).map_err(|e| s_fail("Create (1st)", e))?;
+            let second = results.get(&second).map_err(|e| s_fail("Create (2nd)", e))?;
+            let query = results.get(&query).map_err(|e| s_fail("Query", e))?;
+            s.track(&first.unique_identifier);
+            s.track(&second.unique_identifier);
+            ensure(!query.operations.is_empty(), || "Query returned no operations".into())?;
+            let key = kit::get_bytes(s, &first.unique_identifier)?;
+            ensure(key.len() == 32, || format!("the first key has {} bytes", key.len()))?;
+            let key = kit::get_bytes(s, &second.unique_identifier)?;
+            ensure(key.len() == 16, || format!("the second key has {} bytes", key.len()))
+        },
+    );
+
+    for (variant, omitted) in [
+        (
+            "written as the Unique Identifier Enumeration value ID Placeholder",
+            false,
+        ),
+        ("by leaving the Unique Identifier out", true),
+    ] {
+        s.check(
+            AREA,
+            "Batch: ID Placeholder",
+            variant,
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            |s| {
+                let name = s.name();
+                let client = s.client()?;
+                let create = client
+                    .create_aes_key(256)
+                    .name(name)
+                    .usage(cipher_usage())
+                    .into_request();
+                let mut activate = client.activate(Identifier::placeholder()).into_request();
+                let mut get = client.get(Identifier::placeholder()).into_request();
+                if omitted {
+                    activate.unique_identifier = None;
+                    get.unique_identifier = None;
+                }
+                let mut batch = client.batch();
+                let created = batch.add(&create).map_err(|e| s_fail("Batch", e))?;
+                let activated = batch.add(&activate).map_err(|e| s_fail("Batch", e))?;
+                let got = batch.add(&get).map_err(|e| s_fail("Batch", e))?;
+                let results = batch.send().map_err(|e| s_fail("Batch", e))?;
+                let id = results
+                    .get(&created)
+                    .map_err(|e| s_fail("Create", e))?
+                    .unique_identifier;
+                s.track(&id);
+                if let Err(error) = results.get(&activated) {
+                    let message = match results.raw_json().text() {
+                        Some(text) if !results.raw_json().is_empty() => Some(text.to_string()),
+                        _ => kmipkit::ttlv::decode(results.raw_ttlv().bytes())
+                            .ok()
+                            .and_then(|tree| codec::json::encode(&tree).ok()),
+                    };
+                    if let Some(message) = message {
+                        s.note(format!("the response message: `{message}`"));
+                    }
+                    return Err(s_fail("Activate", error));
+                }
+                let key = results.get(&got).map_err(|e| s_fail("Get", e))?;
+                ensure(key.unique_identifier == id, || {
+                    format!("Get returned {} after creating {id}", key.unique_identifier)
+                })?;
+                ensure(key.object.key_bytes().map(<[u8]>::len) == Some(32), || {
+                    format!("Get returned {}", kit::describe(&key.object))
+                })
+            },
+        );
+    }
+
+    for (variant, option) in [
+        ("no Batch Error Continuation Option", None),
+        ("Stop", Some(BatchErrorContinuationOption::Stop)),
+    ] {
+        s.check(
+            AREA,
+            "Batch Error Continuation Option: Stop (and the default)",
+            variant,
+            "One message with Create, Get of an object that does not exist, and Create",
+            |s| {
+                let (first_name, second_name) = (s.name(), s.name());
+                let client = s.client()?;
+                let first = client.create_aes_key(256).name(first_name).into_request();
+                let missing = client.get("kmipkit-interop-no-such-object").into_request();
+                let last = client.create_aes_key(256).name(second_name).into_request();
+                let mut batch = client.batch();
+                if let Some(option) = option {
+                    batch = batch.on_error(option);
+                }
+                let first = batch.add(&first).map_err(|e| s_fail("Batch", e))?;
+                let missing = batch.add(&missing).map_err(|e| s_fail("Batch", e))?;
+                let last = batch.add(&last).map_err(|e| s_fail("Batch", e))?;
+                let results = batch.send().map_err(|e| s_fail("Batch", e))?;
+                let first = results.get(&first).map_err(|e| s_fail("Create (1st)", e))?;
+                s.track(&first.unique_identifier);
+                let failed = results.get(&missing);
+                let after = results.get(&last);
+                if let Ok(created) = &after {
+                    s.track(&created.unique_identifier);
+                }
+                ensure(matches!(failed, Err(Error::Server { .. })), || {
+                    format!("Get of an object that does not exist: {failed:?}")
+                })?;
+                s.note(format!(
+                    "the request after the failure: {}",
+                    describe(&after)
+                ));
+                ensure(after.is_err(), || {
+                    "the server performed the request after the one that failed".into()
+                })?;
+                ensure(exists(s, &first.unique_identifier), || {
+                    "the object created before the failure does not exist".into()
+                })
+            },
+        );
+    }
+
+    s.check(
+        AREA,
+        "Batch Error Continuation Option: Continue",
+        "a failure in the middle",
+        "One message (Continue) with Create, Get of an object that does not exist, and Create",
+        |s| {
+            let (first_name, second_name) = (s.name(), s.name());
+            let client = s.client()?;
+            let first = client.create_aes_key(256).name(first_name).into_request();
+            let missing = client.get("kmipkit-interop-no-such-object").into_request();
+            let last = client.create_aes_key(256).name(second_name).into_request();
+            let mut batch = client
+                .batch()
+                .on_error(BatchErrorContinuationOption::Continue);
+            let first = batch.add(&first).map_err(|e| s_fail("Batch", e))?;
+            let missing = batch.add(&missing).map_err(|e| s_fail("Batch", e))?;
+            let last = batch.add(&last).map_err(|e| s_fail("Batch", e))?;
+            let results = batch.send().map_err(|e| s_fail("Batch", e))?;
+            let first = results.get(&first);
+            let last = results.get(&last);
+            for created in [&first, &last].into_iter().flatten() {
+                s.track(&created.unique_identifier);
+            }
+            let failed = results.get(&missing);
+            ensure(matches!(failed, Err(Error::Server { .. })), || {
+                format!("Get of an object that does not exist: {failed:?}")
+            })?;
+            first.map_err(|e| s_fail("Create (1st)", e))?;
+            let last = last.map_err(|e| s_fail("Create (after the failure)", e))?;
+            ensure(exists(s, &last.unique_identifier), || {
+                "the object created after the failure does not exist".into()
+            })
+        },
+    );
+
+    s.check(
+        AREA,
+        "Batch Error Continuation Option: Undo",
+        "a failure after a Create",
+        "One message (Undo) with Create and Get of an object that does not exist; then Locate (the Name of the key)",
+        |s| {
+            let name = s.name();
+            let client = s.client()?;
+            let create = client.create_aes_key(256).name(&name).into_request();
+            let missing = client.get("kmipkit-interop-no-such-object").into_request();
+            let mut batch = client.batch().on_error(BatchErrorContinuationOption::Undo);
+            let created = batch.add(&create).map_err(|e| s_fail("Batch", e))?;
+            let missing = batch.add(&missing).map_err(|e| s_fail("Batch", e))?;
+            let results = batch.send().map_err(|e| s_fail("Batch", e))?;
+            let created = results.get(&created);
+            if let Ok(created) = &created {
+                s.track(&created.unique_identifier);
+            }
+            s.note(format!("the Create that was undone: {}", describe(&created)));
+            let failed = results.get(&missing);
+            ensure(matches!(failed, Err(Error::Server { .. })), || {
+                format!("Get of an object that does not exist: {failed:?}")
+            })?;
+            ensure(
+                matches!(&created, Err(Error::Server { status, .. }) if *status == ResultStatus::OperationUndone),
+                || format!("the Create before the failure is answered with {}", describe(&created)),
+            )?;
+            let found = s.go("Locate", |c| c.locate().name(&name))?;
+            ensure(found.unique_identifiers.is_empty(), || {
+                "the object of the undone Create still exists".into()
+            })
+        },
+    );
+}
+
+fn asynchronous(s: &mut Session) {
+    for (row, indicator) in [
+        (
+            "Asynchronous Indicator: Prohibited",
+            AsynchronousIndicator::Prohibited,
+        ),
+        (
+            "Asynchronous Indicator: Optional",
+            AsynchronousIndicator::Optional,
+        ),
+        (
+            "Asynchronous Indicator: Mandatory",
+            AsynchronousIndicator::Mandatory,
+        ),
+    ] {
+        s.check(
+            AREA,
+            row,
+            "on a Create",
+            "Create (AES-256) with the Asynchronous Indicator in the header",
+            |s| {
+                let name = s.name();
+                let answer = s
+                    .client()?
+                    .create_aes_key(256)
+                    .name(name)
+                    .usage(cipher_usage())
+                    .asynchronous(indicator)
+                    .send();
+                if let Ok(created) = &answer {
+                    s.track(&created.unique_identifier);
+                }
+                s.note(format!("the server's answer: {}", describe(&answer)));
+                match (indicator, answer) {
+                    (AsynchronousIndicator::Mandatory, Ok(_)) => Err(Fail::wrong(
+                        "the server performed the request synchronously, with no Asynchronous Correlation Value",
+                    )),
+                    (_, Ok(_)) => Ok(()),
+                    (AsynchronousIndicator::Prohibited, Err(Error::Pending(_))) => Err(Fail::wrong(
+                        "the server answered Operation Pending to a request that prohibits it",
+                    )),
+                    (_, Err(Error::Pending(_))) => Ok(()),
+                    (_, Err(error)) => Err(s_fail("Create", error)),
+                }
+            },
+        );
+    }
+}
+
+/// A failure of a step, classified as the harness does.
+fn s_fail(step: &str, error: Error) -> Fail {
+    Session::fail(step, error)
+}
+
+fn describe<T>(result: &Result<T, Error>) -> String {
+    match result {
+        Ok(_) => "Success".into(),
+        Err(Error::Server {
+            status,
+            reason,
+            message,
+        }) => format!(
+            "{status}{}{}",
+            reason.map_or(String::new(), |r| format!(", {r}")),
+            message.as_ref().map_or(String::new(), |m| format!(": {m}"))
+        ),
+        Err(Error::NotPerformed) => "no answer (not performed)".into(),
+        Err(Error::Pending(_)) => "Operation Pending".into(),
+        Err(other) => other.to_string(),
+    }
+}

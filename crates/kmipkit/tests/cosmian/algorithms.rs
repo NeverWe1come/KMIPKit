@@ -1,0 +1,2446 @@
+//! Algorithms and modes: key generation, key pairs, encryption, signatures,
+//! MACs, hashes, key derivation and key wrapping.
+//!
+//! Wherever OpenSSL has the algorithm, the server's result is compared with
+//! what OpenSSL computes, in both directions.
+
+use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
+use kmipkit::protocol::objects::{
+    KeyBlock, KeyInformation, KeyValue, KeyWrappingData, ManagedObject,
+};
+use kmipkit::protocol::operations::{DerivationParameters, KeyWrappingSpecification};
+use kmipkit::protocol::{Enumerated, Identifier};
+use kmipkit::spec::{
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, DerivationMethod,
+    DigitalSignatureAlgorithm, EncodingOption, Enumeration, HashingAlgorithm, KeyFormatType,
+    KeyWrapType, LinkType, MaskGenerator, ObjectType, PaddingMethod, RecommendedCurve, Tag,
+    ValidityIndicator, WrappingMethod,
+};
+use openssl::nid::Nid;
+use openssl::pkey::{Id, PKey, Private};
+use openssl::symm::{Cipher, Mode};
+
+use super::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use super::kit::{self, cipher_usage, mac_usage, wrap_usage};
+use super::local::{self, RsaScheme};
+use super::objects::{register_ec, register_rsa};
+use super::operations::{expect_link, register_password};
+
+pub fn run(s: &mut Session) {
+    key_generation(s);
+    key_pairs(s);
+    symmetric_encryption(s);
+    asymmetric_encryption(s);
+    signatures(s);
+    macs(s);
+    hashes(s);
+    derivations(s);
+    wrapping(s);
+}
+
+const SIGN: CryptographicUsageMask = CryptographicUsageMask::SIGN;
+const VERIFY: CryptographicUsageMask = CryptographicUsageMask::VERIFY;
+
+/// An algorithm of a later KMIP version, as the number the server reads: the
+/// library does not write its name in a 2.x message.
+fn by_value(algorithm: CryptographicAlgorithm) -> Enumerated<CryptographicAlgorithm> {
+    Enumerated::Unknown(algorithm.value())
+}
+
+// --- Create ----------------------------------------------------------------------------
+
+fn key_generation(s: &mut Session) {
+    use CryptographicAlgorithm as A;
+    let keys: [(&str, A, i32, CryptographicUsageMask); 18] = [
+        ("AES-128", A::Aes, 128, cipher_usage()),
+        ("AES-192", A::Aes, 192, cipher_usage()),
+        ("AES-256", A::Aes, 256, cipher_usage()),
+        ("AES-512 (for XTS)", A::Aes, 512, cipher_usage()),
+        ("ChaCha20-256", A::ChaCha20, 256, cipher_usage()),
+        (
+            "ChaCha20-Poly1305-256",
+            A::ChaCha20Poly1305,
+            256,
+            cipher_usage(),
+        ),
+        ("HMAC-SHA1", A::HmacSha1, 160, mac_usage()),
+        ("HMAC-SHA224", A::HmacSha224, 224, mac_usage()),
+        ("HMAC-SHA256", A::HmacSha256, 256, mac_usage()),
+        ("HMAC-SHA384", A::HmacSha384, 384, mac_usage()),
+        ("HMAC-SHA512", A::HmacSha512, 512, mac_usage()),
+        ("HMAC-SHA3-256", A::HmacSha3_256, 256, mac_usage()),
+        ("HMAC-SHA3-512", A::HmacSha3_512, 512, mac_usage()),
+        ("3DES-192", A::TripleDes, 192, cipher_usage()),
+        ("Camellia-256", A::Camellia, 256, cipher_usage()),
+        ("ARIA-256", A::Aria, 256, cipher_usage()),
+        ("SM4-128", A::Sm4, 128, cipher_usage()),
+        ("Twofish-256", A::Twofish, 256, cipher_usage()),
+    ];
+    for (row, algorithm, bits, usage) in keys {
+        s.check(
+            Area::KeyGeneration,
+            row,
+            "Create and Get",
+            &format!(
+                "Create (Symmetric Key, {}, {bits}); Get; Get Attributes (Cryptographic Algorithm, Cryptographic Length)",
+                algorithm.name()
+            ),
+            |s| {
+                let name = s.name();
+                let id = s
+                    .go("Create", |c| c.create_symmetric_key(algorithm, bits).usage(usage).name(name))?
+                    .unique_identifier;
+                s.track(&id);
+                let key = kit::get_bytes(s, &id)?;
+                ensure(key.len() * 8 == bits as usize, || {
+                    format!("the key has {} bits", key.len() * 8)
+                })?;
+                let found = kit::attributes(s, &id, &[Tag::CryptographicAlgorithm, Tag::CryptographicLength])?;
+                ensure(
+                    found.contains(&Attribute::CryptographicAlgorithm(algorithm.into()))
+                        && found.contains(&Attribute::CryptographicLength(bits)),
+                    || format!("the attributes are {found:?}"),
+                )
+            },
+        );
+    }
+}
+
+// --- Create Key Pair -------------------------------------------------------------------
+
+/// What the public key of a generated pair must be.
+#[derive(Clone, Copy)]
+enum Kind {
+    Rsa(u32),
+    Ec(Nid),
+    Other(Id),
+    /// An algorithm this suite does not look into.
+    Unchecked,
+}
+
+fn key_pairs(s: &mut Session) {
+    use CryptographicAlgorithm as A;
+    use RecommendedCurve as C;
+    type Pair = (
+        &'static str,
+        &'static str,
+        Enumerated<A>,
+        Option<i32>,
+        Option<C>,
+        Kind,
+    );
+    let pairs: Vec<Pair> = vec![
+        (
+            "RSA-1024",
+            "RSA",
+            A::Rsa.into(),
+            Some(1024),
+            None,
+            Kind::Rsa(1024),
+        ),
+        (
+            "RSA-2048",
+            "RSA",
+            A::Rsa.into(),
+            Some(2048),
+            None,
+            Kind::Rsa(2048),
+        ),
+        (
+            "RSA-3072",
+            "RSA",
+            A::Rsa.into(),
+            Some(3072),
+            None,
+            Kind::Rsa(3072),
+        ),
+        (
+            "RSA-4096",
+            "RSA",
+            A::Rsa.into(),
+            Some(4096),
+            None,
+            Kind::Rsa(4096),
+        ),
+        (
+            "EC P-192",
+            "EC",
+            A::Ec.into(),
+            Some(192),
+            Some(C::P192),
+            Kind::Ec(Nid::X9_62_PRIME192V1),
+        ),
+        (
+            "EC P-224",
+            "EC",
+            A::Ec.into(),
+            Some(224),
+            Some(C::P224),
+            Kind::Ec(Nid::SECP224R1),
+        ),
+        (
+            "EC P-256",
+            "EC",
+            A::Ec.into(),
+            Some(256),
+            Some(C::P256),
+            Kind::Ec(Nid::X9_62_PRIME256V1),
+        ),
+        (
+            "EC P-256",
+            "ECDSA",
+            A::Ecdsa.into(),
+            Some(256),
+            Some(C::P256),
+            Kind::Ec(Nid::X9_62_PRIME256V1),
+        ),
+        (
+            "EC P-256",
+            "ECDH",
+            A::Ecdh.into(),
+            Some(256),
+            Some(C::P256),
+            Kind::Ec(Nid::X9_62_PRIME256V1),
+        ),
+        (
+            "EC P-256",
+            "EC, the curve implied by the length",
+            A::Ec.into(),
+            Some(256),
+            None,
+            Kind::Ec(Nid::X9_62_PRIME256V1),
+        ),
+        (
+            "EC P-384",
+            "EC",
+            A::Ec.into(),
+            Some(384),
+            Some(C::P384),
+            Kind::Ec(Nid::SECP384R1),
+        ),
+        (
+            "EC P-521",
+            "EC",
+            A::Ec.into(),
+            Some(521),
+            Some(C::P521),
+            Kind::Ec(Nid::SECP521R1),
+        ),
+        (
+            "EC secp256k1",
+            "EC",
+            A::Ec.into(),
+            Some(256),
+            Some(C::Secp256k1),
+            Kind::Ec(Nid::SECP256K1),
+        ),
+        (
+            "EC brainpoolP256r1",
+            "EC",
+            A::Ec.into(),
+            Some(256),
+            Some(C::Brainpoolp256r1),
+            Kind::Ec(Nid::BRAINPOOL_P256R1),
+        ),
+        (
+            "X25519",
+            "ECDH with CURVE25519",
+            A::Ecdh.into(),
+            Some(256),
+            Some(C::Curve25519),
+            Kind::Other(Id::X25519),
+        ),
+        (
+            "X25519",
+            "EC with CURVE25519",
+            A::Ec.into(),
+            Some(256),
+            Some(C::Curve25519),
+            Kind::Other(Id::X25519),
+        ),
+        (
+            "X448",
+            "ECDH with CURVE448",
+            A::Ecdh.into(),
+            Some(448),
+            Some(C::Curve448),
+            Kind::Other(Id::X448),
+        ),
+        (
+            "Ed25519",
+            "Cryptographic Algorithm Ed25519",
+            A::Ed25519.into(),
+            Some(256),
+            None,
+            Kind::Other(Id::ED25519),
+        ),
+        (
+            "Ed25519",
+            "Cryptographic Algorithm Ed25519 with CURVE25519",
+            A::Ed25519.into(),
+            Some(256),
+            Some(C::Curve25519),
+            Kind::Other(Id::ED25519),
+        ),
+        (
+            "Ed448",
+            "Cryptographic Algorithm Ed448",
+            A::Ed448.into(),
+            Some(456),
+            None,
+            Kind::Other(Id::ED448),
+        ),
+        (
+            "DSA-2048",
+            "DSA",
+            A::Dsa.into(),
+            Some(2048),
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "DH-2048",
+            "DH",
+            A::Dh.into(),
+            Some(2048),
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "ML-KEM-768",
+            "by name",
+            A::MlKem768.into(),
+            None,
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "ML-KEM-768",
+            "by the KMIP 3.0 value, in this version's message",
+            by_value(A::MlKem768),
+            None,
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "ML-DSA-65",
+            "by name",
+            A::MlDsa65.into(),
+            None,
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "ML-DSA-65",
+            "by the KMIP 3.0 value, in this version's message",
+            by_value(A::MlDsa65),
+            None,
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "SLH-DSA-SHA2-128s",
+            "by name",
+            A::SlhDsaSha2_128s.into(),
+            None,
+            None,
+            Kind::Unchecked,
+        ),
+        (
+            "SLH-DSA-SHA2-128s",
+            "by the KMIP 3.0 value, in this version's message",
+            by_value(A::SlhDsaSha2_128s),
+            None,
+            None,
+            Kind::Unchecked,
+        ),
+    ];
+    for (row, variant, algorithm, bits, curve, kind) in pairs {
+        let sent = format!(
+            "Create Key Pair (Cryptographic Algorithm {algorithm}{}{}); Get the public key (PKCS#8); Get Attributes (Link)",
+            bits.map_or(String::new(), |b| format!(", Cryptographic Length {b}")),
+            curve.map_or(String::new(), |c| format!(
+                ", Recommended Curve {}",
+                c.name()
+            )),
+        );
+        s.check(Area::KeyPair, row, variant, &sent, |s| {
+            let agreement = matches!(kind, Kind::Other(Id::X25519 | Id::X448));
+            let (private_usage, public_usage) = if agreement {
+                (
+                    CryptographicUsageMask::DECRYPT,
+                    CryptographicUsageMask::ENCRYPT,
+                )
+            } else {
+                (SIGN, VERIFY)
+            };
+            let (private, public) = kit::create_key_pair(
+                s,
+                algorithm,
+                bits,
+                curve.map(Into::into),
+                private_usage,
+                public_usage,
+            )?;
+            expect_link(s, &private, LinkType::PublicKeyLink, &public)?;
+            expect_link(s, &public, LinkType::PrivateKeyLink, &private)?;
+            let block = kit::get_block(s, &public, Some(KeyFormatType::Pkcs8))?;
+            let der = kit::block_bytes(&block)?;
+            let key = match PKey::public_key_from_der(&der) {
+                Ok(key) => key,
+                Err(_) if matches!(kind, Kind::Unchecked) => {
+                    s.note("the public key is not one this OpenSSL reads");
+                    return Ok(());
+                }
+                Err(error) => {
+                    return Err(Fail::wrong(format!(
+                        "OpenSSL cannot read the public key: {error}"
+                    )));
+                }
+            };
+            match kind {
+                Kind::Rsa(bits) => ensure(key.id() == Id::RSA && key.bits() == bits, || {
+                    format!("the public key is {:?} of {} bits", key.id(), key.bits())
+                }),
+                Kind::Ec(nid) => {
+                    let curve = key.ec_key().ok().and_then(|ec| ec.group().curve_name());
+                    ensure(curve == Some(nid), || {
+                        format!("the public key is {:?} on {curve:?}", key.id())
+                    })
+                }
+                Kind::Other(id) => ensure(key.id() == id, || {
+                    format!("the public key is {:?}, expected {id:?}", key.id())
+                }),
+                Kind::Unchecked => Ok(()),
+            }
+        });
+    }
+}
+
+// --- Encrypt and Decrypt ---------------------------------------------------------------
+
+/// A symmetric cipher to check against OpenSSL.
+struct Symmetric {
+    row: &'static str,
+    variant: &'static str,
+    key_algorithm: CryptographicAlgorithm,
+    key_bytes: usize,
+    parameters: CryptographicParameters,
+    iv_bytes: usize,
+    plaintext_bytes: usize,
+    /// The OpenSSL cipher, and whether it pads.
+    local: Option<(Cipher, bool)>,
+    aead: bool,
+}
+
+fn symmetric_encryption(s: &mut Session) {
+    use BlockCipherMode as M;
+    use CryptographicAlgorithm as A;
+    let aes = |mode: M, padding: Option<PaddingMethod>| kit::mode(A::Aes, mode, padding);
+    let plain = |algorithm: A| kit::padded(algorithm, None, None);
+    let ciphers = vec![
+        Symmetric {
+            row: "AES-GCM",
+            variant: "AES-128",
+            key_algorithm: A::Aes,
+            key_bytes: 16,
+            parameters: aes(M::Gcm, None),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_128_gcm(), false)),
+            aead: true,
+        },
+        Symmetric {
+            row: "AES-GCM",
+            variant: "AES-192",
+            key_algorithm: A::Aes,
+            key_bytes: 24,
+            parameters: aes(M::Gcm, None),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_192_gcm(), false)),
+            aead: true,
+        },
+        Symmetric {
+            row: "AES-GCM",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Gcm, None),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_gcm(), false)),
+            aead: true,
+        },
+        Symmetric {
+            row: "AES-CBC (PKCS#5 padding)",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Cbc, Some(PaddingMethod::Pkcs5)),
+            iv_bytes: 16,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_cbc(), true)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-CBC (PKCS#5 padding)",
+            variant: "AES-128",
+            key_algorithm: A::Aes,
+            key_bytes: 16,
+            parameters: aes(M::Cbc, Some(PaddingMethod::Pkcs5)),
+            iv_bytes: 16,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_128_cbc(), true)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-CBC (no padding)",
+            variant: "AES-256, Padding Method None",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Cbc, Some(PaddingMethod::None)),
+            iv_bytes: 16,
+            plaintext_bytes: 48,
+            local: Some((Cipher::aes_256_cbc(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-CBC (PKCS#5 padding)",
+            variant: "AES-256, no Padding Method: the server pads (the standard gives no default)",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Cbc, None),
+            iv_bytes: 16,
+            plaintext_bytes: 48,
+            local: Some((Cipher::aes_256_cbc(), true)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-ECB",
+            variant: "AES-256, Padding Method None",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Ecb, Some(PaddingMethod::None)),
+            iv_bytes: 0,
+            plaintext_bytes: 48,
+            local: Some((Cipher::aes_256_ecb(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-ECB",
+            variant: "AES-256, PKCS5",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Ecb, Some(PaddingMethod::Pkcs5)),
+            iv_bytes: 0,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_ecb(), true)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-CTR",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Ctr, None),
+            iv_bytes: 16,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_ctr(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-CFB",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Cfb, None),
+            iv_bytes: 16,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_cfb128(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-OFB",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Ofb, None),
+            iv_bytes: 16,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_ofb(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-CCM",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Ccm, None),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::aes_256_ccm(), false)),
+            aead: true,
+        },
+        Symmetric {
+            row: "AES-XTS",
+            variant: "a 512-bit key",
+            key_algorithm: A::Aes,
+            key_bytes: 64,
+            parameters: aes(M::Xts, None),
+            iv_bytes: 16,
+            plaintext_bytes: 48,
+            local: Some((Cipher::aes_256_xts(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-XTS",
+            variant: "a 256-bit key",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::Xts, None),
+            iv_bytes: 16,
+            plaintext_bytes: 48,
+            local: Some((Cipher::aes_128_xts(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "AES-GCM-SIV",
+            variant: "AES-256, Cosmian's Block Cipher Mode 0x80000002",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: kit::mode(A::Aes, Enumerated::Unknown(0x8000_0002), None),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: None,
+            aead: true,
+        },
+        Symmetric {
+            row: "AES Key Wrap (RFC 3394) as a mode of Encrypt",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::NISTKeyWrap, None),
+            iv_bytes: 0,
+            plaintext_bytes: 32,
+            local: None,
+            aead: false,
+        },
+        Symmetric {
+            row: "AES Key Wrap with Padding (RFC 5649) as a mode of Encrypt",
+            variant: "AES-256",
+            key_algorithm: A::Aes,
+            key_bytes: 32,
+            parameters: aes(M::AESKeyWrapPadding, None),
+            iv_bytes: 0,
+            plaintext_bytes: 20,
+            local: None,
+            aead: false,
+        },
+        Symmetric {
+            row: "ChaCha20-Poly1305",
+            variant: "a ChaCha20-Poly1305 key",
+            key_algorithm: A::ChaCha20Poly1305,
+            key_bytes: 32,
+            parameters: plain(A::ChaCha20Poly1305),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::chacha20_poly1305(), false)),
+            aead: true,
+        },
+        Symmetric {
+            row: "ChaCha20-Poly1305",
+            variant: "a ChaCha20 key, Cryptographic Algorithm ChaCha20Poly1305",
+            key_algorithm: A::ChaCha20,
+            key_bytes: 32,
+            parameters: plain(A::ChaCha20Poly1305),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::chacha20_poly1305(), false)),
+            aead: true,
+        },
+        Symmetric {
+            row: "ChaCha20",
+            variant: "a 12-byte nonce (RFC 8439)",
+            key_algorithm: A::ChaCha20,
+            key_bytes: 32,
+            parameters: plain(A::ChaCha20),
+            iv_bytes: 12,
+            plaintext_bytes: 45,
+            local: Some((Cipher::chacha20(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "ChaCha20",
+            variant: "an 8-byte nonce (the original ChaCha20)",
+            key_algorithm: A::ChaCha20,
+            key_bytes: 32,
+            parameters: plain(A::ChaCha20),
+            iv_bytes: 8,
+            plaintext_bytes: 45,
+            local: Some((Cipher::chacha20(), false)),
+            aead: false,
+        },
+        Symmetric {
+            row: "3DES-CBC",
+            variant: "a 192-bit key, PKCS5",
+            key_algorithm: A::TripleDes,
+            key_bytes: 24,
+            parameters: kit::mode(A::TripleDes, M::Cbc, Some(PaddingMethod::Pkcs5)),
+            iv_bytes: 8,
+            plaintext_bytes: 45,
+            local: Some((Cipher::des_ede3_cbc(), true)),
+            aead: false,
+        },
+    ];
+    for cipher in ciphers {
+        symmetric(s, &cipher);
+    }
+}
+
+fn symmetric(s: &mut Session, cipher: &Symmetric) {
+    let what = format!(
+        "Cryptographic Algorithm {}{}{}",
+        cipher
+            .parameters
+            .cryptographic_algorithm
+            .map_or(String::new(), |a| a.to_string()),
+        cipher
+            .parameters
+            .block_cipher_mode
+            .map_or(String::new(), |m| format!(", Block Cipher Mode {m}")),
+        cipher
+            .parameters
+            .padding_method
+            .map_or(String::new(), |p| format!(", Padding Method {p}")),
+    );
+    let sent = format!(
+        "Register ({} key of {} bits); Activate; Encrypt ({what}, IV/Counter/Nonce of {} bytes, {} bytes of data) compared with OpenSSL; Decrypt of OpenSSL's ciphertext",
+        cipher.key_algorithm.name(),
+        cipher.key_bytes * 8,
+        cipher.iv_bytes,
+        cipher.plaintext_bytes
+    );
+    s.check(Area::Encryption, cipher.row, cipher.variant, &sent, |s| {
+        let material = kit::bytes(50, cipher.key_bytes);
+        let id = kit::register_symmetric(s, cipher.key_algorithm, &material, cipher_usage())?;
+        let plaintext = kit::bytes(51, cipher.plaintext_bytes);
+        let iv = kit::bytes(52, cipher.iv_bytes);
+        let encrypted = s.go("Encrypt", |c| {
+            let call = c
+                .encrypt(&id, plaintext.clone())
+                .parameters(cipher.parameters.clone());
+            if iv.is_empty() {
+                call
+            } else {
+                call.iv(iv.clone())
+            }
+        })?;
+        let ciphertext = encrypted
+            .data
+            .clone()
+            .ok_or_else(|| Fail::wrong("no Data"))?
+            .to_vec();
+        let tag = encrypted.authenticated_encryption_tag.clone();
+        if cipher.aead {
+            ensure(tag.is_some(), || {
+                "no Authenticated Encryption Tag in the response".into()
+            })?;
+        }
+        if let Some(returned) = &encrypted.iv_counter_nonce {
+            ensure(*returned == iv, || {
+                "the response has another IV/Counter/Nonce than the request".into()
+            })?;
+        }
+
+        // The server's ciphertext is the one OpenSSL computes.
+        let expected = match (cipher.local, cipher.aead) {
+            (Some((local, _)), true) => {
+                let (ciphertext, tag) =
+                    local::ok(local::seal(local, &material, &iv, &[], &plaintext))?;
+                Some((ciphertext, Some(tag)))
+            }
+            (Some((local, padding)), false) => {
+                // OpenSSL's ChaCha20 takes the block counter, zero, in
+                // front of the nonce.
+                let counter = if cipher.row == "ChaCha20" {
+                    16 - iv.len()
+                } else {
+                    0
+                };
+                let iv = [vec![0; counter], iv.clone()].concat();
+                let iv = (!iv.is_empty()).then_some(&iv[..]);
+                Some((
+                    local::ok(local::crypt(
+                        local,
+                        Mode::Encrypt,
+                        &material,
+                        iv,
+                        &plaintext,
+                        padding,
+                    ))?,
+                    None,
+                ))
+            }
+            (None, _) => match cipher
+                .parameters
+                .block_cipher_mode
+                .and_then(Enumerated::known)
+            {
+                Some(BlockCipherMode::NISTKeyWrap) => Some((
+                    local::ok(local::aes_wrap(&material, &plaintext, false))?,
+                    None,
+                )),
+                Some(BlockCipherMode::AESKeyWrapPadding) => Some((
+                    local::ok(local::aes_wrap(&material, &plaintext, true))?,
+                    None,
+                )),
+                _ => None,
+            },
+        };
+        if let Some((expected, expected_tag)) = &expected {
+            ensure(ciphertext == *expected, || {
+                format!(
+                    "the ciphertext ({}) is not the one OpenSSL computes ({})",
+                    kit::hex(&ciphertext),
+                    kit::hex(expected)
+                )
+            })?;
+            if let Some(expected_tag) = expected_tag {
+                ensure(tag.as_ref() == Some(expected_tag), || {
+                    "the tag is not the one OpenSSL computes".into()
+                })?;
+            }
+        } else {
+            s.note("not compared with OpenSSL: only the round trip through the server is checked");
+        }
+
+        // And the server decrypts it (OpenSSL's, when there is one).
+        let (ciphertext, tag) = match expected {
+            Some((ciphertext, expected_tag)) => (ciphertext, expected_tag.or(tag)),
+            None => (ciphertext, tag),
+        };
+        let decrypted = s.go("Decrypt", |c| {
+            let mut call = c
+                .decrypt(&id, ciphertext)
+                .parameters(cipher.parameters.clone());
+            if !iv.is_empty() {
+                call = call.iv(iv.clone());
+            }
+            if let Some(tag) = tag {
+                call = call.tag(tag);
+            }
+            call
+        })?;
+        ensure(decrypted.data == Some(plaintext.into()), || {
+            "Decrypt returned other data".into()
+        })
+    });
+}
+
+/// Encrypts with one key and decrypts with the other, on the server.
+fn round_trip(
+    s: &mut Session,
+    encryption_key: &Identifier,
+    decryption_key: &Identifier,
+    parameters: Option<CryptographicParameters>,
+) -> Checked {
+    let plaintext = kit::bytes(53, 32);
+    let encrypted = s.go("Encrypt", |c| {
+        let call = c.encrypt(encryption_key, plaintext.clone());
+        match parameters.clone() {
+            Some(parameters) => call.parameters(parameters),
+            None => call,
+        }
+    })?;
+    let ciphertext = encrypted
+        .data
+        .ok_or_else(|| Fail::wrong("no Data"))?
+        .to_vec();
+    ensure(ciphertext != plaintext, || {
+        "the data came back as it was sent".into()
+    })?;
+    s.note(format!(
+        "{} bytes of ciphertext for 32 of plaintext; IV/Counter/Nonce {}, tag {}",
+        ciphertext.len(),
+        encrypted
+            .iv_counter_nonce
+            .as_ref()
+            .map_or("absent".into(), |iv| format!("{} bytes", iv.len())),
+        encrypted
+            .authenticated_encryption_tag
+            .as_ref()
+            .map_or("absent".into(), |t| format!("{} bytes", t.len())),
+    ));
+    let decrypted = s.go("Decrypt", |c| {
+        let mut call = c.decrypt(decryption_key, ciphertext);
+        if let Some(parameters) = parameters.clone() {
+            call = call.parameters(parameters);
+        }
+        if let Some(iv) = encrypted.iv_counter_nonce.clone() {
+            call = call.iv(iv);
+        }
+        if let Some(tag) = encrypted.authenticated_encryption_tag.clone() {
+            call = call.tag(tag);
+        }
+        call
+    })?;
+    ensure(decrypted.data == Some(plaintext.into()), || {
+        "Decrypt returned other data".into()
+    })
+}
+
+fn oaep(hash: HashingAlgorithm, mask: bool) -> CryptographicParameters {
+    CryptographicParameters {
+        padding_method: Some(PaddingMethod::Oaep.into()),
+        hashing_algorithm: Some(hash.into()),
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Rsa.into()),
+        mask_generator: mask.then_some(MaskGenerator::Mgf1.into()),
+        mask_generator_hashing_algorithm: mask.then_some(hash.into()),
+        ..CryptographicParameters::default()
+    }
+}
+
+fn asymmetric_encryption(s: &mut Session) {
+    use HashingAlgorithm as H;
+    let rsa: Vec<(&str, String, CryptographicParameters, Option<H>)> =
+        [H::Sha1, H::Sha256, H::Sha384, H::Sha512]
+            .into_iter()
+            .map(|hash| {
+                (
+                    "RSA-OAEP",
+                    format!("Hashing Algorithm {}", hash.name()),
+                    oaep(hash, false),
+                    Some(hash),
+                )
+            })
+            .chain([
+                (
+                    "RSA-OAEP",
+                    "SHA-256, with Mask Generator MGF1 and its Hashing Algorithm".to_string(),
+                    oaep(H::Sha256, true),
+                    Some(H::Sha256),
+                ),
+                (
+                    "RSA PKCS#1 v1.5",
+                    "Padding Method PKCS1 v1.5".to_string(),
+                    kit::padded(
+                        CryptographicAlgorithm::Rsa,
+                        Some(PaddingMethod::Pkcs1V1_5),
+                        None,
+                    ),
+                    None,
+                ),
+            ])
+            .collect();
+    for (row, variant, parameters, hash) in rsa {
+        s.check(
+            Area::Encryption,
+            row,
+            &variant,
+            "Register an RSA-2048 pair made here; Activate; Encrypt with the public key and decrypt with OpenSSL; encrypt with OpenSSL and Decrypt with the private key",
+            |s| {
+                let (private, public) = register_rsa(s)?;
+                let plaintext = kit::bytes(54, 32);
+                let encrypted = s.go("Encrypt", |c| {
+                    c.encrypt(&public, plaintext.clone()).parameters(parameters.clone())
+                })?;
+                let ciphertext = encrypted.data.ok_or_else(|| Fail::wrong("no Data"))?;
+                let opened = local::rsa_decrypt(local::rsa(), hash, &ciphertext);
+                ensure(opened.as_ref().ok() == Some(&plaintext), || {
+                    "OpenSSL cannot decrypt what the server encrypted with these parameters".into()
+                })?;
+                let ciphertext = local::ok(local::rsa_encrypt(local::rsa(), hash, &plaintext))?;
+                let decrypted = s.go("Decrypt", |c| {
+                    c.decrypt(&private, ciphertext).parameters(parameters.clone())
+                })?;
+                ensure(decrypted.data == Some(plaintext.into()), || {
+                    "Decrypt returned other data".into()
+                })
+            },
+        );
+    }
+
+    s.check(
+        Area::Encryption,
+        "RSA-OAEP with AES-128-GCM (hybrid)",
+        "an RSA key, Cryptographic Algorithm AES",
+        "Register an RSA-2048 pair; Activate; Encrypt with the public key (Cryptographic Algorithm AES); Decrypt with the private key",
+        |s| {
+            let (private, public) = register_rsa(s)?;
+            let parameters = kit::padded(CryptographicAlgorithm::Aes, None, None);
+            round_trip(s, &public, &private, Some(parameters))
+        },
+    );
+
+    for (variant, curve) in [
+        ("P-256", RecommendedCurve::P256),
+        ("P-384", RecommendedCurve::P384),
+        ("P-521", RecommendedCurve::P521),
+    ] {
+        let bits = if curve == RecommendedCurve::P521 {
+            521
+        } else if curve == RecommendedCurve::P384 {
+            384
+        } else {
+            256
+        };
+        s.check(
+            Area::Encryption,
+            "ECIES (NIST curves)",
+            variant,
+            "Create Key Pair (EC, the curve; Encrypt / Decrypt); Activate; Encrypt with the public key, no Cryptographic Parameters; Decrypt with the private key",
+            |s| {
+                let (private, public) = kit::key_pair(
+                    s,
+                    CryptographicAlgorithm::Ec,
+                    Some(bits),
+                    Some(curve.into()),
+                    CryptographicUsageMask::DECRYPT,
+                    CryptographicUsageMask::ENCRYPT,
+                )?;
+                round_trip(s, &public, &private, None)
+            },
+        );
+    }
+    s.check(
+        Area::Encryption,
+        "Salsa sealed box (X25519)",
+        "an X25519 pair",
+        "Create Key Pair (ECDH, CURVE25519; Encrypt / Decrypt); Activate; Encrypt with the public key, no Cryptographic Parameters; Decrypt with the private key",
+        |s| {
+            let (private, public) = kit::key_pair(
+                s,
+                CryptographicAlgorithm::Ecdh,
+                Some(256),
+                Some(RecommendedCurve::Curve25519.into()),
+                CryptographicUsageMask::DECRYPT,
+                CryptographicUsageMask::ENCRYPT,
+            )?;
+            round_trip(s, &public, &private, None)
+        },
+    );
+}
+
+// --- Sign and Signature Verify -----------------------------------------------------------
+
+/// Signs on the server and verifies here, signs here and verifies on the
+/// server, and checks that the server rejects a signature of other data.
+#[allow(clippy::too_many_arguments)]
+fn sign_both_ways(
+    s: &mut Session,
+    private: &Identifier,
+    public: &Identifier,
+    key: &PKey<Private>,
+    parameters: &CryptographicParameters,
+    hash: Option<HashingAlgorithm>,
+    scheme: Option<RsaScheme>,
+) -> Checked {
+    let data = b"the message both ends sign".to_vec();
+    let signed = s.go("Sign", |c| {
+        c.sign(private, data.clone()).parameters(parameters.clone())
+    })?;
+    let signature = signed
+        .signature_data
+        .ok_or_else(|| Fail::wrong("no Signature Data"))?;
+    let valid = verify_here(s, key, hash, scheme, &data, &signature)?;
+    ensure(valid, || {
+        format!(
+            "OpenSSL does not accept the server's signature for these parameters; {}",
+            what_it_is(key, &data, &signature)
+        )
+    })?;
+
+    let signature = local::ok(local::sign(key, hash, scheme, &data))?;
+    let verified = s.go("Signature Verify", |c| {
+        c.signature_verify(public, data.clone(), signature.clone())
+            .parameters(parameters.clone())
+    })?;
+    ensure(
+        verified.validity_indicator == Some(ValidityIndicator::Valid.into()),
+        || {
+            format!(
+                "a signature made by OpenSSL gives {:?}",
+                verified.validity_indicator
+            )
+        },
+    )?;
+    match s.go("Signature Verify of other data", |c| {
+        c.signature_verify(public, &b"another message"[..], signature.clone())
+            .parameters(parameters.clone())
+    }) {
+        Ok(answer) => ensure(
+            answer.validity_indicator == Some(ValidityIndicator::Invalid.into()),
+            || {
+                format!(
+                    "a signature of other data gives {:?}",
+                    answer.validity_indicator
+                )
+            },
+        ),
+        Err(Fail(Outcome::Refused { reason, .. })) => {
+            s.note(format!(
+                "a signature of other data is refused with {reason} instead of answered Invalid"
+            ));
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
+/// Verifies with OpenSSL. An ECDSA signature may come as the two numbers one
+/// after the other instead of as the usual DER structure.
+fn verify_here(
+    s: &mut Session,
+    key: &PKey<Private>,
+    hash: Option<HashingAlgorithm>,
+    scheme: Option<RsaScheme>,
+    data: &[u8],
+    signature: &[u8],
+) -> Checked<bool> {
+    if local::verify(key, hash, scheme, data, signature).unwrap_or(false) {
+        return Ok(true);
+    }
+    if key.id() == Id::EC && signature.len().is_multiple_of(2) {
+        let (r, t) = signature.split_at(signature.len() / 2);
+        let r = local::ok(openssl::bn::BigNum::from_slice(r))?;
+        let t = local::ok(openssl::bn::BigNum::from_slice(t))?;
+        let der = local::ok(
+            local::ok(openssl::ecdsa::EcdsaSig::from_private_components(r, t))?.to_der(),
+        )?;
+        if local::verify(key, hash, scheme, data, &der).unwrap_or(false) {
+            s.note("the ECDSA signature is r || s, not the DER structure");
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Says which signature scheme a signature the check did not expect is
+/// valid under, if any of the usual ones.
+fn what_it_is(key: &PKey<Private>, data: &[u8], signature: &[u8]) -> String {
+    use HashingAlgorithm as H;
+    let schemes: &[Option<RsaScheme>] = if key.id() == Id::RSA {
+        &[Some(RsaScheme::Pkcs1), Some(RsaScheme::Pss)]
+    } else {
+        &[None]
+    };
+    for scheme in schemes {
+        for hash in [H::Sha1, H::Sha256, H::Sha384, H::Sha512] {
+            if local::verify(key, Some(hash), *scheme, data, signature).unwrap_or(false) {
+                let scheme = match scheme {
+                    Some(RsaScheme::Pkcs1) => "RSA PKCS#1 v1.5 with ",
+                    Some(RsaScheme::Pss) => "RSASSA-PSS with ",
+                    None => "ECDSA with ",
+                };
+                return format!("it is a valid {scheme}{} signature", hash.name());
+            }
+        }
+    }
+    "it is not valid under PKCS#1 v1.5, PSS or ECDSA with SHA-1, SHA-256, SHA-384 or SHA-512 either"
+        .into()
+}
+
+fn signatures(s: &mut Session) {
+    use DigitalSignatureAlgorithm as D;
+    use HashingAlgorithm as H;
+    let by_algorithm = |algorithm: D| CryptographicParameters {
+        digital_signature_algorithm: Some(algorithm.into()),
+        ..CryptographicParameters::default()
+    };
+    let rsa = |padding: PaddingMethod, hash: H| {
+        kit::padded(CryptographicAlgorithm::Rsa, Some(padding), Some(hash))
+    };
+
+    let rsa_cases: Vec<(&str, &str, CryptographicParameters, H, RsaScheme)> = vec![
+        (
+            "RSASSA-PSS, SHA-256",
+            "Padding Method PSS and Hashing Algorithm",
+            rsa(PaddingMethod::Pss, H::Sha256),
+            H::Sha256,
+            RsaScheme::Pss,
+        ),
+        (
+            "RSASSA-PSS, SHA-256",
+            "Digital Signature Algorithm RSASSA-PSS and Hashing Algorithm",
+            CryptographicParameters {
+                hashing_algorithm: Some(H::Sha256.into()),
+                ..by_algorithm(D::RsassaPss)
+            },
+            H::Sha256,
+            RsaScheme::Pss,
+        ),
+        (
+            "RSASSA-PSS, SHA-384",
+            "Padding Method PSS and Hashing Algorithm",
+            rsa(PaddingMethod::Pss, H::Sha384),
+            H::Sha384,
+            RsaScheme::Pss,
+        ),
+        (
+            "RSASSA-PSS, SHA-512",
+            "Padding Method PSS and Hashing Algorithm",
+            rsa(PaddingMethod::Pss, H::Sha512),
+            H::Sha512,
+            RsaScheme::Pss,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-1",
+            "Padding Method PKCS1 v1.5 and Hashing Algorithm",
+            rsa(PaddingMethod::Pkcs1V1_5, H::Sha1),
+            H::Sha1,
+            RsaScheme::Pkcs1,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-256",
+            "Padding Method PKCS1 v1.5 and Hashing Algorithm",
+            rsa(PaddingMethod::Pkcs1V1_5, H::Sha256),
+            H::Sha256,
+            RsaScheme::Pkcs1,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-256",
+            "Digital Signature Algorithm SHA-256 with RSA Encryption",
+            by_algorithm(D::Sha256WithRsaEncryption),
+            H::Sha256,
+            RsaScheme::Pkcs1,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-384",
+            "Padding Method PKCS1 v1.5 and Hashing Algorithm",
+            rsa(PaddingMethod::Pkcs1V1_5, H::Sha384),
+            H::Sha384,
+            RsaScheme::Pkcs1,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-384",
+            "Digital Signature Algorithm SHA-384 with RSA Encryption",
+            by_algorithm(D::Sha384WithRsaEncryption),
+            H::Sha384,
+            RsaScheme::Pkcs1,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-512",
+            "Padding Method PKCS1 v1.5 and Hashing Algorithm",
+            rsa(PaddingMethod::Pkcs1V1_5, H::Sha512),
+            H::Sha512,
+            RsaScheme::Pkcs1,
+        ),
+        (
+            "RSA PKCS#1 v1.5, SHA-512",
+            "Digital Signature Algorithm SHA-512 with RSA Encryption",
+            by_algorithm(D::Sha512WithRsaEncryption),
+            H::Sha512,
+            RsaScheme::Pkcs1,
+        ),
+    ];
+    for (row, variant, parameters, hash, scheme) in rsa_cases {
+        s.check(
+            Area::Signature,
+            row,
+            variant,
+            "Register an RSA-2048 pair made here; Activate; Sign and verify with OpenSSL; sign with OpenSSL and Signature Verify; Signature Verify of other data",
+            |s| {
+                let (private, public) = register_rsa(s)?;
+                sign_both_ways(s, &private, &public, local::rsa(), &parameters, Some(hash), Some(scheme))
+            },
+        );
+    }
+
+    let ecdsa = |hash: H| kit::padded(CryptographicAlgorithm::Ecdsa, None, Some(hash));
+    let ec_cases: Vec<(&str, &str, Nid, CryptographicParameters, H)> = vec![
+        (
+            "ECDSA P-256, SHA-256",
+            "Cryptographic Algorithm ECDSA and Hashing Algorithm",
+            Nid::X9_62_PRIME256V1,
+            ecdsa(H::Sha256),
+            H::Sha256,
+        ),
+        (
+            "ECDSA P-256, SHA-256",
+            "Digital Signature Algorithm ECDSA with SHA256",
+            Nid::X9_62_PRIME256V1,
+            by_algorithm(D::EcdsaWithSha256),
+            H::Sha256,
+        ),
+        (
+            "ECDSA P-256, SHA-256",
+            "no Cryptographic Parameters",
+            Nid::X9_62_PRIME256V1,
+            CryptographicParameters::default(),
+            H::Sha256,
+        ),
+        (
+            "ECDSA P-384, SHA-384",
+            "Cryptographic Algorithm ECDSA and Hashing Algorithm",
+            Nid::SECP384R1,
+            ecdsa(H::Sha384),
+            H::Sha384,
+        ),
+        (
+            "ECDSA P-384, SHA-384",
+            "Digital Signature Algorithm ECDSA with SHA384",
+            Nid::SECP384R1,
+            by_algorithm(D::EcdsaWithSha384),
+            H::Sha384,
+        ),
+        (
+            "ECDSA P-521, SHA-512",
+            "Cryptographic Algorithm ECDSA and Hashing Algorithm",
+            Nid::SECP521R1,
+            ecdsa(H::Sha512),
+            H::Sha512,
+        ),
+        (
+            "ECDSA P-521, SHA-512",
+            "Digital Signature Algorithm ECDSA with SHA512",
+            Nid::SECP521R1,
+            by_algorithm(D::EcdsaWithSha512),
+            H::Sha512,
+        ),
+        (
+            "ECDSA secp256k1, SHA-256",
+            "Cryptographic Algorithm ECDSA and Hashing Algorithm",
+            Nid::SECP256K1,
+            ecdsa(H::Sha256),
+            H::Sha256,
+        ),
+    ];
+    for (row, variant, curve, parameters, hash) in ec_cases {
+        s.check(
+            Area::Signature,
+            row,
+            variant,
+            "Register an EC pair made here; Activate; Sign and verify with OpenSSL; sign with OpenSSL and Signature Verify; Signature Verify of other data",
+            |s| {
+                let (private, public) = register_ec(s, curve)?;
+                sign_both_ways(s, &private, &public, local::ec(curve), &parameters, Some(hash), None)
+            },
+        );
+    }
+
+    for (row, algorithm, bits) in [
+        ("Ed25519", CryptographicAlgorithm::Ed25519, 256),
+        ("Ed448", CryptographicAlgorithm::Ed448, 456),
+    ] {
+        s.check(
+            Area::Signature,
+            row,
+            "a pair the server generates",
+            "Create Key Pair (the algorithm); Activate; Sign with no Cryptographic Parameters; Get the public key and verify with OpenSSL; Signature Verify (valid, then other data)",
+            |s| {
+                let (private, public) = kit::key_pair(s, algorithm, Some(bits), None, SIGN, VERIFY)?;
+                server_signature(s, &private, &public, None, true)
+            },
+        );
+    }
+
+    s.check(
+        Area::Signature,
+        "Digested Data (RSASSA-PSS, SHA-256)",
+        "the digest computed here",
+        "Register an RSA-2048 pair; Activate; Sign (Digested Data: SHA-256 of the message; PSS, SHA-256); verify with OpenSSL over the message; Signature Verify (Digested Data)",
+        |s| {
+            let (private, public) = register_rsa(s)?;
+            let parameters = rsa(PaddingMethod::Pss, H::Sha256);
+            digested(s, &private, &public, local::rsa(), &parameters, Some(RsaScheme::Pss))
+        },
+    );
+    s.check(
+        Area::Signature,
+        "Digested Data (ECDSA P-256, SHA-256)",
+        "the digest computed here",
+        "Register an EC P-256 pair; Activate; Sign (Digested Data: SHA-256 of the message; ECDSA, SHA-256); verify with OpenSSL over the message; Signature Verify (Digested Data)",
+        |s| {
+            let curve = Nid::X9_62_PRIME256V1;
+            let (private, public) = register_ec(s, curve)?;
+            digested(s, &private, &public, local::ec(curve), &ecdsa(H::Sha256), None)
+        },
+    );
+
+    for (variant, algorithm) in [
+        ("by name", CryptographicAlgorithm::MlDsa65.into()),
+        (
+            "by the KMIP 3.0 value, in this version's message",
+            by_value(CryptographicAlgorithm::MlDsa65),
+        ),
+    ] {
+        s.check(
+            Area::Signature,
+            "ML-DSA-65",
+            variant,
+            "Create Key Pair (ML-DSA-65); Activate; Sign with no Cryptographic Parameters; Signature Verify (valid, then other data)",
+            |s| {
+                let (private, public) = kit::key_pair(s, algorithm, None, None, SIGN, VERIFY)?;
+                server_signature(s, &private, &public, None, false)
+            },
+        );
+    }
+}
+
+/// Signs and verifies on the server with a key it generated; with `here`,
+/// OpenSSL verifies the signature too, with the public key the server
+/// returns.
+fn server_signature(
+    s: &mut Session,
+    private: &Identifier,
+    public: &Identifier,
+    parameters: Option<CryptographicParameters>,
+    here: bool,
+) -> Checked {
+    let data = b"the message the server signs".to_vec();
+    let signed = s.go("Sign", |c| {
+        let call = c.sign(private, data.clone());
+        match parameters.clone() {
+            Some(parameters) => call.parameters(parameters),
+            None => call,
+        }
+    })?;
+    let signature = signed
+        .signature_data
+        .ok_or_else(|| Fail::wrong("no Signature Data"))?;
+    s.note(format!("a signature of {} bytes", signature.len()));
+    if here {
+        let spki = kit::block_bytes(&kit::get_block(s, public, Some(KeyFormatType::Pkcs8))?)?;
+        let key = local::ok(PKey::public_key_from_der(&spki))?;
+        let valid = local::ok(local::verify(&key, None, None, &data, &signature))?;
+        ensure(valid, || {
+            "OpenSSL does not accept the server's signature".into()
+        })?;
+    }
+    let verify = |s: &mut Session, data: Vec<u8>, step: &str| {
+        s.go(step, |c| {
+            let call = c.signature_verify(public, data, signature.clone());
+            match parameters.clone() {
+                Some(parameters) => call.parameters(parameters),
+                None => call,
+            }
+        })
+    };
+    let verified = verify(s, data.clone(), "Signature Verify")?;
+    ensure(
+        verified.validity_indicator == Some(ValidityIndicator::Valid.into()),
+        || {
+            format!(
+                "the server's own signature gives {:?}",
+                verified.validity_indicator
+            )
+        },
+    )?;
+    match verify(
+        s,
+        b"another message".to_vec(),
+        "Signature Verify of other data",
+    ) {
+        Ok(answer) => ensure(
+            answer.validity_indicator == Some(ValidityIndicator::Invalid.into()),
+            || {
+                format!(
+                    "a signature of other data gives {:?}",
+                    answer.validity_indicator
+                )
+            },
+        ),
+        Err(Fail(Outcome::Refused { reason, .. })) => {
+            s.note(format!(
+                "a signature of other data is refused with {reason} instead of answered Invalid"
+            ));
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
+fn digested(
+    s: &mut Session,
+    private: &Identifier,
+    public: &Identifier,
+    key: &PKey<Private>,
+    parameters: &CryptographicParameters,
+    scheme: Option<RsaScheme>,
+) -> Checked {
+    let data = b"the message whose digest is signed".to_vec();
+    let digest = local::hashed(HashingAlgorithm::Sha256, &data).expect("SHA-256");
+    let signed = s.go("Sign", |c| {
+        c.sign(private, Vec::new())
+            .with(|request| {
+                request.data = None;
+                request.digested_data = Some(digest.clone());
+            })
+            .parameters(parameters.clone())
+    })?;
+    let signature = signed
+        .signature_data
+        .ok_or_else(|| Fail::wrong("no Signature Data"))?;
+    let valid = verify_here(
+        s,
+        key,
+        Some(HashingAlgorithm::Sha256),
+        scheme,
+        &data,
+        &signature,
+    )?;
+    ensure(valid, || {
+        "OpenSSL does not accept the signature as one of the message with that digest".into()
+    })?;
+    let signature = local::ok(local::sign(
+        key,
+        Some(HashingAlgorithm::Sha256),
+        scheme,
+        &data,
+    ))?;
+    let verified = s.go("Signature Verify", |c| {
+        c.signature_verify(public, Vec::new(), signature)
+            .with(|request| {
+                request.data = None;
+                request.digested_data = Some(digest.clone());
+            })
+            .parameters(parameters.clone())
+    })?;
+    ensure(
+        verified.validity_indicator == Some(ValidityIndicator::Valid.into()),
+        || format!("a valid signature gives {:?}", verified.validity_indicator),
+    )
+}
+
+// --- MAC and MAC Verify ------------------------------------------------------------------
+
+fn macs(s: &mut Session) {
+    use CryptographicAlgorithm as A;
+    use HashingAlgorithm as H;
+    let hmacs = [
+        ("HMAC-MD5", A::HmacMd5, H::Md5),
+        ("HMAC-SHA1", A::HmacSha1, H::Sha1),
+        ("HMAC-SHA224", A::HmacSha224, H::Sha224),
+        ("HMAC-SHA256", A::HmacSha256, H::Sha256),
+        ("HMAC-SHA384", A::HmacSha384, H::Sha384),
+        ("HMAC-SHA512", A::HmacSha512, H::Sha512),
+        ("HMAC-SHA3-224", A::HmacSha3_224, H::Sha3_224),
+        ("HMAC-SHA3-256", A::HmacSha3_256, H::Sha3_256),
+        ("HMAC-SHA3-384", A::HmacSha3_384, H::Sha3_384),
+        ("HMAC-SHA3-512", A::HmacSha3_512, H::Sha3_512),
+    ];
+    for (row, algorithm, hash) in hmacs {
+        let variants = [
+            (
+                "Cryptographic Algorithm in the parameters",
+                Some(kit::padded(algorithm, None, None)),
+            ),
+            ("no Cryptographic Parameters: the key's algorithm", None),
+            (
+                "Hashing Algorithm in the parameters",
+                Some(CryptographicParameters {
+                    hashing_algorithm: Some(hash.into()),
+                    ..CryptographicParameters::default()
+                }),
+            ),
+        ];
+        for (variant, parameters) in variants {
+            s.check(
+                Area::Mac,
+                row,
+                variant,
+                "Register (a 256-bit key of the HMAC algorithm); Activate; MAC compared with OpenSSL; MAC Verify (valid, then other data)",
+                |s| {
+                    let material = kit::bytes(60, 32);
+                    let id = kit::register_symmetric(s, algorithm, &material, mac_usage())?;
+                    let data = b"the data both ends authenticate".to_vec();
+                    let mac = s.go("MAC", |c| {
+                        let call = c.mac(&id, data.clone());
+                        match parameters.clone() {
+                            Some(parameters) => call.parameters(parameters),
+                            None => call,
+                        }
+                    })?;
+                    let mac = mac.mac_data.ok_or_else(|| Fail::wrong("no MAC Data"))?;
+                    let expected = local::hmac(hash, &material, &data)
+                        .ok_or_else(|| Fail::wrong("this OpenSSL does not have the hash"))?;
+                    ensure(mac == expected, || {
+                        format!("MAC Data is {}, OpenSSL computes {}", kit::hex(&mac), kit::hex(&expected))
+                    })?;
+                    mac_verify(s, &id, &data, &expected, parameters.clone())
+                },
+            );
+        }
+    }
+
+    for bytes in [16, 24, 32] {
+        s.check(
+            Area::Mac,
+            "AES-CMAC",
+            &format!("AES-{}", bytes * 8),
+            "Register (AES key, MAC Generate | MAC Verify); Activate; MAC (AES, Block Cipher Mode CMAC) compared with OpenSSL; MAC Verify (valid, then other data)",
+            |s| {
+                let material = kit::bytes(61, bytes);
+                let id = kit::register_symmetric(s, A::Aes, &material, mac_usage())?;
+                let data = b"the data both ends authenticate".to_vec();
+                let parameters = kit::mode(A::Aes, BlockCipherMode::Cmac, None);
+                let mac = s.go("MAC", |c| c.mac(&id, data.clone()).parameters(parameters.clone()))?;
+                let mac = mac.mac_data.ok_or_else(|| Fail::wrong("no MAC Data"))?;
+                let expected = local::ok(local::cmac(&material, &data))?;
+                ensure(mac == expected, || {
+                    format!("MAC Data is {}, OpenSSL computes {}", kit::hex(&mac), kit::hex(&expected))
+                })?;
+                mac_verify(s, &id, &data, &expected, Some(parameters))
+            },
+        );
+    }
+
+    s.check(
+        Area::Mac,
+        "AES-GMAC",
+        "AES-256",
+        "Register (AES-256 key, MAC Generate | MAC Verify); Activate; MAC (AES, Block Cipher Mode GCM); check IV || tag with OpenSSL; MAC Verify (valid, then other data)",
+        |s| {
+            let material = kit::bytes(62, 32);
+            let id = kit::register_symmetric(s, A::Aes, &material, mac_usage())?;
+            let data = b"the data both ends authenticate".to_vec();
+            let parameters = kit::mode(A::Aes, BlockCipherMode::Gcm, None);
+            let mac = s.go("MAC", |c| c.mac(&id, data.clone()).parameters(parameters.clone()))?;
+            let mac = mac.mac_data.ok_or_else(|| Fail::wrong("no MAC Data"))?;
+            ensure(mac.len() == 28, || format!("MAC Data has {} bytes, expected IV (12) and tag (16)", mac.len()))?;
+            let (iv, tag) = mac.split_at(12);
+            // GMAC is GCM over no plaintext, with the data as additional data.
+            let (_, expected) = local::ok(local::seal(Cipher::aes_256_gcm(), &material, iv, &data, &[]))?;
+            ensure(tag == expected, || "the tag is not the GMAC OpenSSL computes".into())?;
+            mac_verify(s, &id, &data, &mac, Some(parameters))
+        },
+    );
+}
+
+fn mac_verify(
+    s: &mut Session,
+    id: &Identifier,
+    data: &[u8],
+    mac: &[u8],
+    parameters: Option<CryptographicParameters>,
+) -> Checked {
+    let verify = |s: &mut Session, data: Vec<u8>, step: &str| {
+        s.go(step, |c| {
+            let call = c.mac_verify(id, data, mac.to_vec());
+            match parameters.clone() {
+                Some(parameters) => call.parameters(parameters),
+                None => call,
+            }
+        })
+    };
+    let verified = verify(s, data.to_vec(), "MAC Verify")?;
+    ensure(
+        verified.validity_indicator == Some(ValidityIndicator::Valid.into()),
+        || format!("a valid MAC gives {:?}", verified.validity_indicator),
+    )?;
+    match verify(s, b"other data".to_vec(), "MAC Verify of other data") {
+        Ok(answer) => ensure(
+            answer.validity_indicator == Some(ValidityIndicator::Invalid.into()),
+            || {
+                format!(
+                    "the MAC of other data gives {:?}",
+                    answer.validity_indicator
+                )
+            },
+        ),
+        Err(Fail(Outcome::Refused { reason, .. })) => {
+            s.note(format!(
+                "the MAC of other data is refused with {reason} instead of answered Invalid"
+            ));
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
+// --- Hash --------------------------------------------------------------------------------
+
+fn hashes(s: &mut Session) {
+    use HashingAlgorithm as H;
+    let algorithms = [
+        ("MD5", H::Md5),
+        ("SHA-1", H::Sha1),
+        ("SHA-224", H::Sha224),
+        ("SHA-256", H::Sha256),
+        ("SHA-384", H::Sha384),
+        ("SHA-512", H::Sha512),
+        ("SHA-512/224", H::Sha512_224),
+        ("SHA-512/256", H::Sha512_256),
+        ("SHA3-224", H::Sha3_224),
+        ("SHA3-256", H::Sha3_256),
+        ("SHA3-384", H::Sha3_384),
+        ("SHA3-512", H::Sha3_512),
+        ("RIPEMD-160", H::Ripemd160),
+    ];
+    for (row, algorithm) in algorithms {
+        s.check(
+            Area::Hash,
+            row,
+            "one request",
+            "Hash (the Hashing Algorithm, 43 bytes of data); compare with OpenSSL",
+            |s| {
+                let data = b"The quick brown fox jumps over the lazy dog".to_vec();
+                let parameters = CryptographicParameters {
+                    hashing_algorithm: Some(algorithm.into()),
+                    ..CryptographicParameters::default()
+                };
+                let hashed = s.go("Hash", |c| c.hash(parameters, data.clone()))?;
+                let digest = hashed.data.ok_or_else(|| Fail::wrong("no Data"))?.to_vec();
+                match local::hashed(algorithm, &data) {
+                    Some(expected) => ensure(digest == expected, || {
+                        format!(
+                            "the digest is {}, OpenSSL computes {}",
+                            kit::hex(&digest),
+                            kit::hex(&expected)
+                        )
+                    }),
+                    None => {
+                        s.note(
+                            "this OpenSSL does not have the algorithm: the digest is not compared",
+                        );
+                        Ok(())
+                    }
+                }
+            },
+        );
+    }
+}
+
+// --- Derive Key --------------------------------------------------------------------------
+
+fn derive(
+    s: &mut Session,
+    base: &Identifier,
+    method: DerivationMethod,
+    parameters: DerivationParameters,
+    bits: i32,
+) -> Checked<Vec<u8>> {
+    let derived = s.go("Derive Key", |c| {
+        c.derive_key(ObjectType::SymmetricKey, base, method, parameters)
+            .attribute(Attribute::CryptographicAlgorithm(
+                CryptographicAlgorithm::Aes.into(),
+            ))
+            .attribute(Attribute::CryptographicLength(bits))
+            .usage(cipher_usage())
+    })?;
+    s.track(&derived.unique_identifier);
+    kit::get_bytes(s, &derived.unique_identifier)
+}
+
+fn hashing(hash: HashingAlgorithm) -> Option<CryptographicParameters> {
+    Some(CryptographicParameters {
+        hashing_algorithm: Some(hash.into()),
+        ..CryptographicParameters::default()
+    })
+}
+
+/// A 256-bit AES key the check knows, allowed to derive keys.
+fn derivation_base(s: &mut Session, material: &[u8]) -> Checked<Identifier> {
+    kit::register_symmetric(
+        s,
+        CryptographicAlgorithm::Aes,
+        material,
+        CryptographicUsageMask::DERIVE_KEY | cipher_usage(),
+    )
+}
+
+fn derivations(s: &mut Session) {
+    use HashingAlgorithm as H;
+    const AREA: Area = Area::Derivation;
+
+    for (row, hash) in [
+        ("PBKDF2, SHA-1", H::Sha1),
+        ("PBKDF2, SHA-256", H::Sha256),
+        ("PBKDF2, SHA-512", H::Sha512),
+    ] {
+        s.check(
+            AREA,
+            row,
+            "from Secret Data, 1000 iterations",
+            "Register (Secret Data, Password); Activate; Derive Key (PBKDF2, the Hashing Algorithm, Salt, Iteration Count 1000; AES-256); Get; compare with OpenSSL",
+            |s| {
+                let password = b"correct horse battery staple".to_vec();
+                let base = register_password(s, &password)?;
+                let salt = kit::bytes(70, 16);
+                let parameters = DerivationParameters {
+                    cryptographic_parameters: hashing(hash),
+                    initialization_vector: None,
+                    derivation_data: Vec::new(),
+                    salt: Some(salt.clone()),
+                    iteration_count: Some(1000),
+                };
+                let key = derive(s, &base, DerivationMethod::Pbkdf2, parameters, 256)?;
+                let expected = local::pbkdf2(hash, &password, &salt, 1000, 32);
+                ensure(Some(&key) == expected.as_ref(), || {
+                    "the derived key is not what OpenSSL derives".into()
+                })
+            },
+        );
+    }
+
+    for (row, hash) in [("HKDF, SHA-256", H::Sha256), ("HKDF, SHA-512", H::Sha512)] {
+        s.check(
+            AREA,
+            row,
+            "with Salt and Derivation Data as info",
+            "Register (AES-256, Derive Key); Activate; Derive Key (HKDF, the Hashing Algorithm, Salt, Derivation Data; AES-256); Get; compare with OpenSSL",
+            |s| {
+                let material = kit::bytes(71, 32);
+                let base = derivation_base(s, &material)?;
+                let salt = kit::bytes(72, 16);
+                let info = b"kmipkit-interop".to_vec();
+                let parameters = DerivationParameters {
+                    cryptographic_parameters: hashing(hash),
+                    initialization_vector: None,
+                    derivation_data: vec![info.clone().into()],
+                    salt: Some(salt.clone()),
+                    iteration_count: None,
+                };
+                let key = derive(s, &base, DerivationMethod::Hkdf, parameters, 256)?;
+                let expected = local::ok(local::hkdf(hash, &material, &salt, &info, 32))?;
+                ensure(key == expected, || {
+                    "the derived key is not what OpenSSL derives".into()
+                })
+            },
+        );
+    }
+
+    s.check(
+        AREA,
+        "HASH, SHA-256",
+        "the hash of the base key",
+        "Register (AES-256, Derive Key); Activate; Derive Key (HASH, SHA-256; AES-128); Get; compare with the first 16 bytes of SHA-256 of the key",
+        |s| {
+            let material = kit::bytes(73, 32);
+            let base = derivation_base(s, &material)?;
+            let parameters = DerivationParameters {
+                cryptographic_parameters: hashing(H::Sha256),
+                initialization_vector: None,
+                derivation_data: Vec::new(),
+                salt: None,
+                iteration_count: None,
+            };
+            let key = derive(s, &base, DerivationMethod::Hash, parameters, 128)?;
+            let expected = local::hashed(H::Sha256, &material).expect("SHA-256");
+            ensure(key == expected[..16], || {
+                "the derived key is not the truncated hash of the base key".into()
+            })
+        },
+    );
+    s.check(
+        AREA,
+        "HMAC, SHA-256",
+        "HMAC of the Derivation Data under the base key",
+        "Register (AES-256, Derive Key); Activate; Derive Key (HMAC, SHA-256, Derivation Data; AES-128); Get; compare with the first 16 bytes of the HMAC",
+        |s| {
+            let material = kit::bytes(74, 32);
+            let base = derivation_base(s, &material)?;
+            let data = b"kmipkit-interop".to_vec();
+            let parameters = DerivationParameters {
+                cryptographic_parameters: hashing(H::Sha256),
+                initialization_vector: None,
+                derivation_data: vec![data.clone().into()],
+                salt: None,
+                iteration_count: None,
+            };
+            let key = derive(s, &base, DerivationMethod::Hmac, parameters, 128)?;
+            let expected = local::hmac(H::Sha256, &material, &data).expect("HMAC-SHA256");
+            ensure(key == expected[..16], || {
+                "the derived key is not the truncated HMAC of the derivation data".into()
+            })
+        },
+    );
+
+    s.check(
+        AREA,
+        "Asymmetric Key",
+        "key agreement between two X25519 pairs, from both sides",
+        "Create Key Pair twice (ECDH, CURVE25519, Key Agreement | Derive Key); Activate; Derive Key (Asymmetric Key; private key of one, public key of the other; Secret Data of 256 bits) from each side; Derive Key (HKDF, SHA-256; AES-256) from each secret; Get both keys; compare",
+        |s| {
+            let usage = CryptographicUsageMask::KEY_AGREEMENT | CryptographicUsageMask::DERIVE_KEY;
+            let pair = |s: &mut Session| {
+                kit::key_pair(
+                    s,
+                    CryptographicAlgorithm::Ecdh,
+                    Some(256),
+                    Some(RecommendedCurve::Curve25519.into()),
+                    usage,
+                    usage,
+                )
+            };
+            let (private_a, public_a) = pair(s)?;
+            let (private_b, public_b) = pair(s)?;
+            let agree = |s: &mut Session, private: &Identifier, public: &Identifier| {
+                let parameters = DerivationParameters {
+                    cryptographic_parameters: None,
+                    initialization_vector: None,
+                    derivation_data: Vec::new(),
+                    salt: None,
+                    iteration_count: None,
+                };
+                let derived = s.go("Derive Key", |c| {
+                    c.derive_key(
+                        ObjectType::SecretData,
+                        private,
+                        DerivationMethod::AsymmetricKey,
+                        parameters,
+                    )
+                    .with(|request| request.unique_identifiers.push(public.clone()))
+                    .attribute(Attribute::CryptographicLength(256))
+                    .usage(CryptographicUsageMask::DERIVE_KEY)
+                })?;
+                s.track(&derived.unique_identifier);
+                kit::activate(s, &derived.unique_identifier)?;
+                // The server does not let the shared secret out (Not
+                // Extractable), so a key derived from it is compared.
+                let parameters = DerivationParameters {
+                    cryptographic_parameters: hashing(H::Sha256),
+                    initialization_vector: None,
+                    derivation_data: vec![b"kmipkit-interop".to_vec().into()],
+                    salt: Some(kit::bytes(78, 16)),
+                    iteration_count: None,
+                };
+                derive(
+                    s,
+                    &derived.unique_identifier,
+                    DerivationMethod::Hkdf,
+                    parameters,
+                    256,
+                )
+            };
+            let one = agree(s, &private_a, &public_b)?;
+            let other = agree(s, &private_b, &public_a)?;
+            ensure(one.len() == 32 && one == other, || {
+                "the two sides derive different keys".into()
+            })
+        },
+    );
+
+    let others = [
+        ("ENCRYPT", DerivationMethod::Encrypt),
+        ("NIST 800-108-C", DerivationMethod::Nist800_108C),
+        ("NIST 800-108-F", DerivationMethod::Nist800_108F),
+        ("NIST 800-108-DPI", DerivationMethod::Nist800_108Dpi),
+        (
+            "AWS Signature Version 4",
+            DerivationMethod::AwsSignatureVersion4,
+        ),
+    ];
+    for (row, method) in others {
+        s.check(
+            AREA,
+            row,
+            "from an AES-256 key",
+            "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, Initialization Vector, Derivation Data; AES-128)",
+            |s| {
+                let base = derivation_base(s, &kit::bytes(75, 32))?;
+                let parameters = DerivationParameters {
+                    cryptographic_parameters: Some(CryptographicParameters {
+                        block_cipher_mode: Some(BlockCipherMode::Cbc.into()),
+                        hashing_algorithm: Some(H::Sha256.into()),
+                        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+                        ..CryptographicParameters::default()
+                    }),
+                    initialization_vector: Some(kit::bytes(76, 16)),
+                    derivation_data: vec![kit::bytes(77, 16).into()],
+                    salt: None,
+                    iteration_count: None,
+                };
+                let key = derive(s, &base, method, parameters, 128)?;
+                ensure(key.len() == 16, || format!("the derived key has {} bytes", key.len()))
+            },
+        );
+    }
+}
+
+// --- Key wrapping ------------------------------------------------------------------------
+
+fn specification(
+    kek: &Identifier,
+    parameters: Option<CryptographicParameters>,
+    encoding: Option<EncodingOption>,
+) -> KeyWrappingSpecification {
+    KeyWrappingSpecification {
+        wrapping_method: WrappingMethod::Encrypt.into(),
+        encryption_key_information: Some(KeyInformation {
+            unique_identifier: kek.clone(),
+            cryptographic_parameters: parameters,
+        }),
+        mac_signature_key_information: None,
+        attribute_names: Vec::new(),
+        encoding_option: encoding.map(Into::into),
+    }
+}
+
+/// The wrapped bytes of a key block, which must say how it was wrapped.
+fn wrapped_bytes(object: &ManagedObject) -> Checked<(Vec<u8>, KeyWrappingData)> {
+    let block = object
+        .key_block()
+        .ok_or_else(|| Fail::wrong("the response has no key block"))?;
+    let data = block.key_wrapping_data.clone().ok_or_else(|| {
+        Fail::wrong("the key block has no Key Wrapping Data: the key came unwrapped")
+    })?;
+    match &block.key_value {
+        Some(KeyValue::Wrapped(bytes)) => Ok((bytes.clone(), data)),
+        _ => Err(Fail::wrong(
+            "the key block has Key Wrapping Data, and a Key Value that is a structure instead of the wrapped bytes",
+        )),
+    }
+}
+
+/// A symmetric wrapping scheme to check against OpenSSL.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scheme {
+    KeyWrap,
+    KeyWrapPadded,
+    Gcm,
+}
+
+impl Scheme {
+    fn parameters(self) -> CryptographicParameters {
+        let mode = match self {
+            Scheme::KeyWrap => BlockCipherMode::NISTKeyWrap,
+            Scheme::KeyWrapPadded => BlockCipherMode::AESKeyWrapPadding,
+            Scheme::Gcm => BlockCipherMode::Gcm,
+        };
+        kit::mode(CryptographicAlgorithm::Aes, mode, None)
+    }
+
+    fn unwrap(
+        self,
+        s: &mut Session,
+        kek: &[u8],
+        wrapped: &[u8],
+        data: &KeyWrappingData,
+    ) -> Checked<Vec<u8>> {
+        match self {
+            Scheme::KeyWrap => local::aes_unwrap(kek, wrapped, false).map_err(|_| {
+                Fail::wrong("OpenSSL cannot unwrap the key with AES Key Wrap (RFC 3394)")
+            }),
+            Scheme::KeyWrapPadded => local::aes_unwrap(kek, wrapped, true).map_err(|_| {
+                Fail::wrong(
+                    "OpenSSL cannot unwrap the key with AES Key Wrap with Padding (RFC 5649)",
+                )
+            }),
+            Scheme::Gcm => {
+                // KMIP has the IV in Key Wrapping Data; without it, the
+                // layout is the server's own.
+                if let Some(iv) = &data.iv_counter_nonce {
+                    s.note("the IV is in Key Wrapping Data");
+                    let (ciphertext, tag) = wrapped.split_at(wrapped.len().saturating_sub(16));
+                    return local::open(Cipher::aes_256_gcm(), kek, iv, &[], ciphertext, tag)
+                        .map_err(|_| Fail::wrong("OpenSSL cannot open the wrapped key with the IV of Key Wrapping Data"));
+                }
+                ensure(wrapped.len() > 28, || "the wrapped key is too short".into())?;
+                let (iv, rest) = wrapped.split_at(12);
+                let (ciphertext, tag) = rest.split_at(rest.len() - 16);
+                s.note("no IV/Counter/Nonce in Key Wrapping Data: the wrapped key is IV || ciphertext || tag");
+                local::open(Cipher::aes_256_gcm(), kek, iv, &[], ciphertext, tag).map_err(|_| {
+                    Fail::wrong("OpenSSL cannot open the wrapped key as IV || ciphertext || tag")
+                })
+            }
+        }
+    }
+
+    fn wrap(self, kek: &[u8], key: &[u8]) -> Checked<(Vec<u8>, Option<Vec<u8>>)> {
+        match self {
+            Scheme::KeyWrap => Ok((local::ok(local::aes_wrap(kek, key, false))?, None)),
+            Scheme::KeyWrapPadded => Ok((local::ok(local::aes_wrap(kek, key, true))?, None)),
+            Scheme::Gcm => {
+                let iv = kit::bytes(80, 12);
+                let (ciphertext, tag) =
+                    local::ok(local::seal(Cipher::aes_256_gcm(), kek, &iv, &[], key))?;
+                Ok(([iv, ciphertext, tag].concat(), None))
+            }
+        }
+    }
+}
+
+/// Registers the key encryption key and the key to wrap, both known here.
+fn wrapping_pair(s: &mut Session) -> Checked<(Identifier, Vec<u8>, Identifier, Vec<u8>)> {
+    let kek_material = kit::bytes(81, 32);
+    let kek = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &kek_material, wrap_usage())?;
+    let key_material = kit::bytes(82, 32);
+    let key = kit::register_symmetric(
+        s,
+        CryptographicAlgorithm::Aes,
+        &key_material,
+        cipher_usage(),
+    )?;
+    Ok((kek, kek_material, key, key_material))
+}
+
+fn wrapping(s: &mut Session) {
+    const AREA: Area = Area::Wrapping;
+    let symmetric = [
+        ("AES Key Wrap (RFC 3394)", Scheme::KeyWrap),
+        (
+            "AES Key Wrap with Padding (RFC 5649)",
+            Scheme::KeyWrapPadded,
+        ),
+        ("AES-GCM", Scheme::Gcm),
+    ];
+    for (row, scheme) in symmetric {
+        s.check(
+            AREA,
+            row,
+            "Get wrapped, Encoding Option No Encoding; unwrap with OpenSSL",
+            "Register a wrapping key and a key (AES-256); Activate; Get (Key Wrapping Specification: Encrypt, the wrapping key, the mode, No Encoding); unwrap with OpenSSL",
+            |s| {
+                let (kek, kek_material, key, key_material) = wrapping_pair(s)?;
+                let spec = specification(&kek, Some(scheme.parameters()), Some(EncodingOption::NoEncoding));
+                let got = s.go("Get", |c| c.get(&key).wrapped_with(spec))?;
+                let (wrapped, data) = wrapped_bytes(&got.object)?;
+                ensure(data.wrapping_method == WrappingMethod::Encrypt, || {
+                    format!("the Wrapping Method is {}", data.wrapping_method)
+                })?;
+                let unwrapped = scheme.unwrap(s, &kek_material, &wrapped, &data)?;
+                ensure(unwrapped == key_material, || {
+                    format!(
+                        "what OpenSSL unwraps ({} bytes) is not the key",
+                        unwrapped.len()
+                    )
+                })
+            },
+        );
+        if scheme == Scheme::KeyWrap {
+            s.also(Area::BaseObject, "Key Wrapping Data");
+            s.also(Area::BaseObject, "Key Wrapping Specification");
+        }
+        s.check(
+            AREA,
+            row,
+            "Export wrapped, Encoding Option No Encoding; unwrap with OpenSSL",
+            "Register a wrapping key and a key (AES-256); Activate; Export (Key Wrapping Specification: Encrypt, the wrapping key, the mode, No Encoding); unwrap with OpenSSL",
+            |s| {
+                let (kek, kek_material, key, key_material) = wrapping_pair(s)?;
+                let spec = specification(&kek, Some(scheme.parameters()), Some(EncodingOption::NoEncoding));
+                let exported = kit::export(s, &key, |r| r.key_wrapping_specification = Some(spec))?;
+                let (wrapped, data) = wrapped_bytes(&exported.object)?;
+                let unwrapped = scheme.unwrap(s, &kek_material, &wrapped, &data)?;
+                ensure(unwrapped == key_material, || "what OpenSSL unwraps is not the key".into())
+            },
+        );
+        s.check(
+            AREA,
+            row,
+            "Register a key wrapped with OpenSSL; Get it unwrapped and as registered",
+            "Register a wrapping key; wrap a key with OpenSSL; Register (Key Value: the wrapped bytes; Key Wrapping Data: Encrypt, the wrapping key, the mode, No Encoding); Get (Key Wrap Type Not Wrapped); Get (Key Wrap Type As Registered)",
+            |s| {
+                let kek_material = kit::bytes(83, 32);
+                let kek = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &kek_material, wrap_usage())?;
+                let key_material = kit::bytes(84, 32);
+                let (wrapped, iv) = scheme.wrap(&kek_material, &key_material)?;
+                let block = wrapped_block(&kek, scheme.parameters(), &wrapped, iv);
+                let id = kit::register(
+                    s,
+                    ManagedObject::SymmetricKey(block),
+                    kit::key_attributes(CryptographicAlgorithm::Aes, 256, cipher_usage()),
+                )?;
+                let plain = s.go("Get (Not Wrapped)", |c| c.get(&id).key_wrap_type(KeyWrapType::NotWrapped))?;
+                ensure(plain.object.key_bytes() == Some(&key_material[..]), || {
+                    format!("Get (Not Wrapped) returned {}", kit::describe(&plain.object))
+                })?;
+                let registered = s.go("Get (As Registered)", |c| {
+                    c.get(&id).key_wrap_type(KeyWrapType::AsRegistered)
+                })?;
+                let (bytes, _) = wrapped_bytes(&registered.object)?;
+                ensure(bytes == wrapped, || {
+                    "Get (As Registered) returned other bytes than the ones registered".into()
+                })
+            },
+        );
+        s.check(
+            AREA,
+            row,
+            "Import a key wrapped with OpenSSL, unwrapping it (Key Wrap Type Not Wrapped)",
+            "Register a wrapping key; wrap a key with OpenSSL; Import (Key Wrap Type Not Wrapped; the wrapped key block); Get",
+            |s| {
+                let kek_material = kit::bytes(85, 32);
+                let kek = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &kek_material, wrap_usage())?;
+                let key_material = kit::bytes(86, 32);
+                let (wrapped, iv) = scheme.wrap(&kek_material, &key_material)?;
+                let block = wrapped_block(&kek, scheme.parameters(), &wrapped, iv);
+                let new_id = s.name();
+                let imported = s.go("Import", |c| {
+                    c.import(new_id.as_str(), ManagedObject::SymmetricKey(block))
+                        .with(|request| {
+                            request.key_wrap_type = Some(KeyWrapType::NotWrapped.into());
+                            request.attributes =
+                                kit::key_attributes(CryptographicAlgorithm::Aes, 256, cipher_usage());
+                        })
+                })?;
+                s.track(&imported.unique_identifier);
+                let got = kit::get(s, &imported.unique_identifier)?;
+                ensure(got.key_bytes() == Some(&key_material[..]), || {
+                    format!("Get returned {}", kit::describe(&got))
+                })
+            },
+        );
+    }
+
+    s.check(
+        AREA,
+        "Encoding Option: TTLV Encoding",
+        "Get wrapped, Encoding Option TTLV Encoding",
+        "Register a wrapping key and a key; Activate; Get (Key Wrapping Specification: Encrypt, AES Key Wrap with Padding, TTLV Encoding); unwrap with OpenSSL; decode the TTLV",
+        |s| {
+            let (kek, kek_material, key, key_material) = wrapping_pair(s)?;
+            let spec = specification(
+                &kek,
+                Some(Scheme::KeyWrapPadded.parameters()),
+                Some(EncodingOption::TtlvEncoding),
+            );
+            let got = s.go("Get", |c| c.get(&key).wrapped_with(spec))?;
+            let (wrapped, data) = wrapped_bytes(&got.object)?;
+            let unwrapped = Scheme::KeyWrapPadded.unwrap(s, &kek_material, &wrapped, &data)?;
+            expect_ttlv_key_value(s, &unwrapped, &key_material)
+        },
+    );
+    s.check(
+        AREA,
+        "Encoding Option: TTLV Encoding",
+        "Get wrapped with no Encoding Option (the standard's default is TTLV Encoding)",
+        "Register a wrapping key and a key; Activate; Get (Key Wrapping Specification: Encrypt, AES Key Wrap with Padding, no Encoding Option); unwrap with OpenSSL; decode the TTLV",
+        |s| {
+            let (kek, kek_material, key, key_material) = wrapping_pair(s)?;
+            let spec = specification(&kek, Some(Scheme::KeyWrapPadded.parameters()), None);
+            let got = s.go("Get", |c| c.get(&key).wrapped_with(spec))?;
+            let (wrapped, data) = wrapped_bytes(&got.object)?;
+            s.note(format!("Encoding Option in the response: {:?}", data.encoding_option));
+            let unwrapped = Scheme::KeyWrapPadded.unwrap(s, &kek_material, &wrapped, &data)?;
+            if unwrapped == key_material && data.encoding_option != Some(EncodingOption::NoEncoding.into()) {
+                return Err(Fail::wrong(
+                    "the wrapped data is the bare key, and Key Wrapping Data does not say No Encoding: a client following the standard would read it as a TTLV-encoded Key Value",
+                ));
+            }
+            if unwrapped == key_material {
+                s.note("the server chose No Encoding and said so");
+                return Ok(());
+            }
+            expect_ttlv_key_value(s, &unwrapped, &key_material)
+        },
+    );
+
+    let rsa_schemes: [(&str, &str, CryptographicParameters); 4] = [
+        ("RSA-OAEP", "SHA-256", oaep(HashingAlgorithm::Sha256, false)),
+        ("RSA-OAEP", "SHA-1", oaep(HashingAlgorithm::Sha1, false)),
+        (
+            "RSA PKCS#1 v1.5",
+            "Padding Method PKCS1 v1.5",
+            kit::padded(
+                CryptographicAlgorithm::Rsa,
+                Some(PaddingMethod::Pkcs1V1_5),
+                None,
+            ),
+        ),
+        (
+            "RSA-AES Key Wrap (CKM_RSA_AES_KEY_WRAP)",
+            "Padding Method None, SHA-256",
+            kit::padded(
+                CryptographicAlgorithm::Rsa,
+                Some(PaddingMethod::None),
+                Some(HashingAlgorithm::Sha256),
+            ),
+        ),
+    ];
+    for (row, variant, parameters) in rsa_schemes {
+        s.check(
+            AREA,
+            row,
+            &format!("Get wrapped ({variant}); unwrap with OpenSSL"),
+            "Register an RSA-2048 public key made here and an AES-256 key; Activate; Get (Key Wrapping Specification: Encrypt, the RSA key, the parameters, No Encoding); unwrap with OpenSSL",
+            |s| {
+                let (_private, public) = register_rsa(s)?;
+                let key_material = kit::bytes(87, 32);
+                let key = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &key_material, cipher_usage())?;
+                let spec = specification(&public, Some(parameters.clone()), Some(EncodingOption::NoEncoding));
+                let got = s.go("Get", |c| c.get(&key).wrapped_with(spec))?;
+                let (wrapped, _) = wrapped_bytes(&got.object)?;
+                let hash = parameters.hashing_algorithm.and_then(Enumerated::known);
+                let unwrapped = if parameters.padding_method == Some(PaddingMethod::None.into()) {
+                    // RSA-OAEP of an AES key, then that key wrapping ours
+                    // with RFC 5649.
+                    ensure(wrapped.len() > 256, || {
+                        format!("the wrapped key has only {} bytes", wrapped.len())
+                    })?;
+                    let (encapsulated, rest) = wrapped.split_at(256);
+                    let aes = local::rsa_decrypt(local::rsa(), hash, encapsulated)
+                        .map_err(|_| Fail::wrong("OpenSSL cannot decrypt the first 256 bytes with RSA-OAEP"))?;
+                    local::aes_unwrap(&aes, rest, true)
+                        .map_err(|_| Fail::wrong("OpenSSL cannot unwrap the rest with RFC 5649"))?
+                } else {
+                    local::rsa_decrypt(local::rsa(), hash, &wrapped)
+                        .map_err(|_| Fail::wrong("OpenSSL cannot decrypt the wrapped key with these parameters"))?
+                };
+                ensure(unwrapped == key_material, || "what OpenSSL unwraps is not the key".into())
+            },
+        );
+    }
+    s.check(
+        AREA,
+        "RSA-OAEP",
+        "Register a key wrapped with OpenSSL (SHA-256); Get it unwrapped",
+        "Register an RSA-2048 pair made here; wrap a key with OpenSSL (RSA-OAEP, SHA-256); Register (the wrapped bytes; Key Wrapping Data naming the private key); Get (Key Wrap Type Not Wrapped)",
+        |s| {
+            let (private, _public) = register_rsa(s)?;
+            let key_material = kit::bytes(88, 32);
+            let wrapped = local::ok(local::rsa_encrypt(local::rsa(), Some(HashingAlgorithm::Sha256), &key_material))?;
+            let block = wrapped_block(&private, oaep(HashingAlgorithm::Sha256, false), &wrapped, None);
+            let id = kit::register(
+                s,
+                ManagedObject::SymmetricKey(block),
+                kit::key_attributes(CryptographicAlgorithm::Aes, 256, cipher_usage()),
+            )?;
+            let plain = s.go("Get (Not Wrapped)", |c| c.get(&id).key_wrap_type(KeyWrapType::NotWrapped))?;
+            ensure(plain.object.key_bytes() == Some(&key_material[..]), || {
+                format!("Get (Not Wrapped) returned {}", kit::describe(&plain.object))
+            })
+        },
+    );
+
+    let pairs: [(&str, &str, CryptographicAlgorithm, RecommendedCurve); 2] = [
+        (
+            "ECIES (NIST curves)",
+            "P-256",
+            CryptographicAlgorithm::Ec,
+            RecommendedCurve::P256,
+        ),
+        (
+            "Salsa sealed box (X25519)",
+            "X25519",
+            CryptographicAlgorithm::Ecdh,
+            RecommendedCurve::Curve25519,
+        ),
+    ];
+    for (row, variant, algorithm, curve) in pairs {
+        s.check(
+            AREA,
+            row,
+            &format!("Get wrapped with a {variant} public key; Import it back with the private key"),
+            "Create Key Pair; Activate; Register an AES-256 key; Get (Key Wrapping Specification: Encrypt, the public key, No Encoding); Import (Key Wrap Type Not Wrapped; the wrapped block naming the private key); Get",
+            |s| {
+                let (private, public) = kit::key_pair(
+                    s,
+                    algorithm,
+                    Some(256),
+                    Some(curve.into()),
+                    CryptographicUsageMask::DECRYPT | CryptographicUsageMask::UNWRAP_KEY,
+                    CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::WRAP_KEY,
+                )?;
+                let key_material = kit::bytes(89, 32);
+                let key = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &key_material, cipher_usage())?;
+                let spec = specification(&public, None, Some(EncodingOption::NoEncoding));
+                let got = s.go("Get", |c| c.get(&key).wrapped_with(spec))?;
+                let (wrapped, data) = wrapped_bytes(&got.object)?;
+                ensure(wrapped != key_material, || "the key came back unwrapped".into())?;
+                let mut block = got.object.key_block().expect("checked above").clone();
+                block.key_wrapping_data = Some(KeyWrappingData {
+                    encryption_key_information: Some(KeyInformation {
+                        unique_identifier: private.clone(),
+                        cryptographic_parameters: None,
+                    }),
+                    ..data
+                });
+                let new_id = s.name();
+                let imported = s.go("Import", |c| {
+                    c.import(new_id.as_str(), ManagedObject::SymmetricKey(block))
+                        .with(|request| {
+                            request.key_wrap_type = Some(KeyWrapType::NotWrapped.into());
+                            request.attributes =
+                                kit::key_attributes(CryptographicAlgorithm::Aes, 256, cipher_usage());
+                        })
+                })?;
+                s.track(&imported.unique_identifier);
+                let again = kit::get(s, &imported.unique_identifier)?;
+                ensure(again.key_bytes() == Some(&key_material[..]), || {
+                    format!("Get returned {}", kit::describe(&again))
+                })
+            },
+        );
+    }
+
+    s.check(
+        AREA,
+        "Wrapping Method: MAC/sign",
+        "Get with a MAC over the key",
+        "Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping Specification: MAC/sign, MAC/Signature Key Information)",
+        |s| {
+            let mac_key = kit::register_symmetric(s, CryptographicAlgorithm::HmacSha256, &kit::bytes(90, 32), mac_usage())?;
+            let key = kit::register_symmetric(s, CryptographicAlgorithm::Aes, &kit::bytes(91, 32), cipher_usage())?;
+            let spec = KeyWrappingSpecification {
+                wrapping_method: WrappingMethod::MacSign.into(),
+                encryption_key_information: None,
+                mac_signature_key_information: Some(KeyInformation {
+                    unique_identifier: mac_key,
+                    cryptographic_parameters: Some(kit::padded(CryptographicAlgorithm::HmacSha256, None, None)),
+                }),
+                attribute_names: Vec::new(),
+                encoding_option: Some(EncodingOption::NoEncoding.into()),
+            };
+            let got = s.go("Get", |c| c.get(&key).wrapped_with(spec))?;
+            let block = got.object.key_block().ok_or_else(|| Fail::wrong("no key block"))?;
+            let data = block
+                .key_wrapping_data
+                .as_ref()
+                .ok_or_else(|| Fail::wrong("the key block has no Key Wrapping Data"))?;
+            ensure(data.mac_signature.is_some(), || {
+                "Key Wrapping Data has no MAC/Signature".into()
+            })
+        },
+    );
+}
+
+/// A key block holding a wrapped key and saying how it was wrapped.
+fn wrapped_block(
+    kek: &Identifier,
+    parameters: CryptographicParameters,
+    wrapped: &[u8],
+    iv: Option<Vec<u8>>,
+) -> KeyBlock {
+    KeyBlock {
+        key_format_type: KeyFormatType::Raw.into(),
+        key_compression_type: None,
+        key_value: Some(KeyValue::Wrapped(wrapped.to_vec())),
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+        cryptographic_length: Some(256),
+        key_wrapping_data: Some(KeyWrappingData {
+            wrapping_method: WrappingMethod::Encrypt.into(),
+            encryption_key_information: Some(KeyInformation {
+                unique_identifier: kek.clone(),
+                cryptographic_parameters: Some(parameters),
+            }),
+            mac_signature_key_information: None,
+            mac_signature: None,
+            iv_counter_nonce: iv,
+            encoding_option: Some(EncodingOption::NoEncoding.into()),
+        }),
+    }
+}
+
+/// The unwrapped bytes must be the TTLV encoding of a Key Value with the
+/// key.
+fn expect_ttlv_key_value(s: &mut Session, unwrapped: &[u8], key_material: &[u8]) -> Checked {
+    let item = kmipkit::ttlv::decode(unwrapped).map_err(|error| {
+        Fail::wrong(format!(
+            "the unwrapped data ({} bytes) is not TTLV: {error}",
+            unwrapped.len()
+        ))
+    })?;
+    ensure(item.tag == Tag::KeyValue, || {
+        format!("the unwrapped TTLV is a {}, expected a Key Value", item.tag)
+    })?;
+    let material = item
+        .child(Tag::KeyMaterial)
+        .ok_or_else(|| Fail::wrong("the Key Value has no Key Material"))?;
+    s.note("the unwrapped data is a TTLV-encoded Key Value");
+    match &material.value {
+        kmipkit::ttlv::Value::ByteString(bytes) => ensure(bytes == key_material, || {
+            "the Key Material is not the key".into()
+        }),
+        _ => {
+            // A transparent structure: its only field is the key.
+            let inner = material.children().first().map(|child| &child.value);
+            ensure(
+                matches!(inner, Some(kmipkit::ttlv::Value::ByteString(bytes)) if bytes == key_material),
+                || "the Key Material structure does not hold the key".into(),
+            )
+        }
+    }
+}
