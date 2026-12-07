@@ -1,8 +1,8 @@
 # Adding a KMIP operation
 
-> **Status:** the `Operation` trait does not exist yet (build step 5). This
-> guide describes the intended workflow and will be completed with the first
-> operation.
+> **Status:** the message layer exists; the `Operation` trait does not yet
+> (it arrives with the first operations, build step 6). This guide describes
+> the intended workflow and will be completed then.
 
 Each KMIP operation is one self-contained file in
 `crates/kmipkit/src/protocol/operations/`, readable side by side with the
@@ -18,7 +18,8 @@ specification.
      enums, typed attributes), never raw TTLV.
    - A doc comment citing the section for each version.
    - An `impl Operation for XxxRequest` with `encode(&self, Version)` and
-     `decode_response(&Ttlv, Version)`.
+     `decode_response(&Ttlv, Version)`, written with `fields::Reader` and
+     `fields::Writer` like every other structure in `protocol`.
 3. **Handle version differences inside this file**, with an exhaustive `match`
    on `Version` (see [versioning.md](versioning.md)).
 4. **Add the fluent builder** in `client`, which only fills `XxxRequest`.

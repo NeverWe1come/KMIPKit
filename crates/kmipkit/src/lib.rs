@@ -18,8 +18,10 @@
 //!   specification.
 //! - [`ttlv`]: the TTLV tree and its binary encoder and decoder.
 //! - [`codec`]: the XML and JSON encodings of the same tree.
+//! - [`protocol`]: the typed model of KMIP messages.
 
 pub mod codec;
+pub mod protocol;
 pub mod spec;
 pub mod ttlv;
 pub mod version;

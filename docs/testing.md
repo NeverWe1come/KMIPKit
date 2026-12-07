@@ -10,7 +10,7 @@ checks that the code agrees with itself is of little value.
 |---|---|---|
 | Unit tests | Small pieces of logic, edge cases, error paths. | `#[cfg(test)] mod tests` next to the code, or a `tests.rs` beside the module. |
 | Specification examples | The encoding examples printed in the Profiles. | `crates/kmipkit/tests/profiles_examples.rs` |
-| OASIS test vectors | Encoding of real KMIP messages from the official test cases. | `crates/kmipkit/tests/oasis_vectors.rs`, vectors in `tests/vectors/oasis/` |
+| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs` and `oasis_messages.rs`, vectors in `tests/vectors/oasis/` |
 | Transport tests | TLS and HTTPS against an OpenSSL server on localhost. | `crates/kmipkit/tests/` (planned). |
 | Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
 
@@ -41,9 +41,10 @@ unchanged in `tests/vectors/oasis/` (provenance in its README).
    and the order of mask bits aside);
 3. it survives TTLV, XML and JSON round trips unchanged.
 
-When the `protocol` layer exists (step 5 of the build order), a fourth check
-follows: each message decodes into the typed model and re-encodes to the same
-TTLV.
+`oasis_messages.rs` then reads every message into the typed model
+(`RequestMessage`, `ResponseMessage`) and writes it back; the result must be the
+same tree, field for field and in the same order. Payloads are still compared
+as raw fields; each operation will add its own typed check.
 
 Values that depend on the server are placeholders. Text placeholders
 (`$UNIQUE_IDENTIFIER_0`) are valid as they are; `$NOW`, `$NOW±N` and Byte String
@@ -62,6 +63,16 @@ listed error must still occur:
 | PKCS#11 names (`C_Initialize`, ...) | `PKCS11-M-1-*` | PKCS#11 function names come from the PKCS#11 standard, not from KMIP tables, so they must be written in hexadecimal. |
 
 Today 7,411 of 7,460 messages pass and 49 are known deviations.
+
+The typed model rejects three more messages, listed in `oasis_messages.rs`:
+
+| Error | File | Why |
+|---|---|---|
+| `Batch Item has no Unique Batch Item ID` | `TC-ASYNC-2-21` | A 2.1 request with two batch items and no identifiers; they are required when *Batch Count* is greater than 1. |
+| `Batch Item has no Result Status` | `TC-ASYNC-9-21` | A response batch item with only an *Operation*; *Result Status* is required. |
+| `Result Reason Unknown Object Group does not exist in KMIP 3.0` | `TC-MD-6-30` | Value `0x4A` is *Unknown Object Group* in 2.1 and reserved in 3.0. |
+
+The other 7,408 messages round-trip through the typed model.
 
 ## Rules
 

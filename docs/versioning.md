@@ -21,8 +21,8 @@ document sets firm rules. The reasoning is in
 |---|---|---|
 | A tag, value or mask bit exists only in some versions | `ObjectType::User` is 3.0 only | Generated `VersionSet`. Encoding a value outside its versions is an error. |
 | A tag changes type between versions | *Name* is a Structure in 2.x and a Text String in 3.0 | The typed model in `protocol` (attributes and payloads), which decodes and encodes each field for the given `Version`. The specification's tag tables do not record types, so this is not generated. |
-| A tag becomes reserved | *Batch Count* is reserved in 3.0 | Generated `VersionSet` (the tag simply is not in 3.0). |
-| The message layout changes | 3.0 drops *Batch Count* and *Unique Batch Item ID* and matches batch items by position | `protocol::message`, and only there. |
+| A tag becomes reserved | *Batch Count* is reserved in 3.0 | Generated `VersionSet` (the tag simply is not in 3.0). `fields::Reader` and `fields::Writer` refuse to read or write a tag outside its versions, so most such differences need no code at all. |
+| The message layout changes | 3.0 drops *Batch Count* and *Unique Batch Item ID* and matches batch items by position | `protocol::message`, and only there (its module documentation has the full table). |
 | An operation's payload changes | A field added in 3.0, or *Unique Identifier* becoming required | That operation's `encode`/`decode`, with a `match` on `Version`. |
 
 ## Rules

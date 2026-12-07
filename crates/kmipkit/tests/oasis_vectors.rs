@@ -13,7 +13,7 @@
 //! specification does not define must fail with one of the errors listed in
 //! [`KNOWN_DEVIATIONS`]. See `docs/testing.md`.
 
-use std::path::{Path, PathBuf};
+mod common;
 
 use kmipkit::codec::{json, xml};
 use kmipkit::ttlv::{self, Ttlv};
@@ -38,68 +38,6 @@ const KNOWN_DEVIATIONS: &[(&str, &str)] = &[
          does not list, so they must be written in hexadecimal (PKCS11-M-1-*)",
     ),
 ];
-
-/// The instant `$NOW` stands for: 2001-01-01T00:00:00Z.
-const NOW: i64 = 978_307_200;
-
-fn vectors_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/oasis")
-}
-
-fn vector_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("vectors directory") {
-        let path = entry.expect("directory entry").path();
-        if path.is_dir() {
-            vector_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "txt") {
-            out.push(path);
-        }
-    }
-}
-
-/// Replaces placeholders in values that cannot hold arbitrary text. The
-/// vectors write one element per line.
-fn substitute(message: &str) -> String {
-    message
-        .lines()
-        .map(|line| {
-            let Some(start) = line.find("value=\"$") else {
-                return line.to_string();
-            };
-            let start = start + "value=\"".len();
-            let end = start + line[start..].find('"').expect("closing quote");
-            let placeholder = &line[start + 1..end];
-            let replacement = match attribute(line, "type").unwrap_or("Structure") {
-                "TextString" | "Identifier" | "Reference" | "NameReference" => {
-                    return line.to_string();
-                }
-                "DateTime" => format!("0x{:016X}", now_plus(placeholder)),
-                "DateTimeExtended" => (now_plus(placeholder) * 1_000_000).to_string(),
-                "ByteString" => placeholder.bytes().map(|b| format!("{b:02X}")).collect(),
-                other => panic!("no substitution for {other} placeholder in {line:?}"),
-            };
-            format!("{}{replacement}{}", &line[..start], &line[end..])
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// `NOW`, `NOW+60`, `NOW-3600`.
-fn now_plus(placeholder: &str) -> i64 {
-    let offset = placeholder
-        .strip_prefix("NOW")
-        .expect("date placeholder is $NOW...");
-    if offset.is_empty() {
-        NOW
-    } else {
-        NOW + offset.parse::<i64>().expect("offset")
-    }
-}
-
-fn attribute<'a>(line: &'a str, name: &str) -> Option<&'a str> {
-    let start = line.find(&format!(" {name}=\""))? + name.len() + 3;
-    Some(&line[start..start + line[start..].find('"')?])
-}
 
 /// Checks that `ours` (written by the encoder) says the same as `theirs` (the
 /// vector).
@@ -149,49 +87,28 @@ fn round_trips(item: &Ttlv, name: &str) {
 
 #[test]
 fn oasis_vectors() {
-    let mut files = Vec::new();
-    vector_files(&vectors_dir(), &mut files);
-    files.sort();
-    assert!(
-        files.len() >= 609,
-        "found only {} vector files",
-        files.len()
-    );
-
     let mut messages = 0;
     let mut deviations_seen = vec![0; KNOWN_DEVIATIONS.len()];
     let mut failures = Vec::new();
-    for file in &files {
-        let text = std::fs::read_to_string(file).unwrap();
-        let file_name = file.file_name().unwrap().to_str().unwrap();
-        let document =
-            roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{file_name}: {e}"));
-        let messages_in_file = document
-            .root_element()
-            .children()
-            .filter(|n| n.is_element());
-        for (index, node) in messages_in_file.enumerate() {
-            messages += 1;
-            let name = format!("{file_name} #{index}");
-            let message = substitute(&text[node.range()]);
-            let item = match xml::decode(&message) {
-                Ok(item) => item,
-                Err(e) => {
-                    let error = e.to_string();
-                    match KNOWN_DEVIATIONS.iter().position(|(d, _)| error.contains(d)) {
-                        Some(i) => deviations_seen[i] += 1,
-                        None => failures.push(format!("{name}: {error}")),
-                    }
-                    continue;
+    let files = common::for_each_message(|name, message| {
+        messages += 1;
+        let item = match xml::decode(message) {
+            Ok(item) => item,
+            Err(e) => {
+                let error = e.to_string();
+                match KNOWN_DEVIATIONS.iter().position(|(d, _)| error.contains(d)) {
+                    Some(i) => deviations_seen[i] += 1,
+                    None => failures.push(format!("{name}: {error}")),
                 }
-            };
-            let ours = xml::encode(&item).unwrap();
-            let theirs = roxmltree::Document::parse(&message).unwrap();
-            let ours = roxmltree::Document::parse(&ours).unwrap();
-            compare(theirs.root_element(), ours.root_element(), &name);
-            round_trips(&item, &name);
-        }
-    }
+                return;
+            }
+        };
+        let ours = xml::encode(&item).unwrap();
+        let theirs = roxmltree::Document::parse(message).unwrap();
+        let ours = roxmltree::Document::parse(&ours).unwrap();
+        compare(theirs.root_element(), ours.root_element(), name);
+        round_trips(&item, name);
+    });
 
     assert!(
         failures.is_empty(),
@@ -207,8 +124,5 @@ fn oasis_vectors() {
         messages - skipped > 4000,
         "only {messages} messages, {skipped} skipped"
     );
-    println!(
-        "{} files, {messages} messages, {skipped} known deviations",
-        files.len()
-    );
+    println!("{files} files, {messages} messages, {skipped} known deviations");
 }

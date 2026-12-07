@@ -21,7 +21,7 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** `version`, `spec`, `ttlv` and `codec` exist today. The rest is the plan, built in the
+> **Status:** `version`, `spec`, `ttlv`, `codec` and `protocol::message` exist today. The rest is the plan, built in the
 > order given at the end of this document.
 
 ## Layers
@@ -85,7 +85,9 @@ KMIP Profiles (§5.4.1 and §5.5.1, the same in all three versions):
 The typed model of KMIP:
 
 - `message`: request and response messages, headers and batch items. **All**
-  message-level differences between 2.x and 3.0 live here.
+  message-level differences between 2.x and 3.0 live here. *(exists)*
+- `credential`: the credentials of a request header. `Debug` output never
+  shows passwords, hashes or tickets. *(exists)*
 - `objects`: managed objects (keys, certificates, secret data, ...).
 - `attributes`: the typed attribute model.
 - `operations/`: one file per operation, each with a `XxxRequest` and
@@ -94,6 +96,24 @@ The typed model of KMIP:
 
 Everything in `protocol` is pure: it turns typed values into TTLV and back for a
 given `Version`, without I/O.
+
+Every structure is read with `fields::Reader` and written with
+`fields::Writer` (`protocol/fields.rs`), which give the whole layer the same
+behaviour:
+
+- **Decoding accepts any field order; encoding is canonical** (the order of the
+  specification's tables).
+- **Nothing is dropped:** a field that was not read is an error
+  (`Error::Unexpected`), so a structure is either understood completely or
+  rejected.
+- **Version checks come from the generated tables:** reading or writing a tag
+  or an enumeration value that does not exist in the message's version is
+  `Error::NotInVersion`.
+- **Unknown enumeration values are kept** as `Enumerated::Unknown(number)`.
+
+A message is read in the version its own header declares; a version this
+library does not support is `Error::UnsupportedVersion`. Batch item payloads
+are kept as their list of fields: the operation types (next) decode them.
 
 ### `transport`
 Moves bytes. Raw TLS on port 5696 and HTTPS (HTTP/1.1 `POST`), both on OpenSSL.
@@ -138,7 +158,8 @@ client.encrypt(&key, data).send()
 2. Spec extraction and generated `spec` module. *(done)*
 3. `ttlv`. *(done)*
 4. `codec`: XML and JSON. *(done)*
-5. `protocol::message`, objects and attributes.
+5. `protocol`: messages and credentials *(done)*; then attributes, then
+   managed objects.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
    client, to validate the design early.
 7. The remaining operations, by group.

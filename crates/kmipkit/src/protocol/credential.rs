@@ -1,0 +1,409 @@
+//! Credentials: how a request identifies its sender.
+//!
+//! A request header may carry an *Authentication* structure with one or more
+//! *Credential* structures, each a *Credential Type* and a *Credential Value*
+//! whose layout depends on the type.
+//!
+//! Specification: KMIP 2.0, 2.1 and 3.0, *Message Data Structures*,
+//! *Credential* (the six layouts are the same in the three versions). KMIP 3.0
+//! adds the *Password* and *Certificate* credential types without giving them
+//! a *Credential Value* layout; they, and vendor types, are kept as
+//! [`Credential::Other`].
+//!
+//! `Debug` output never shows passwords, hashes or ticket values.
+
+use std::fmt;
+
+use super::fields::{self, Reader, Result, Writer};
+use super::{Enumerated, Error};
+use crate::Version;
+use crate::spec::{AttestationType, CredentialType, HashingAlgorithm, Tag, TicketType};
+use crate::ttlv::{Ttlv, Value};
+
+/// One credential of a request.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Credential {
+    /// *Username and Password*.
+    UsernameAndPassword {
+        /// *Username*.
+        username: String,
+        /// *Password*.
+        password: Option<String>,
+    },
+    /// *Device*: identifies a device rather than a person.
+    Device {
+        /// *Device Serial Number*.
+        device_serial_number: Option<String>,
+        /// *Password*.
+        password: Option<String>,
+        /// *Device Identifier*.
+        device_identifier: Option<String>,
+        /// *Network Identifier*.
+        network_identifier: Option<String>,
+        /// *Machine Identifier*.
+        machine_identifier: Option<String>,
+        /// *Media Identifier*.
+        media_identifier: Option<String>,
+    },
+    /// *Attestation*: proof of the state of the client's platform.
+    Attestation {
+        /// The *Nonce* received from the server.
+        nonce: Nonce,
+        /// *Attestation Type*.
+        attestation_type: Enumerated<AttestationType>,
+        /// *Attestation Measurement*.
+        attestation_measurement: Option<Vec<u8>>,
+        /// *Attestation Assertion*.
+        attestation_assertion: Option<Vec<u8>>,
+    },
+    /// *One Time Password*.
+    OneTimePassword {
+        /// *Username*.
+        username: String,
+        /// *Password*.
+        password: Option<String>,
+        /// *One Time Password*.
+        one_time_password: String,
+    },
+    /// *Hashed Password*.
+    HashedPassword {
+        /// *Username*.
+        username: String,
+        /// *Timestamp*, in microseconds since the Unix epoch. The
+        /// specification's tag table has no *Timestamp* tag, so it is written
+        /// with the *Time Stamp* tag, as a Date Time Extended.
+        timestamp: i64,
+        /// *Hashing Algorithm*; SHA-256 if absent.
+        hashing_algorithm: Option<Enumerated<HashingAlgorithm>>,
+        /// *Hashed Password*.
+        hashed_password: Vec<u8>,
+    },
+    /// *Ticket*: a ticket obtained from a previous *Login*.
+    Ticket(Ticket),
+    /// A credential type whose value this library does not model. `value` is
+    /// the whole *Credential Value* item.
+    Other {
+        /// *Credential Type*.
+        credential_type: Enumerated<CredentialType>,
+        /// *Credential Value*.
+        value: Ttlv,
+    },
+}
+
+/// A *Ticket*, returned by the *Login* operation.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Ticket {
+    /// *Ticket Type*.
+    pub ticket_type: Enumerated<TicketType>,
+    /// *Ticket Value*.
+    pub ticket_value: Vec<u8>,
+}
+
+/// A *Nonce*: issued by the server in a response header and returned by the
+/// client in an attestation credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nonce {
+    /// *Nonce ID*.
+    pub id: Vec<u8>,
+    /// *Nonce Value*.
+    pub value: Vec<u8>,
+}
+
+impl Credential {
+    /// The *Credential Type* of this credential.
+    pub fn credential_type(&self) -> Enumerated<CredentialType> {
+        match self {
+            Credential::UsernameAndPassword { .. } => CredentialType::UsernameAndPassword.into(),
+            Credential::Device { .. } => CredentialType::Device.into(),
+            Credential::Attestation { .. } => CredentialType::Attestation.into(),
+            Credential::OneTimePassword { .. } => CredentialType::OneTimePassword.into(),
+            Credential::HashedPassword { .. } => CredentialType::HashedPassword.into(),
+            Credential::Ticket(_) => CredentialType::Ticket.into(),
+            Credential::Other {
+                credential_type, ..
+            } => *credential_type,
+        }
+    }
+
+    /// Writes the *Credential* structure.
+    pub fn encode(&self, version: Version) -> Result<Ttlv> {
+        let mut credential = Writer::new(Tag::Credential, version)?;
+        credential.put_enumeration(Tag::CredentialType, self.credential_type())?;
+        let mut value = Writer::new(Tag::CredentialValue, version)?;
+        let text = |text: &String| Value::TextString(text.clone());
+        let optional_text = |text: &Option<String>| text.clone().map(Value::TextString);
+        let optional_bytes = |bytes: &Option<Vec<u8>>| bytes.clone().map(Value::ByteString);
+        match self {
+            Credential::UsernameAndPassword { username, password } => {
+                value.put(Tag::Username, text(username))?;
+                value.put_optional(Tag::Password, optional_text(password))?;
+            }
+            Credential::Device {
+                device_serial_number,
+                password,
+                device_identifier,
+                network_identifier,
+                machine_identifier,
+                media_identifier,
+            } => {
+                value.put_optional(Tag::DeviceSerialNumber, optional_text(device_serial_number))?;
+                value.put_optional(Tag::Password, optional_text(password))?;
+                value.put_optional(Tag::DeviceIdentifier, optional_text(device_identifier))?;
+                value.put_optional(Tag::NetworkIdentifier, optional_text(network_identifier))?;
+                value.put_optional(Tag::MachineIdentifier, optional_text(machine_identifier))?;
+                value.put_optional(Tag::MediaIdentifier, optional_text(media_identifier))?;
+            }
+            Credential::Attestation {
+                nonce,
+                attestation_type,
+                attestation_measurement,
+                attestation_assertion,
+            } => {
+                value.put_item(nonce.encode(version)?);
+                value.put_enumeration(Tag::AttestationType, *attestation_type)?;
+                value.put_optional(
+                    Tag::AttestationMeasurement,
+                    optional_bytes(attestation_measurement),
+                )?;
+                value.put_optional(
+                    Tag::AttestationAssertion,
+                    optional_bytes(attestation_assertion),
+                )?;
+            }
+            Credential::OneTimePassword {
+                username,
+                password,
+                one_time_password,
+            } => {
+                value.put(Tag::Username, text(username))?;
+                value.put_optional(Tag::Password, optional_text(password))?;
+                value.put(Tag::OneTimePassword, text(one_time_password))?;
+            }
+            Credential::HashedPassword {
+                username,
+                timestamp,
+                hashing_algorithm,
+                hashed_password,
+            } => {
+                value.put(Tag::Username, text(username))?;
+                value.put(Tag::TimeStamp, Value::DateTimeExtended(*timestamp))?;
+                value.put_optional_enumeration(Tag::HashingAlgorithm, *hashing_algorithm)?;
+                value.put(
+                    Tag::HashedPassword,
+                    Value::ByteString(hashed_password.clone()),
+                )?;
+            }
+            Credential::Ticket(ticket) => value.put_item(ticket.encode(version)?),
+            Credential::Other { value: raw, .. } => {
+                if raw.tag != Tag::CredentialValue {
+                    return Err(Error::WrongTag {
+                        expected: Tag::CredentialValue,
+                        found: raw.tag,
+                    });
+                }
+                credential.put_item(raw.clone());
+                return Ok(credential.finish());
+            }
+        }
+        credential.put_item(value.finish());
+        Ok(credential.finish())
+    }
+
+    /// Reads a *Credential* structure.
+    pub fn decode(item: &Ttlv, version: Version) -> Result<Credential> {
+        let mut credential = Reader::new(item, Tag::Credential, version)?;
+        let credential_type =
+            fields::enumeration::<CredentialType>(credential.required(Tag::CredentialType)?)?;
+        let raw = credential.required(Tag::CredentialValue)?;
+        credential.finish()?;
+
+        let Enumerated::Known(known) = credential_type else {
+            return Ok(Credential::Other {
+                credential_type,
+                value: raw.clone(),
+            });
+        };
+        let mut value = Reader::new(raw, Tag::CredentialValue, version)?;
+        let mut optional_text = |tag| value.optional(tag).map(fields::text).transpose();
+        let decoded = match known {
+            CredentialType::UsernameAndPassword => Credential::UsernameAndPassword {
+                username: fields::text(value.required(Tag::Username)?)?,
+                password: value
+                    .optional(Tag::Password)
+                    .map(fields::text)
+                    .transpose()?,
+            },
+            CredentialType::Device => Credential::Device {
+                device_serial_number: optional_text(Tag::DeviceSerialNumber)?,
+                password: optional_text(Tag::Password)?,
+                device_identifier: optional_text(Tag::DeviceIdentifier)?,
+                network_identifier: optional_text(Tag::NetworkIdentifier)?,
+                machine_identifier: optional_text(Tag::MachineIdentifier)?,
+                media_identifier: optional_text(Tag::MediaIdentifier)?,
+            },
+            CredentialType::Attestation => Credential::Attestation {
+                nonce: Nonce::decode(value.required(Tag::Nonce)?, version)?,
+                attestation_type: fields::enumeration(value.required(Tag::AttestationType)?)?,
+                attestation_measurement: value
+                    .optional(Tag::AttestationMeasurement)
+                    .map(fields::bytes)
+                    .transpose()?,
+                attestation_assertion: value
+                    .optional(Tag::AttestationAssertion)
+                    .map(fields::bytes)
+                    .transpose()?,
+            },
+            CredentialType::OneTimePassword => Credential::OneTimePassword {
+                username: fields::text(value.required(Tag::Username)?)?,
+                password: value
+                    .optional(Tag::Password)
+                    .map(fields::text)
+                    .transpose()?,
+                one_time_password: fields::text(value.required(Tag::OneTimePassword)?)?,
+            },
+            CredentialType::HashedPassword => Credential::HashedPassword {
+                username: fields::text(value.required(Tag::Username)?)?,
+                timestamp: fields::date_time_extended(value.required(Tag::TimeStamp)?)?,
+                hashing_algorithm: value
+                    .optional(Tag::HashingAlgorithm)
+                    .map(fields::enumeration)
+                    .transpose()?,
+                hashed_password: fields::bytes(value.required(Tag::HashedPassword)?)?,
+            },
+            CredentialType::Ticket => {
+                Credential::Ticket(Ticket::decode(value.required(Tag::Ticket)?, version)?)
+            }
+            _ => {
+                return Ok(Credential::Other {
+                    credential_type,
+                    value: raw.clone(),
+                });
+            }
+        };
+        value.finish()?;
+        Ok(decoded)
+    }
+}
+
+impl Ticket {
+    /// Writes the *Ticket* structure.
+    pub fn encode(&self, version: Version) -> Result<Ttlv> {
+        let mut ticket = Writer::new(Tag::Ticket, version)?;
+        ticket.put_enumeration(Tag::TicketType, self.ticket_type)?;
+        ticket.put(
+            Tag::TicketValue,
+            Value::ByteString(self.ticket_value.clone()),
+        )?;
+        Ok(ticket.finish())
+    }
+
+    /// Reads a *Ticket* structure.
+    pub fn decode(item: &Ttlv, version: Version) -> Result<Ticket> {
+        let mut ticket = Reader::new(item, Tag::Ticket, version)?;
+        let decoded = Ticket {
+            ticket_type: fields::enumeration(ticket.required(Tag::TicketType)?)?,
+            ticket_value: fields::bytes(ticket.required(Tag::TicketValue)?)?,
+        };
+        ticket.finish()?;
+        Ok(decoded)
+    }
+}
+
+impl Nonce {
+    /// Writes the *Nonce* structure.
+    pub fn encode(&self, version: Version) -> Result<Ttlv> {
+        let mut nonce = Writer::new(Tag::Nonce, version)?;
+        nonce.put(Tag::NonceId, Value::ByteString(self.id.clone()))?;
+        nonce.put(Tag::NonceValue, Value::ByteString(self.value.clone()))?;
+        Ok(nonce.finish())
+    }
+
+    /// Reads a *Nonce* structure.
+    pub fn decode(item: &Ttlv, version: Version) -> Result<Nonce> {
+        let mut nonce = Reader::new(item, Tag::Nonce, version)?;
+        let decoded = Nonce {
+            id: fields::bytes(nonce.required(Tag::NonceId)?)?,
+            value: fields::bytes(nonce.required(Tag::NonceValue)?)?,
+        };
+        nonce.finish()?;
+        Ok(decoded)
+    }
+}
+
+/// Shown in place of a secret in `Debug` output.
+const REDACTED: &str = "<redacted>";
+
+impl fmt::Debug for Credential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let secret = |present: bool| if present { Some(REDACTED) } else { None };
+        match self {
+            Credential::UsernameAndPassword { username, password } => f
+                .debug_struct("UsernameAndPassword")
+                .field("username", username)
+                .field("password", &secret(password.is_some()))
+                .finish(),
+            Credential::Device {
+                device_serial_number,
+                password,
+                device_identifier,
+                network_identifier,
+                machine_identifier,
+                media_identifier,
+            } => f
+                .debug_struct("Device")
+                .field("device_serial_number", device_serial_number)
+                .field("password", &secret(password.is_some()))
+                .field("device_identifier", device_identifier)
+                .field("network_identifier", network_identifier)
+                .field("machine_identifier", machine_identifier)
+                .field("media_identifier", media_identifier)
+                .finish(),
+            Credential::Attestation {
+                nonce,
+                attestation_type,
+                ..
+            } => f
+                .debug_struct("Attestation")
+                .field("nonce", nonce)
+                .field("attestation_type", attestation_type)
+                .finish_non_exhaustive(),
+            Credential::OneTimePassword {
+                username, password, ..
+            } => f
+                .debug_struct("OneTimePassword")
+                .field("username", username)
+                .field("password", &secret(password.is_some()))
+                .field("one_time_password", &REDACTED)
+                .finish(),
+            Credential::HashedPassword {
+                username,
+                timestamp,
+                hashing_algorithm,
+                ..
+            } => f
+                .debug_struct("HashedPassword")
+                .field("username", username)
+                .field("timestamp", timestamp)
+                .field("hashing_algorithm", hashing_algorithm)
+                .field("hashed_password", &REDACTED)
+                .finish(),
+            Credential::Ticket(ticket) => f.debug_tuple("Ticket").field(ticket).finish(),
+            Credential::Other {
+                credential_type, ..
+            } => f
+                .debug_struct("Other")
+                .field("credential_type", credential_type)
+                .field("value", &REDACTED)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for Ticket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ticket")
+            .field("ticket_type", &self.ticket_type)
+            .field("ticket_value", &REDACTED)
+            .finish()
+    }
+}

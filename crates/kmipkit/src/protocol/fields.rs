@@ -1,0 +1,235 @@
+//! Reading and writing the fields of a structure.
+//!
+//! Every typed structure in `protocol` is decoded with a [`Reader`] and encoded
+//! with a [`Writer`]. They are the only place where a field's presence is
+//! checked against the KMIP version, using the generated `VersionSet` of its
+//! tag, so the types built on them contain no version comparisons for that.
+
+use super::{Enumerated, Error};
+use crate::Version;
+use crate::spec::{Enumeration, ItemType, Tag};
+use crate::ttlv::{TagId, Ttlv, Value};
+
+pub(crate) type Result<T> = std::result::Result<T, Error>;
+
+/// Takes the fields of a structure one by one; [`Reader::finish`] fails if any
+/// was not taken.
+pub(crate) struct Reader<'a> {
+    parent: TagId,
+    version: Version,
+    items: Vec<Option<&'a Ttlv>>,
+}
+
+impl<'a> Reader<'a> {
+    /// Starts reading `item`, which must be a structure with tag `tag`.
+    pub(crate) fn new(item: &'a Ttlv, tag: Tag, version: Version) -> Result<Reader<'a>> {
+        if item.tag != tag {
+            return Err(Error::WrongTag {
+                expected: tag,
+                found: item.tag,
+            });
+        }
+        Ok(Reader {
+            parent: item.tag,
+            version,
+            items: structure(item)?.iter().map(Some).collect(),
+        })
+    }
+
+    /// The first remaining field with this tag. A tag that does not exist in
+    /// the reader's version is never taken, so `finish` reports it.
+    pub(crate) fn optional(&mut self, tag: Tag) -> Option<&'a Ttlv> {
+        if !tag.is_defined_in(self.version) {
+            return None;
+        }
+        self.items
+            .iter_mut()
+            .find(|slot| slot.is_some_and(|item| item.tag == tag))?
+            .take()
+    }
+
+    /// Like [`Reader::optional`], failing if the field is absent.
+    pub(crate) fn required(&mut self, tag: Tag) -> Result<&'a Ttlv> {
+        self.optional(tag).ok_or(Error::Missing {
+            parent: self.parent,
+            tag,
+        })
+    }
+
+    /// Every remaining field with this tag, in order.
+    pub(crate) fn repeated(&mut self, tag: Tag) -> Vec<&'a Ttlv> {
+        std::iter::from_fn(|| self.optional(tag)).collect()
+    }
+
+    /// Fails if a field was left: one that does not exist in this version, one
+    /// that does not belong in this structure, or an extra copy.
+    pub(crate) fn finish(self) -> Result<()> {
+        let Some(item) = self.items.into_iter().flatten().next() else {
+            return Ok(());
+        };
+        Err(match item.tag.known() {
+            Some(tag) if !tag.is_defined_in(self.version) => not_in_version(tag, self.version),
+            _ => Error::Unexpected {
+                parent: self.parent,
+                tag: item.tag,
+            },
+        })
+    }
+}
+
+/// Builds a structure field by field, in the order of the calls.
+pub(crate) struct Writer {
+    tag: Tag,
+    version: Version,
+    items: Vec<Ttlv>,
+}
+
+impl Writer {
+    /// Starts a structure with tag `tag`.
+    pub(crate) fn new(tag: Tag, version: Version) -> Result<Writer> {
+        check_version(tag, version)?;
+        Ok(Writer {
+            tag,
+            version,
+            items: Vec::new(),
+        })
+    }
+
+    /// The version this structure is written for.
+    pub(crate) fn version(&self) -> Version {
+        self.version
+    }
+
+    /// Adds a field. Fails if `tag` does not exist in this version.
+    pub(crate) fn put(&mut self, tag: Tag, value: Value) -> Result<()> {
+        check_version(tag, self.version)?;
+        self.items.push(Ttlv::new(tag, value));
+        Ok(())
+    }
+
+    /// Adds a field if it has a value.
+    pub(crate) fn put_optional(&mut self, tag: Tag, value: Option<Value>) -> Result<()> {
+        value.map_or(Ok(()), |value| self.put(tag, value))
+    }
+
+    /// Adds an enumeration field. Fails if the value is known not to exist in
+    /// this version; unknown values are written as they are.
+    pub(crate) fn put_enumeration<T: Enumeration>(
+        &mut self,
+        tag: Tag,
+        value: Enumerated<T>,
+    ) -> Result<()> {
+        if let Enumerated::Known(known) = value
+            && !known.is_defined_in(self.version)
+        {
+            return Err(Error::NotInVersion {
+                what: format!("{} {}", T::SPEC_NAME, known.name()),
+                version: self.version,
+            });
+        }
+        self.put(tag, Value::Enumeration(value.value()))
+    }
+
+    /// Adds an enumeration field if it has a value.
+    pub(crate) fn put_optional_enumeration<T: Enumeration>(
+        &mut self,
+        tag: Tag,
+        value: Option<Enumerated<T>>,
+    ) -> Result<()> {
+        value.map_or(Ok(()), |value| self.put_enumeration(tag, value))
+    }
+
+    /// Adds an already encoded structure.
+    pub(crate) fn put_item(&mut self, item: Ttlv) {
+        self.items.push(item);
+    }
+
+    /// The finished structure.
+    pub(crate) fn finish(self) -> Ttlv {
+        Ttlv::structure(self.tag, self.items)
+    }
+}
+
+fn check_version(tag: Tag, version: Version) -> Result<()> {
+    if tag.is_defined_in(version) {
+        Ok(())
+    } else {
+        Err(not_in_version(tag, version))
+    }
+}
+
+fn not_in_version(tag: Tag, version: Version) -> Error {
+    Error::NotInVersion {
+        what: tag.name().to_string(),
+        version,
+    }
+}
+
+fn wrong_type(item: &Ttlv, expected: ItemType) -> Error {
+    Error::WrongType {
+        tag: item.tag,
+        expected,
+        found: item.value.item_type(),
+    }
+}
+
+// --- Typed values -------------------------------------------------------------
+
+/// The children of a structure.
+pub(crate) fn structure(item: &Ttlv) -> Result<&[Ttlv]> {
+    match &item.value {
+        Value::Structure(children) => Ok(children),
+        _ => Err(wrong_type(item, ItemType::Structure)),
+    }
+}
+
+pub(crate) fn integer(item: &Ttlv) -> Result<i32> {
+    match item.value {
+        Value::Integer(value) => Ok(value),
+        _ => Err(wrong_type(item, ItemType::Integer)),
+    }
+}
+
+pub(crate) fn boolean(item: &Ttlv) -> Result<bool> {
+    match item.value {
+        Value::Boolean(value) => Ok(value),
+        _ => Err(wrong_type(item, ItemType::Boolean)),
+    }
+}
+
+pub(crate) fn enumeration<T: Enumeration>(item: &Ttlv) -> Result<Enumerated<T>> {
+    match item.value {
+        Value::Enumeration(value) => Ok(Enumerated::from_value(value)),
+        _ => Err(wrong_type(item, ItemType::Enumeration)),
+    }
+}
+
+pub(crate) fn text(item: &Ttlv) -> Result<String> {
+    match &item.value {
+        Value::TextString(value) => Ok(value.clone()),
+        _ => Err(wrong_type(item, ItemType::TextString)),
+    }
+}
+
+pub(crate) fn bytes(item: &Ttlv) -> Result<Vec<u8>> {
+    match &item.value {
+        Value::ByteString(value) => Ok(value.clone()),
+        _ => Err(wrong_type(item, ItemType::ByteString)),
+    }
+}
+
+/// Seconds since the Unix epoch.
+pub(crate) fn date_time(item: &Ttlv) -> Result<i64> {
+    match item.value {
+        Value::DateTime(value) => Ok(value),
+        _ => Err(wrong_type(item, ItemType::DateTime)),
+    }
+}
+
+/// Microseconds since the Unix epoch.
+pub(crate) fn date_time_extended(item: &Ttlv) -> Result<i64> {
+    match item.value {
+        Value::DateTimeExtended(value) => Ok(value),
+        _ => Err(wrong_type(item, ItemType::DateTimeExtended)),
+    }
+}
