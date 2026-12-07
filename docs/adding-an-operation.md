@@ -75,6 +75,10 @@ structures; `register.rs` shows a payload written by hand.
    payload that belongs to another operation (*Poll*). Implement `Payload`
    with `fields::Reader` and `fields::Writer`, reusing the kinds for the
    ordinary fields, and leave a comment saying why it is hand-written.
+   A response written by hand also declares the field `pub raw: Raw` (the
+   message it was read from; `payload!` adds it to the others), sets it to
+   `Raw::default()` when decoding, and implements `Response` to give it
+   (see `get.rs`).
 7. **Add the fluent call** in the file of `client/calls/` for its group: a
    method of `Client` that takes what the operation always needs, and methods
    of `Call<'_, XxxRequest>` for what is asked most often. Every other field

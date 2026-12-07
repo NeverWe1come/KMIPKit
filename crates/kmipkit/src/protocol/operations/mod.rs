@@ -76,6 +76,7 @@ mod process;
 mod put;
 mod query;
 mod query_asynchronous_requests;
+mod raw;
 mod re_certify;
 mod re_key;
 mod re_key_key_pair;
@@ -171,6 +172,8 @@ pub use sign::{SignRequest, SignResponse};
 pub use signature_verify::{SignatureVerifyRequest, SignatureVerifyResponse};
 pub use validate::{ValidateRequest, ValidateResponse};
 
+pub use raw::Raw;
+
 use super::Error;
 use super::fields::{Reader, Result};
 use super::objects::ManagedObject;
@@ -189,13 +192,23 @@ pub trait Payload: Sized {
     fn decode(fields: &[Ttlv], version: Version) -> Result<Self>;
 }
 
+/// A response payload: besides its fields, it keeps the message it was read
+/// from.
+pub trait Response: Payload {
+    /// The response message this response was read from: the `raw` field.
+    fn raw(&self) -> &Raw;
+
+    /// Sets the `raw` field. The client does, when the response arrives.
+    fn set_raw(&mut self, raw: Raw);
+}
+
 /// A request payload: it knows which operation it asks for and what the
 /// answer looks like.
 pub trait Operation: Payload {
     /// The operation's value in the *Operation* enumeration.
     const OPERATION: spec::Operation;
     /// The payload of a successful response.
-    type Response: Payload;
+    type Response: Response;
 }
 
 /// Reads the managed object of a payload ("Any Object" in the

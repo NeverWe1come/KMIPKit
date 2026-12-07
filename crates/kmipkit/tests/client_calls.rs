@@ -238,6 +238,7 @@ fn poll_returns_the_response_of_the_operation_polled() {
     let created = CreateResponse {
         object_type: ObjectType::SymmetricKey.into(),
         unique_identifier: "id-1".into(),
+        raw: Default::default(),
     };
     // The server answers a Poll with the batch item of the Create.
     let item = ResponseBatchItem::success(Operation::Create, created.encode(version).unwrap());

@@ -142,6 +142,7 @@ impl Accepted {
         assert_eq!(asked.endpoint_role, expected);
         let accepted = SetEndpointRoleResponse {
             endpoint_role: asked.endpoint_role,
+            raw: Default::default(),
         };
         let payload = accepted.encode(version).unwrap();
         let response = ResponseMessage {

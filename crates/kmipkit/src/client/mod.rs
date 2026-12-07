@@ -54,7 +54,9 @@ use crate::protocol::credential::Credential;
 use crate::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
 };
-use crate::protocol::operations::{DiscoverVersionsRequest, Operation, Payload, ProtocolVersion};
+use crate::protocol::operations::{
+    DiscoverVersionsRequest, Operation, Payload, ProtocolVersion, Raw, Response,
+};
 use crate::protocol::{self, Enumerated};
 use crate::s2c;
 use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, ResultStatus};
@@ -345,31 +347,36 @@ impl Client {
         let mut message = RequestMessage::new(self.version, vec![item]);
         message.header.credentials = credentials.to_vec();
         message.header.asynchronous_indicator = asynchronous.map(Into::into);
-        let response = self.round_trip(&message)?;
+        let (response, raw) = self.round_trip(&message)?;
         let [item] = response.batch_items.as_slice() else {
             return Err(Error::UnexpectedResponse(format!(
                 "{} batch items for one request",
                 response.batch_items.len()
             )));
         };
-        result::<O>(item, response.header.version)
+        result::<O>(item, response.header.version, &raw)
     }
 
-    /// Sends a message and returns the server's, whatever it says: the one
-    /// place where messages are encoded, travel and are decoded.
-    fn round_trip(&mut self, message: &RequestMessage) -> Result<ResponseMessage, Error> {
+    /// Sends a message and returns the server's, whatever it says, read and
+    /// as it arrived: the one place where messages are encoded, travel and
+    /// are decoded.
+    fn round_trip(&mut self, message: &RequestMessage) -> Result<(ResponseMessage, Raw), Error> {
         // Both encoded messages are erased when dropped, like the trees they
         // are converted from and to: a request or a response can carry a key.
         let bytes = Zeroizing::new(ttlv::encode(&message.encode()?)?);
-        let bytes = Zeroizing::new(self.transport.exchange(&bytes)?);
-        let tree = ttlv::decode_with(&bytes, &self.limits)?;
-        Ok(ResponseMessage::decode(&tree)?)
+        let raw = Raw::new(self.transport.exchange(&bytes)?);
+        let tree = ttlv::decode_with(raw.bytes(), &self.limits)?;
+        Ok((ResponseMessage::decode(&tree)?, raw))
     }
 }
 
 /// The response to a request of operation `O` that the server answered with
-/// `item`, in a message written in `version`; or why there is none.
-fn result<O: Operation>(item: &ResponseBatchItem, version: Version) -> Result<O::Response, Error> {
+/// `item`, in the message `raw`, written in `version`; or why there is none.
+fn result<O: Operation>(
+    item: &ResponseBatchItem,
+    version: Version,
+    raw: &Raw,
+) -> Result<O::Response, Error> {
     if item.result_status == ResultStatus::OperationPending
         && let Some(correlation_value) = &item.asynchronous_correlation_value
     {
@@ -394,7 +401,9 @@ fn result<O: Operation>(item: &ResponseBatchItem, version: Version) -> Result<O:
     }
     // The server says which version it wrote the response in.
     let fields = item.payload.as_deref().unwrap_or_default();
-    Ok(O::Response::decode(fields, version)?)
+    let mut response = O::Response::decode(fields, version)?;
+    response.set_raw(raw.clone());
+    Ok(response)
 }
 
 impl fmt::Debug for Client {

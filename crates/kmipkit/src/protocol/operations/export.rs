@@ -5,7 +5,7 @@
 //! and 3.0). In 2.x the request may omit the *Unique Identifier* (the ID
 //! Placeholder is used); in 3.0 it is required.
 
-use super::{KeyWrappingSpecification, Payload};
+use super::{KeyWrappingSpecification, Payload, Raw, Response};
 use crate::Version;
 use crate::protocol::attributes::Attribute;
 use crate::protocol::fields::{Reader, Result, Writer};
@@ -47,9 +47,21 @@ pub struct ExportResponse {
     pub attributes: Vec<Attribute>,
     /// The object.
     pub object: ManagedObject,
+    /// The response message this was read from, as it arrived.
+    pub raw: Raw,
 }
 
 // Written by hand: the object is a field whose tag depends on its type.
+impl Response for ExportResponse {
+    fn raw(&self) -> &Raw {
+        &self.raw
+    }
+
+    fn set_raw(&mut self, raw: Raw) {
+        self.raw = raw;
+    }
+}
+
 impl Payload for ExportResponse {
     fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
         let mut response = Writer::new(Tag::ResponsePayload, version)?;
@@ -74,6 +86,7 @@ impl Payload for ExportResponse {
             )?,
             attributes: <Required<Attributes>>::take(&mut response, Tag::Attributes)?,
             object: super::take_object(&mut response)?,
+            raw: Raw::default(),
         };
         response.finish()?;
         Ok(decoded)

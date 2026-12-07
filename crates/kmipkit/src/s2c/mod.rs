@@ -241,6 +241,7 @@ fn answer(
                 *role = asked;
                 let response = SetEndpointRoleResponse {
                     endpoint_role: request.endpoint_role,
+                    raw: Default::default(),
                 };
                 Ok(response.encode(version))
             }),
@@ -285,6 +286,7 @@ fn discover_versions(request: &DiscoverVersionsRequest) -> DiscoverVersionsRespo
         protocol_versions: own
             .filter(|version| asked.is_empty() || asked.contains(version))
             .collect(),
+        raw: Default::default(),
     }
 }
 

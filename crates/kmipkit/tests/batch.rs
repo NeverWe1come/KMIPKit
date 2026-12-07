@@ -144,6 +144,7 @@ fn created(id: &str) -> ResponseBatchItem {
     let payload = CreateResponse {
         object_type: ObjectType::SymmetricKey.into(),
         unique_identifier: id.into(),
+        raw: Default::default(),
     };
     let payload = payload.encode(Version::V3_0).unwrap();
     ResponseBatchItem::success(Operation::Create, payload)
@@ -213,4 +214,60 @@ fn the_asynchronous_indicator_goes_in_the_header_and_pending_is_reported() {
     let receipt = batch.add(&create).unwrap();
     let results = batch.send().unwrap();
     assert!(matches!(results.get(&receipt), Err(Error::Pending(value)) if value == [7; 4]));
+}
+
+#[test]
+fn every_response_keeps_the_message_it_came_in() {
+    let message = ResponseMessage {
+        header: ResponseHeader::new(Version::V3_0, 0),
+        batch_items: vec![created("a"), created("b")],
+    };
+    let sent = ttlv::encode(&message.encode().unwrap()).unwrap();
+
+    // One request: the whole message, as the server wrote it.
+    let one = ResponseMessage {
+        batch_items: vec![created("a")],
+        ..message.clone()
+    };
+    let one_sent = ttlv::encode(&one.encode().unwrap()).unwrap();
+    let mut client = Client::over(Canned(one), Version::V3_0);
+    let response = client.create_aes_key(128).send().unwrap();
+    assert_eq!(response.raw.bytes(), one_sent);
+    assert_eq!(
+        ResponseMessage::decode(&response.raw.tree().unwrap())
+            .unwrap()
+            .batch_items
+            .len(),
+        1
+    );
+
+    // A batch: its responses share the message.
+    let mut client = Client::over(Canned(message), Version::V3_0);
+    let create = client.create_aes_key(128).into_request();
+    let mut batch = client.batch();
+    let (first, second) = (batch.add(&create).unwrap(), batch.add(&create).unwrap());
+    let results = batch.send().unwrap();
+    let (first, second) = (results.get(&first).unwrap(), results.get(&second).unwrap());
+    assert_eq!(first.raw.bytes(), sent);
+    assert_eq!(second.raw.bytes(), sent);
+    assert_eq!(results.raw().bytes(), sent);
+    assert_eq!(first.raw.bytes().as_ptr(), second.raw.bytes().as_ptr());
+
+    // It says where a response came from, not what it says: it does not
+    // count in comparisons, is not shown, and is not encoded.
+    let built = CreateResponse {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifier: "a".into(),
+        raw: Default::default(),
+    };
+    assert!(built.raw.is_empty());
+    assert_eq!(first, built);
+    assert_eq!(
+        format!("{:?}", first.raw),
+        format!("Raw({} bytes)", sent.len())
+    );
+    assert_eq!(
+        first.encode(Version::V3_0).unwrap(),
+        built.encode(Version::V3_0).unwrap()
+    );
 }

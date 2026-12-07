@@ -195,6 +195,12 @@ version negotiation, and fluent calls such as
   the *Unique Batch Item IDs* where the version has them and matches answers
   by them, or by position. `Identifier::placeholder()` names the object of
   the request before.
+- Every response type has a `raw` field (`Raw`): the whole response message
+  it was read from, in TTLV, for logging or for what the typed fields do not
+  give. The `payload!` macro adds it to every `in ResponsePayload`
+  structure; the client fills it. The responses of a batch share one. It is
+  erased from memory with the last response that holds it, and is not part
+  of what a response says: it does not count in `==` and is not encoded.
 - Both paths share `Client::round_trip` (message out, message back: the one
   place where messages are encoded, travel and are decoded) and `result`
   (one batch item to a typed response or an error).

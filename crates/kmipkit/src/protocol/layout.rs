@@ -411,11 +411,44 @@ macro_rules! structure {
 
 /// Declares a request or response payload and its `Payload` implementation
 /// from a table of fields. `in RequestPayload` or `in ResponsePayload` says
-/// which of the two it is. See the [module documentation](self).
+/// which of the two it is; a response also gets the `raw` field
+/// ([`Raw`](super::operations::Raw)) and implements `Response`. See the [module documentation](self).
 macro_rules! payload {
+    // A response also has the `raw` field and implements `Response`.
     (
         $(#[$meta:meta])*
-        pub struct $name:ident in $payload:ident {
+        pub struct $name:ident in ResponsePayload { $($fields:tt)* }
+    ) => {
+        payload! {
+            @declare [$(#[$meta])*] $name ResponsePayload
+            [
+                /// The response message this was read from, as it arrived.
+                pub raw: $crate::protocol::operations::Raw,
+            ]
+            [raw: $crate::protocol::operations::Raw::default(),]
+            { $($fields)* }
+        }
+
+        impl $crate::protocol::operations::Response for $name {
+            fn raw(&self) -> &$crate::protocol::operations::Raw {
+                &self.raw
+            }
+
+            fn set_raw(&mut self, raw: $crate::protocol::operations::Raw) {
+                self.raw = raw;
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        pub struct $name:ident in RequestPayload { $($fields:tt)* }
+    ) => {
+        payload! { @declare [$(#[$meta])*] $name RequestPayload [] [] { $($fields)* } }
+    };
+    (
+        @declare [$(#[$meta:meta])*] $name:ident $payload:ident
+        [$($extra_field:tt)*] [$($extra_value:tt)*]
+        {
             $( $(#[$field_meta:meta])* pub $field:ident: $value:ty = $kind:ty [$tag:ident], )*
         }
     ) => {
@@ -423,6 +456,7 @@ macro_rules! payload {
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub struct $name {
             $( $(#[$field_meta])* pub $field: $value, )*
+            $($extra_field)*
         }
 
         impl $crate::protocol::operations::Payload for $name {
@@ -458,6 +492,7 @@ macro_rules! payload {
                         &mut payload,
                         $crate::spec::Tag::$tag,
                     )?, )*
+                    $($extra_value)*
                 };
                 payload.finish()?;
                 Ok(decoded)

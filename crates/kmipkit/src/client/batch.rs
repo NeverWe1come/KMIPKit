@@ -38,7 +38,7 @@ use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseBatchItem};
-use crate::protocol::operations::Operation;
+use crate::protocol::operations::{Operation, Raw};
 use crate::spec::{AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, Tag};
 
 /// Requests that will travel in one message: [`add`](Batch::add) them, then
@@ -68,6 +68,8 @@ pub struct BatchResults {
     /// The answer to each request, in the order they were added; `None` for
     /// a request the server did not answer.
     items: Vec<Option<ResponseBatchItem>>,
+    /// The response message, which every response of the batch shares.
+    raw: Raw,
 }
 
 impl Client {
@@ -141,7 +143,7 @@ impl Batch<'_> {
         message.header.credentials = credentials;
         let response = self.client.round_trip(&message);
         self.client.credentials = std::mem::take(&mut message.header.credentials);
-        let response = response?;
+        let (response, raw) = response?;
 
         if response.batch_items.len() > requests {
             return Err(Error::UnexpectedResponse(format!(
@@ -171,6 +173,7 @@ impl Batch<'_> {
         Ok(BatchResults {
             version: response.header.version,
             items,
+            raw,
         })
     }
 }
@@ -187,12 +190,18 @@ impl BatchResults {
     /// earlier request failed ([`Error::NotPerformed`]).
     pub fn get<O: Operation>(&self, receipt: &Receipt<O>) -> Result<O::Response, Error> {
         match self.items.get(receipt.index) {
-            Some(Some(item)) => result::<O>(item, self.version),
+            Some(Some(item)) => result::<O>(item, self.version, &self.raw),
             Some(None) => Err(Error::NotPerformed),
             None => Err(Error::UnexpectedResponse(
                 "the receipt is from a larger batch".into(),
             )),
         }
+    }
+
+    /// The response message, as it arrived: the `raw` every response of the
+    /// batch has. Here it can be read even when no request succeeded.
+    pub fn raw(&self) -> &Raw {
+        &self.raw
     }
 
     /// How many requests the batch had.

@@ -106,6 +106,7 @@ the specification, and what the library does about it:
 | In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
 | In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name, which the server accepts. | `spec/mod.rs` |
 | The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
+| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | **Open: nothing yet.** `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason. To be decided with the full report in `docs/interop/`. | none |
 
 Not exercised yet against this server: key pairs, signatures, MAC,
 certificates, attribute changes, *Export*/*Import*, *Re-key*, split keys.
