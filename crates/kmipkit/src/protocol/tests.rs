@@ -928,3 +928,421 @@ mod attributes {
         );
     }
 }
+
+mod objects {
+    use crate::Version;
+    use crate::protocol::attributes::{Attribute, CryptographicParameters};
+    use crate::protocol::objects::{
+        Certificate, DeviceCredential, HashedPasswordCredential, KeyBlock, KeyInformation,
+        KeyMaterial, KeyValue, KeyWrappingData, ManagedObject, OpaqueObject, OtpCredential,
+        PasswordCredential, PgpKey, SecretData, SplitKey,
+    };
+    use crate::protocol::{Error, Identifier};
+    use crate::spec::{
+        BlockCipherMode, CertificateType, CryptographicAlgorithm, EncodingOption, Enumeration,
+        HashingAlgorithm, KeyFormatType, ObjectType, OtpAlgorithm, RecommendedCurve,
+        SecretDataType, SplitKeyMethod, Tag, WrappingMethod,
+    };
+    use crate::ttlv::{Ttlv, Value};
+
+    fn round_trip(object: &ManagedObject, version: Version) -> Ttlv {
+        let item = object.encode(version).unwrap();
+        assert_eq!(item.tag, object.tag());
+        assert_eq!(ManagedObject::decode(&item, version).as_ref(), Ok(object));
+        item
+    }
+
+    fn block(format: KeyFormatType, material: KeyMaterial) -> KeyBlock {
+        KeyBlock {
+            key_format_type: format.into(),
+            key_compression_type: None,
+            key_value: Some(KeyValue::Plain {
+                key_material: material,
+                attributes: Vec::new(),
+            }),
+            cryptographic_algorithm: None,
+            cryptographic_length: None,
+            key_wrapping_data: None,
+        }
+    }
+
+    fn aes() -> KeyBlock {
+        KeyBlock::raw([0x11; 16], CryptographicAlgorithm::Aes, 128)
+    }
+
+    #[test]
+    fn symmetric_key_layout() {
+        for version in Version::ALL {
+            let key = ManagedObject::SymmetricKey(aes());
+            assert_eq!(key.object_type(), ObjectType::SymmetricKey);
+            assert_eq!(
+                round_trip(&key, version),
+                Ttlv::structure(
+                    Tag::SymmetricKey,
+                    vec![Ttlv::structure(
+                        Tag::KeyBlock,
+                        vec![
+                            Ttlv::new(
+                                Tag::KeyFormatType,
+                                Value::Enumeration(KeyFormatType::Raw.value())
+                            ),
+                            Ttlv::structure(
+                                Tag::KeyValue,
+                                vec![Ttlv::new(
+                                    Tag::KeyMaterial,
+                                    Value::ByteString(vec![0x11; 16])
+                                )]
+                            ),
+                            Ttlv::new(
+                                Tag::CryptographicAlgorithm,
+                                Value::Enumeration(CryptographicAlgorithm::Aes.value())
+                            ),
+                            Ttlv::new(Tag::CryptographicLength, Value::Integer(128)),
+                        ]
+                    )]
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn every_object_round_trips() {
+        let mut with_attributes = aes();
+        with_attributes.key_value = Some(KeyValue::Plain {
+            key_material: KeyMaterial::Bytes(vec![1, 2, 3]),
+            attributes: vec![Attribute::CryptographicLength(24)],
+        });
+        let objects = [
+            ManagedObject::Certificate(Certificate {
+                certificate_type: CertificateType::X509.into(),
+                certificate_value: vec![0x30, 0x82],
+            }),
+            ManagedObject::OpaqueObject(OpaqueObject {
+                opaque_data_type: 0x8000_0001,
+                opaque_data_value: vec![1, 2, 3],
+            }),
+            ManagedObject::PgpKey(PgpKey {
+                pgp_key_version: 4,
+                key_block: aes(),
+            }),
+            ManagedObject::PrivateKey(block(KeyFormatType::Pkcs8, KeyMaterial::Bytes(vec![9; 8]))),
+            ManagedObject::PublicKey(block(KeyFormatType::X509, KeyMaterial::Bytes(vec![7; 8]))),
+            ManagedObject::SecretData(SecretData {
+                secret_data_type: SecretDataType::Password.into(),
+                key_block: block(KeyFormatType::Opaque, KeyMaterial::Bytes(b"pw".to_vec())),
+            }),
+            ManagedObject::SplitKey(SplitKey {
+                split_key_parts: 5,
+                key_part_identifier: 1,
+                split_key_threshold: 3,
+                split_key_method: SplitKeyMethod::PolynomialSharingPrimeField.into(),
+                prime_field_size: Some(vec![0x01, 0x01]),
+                key_block: aes(),
+            }),
+            ManagedObject::SymmetricKey(with_attributes),
+        ];
+        for version in Version::ALL {
+            for object in &objects {
+                round_trip(object, version);
+                assert_eq!(
+                    object.key_block().is_some(),
+                    !matches!(
+                        object,
+                        ManagedObject::Certificate(_) | ManagedObject::OpaqueObject(_)
+                    )
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn transparent_key_materials_round_trip() {
+        let n = |byte: u8| vec![byte; 8];
+        let curve = RecommendedCurve::P256.into();
+        let materials = [
+            KeyMaterial::TransparentSymmetricKey { key: n(1) },
+            KeyMaterial::TransparentDsaPrivateKey {
+                p: n(1),
+                q: n(2),
+                g: n(3),
+                x: n(4),
+            },
+            KeyMaterial::TransparentDsaPublicKey {
+                p: n(1),
+                q: n(2),
+                g: n(3),
+                y: n(4),
+            },
+            KeyMaterial::TransparentRsaPrivateKey {
+                modulus: n(1),
+                private_exponent: Some(n(2)),
+                public_exponent: None,
+                p: Some(n(3)),
+                q: Some(n(4)),
+                prime_exponent_p: None,
+                prime_exponent_q: None,
+                crt_coefficient: Some(n(5)),
+            },
+            KeyMaterial::TransparentRsaPublicKey {
+                modulus: n(1),
+                public_exponent: n(2),
+            },
+            KeyMaterial::TransparentDhPrivateKey {
+                p: n(1),
+                q: Some(n(2)),
+                g: n(3),
+                j: None,
+                x: n(4),
+            },
+            KeyMaterial::TransparentDhPublicKey {
+                p: n(1),
+                q: None,
+                g: n(3),
+                j: Some(n(5)),
+                y: n(4),
+            },
+            KeyMaterial::TransparentEcPrivateKey {
+                recommended_curve: curve,
+                d: n(1),
+            },
+            KeyMaterial::TransparentEcPublicKey {
+                recommended_curve: curve,
+                q_string: vec![4, 1, 2],
+            },
+        ];
+        for version in Version::ALL {
+            for material in &materials {
+                let format = material.format().unwrap();
+                let key = ManagedObject::PrivateKey(block(format, material.clone()));
+                let item = round_trip(&key, version);
+                assert!(
+                    !item.children()[0].children()[1].children()[0]
+                        .children()
+                        .is_empty()
+                );
+            }
+        }
+        // P and Q are optional numbers of an RSA key and required ones of a
+        // DSA key: the layout follows the format, not the fields present.
+        let dsa = block(KeyFormatType::TransparentDsaPublicKey, materials[2].clone());
+        let mut item = ManagedObject::PublicKey(dsa).encode(Version::V2_1).unwrap();
+        let Value::Structure(object) = &mut item.value else {
+            unreachable!()
+        };
+        let Value::Structure(key_block) = &mut object[0].value else {
+            unreachable!()
+        };
+        key_block[0] = Ttlv::new(
+            Tag::KeyFormatType,
+            Value::Enumeration(KeyFormatType::TransparentRsaPublicKey.value()),
+        );
+        assert!(matches!(
+            ManagedObject::decode(&item, Version::V2_1),
+            Err(Error::Missing {
+                tag: Tag::Modulus,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn material_must_match_the_format() {
+        let key = ManagedObject::SymmetricKey(block(
+            KeyFormatType::Raw,
+            KeyMaterial::TransparentSymmetricKey { key: vec![1] },
+        ));
+        assert!(matches!(
+            key.encode(Version::V2_1),
+            Err(Error::Invalid { .. })
+        ));
+
+        // A structure where the format calls for bytes.
+        let mut item = ManagedObject::SymmetricKey(block(
+            KeyFormatType::TransparentSymmetricKey,
+            KeyMaterial::TransparentSymmetricKey { key: vec![1] },
+        ))
+        .encode(Version::V2_1)
+        .unwrap();
+        let Value::Structure(object) = &mut item.value else {
+            unreachable!()
+        };
+        let Value::Structure(key_block) = &mut object[0].value else {
+            unreachable!()
+        };
+        key_block[0] = Ttlv::new(
+            Tag::KeyFormatType,
+            Value::Enumeration(KeyFormatType::Raw.value()),
+        );
+        assert!(matches!(
+            ManagedObject::decode(&item, Version::V2_1),
+            Err(Error::WrongType { .. })
+        ));
+
+        // A vendor format keeps its fields.
+        let vendor = KeyBlock {
+            key_format_type: crate::protocol::Enumerated::Unknown(0x8000_0001),
+            ..block(
+                KeyFormatType::Raw,
+                KeyMaterial::Other(vec![Ttlv::new(Tag::Key, Value::ByteString(vec![1]))]),
+            )
+        };
+        round_trip(&ManagedObject::SymmetricKey(vendor), Version::V3_0);
+    }
+
+    #[test]
+    fn wrapped_keys_name_the_wrapping_key_as_their_version_does() {
+        let wrapped = |identifier: Identifier| {
+            ManagedObject::SymmetricKey(KeyBlock {
+                key_value: Some(KeyValue::Wrapped(vec![0xEE; 24])),
+                key_wrapping_data: Some(KeyWrappingData {
+                    wrapping_method: WrappingMethod::Encrypt.into(),
+                    encryption_key_information: Some(KeyInformation {
+                        unique_identifier: identifier,
+                        cryptographic_parameters: Some(CryptographicParameters {
+                            block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+                            ..CryptographicParameters::default()
+                        }),
+                    }),
+                    mac_signature_key_information: None,
+                    mac_signature: None,
+                    iv_counter_nonce: Some(vec![1; 8]),
+                    encoding_option: Some(EncodingOption::NoEncoding.into()),
+                }),
+                ..aes()
+            })
+        };
+        let identifier = |item: &Ttlv| {
+            let wrapping = &item.children()[0].children()[4];
+            assert_eq!(wrapping.tag, Tag::KeyWrappingData);
+            wrapping.children()[1].children()[0].value.clone()
+        };
+        let key = wrapped("kek".into());
+        assert!(key.key_block().unwrap().key_material().is_none());
+        assert_eq!(
+            identifier(&round_trip(&key, Version::V2_1)),
+            Value::TextString("kek".into())
+        );
+        assert_eq!(
+            identifier(&round_trip(&key, Version::V3_0)),
+            Value::Identifier("kek".into())
+        );
+        let by_name = wrapped(Identifier::Name("kek name".into()));
+        round_trip(&by_name, Version::V3_0);
+        assert!(matches!(
+            by_name.encode(Version::V2_1),
+            Err(Error::NotInVersion { .. })
+        ));
+    }
+
+    fn credential_objects() -> [ManagedObject; 4] {
+        [
+            ManagedObject::PasswordCredential(PasswordCredential {
+                password: Some("hunter2".into()),
+                password_salt: Some(vec![0xAA; 4]),
+                password_salt_algorithm: Some(CryptographicAlgorithm::HmacSha256.into()),
+                salted_password: Some(vec![0xAB; 4]),
+                iteration_count: Some(1000),
+            }),
+            ManagedObject::DeviceCredential(DeviceCredential {
+                device_serial_number: Some("serial".into()),
+                network_identifier: Some("net".into()),
+                ..DeviceCredential::default()
+            }),
+            ManagedObject::OtpCredential(OtpCredential {
+                otp_algorithm: OtpAlgorithm::Totp.into(),
+                otp_digest: Some(CryptographicAlgorithm::HmacSha1.into()),
+                otp_serial: Some("serial".into()),
+                otp_seed: Some(vec![0xAC; 4]),
+                otp_interval: Some(30),
+                otp_digits: Some(6),
+            }),
+            ManagedObject::HashedPasswordCredential(HashedPasswordCredential {
+                hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
+                hashed_username_password: vec![0xAD; 4],
+                hashed_password_username: vec![0xAE; 4],
+            }),
+        ]
+    }
+
+    #[test]
+    fn credential_objects_and_seed_keys_exist_only_in_3_0() {
+        for object in credential_objects() {
+            let item = round_trip(&object, Version::V3_0);
+            for version in [Version::V2_0, Version::V2_1] {
+                assert!(matches!(
+                    object.encode(version),
+                    Err(Error::NotInVersion { .. })
+                ));
+                assert!(matches!(
+                    ManagedObject::decode(&item, version),
+                    Err(Error::NotInVersion { .. })
+                ));
+            }
+        }
+        assert_eq!(
+            credential_objects()[2].object_type(),
+            ObjectType::OneTimePasswordCredential
+        );
+
+        let seed = ManagedObject::PrivateKey(block(
+            KeyFormatType::SeedPrivateKey,
+            KeyMaterial::SeedPrivateKey {
+                seed: Some(vec![1; 32]),
+                key: None,
+            },
+        ));
+        round_trip(&seed, Version::V3_0);
+        assert!(matches!(
+            seed.encode(Version::V2_1),
+            Err(Error::NotInVersion { .. })
+        ));
+    }
+
+    #[test]
+    fn invalid_objects_are_rejected() {
+        let not_an_object = Ttlv::structure(Tag::KeyBlock, vec![]);
+        assert!(matches!(
+            ManagedObject::decode(&not_an_object, Version::V2_1),
+            Err(Error::Invalid { .. })
+        ));
+        let empty = Ttlv::structure(Tag::SymmetricKey, vec![]);
+        assert!(matches!(
+            ManagedObject::decode(&empty, Version::V2_1),
+            Err(Error::Missing {
+                tag: Tag::KeyBlock,
+                ..
+            })
+        ));
+        let mut extra = ManagedObject::SymmetricKey(aes())
+            .encode(Version::V2_1)
+            .unwrap();
+        let Value::Structure(fields) = &mut extra.value else {
+            unreachable!()
+        };
+        fields.push(Ttlv::new(Tag::BatchCount, Value::Integer(1)));
+        assert!(matches!(
+            ManagedObject::decode(&extra, Version::V2_1),
+            Err(Error::Unexpected { .. })
+        ));
+    }
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        let mut objects = credential_objects().to_vec();
+        objects.push(ManagedObject::SymmetricKey(aes()));
+        objects.push(ManagedObject::PrivateKey(block(
+            KeyFormatType::TransparentEcPrivateKey,
+            KeyMaterial::TransparentEcPrivateKey {
+                recommended_curve: RecommendedCurve::P256.into(),
+                d: vec![0xAF; 4],
+            },
+        )));
+        let debug = format!("{objects:?}");
+        assert!(debug.contains("Transparent EC Private Key"), "{debug}");
+        assert!(debug.contains("serial"), "{debug}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        for byte in [0x11, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF] {
+            assert!(!debug.contains(&format!("[{byte},")), "{byte}: {debug}");
+        }
+    }
+}

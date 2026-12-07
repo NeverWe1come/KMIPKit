@@ -139,10 +139,7 @@ impl Encoding for ExtensionEnumeration {
     }
 
     fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<u32> {
-        match item.value {
-            Value::Enumeration(value) => Ok(value),
-            _ => Err(fields::wrong_type(item, spec::ItemType::Enumeration)),
-        }
+        fields::extension_enumeration(item)
     }
 }
 

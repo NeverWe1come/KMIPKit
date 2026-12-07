@@ -331,7 +331,7 @@ impl Nonce {
 }
 
 /// Shown in place of a secret in `Debug` output.
-const REDACTED: &str = "<redacted>";
+pub(super) const REDACTED: &str = "<redacted>";
 
 impl fmt::Debug for Credential {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

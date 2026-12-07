@@ -21,7 +21,8 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** `version`, `spec`, `ttlv`, `codec` and `protocol::message` and `protocol::attributes` exist today. The rest is the plan, built in the
+> **Status:** `version`, `spec`, `ttlv`, `codec` and, in `protocol`, messages,
+> credentials, attributes and managed objects exist today. The rest is the plan, built in the
 > order given at the end of this document.
 
 ## Layers
@@ -95,7 +96,10 @@ The typed model of KMIP:
   (`Attribute::Other`). *(exists)*
 - `Identifier`: how one object refers to another (*Unique Identifier* fields
   and links), with its per-version encodings. *(exists)*
-- `objects`: managed objects (keys, certificates, secret data, ...).
+- `objects`: `ManagedObject` (keys, certificates, secret data, ... and the
+  KMIP 3.0 credential objects), the `KeyBlock` they carry and `KeyMaterial`,
+  with one variant per *Transparent* key layout. `Debug` output never shows
+  key material. *(exists)*
 - `operations/`: one file per operation, each with a `XxxRequest` and
   `XxxResponse` type implementing the `Operation` trait (see
   [decision 0006](decisions/0006-request-response-per-operation.md)).
@@ -164,8 +168,8 @@ client.encrypt(&key, data).send()
 2. Spec extraction and generated `spec` module. *(done)*
 3. `ttlv`. *(done)*
 4. `codec`: XML and JSON. *(done)*
-5. `protocol`: messages and credentials *(done)*; attributes *(done)*; then
-   managed objects.
+5. `protocol`: messages and credentials *(done)*; attributes *(done)*; managed
+   objects *(done)*.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
    client, to validate the design early.
 7. The remaining operations, by group.

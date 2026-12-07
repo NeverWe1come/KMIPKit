@@ -231,6 +231,14 @@ pub(crate) fn interval(item: &Ttlv) -> Result<u32> {
     }
 }
 
+/// A big integer: big-endian two's complement bytes.
+pub(crate) fn big_integer(item: &Ttlv) -> Result<Vec<u8>> {
+    match &item.value {
+        Value::BigInteger(value) => Ok(value.clone()),
+        _ => Err(wrong_type(item, ItemType::BigInteger)),
+    }
+}
+
 pub(crate) fn boolean(item: &Ttlv) -> Result<bool> {
     match item.value {
         Value::Boolean(value) => Ok(value),
@@ -241,6 +249,15 @@ pub(crate) fn boolean(item: &Ttlv) -> Result<bool> {
 pub(crate) fn enumeration<T: Enumeration>(item: &Ttlv) -> Result<Enumerated<T>> {
     match item.value {
         Value::Enumeration(value) => Ok(Enumerated::from_value(value)),
+        _ => Err(wrong_type(item, ItemType::Enumeration)),
+    }
+}
+
+/// The value of an Enumeration for which the specification defines no values,
+/// only the extension range.
+pub(crate) fn extension_enumeration(item: &Ttlv) -> Result<u32> {
+    match item.value {
+        Value::Enumeration(value) => Ok(value),
         _ => Err(wrong_type(item, ItemType::Enumeration)),
     }
 }

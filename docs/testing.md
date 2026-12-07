@@ -10,7 +10,7 @@ checks that the code agrees with itself is of little value.
 |---|---|---|
 | Unit tests | Small pieces of logic, edge cases, error paths. | `#[cfg(test)] mod tests` next to the code, or a `tests.rs` beside the module. |
 | Specification examples | The encoding examples printed in the Profiles. | `crates/kmipkit/tests/profiles_examples.rs` |
-| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs` and `oasis_attributes.rs`, vectors in `tests/vectors/oasis/` |
+| OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs`, `oasis_attributes.rs` and `oasis_objects.rs`, vectors in `tests/vectors/oasis/` |
 | Transport tests | TLS and HTTPS against an OpenSSL server on localhost. | `crates/kmipkit/tests/` (planned). |
 | Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
 
@@ -79,6 +79,14 @@ The other 7,408 messages round-trip through the typed model.
 Attribute* and *Current Attribute*): all 5,444 decode into a typed
 `Attribute`, none as `Attribute::Other`, and re-encode to the same item. There
 are no known deviations.
+
+`oasis_objects.rs` does it for every managed object (*Symmetric Key*,
+*Private Key*, *Certificate*, *Split Key*, ...): all 706 decode into a
+`ManagedObject` and re-encode to the same item, and the 39 transparent keys
+among them decode into their own `KeyMaterial` layout, none as
+`KeyMaterial::Other`. There are no known deviations. The vectors have no DH,
+EC or Seed transparent keys and only one kind of 3.0 credential object; those
+are covered by unit tests only.
 
 ## Rules
 
