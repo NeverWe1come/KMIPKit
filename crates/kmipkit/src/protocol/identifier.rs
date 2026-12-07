@@ -1,0 +1,96 @@
+//! How one managed object refers to another.
+
+use super::fields::{self, Result};
+use super::{Enumerated, Error};
+use crate::Version;
+use crate::spec::{self, ItemType, Tag};
+use crate::ttlv::{Ttlv, Value};
+
+/// A reference to a managed object: the value of a *Unique Identifier* field,
+/// of the *Linked Object Identifier* of a KMIP 2.x link, and of the link
+/// attributes of KMIP 3.0.
+///
+/// | Variant | 2.0, 2.1 | 3.0 |
+/// |---|---|---|
+/// | [`Id`](Identifier::Id) | Text String | Identifier |
+/// | [`Reference`](Identifier::Reference) | not available | Reference |
+/// | [`Name`](Identifier::Name) | not available | Name Reference |
+/// | [`Placeholder`](Identifier::Placeholder) | Enumeration | Enumeration |
+/// | [`Index`](Identifier::Index) | Integer | Integer |
+///
+/// Specification: *Unique Identifier* attribute in KMIP 2.0, 2.1 and 3.0;
+/// *Link* (2.0, 2.1) and *Links* (3.0).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Identifier {
+    /// The unique identifier the server gave the object.
+    Id(String),
+    /// The unique identifier of another object, as a reference to it.
+    /// KMIP 3.0.
+    Reference(String),
+    /// The *Name* of another object. KMIP 3.0.
+    Name(String),
+    /// An object produced earlier in the same batch, such as "the object the
+    /// last Create made" (the *Unique Identifier* enumeration).
+    Placeholder(Enumerated<spec::UniqueIdentifier>),
+    /// The nth unique identifier of the response, counting from zero; negative
+    /// values count backwards from the current batch item.
+    Index(i32),
+}
+
+impl Identifier {
+    /// Writes the identifier as an item with tag `tag`.
+    pub fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
+        let only_3_0 = |what: &str| Error::NotInVersion {
+            what: what.into(),
+            version,
+        };
+        let value = match (self, version) {
+            (Identifier::Id(id), Version::V2_0 | Version::V2_1) => Value::TextString(id.clone()),
+            (Identifier::Id(id), Version::V3_0) => Value::Identifier(id.clone()),
+            (Identifier::Reference(id), Version::V3_0) => Value::Reference(id.clone()),
+            (Identifier::Name(name), Version::V3_0) => Value::NameReference(name.clone()),
+            (Identifier::Reference(_), Version::V2_0 | Version::V2_1) => {
+                return Err(only_3_0("a Reference"));
+            }
+            (Identifier::Name(_), Version::V2_0 | Version::V2_1) => {
+                return Err(only_3_0("a Name Reference"));
+            }
+            (Identifier::Placeholder(placeholder), _) => Value::Enumeration(placeholder.value()),
+            (Identifier::Index(index), _) => Value::Integer(*index),
+        };
+        fields::item(tag, value, version)
+    }
+
+    /// Reads an identifier from an item.
+    pub fn decode(item: &Ttlv, version: Version) -> Result<Identifier> {
+        let text_type = match version {
+            Version::V2_0 | Version::V2_1 => ItemType::TextString,
+            Version::V3_0 => ItemType::Identifier,
+        };
+        match (&item.value, version) {
+            (Value::TextString(id), Version::V2_0 | Version::V2_1) => {
+                Ok(Identifier::Id(id.clone()))
+            }
+            (Value::Identifier(id), Version::V3_0) => Ok(Identifier::Id(id.clone())),
+            (Value::Reference(id), Version::V3_0) => Ok(Identifier::Reference(id.clone())),
+            (Value::NameReference(name), Version::V3_0) => Ok(Identifier::Name(name.clone())),
+            (Value::Enumeration(value), _) => {
+                Ok(Identifier::Placeholder(Enumerated::from_value(*value)))
+            }
+            (Value::Integer(index), _) => Ok(Identifier::Index(*index)),
+            _ => Err(fields::wrong_type(item, text_type)),
+        }
+    }
+}
+
+impl From<&str> for Identifier {
+    fn from(id: &str) -> Identifier {
+        Identifier::Id(id.to_string())
+    }
+}
+
+impl From<String> for Identifier {
+    fn from(id: String) -> Identifier {
+        Identifier::Id(id)
+    }
+}

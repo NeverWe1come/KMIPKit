@@ -608,3 +608,323 @@ fn errors_read_well() {
         "Operation Failed"
     );
 }
+
+mod attributes {
+    use crate::Version;
+    use crate::protocol::attributes::{
+        Attribute, CryptographicParameters, Link, Name, RotateName, UsageLimits, VendorAttribute,
+    };
+    use crate::protocol::{Enumerated, Error, Identifier};
+    use crate::spec::{self, CryptographicUsageMask, Enumeration, LinkType, Mask, NameType, Tag};
+    use crate::ttlv::{TagId, Ttlv, Value};
+
+    fn not_in(version: Version, what: &str) -> Error {
+        Error::NotInVersion {
+            what: what.into(),
+            version,
+        }
+    }
+
+    fn round_trip(attribute: &Attribute, version: Version) -> Ttlv {
+        let item = attribute.encode(version).unwrap();
+        assert_eq!(item.tag, attribute.tag());
+        assert_eq!(Attribute::decode(&item, version).as_ref(), Ok(attribute));
+        item
+    }
+
+    #[test]
+    fn simple_attributes_use_their_own_tag_and_type() {
+        for version in Version::ALL {
+            for (attribute, tag, value) in [
+                (
+                    Attribute::ActivationDate(5),
+                    Tag::ActivationDate,
+                    Value::DateTime(5),
+                ),
+                (
+                    Attribute::Sensitive(true),
+                    Tag::Sensitive,
+                    Value::Boolean(true),
+                ),
+                (
+                    Attribute::CryptographicLength(256),
+                    Tag::CryptographicLength,
+                    Value::Integer(256),
+                ),
+                (
+                    Attribute::LeaseTime(60),
+                    Tag::LeaseTime,
+                    Value::Interval(60),
+                ),
+                (
+                    Attribute::Description("d".into()),
+                    Tag::Description,
+                    Value::TextString("d".into()),
+                ),
+                (
+                    Attribute::ShortUniqueIdentifier(vec![1]),
+                    Tag::ShortUniqueIdentifier,
+                    Value::ByteString(vec![1]),
+                ),
+                (
+                    Attribute::CryptographicAlgorithm(spec::CryptographicAlgorithm::Aes.into()),
+                    Tag::CryptographicAlgorithm,
+                    Value::Enumeration(spec::CryptographicAlgorithm::Aes.value()),
+                ),
+                (
+                    Attribute::OpaqueDataType(0x8000_0001),
+                    Tag::OpaqueDataType,
+                    Value::Enumeration(0x8000_0001),
+                ),
+            ] {
+                assert_eq!(round_trip(&attribute, version), Ttlv::new(tag, value));
+            }
+        }
+    }
+
+    #[test]
+    fn masks_keep_undefined_bits() {
+        let mask = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::from_bits(0x4000_0000);
+        let item = round_trip(&Attribute::CryptographicUsageMask(mask), Version::V2_1);
+        assert_eq!(item.value, Value::Integer(0x4000_0004));
+    }
+
+    #[test]
+    fn name_is_a_structure_in_2_x_and_text_in_3_0() {
+        let name = Attribute::Name(Name::new("key"));
+        for version in [Version::V2_0, Version::V2_1] {
+            assert_eq!(
+                round_trip(&name, version),
+                Ttlv::structure(
+                    Tag::Name,
+                    vec![
+                        Ttlv::new(Tag::NameValue, Value::TextString("key".into())),
+                        Ttlv::new(
+                            Tag::NameType,
+                            Value::Enumeration(NameType::UninterpretedTextString.value())
+                        ),
+                    ]
+                )
+            );
+        }
+        let text = Ttlv::new(Tag::Name, Value::TextString("key".into()));
+        assert_eq!(round_trip(&name, Version::V3_0), text);
+
+        // Each form is rejected in the other versions.
+        assert!(matches!(
+            Attribute::decode(&text, Version::V2_1),
+            Err(Error::WrongType { .. })
+        ));
+        let structure = name.encode(Version::V2_1).unwrap();
+        assert!(matches!(
+            Attribute::decode(&structure, Version::V3_0),
+            Err(Error::WrongType { .. })
+        ));
+
+        // 3.0 has no name types.
+        let uri = Attribute::Name(Name {
+            value: "urn:x".into(),
+            name_type: NameType::Uri.into(),
+        });
+        round_trip(&uri, Version::V2_1);
+        assert_eq!(
+            uri.encode(Version::V3_0),
+            Err(not_in(Version::V3_0, "Name Type URI"))
+        );
+    }
+
+    #[test]
+    fn rotate_name_exists_since_2_1() {
+        let name = Attribute::RotateName(RotateName::new("rotation"));
+        assert_eq!(
+            name.encode(Version::V2_0),
+            Err(not_in(Version::V2_0, "Rotate Name"))
+        );
+        assert!(matches!(
+            round_trip(&name, Version::V2_1).value,
+            Value::Structure(_)
+        ));
+        assert_eq!(
+            round_trip(&name, Version::V3_0).value,
+            Value::TextString("rotation".into())
+        );
+    }
+
+    #[test]
+    fn unique_identifier_changes_type_in_3_0() {
+        let attribute = Attribute::UniqueIdentifier("id-1".into());
+        assert_eq!(
+            round_trip(&attribute, Version::V2_1).value,
+            Value::TextString("id-1".into())
+        );
+        assert_eq!(
+            round_trip(&attribute, Version::V3_0).value,
+            Value::Identifier("id-1".into())
+        );
+        let text = Ttlv::new(Tag::UniqueIdentifier, Value::TextString("id-1".into()));
+        assert!(matches!(
+            Attribute::decode(&text, Version::V3_0),
+            Err(Error::WrongType { .. })
+        ));
+    }
+
+    #[test]
+    fn identifiers_cover_every_form() {
+        let placeholder = Identifier::Placeholder(spec::UniqueIdentifier::IdPlaceholder.into());
+        for version in Version::ALL {
+            for identifier in [
+                Identifier::Id("a".into()),
+                placeholder.clone(),
+                Identifier::Index(-1),
+            ] {
+                let item = identifier.encode(Tag::UniqueIdentifier, version).unwrap();
+                assert_eq!(Identifier::decode(&item, version), Ok(identifier));
+            }
+        }
+        for identifier in [
+            Identifier::Reference("a".into()),
+            Identifier::Name("n".into()),
+        ] {
+            let item = identifier
+                .encode(Tag::UniqueIdentifier, Version::V3_0)
+                .unwrap();
+            assert_eq!(
+                Identifier::decode(&item, Version::V3_0),
+                Ok(identifier.clone())
+            );
+            assert!(matches!(
+                identifier.encode(Tag::UniqueIdentifier, Version::V2_1),
+                Err(Error::NotInVersion { .. })
+            ));
+            assert!(matches!(
+                Identifier::decode(&item, Version::V2_1),
+                Err(Error::WrongType { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn links_are_one_attribute_in_2_x_and_one_per_kind_in_3_0() {
+        let link = Attribute::Link(Link {
+            link_type: LinkType::PublicKeyLink.into(),
+            linked_object: "public".into(),
+        });
+        let item = round_trip(&link, Version::V2_1);
+        assert_eq!(
+            item.child(Tag::LinkedObjectIdentifier).unwrap().value,
+            Value::TextString("public".into())
+        );
+        assert_eq!(
+            link.encode(Version::V3_0),
+            Err(not_in(Version::V3_0, "Link"))
+        );
+
+        let link = Attribute::PublicKeyLink(Identifier::Reference("public".into()));
+        assert_eq!(
+            round_trip(&link, Version::V3_0),
+            Ttlv::new(Tag::PublicKeyLink, Value::Reference("public".into()))
+        );
+        assert_eq!(
+            link.encode(Version::V2_1),
+            Err(not_in(Version::V2_1, "Public Key Link"))
+        );
+    }
+
+    #[test]
+    fn attributes_outside_their_version_are_rejected_both_ways() {
+        let group = Attribute::ObjectGroup("g".into());
+        let item = round_trip(&group, Version::V2_1);
+        assert_eq!(
+            group.encode(Version::V3_0),
+            Err(not_in(Version::V3_0, "Object Group"))
+        );
+        assert_eq!(
+            Attribute::decode(&item, Version::V3_0),
+            Err(not_in(Version::V3_0, "Object Group"))
+        );
+
+        // A 3.0 field inside a structure that exists in every version.
+        let parameters = Attribute::CryptographicParameters(CryptographicParameters {
+            deterministic: Some(true),
+            ..Default::default()
+        });
+        round_trip(&parameters, Version::V3_0);
+        assert_eq!(
+            parameters.encode(Version::V2_1),
+            Err(not_in(Version::V2_1, "Deterministic"))
+        );
+    }
+
+    #[test]
+    fn structures_reject_missing_and_extra_fields() {
+        let limits = Attribute::UsageLimits(UsageLimits {
+            total: 16,
+            count: None,
+            unit: spec::UsageLimitsUnit::Byte.into(),
+        });
+        let item = round_trip(&limits, Version::V2_1);
+        let Value::Structure(fields) = &item.value else {
+            unreachable!()
+        };
+        let without_unit = Ttlv::structure(Tag::UsageLimits, fields[..1].to_vec());
+        assert!(matches!(
+            Attribute::decode(&without_unit, Version::V2_1),
+            Err(Error::Missing {
+                tag: Tag::UsageLimitsUnit,
+                ..
+            })
+        ));
+        let mut extra = fields.clone();
+        extra.push(Ttlv::new(Tag::Sensitive, Value::Boolean(true)));
+        assert!(matches!(
+            Attribute::decode(&Ttlv::structure(Tag::UsageLimits, extra), Version::V2_1),
+            Err(Error::Unexpected { .. })
+        ));
+    }
+
+    #[test]
+    fn vendor_and_unknown_attributes_are_kept() {
+        let vendor = Attribute::Vendor(VendorAttribute {
+            vendor_identification: "x".into(),
+            attribute_name: "ID-attr1".into(),
+            attribute_value: Some(Value::TextString("value".into())),
+        });
+        let item = round_trip(&vendor, Version::V2_1);
+        assert_eq!(item.tag, Tag::Attribute);
+
+        // A vendor's own tag, and a specification tag that is not an attribute.
+        for item in [
+            Ttlv::new(TagId::new(0x54_0001).unwrap(), Value::Integer(1)),
+            Ttlv::new(Tag::BatchCount, Value::Integer(1)),
+        ] {
+            let attribute = Attribute::decode(&item, Version::V2_1).unwrap();
+            assert_eq!(attribute, Attribute::Other(item.clone()));
+            assert_eq!(attribute.encode(Version::V2_1), Ok(item));
+        }
+    }
+
+    #[test]
+    fn lists_of_attributes() {
+        let attributes = vec![
+            Attribute::CryptographicLength(256),
+            Attribute::Name(Name::new("a")),
+            Attribute::Name(Name::new("b")),
+        ];
+        let tree = Attribute::encode_all(Tag::Attributes, &attributes, Version::V3_0).unwrap();
+        assert_eq!(tree.children().len(), 3);
+        assert_eq!(
+            Attribute::decode_all(&tree, Tag::Attributes, Version::V3_0),
+            Ok(attributes)
+        );
+        assert!(matches!(
+            Attribute::decode_all(&tree, Tag::CommonAttributes, Version::V3_0),
+            Err(Error::WrongTag { .. })
+        ));
+        let unknown: Enumerated<spec::State> = Enumerated::Unknown(0x8000_0001);
+        let state = Attribute::State(unknown);
+        assert_eq!(
+            Attribute::decode(&state.encode(Version::V2_0).unwrap(), Version::V2_0),
+            Ok(state)
+        );
+    }
+}

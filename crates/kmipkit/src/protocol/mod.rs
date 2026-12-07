@@ -8,6 +8,8 @@
 //! - [`message`]: request and response messages, their headers and batch
 //!   items. Every message-level difference between KMIP 2.x and 3.0 is there.
 //! - [`credential`]: the credentials a request header can carry.
+//! - [`attributes`]: the typed attributes of managed objects.
+//! - [`Identifier`]: how one object refers to another.
 //!
 //! # Conventions
 //!
@@ -23,9 +25,13 @@
 //!   value from a vendor extension or a newer KMIP version does not prevent
 //!   reading the rest of the message.
 
+pub mod attributes;
 pub mod credential;
 mod fields;
+mod identifier;
 pub mod message;
+
+pub use identifier::Identifier;
 
 #[cfg(test)]
 mod tests;

@@ -95,3 +95,25 @@ pub fn for_each_message(mut visit: impl FnMut(&str, &str)) -> usize {
     }
     files.len()
 }
+
+/// The KMIP version a message declares in its header.
+pub fn message_version(message: &kmipkit::ttlv::Ttlv) -> kmipkit::Version {
+    use kmipkit::spec::Tag;
+    use kmipkit::ttlv::Value;
+    let header = message
+        .child(Tag::RequestHeader)
+        .or_else(|| message.child(Tag::ResponseHeader))
+        .expect("header");
+    let version = header
+        .child(Tag::ProtocolVersion)
+        .expect("protocol version");
+    let part = |tag| match version.child(tag).map(|item| &item.value) {
+        Some(Value::Integer(part)) => *part,
+        _ => panic!("protocol version without {tag:?}"),
+    };
+    kmipkit::Version::from_parts(
+        part(Tag::ProtocolVersionMajor),
+        part(Tag::ProtocolVersionMinor),
+    )
+    .expect("a supported version")
+}

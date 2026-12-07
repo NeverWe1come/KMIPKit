@@ -12,6 +12,15 @@ use crate::ttlv::{TagId, Ttlv, Value};
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
+/// A value that is written as one item, under a tag chosen by its user (the
+/// same structure can appear under several tags).
+pub(crate) trait Item: Sized {
+    /// Writes the value as an item with tag `tag`.
+    fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv>;
+    /// Reads the value from `item`, whose tag must be `tag`.
+    fn decode(item: &Ttlv, tag: Tag, version: Version) -> Result<Self>;
+}
+
 /// Takes the fields of a structure one by one; [`Reader::finish`] fails if any
 /// was not taken.
 pub(crate) struct Reader<'a> {
@@ -112,22 +121,14 @@ impl Writer {
         value.map_or(Ok(()), |value| self.put(tag, value))
     }
 
-    /// Adds an enumeration field. Fails if the value is known not to exist in
-    /// this version; unknown values are written as they are.
+    /// Adds an enumeration field (see [`enumeration_item`]).
     pub(crate) fn put_enumeration<T: Enumeration>(
         &mut self,
         tag: Tag,
         value: Enumerated<T>,
     ) -> Result<()> {
-        if let Enumerated::Known(known) = value
-            && !known.is_defined_in(self.version)
-        {
-            return Err(Error::NotInVersion {
-                what: format!("{} {}", T::SPEC_NAME, known.name()),
-                version: self.version,
-            });
-        }
-        self.put(tag, Value::Enumeration(value.value()))
+        self.items.push(enumeration_item(tag, value, self.version)?);
+        Ok(())
     }
 
     /// Adds an enumeration field if it has a value.
@@ -150,7 +151,32 @@ impl Writer {
     }
 }
 
-fn check_version(tag: Tag, version: Version) -> Result<()> {
+/// One item, after checking that its tag exists in `version`.
+pub(crate) fn item(tag: Tag, value: Value, version: Version) -> Result<Ttlv> {
+    check_version(tag, version)?;
+    Ok(Ttlv::new(tag, value))
+}
+
+/// One enumeration item. Fails if the tag, or a value this library knows,
+/// does not exist in `version`; unknown values are written as they are.
+pub(crate) fn enumeration_item<T: Enumeration>(
+    tag: Tag,
+    value: Enumerated<T>,
+    version: Version,
+) -> Result<Ttlv> {
+    if let Enumerated::Known(known) = value
+        && !known.is_defined_in(version)
+    {
+        return Err(Error::NotInVersion {
+            what: format!("{} {}", T::SPEC_NAME, known.name()),
+            version,
+        });
+    }
+    item(tag, Value::Enumeration(value.value()), version)
+}
+
+/// Fails if `tag` does not exist in `version`.
+pub(crate) fn check_version(tag: Tag, version: Version) -> Result<()> {
     if tag.is_defined_in(version) {
         Ok(())
     } else {
@@ -165,7 +191,7 @@ fn not_in_version(tag: Tag, version: Version) -> Error {
     }
 }
 
-fn wrong_type(item: &Ttlv, expected: ItemType) -> Error {
+pub(crate) fn wrong_type(item: &Ttlv, expected: ItemType) -> Error {
     Error::WrongType {
         tag: item.tag,
         expected,
@@ -187,6 +213,21 @@ pub(crate) fn integer(item: &Ttlv) -> Result<i32> {
     match item.value {
         Value::Integer(value) => Ok(value),
         _ => Err(wrong_type(item, ItemType::Integer)),
+    }
+}
+
+pub(crate) fn long_integer(item: &Ttlv) -> Result<i64> {
+    match item.value {
+        Value::LongInteger(value) => Ok(value),
+        _ => Err(wrong_type(item, ItemType::LongInteger)),
+    }
+}
+
+/// A duration in seconds.
+pub(crate) fn interval(item: &Ttlv) -> Result<u32> {
+    match item.value {
+        Value::Interval(value) => Ok(value),
+        _ => Err(wrong_type(item, ItemType::Interval)),
     }
 }
 

@@ -21,7 +21,7 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** `version`, `spec`, `ttlv`, `codec` and `protocol::message` exist today. The rest is the plan, built in the
+> **Status:** `version`, `spec`, `ttlv`, `codec` and `protocol::message` and `protocol::attributes` exist today. The rest is the plan, built in the
 > order given at the end of this document.
 
 ## Layers
@@ -88,8 +88,14 @@ The typed model of KMIP:
   message-level differences between 2.x and 3.0 live here. *(exists)*
 - `credential`: the credentials of a request header. `Debug` output never
   shows passwords, hashes or tickets. *(exists)*
+- `attributes`: `Attribute`, one variant per attribute of the specification,
+  declared as a table (one line per attribute: Rust value and encoding);
+  structured values (`Name`, `Link`, `CryptographicParameters`, ...) have their
+  own types. Attributes this library does not know are kept whole
+  (`Attribute::Other`). *(exists)*
+- `Identifier`: how one object refers to another (*Unique Identifier* fields
+  and links), with its per-version encodings. *(exists)*
 - `objects`: managed objects (keys, certificates, secret data, ...).
-- `attributes`: the typed attribute model.
 - `operations/`: one file per operation, each with a `XxxRequest` and
   `XxxResponse` type implementing the `Operation` trait (see
   [decision 0006](decisions/0006-request-response-per-operation.md)).
@@ -158,7 +164,7 @@ client.encrypt(&key, data).send()
 2. Spec extraction and generated `spec` module. *(done)*
 3. `ttlv`. *(done)*
 4. `codec`: XML and JSON. *(done)*
-5. `protocol`: messages and credentials *(done)*; then attributes, then
+5. `protocol`: messages and credentials *(done)*; attributes *(done)*; then
    managed objects.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
    client, to validate the design early.
