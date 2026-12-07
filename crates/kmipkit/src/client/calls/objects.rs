@@ -2,7 +2,7 @@
 
 use super::{Call, calls_on_one_object, calls_with_attributes};
 use crate::client::Client;
-use crate::protocol::attributes::{Attribute, Name, RevocationReason};
+use crate::protocol::attributes::{Attribute, Name, RevocationReason, WithAttributes};
 use crate::protocol::objects::ManagedObject;
 use crate::protocol::operations::{
     ActivateRequest, ArchiveRequest, CertifyRequest, CheckRequest, CreateCredentialRequest,
@@ -358,6 +358,13 @@ macro_rules! calls_with_usage {
 }
 
 calls_with_usage!(CreateRequest, RegisterRequest, DeriveKeyRequest);
+
+/// A method for each attribute, for both keys: see `calls_with_attributes`.
+impl WithAttributes for Call<'_, CreateKeyPairRequest> {
+    fn attribute(self, attribute: Attribute) -> Self {
+        Call::<'_, CreateKeyPairRequest>::attribute(self, attribute)
+    }
+}
 
 impl Call<'_, CreateKeyPairRequest> {
     /// Adds an attribute for both keys.

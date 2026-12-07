@@ -246,3 +246,65 @@ fn poll_returns_the_response_of_the_operation_polled() {
     let polled = client.poll([0xAB]).send().unwrap();
     assert_eq!(polled.payload::<CreateResponse>(version).unwrap(), created);
 }
+
+#[test]
+fn attributes_are_given_by_variant_or_by_method_alike() {
+    use kmipkit::client::WithAttributes;
+
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared, Version::V2_1);
+    let aes = CryptographicAlgorithm::Aes;
+    let usage = CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT;
+
+    // The operation as KMIP defines it, with no shortcut, both ways.
+    let by_variant = client
+        .create(ObjectType::SymmetricKey)
+        .attribute(Attribute::CryptographicAlgorithm(aes.into()))
+        .attribute(Attribute::CryptographicLength(256))
+        .attribute(Attribute::CryptographicUsageMask(usage))
+        .attribute(Attribute::Extractable(false))
+        .attribute(Attribute::Comment("backups".into()))
+        .attribute(Attribute::ActivationDate(1_800_000_000))
+        .into_request();
+    let by_method = client
+        .create(ObjectType::SymmetricKey)
+        .cryptographic_algorithm(aes)
+        .cryptographic_length(256)
+        .cryptographic_usage_mask(usage)
+        .extractable(false)
+        .comment("backups")
+        .activation_date(1_800_000_000)
+        .into_request();
+    assert_eq!(by_method, by_variant);
+
+    // The shortcut is the same request, and both ways mix.
+    let shortcut = client
+        .create_aes_key(256)
+        .usage(usage)
+        .extractable(false)
+        .attribute(Attribute::Comment("backups".into()))
+        .activation_date(1_800_000_000)
+        .into_request();
+    assert_eq!(shortcut, by_variant);
+
+    // Every call that takes attributes has the methods: those whose list is
+    // optional, and the three lists of a key pair (the methods fill the
+    // common one).
+    let rekeyed = client.re_key("id").sensitive(true).into_request();
+    assert_eq!(rekeyed.attributes, Some(vec![Attribute::Sensitive(true)]));
+    let pair = client
+        .create_key_pair(CryptographicAlgorithm::Rsa, 2048)
+        .extractable(false)
+        .into_request();
+    assert_eq!(
+        pair.common_attributes.unwrap().last(),
+        Some(&Attribute::Extractable(false))
+    );
+    let found = client.locate().object_type(ObjectType::SymmetricKey);
+    let found = found.name("backups").into_request();
+    assert_eq!(found.attributes.len(), 2);
+
+    // A list on its own, for the calls that take one attribute or a list.
+    let list = Vec::new().name("backups").sensitive(true);
+    assert_eq!(list.len(), 2);
+}

@@ -61,6 +61,18 @@ impl Name {
     }
 }
 
+impl From<&str> for Name {
+    fn from(value: &str) -> Name {
+        Name::new(value)
+    }
+}
+
+impl From<String> for Name {
+    fn from(value: String) -> Name {
+        Name::new(value)
+    }
+}
+
 impl Item for Name {
     fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         match version {

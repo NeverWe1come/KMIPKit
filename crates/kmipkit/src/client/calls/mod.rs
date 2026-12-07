@@ -7,7 +7,31 @@
 //!
 //! The methods of [`Client`] take what an operation always needs; the methods
 //! of [`Call`] add what is asked most often; [`Call::with`] reaches every
-//! other field of the request. The calls are grouped like the operations in
+//! other field of the request.
+//!
+//! The calls that create or look for objects take attributes in two ways,
+//! which can be mixed: `attribute(Attribute::Extractable(false))`, or the
+//! method of [`WithAttributes`] with the attribute's name,
+//! `extractable(false)`, which needs that trait in scope:
+//!
+//! ```no_run
+//! # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+//! use kmipkit::client::WithAttributes;
+//! use kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask, ObjectType};
+//!
+//! client
+//!     .create(ObjectType::SymmetricKey)
+//!     .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+//!     .cryptographic_length(256)
+//!     .cryptographic_usage_mask(CryptographicUsageMask::ENCRYPT)
+//!     .extractable(false)
+//!     .name("backups")
+//!     .send()?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The calls are grouped like the operations in
 //! the user's mind, one file each:
 //!
 //! - `objects`: creating, storing, fetching and retiring managed objects;
@@ -21,6 +45,8 @@ mod objects;
 mod server;
 
 use super::{Client, Error};
+#[cfg(doc)]
+use crate::protocol::attributes::WithAttributes;
 use crate::protocol::operations::Operation;
 use crate::spec::AsynchronousIndicator;
 
@@ -137,8 +163,9 @@ macro_rules! calls_on_one_object {
     };
 }
 
-/// Declares `attribute` and `name` for the calls whose request has a list of
-/// attributes for a new object. `required` is for an `attributes` field that
+/// Declares `attribute`, `name` and the methods of [`WithAttributes`] (one
+/// per attribute) for the calls whose request has a list of attributes for a
+/// new object. `required` is for an `attributes` field that
 /// is always sent, `optional` for one that is sent only if it has something.
 macro_rules! calls_with_attributes {
     (required: $($request:ident),*) => {
@@ -155,6 +182,14 @@ macro_rules! calls_with_attributes {
                     self.attribute(Attribute::Name(Name::new(name)))
                 }
             }
+
+            // A method for each attribute (`.extractable(false)`...), on top
+            // of the inherent `attribute`, which this calls.
+            impl WithAttributes for Call<'_, $request> {
+                fn attribute(self, attribute: Attribute) -> Self {
+                    Call::<'_, $request>::attribute(self, attribute)
+                }
+            }
         )*
     };
     (optional: $($request:ident),*) => {
@@ -169,6 +204,14 @@ macro_rules! calls_with_attributes {
                 /// Gives the new object a name.
                 pub fn name(self, name: impl Into<String>) -> Self {
                     self.attribute(Attribute::Name(Name::new(name)))
+                }
+            }
+
+            // A method for each attribute (`.extractable(false)`...), on top
+            // of the inherent `attribute`, which this calls.
+            impl WithAttributes for Call<'_, $request> {
+                fn attribute(self, attribute: Attribute) -> Self {
+                    Call::<'_, $request>::attribute(self, attribute)
                 }
             }
         )*

@@ -2,8 +2,8 @@
 //!
 //! [`Attribute`] has one variant per attribute of the specification's *Object
 //! Attributes* chapter (KMIP 2.0, 2.1 and 3.0 together), declared in one table
-//! in this file: a line per attribute, giving its Rust value and how it is
-//! encoded. An attribute travels as an item with the attribute's own tag, for
+//! in this file: a line per attribute, giving its Rust value, how it is
+//! encoded and the name of the method of [`WithAttributes`] that adds it. An attribute travels as an item with the attribute's own tag, for
 //! instance inside an *Attributes* structure.
 //!
 //! ```
@@ -65,10 +65,11 @@ use crate::ttlv::Ttlv;
 
 // --- The attributes ---------------------------------------------------------------
 
-/// Declares [`Attribute`]: `Variant(Rust value) = Encoding`. The variant has
-/// the name of the attribute's tag in [`Tag`].
+/// Declares [`Attribute`] and [`WithAttributes`]:
+/// `Variant(Rust value) = Encoding => method`. The variant has the name of
+/// the attribute's tag in [`Tag`]; the method is that name in snake case.
 macro_rules! attributes {
-    ($( $(#[$doc:meta])* $name:ident($value:ty) = $encoding:ty, )*) => {
+    ($( $(#[$doc:meta])* $name:ident($value:ty) = $encoding:ty => $method:ident, )*) => {
         /// One attribute of a managed object.
         ///
         /// See the [module documentation](self).
@@ -79,6 +80,37 @@ macro_rules! attributes {
             Vendor(VendorAttribute),
             /// An item this library has no variant for, kept as received.
             Other(Ttlv),
+        }
+
+        /// Something attributes are added to: a list of attributes, or a
+        /// client call whose request has one. It has a method for each
+        /// attribute, which adds it:
+        ///
+        /// ```
+        /// use kmipkit::protocol::attributes::{Attribute, WithAttributes};
+        /// use kmipkit::spec::CryptographicAlgorithm;
+        ///
+        /// let attributes = Vec::new()
+        ///     .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+        ///     .cryptographic_length(256)
+        ///     .extractable(false);
+        /// assert_eq!(attributes[1], Attribute::CryptographicLength(256));
+        /// ```
+        ///
+        /// Each method is the same as [`attribute`](WithAttributes::attribute)
+        /// with the [`Attribute`] variant of the same name, and takes
+        /// whatever converts into its value (a `&str` for a `String`, an
+        /// enumeration value for an `Enumerated`...).
+        pub trait WithAttributes: Sized {
+            /// Adds an attribute.
+            fn attribute(self, attribute: Attribute) -> Self;
+
+            $(
+                $(#[$doc])*
+                fn $method(self, value: impl Into<$value>) -> Self {
+                    self.attribute(Attribute::$name(value.into()))
+                }
+            )*
         }
 
         impl Attribute {
@@ -123,256 +155,263 @@ macro_rules! attributes {
     };
 }
 
+impl WithAttributes for Vec<Attribute> {
+    fn attribute(mut self, attribute: Attribute) -> Self {
+        self.push(attribute);
+        self
+    }
+}
+
 attributes! {
     /// *Activation Date*: when the object may begin to be used.
-    ActivationDate(i64) = DateTime,
+    ActivationDate(i64) = DateTime => activation_date,
     /// *Alternative Name*.
-    AlternativeName(AlternativeName) = Typed<AlternativeName>,
+    AlternativeName(AlternativeName) = Typed<AlternativeName> => alternative_name,
     /// *Always Sensitive*: whether *Sensitive* has always been true.
-    AlwaysSensitive(bool) = Boolean,
+    AlwaysSensitive(bool) = Boolean => always_sensitive,
     /// *Application Specific Information*.
-    ApplicationSpecificInformation(ApplicationSpecificInformation) = Typed<ApplicationSpecificInformation>,
+    ApplicationSpecificInformation(ApplicationSpecificInformation) = Typed<ApplicationSpecificInformation> => application_specific_information,
     /// *Archive Date*.
-    ArchiveDate(i64) = DateTime,
+    ArchiveDate(i64) = DateTime => archive_date,
     /// *Certificate Attributes*: *Certificate Subject CN*.
-    CertificateSubjectCn(String) = TextString,
+    CertificateSubjectCn(String) = TextString => certificate_subject_cn,
     /// *Certificate Subject O*.
-    CertificateSubjectO(String) = TextString,
+    CertificateSubjectO(String) = TextString => certificate_subject_o,
     /// *Certificate Subject OU*.
-    CertificateSubjectOu(String) = TextString,
+    CertificateSubjectOu(String) = TextString => certificate_subject_ou,
     /// *Certificate Subject Email*.
-    CertificateSubjectEmail(String) = TextString,
+    CertificateSubjectEmail(String) = TextString => certificate_subject_email,
     /// *Certificate Subject C*.
-    CertificateSubjectC(String) = TextString,
+    CertificateSubjectC(String) = TextString => certificate_subject_c,
     /// *Certificate Subject ST*.
-    CertificateSubjectSt(String) = TextString,
+    CertificateSubjectSt(String) = TextString => certificate_subject_st,
     /// *Certificate Subject L*.
-    CertificateSubjectL(String) = TextString,
+    CertificateSubjectL(String) = TextString => certificate_subject_l,
     /// *Certificate Subject UID*.
-    CertificateSubjectUid(String) = TextString,
+    CertificateSubjectUid(String) = TextString => certificate_subject_uid,
     /// *Certificate Subject Serial Number*.
-    CertificateSubjectSerialNumber(String) = TextString,
+    CertificateSubjectSerialNumber(String) = TextString => certificate_subject_serial_number,
     /// *Certificate Subject Title*.
-    CertificateSubjectTitle(String) = TextString,
+    CertificateSubjectTitle(String) = TextString => certificate_subject_title,
     /// *Certificate Subject DC*.
-    CertificateSubjectDc(String) = TextString,
+    CertificateSubjectDc(String) = TextString => certificate_subject_dc,
     /// *Certificate Subject DN Qualifier*.
-    CertificateSubjectDnQualifier(String) = TextString,
+    CertificateSubjectDnQualifier(String) = TextString => certificate_subject_dn_qualifier,
     /// *Certificate Subject DN*. KMIP 3.0.
-    CertificateSubjectDn(String) = TextString,
+    CertificateSubjectDn(String) = TextString => certificate_subject_dn,
     /// *Certificate Attributes*: *Certificate Issuer CN*.
-    CertificateIssuerCn(String) = TextString,
+    CertificateIssuerCn(String) = TextString => certificate_issuer_cn,
     /// *Certificate Issuer O*.
-    CertificateIssuerO(String) = TextString,
+    CertificateIssuerO(String) = TextString => certificate_issuer_o,
     /// *Certificate Issuer OU*.
-    CertificateIssuerOu(String) = TextString,
+    CertificateIssuerOu(String) = TextString => certificate_issuer_ou,
     /// *Certificate Issuer Email*.
-    CertificateIssuerEmail(String) = TextString,
+    CertificateIssuerEmail(String) = TextString => certificate_issuer_email,
     /// *Certificate Issuer C*.
-    CertificateIssuerC(String) = TextString,
+    CertificateIssuerC(String) = TextString => certificate_issuer_c,
     /// *Certificate Issuer ST*.
-    CertificateIssuerSt(String) = TextString,
+    CertificateIssuerSt(String) = TextString => certificate_issuer_st,
     /// *Certificate Issuer L*.
-    CertificateIssuerL(String) = TextString,
+    CertificateIssuerL(String) = TextString => certificate_issuer_l,
     /// *Certificate Issuer UID*.
-    CertificateIssuerUid(String) = TextString,
+    CertificateIssuerUid(String) = TextString => certificate_issuer_uid,
     /// *Certificate Issuer Serial Number*.
-    CertificateIssuerSerialNumber(String) = TextString,
+    CertificateIssuerSerialNumber(String) = TextString => certificate_issuer_serial_number,
     /// *Certificate Issuer Title*.
-    CertificateIssuerTitle(String) = TextString,
+    CertificateIssuerTitle(String) = TextString => certificate_issuer_title,
     /// *Certificate Issuer DC*.
-    CertificateIssuerDc(String) = TextString,
+    CertificateIssuerDc(String) = TextString => certificate_issuer_dc,
     /// *Certificate Issuer DN Qualifier*.
-    CertificateIssuerDnQualifier(String) = TextString,
+    CertificateIssuerDnQualifier(String) = TextString => certificate_issuer_dn_qualifier,
     /// *Certificate Issuer DN*. KMIP 3.0.
-    CertificateIssuerDn(String) = TextString,
+    CertificateIssuerDn(String) = TextString => certificate_issuer_dn,
     /// *Certificate Type*.
-    CertificateType(Enumerated<spec::CertificateType>) = Enumerate<spec::CertificateType>,
+    CertificateType(Enumerated<spec::CertificateType>) = Enumerate<spec::CertificateType> => certificate_type,
     /// *Certificate Length*, in bytes.
-    CertificateLength(i32) = Integer,
+    CertificateLength(i32) = Integer => certificate_length,
     /// *Comment*.
-    Comment(String) = TextString,
+    Comment(String) = TextString => comment,
     /// *Compromise Date*: when the object entered the compromised state.
-    CompromiseDate(i64) = DateTime,
+    CompromiseDate(i64) = DateTime => compromise_date,
     /// *Compromise Occurrence Date*: when it was first believed compromised.
-    CompromiseOccurrenceDate(i64) = DateTime,
+    CompromiseOccurrenceDate(i64) = DateTime => compromise_occurrence_date,
     /// *Contact Information*.
-    ContactInformation(String) = TextString,
+    ContactInformation(String) = TextString => contact_information,
     /// *Counters*: *Certify Counter*. KMIP 3.0.
-    CertifyCounter(i64) = LongInteger,
+    CertifyCounter(i64) = LongInteger => certify_counter,
     /// *Decrypt Counter*. KMIP 3.0.
-    DecryptCounter(i64) = LongInteger,
+    DecryptCounter(i64) = LongInteger => decrypt_counter,
     /// *Encrypt Counter*. KMIP 3.0.
-    EncryptCounter(i64) = LongInteger,
+    EncryptCounter(i64) = LongInteger => encrypt_counter,
     /// *Sign Counter*. KMIP 3.0.
-    SignCounter(i64) = LongInteger,
+    SignCounter(i64) = LongInteger => sign_counter,
     /// *Signature Verify Counter*. KMIP 3.0.
-    SignatureVerifyCounter(i64) = LongInteger,
+    SignatureVerifyCounter(i64) = LongInteger => signature_verify_counter,
     /// *Credential Type*. KMIP 3.0.
-    CredentialType(Enumerated<spec::CredentialType>) = Enumerate<spec::CredentialType>,
+    CredentialType(Enumerated<spec::CredentialType>) = Enumerate<spec::CredentialType> => credential_type,
     /// *Cryptographic Algorithm*.
-    CryptographicAlgorithm(Enumerated<spec::CryptographicAlgorithm>) = Enumerate<spec::CryptographicAlgorithm>,
+    CryptographicAlgorithm(Enumerated<spec::CryptographicAlgorithm>) = Enumerate<spec::CryptographicAlgorithm> => cryptographic_algorithm,
     /// *Cryptographic Domain Parameters*.
-    CryptographicDomainParameters(CryptographicDomainParameters) = Typed<CryptographicDomainParameters>,
+    CryptographicDomainParameters(CryptographicDomainParameters) = Typed<CryptographicDomainParameters> => cryptographic_domain_parameters,
     /// *Cryptographic Length*, in bits.
-    CryptographicLength(i32) = Integer,
+    CryptographicLength(i32) = Integer => cryptographic_length,
     /// *Cryptographic Parameters*.
-    CryptographicParameters(CryptographicParameters) = Typed<CryptographicParameters>,
+    CryptographicParameters(CryptographicParameters) = Typed<CryptographicParameters> => cryptographic_parameters,
     /// *Cryptographic Usage Mask*: what the object may be used for.
-    CryptographicUsageMask(spec::CryptographicUsageMask) = BitMask<spec::CryptographicUsageMask>,
+    CryptographicUsageMask(spec::CryptographicUsageMask) = BitMask<spec::CryptographicUsageMask> => cryptographic_usage_mask,
     /// *Deactivation Date*.
-    DeactivationDate(i64) = DateTime,
+    DeactivationDate(i64) = DateTime => deactivation_date,
     /// *Deactivation Reason*. KMIP 3.0.
-    DeactivationReason(DeactivationReason) = Typed<DeactivationReason>,
+    DeactivationReason(DeactivationReason) = Typed<DeactivationReason> => deactivation_reason,
     /// *Description*.
-    Description(String) = TextString,
+    Description(String) = TextString => description,
     /// *Destroy Date*.
-    DestroyDate(i64) = DateTime,
+    DestroyDate(i64) = DateTime => destroy_date,
     /// *Digest*.
-    Digest(Digest) = Typed<Digest>,
+    Digest(Digest) = Typed<Digest> => digest,
     /// *Digital Signature Algorithm*.
-    DigitalSignatureAlgorithm(Enumerated<spec::DigitalSignatureAlgorithm>) = Enumerate<spec::DigitalSignatureAlgorithm>,
+    DigitalSignatureAlgorithm(Enumerated<spec::DigitalSignatureAlgorithm>) = Enumerate<spec::DigitalSignatureAlgorithm> => digital_signature_algorithm,
     /// *Extractable*: whether the key material may leave the server.
-    Extractable(bool) = Boolean,
+    Extractable(bool) = Boolean => extractable,
     /// *Fresh*: whether the key material has never been given to a client.
-    Fresh(bool) = Boolean,
+    Fresh(bool) = Boolean => fresh,
     /// *Initial Date*: when the object was created or registered.
-    InitialDate(i64) = DateTime,
+    InitialDate(i64) = DateTime => initial_date,
     /// *Key Format Type*.
-    KeyFormatType(Enumerated<spec::KeyFormatType>) = Enumerate<spec::KeyFormatType>,
+    KeyFormatType(Enumerated<spec::KeyFormatType>) = Enumerate<spec::KeyFormatType> => key_format_type,
     /// *Key Part Identifier*. KMIP 3.0.
-    KeyPartIdentifier(i32) = Integer,
+    KeyPartIdentifier(i32) = Integer => key_part_identifier,
     /// *Key Value Location*.
-    KeyValueLocation(KeyValueLocation) = Typed<KeyValueLocation>,
+    KeyValueLocation(KeyValueLocation) = Typed<KeyValueLocation> => key_value_location,
     /// *Key Value Present*: whether the server holds the key material.
-    KeyValuePresent(bool) = Boolean,
+    KeyValuePresent(bool) = Boolean => key_value_present,
     /// *Last Change Date*.
-    LastChangeDate(i64) = DateTime,
+    LastChangeDate(i64) = DateTime => last_change_date,
     /// *Lease Time*, in seconds.
-    LeaseTime(u32) = Interval,
+    LeaseTime(u32) = Interval => lease_time,
     /// *Link*. KMIP 2.0 and 2.1.
-    Link(Link) = Typed<Link>,
+    Link(Link) = Typed<Link> => link,
     /// *Links*: *Certificate Link*. KMIP 3.0, like every link below.
-    CertificateLink(Identifier) = Typed<Identifier>,
+    CertificateLink(Identifier) = Typed<Identifier> => certificate_link,
     /// *Certificate Request Link*.
-    CertificateRequestLink(Identifier) = Typed<Identifier>,
+    CertificateRequestLink(Identifier) = Typed<Identifier> => certificate_request_link,
     /// *Child Link*.
-    ChildLink(Identifier) = Typed<Identifier>,
+    ChildLink(Identifier) = Typed<Identifier> => child_link,
     /// *Credential Link*.
-    CredentialLink(Identifier) = Typed<Identifier>,
+    CredentialLink(Identifier) = Typed<Identifier> => credential_link,
     /// *Derivation Base Object Link* (the tag table calls it *Derivation
     /// Object Link*).
-    DerivationObjectLink(Identifier) = Typed<Identifier>,
+    DerivationObjectLink(Identifier) = Typed<Identifier> => derivation_object_link,
     /// *Derived Object Link*.
-    DerivedObjectLink(Identifier) = Typed<Identifier>,
+    DerivedObjectLink(Identifier) = Typed<Identifier> => derived_object_link,
     /// *Group Link*.
-    GroupLink(Identifier) = Typed<Identifier>,
+    GroupLink(Identifier) = Typed<Identifier> => group_link,
     /// *Joined Split Key Parts Link*.
-    JoinedSplitKeyPartsLink(Identifier) = Typed<Identifier>,
+    JoinedSplitKeyPartsLink(Identifier) = Typed<Identifier> => joined_split_key_parts_link,
     /// *Next Link*.
-    NextLink(Identifier) = Typed<Identifier>,
+    NextLink(Identifier) = Typed<Identifier> => next_link,
     /// *Parent Link*.
-    ParentLink(Identifier) = Typed<Identifier>,
+    ParentLink(Identifier) = Typed<Identifier> => parent_link,
     /// *Password Link*.
-    PasswordLink(Identifier) = Typed<Identifier>,
+    PasswordLink(Identifier) = Typed<Identifier> => password_link,
     /// *PKCS#12 Certificate Link*.
-    Pkcs12CertificateLink(Identifier) = Typed<Identifier>,
+    Pkcs12CertificateLink(Identifier) = Typed<Identifier> => pkcs12_certificate_link,
     /// *PKCS#12 Password Link*.
-    Pkcs12PasswordLink(Identifier) = Typed<Identifier>,
+    Pkcs12PasswordLink(Identifier) = Typed<Identifier> => pkcs12_password_link,
     /// *Previous Link*.
-    PreviousLink(Identifier) = Typed<Identifier>,
+    PreviousLink(Identifier) = Typed<Identifier> => previous_link,
     /// *Private Key Link*.
-    PrivateKeyLink(Identifier) = Typed<Identifier>,
+    PrivateKeyLink(Identifier) = Typed<Identifier> => private_key_link,
     /// *Public Key Link*.
-    PublicKeyLink(Identifier) = Typed<Identifier>,
+    PublicKeyLink(Identifier) = Typed<Identifier> => public_key_link,
     /// *Replaced Object Link*.
-    ReplacedObjectLink(Identifier) = Typed<Identifier>,
+    ReplacedObjectLink(Identifier) = Typed<Identifier> => replaced_object_link,
     /// *Replacement Object Link*.
-    ReplacementObjectLink(Identifier) = Typed<Identifier>,
+    ReplacementObjectLink(Identifier) = Typed<Identifier> => replacement_object_link,
     /// *Split Key Base Link*.
-    SplitKeyBaseLink(Identifier) = Typed<Identifier>,
+    SplitKeyBaseLink(Identifier) = Typed<Identifier> => split_key_base_link,
     /// *Wrapping Key Link*.
-    WrappingKeyLink(Identifier) = Typed<Identifier>,
+    WrappingKeyLink(Identifier) = Typed<Identifier> => wrapping_key_link,
     /// *Name*.
-    Name(Name) = Typed<Name>,
+    Name(Name) = Typed<Name> => name,
     /// *Never Extractable*: whether *Extractable* has always been false.
-    NeverExtractable(bool) = Boolean,
+    NeverExtractable(bool) = Boolean => never_extractable,
     /// *NIST Key Type*.
-    NistKeyType(Enumerated<spec::NistKeyType>) = Enumerate<spec::NistKeyType>,
+    NistKeyType(Enumerated<spec::NistKeyType>) = Enumerate<spec::NistKeyType> => nist_key_type,
     /// *NIST Security Category*. KMIP 3.0.
-    NistSecurityCategory(i32) = Integer,
+    NistSecurityCategory(i32) = Integer => nist_security_category,
     /// *Object Class*. KMIP 3.0.
-    ObjectClass(Enumerated<spec::ObjectClass>) = Enumerate<spec::ObjectClass>,
+    ObjectClass(Enumerated<spec::ObjectClass>) = Enumerate<spec::ObjectClass> => object_class,
     /// *Object Group*. KMIP 2.0 and 2.1.
-    ObjectGroup(String) = TextString,
+    ObjectGroup(String) = TextString => object_group,
     /// *Object Type*.
-    ObjectType(Enumerated<spec::ObjectType>) = Enumerate<spec::ObjectType>,
+    ObjectType(Enumerated<spec::ObjectType>) = Enumerate<spec::ObjectType> => object_type,
     /// *Opaque Data Type*: the specification defines no values, only the
     /// extension range.
-    OpaqueDataType(u32) = ExtensionEnumeration,
+    OpaqueDataType(u32) = ExtensionEnumeration => opaque_data_type,
     /// *Original Creation Date*.
-    OriginalCreationDate(i64) = DateTime,
+    OriginalCreationDate(i64) = DateTime => original_creation_date,
     /// *OTP Counter*. KMIP 3.0.
-    OtpCounter(Vec<u8>) = ByteString,
+    OtpCounter(Vec<u8>) = ByteString => otp_counter,
     /// *PKCS#12 Friendly Name*.
-    Pkcs12FriendlyName(String) = TextString,
+    Pkcs12FriendlyName(String) = TextString => pkcs12_friendly_name,
     /// *Process Start Date*: when the key may begin to process (decrypt,
     /// unwrap) protected data.
-    ProcessStartDate(i64) = DateTime,
+    ProcessStartDate(i64) = DateTime => process_start_date,
     /// *Protect Stop Date*: when the key must stop protecting (encrypting,
     /// wrapping) data.
-    ProtectStopDate(i64) = DateTime,
+    ProtectStopDate(i64) = DateTime => protect_stop_date,
     /// *Protection Level*.
-    ProtectionLevel(Enumerated<spec::ProtectionLevel>) = Enumerate<spec::ProtectionLevel>,
+    ProtectionLevel(Enumerated<spec::ProtectionLevel>) = Enumerate<spec::ProtectionLevel> => protection_level,
     /// *Protection Period*, in seconds.
-    ProtectionPeriod(u32) = Interval,
+    ProtectionPeriod(u32) = Interval => protection_period,
     /// *Protection Storage Mask*.
-    ProtectionStorageMask(spec::ProtectionStorageMask) = BitMask<spec::ProtectionStorageMask>,
+    ProtectionStorageMask(spec::ProtectionStorageMask) = BitMask<spec::ProtectionStorageMask> => protection_storage_mask,
     /// *Quantum Safe*.
-    QuantumSafe(bool) = Boolean,
+    QuantumSafe(bool) = Boolean => quantum_safe,
     /// *Random Number Generator*: the generator that made the object.
-    RandomNumberGenerator(RngParameters) = Typed<RngParameters>,
+    RandomNumberGenerator(RngParameters) = Typed<RngParameters> => random_number_generator,
     /// *Revocation Reason*.
-    RevocationReason(RevocationReason) = Typed<RevocationReason>,
+    RevocationReason(RevocationReason) = Typed<RevocationReason> => revocation_reason,
     /// *Rotate Automatic*. KMIP 2.1 and 3.0, like every rotate attribute.
-    RotateAutomatic(bool) = Boolean,
+    RotateAutomatic(bool) = Boolean => rotate_automatic,
     /// *Rotate Date*.
-    RotateDate(i64) = DateTime,
+    RotateDate(i64) = DateTime => rotate_date,
     /// *Rotate Generation*.
-    RotateGeneration(i32) = Integer,
+    RotateGeneration(i32) = Integer => rotate_generation,
     /// *Rotate Interval*, in seconds.
-    RotateInterval(u32) = Interval,
+    RotateInterval(u32) = Interval => rotate_interval,
     /// *Rotate Latest*.
-    RotateLatest(bool) = Boolean,
+    RotateLatest(bool) = Boolean => rotate_latest,
     /// *Rotate Name*.
-    RotateName(RotateName) = Typed<RotateName>,
+    RotateName(RotateName) = Typed<RotateName> => rotate_name,
     /// *Rotate Offset*, in seconds.
-    RotateOffset(u32) = Interval,
+    RotateOffset(u32) = Interval => rotate_offset,
     /// *Sensitive*: whether the key material must be wrapped when it leaves
     /// the server.
-    Sensitive(bool) = Boolean,
+    Sensitive(bool) = Boolean => sensitive,
     /// *Short Unique Identifier*.
-    ShortUniqueIdentifier(Vec<u8>) = ByteString,
+    ShortUniqueIdentifier(Vec<u8>) = ByteString => short_unique_identifier,
     /// *Split Key Polynomial*. KMIP 3.0, like every split key attribute.
-    SplitKeyPolynomial(Enumerated<spec::SplitKeyPolynomial>) = Enumerate<spec::SplitKeyPolynomial>,
+    SplitKeyPolynomial(Enumerated<spec::SplitKeyPolynomial>) = Enumerate<spec::SplitKeyPolynomial> => split_key_polynomial,
     /// *Split Key Method*.
-    SplitKeyMethod(Enumerated<spec::SplitKeyMethod>) = Enumerate<spec::SplitKeyMethod>,
+    SplitKeyMethod(Enumerated<spec::SplitKeyMethod>) = Enumerate<spec::SplitKeyMethod> => split_key_method,
     /// *Split Key Parts*.
-    SplitKeyParts(i32) = Integer,
+    SplitKeyParts(i32) = Integer => split_key_parts,
     /// *Split Key Threshold*.
-    SplitKeyThreshold(i32) = Integer,
+    SplitKeyThreshold(i32) = Integer => split_key_threshold,
     /// *State*.
-    State(Enumerated<spec::State>) = Enumerate<spec::State>,
+    State(Enumerated<spec::State>) = Enumerate<spec::State> => state,
     /// *Unique Identifier*.
-    UniqueIdentifier(Identifier) = Typed<Identifier>,
+    UniqueIdentifier(Identifier) = Typed<Identifier> => unique_identifier,
     /// *Usage Limits*.
-    UsageLimits(UsageLimits) = Typed<UsageLimits>,
+    UsageLimits(UsageLimits) = Typed<UsageLimits> => usage_limits,
     /// *X.509 Certificate Identifier*.
-    X509CertificateIdentifier(X509CertificateIdentifier) = Typed<X509CertificateIdentifier>,
+    X509CertificateIdentifier(X509CertificateIdentifier) = Typed<X509CertificateIdentifier> => x509_certificate_identifier,
     /// *X.509 Certificate Issuer*.
-    X509CertificateIssuer(X509CertificateIssuer) = Typed<X509CertificateIssuer>,
+    X509CertificateIssuer(X509CertificateIssuer) = Typed<X509CertificateIssuer> => x509_certificate_issuer,
     /// *X.509 Certificate Subject*.
-    X509CertificateSubject(X509CertificateSubject) = Typed<X509CertificateSubject>,
+    X509CertificateSubject(X509CertificateSubject) = Typed<X509CertificateSubject> => x509_certificate_subject,
 }
 
 impl Attribute {

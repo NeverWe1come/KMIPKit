@@ -43,6 +43,8 @@ mod calls;
 pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::Call;
 
+pub use crate::protocol::attributes::WithAttributes;
+
 use std::fmt;
 
 use zeroize::Zeroizing;

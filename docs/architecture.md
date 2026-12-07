@@ -174,6 +174,14 @@ version negotiation, and fluent calls such as
   asked most often, and `Call::with` reaches every other field. They are in
   `client/calls/`, one file per group: `objects`, `attributes`,
   `cryptography`, `server`.
+- Attributes are given in two equivalent ways, which mix:
+  `.attribute(Attribute::Extractable(false))`, or `.extractable(false)`, a
+  method of the `WithAttributes` trait. The trait has one method per
+  attribute and is generated from the same table as `Attribute`
+  (`protocol/attributes/mod.rs`: `Variant(value) = Encoding => method`), so
+  an attribute added there gets its method in every call that takes
+  attributes, and in `Vec<Attribute>`. It is a trait, not inherent methods,
+  so that 122 methods are documented once instead of once per call.
 - `Client::send(&request)` sends one request in a message of its own. Server
   failures are returned as `Err(Error::Server { status, reason, message })`;
   a request the server performs asynchronously as
