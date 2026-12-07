@@ -38,12 +38,34 @@ pub trait Transport {
     /// used again.
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error>;
 
+    /// Like [`exchange`](Transport::exchange), keeping the response as it
+    /// was written on the connection when that was JSON or XML: the client
+    /// gives it to the application beside the typed response.
+    ///
+    /// The default is for transports that only carry TTLV.
+    fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
+        let ttlv = self.exchange(request)?;
+        Ok(Received { ttlv, text: None })
+    }
+
     /// The same connection as a [`Responder`], if the server can send
     /// requests on it once the two ends exchange roles (*Set Endpoint
     /// Role*). `None`, the default, for transports that only work one way.
     fn responder(&mut self) -> Option<&mut dyn Responder> {
         None
     }
+}
+
+/// A response, as [`Transport::exchange_keeping_text`] returns it. Both
+/// parts hold whatever secrets the response does: erasing them is up to
+/// whoever takes them.
+#[derive(Debug)]
+pub struct Received {
+    /// The response in TTLV.
+    pub ttlv: Vec<u8>,
+    /// The response as it was written on the connection and its encoding,
+    /// if that was not TTLV.
+    pub text: Option<(Encoding, Vec<u8>)>,
 }
 
 /// A connection on which the other end sends the requests: the reverse of a
@@ -60,6 +82,10 @@ pub trait Responder {
 impl<T: Transport + ?Sized> Transport for Box<T> {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         (**self).exchange(request)
+    }
+
+    fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
+        (**self).exchange_keeping_text(request)
     }
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {

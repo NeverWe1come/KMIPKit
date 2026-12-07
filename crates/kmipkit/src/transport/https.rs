@@ -26,8 +26,10 @@ use std::net::TcpStream;
 
 use openssl::ssl::SslStream;
 
+use zeroize::Zeroizing;
+
 use super::tls::TlsConfig;
-use super::{Encoding, Error, Transport};
+use super::{Encoding, Error, Received, Transport};
 use crate::ttlv::Limits;
 
 /// The path KMIP servers receive requests on.
@@ -103,6 +105,12 @@ impl HttpsTransport {
 
 impl Transport for HttpsTransport {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        let received = self.exchange_keeping_text(request)?;
+        drop(received.text.map(|(_, text)| Zeroizing::new(text)));
+        Ok(received.ttlv)
+    }
+
+    fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
         let limits = self.config.response_limits();
         let body = self.encoding.write(request, &limits)?;
         let head = self.head(body.len())?;
@@ -125,7 +133,7 @@ impl Transport for HttpsTransport {
         if response.keep_alive {
             self.stream = Some(stream);
         }
-        self.encoding.read(response.body, &limits)
+        self.encoding.read_keeping_text(response.body, &limits)
     }
 }
 

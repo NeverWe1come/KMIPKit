@@ -37,7 +37,7 @@ use openssl::x509::X509;
 use openssl::x509::store::{X509Store, X509StoreBuilder};
 use zeroize::Zeroizing;
 
-use super::{Encoding, Error, Responder, Transport};
+use super::{Encoding, Error, Received, Responder, Transport};
 use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
@@ -423,11 +423,17 @@ fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpSt
 
 impl Transport for TlsTransport {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        let received = self.exchange_keeping_text(request)?;
+        drop(received.text.map(|(_, text)| Zeroizing::new(text)));
+        Ok(received.ttlv)
+    }
+
+    fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
         let request = self.encoding.write(request, &self.limits)?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
         let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
-        self.encoding.read(response, &self.limits)
+        self.encoding.read_keeping_text(response, &self.limits)
     }
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {

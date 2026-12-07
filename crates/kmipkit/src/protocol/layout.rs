@@ -411,10 +411,11 @@ macro_rules! structure {
 
 /// Declares a request or response payload and its `Payload` implementation
 /// from a table of fields. `in RequestPayload` or `in ResponsePayload` says
-/// which of the two it is; a response also gets the `raw` field
-/// ([`Raw`](super::operations::Raw)) and implements `Response`. See the [module documentation](self).
+/// which of the two it is; a response also gets the `raw_ttlv`, `raw_json`
+/// and `raw_xml` fields ([`Raw`](super::operations::Raw)) and implements
+/// `Response`. See the [module documentation](self).
 macro_rules! payload {
-    // A response also has the `raw` field and implements `Response`.
+    // A response also has the raw fields and implements `Response`.
     (
         $(#[$meta:meta])*
         pub struct $name:ident in ResponsePayload { $($fields:tt)* }
@@ -422,20 +423,26 @@ macro_rules! payload {
         payload! {
             @declare [$(#[$meta])*] $name ResponsePayload
             [
-                /// The response message this was read from, as it arrived.
-                pub raw: $crate::protocol::operations::Raw,
+                /// The response message as it arrived, if it was TTLV.
+                pub raw_ttlv: $crate::protocol::operations::Raw,
+                /// The response message as it arrived, if it was JSON.
+                pub raw_json: $crate::protocol::operations::Raw,
+                /// The response message as it arrived, if it was XML.
+                pub raw_xml: $crate::protocol::operations::Raw,
             ]
-            [raw: $crate::protocol::operations::Raw::default(),]
+            [
+                raw_ttlv: $crate::protocol::operations::Raw::default(),
+                raw_json: $crate::protocol::operations::Raw::default(),
+                raw_xml: $crate::protocol::operations::Raw::default(),
+            ]
             { $($fields)* }
         }
 
         impl $crate::protocol::operations::Response for $name {
-            fn raw(&self) -> &$crate::protocol::operations::Raw {
-                &self.raw
-            }
-
-            fn set_raw(&mut self, raw: $crate::protocol::operations::Raw) {
-                self.raw = raw;
+            fn set_raw(&mut self, raw: $crate::protocol::operations::RawMessages) {
+                self.raw_ttlv = raw.ttlv;
+                self.raw_json = raw.json;
+                self.raw_xml = raw.xml;
             }
         }
     };

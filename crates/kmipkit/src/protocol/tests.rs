@@ -1530,7 +1530,9 @@ mod operations {
         let response = CreateResponse {
             object_type: ObjectType::SymmetricKey.into(),
             unique_identifier: "id".into(),
-            raw: Default::default(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
         };
         for version in Version::ALL {
             let fields = round_trip(&request, version);
@@ -1678,7 +1680,9 @@ mod operations {
                 object_type: object.object_type().into(),
                 unique_identifier: "id".into(),
                 object,
-                raw: Default::default(),
+                raw_ttlv: Default::default(),
+                raw_json: Default::default(),
+                raw_xml: Default::default(),
             };
             let fields = round_trip(&response, Version::V2_1);
             assert_eq!(fields[2].tag, response.object.tag());
@@ -1706,7 +1710,9 @@ mod operations {
             assert_eq!(tags(&fields), [Tag::ProtocolVersion; 3]);
             let response = DiscoverVersionsResponse {
                 protocol_versions: versions.clone(),
-                raw: Default::default(),
+                raw_ttlv: Default::default(),
+                raw_json: Default::default(),
+                raw_xml: Default::default(),
             };
             assert_eq!(round_trip(&response, version), fields);
             assert!(round_trip(&DiscoverVersionsRequest::default(), version).is_empty());

@@ -6,7 +6,7 @@
 //! operation polled, so its payload is kept as it came and read with
 //! [`PollResponse::payload`] once the caller says which one it is.
 
-use super::{Payload, Raw, Response};
+use super::{Payload, Raw, RawMessages, Response};
 use crate::Version;
 use crate::protocol::fields::Result;
 use crate::protocol::layout::{ByteString, Required};
@@ -28,8 +28,12 @@ operation!(PollRequest, Poll, PollResponse);
 pub struct PollResponse {
     /// The fields of the payload.
     pub fields: Vec<Ttlv>,
-    /// The response message this was read from, as it arrived.
-    pub raw: Raw,
+    /// The response message as it arrived, if it was TTLV.
+    pub raw_ttlv: Raw,
+    /// The response message as it arrived, if it was JSON.
+    pub raw_json: Raw,
+    /// The response message as it arrived, if it was XML.
+    pub raw_xml: Raw,
 }
 
 impl PollResponse {
@@ -43,12 +47,10 @@ impl PollResponse {
 
 // Written by hand: the fields are those of another operation.
 impl Response for PollResponse {
-    fn raw(&self) -> &Raw {
-        &self.raw
-    }
-
-    fn set_raw(&mut self, raw: Raw) {
-        self.raw = raw;
+    fn set_raw(&mut self, raw: RawMessages) {
+        self.raw_ttlv = raw.ttlv;
+        self.raw_json = raw.json;
+        self.raw_xml = raw.xml;
     }
 }
 
@@ -60,7 +62,9 @@ impl Payload for PollResponse {
     fn decode(fields: &[Ttlv], _version: Version) -> Result<PollResponse> {
         Ok(PollResponse {
             fields: fields.to_vec(),
-            raw: Raw::default(),
+            raw_ttlv: Raw::default(),
+            raw_json: Raw::default(),
+            raw_xml: Raw::default(),
         })
     }
 }

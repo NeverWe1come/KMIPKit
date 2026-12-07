@@ -19,7 +19,7 @@ safe to inspect while it runs: see [What is not erased](#what-is-not-erased).
 | `ttlv` | Every Byte String, Big Integer and string of every tree | `impl Drop for Value`. A tree cannot tell a key from a certificate, so it erases them all. |
 | `ttlv::encode` | — | Allocates the buffer once, at its final size: a buffer that grows leaves copies behind. |
 | `client` | The encoded request | `Zeroizing<Vec<u8>>` in `Client::round_trip`. |
-| `client` | The encoded response, which every response keeps in its `raw` field | `Raw` (`protocol/operations/raw.rs`) holds it in a shared `Secret`: erased when the last response read from that message is dropped. |
+| `client` | The response message as the server sent it, which every response keeps in `raw_ttlv`, `raw_json` or `raw_xml` | `Raw` (`protocol/operations/raw.rs`) holds it in a shared `Secret`: erased when the last response read from that message is dropped. The copies made on the way (the TTLV a JSON or XML message is converted to, the HTTP body) are erased as soon as they are read. |
 | `s2c` | The encoded request received from the server | `Zeroizing<Vec<u8>>` in `s2c::serve`. |
 | `transport` | What is written to the connection; the JSON or XML text received | `Encoding::write` returns `Zeroizing`; `Encoding::read` erases the text. |
 | `transport` | The PEM data and PKCS#12 archive of the TLS identity, and its password | `Zeroizing` in `TlsConfig` and `ListenerConfig`, and in every copy read from them. |

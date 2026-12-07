@@ -49,13 +49,12 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use crate::Version;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
 };
 use crate::protocol::operations::{
-    DiscoverVersionsRequest, Operation, Payload, ProtocolVersion, Raw, Response,
+    DiscoverVersionsRequest, Operation, Payload, ProtocolVersion, Raw, RawMessages, Response,
 };
 use crate::protocol::{self, Enumerated};
 use crate::s2c;
@@ -64,6 +63,7 @@ use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
 use crate::ttlv::{self, Limits};
+use crate::{Secret, Version};
 
 /// Why a call to the server failed.
 #[derive(Debug)]
@@ -360,13 +360,30 @@ impl Client {
     /// Sends a message and returns the server's, whatever it says, read and
     /// as it arrived: the one place where messages are encoded, travel and
     /// are decoded.
-    fn round_trip(&mut self, message: &RequestMessage) -> Result<(ResponseMessage, Raw), Error> {
+    fn round_trip(
+        &mut self,
+        message: &RequestMessage,
+    ) -> Result<(ResponseMessage, RawMessages), Error> {
         // Both encoded messages are erased when dropped, like the trees they
         // are converted from and to: a request or a response can carry a key.
         let bytes = Zeroizing::new(ttlv::encode(&message.encode()?)?);
-        let raw = Raw::new(self.transport.exchange(&bytes)?);
-        let tree = ttlv::decode_with(raw.bytes(), &self.limits)?;
-        Ok((ResponseMessage::decode(&tree)?, raw))
+        let received = self.transport.exchange_keeping_text(&bytes)?;
+        let ttlv = Secret::new(received.ttlv);
+        let text = received
+            .text
+            .map(|(encoding, text)| (encoding, Raw::new(text)));
+        let tree = ttlv::decode_with(&ttlv, &self.limits)?;
+        let response = ResponseMessage::decode(&tree)?;
+
+        // The response as it arrived: in the encoding of the connection,
+        // and only in that one.
+        let mut raw = RawMessages::default();
+        match text {
+            None | Some((Encoding::Ttlv, _)) => raw.ttlv = Raw::new(ttlv),
+            Some((Encoding::Json, text)) => raw.json = text,
+            Some((Encoding::Xml, text)) => raw.xml = text,
+        }
+        Ok((response, raw))
     }
 }
 
@@ -375,7 +392,7 @@ impl Client {
 fn result<O: Operation>(
     item: &ResponseBatchItem,
     version: Version,
-    raw: &Raw,
+    raw: &RawMessages,
 ) -> Result<O::Response, Error> {
     if item.result_status == ResultStatus::OperationPending
         && let Some(correlation_value) = &item.asynchronous_correlation_value

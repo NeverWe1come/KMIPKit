@@ -38,7 +38,7 @@ use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseBatchItem};
-use crate::protocol::operations::{Operation, Raw};
+use crate::protocol::operations::{Operation, Raw, RawMessages};
 use crate::spec::{AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, Tag};
 
 /// Requests that will travel in one message: [`add`](Batch::add) them, then
@@ -69,7 +69,7 @@ pub struct BatchResults {
     /// a request the server did not answer.
     items: Vec<Option<ResponseBatchItem>>,
     /// The response message, which every response of the batch shares.
-    raw: Raw,
+    raw: RawMessages,
 }
 
 impl Client {
@@ -198,10 +198,21 @@ impl BatchResults {
         }
     }
 
-    /// The response message, as it arrived: the `raw` every response of the
-    /// batch has. Here it can be read even when no request succeeded.
-    pub fn raw(&self) -> &Raw {
-        &self.raw
+    /// The response message, as it arrived, if it was TTLV: the `raw_ttlv`
+    /// every response of the batch has. Here it can be read even when no
+    /// request succeeded.
+    pub fn raw_ttlv(&self) -> &Raw {
+        &self.raw.ttlv
+    }
+
+    /// The response message, as it arrived, if it was JSON.
+    pub fn raw_json(&self) -> &Raw {
+        &self.raw.json
+    }
+
+    /// The response message, as it arrived, if it was XML.
+    pub fn raw_xml(&self) -> &Raw {
+        &self.raw.xml
     }
 
     /// How many requests the batch had.

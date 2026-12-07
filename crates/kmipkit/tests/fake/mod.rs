@@ -149,7 +149,9 @@ impl FakeServer {
         let response = CreateResponse {
             object_type: request.object_type,
             unique_identifier: id.into(),
-            raw: Default::default(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
         };
         response.encode(version).map_err(invalid)
     }
@@ -162,7 +164,9 @@ impl FakeServer {
             object_type: object.object_type().into(),
             unique_identifier: id.into(),
             object: object.clone(),
-            raw: Default::default(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
         };
         response.encode(version).map_err(invalid)
     }
@@ -173,7 +177,9 @@ impl FakeServer {
         self.objects.remove(&id).ok_or_else(|| not_found(&id))?;
         let response = DestroyResponse {
             unique_identifier: id.into(),
-            raw: Default::default(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
         };
         response.encode(version).map_err(invalid)
     }
@@ -208,7 +214,9 @@ impl FakeServer {
                     .filter(|v| asked.is_empty() || asked.contains(v))
                     .collect(),
             },
-            raw: Default::default(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
         };
         response.encode(version).map_err(invalid)
     }

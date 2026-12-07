@@ -172,7 +172,7 @@ pub use sign::{SignRequest, SignResponse};
 pub use signature_verify::{SignatureVerifyRequest, SignatureVerifyResponse};
 pub use validate::{ValidateRequest, ValidateResponse};
 
-pub use raw::Raw;
+pub use raw::{Raw, RawMessages};
 
 use super::Error;
 use super::fields::{Reader, Result};
@@ -193,13 +193,12 @@ pub trait Payload: Sized {
 }
 
 /// A response payload: besides its fields, it keeps the message it was read
-/// from.
+/// from, as it arrived, in the `raw_ttlv`, `raw_json` and `raw_xml` fields
+/// (see [`Raw`]).
 pub trait Response: Payload {
-    /// The response message this response was read from: the `raw` field.
-    fn raw(&self) -> &Raw;
-
-    /// Sets the `raw` field. The client does, when the response arrives.
-    fn set_raw(&mut self, raw: Raw);
+    /// Sets the three raw fields. The client does, when the response
+    /// arrives.
+    fn set_raw(&mut self, raw: RawMessages);
 }
 
 /// A request payload: it knows which operation it asks for and what the

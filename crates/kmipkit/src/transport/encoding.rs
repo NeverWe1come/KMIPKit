@@ -9,7 +9,7 @@ use std::io::Read;
 
 use zeroize::Zeroizing;
 
-use super::Error;
+use super::{Error, Received};
 use crate::codec;
 use crate::ttlv::{self, Limits};
 
@@ -62,16 +62,37 @@ impl Encoding {
     /// The text of a JSON or XML message is erased here; the TTLV returned
     /// is the caller's to erase.
     pub(super) fn read(self, message: Vec<u8>, limits: &Limits) -> Result<Vec<u8>, Error> {
+        let received = self.read_keeping_text(message, limits)?;
+        drop(received.text.map(|(_, text)| Zeroizing::new(text)));
+        Ok(received.ttlv)
+    }
+
+    /// Like [`Encoding::read`], also returning the text of a JSON or XML
+    /// message. It is erased here only if it cannot be read.
+    pub(super) fn read_keeping_text(
+        self,
+        message: Vec<u8>,
+        limits: &Limits,
+    ) -> Result<Received, Error> {
         let decode: fn(&str, &Limits) -> Result<ttlv::Ttlv, codec::Error> = match self {
-            Encoding::Ttlv => return Ok(message),
+            Encoding::Ttlv => {
+                return Ok(Received {
+                    ttlv: message,
+                    text: None,
+                });
+            }
             Encoding::Json => codec::json::decode_with,
             Encoding::Xml => codec::xml::decode_with,
         };
-        let message = Zeroizing::new(message);
+        let mut message = Zeroizing::new(message);
         let invalid = |why: String| Error::Encoding(why);
         let text = std::str::from_utf8(&message).map_err(|e| invalid(e.to_string()))?;
         let tree = decode(text, limits).map_err(|e| invalid(e.to_string()))?;
-        ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))
+        let ttlv = ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))?;
+        Ok(Received {
+            ttlv,
+            text: Some((self, std::mem::take(&mut *message))),
+        })
     }
 
     /// Reads one message in this encoding from a stream that has nothing

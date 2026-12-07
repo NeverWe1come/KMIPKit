@@ -4,7 +4,7 @@
 //! 3.0). In 2.x the request may omit the *Unique Identifier* (the ID
 //! Placeholder is used); in 3.0 it is required.
 
-use super::{KeyWrappingSpecification, Payload, Raw, Response};
+use super::{KeyWrappingSpecification, Payload, Raw, RawMessages, Response};
 use crate::Version;
 use crate::protocol::fields::{self, Reader, Result, Writer};
 use crate::protocol::layout::{Enumerate, Optional, Target, Typed};
@@ -43,18 +43,20 @@ pub struct GetResponse {
     pub unique_identifier: Identifier,
     /// The object.
     pub object: ManagedObject,
-    /// The response message this was read from, as it arrived.
-    pub raw: Raw,
+    /// The response message as it arrived, if it was TTLV.
+    pub raw_ttlv: Raw,
+    /// The response message as it arrived, if it was JSON.
+    pub raw_json: Raw,
+    /// The response message as it arrived, if it was XML.
+    pub raw_xml: Raw,
 }
 
 // Written by hand: the object is a field whose tag depends on its type.
 impl Response for GetResponse {
-    fn raw(&self) -> &Raw {
-        &self.raw
-    }
-
-    fn set_raw(&mut self, raw: Raw) {
-        self.raw = raw;
+    fn set_raw(&mut self, raw: RawMessages) {
+        self.raw_ttlv = raw.ttlv;
+        self.raw_json = raw.json;
+        self.raw_xml = raw.xml;
     }
 }
 
@@ -79,7 +81,9 @@ impl Payload for GetResponse {
                 version,
             )?,
             object: super::take_object(&mut response)?,
-            raw: Raw::default(),
+            raw_ttlv: Raw::default(),
+            raw_json: Raw::default(),
+            raw_xml: Raw::default(),
         };
         response.finish()?;
         Ok(decoded)
