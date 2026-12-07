@@ -174,11 +174,22 @@ version negotiation, and fluent calls such as
   asked most often, and `Call::with` reaches every other field. They are in
   `client/calls/`, one file per group: `objects`, `attributes`,
   `cryptography`, `server`.
-- `Client::send(&request)` is the single place where a request becomes a
-  message, travels and has its response checked. Server failures are returned
-  as `Err(Error::Server { status, reason, message })`; a request the server
-  performs asynchronously as `Err(Error::Pending(correlation value))`, to
-  `poll` later.
+- `Client::send(&request)` sends one request in a message of its own. Server
+  failures are returned as `Err(Error::Server { status, reason, message })`;
+  a request the server performs asynchronously as
+  `Err(Error::Pending(correlation value))`, to `poll` later.
+  `Call::asynchronous(indicator)` sets the *Asynchronous Indicator* that lets
+  or makes the server do so.
+- `Client::batch()` (`client/batch.rs`) sends several requests in one message:
+  `batch.add(&request)` returns a `Receipt<Request>`, and
+  `results.get(&receipt)` the response type of that request or its own error
+  (`Error::NotPerformed` if the server stopped before it). The client assigns
+  the *Unique Batch Item IDs* where the version has them and matches answers
+  by them, or by position. `Identifier::placeholder()` names the object of
+  the request before.
+- Both paths share `Client::round_trip` (message out, message back: the one
+  place where messages are encoded, travel and are decoded) and `result`
+  (one batch item to a typed response or an error).
 - The version is negotiated with *Discover Versions* (asked in 3.0, then 2.1,
   then 2.0, without credentials) unless the application fixes it.
 - `Client::over(transport, version)` accepts any `Transport`, which is how the

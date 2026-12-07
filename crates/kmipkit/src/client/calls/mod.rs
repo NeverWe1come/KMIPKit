@@ -22,6 +22,7 @@ mod server;
 
 use super::{Client, Error};
 use crate::protocol::operations::Operation;
+use crate::spec::AsynchronousIndicator;
 
 /// A request that is being prepared: refine it with the methods available
 /// for its operation, then [`send`](Call::send) it.
@@ -30,17 +31,62 @@ use crate::protocol::operations::Operation;
 pub struct Call<'c, O: Operation> {
     client: &'c mut Client,
     request: O,
+    asynchronous: Option<AsynchronousIndicator>,
 }
 
 impl<O: Operation> Call<'_, O> {
     /// Sends the request and returns the server's response.
     pub fn send(self) -> Result<O::Response, Error> {
-        self.client.send(&self.request)
+        self.client.send_one(&self.request, self.asynchronous)
     }
 
     /// The request as it would be sent.
     pub fn request(&self) -> &O {
         &self.request
+    }
+
+    /// The request, without sending it: to put it in a
+    /// [`Batch`](crate::client::Batch).
+    pub fn into_request(self) -> O {
+        self.request
+    }
+
+    /// Says whether the server may perform the request asynchronously (the
+    /// *Asynchronous Indicator* of the message): `Optional` lets it,
+    /// `Mandatory` requires it, `Prohibited` forbids it, which is also what
+    /// a server does when nothing is said.
+    ///
+    /// A server that takes the request without performing it yet answers
+    /// *Operation Pending*: [`send`](Call::send) then returns
+    /// [`Error::Pending`] with the value to give to [`Client::poll`] later,
+    /// or to [`Client::cancel`].
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # use kmipkit::spec::AsynchronousIndicator;
+    /// # use kmipkit::protocol::operations::CreateResponse;
+    /// # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+    /// let asked = client
+    ///     .create_aes_key(256)
+    ///     .asynchronous(AsynchronousIndicator::Optional)
+    ///     .send();
+    /// let created = match asked {
+    ///     Err(kmipkit::Error::Pending(correlation_value)) => loop {
+    ///         std::thread::sleep(Duration::from_secs(1));
+    ///         match client.poll(correlation_value.clone()).send() {
+    ///             Err(kmipkit::Error::Pending(_)) => continue,
+    ///             polled => break polled?.payload::<CreateResponse>(client.version())?,
+    ///         }
+    ///     },
+    ///     answered => answered?,
+    /// };
+    /// # let _ = created;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn asynchronous(mut self, indicator: AsynchronousIndicator) -> Self {
+        self.asynchronous = Some(indicator);
+        self
     }
 
     /// Changes any field of the request, for what no method of the call
@@ -66,6 +112,7 @@ impl Client {
         Call {
             client: self,
             request,
+            asynchronous: None,
         }
     }
 }

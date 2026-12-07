@@ -21,7 +21,9 @@ use kmipkit::protocol::operations::{
     DiscoverVersionsResponse, GetRequest, GetResponse, Payload, ProtocolVersion,
 };
 use kmipkit::protocol::{Error, Identifier};
-use kmipkit::spec::{CryptographicAlgorithm, Operation, ResultReason, ResultStatus};
+use kmipkit::spec::{
+    BatchErrorContinuationOption, CryptographicAlgorithm, Operation, ResultReason, ResultStatus,
+};
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, Ttlv};
 
@@ -38,6 +40,9 @@ pub struct FakeServer {
     pub received: Vec<RequestMessage>,
     objects: HashMap<String, ManagedObject>,
     created: u8,
+    /// The ID Placeholder: the object of the last request of the batch that
+    /// had one.
+    placeholder: Option<String>,
 }
 
 /// Why a batch item failed: reason and message.
@@ -52,6 +57,7 @@ impl FakeServer {
             received: Vec::new(),
             objects: HashMap::new(),
             created: 0,
+            placeholder: None,
         }
     }
 
@@ -65,8 +71,19 @@ impl FakeServer {
         let response = match ttlv::decode(request).map(|tree| RequestMessage::decode(&tree)) {
             Ok(Ok(request)) if self.versions.contains(&request.header.version) => {
                 let version = request.header.version;
-                let results = request.batch_items.iter();
-                let results = results.map(|item| self.result(item, version)).collect();
+                let stops = request.header.batch_error_continuation_option
+                    != Some(BatchErrorContinuationOption::Continue.into());
+                self.placeholder = None;
+                let mut results = Vec::new();
+                for item in &request.batch_items {
+                    let mut result = self.result(item, version);
+                    result.unique_batch_item_id = item.unique_batch_item_id.clone();
+                    let failed = !result.is_success();
+                    results.push(result);
+                    if failed && stops {
+                        break;
+                    }
+                }
                 self.received.push(request);
                 ResponseMessage {
                     header: ResponseHeader::new(version, NOW),
@@ -128,6 +145,7 @@ impl FakeServer {
         let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length);
         self.objects
             .insert(id.clone(), ManagedObject::SymmetricKey(key));
+        self.placeholder = Some(id.clone());
         let response = CreateResponse {
             object_type: request.object_type,
             unique_identifier: id.into(),
@@ -137,7 +155,7 @@ impl FakeServer {
 
     fn get(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = GetRequest::decode(fields, version).map_err(invalid)?;
-        let id = target(request.unique_identifier)?;
+        let id = self.target(request.unique_identifier)?;
         let object = self.objects.get(&id).ok_or_else(|| not_found(&id))?;
         let response = GetResponse {
             object_type: object.object_type().into(),
@@ -149,12 +167,28 @@ impl FakeServer {
 
     fn destroy(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = DestroyRequest::decode(fields, version).map_err(invalid)?;
-        let id = target(request.unique_identifier)?;
+        let id = self.target(request.unique_identifier)?;
         self.objects.remove(&id).ok_or_else(|| not_found(&id))?;
         let response = DestroyResponse {
             unique_identifier: id.into(),
         };
         response.encode(version).map_err(invalid)
+    }
+
+    /// The identifier of the object a request acts on.
+    fn target(&self, identifier: Option<Identifier>) -> Result<String, Failure> {
+        let placeholder = Identifier::placeholder();
+        match identifier {
+            Some(Identifier::Id(id)) => Ok(id),
+            None => self.placeholder.clone().ok_or_else(|| not_found("before")),
+            Some(id) if id == placeholder => {
+                self.placeholder.clone().ok_or_else(|| not_found("before"))
+            }
+            other => Err((
+                ResultReason::InvalidField,
+                format!("cannot find an object by {other:?}"),
+            )),
+        }
     }
 
     fn discover_versions(&self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
@@ -173,16 +207,6 @@ impl FakeServer {
             },
         };
         response.encode(version).map_err(invalid)
-    }
-}
-
-fn target(identifier: Option<Identifier>) -> Result<String, Failure> {
-    match identifier {
-        Some(Identifier::Id(id)) => Ok(id),
-        other => Err((
-            ResultReason::InvalidField,
-            format!("cannot find an object by {other:?}"),
-        )),
     }
 }
 

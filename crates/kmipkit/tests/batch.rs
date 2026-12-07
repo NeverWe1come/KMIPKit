@@ -1,0 +1,216 @@
+//! Batches and the asynchronous indicator, against the in-memory fake
+//! server (`fake/mod.rs`): several requests in one message, each answered on
+//! its own, and what the message header says.
+
+mod fake;
+
+use fake::Shared;
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
+use kmipkit::protocol::operations::{CreateResponse, GetRequest, Payload};
+use kmipkit::spec::{
+    AsynchronousIndicator, BatchErrorContinuationOption, ObjectType, Operation, ResultReason,
+    ResultStatus,
+};
+use kmipkit::transport::{self, Transport};
+use kmipkit::{Client, Error, Version, ttlv};
+
+#[test]
+fn a_batch_travels_in_one_message_and_each_request_has_its_answer() {
+    for version in Version::ALL {
+        let shared = Shared::new(&[version]);
+        let mut client = Client::over(shared.clone(), version);
+        let create = client.create_aes_key(256).into_request();
+        let get = client.get(Identifier::placeholder()).into_request();
+        let destroy = client.destroy(Identifier::placeholder()).into_request();
+
+        let mut batch = client.batch();
+        let created = batch.add(&create).unwrap();
+        let got = batch.add(&get).unwrap();
+        let destroyed = batch.add(&destroy).unwrap();
+        let results = batch.send().unwrap();
+
+        assert_eq!(results.len(), 3);
+        let id = results.get(&created).unwrap().unique_identifier;
+        let key = results.get(&got).unwrap();
+        assert_eq!(key.unique_identifier, id);
+        assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
+        assert_eq!(results.get(&destroyed).unwrap().unique_identifier, id);
+
+        let server = shared.0.borrow();
+        assert_eq!(server.received.len(), 1, "one message in {version}");
+        assert_eq!(server.received[0].batch_items.len(), 3);
+        assert_eq!(server.stored(), 0);
+    }
+}
+
+#[test]
+fn a_failed_request_stops_the_batch_unless_told_to_continue() {
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared.clone(), Version::V2_1);
+    let create = client.create_aes_key(128).into_request();
+    let missing = client.get("no-such-object").into_request();
+
+    // By default the server stops at the first failure.
+    let mut batch = client.batch();
+    let first = batch.add(&create).unwrap();
+    let failed = batch.add(&missing).unwrap();
+    let never = batch.add(&create).unwrap();
+    let results = batch.send().unwrap();
+    assert!(results.get(&first).is_ok());
+    match results.get(&failed) {
+        Err(Error::Server { reason, .. }) => {
+            assert_eq!(reason, Some(ResultReason::ItemNotFound.into()));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(results.get(&never), Err(Error::NotPerformed)));
+    assert_eq!(shared.0.borrow().stored(), 1);
+
+    // Told to continue, it performs the rest.
+    let mut batch = client
+        .batch()
+        .on_error(BatchErrorContinuationOption::Continue);
+    let failed = batch.add(&missing).unwrap();
+    let after = batch.add(&create).unwrap();
+    let results = batch.send().unwrap();
+    assert!(matches!(results.get(&failed), Err(Error::Server { .. })));
+    assert!(results.get(&after).is_ok());
+    let server = shared.0.borrow();
+    assert_eq!(server.stored(), 2);
+    let header = &server.received[1].header;
+    assert_eq!(
+        header.batch_error_continuation_option,
+        Some(BatchErrorContinuationOption::Continue.into())
+    );
+}
+
+#[test]
+fn a_batch_carries_the_credentials_and_leaves_them_with_the_client() {
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared.clone(), Version::V2_1);
+    let credential = Credential::UsernameAndPassword {
+        username: "ana".into(),
+        password: Some("secret".into()),
+    };
+    client.add_credential(credential.clone());
+    let create = client.create_aes_key(128).into_request();
+
+    let mut batch = client.batch();
+    batch.add(&create).unwrap();
+    batch.send().unwrap();
+    client.create_aes_key(128).send().unwrap();
+
+    let server = shared.0.borrow();
+    for message in &server.received {
+        assert_eq!(
+            message.header.credentials,
+            std::slice::from_ref(&credential)
+        );
+    }
+}
+
+#[test]
+fn what_cannot_be_sent_is_an_error_before_anything_travels() {
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared.clone(), Version::V2_1);
+
+    // An empty batch is not a message.
+    assert!(matches!(client.batch().send(), Err(Error::Protocol(_))));
+
+    // Finding an object by name is KMIP 3.0.
+    let by_name = GetRequest {
+        unique_identifier: Some(Identifier::Name("backups".into())),
+        ..client.get("x").into_request()
+    };
+    assert!(matches!(
+        client.batch().add(&by_name),
+        Err(Error::Protocol(_))
+    ));
+    assert!(shared.0.borrow().received.is_empty());
+}
+
+/// A transport that answers every request with the same message.
+struct Canned(ResponseMessage);
+
+impl Transport for Canned {
+    fn exchange(&mut self, _request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        Ok(ttlv::encode(&self.0.encode().unwrap()).unwrap())
+    }
+}
+
+fn created(id: &str) -> ResponseBatchItem {
+    let payload = CreateResponse {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifier: id.into(),
+    };
+    let payload = payload.encode(Version::V3_0).unwrap();
+    ResponseBatchItem::success(Operation::Create, payload)
+}
+
+#[test]
+fn answers_without_identifiers_go_by_position_and_strays_are_refused() {
+    // KMIP 3.0 has no Unique Batch Item ID: answers come in order.
+    let two = ResponseMessage {
+        header: ResponseHeader::new(Version::V3_0, 0),
+        batch_items: vec![created("a"), created("b")],
+    };
+    let mut client = Client::over(Canned(two.clone()), Version::V3_0);
+    let create = client.create_aes_key(128).into_request();
+    let mut batch = client.batch();
+    let (first, second) = (batch.add(&create).unwrap(), batch.add(&create).unwrap());
+    let results = batch.send().unwrap();
+    assert_eq!(results.get(&first).unwrap().unique_identifier, "a".into());
+    assert_eq!(results.get(&second).unwrap().unique_identifier, "b".into());
+
+    // More answers than requests.
+    let mut client = Client::over(Canned(two), Version::V3_0);
+    let mut batch = client.batch();
+    batch.add(&create).unwrap();
+    assert!(matches!(batch.send(), Err(Error::UnexpectedResponse(_))));
+}
+
+#[test]
+fn the_asynchronous_indicator_goes_in_the_header_and_pending_is_reported() {
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared.clone(), Version::V2_1);
+    client.create_aes_key(128).send().unwrap();
+    client
+        .create_aes_key(128)
+        .asynchronous(AsynchronousIndicator::Optional)
+        .send()
+        .unwrap();
+    {
+        let server = shared.0.borrow();
+        assert_eq!(server.received[0].header.asynchronous_indicator, None);
+        assert_eq!(
+            server.received[1].header.asynchronous_indicator,
+            Some(AsynchronousIndicator::Optional.into())
+        );
+    }
+
+    // A server that defers the request: in a single call and in a batch.
+    let mut pending = created("unused");
+    pending.result_status = ResultStatus::OperationPending.into();
+    pending.asynchronous_correlation_value = Some(vec![7; 4]);
+    pending.payload = None;
+    let deferred = ResponseMessage {
+        header: ResponseHeader::new(Version::V3_0, 0),
+        batch_items: vec![pending],
+    };
+    let mut client = Client::over(Canned(deferred), Version::V3_0);
+    let asked = client
+        .create_aes_key(128)
+        .asynchronous(AsynchronousIndicator::Mandatory)
+        .send();
+    assert!(matches!(asked, Err(Error::Pending(value)) if value == [7; 4]));
+
+    let create = client.create_aes_key(128).into_request();
+    let mut batch = client
+        .batch()
+        .asynchronous(AsynchronousIndicator::Mandatory);
+    let receipt = batch.add(&create).unwrap();
+    let results = batch.send().unwrap();
+    assert!(matches!(results.get(&receipt), Err(Error::Pending(value)) if value == [7; 4]));
+}

@@ -83,6 +83,33 @@ fn connect() -> Client {
 }
 
 /// Destroys an object at the end of a test, whatever state it is in.
+#[test]
+#[ignore = "needs a KMIP server: see docs/interop.md"]
+fn a_batch_creates_activates_and_reads_a_key() {
+    let mut client = connect();
+    let create = client
+        .create_aes_key(256)
+        .name(format!("kmipkit-interop-batch-{}", std::process::id()))
+        .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+        .into_request();
+    let placeholder = kmipkit::protocol::Identifier::placeholder;
+    let activate = client.activate(placeholder()).into_request();
+    let get = client.get(placeholder()).into_request();
+
+    let mut batch = client.batch();
+    let created = batch.add(&create).expect("Create is valid");
+    let activated = batch.add(&activate).expect("Activate is valid");
+    let got = batch.add(&get).expect("Get is valid");
+    let results = batch.send().expect("the batch is answered");
+
+    let id = results.get(&created).expect("Create").unique_identifier;
+    let activation = results.get(&activated);
+    let key = results.get(&got);
+    clean_up(&mut client, &id);
+    activation.expect("Activate");
+    assert_eq!(key.expect("Get").unique_identifier, id);
+}
+
 fn clean_up(client: &mut Client, id: &kmipkit::protocol::Identifier) {
     let reason = RevocationReason {
         code: RevocationReasonCode::CessationOfOperation.into(),

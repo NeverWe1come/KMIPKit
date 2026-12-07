@@ -40,6 +40,12 @@ pub enum Identifier {
 }
 
 impl Identifier {
+    /// The object of the request before this one in the same batch: the *ID
+    /// Placeholder*. See [`Batch`](crate::client::Batch).
+    pub fn placeholder() -> Identifier {
+        Identifier::Placeholder(spec::UniqueIdentifier::IdPlaceholder.into())
+    }
+
     /// Writes the identifier as an item with tag `tag`.
     pub fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         let only_3_0 = |what: &str| Error::NotInVersion {

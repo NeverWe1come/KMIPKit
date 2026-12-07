@@ -34,6 +34,7 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `the_server_says_what_it_supports` | Discover Versions, Query; prints the answers. Run it first. |
 | `a_symmetric_key_lives_and_dies` | Create, Get, Get Attributes, Locate, Activate, Revoke, Destroy. |
 | `a_registered_key_comes_back_the_same` | Register, Get, Destroy. |
+| `a_batch_creates_activates_and_reads_a_key` | Create, Activate and Get in one message, the last two on the ID Placeholder. |
 | `the_server_encrypts_and_decrypts` | Create, Activate, Encrypt, Decrypt (AES-GCM), Revoke, Destroy. |
 
 Each test creates the objects it uses, with names starting with

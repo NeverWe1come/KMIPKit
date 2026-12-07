@@ -28,13 +28,19 @@
 //! fill request values; [`Client::send`] is the one place where a request
 //! becomes a message, travels, and its response is checked.
 //!
+//! Two things are said about the message rather than the request:
+//! [`Call::asynchronous`] lets the server answer later, and
+//! [`Client::batch`] sends several requests in one message ([`Batch`]).
+//!
 //! The KMIP version is agreed with the server when connecting (*Discover
 //! Versions*), unless [`ClientBuilder::version`] fixes it. Requests are
 //! written, and responses read, for that version; the calls are the same for
 //! every version.
 
+mod batch;
 mod calls;
 
+pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::Call;
 
 use std::fmt;
@@ -43,11 +49,13 @@ use zeroize::Zeroizing;
 
 use crate::Version;
 use crate::protocol::credential::Credential;
-use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
+use crate::protocol::message::{
+    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
+};
 use crate::protocol::operations::{DiscoverVersionsRequest, Operation, Payload, ProtocolVersion};
 use crate::protocol::{self, Enumerated};
 use crate::s2c;
-use crate::spec::{self, EndpointRole, ResultReason, ResultStatus};
+use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, ResultStatus};
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
@@ -83,6 +91,9 @@ pub enum Error {
     /// ask for the result later with [`Client::poll`] and this *Asynchronous
     /// Correlation Value*.
     Pending(Vec<u8>),
+    /// The server did not perform this request of a [`Batch`], because an
+    /// earlier one failed and the batch was to stop there.
+    NotPerformed,
     /// The server supports none of the KMIP versions this library does.
     NoCommonVersion {
         /// The versions the server offered.
@@ -113,6 +124,12 @@ impl fmt::Display for Error {
             }
             Error::UnexpectedResponse(what) => write!(f, "unexpected response: {what}"),
             Error::Pending(_) => write!(f, "the server is performing the request asynchronously"),
+            Error::NotPerformed => {
+                write!(
+                    f,
+                    "the server did not perform the request: an earlier one of the batch failed"
+                )
+            }
             Error::NoCommonVersion { server } => {
                 f.write_str("the server supports no KMIP version this library does; it offers")?;
                 for version in server {
@@ -134,6 +151,7 @@ impl std::error::Error for Error {
             Error::Server { .. }
             | Error::UnexpectedResponse(_)
             | Error::Pending(_)
+            | Error::NotPerformed
             | Error::NoCommonVersion { .. } => None,
         }
     }
@@ -215,7 +233,7 @@ impl Client {
         for version in newest_first() {
             client.version = version;
             // Discover Versions needs no authentication, so no credentials.
-            match client.exchange(&request, &[]) {
+            match client.exchange(&request, &[], None) {
                 Ok(response) => {
                     let server = response.protocol_versions;
                     let Some(shared) = server.iter().find_map(|listed| listed.supported()) else {
@@ -299,8 +317,18 @@ impl Client {
     /// The methods for each operation (`create_aes_key`, `get`, ...) end
     /// here; use it directly for a request built by hand.
     pub fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
+        self.send_one(request, None)
+    }
+
+    /// Sends one request in a message of its own, with the client's
+    /// credentials.
+    fn send_one<O: Operation>(
+        &mut self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+    ) -> Result<O::Response, Error> {
         let credentials = std::mem::take(&mut self.credentials);
-        let result = self.exchange(request, &credentials);
+        let result = self.exchange(request, &credentials, asynchronous);
         self.credentials = credentials;
         result
     }
@@ -309,49 +337,62 @@ impl Client {
         &mut self,
         request: &O,
         credentials: &[Credential],
+        asynchronous: Option<AsynchronousIndicator>,
     ) -> Result<O::Response, Error> {
         let item = RequestBatchItem::new(O::OPERATION, request.encode(self.version)?);
         let mut message = RequestMessage::new(self.version, vec![item]);
         message.header.credentials = credentials.to_vec();
-        // Both encoded messages are erased when dropped, like the trees they
-        // are converted from and to: a request or a response can carry a key.
-        let bytes = Zeroizing::new(ttlv::encode(&message.encode()?)?);
-
-        let bytes = Zeroizing::new(self.transport.exchange(&bytes)?);
-        let response = ResponseMessage::decode(&ttlv::decode_with(&bytes, &self.limits)?)?;
-
+        message.header.asynchronous_indicator = asynchronous.map(Into::into);
+        let response = self.round_trip(&message)?;
         let [item] = response.batch_items.as_slice() else {
             return Err(Error::UnexpectedResponse(format!(
                 "{} batch items for one request",
                 response.batch_items.len()
             )));
         };
-        if item.result_status == ResultStatus::OperationPending
-            && let Some(correlation_value) = &item.asynchronous_correlation_value
-        {
-            return Err(Error::Pending(correlation_value.clone()));
-        }
-        if !item.is_success() {
-            return Err(Error::Server {
-                status: item.result_status,
-                reason: item.result_reason,
-                message: item.result_message.clone(),
-            });
-        }
-        // A Poll is answered with the result of the operation polled.
-        if let Some(operation) = item.operation
-            && operation != O::OPERATION
-            && O::OPERATION != spec::Operation::Poll
-        {
-            return Err(Error::UnexpectedResponse(format!(
-                "the result of {operation} for a {} request",
-                Enumerated::Known(O::OPERATION)
-            )));
-        }
-        // The server says which version it wrote the response in.
-        let fields = item.payload.as_deref().unwrap_or_default();
-        Ok(O::Response::decode(fields, response.header.version)?)
+        result::<O>(item, response.header.version)
     }
+
+    /// Sends a message and returns the server's, whatever it says: the one
+    /// place where messages are encoded, travel and are decoded.
+    fn round_trip(&mut self, message: &RequestMessage) -> Result<ResponseMessage, Error> {
+        // Both encoded messages are erased when dropped, like the trees they
+        // are converted from and to: a request or a response can carry a key.
+        let bytes = Zeroizing::new(ttlv::encode(&message.encode()?)?);
+        let bytes = Zeroizing::new(self.transport.exchange(&bytes)?);
+        let tree = ttlv::decode_with(&bytes, &self.limits)?;
+        Ok(ResponseMessage::decode(&tree)?)
+    }
+}
+
+/// The response to a request of operation `O` that the server answered with
+/// `item`, in a message written in `version`; or why there is none.
+fn result<O: Operation>(item: &ResponseBatchItem, version: Version) -> Result<O::Response, Error> {
+    if item.result_status == ResultStatus::OperationPending
+        && let Some(correlation_value) = &item.asynchronous_correlation_value
+    {
+        return Err(Error::Pending(correlation_value.clone()));
+    }
+    if !item.is_success() {
+        return Err(Error::Server {
+            status: item.result_status,
+            reason: item.result_reason,
+            message: item.result_message.clone(),
+        });
+    }
+    // A Poll is answered with the result of the operation polled.
+    if let Some(operation) = item.operation
+        && operation != O::OPERATION
+        && O::OPERATION != spec::Operation::Poll
+    {
+        return Err(Error::UnexpectedResponse(format!(
+            "the result of {operation} for a {} request",
+            Enumerated::Known(O::OPERATION)
+        )));
+    }
+    // The server says which version it wrote the response in.
+    let fields = item.payload.as_deref().unwrap_or_default();
+    Ok(O::Response::decode(fields, version)?)
 }
 
 impl fmt::Debug for Client {
