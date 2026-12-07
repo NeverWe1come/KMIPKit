@@ -32,7 +32,7 @@ mod generated {
 
 pub use generated::enumerations::*;
 pub use generated::masks::*;
-pub use generated::tags::{EXTENSION_TAGS, Tag};
+pub use generated::tags::{EXTENSION_TAGS, Tag, UNUSED_TAGS};
 
 /// One row of a generated specification table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

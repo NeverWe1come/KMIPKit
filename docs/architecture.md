@@ -21,7 +21,7 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** `version` and `spec` exist today. The rest is the plan, built in the
+> **Status:** `version`, `spec` and `ttlv` exist today. The rest is the plan, built in the
 > order given at the end of this document.
 
 ## Layers
@@ -39,10 +39,26 @@ Shared behaviour lives in the hand-written traits `Enumeration` and `Mask`
 (`spec/mod.rs`). See [codegen.md](codegen.md).
 
 ### `ttlv`
-A tree of TTLV values (`Structure`, `Integer`, `TextString`, ...) and the binary
-encoder and decoder, with size and depth limits. It knows nothing about
-operations; it accepts any tag in the KMIP and extension ranges. Validation
-against a version belongs to `protocol`.
+A tree of items (`Ttlv` = tag + `Value`) and the binary `encode` / `decode`
+functions (KMIP §10.1 in all three versions).
+
+- **Tags** are `TagId`s: any 3-byte value outside the specification's *unused*
+  ranges, so vendor extensions and tags from newer versions decode instead of
+  failing the whole message. `TagId::known()` gives the `spec::Tag`, if any.
+- **Strict where the specification is precise:** fixed lengths per item type,
+  multiples of eight for structures and Big Integers, booleans only 0 or 1,
+  valid UTF-8, children that end exactly where their structure ends, no trailing
+  bytes.
+- **Lenient where it is silent:** the content of padding bytes is not checked
+  (the encoder always writes zeros).
+- **Bounded:** `Limits` caps message size (16 MiB) and nesting depth (64) by
+  default; `message_length` reads a header to frame messages on a stream.
+- **Version-agnostic:** it accepts every item type, including the KMIP 3.0
+  ones. Whether an item type or tag is valid for the negotiated version is
+  checked by `protocol`.
+
+Open question for the `protocol` layer: whether key material (Byte Strings
+holding keys) should be wiped from memory when dropped.
 
 ### `codec`
 Converts between the TTLV tree and the JSON and XML encodings defined in the
@@ -104,7 +120,7 @@ client.encrypt(&key, data).send()
 
 1. Repository skeleton, CI, documentation. *(done)*
 2. Spec extraction and generated `spec` module. *(done)*
-3. `ttlv`.
+3. `ttlv`. *(done)*
 4. `codec` (XML first, needed to read the OASIS test vectors; then JSON).
 5. `protocol::message`, objects and attributes.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent

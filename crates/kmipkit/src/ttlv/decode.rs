@@ -1,0 +1,254 @@
+//! TTLV decoder.
+
+use std::fmt;
+
+use super::{HEADER_LEN, InvalidTag, TagId, Ttlv, Value, padding};
+use crate::spec::{Enumeration, ItemType};
+
+/// Bounds that protect the decoder against hostile or broken input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Largest accepted message, in bytes, including its header.
+    pub max_message_size: usize,
+    /// Deepest accepted nesting of structures (the outermost item is depth 1).
+    pub max_depth: usize,
+}
+
+impl Default for Limits {
+    /// 16 MiB and 64 levels: far above what real KMIP messages need.
+    fn default() -> Limits {
+        Limits {
+            max_message_size: 16 * 1024 * 1024,
+            max_depth: 64,
+        }
+    }
+}
+
+/// Decodes exactly one item from `bytes`, with the default [`Limits`].
+pub fn decode(bytes: &[u8]) -> Result<Ttlv, DecodeError> {
+    decode_with(bytes, &Limits::default())
+}
+
+/// Decodes exactly one item from `bytes`. Trailing bytes are an error.
+pub fn decode_with(bytes: &[u8], limits: &Limits) -> Result<Ttlv, DecodeError> {
+    if bytes.len() > limits.max_message_size {
+        return Err(DecodeError::at(0, DecodeErrorKind::TooLarge));
+    }
+    let mut reader = Reader { bytes, limits };
+    let (item, end) = reader.item(0, 1)?;
+    if end != bytes.len() {
+        return Err(DecodeError::at(end, DecodeErrorKind::TrailingBytes));
+    }
+    Ok(item)
+}
+
+/// Total length in bytes (header included) of the message that starts with
+/// `header`, for reading a message from a stream.
+///
+/// The header must be that of a structure, as every KMIP message is.
+pub fn message_length(header: &[u8; HEADER_LEN], limits: &Limits) -> Result<usize, DecodeError> {
+    let item_type = header[3];
+    if ItemType::from_value(u32::from(item_type)) != Some(ItemType::Structure) {
+        return Err(DecodeError::at(3, DecodeErrorKind::NotAStructure));
+    }
+    let length = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+    let total = usize::try_from(length)
+        .ok()
+        .and_then(|l| l.checked_add(HEADER_LEN))
+        .filter(|t| *t <= limits.max_message_size)
+        .ok_or(DecodeError::at(4, DecodeErrorKind::TooLarge))?;
+    Ok(total)
+}
+
+/// Error returned by the decoder: what went wrong and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodeError {
+    /// Byte offset in the input where the problem was found.
+    pub offset: usize,
+    /// What went wrong.
+    pub kind: DecodeErrorKind,
+}
+
+/// The kinds of [`DecodeError`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecodeErrorKind {
+    /// The input ends in the middle of an item.
+    Truncated,
+    /// Bytes remain after the item.
+    TrailingBytes,
+    /// The input exceeds [`Limits::max_message_size`].
+    TooLarge,
+    /// Structures are nested deeper than [`Limits::max_depth`].
+    TooDeep,
+    /// The tag is in a range the specification marks as unused.
+    InvalidTag(u32),
+    /// The type byte is not a KMIP item type.
+    UnknownItemType(u8),
+    /// The length is not allowed for the item type.
+    InvalidLength {
+        /// The item type.
+        item_type: ItemType,
+        /// The length found.
+        length: u32,
+    },
+    /// A boolean whose value is neither 0 nor 1.
+    InvalidBoolean(u64),
+    /// A text value that is not valid UTF-8.
+    InvalidUtf8,
+    /// A structure's children do not end exactly at the structure's end.
+    StructureOverrun,
+    /// The message does not start with a structure.
+    NotAStructure,
+}
+
+impl DecodeError {
+    fn at(offset: usize, kind: DecodeErrorKind) -> DecodeError {
+        DecodeError { offset, kind }
+    }
+}
+
+impl fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid TTLV at byte {}: ", self.offset)?;
+        match &self.kind {
+            DecodeErrorKind::Truncated => f.write_str("input ends in the middle of an item"),
+            DecodeErrorKind::TrailingBytes => f.write_str("unexpected bytes after the item"),
+            DecodeErrorKind::TooLarge => f.write_str("message exceeds the size limit"),
+            DecodeErrorKind::TooDeep => f.write_str("structures nested too deeply"),
+            DecodeErrorKind::InvalidTag(t) => write!(f, "{}", InvalidTag(*t)),
+            DecodeErrorKind::UnknownItemType(t) => write!(f, "unknown item type {t:#04X}"),
+            DecodeErrorKind::InvalidLength { item_type, length } => {
+                write!(f, "length {length} is not allowed for {}", item_type.name())
+            }
+            DecodeErrorKind::InvalidBoolean(v) => write!(f, "boolean value {v} is not 0 or 1"),
+            DecodeErrorKind::InvalidUtf8 => f.write_str("text is not valid UTF-8"),
+            DecodeErrorKind::StructureOverrun => {
+                f.write_str("structure contents do not match its length")
+            }
+            DecodeErrorKind::NotAStructure => f.write_str("a message must be a structure"),
+        }
+    }
+}
+
+impl std::error::Error for DecodeError {}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    limits: &'a Limits,
+}
+
+impl Reader<'_> {
+    /// Reads the item at `at`; returns it and the offset just after its padding.
+    fn item(&mut self, at: usize, depth: usize) -> Result<(Ttlv, usize), DecodeError> {
+        if depth > self.limits.max_depth {
+            return Err(DecodeError::at(at, DecodeErrorKind::TooDeep));
+        }
+        let header = self.slice(at, HEADER_LEN)?;
+        let raw_tag = u32::from_be_bytes([0, header[0], header[1], header[2]]);
+        let tag = TagId::new(raw_tag)
+            .map_err(|_| DecodeError::at(at, DecodeErrorKind::InvalidTag(raw_tag)))?;
+        let item_type = ItemType::from_value(u32::from(header[3])).ok_or(DecodeError::at(
+            at + 3,
+            DecodeErrorKind::UnknownItemType(header[3]),
+        ))?;
+        let length = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+        let invalid_length =
+            || DecodeError::at(at + 4, DecodeErrorKind::InvalidLength { item_type, length });
+
+        if let Some(fixed) = fixed_length(item_type) {
+            if length != fixed {
+                return Err(invalid_length());
+            }
+        } else if must_be_aligned(item_type) && !(length as usize).is_multiple_of(super::ALIGNMENT)
+        {
+            return Err(invalid_length());
+        }
+
+        let value_at = at + HEADER_LEN;
+        let len = length as usize;
+        let value_bytes = self.slice(value_at, len)?;
+        let end = value_at + len + padding(len);
+        self.slice(value_at + len, padding(len))?; // the padding must be present
+
+        let value = match item_type {
+            ItemType::Structure => {
+                let mut children = Vec::new();
+                let mut pos = value_at;
+                while pos < value_at + len {
+                    let (child, next) = self.item(pos, depth + 1)?;
+                    if next > value_at + len {
+                        return Err(DecodeError::at(pos, DecodeErrorKind::StructureOverrun));
+                    }
+                    children.push(child);
+                    pos = next;
+                }
+                Value::Structure(children)
+            }
+            ItemType::Integer => Value::Integer(i32::from_be_bytes(array(value_bytes))),
+            ItemType::LongInteger => Value::LongInteger(i64::from_be_bytes(array(value_bytes))),
+            ItemType::BigInteger => Value::BigInteger(value_bytes.to_vec()),
+            ItemType::Enumeration => Value::Enumeration(u32::from_be_bytes(array(value_bytes))),
+            ItemType::Boolean => match u64::from_be_bytes(array(value_bytes)) {
+                0 => Value::Boolean(false),
+                1 => Value::Boolean(true),
+                other => {
+                    return Err(DecodeError::at(
+                        value_at,
+                        DecodeErrorKind::InvalidBoolean(other),
+                    ));
+                }
+            },
+            ItemType::TextString => Value::TextString(utf8(value_bytes, value_at)?),
+            ItemType::ByteString => Value::ByteString(value_bytes.to_vec()),
+            ItemType::DateTime => Value::DateTime(i64::from_be_bytes(array(value_bytes))),
+            ItemType::Interval => Value::Interval(u32::from_be_bytes(array(value_bytes))),
+            ItemType::DateTimeExtended => {
+                Value::DateTimeExtended(i64::from_be_bytes(array(value_bytes)))
+            }
+            ItemType::Identifier => Value::Identifier(utf8(value_bytes, value_at)?),
+            ItemType::Reference => Value::Reference(utf8(value_bytes, value_at)?),
+            ItemType::NameReference => Value::NameReference(utf8(value_bytes, value_at)?),
+        };
+        Ok((Ttlv { tag, value }, end))
+    }
+
+    fn slice(&self, at: usize, len: usize) -> Result<&[u8], DecodeError> {
+        at.checked_add(len)
+            .and_then(|end| self.bytes.get(at..end))
+            .ok_or(DecodeError::at(at, DecodeErrorKind::Truncated))
+    }
+}
+
+/// The only allowed length for fixed-size item types (spec Table *Allowed Item
+/// Length Values*).
+fn fixed_length(item_type: ItemType) -> Option<u32> {
+    match item_type {
+        ItemType::Integer | ItemType::Enumeration | ItemType::Interval => Some(4),
+        ItemType::LongInteger
+        | ItemType::Boolean
+        | ItemType::DateTime
+        | ItemType::DateTimeExtended => Some(8),
+        ItemType::Structure
+        | ItemType::BigInteger
+        | ItemType::TextString
+        | ItemType::ByteString
+        | ItemType::Identifier
+        | ItemType::Reference
+        | ItemType::NameReference => None,
+    }
+}
+
+/// Variable-length types whose length must be a multiple of eight.
+fn must_be_aligned(item_type: ItemType) -> bool {
+    matches!(item_type, ItemType::Structure | ItemType::BigInteger)
+}
+
+fn array<const N: usize>(bytes: &[u8]) -> [u8; N] {
+    bytes
+        .try_into()
+        .expect("length checked against the item type")
+}
+
+fn utf8(bytes: &[u8], at: usize) -> Result<String, DecodeError> {
+    String::from_utf8(bytes.to_vec()).map_err(|_| DecodeError::at(at, DecodeErrorKind::InvalidUtf8))
+}

@@ -1,0 +1,98 @@
+//! TTLV encoder.
+
+use std::fmt;
+
+use super::{HEADER_LEN, Limits, Ttlv, Value, padding};
+use crate::spec::Enumeration;
+
+/// Encodes one item (usually a whole message) to bytes.
+///
+/// Fails only if the tree is deeper than [`Limits::default`] allows or an item
+/// is longer than the 4-byte length field can express.
+pub fn encode(item: &Ttlv) -> Result<Vec<u8>, EncodeError> {
+    let mut out = Vec::new();
+    write_item(&mut out, item, 1, Limits::default().max_depth)?;
+    Ok(out)
+}
+
+/// Error returned by [`encode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EncodeError {
+    /// Structures are nested deeper than the limit.
+    TooDeep {
+        /// The maximum nesting depth.
+        max_depth: usize,
+    },
+    /// An item's value is longer than `u32::MAX` bytes.
+    TooLong,
+}
+
+impl fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EncodeError::TooDeep { max_depth } => {
+                write!(f, "structures are nested deeper than {max_depth} levels")
+            }
+            EncodeError::TooLong => f.write_str("an item is longer than 4 GiB"),
+        }
+    }
+}
+
+impl std::error::Error for EncodeError {}
+
+fn write_item(
+    out: &mut Vec<u8>,
+    item: &Ttlv,
+    depth: usize,
+    max_depth: usize,
+) -> Result<(), EncodeError> {
+    if depth > max_depth {
+        return Err(EncodeError::TooDeep { max_depth });
+    }
+    let header_at = out.len();
+    out.extend_from_slice(&item.tag.raw().to_be_bytes()[1..]);
+    out.push(item_type_byte(&item.value));
+    out.extend_from_slice(&[0; 4]); // length, filled in below
+
+    let value_at = out.len();
+    match &item.value {
+        Value::Structure(children) => {
+            for child in children {
+                write_item(out, child, depth + 1, max_depth)?;
+            }
+        }
+        Value::Integer(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Value::LongInteger(v) | Value::DateTime(v) | Value::DateTimeExtended(v) => {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        Value::BigInteger(bytes) => {
+            // Sign-extend to a multiple of eight bytes; the extension is part of
+            // the value and counted in the length.
+            let fill = if bytes.first().is_some_and(|b| b & 0x80 != 0) {
+                0xFF
+            } else {
+                0x00
+            };
+            out.resize(out.len() + padding(bytes.len()), fill);
+            out.extend_from_slice(bytes);
+        }
+        Value::Enumeration(v) | Value::Interval(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Value::Boolean(v) => out.extend_from_slice(&u64::from(*v).to_be_bytes()),
+        Value::TextString(s)
+        | Value::Identifier(s)
+        | Value::Reference(s)
+        | Value::NameReference(s) => out.extend_from_slice(s.as_bytes()),
+        Value::ByteString(bytes) => out.extend_from_slice(bytes),
+    }
+
+    let length = out.len() - value_at;
+    let length_field = u32::try_from(length).map_err(|_| EncodeError::TooLong)?;
+    out[header_at + 4..header_at + HEADER_LEN].copy_from_slice(&length_field.to_be_bytes());
+    // Padding follows the value and is not counted in the length.
+    out.resize(out.len() + padding(length), 0);
+    Ok(())
+}
+
+fn item_type_byte(value: &Value) -> u8 {
+    u8::try_from(value.item_type().value()).expect("item type values fit in one byte")
+}

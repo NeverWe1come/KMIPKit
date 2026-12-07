@@ -1272,6 +1272,14 @@ impl Enumeration for Tag {
 /// *Tag Enumeration* table).
 pub const EXTENSION_TAGS: RangeInclusive<u32> = 0x0054_0000..=0x0054_FFFF;
 
+/// Tag values that are not used by KMIP (the *(Unused)* rows of the *Tag
+/// Enumeration* table). A tag in one of these ranges is invalid.
+pub const UNUSED_TAGS: [RangeInclusive<u32>; 3] = [
+    0x0000_0000..=0x0042_0000,
+    0x0043_0000..=0x0053_FFFF,
+    0x0055_0000..=0x00FF_FFFF,
+];
+
 #[cfg(test)]
 mod tests {
     #[test]

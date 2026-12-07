@@ -1,0 +1,235 @@
+//! TTLV, KMIP's binary encoding.
+//!
+//! A message is a tree of items. Each item has a tag (which field it is), a
+//! type, a length and a value; a [`Structure`](Value::Structure) item contains
+//! other items. This module models that tree ([`Ttlv`], [`Value`]) and converts
+//! it to and from bytes ([`encode`], [`decode`]).
+//!
+//! This layer knows nothing about operations or versions: it accepts every tag
+//! outside the specification's *unused* ranges, including tags it does not know
+//! (vendor extensions, or tags from a newer KMIP version), and every item type.
+//! Checking that a message makes sense for a KMIP version is the job of the
+//! `protocol` layer.
+//!
+//! Encoding rules: KMIP 2.0 §10.1, KMIP 2.1 §10.1 and KMIP 3.0 §10.1 (*TTLV*).
+//! KMIP 3.0 adds the *Identifier*, *Reference* and *Name Reference* item types.
+//!
+//! ```
+//! use kmipkit::spec::Tag;
+//! use kmipkit::ttlv::{self, Ttlv, Value};
+//!
+//! let version = Ttlv::structure(Tag::ProtocolVersion, vec![
+//!     Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(2)),
+//!     Ttlv::new(Tag::ProtocolVersionMinor, Value::Integer(1)),
+//! ]);
+//! let bytes = ttlv::encode(&version)?;
+//! assert_eq!(bytes.len(), 8 + 2 * 16);
+//! assert_eq!(ttlv::decode(&bytes)?, version);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod decode;
+mod encode;
+
+use std::fmt;
+
+pub use decode::{DecodeError, DecodeErrorKind, Limits, decode, decode_with, message_length};
+pub use encode::{EncodeError, encode};
+
+use crate::spec::{EXTENSION_TAGS, Enumeration, ItemType, Tag, UNUSED_TAGS};
+
+/// Length of an item header: 3 bytes of tag, 1 of type and 4 of length.
+pub const HEADER_LEN: usize = 8;
+
+/// Items are aligned to this many bytes.
+const ALIGNMENT: usize = 8;
+
+/// One TTLV item: a tag and a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ttlv {
+    /// Which field this item is.
+    pub tag: TagId,
+    /// The item's value; its variant determines the item type.
+    pub value: Value,
+}
+
+impl Ttlv {
+    /// An item with the given tag and value.
+    pub fn new(tag: impl Into<TagId>, value: Value) -> Ttlv {
+        Ttlv {
+            tag: tag.into(),
+            value,
+        }
+    }
+
+    /// A structure item containing `children`, in order.
+    pub fn structure(tag: impl Into<TagId>, children: Vec<Ttlv>) -> Ttlv {
+        Ttlv::new(tag, Value::Structure(children))
+    }
+
+    /// The items inside this structure; empty if this item is not a structure.
+    pub fn children(&self) -> &[Ttlv] {
+        match &self.value {
+            Value::Structure(children) => children,
+            _ => &[],
+        }
+    }
+
+    /// The first child with the given tag.
+    pub fn child(&self, tag: impl Into<TagId>) -> Option<&Ttlv> {
+        let tag = tag.into();
+        self.children().iter().find(|c| c.tag == tag)
+    }
+
+    /// Every child with the given tag, in order.
+    pub fn children_with(&self, tag: impl Into<TagId>) -> impl Iterator<Item = &Ttlv> {
+        let tag = tag.into();
+        self.children().iter().filter(move |c| c.tag == tag)
+    }
+}
+
+/// The value of a TTLV item. Each variant is one KMIP item type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    /// Other items, in order.
+    Structure(Vec<Ttlv>),
+    /// A 32-bit signed integer.
+    Integer(i32),
+    /// A 64-bit signed integer.
+    LongInteger(i64),
+    /// An arbitrary-precision integer as big-endian two's-complement bytes.
+    ///
+    /// Any length is accepted; the encoder sign-extends it to a multiple of
+    /// eight bytes. The decoder returns the bytes as received, including that
+    /// padding.
+    BigInteger(Vec<u8>),
+    /// An enumeration value (see the enums in [`crate::spec`]).
+    Enumeration(u32),
+    /// A boolean.
+    Boolean(bool),
+    /// A UTF-8 string.
+    TextString(String),
+    /// Raw bytes.
+    ByteString(Vec<u8>),
+    /// Seconds since the Unix epoch (1970-01-01T00:00:00Z).
+    DateTime(i64),
+    /// A duration in seconds.
+    Interval(u32),
+    /// Microseconds since the Unix epoch.
+    DateTimeExtended(i64),
+    /// A UTF-8 identifier (KMIP 3.0).
+    Identifier(String),
+    /// A UTF-8 reference (KMIP 3.0).
+    Reference(String),
+    /// A UTF-8 name reference (KMIP 3.0).
+    NameReference(String),
+}
+
+impl Value {
+    /// The KMIP item type of this value.
+    pub fn item_type(&self) -> ItemType {
+        match self {
+            Value::Structure(_) => ItemType::Structure,
+            Value::Integer(_) => ItemType::Integer,
+            Value::LongInteger(_) => ItemType::LongInteger,
+            Value::BigInteger(_) => ItemType::BigInteger,
+            Value::Enumeration(_) => ItemType::Enumeration,
+            Value::Boolean(_) => ItemType::Boolean,
+            Value::TextString(_) => ItemType::TextString,
+            Value::ByteString(_) => ItemType::ByteString,
+            Value::DateTime(_) => ItemType::DateTime,
+            Value::Interval(_) => ItemType::Interval,
+            Value::DateTimeExtended(_) => ItemType::DateTimeExtended,
+            Value::Identifier(_) => ItemType::Identifier,
+            Value::Reference(_) => ItemType::Reference,
+            Value::NameReference(_) => ItemType::NameReference,
+        }
+    }
+}
+
+/// The tag of a TTLV item: any 3-byte value outside the specification's unused
+/// ranges.
+///
+/// Unlike [`Tag`], which lists the tags the specification defines, a `TagId`
+/// can also hold tags this library does not know, such as vendor extensions.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TagId(u32);
+
+impl TagId {
+    /// The largest value that fits in the 3-byte tag field.
+    const MAX: u32 = 0x00FF_FFFF;
+
+    /// A tag from its numeric value. Fails if the value does not fit in three
+    /// bytes or is in a range the specification marks as unused.
+    pub fn new(raw: u32) -> Result<TagId, InvalidTag> {
+        if raw > TagId::MAX || UNUSED_TAGS.iter().any(|r| r.contains(&raw)) {
+            return Err(InvalidTag(raw));
+        }
+        Ok(TagId(raw))
+    }
+
+    /// The numeric value.
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
+    /// The specification tag with this value, if this library knows it.
+    pub fn known(self) -> Option<Tag> {
+        Tag::from_value(self.0)
+    }
+
+    /// Whether this tag is in the range reserved for vendor extensions.
+    pub fn is_extension(self) -> bool {
+        EXTENSION_TAGS.contains(&self.0)
+    }
+}
+
+impl From<Tag> for TagId {
+    fn from(tag: Tag) -> TagId {
+        TagId(tag.value())
+    }
+}
+
+impl PartialEq<Tag> for TagId {
+    fn eq(&self, other: &Tag) -> bool {
+        self.0 == other.value()
+    }
+}
+
+impl fmt::Debug for TagId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.known() {
+            Some(tag) => write!(f, "{tag:?}"),
+            None => write!(f, "TagId({:#08X})", self.0),
+        }
+    }
+}
+
+impl fmt::Display for TagId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.known() {
+            Some(tag) => f.write_str(tag.name()),
+            None => write!(f, "{:#08X}", self.0),
+        }
+    }
+}
+
+/// Error returned by [`TagId::new`] for a value that is not a valid tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidTag(pub u32);
+
+impl fmt::Display for InvalidTag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:#X} is not a valid KMIP tag", self.0)
+    }
+}
+
+impl std::error::Error for InvalidTag {}
+
+/// Number of padding bytes needed after `len` bytes to reach the alignment.
+const fn padding(len: usize) -> usize {
+    (ALIGNMENT - len % ALIGNMENT) % ALIGNMENT
+}
+
+#[cfg(test)]
+mod tests;

@@ -16,8 +16,10 @@
 //! - [`version`]: the supported KMIP versions and version sets.
 //! - [`spec`]: tags, enumerations and bit masks generated from the
 //!   specification.
+//! - [`ttlv`]: the TTLV tree and its binary encoder and decoder.
 
 pub mod spec;
+pub mod ttlv;
 pub mod version;
 
 pub use version::{Version, VersionSet};
