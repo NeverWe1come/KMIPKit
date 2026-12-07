@@ -49,6 +49,24 @@ what failed. A difference between a server and the specification is recorded
 as a row first; whether and where the code accommodates it is decided
 afterwards.
 
+## The complete Cosmian KMS suite
+
+`crates/kmipkit/tests/cosmian.rs` exercises everything Cosmian KMS 5.30.0
+documents, in every version, transport and encoding the server offers (538
+checks in each of eight configurations), and writes the first of three
+documents in `docs/interop/`:
+
+- [`cosmian-kms-5.30.0-results.md`](interop/cosmian-kms-5.30.0-results.md):
+  what was measured, next to what Cosmian's README claims. Generated.
+- [`cosmian-kms-5.30.0-discrepancies.md`](interop/cosmian-kms-5.30.0-discrepancies.md):
+  each difference, the evidence, what the standard says and whose it is.
+- [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
+  what the library could change for this server, and what to report instead.
+
+It runs with the same variables as `tests/interop.rs`:
+`cargo test -p kmipkit --test cosmian -- --ignored --nocapture` (about five
+minutes; it rewrites the results document).
+
 ## Marking code written for a server
 
 Code that exists only because a particular server (or device) behaves
@@ -104,9 +122,9 @@ the specification, and what the library does about it:
 |---|---|---|
 | A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. | `client/mod.rs` |
 | In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
-| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name, which the server accepts. | `spec/mod.rs` |
+| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. **The server rejects every normalized name that has an underscore** (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md), open. | `spec/mod.rs` |
 | The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
-| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | **Open: nothing yet.** `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason. To be decided with the full report in `docs/interop/`. | none |
+| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | **Open: nothing yet.** `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason. To be decided with the full report: discrepancy D2 of [the discrepancies](interop/cosmian-kms-5.30.0-discrepancies.md), options in [the changes document](interop/cosmian-kms-5.30.0-interop-changes.md). | none |
 
 Not exercised yet against this server: key pairs, signatures, MAC,
 certificates, attribute changes, *Export*/*Import*, *Re-key*, split keys.
