@@ -8,24 +8,60 @@ checks that the code agrees with itself is of little value.
 
 | Level | What it checks | Where |
 |---|---|---|
-| Unit tests | Small pieces of logic, edge cases, error paths. | `#[cfg(test)] mod tests` next to the code. |
-| OASIS test vectors | Encoding of real KMIP messages from the official test cases. | `crates/kmipkit/tests/` with vectors in `tests/vectors/oasis/` (planned). |
+| Unit tests | Small pieces of logic, edge cases, error paths. | `#[cfg(test)] mod tests` next to the code, or a `tests.rs` beside the module. |
+| Specification examples | The encoding examples printed in the Profiles. | `crates/kmipkit/tests/profiles_examples.rs` |
+| OASIS test vectors | Encoding of real KMIP messages from the official test cases. | `crates/kmipkit/tests/oasis_vectors.rs`, vectors in `tests/vectors/oasis/` |
 | Transport tests | TLS and HTTPS against an OpenSSL server on localhost. | `crates/kmipkit/tests/` (planned). |
 | Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
 
+## Specification examples
+
+`profiles_examples.rs` copies, verbatim, every XML and JSON example of KMIP
+Profiles §5.4.1 and §5.5.1 (identical in 2.0, 2.1 and 3.0). All spellings of an
+example must decode to the same item. Two examples are deliberately expected to
+fail: a KMIP 1.x tag (`PrivateKeyTemplateAttribute`) and a vendor tag known only
+by name (`WELL_KNOWN_EXTENSION`).
+
+The examples contain two mistakes, recorded in the test:
+
+- the JSON *Structure* example repeats `ProtocolVersionMajor`;
+- the *Date-Time* examples `0x000000003a505520` and
+  `2001-01-01T10:00:00+10:00` are presented as the same value, but are ten
+  hours apart (`0x3a505520` is 2001-01-01T10:00:00Z).
+
 ## OASIS test vectors
 
-The KMIP Profiles and Test Cases documents ship with several hundred XML files,
-each a sequence of request and response messages. They will be used to check:
+The KMIP Profiles and Test Cases documents ship with 609 XML files (2.0, 2.1 and
+3.0), each a sequence of request and response messages; they are copied
+unchanged in `tests/vectors/oasis/` (provenance in its README).
+`oasis_vectors.rs` checks every message:
 
-1. **Round trip:** XML → TTLV → XML and XML → TTLV → JSON → TTLV give the same
-   message.
-2. **Typed model:** each message decodes into the typed `protocol` model and
-   re-encodes to the same TTLV.
+1. the XML decoder reads it;
+2. writing it back as XML gives the same elements, types and values (hex case
+   and the order of mask bits aside);
+3. it survives TTLV, XML and JSON round trips unchanged.
 
-Some vectors use placeholders (values that depend on the server) or names that
-contradict the specification. Expected differences are listed explicitly in a
-manifest file with the reason; a vector is never skipped silently.
+When the `protocol` layer exists (step 5 of the build order), a fourth check
+follows: each message decodes into the typed model and re-encodes to the same
+TTLV.
+
+Values that depend on the server are placeholders. Text placeholders
+(`$UNIQUE_IDENTIFIER_0`) are valid as they are; `$NOW`, `$NOW±N` and Byte String
+placeholders (`$KEY_MATERIAL`) are replaced with fixed values before decoding.
+
+### Known deviations
+
+A vector is never skipped silently. Messages that use names the specification
+does not define must fail with an error listed in `KNOWN_DEVIATIONS`, and every
+listed error must still occur:
+
+| Error | Files | Why |
+|---|---|---|
+| `unknown value "NotAuthorized"` | `TC-DLOGIN-*-20/21` | Result Reason `0x39` is spelled *Not Authorised* in 2.0, 2.1 and 3.0. |
+| `unknown mask bit "ContentCommitment"` | `TC-CERTATTR-1-*`, `TC-PKCS12-*` | Cryptographic Usage Mask `0x40` was *Content Commitment* in KMIP 1.x; it is reserved since 2.0. |
+| PKCS#11 names (`C_Initialize`, ...) | `PKCS11-M-1-*` | PKCS#11 function names come from the PKCS#11 standard, not from KMIP tables, so they must be written in hexadecimal. |
+
+Today 7,411 of 7,460 messages pass and 49 are known deviations.
 
 ## Rules
 

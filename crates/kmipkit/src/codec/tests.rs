@@ -1,0 +1,346 @@
+//! Unit tests of the XML and JSON codecs. Tag literals are allowed here: they
+//! are test data in the wire format.
+
+mod values {
+    use crate::codec::*;
+    use crate::spec::{ItemType, Tag};
+    use crate::ttlv::{TagId, Value};
+
+    #[test]
+    fn tags_parse_from_names_and_hex() {
+        assert_eq!(parse_tag("ActivationDate"), Ok(Tag::ActivationDate.into()));
+        assert_eq!(parse_tag("0x420001"), Ok(Tag::ActivationDate.into()));
+        assert_eq!(parse_tag("0x540001").map(TagId::raw), Ok(0x54_0001));
+        assert!(parse_tag("0x000001").is_err(), "unused range");
+        assert!(parse_tag("0x4200011").is_err(), "seven digits");
+        assert!(parse_tag("NoSuchTag").is_err());
+    }
+
+    #[test]
+    fn masks_use_names_and_keep_unknown_bits() {
+        let tag = TagId::from(Tag::CryptographicUsageMask);
+        let value =
+            value_from_text(tag, ItemType::Integer, "Encrypt Decrypt", Syntax::Xml).unwrap();
+        assert_eq!(value, Value::Integer(0x0C));
+        assert_eq!(value_text(tag, &value, Syntax::Xml), "Encrypt Decrypt");
+        assert_eq!(value_text(tag, &value, Syntax::Json), "Encrypt|Decrypt");
+
+        let odd = Value::Integer(0x8000_0004u32 as i32);
+        let text = value_text(tag, &odd, Syntax::Json);
+        assert_eq!(text, "Encrypt|0x80000000");
+        assert_eq!(
+            value_from_text(tag, ItemType::Integer, &text, Syntax::Json),
+            Ok(odd)
+        );
+
+        assert_eq!(value_text(tag, &Value::Integer(0), Syntax::Xml), "0");
+    }
+
+    #[test]
+    fn enumerations_fall_back_to_hex() {
+        let tag = TagId::from(Tag::ObjectType);
+        assert_eq!(enumeration_text(tag, 2), "SymmetricKey");
+        assert_eq!(enumeration_text(tag, 0x8000_0001), "0x80000001");
+        let vendor = TagId::new(0x54_0001).unwrap();
+        assert_eq!(enumeration_text(vendor, 2), "0x00000002");
+        assert!(
+            value_from_text(vendor, ItemType::Enumeration, "SymmetricKey", Syntax::Xml).is_err()
+        );
+        assert_eq!(
+            value_from_text(vendor, ItemType::Enumeration, "0x00000002", Syntax::Xml),
+            Ok(Value::Enumeration(2))
+        );
+    }
+
+    #[test]
+    fn big_integers_are_sign_extended() {
+        assert_eq!(sign_extended(&[0x01]), [0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(
+            sign_extended(&[0x80]),
+            [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x80]
+        );
+        assert_eq!(sign_extended(&[]), [0; 8]);
+        assert_eq!(sign_extended(&[1; 8]), [1; 8]);
+    }
+
+    #[test]
+    fn invalid_text_is_rejected() {
+        let tag = TagId::from(Tag::CryptographicLength);
+        for (ty, text) in [
+            (ItemType::Integer, "12x"),
+            (ItemType::Integer, "0x123456789"),
+            (ItemType::LongInteger, "1.5"),
+            (ItemType::BigInteger, "abc"),
+            (ItemType::Boolean, "yes"),
+            (ItemType::ByteString, "0x00"),
+            (ItemType::DateTime, "2001-01-01T00:00:00"),
+            (ItemType::Interval, "-1"),
+            (ItemType::Structure, ""),
+        ] {
+            assert!(
+                value_from_text(tag, ty, text, Syntax::Xml).is_err(),
+                "{ty:?} {text:?}"
+            );
+        }
+    }
+}
+
+mod xml {
+    use crate::codec::xml::*;
+    use crate::spec::Tag;
+    use crate::ttlv::{Limits, TagId, Ttlv, Value};
+
+    fn sample() -> Ttlv {
+        Ttlv::structure(
+            Tag::RequestMessage,
+            vec![
+                Ttlv::structure(
+                    Tag::ProtocolVersion,
+                    vec![
+                        Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(2)),
+                        Ttlv::new(Tag::ProtocolVersionMinor, Value::Integer(1)),
+                    ],
+                ),
+                Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(0x0C)),
+                Ttlv::new(Tag::ActivationDate, Value::DateTime(0x3A50_5520)),
+                Ttlv::new(Tag::Modulus, Value::BigInteger(vec![0xFF; 8])),
+                Ttlv::new(Tag::KeyMaterial, Value::ByteString(vec![0xDE, 0xAD])),
+                Ttlv::new(Tag::Name, Value::TextString("a<b & \"c\"\n".into())),
+                Ttlv::new(TagId::new(0x54_0001).unwrap(), Value::Enumeration(7)),
+                Ttlv::structure(TagId::new(0x54_0002).unwrap(), vec![]),
+            ],
+        )
+    }
+
+    #[test]
+    fn encodes_readably() {
+        let expected = "\
+<RequestMessage>
+  <ProtocolVersion>
+    <ProtocolVersionMajor type=\"Integer\" value=\"2\"/>
+    <ProtocolVersionMinor type=\"Integer\" value=\"1\"/>
+  </ProtocolVersion>
+  <CryptographicUsageMask type=\"Integer\" value=\"Encrypt Decrypt\"/>
+  <ActivationDate type=\"DateTime\" value=\"2001-01-01T10:00:00+00:00\"/>
+  <Modulus type=\"BigInteger\" value=\"FFFFFFFFFFFFFFFF\"/>
+  <KeyMaterial type=\"ByteString\" value=\"DEAD\"/>
+  <Name type=\"TextString\" value=\"a&lt;b &amp; &quot;c&quot;&#xA;\"/>
+  <TTLV tag=\"0x540001\" type=\"Enumeration\" value=\"0x00000007\"/>
+  <TTLV tag=\"0x540002\"/>
+</RequestMessage>
+";
+        assert_eq!(encode(&sample()).unwrap(), expected);
+    }
+
+    #[test]
+    fn round_trips() {
+        let item = sample();
+        assert_eq!(decode(&encode(&item).unwrap()), Ok(item));
+    }
+
+    #[test]
+    fn accepts_every_tag_form_and_the_namespace() {
+        let text = r#"<RequestMessage xmlns="urn:oasis:tc:kmip:xmlns">
+            <!-- a comment -->
+            <x420001 type="DateTime" value="0x000000003A505520"/>
+            <TTLV tag="0x420001" name="ActivationDate" type="DateTime" value="2001-01-01T20:00:00+10:00"/>
+            <TTLV name="ActivationDate" type="DateTime" value="2001-01-01T10:00:00.999Z"/>
+            <X540001 type="Integer" value="-1"/>
+        </RequestMessage>"#;
+        let item = decode(text).unwrap();
+        let date = Ttlv::new(Tag::ActivationDate, Value::DateTime(0x3A50_5520));
+        assert_eq!(item.children()[..3], [date.clone(), date.clone(), date]);
+        assert_eq!(
+            item.children()[3],
+            Ttlv::new(TagId::new(0x54_0001).unwrap(), Value::Integer(-1))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_documents() {
+        for (text, path) in [
+            ("<NoSuchTag/>", "NoSuchTag"),
+            ("<x000001/>", "x000001"),
+            ("<Name type=\"TextString\"/>", "Name"),
+            ("<Name type=\"Text\" value=\"\"/>", "Name"),
+            ("<Name type=\"TextString\" value=\"\" extra=\"1\"/>", "Name"),
+            ("<Name value=\"x\"/>", "Name"),
+            ("<Name>text</Name>", "Name"),
+            (
+                "<Name type=\"TextString\" value=\"\"><Name/></Name>",
+                "Name",
+            ),
+            ("<a:Name xmlns:a=\"urn:other\"/>", "Name"),
+            ("<TTLV tag=\"0x420001\" name=\"Name\"/>", "TTLV"),
+            (
+                "<Name><ObjectType type=\"Enumeration\" value=\"Nope\"/></Name>",
+                "Name/ObjectType",
+            ),
+        ] {
+            let err = decode(text).unwrap_err();
+            assert_eq!(err.path, path, "{text}: {err}");
+        }
+        assert!(decode("<Name").is_err());
+        assert!(decode("<!DOCTYPE x [<!ENTITY e \"e\">]><Name/>").is_err());
+    }
+
+    #[test]
+    fn enforces_limits() {
+        let limits = Limits {
+            max_message_size: 1024,
+            max_depth: 2,
+        };
+        assert!(decode_with("<RequestMessage><BatchItem/></RequestMessage>", &limits).is_ok());
+        let deep = "<RequestMessage><BatchItem><RequestPayload/></BatchItem></RequestMessage>";
+        assert_eq!(
+            decode_with(deep, &limits).unwrap_err().path,
+            "RequestMessage/BatchItem/RequestPayload"
+        );
+        let big = format!("<Name type=\"TextString\" value=\"{}\"/>", "a".repeat(1024));
+        assert!(decode_with(&big, &limits).is_err());
+
+        let mut item = Ttlv::structure(Tag::RequestMessage, vec![]);
+        for _ in 0..Limits::default().max_depth {
+            item = Ttlv::structure(Tag::RequestMessage, vec![item]);
+        }
+        assert!(encode(&item).is_err());
+    }
+
+    #[test]
+    fn rejects_unwritable_characters() {
+        let item = Ttlv::new(Tag::Name, Value::TextString("\u{1}".into()));
+        assert!(encode(&item).is_err());
+    }
+}
+
+mod json {
+    use crate::codec::json::*;
+    use crate::spec::Tag;
+    use crate::ttlv::{Limits, TagId, Ttlv, Value};
+
+    fn sample() -> Ttlv {
+        Ttlv::structure(
+            Tag::RequestMessage,
+            vec![
+                Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(2)),
+                Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(0x0C)),
+                Ttlv::new(Tag::UsageLimitsTotal, Value::LongInteger(1 << 60)),
+                Ttlv::new(Tag::UsageLimitsCount, Value::LongInteger(-5)),
+                Ttlv::new(
+                    Tag::Modulus,
+                    Value::BigInteger(vec![0, 0, 0, 0, 0, 0, 0, 1]),
+                ),
+                Ttlv::new(Tag::Sensitive, Value::Boolean(true)),
+                Ttlv::new(Tag::ActivationDate, Value::DateTime(0x3A50_5520)),
+                Ttlv::new(Tag::Name, Value::TextString("\"quoted\"\n".into())),
+                Ttlv::new(TagId::new(0x54_0001).unwrap(), Value::Enumeration(7)),
+                Ttlv::structure(TagId::new(0x54_0002).unwrap(), vec![]),
+            ],
+        )
+    }
+
+    #[test]
+    fn encodes_compactly() {
+        let expected = concat!(
+            r#"{"tag":"RequestMessage","value":["#,
+            r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":2},"#,
+            r#"{"tag":"CryptographicUsageMask","type":"Integer","value":"Encrypt|Decrypt"},"#,
+            r#"{"tag":"UsageLimitsTotal","type":"LongInteger","value":"0x1000000000000000"},"#,
+            r#"{"tag":"UsageLimitsCount","type":"LongInteger","value":-5},"#,
+            r#"{"tag":"Modulus","type":"BigInteger","value":"0x0000000000000001"},"#,
+            r#"{"tag":"Sensitive","type":"Boolean","value":true},"#,
+            r#"{"tag":"ActivationDate","type":"DateTime","value":"2001-01-01T10:00:00+00:00"},"#,
+            r#"{"tag":"Name","type":"TextString","value":"\"quoted\"\n"},"#,
+            r#"{"tag":"0x540001","type":"Enumeration","value":"0x00000007"},"#,
+            r#"{"tag":"0x540002","value":[]}"#,
+            "]}"
+        );
+        assert_eq!(encode(&sample()).unwrap(), expected);
+    }
+
+    #[test]
+    fn round_trips() {
+        let item = sample();
+        assert_eq!(decode(&encode(&item).unwrap()), Ok(item));
+    }
+
+    #[test]
+    fn accepts_alternative_forms() {
+        let text = r#"{"tag":"0x420078","name":"RequestMessage","value":[
+            {"tag":"ProtocolVersionMajor","type":"Integer","value":"0x00000002"},
+            {"tag":"CryptographicUsageMask","type":"Integer","value":"Encrypt | 0x00000008"},
+            {"tag":"ObjectType","type":"Enumeration","value":2},
+            {"tag":"Sensitive","type":"Boolean","value":"0x0000000000000001"},
+            {"tag":"ActivationDate","type":"DateTime","value":"0x000000003A505520"},
+            {"tag":"BatchItem","value":null},
+            {"tag":"BatchItem"}
+        ]}"#;
+        let item = decode(text).unwrap();
+        assert_eq!(
+            item.children(),
+            [
+                Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(2)),
+                Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(0x0C)),
+                Ttlv::new(Tag::ObjectType, Value::Enumeration(2)),
+                Ttlv::new(Tag::Sensitive, Value::Boolean(true)),
+                Ttlv::new(Tag::ActivationDate, Value::DateTime(0x3A50_5520)),
+                Ttlv::structure(Tag::BatchItem, vec![]),
+                Ttlv::structure(Tag::BatchItem, vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_documents() {
+        for (text, path) in [
+            (r#"[]"#, ""),
+            (r#"{"type":"Integer","value":1}"#, ""),
+            (r#"{"tag":"NoSuchTag"}"#, ""),
+            (r#"{"tag":"Name","type":"TextString"}"#, "Name"),
+            (r#"{"tag":"Name","type":"TextString","value":1}"#, "Name"),
+            (
+                r#"{"tag":"Name","type":"TextString","value":"","extra":1}"#,
+                "Name",
+            ),
+            (r#"{"tag":"0x420001","name":"Name"}"#, "ActivationDate"),
+            (
+                r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":1.5}"#,
+                "ProtocolVersionMajor",
+            ),
+            (
+                r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":4294967296}"#,
+                "ProtocolVersionMajor",
+            ),
+            (r#"{"tag":"BatchItem","value":{}}"#, "BatchItem"),
+            (
+                r#"{"tag":"BatchItem","value":[{"tag":"Sensitive","type":"Boolean","value":1}]}"#,
+                "BatchItem/Sensitive",
+            ),
+        ] {
+            let err = decode(text).unwrap_err();
+            assert_eq!(err.path, path, "{text}: {err}");
+        }
+        assert!(decode("{").is_err());
+    }
+
+    #[test]
+    fn enforces_limits() {
+        let limits = Limits {
+            max_message_size: 1024,
+            max_depth: 1,
+        };
+        assert!(decode_with(r#"{"tag":"BatchItem"}"#, &limits).is_ok());
+        assert!(
+            decode_with(
+                r#"{"tag":"BatchItem","value":[{"tag":"BatchItem"}]}"#,
+                &limits
+            )
+            .is_err()
+        );
+        let big = format!(
+            r#"{{"tag":"Name","type":"TextString","value":"{}"}}"#,
+            "a".repeat(1024)
+        );
+        assert!(decode_with(&big, &limits).is_err());
+    }
+}

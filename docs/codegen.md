@@ -68,7 +68,14 @@ Rust type ([decision 0004](decisions/0004-generic-enums-with-version-metadata.md
   *Extensions* row;
 - every enumeration becomes an `enum` implementing `spec::Enumeration`;
 - every mask becomes a `struct` implementing `spec::Mask`, with one constant per
-  bit.
+  bit;
+- `tag_values.rs` maps each tag whose values are enumeration or mask entries
+  to that table, for the XML and JSON encodings. The table is the one with the
+  same name as the tag, unless `TAG_VALUE_OVERRIDES` in `codegen.rs` says
+  otherwise: some tags reuse another table (*Mask Generator Hashing
+  Algorithm* uses *Hashing Algorithm*; the 3.0 link attributes use *Unique
+  Identifier*). Each override cites the sentence of the specification it
+  comes from, and an override naming an unknown tag or table is an error.
 
 Every entry carries a `VersionSet` with the versions whose table lists it.
 `(Reserved)`, `(Unused)` and `Extensions` rows are not entries. Each generated
@@ -78,7 +85,7 @@ Generation fails, instead of guessing, if:
 
 - one value has different names in different versions;
 - a value is malformed, or a mask value is not a single bit;
-- two names produce the same Rust identifier.
+- two names produce the same Rust identifier or the same wire name.
 
 ### Identifiers
 
@@ -97,16 +104,35 @@ Specification names become Rust names with fixed rules
 A name that cannot follow the rules (only `3DES`, which starts with a digit)
 has an explicit entry in `OVERRIDES` in that file.
 
+### Wire names
+
+The XML and JSON encodings name tags, item types, enumeration values and mask
+bits with the normalization of KMIP Profiles §5.4.1.1, implemented by
+`ident::wire_name` and stored in every entry (`Entry::wire_name`):
+
+| Name in the specification | Wire name |
+|---|---|
+| `Symmetric Key` | `SymmetricKey` |
+| `3DES` (leading digits move to the end of the word) | `DES3` |
+| `SHA-256` | `SHA_256` |
+| `PKCS#11 Function` | `PKCS_11Function` |
+| `IV/Counter/Nonce` | `IVCounterNonce` |
+| `Polynomial Sharing GF (2^8)` | `PolynomialSharingGF2_8` |
+
+Rust names and wire names are separate on purpose: Rust names follow Rust
+conventions (`IvCounterNonce`), wire names follow the Profiles exactly.
+
 ## Known gaps in the source documents
 
 These are not corrected, because the specification is consistent with itself
 on them; they are recorded for the encoding work:
 
-- Some OASIS test vectors use names that the specification does not define:
-  `ResultReason=NotAuthorized`, `CryptographicUsageMask=ContentCommitment`,
-  `CryptographicAlgorithm=DES3` (the table says `3DES`).
+- Some OASIS test vectors use names that the specification does not define
+  (`ResultReason=NotAuthorized`, `CryptographicUsageMask=ContentCommitment`);
+  see [testing.md](testing.md#known-deviations).
 - PKCS#11 function and return-code names used by the PKCS#11 operation are
   defined by the PKCS#11 standard, not by KMIP, and are not in these tables.
+  Their values are written in hexadecimal.
 - The *Tag Enumeration* table of KMIP 3.0 names tag `0x420192`
   *Derivation Object Link*, while its §4.35.5 says *Derivation Base Object
   Link*. The table name is used.

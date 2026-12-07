@@ -51,22 +51,22 @@ impl Mask for CryptographicUsageMask {
     const SPEC_NAME: &'static str = "Cryptographic Usage Mask";
     #[rustfmt::skip] // one line per specification row
     const FLAGS: &'static [Entry<Self>] = &[
-        Entry { item: Self::SIGN, value: 0x0000_0001, name: "Sign", versions: VersionSet::ALL },
-        Entry { item: Self::VERIFY, value: 0x0000_0002, name: "Verify", versions: VersionSet::ALL },
-        Entry { item: Self::ENCRYPT, value: 0x0000_0004, name: "Encrypt", versions: VersionSet::ALL },
-        Entry { item: Self::DECRYPT, value: 0x0000_0008, name: "Decrypt", versions: VersionSet::ALL },
-        Entry { item: Self::WRAP_KEY, value: 0x0000_0010, name: "Wrap Key", versions: VersionSet::ALL },
-        Entry { item: Self::UNWRAP_KEY, value: 0x0000_0020, name: "Unwrap Key", versions: VersionSet::ALL },
-        Entry { item: Self::MAC_GENERATE, value: 0x0000_0080, name: "MAC Generate", versions: VersionSet::ALL },
-        Entry { item: Self::MAC_VERIFY, value: 0x0000_0100, name: "MAC Verify", versions: VersionSet::ALL },
-        Entry { item: Self::DERIVE_KEY, value: 0x0000_0200, name: "Derive Key", versions: VersionSet::ALL },
-        Entry { item: Self::KEY_AGREEMENT, value: 0x0000_0800, name: "Key Agreement", versions: VersionSet::ALL },
-        Entry { item: Self::CERTIFICATE_SIGN, value: 0x0000_1000, name: "Certificate Sign", versions: VersionSet::ALL },
-        Entry { item: Self::CRL_SIGN, value: 0x0000_2000, name: "CRL Sign", versions: VersionSet::ALL },
-        Entry { item: Self::AUTHENTICATE, value: 0x0010_0000, name: "Authenticate", versions: VersionSet::ALL },
-        Entry { item: Self::UNRESTRICTED, value: 0x0020_0000, name: "Unrestricted", versions: VersionSet::ALL },
-        Entry { item: Self::FPE_ENCRYPT, value: 0x0040_0000, name: "FPE Encrypt", versions: VersionSet::ALL },
-        Entry { item: Self::FPE_DECRYPT, value: 0x0080_0000, name: "FPE Decrypt", versions: VersionSet::ALL },
+        Entry { item: Self::SIGN, value: 0x0000_0001, name: "Sign", wire_name: "Sign", versions: VersionSet::ALL },
+        Entry { item: Self::VERIFY, value: 0x0000_0002, name: "Verify", wire_name: "Verify", versions: VersionSet::ALL },
+        Entry { item: Self::ENCRYPT, value: 0x0000_0004, name: "Encrypt", wire_name: "Encrypt", versions: VersionSet::ALL },
+        Entry { item: Self::DECRYPT, value: 0x0000_0008, name: "Decrypt", wire_name: "Decrypt", versions: VersionSet::ALL },
+        Entry { item: Self::WRAP_KEY, value: 0x0000_0010, name: "Wrap Key", wire_name: "WrapKey", versions: VersionSet::ALL },
+        Entry { item: Self::UNWRAP_KEY, value: 0x0000_0020, name: "Unwrap Key", wire_name: "UnwrapKey", versions: VersionSet::ALL },
+        Entry { item: Self::MAC_GENERATE, value: 0x0000_0080, name: "MAC Generate", wire_name: "MACGenerate", versions: VersionSet::ALL },
+        Entry { item: Self::MAC_VERIFY, value: 0x0000_0100, name: "MAC Verify", wire_name: "MACVerify", versions: VersionSet::ALL },
+        Entry { item: Self::DERIVE_KEY, value: 0x0000_0200, name: "Derive Key", wire_name: "DeriveKey", versions: VersionSet::ALL },
+        Entry { item: Self::KEY_AGREEMENT, value: 0x0000_0800, name: "Key Agreement", wire_name: "KeyAgreement", versions: VersionSet::ALL },
+        Entry { item: Self::CERTIFICATE_SIGN, value: 0x0000_1000, name: "Certificate Sign", wire_name: "CertificateSign", versions: VersionSet::ALL },
+        Entry { item: Self::CRL_SIGN, value: 0x0000_2000, name: "CRL Sign", wire_name: "CRLSign", versions: VersionSet::ALL },
+        Entry { item: Self::AUTHENTICATE, value: 0x0010_0000, name: "Authenticate", wire_name: "Authenticate", versions: VersionSet::ALL },
+        Entry { item: Self::UNRESTRICTED, value: 0x0020_0000, name: "Unrestricted", wire_name: "Unrestricted", versions: VersionSet::ALL },
+        Entry { item: Self::FPE_ENCRYPT, value: 0x0040_0000, name: "FPE Encrypt", wire_name: "FPEEncrypt", versions: VersionSet::ALL },
+        Entry { item: Self::FPE_DECRYPT, value: 0x0080_0000, name: "FPE Decrypt", wire_name: "FPEDecrypt", versions: VersionSet::ALL },
     ];
 
     fn from_bits(bits: u32) -> Self {
@@ -96,8 +96,8 @@ impl Mask for ObjectClassMask {
     const SPEC_NAME: &'static str = "Object Class Mask";
     #[rustfmt::skip] // one line per specification row
     const FLAGS: &'static [Entry<Self>] = &[
-        Entry { item: Self::USER, value: 0x0000_0001, name: "User", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SYSTEM, value: 0x0000_0002, name: "System", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::USER, value: 0x0000_0001, name: "User", wire_name: "User", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SYSTEM, value: 0x0000_0002, name: "System", wire_name: "System", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn from_bits(bits: u32) -> Self {
@@ -151,20 +151,20 @@ impl Mask for ProtectionStorageMask {
     const SPEC_NAME: &'static str = "Protection Storage Mask";
     #[rustfmt::skip] // one line per specification row
     const FLAGS: &'static [Entry<Self>] = &[
-        Entry { item: Self::SOFTWARE, value: 0x0000_0001, name: "Software", versions: VersionSet::ALL },
-        Entry { item: Self::HARDWARE, value: 0x0000_0002, name: "Hardware", versions: VersionSet::ALL },
-        Entry { item: Self::ON_PROCESSOR, value: 0x0000_0004, name: "On Processor", versions: VersionSet::ALL },
-        Entry { item: Self::ON_SYSTEM, value: 0x0000_0008, name: "On System", versions: VersionSet::ALL },
-        Entry { item: Self::OFF_SYSTEM, value: 0x0000_0010, name: "Off System", versions: VersionSet::ALL },
-        Entry { item: Self::HYPERVISOR, value: 0x0000_0020, name: "Hypervisor", versions: VersionSet::ALL },
-        Entry { item: Self::OPERATING_SYSTEM, value: 0x0000_0040, name: "Operating System", versions: VersionSet::ALL },
-        Entry { item: Self::CONTAINER, value: 0x0000_0080, name: "Container", versions: VersionSet::ALL },
-        Entry { item: Self::ON_PREMISES, value: 0x0000_0100, name: "On Premises", versions: VersionSet::ALL },
-        Entry { item: Self::OFF_PREMISES, value: 0x0000_0200, name: "Off Premises", versions: VersionSet::ALL },
-        Entry { item: Self::SELF_MANAGED, value: 0x0000_0400, name: "Self Managed", versions: VersionSet::ALL },
-        Entry { item: Self::OUTSOURCED, value: 0x0000_0800, name: "Outsourced", versions: VersionSet::ALL },
-        Entry { item: Self::VALIDATED, value: 0x0000_1000, name: "Validated", versions: VersionSet::ALL },
-        Entry { item: Self::SAME_JURISDICTION, value: 0x0000_2000, name: "Same Jurisdiction", versions: VersionSet::ALL },
+        Entry { item: Self::SOFTWARE, value: 0x0000_0001, name: "Software", wire_name: "Software", versions: VersionSet::ALL },
+        Entry { item: Self::HARDWARE, value: 0x0000_0002, name: "Hardware", wire_name: "Hardware", versions: VersionSet::ALL },
+        Entry { item: Self::ON_PROCESSOR, value: 0x0000_0004, name: "On Processor", wire_name: "OnProcessor", versions: VersionSet::ALL },
+        Entry { item: Self::ON_SYSTEM, value: 0x0000_0008, name: "On System", wire_name: "OnSystem", versions: VersionSet::ALL },
+        Entry { item: Self::OFF_SYSTEM, value: 0x0000_0010, name: "Off System", wire_name: "OffSystem", versions: VersionSet::ALL },
+        Entry { item: Self::HYPERVISOR, value: 0x0000_0020, name: "Hypervisor", wire_name: "Hypervisor", versions: VersionSet::ALL },
+        Entry { item: Self::OPERATING_SYSTEM, value: 0x0000_0040, name: "Operating System", wire_name: "OperatingSystem", versions: VersionSet::ALL },
+        Entry { item: Self::CONTAINER, value: 0x0000_0080, name: "Container", wire_name: "Container", versions: VersionSet::ALL },
+        Entry { item: Self::ON_PREMISES, value: 0x0000_0100, name: "On Premises", wire_name: "OnPremises", versions: VersionSet::ALL },
+        Entry { item: Self::OFF_PREMISES, value: 0x0000_0200, name: "Off Premises", wire_name: "OffPremises", versions: VersionSet::ALL },
+        Entry { item: Self::SELF_MANAGED, value: 0x0000_0400, name: "Self Managed", wire_name: "SelfManaged", versions: VersionSet::ALL },
+        Entry { item: Self::OUTSOURCED, value: 0x0000_0800, name: "Outsourced", wire_name: "Outsourced", versions: VersionSet::ALL },
+        Entry { item: Self::VALIDATED, value: 0x0000_1000, name: "Validated", wire_name: "Validated", versions: VersionSet::ALL },
+        Entry { item: Self::SAME_JURISDICTION, value: 0x0000_2000, name: "Same Jurisdiction", wire_name: "SameJurisdiction", versions: VersionSet::ALL },
     ];
 
     fn from_bits(bits: u32) -> Self {
@@ -196,9 +196,9 @@ impl Mask for StorageStatusMask {
     const SPEC_NAME: &'static str = "Storage Status Mask";
     #[rustfmt::skip] // one line per specification row
     const FLAGS: &'static [Entry<Self>] = &[
-        Entry { item: Self::ON_LINE_STORAGE, value: 0x0000_0001, name: "On-line storage", versions: VersionSet::ALL },
-        Entry { item: Self::ARCHIVAL_STORAGE, value: 0x0000_0002, name: "Archival storage", versions: VersionSet::ALL },
-        Entry { item: Self::DESTROYED_STORAGE, value: 0x0000_0004, name: "Destroyed storage", versions: VersionSet::ALL },
+        Entry { item: Self::ON_LINE_STORAGE, value: 0x0000_0001, name: "On-line storage", wire_name: "OnLineStorage", versions: VersionSet::ALL },
+        Entry { item: Self::ARCHIVAL_STORAGE, value: 0x0000_0002, name: "Archival storage", wire_name: "ArchivalStorage", versions: VersionSet::ALL },
+        Entry { item: Self::DESTROYED_STORAGE, value: 0x0000_0004, name: "Destroyed storage", wire_name: "DestroyedStorage", versions: VersionSet::ALL },
     ];
 
     fn from_bits(bits: u32) -> Self {

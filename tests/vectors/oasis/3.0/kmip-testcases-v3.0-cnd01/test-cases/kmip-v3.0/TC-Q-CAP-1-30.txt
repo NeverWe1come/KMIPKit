@@ -1,0 +1,51 @@
+<KMIP>
+<!--
+  Return a list of responses indicating the server does not want to
+  provide details as to its specific capabilities.
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-Q-CAP-1-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <RequestPayload>
+      <QueryFunction type="Enumeration" value="QueryCapabilities"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <CapabilityInformation>
+        <StreamingCapability type="Boolean" value="false"/>
+        <AsynchronousCapability type="Boolean" value="false"/>
+        <AttestationCapability type="Boolean" value="false"/>
+        <BatchUndoCapability type="Boolean" value="true"/>
+        <BatchContinueCapability type="Boolean" value="true"/>
+        <UnwrapMode type="Enumeration" value="Unspecified"/>
+        <DestroyAction type="Enumeration" value="Unspecified"/>
+        <ShreddingAlgorithm type="Enumeration" value="Unspecified"/>
+        <RNGMode type="Enumeration" value="Unspecified"/>
+	<QuantumSafeCapability type="Boolean" value="false"/>
+      </CapabilityInformation>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>

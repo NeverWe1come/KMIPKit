@@ -1,0 +1,48 @@
+<KMIP>
+<!--
+  Return the typical list of Credential Types supported
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-Q-CRED-1-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <RequestPayload>
+      <QueryFunction type="Enumeration" value="QueryCredentialInformation"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <CredentialInformation>
+        <CredentialType type="Enumeration" value="UsernameAndPassword"/>
+        <CredentialType type="Enumeration" value="Device"/>
+        <CredentialType type="Enumeration" value="OneTimePassword"/>
+        <CredentialType type="Enumeration" value="HashedPassword"/>
+        <CredentialType type="Enumeration" value="Ticket"/>
+        <CredentialType type="Enumeration" value="Password"/>
+        <CredentialType type="Enumeration" value="Certificate"/>
+      </CredentialInformation>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>
+

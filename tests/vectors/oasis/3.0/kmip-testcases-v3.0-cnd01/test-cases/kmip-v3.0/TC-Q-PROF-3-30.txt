@@ -1,0 +1,65 @@
+<KMIP>
+<!--
+  Return details of the server claimed supported profiles.
+  This example shows a server returning Server URI and Port values for HTTPS
+  usage
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-Q-PROF-3-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <RequestPayload>
+      <QueryFunction type="Enumeration" value="QueryProfiles"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="BaselineServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="HTTPSServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+        <ServerURI type="TextString" value="https://SERVER-NAME:5696/kmip"/>
+        <ServerPort type="Integer" value="65524"/>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="XMLServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+        <ServerURI type="TextString" value="https://SERVER-NAME:5696/kmip"/>
+        <ServerPort type="Integer" value="5696"/>
+      </ProfileInformation>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>

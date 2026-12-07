@@ -27,8 +27,11 @@ use crate::version::{Version, VersionSet};
 mod generated {
     pub mod enumerations;
     pub mod masks;
+    pub mod tag_values;
     pub mod tags;
 }
+
+pub(crate) use generated::tag_values::tag_values;
 
 pub use generated::enumerations::*;
 pub use generated::masks::*;
@@ -43,6 +46,9 @@ pub struct Entry<T: 'static> {
     pub value: u32,
     /// The name as written in the specification, e.g. `"Symmetric Key"`.
     pub name: &'static str,
+    /// The name used by the XML and JSON encodings, e.g. `"SymmetricKey"`
+    /// (KMIP Profiles §5.4.1.1, *Normalizing Names*).
+    pub wire_name: &'static str,
     /// The versions whose specification lists this row.
     pub versions: VersionSet,
 }
@@ -66,6 +72,11 @@ pub trait Enumeration: Copy + Eq + 'static {
     /// The name as written in the specification.
     fn name(self) -> &'static str {
         self.entry().name
+    }
+
+    /// The name used by the XML and JSON encodings, e.g. `"SymmetricKey"`.
+    fn wire_name(self) -> &'static str {
+        self.entry().wire_name
     }
 
     /// The versions in which this value is defined.
@@ -93,6 +104,14 @@ pub trait Enumeration: Copy + Eq + 'static {
         Self::ENTRIES
             .iter()
             .find(|e| e.name == name)
+            .map(|e| e.item)
+    }
+
+    /// The value with this XML/JSON name, e.g. `"SymmetricKey"`.
+    fn from_wire_name(name: &str) -> Option<Self> {
+        Self::ENTRIES
+            .iter()
+            .find(|e| e.wire_name == name)
             .map(|e| e.item)
     }
 }
@@ -152,6 +171,39 @@ pub trait Mask: Copy + Eq + 'static {
     }
 }
 
+/// How the values of a tag are named in the XML and JSON encodings: by an
+/// enumeration, or by the bits of a mask.
+#[derive(Clone, Copy)]
+pub(crate) enum TagValues {
+    /// The value is one enumeration value.
+    Enumeration(ValueNames),
+    /// The value is an Integer made of mask bits.
+    Mask(ValueNames),
+}
+
+/// Conversions between numeric values and XML/JSON names for one table.
+#[derive(Clone, Copy)]
+pub(crate) struct ValueNames {
+    /// The wire name of a value (of a single bit, for masks).
+    pub(crate) name_of: fn(u32) -> Option<&'static str>,
+    /// The value with a wire name.
+    pub(crate) value_of: fn(&str) -> Option<u32>,
+}
+
+pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
+    TagValues::Enumeration(ValueNames {
+        name_of: |v| T::from_value(v).map(Enumeration::wire_name),
+        value_of: |n| T::from_wire_name(n).map(Enumeration::value),
+    })
+}
+
+pub(crate) const fn mask_names<T: Mask>() -> TagValues {
+    TagValues::Mask(ValueNames {
+        name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.wire_name),
+        value_of: |n| T::FLAGS.iter().find(|f| f.wire_name == n).map(|f| f.value),
+    })
+}
+
 /// Implements the bitwise operators for a generated mask type.
 macro_rules! mask_operators {
     ($mask:ty) => {
@@ -205,6 +257,7 @@ pub(crate) mod tests {
             );
             assert_eq!(T::from_value(e.value), Some(e.item));
             assert_eq!(T::from_name(e.name), Some(e.item));
+            assert_eq!(T::from_wire_name(e.wire_name), Some(e.item));
             if i > 0 {
                 assert!(
                     entries[i - 1].value < e.value,

@@ -21,7 +21,7 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** `version`, `spec` and `ttlv` exist today. The rest is the plan, built in the
+> **Status:** `version`, `spec`, `ttlv` and `codec` exist today. The rest is the plan, built in the
 > order given at the end of this document.
 
 ## Layers
@@ -61,9 +61,25 @@ Open question for the `protocol` layer: whether key material (Byte Strings
 holding keys) should be wiped from memory when dropped.
 
 ### `codec`
-Converts between the TTLV tree and the JSON and XML encodings defined in the
-KMIP Profiles. Names come from the generated tables, so there is exactly one
-place that maps a tag to its JSON/XML name.
+Converts between the TTLV tree and the XML and JSON encodings defined in the
+KMIP Profiles (§5.4.1 and §5.5.1, the same in all three versions):
+`codec::xml` and `codec::json`, each with `encode`, `decode` and `decode_with`.
+
+- **Names** come from the generated tables (`wire_name`, `tag_values`), so
+  there is exactly one place that maps a tag or value to its XML/JSON name.
+  Tags and values without a name are written in hexadecimal, so every tree
+  converts without loss.
+- **Same tree as TTLV:** decoding XML, JSON or TTLV of one message gives equal
+  `Ttlv` values. Big Integers are sign-extended to a multiple of eight bytes on
+  decoding, as in TTLV.
+- **Lenient where the Profiles are, strict elsewhere:** every form the Profiles
+  allow is accepted (hex or names, `TTLV` elements, optional `type` for
+  structures, the KMIP namespace); anything else (unknown attributes or
+  members, stray text, DTDs, fractional numbers) is an error with the path of
+  the offending item.
+- **Limits:** the `ttlv::Limits` size and depth limits apply to the document.
+- Parsing uses two small, widely used crates: `roxmltree` (read-only XML, no
+  DTD or external entities) and `serde_json`. Output is written by hand.
 
 ### `protocol`
 The typed model of KMIP:
@@ -121,7 +137,7 @@ client.encrypt(&key, data).send()
 1. Repository skeleton, CI, documentation. *(done)*
 2. Spec extraction and generated `spec` module. *(done)*
 3. `ttlv`. *(done)*
-4. `codec` (XML first, needed to read the OASIS test vectors; then JSON).
+4. `codec`: XML and JSON. *(done)*
 5. `protocol::message`, objects and attributes.
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
    client, to validate the design early.

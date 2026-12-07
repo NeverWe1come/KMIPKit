@@ -1,0 +1,72 @@
+<KMIP>
+<!--
+  One-Time-Pad setup - for testing purposes only
+
+  How the server sets up and operates the one time pad is outside of
+  the scope of KMIP - this is just an example usage for testing the
+  encrypt/decrypt mechanism where the one-time-pad has been set up with
+  a simple value for testing rather than actually hooked into a real
+  secure one-time-pad.
+
+  A KMIP server can implement handling of the one-time-pad material via
+  whatever approach makes sense in the context of a specific server
+  implementation - all that is required is that both servers involved
+  are in agreement about the one-time-pad.
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Register"/>
+    <RequestPayload>
+      <ObjectType type="Enumeration" value="SecretData"/>
+      <Attributes>
+        <CryptographicUsageMask type="Integer" value="Encrypt Decrypt"/>
+        <CryptographicAlgorithm type="Enumeration" value="OneTimePad"/>
+        <CryptographicLength type="Integer" value="48"/>
+	<Attribute>
+          <VendorIdentification type="TextString" value="x"/>
+          <AttributeName type="TextString" value="ID"/>
+          <AttributeValue type="TextString" value="TC-OTP-SETUP-1-30"/>
+        </Attribute>
+	<Name type="TextString" value="one-time-pad-1"/>
+	<ActivationDate type="DateTime" value="$NOW-60"/>
+      </Attributes>
+      <SecretData>
+        <SecretDataType type="Enumeration" value="Password"/>
+        <KeyBlock>
+          <KeyFormatType type="Enumeration" value="Opaque"/>
+          <KeyValue>
+            <KeyMaterial type="ByteString" value="fc932e1428bd"/>
+          </KeyValue>
+        </KeyBlock>
+      </SecretData>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+    <ServerCorrelationValue type="TextString" value="$SERVER_CORRELATION_VALUE"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Register"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <UniqueIdentifier type="Identifier" value="$UNIQUE_IDENTIFIER_0"/>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>
+

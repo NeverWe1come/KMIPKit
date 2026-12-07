@@ -1,0 +1,198 @@
+<KMIP>
+<!--
+  Hash operation for data 'abc' in a single request followed immediately
+  by a streaming equivalent for which the result must be identical.
+
+  Note: - test vector data from
+  	http://csrc.nist.gov/groups/ST/toolkit/documents/Examples/SHA_All.pdf
+        - No Data returned in non-final responses for Hash and the proposal
+          will need to be updated to note this.
+        - Final request with FinalIndicator set to True but passing in
+          no data (Data field not present)
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-STREAM-HASH-3-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <RequestPayload>
+      <CryptographicParameters>
+        <HashingAlgorithm type="Enumeration" value="SHA_256"/>
+      </CryptographicParameters>
+      <Data type="ByteString" value="616263"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <Data type="ByteString" value="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"/>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-STREAM-HASH-3-30 step=1"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <RequestPayload>
+      <CryptographicParameters>
+        <HashingAlgorithm type="Enumeration" value="SHA_256"/>
+      </CryptographicParameters>
+      <Data type="ByteString" value="61"/>
+      <InitIndicator type="Boolean" value="true"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <CorrelationValue type="ByteString" value="$CORRELATION_VALUE"/>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-STREAM-HASH-3-30 step=2"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <RequestPayload>
+      <CryptographicParameters>
+        <HashingAlgorithm type="Enumeration" value="SHA_256"/>
+      </CryptographicParameters>
+      <Data type="ByteString" value="62"/>
+      <CorrelationValue type="ByteString" value="$CORRELATION_VALUE"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <CorrelationValue type="ByteString" value="$CORRELATION_VALUE"/>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-STREAM-HASH-3-30 step=3"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <RequestPayload>
+      <CryptographicParameters>
+        <HashingAlgorithm type="Enumeration" value="SHA_256"/>
+      </CryptographicParameters>
+      <Data type="ByteString" value="63"/>
+      <CorrelationValue type="ByteString" value="$CORRELATION_VALUE"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <CorrelationValue type="ByteString" value="$CORRELATION_VALUE"/>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-STREAM-HASH-3-30 step=4"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <RequestPayload>
+      <CryptographicParameters>
+        <HashingAlgorithm type="Enumeration" value="SHA_256"/>
+      </CryptographicParameters>
+      <CorrelationValue type="ByteString" value="$CORRELATION_VALUE"/>
+      <FinalIndicator type="Boolean" value="true"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Hash"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <Data type="ByteString" value="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"/>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>

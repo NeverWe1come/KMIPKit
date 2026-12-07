@@ -70,9 +70,86 @@ fn validate(table: &str, name: &str, ident: String) -> Result<String, String> {
     Ok(ident)
 }
 
+/// The normalized "CamelCase" name used by the XML and JSON encodings
+/// (KMIP Profiles 2.0, 2.1 and 3.0, §5.4.1.1 and §5.5.1.1, *Normalizing
+/// Names*). The rules are applied in the order the Profiles give them:
+///
+/// 1. Replace round brackets with spaces.
+/// 2. A non-word character (not a letter, digit or underscore) followed by a
+///    letter and then a lower-case letter becomes a space.
+/// 3. Remaining non-word characters, except whitespace, become underscores.
+/// 4. If the first word begins with digits, move them to the end of that word.
+/// 5. Capitalize the first letter of each word.
+/// 6. Join the words without spaces.
+///
+/// `"Re-key"` → `ReKey`, `"SHA-256"` → `SHA_256`, `"3DES"` → `DES3`,
+/// `"Polynomial Sharing GF (2^8)"` → `PolynomialSharingGF2_8`.
+pub fn wire_name(name: &str) -> String {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    // Rule 1.
+    let chars: Vec<char> = name
+        .chars()
+        .map(|c| if c == '(' || c == ')' { ' ' } else { c })
+        .collect();
+    // Rules 2 and 3.
+    let mut text = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if is_word(c) || c.is_whitespace() {
+            text.push(c);
+        } else if chars.get(i + 1).is_some_and(|n| n.is_ascii_alphabetic())
+            && chars.get(i + 2).is_some_and(char::is_ascii_lowercase)
+        {
+            text.push(' ');
+        } else {
+            text.push('_');
+        }
+    }
+    let mut words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
+    // Rule 4.
+    if let Some(first) = words.first_mut() {
+        let digits: String = first.chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() {
+            *first = format!("{}{digits}", &first[digits.len()..]);
+        }
+    }
+    // Rules 5 and 6.
+    words
+        .iter()
+        .map(|w| {
+            let mut chars = w.chars();
+            chars.next().map_or_else(String::new, |f| {
+                f.to_uppercase().chain(chars).collect::<String>()
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_names_follow_the_profiles_rules() {
+        // Expected values are the spellings used by the OASIS test vectors.
+        assert_eq!(wire_name("Symmetric Key"), "SymmetricKey");
+        assert_eq!(wire_name("Re-key"), "ReKey");
+        assert_eq!(wire_name("3DES"), "DES3");
+        assert_eq!(wire_name("PKCS#11 Function"), "PKCS_11Function");
+        assert_eq!(
+            wire_name("X.509 Certificate Identifier"),
+            "X_509CertificateIdentifier"
+        );
+        assert_eq!(
+            wire_name("Polynomial Sharing GF (2^8)"),
+            "PolynomialSharingGF2_8"
+        );
+        assert_eq!(wire_name("SHA-256"), "SHA_256");
+        assert_eq!(wire_name("Pre-Active"), "PreActive");
+        assert_eq!(
+            wire_name("uninterpreted text string"),
+            "UninterpretedTextString"
+        );
+    }
 
     #[test]
     fn camel_case_rules() {

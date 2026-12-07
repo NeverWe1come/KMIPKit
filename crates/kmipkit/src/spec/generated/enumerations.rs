@@ -23,9 +23,9 @@ impl Enumeration for AdjustmentType {
     const SPEC_NAME: &'static str = "Adjustment Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Increment, value: 0x0000_0001, name: "Increment", versions: VersionSet::ALL },
-        Entry { item: Self::Decrement, value: 0x0000_0002, name: "Decrement", versions: VersionSet::ALL },
-        Entry { item: Self::Negate, value: 0x0000_0003, name: "Negate", versions: VersionSet::ALL },
+        Entry { item: Self::Increment, value: 0x0000_0001, name: "Increment", wire_name: "Increment", versions: VersionSet::ALL },
+        Entry { item: Self::Decrement, value: 0x0000_0002, name: "Decrement", wire_name: "Decrement", versions: VersionSet::ALL },
+        Entry { item: Self::Negate, value: 0x0000_0003, name: "Negate", wire_name: "Negate", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -58,13 +58,13 @@ impl Enumeration for AlternativeNameType {
     const SPEC_NAME: &'static str = "Alternative Name Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", versions: VersionSet::ALL },
-        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", versions: VersionSet::ALL },
-        Entry { item: Self::ObjectSerialNumber, value: 0x0000_0003, name: "Object Serial Number", versions: VersionSet::ALL },
-        Entry { item: Self::EmailAddress, value: 0x0000_0004, name: "Email Address", versions: VersionSet::ALL },
-        Entry { item: Self::DnsName, value: 0x0000_0005, name: "DNS Name", versions: VersionSet::ALL },
-        Entry { item: Self::X500DistinguishedName, value: 0x0000_0006, name: "X.500 Distinguished Name", versions: VersionSet::ALL },
-        Entry { item: Self::IpAddress, value: 0x0000_0007, name: "IP Address", versions: VersionSet::ALL },
+        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", wire_name: "UninterpretedTextString", versions: VersionSet::ALL },
+        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", wire_name: "URI", versions: VersionSet::ALL },
+        Entry { item: Self::ObjectSerialNumber, value: 0x0000_0003, name: "Object Serial Number", wire_name: "ObjectSerialNumber", versions: VersionSet::ALL },
+        Entry { item: Self::EmailAddress, value: 0x0000_0004, name: "Email Address", wire_name: "EmailAddress", versions: VersionSet::ALL },
+        Entry { item: Self::DnsName, value: 0x0000_0005, name: "DNS Name", wire_name: "DNSName", versions: VersionSet::ALL },
+        Entry { item: Self::X500DistinguishedName, value: 0x0000_0006, name: "X.500 Distinguished Name", wire_name: "X_500DistinguishedName", versions: VersionSet::ALL },
+        Entry { item: Self::IpAddress, value: 0x0000_0007, name: "IP Address", wire_name: "IPAddress", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -89,9 +89,9 @@ impl Enumeration for AsynchronousIndicator {
     const SPEC_NAME: &'static str = "Asynchronous Indicator";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Mandatory, value: 0x0000_0001, name: "Mandatory", versions: VersionSet::ALL },
-        Entry { item: Self::Optional, value: 0x0000_0002, name: "Optional", versions: VersionSet::ALL },
-        Entry { item: Self::Prohibited, value: 0x0000_0003, name: "Prohibited", versions: VersionSet::ALL },
+        Entry { item: Self::Mandatory, value: 0x0000_0001, name: "Mandatory", wire_name: "Mandatory", versions: VersionSet::ALL },
+        Entry { item: Self::Optional, value: 0x0000_0002, name: "Optional", wire_name: "Optional", versions: VersionSet::ALL },
+        Entry { item: Self::Prohibited, value: 0x0000_0003, name: "Prohibited", wire_name: "Prohibited", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -116,9 +116,9 @@ impl Enumeration for AttestationType {
     const SPEC_NAME: &'static str = "Attestation Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::TpmQuote, value: 0x0000_0001, name: "TPM Quote", versions: VersionSet::ALL },
-        Entry { item: Self::TcgIntegrityReport, value: 0x0000_0002, name: "TCG Integrity Report", versions: VersionSet::ALL },
-        Entry { item: Self::SamlAssertion, value: 0x0000_0003, name: "SAML Assertion", versions: VersionSet::ALL },
+        Entry { item: Self::TpmQuote, value: 0x0000_0001, name: "TPM Quote", wire_name: "TPMQuote", versions: VersionSet::ALL },
+        Entry { item: Self::TcgIntegrityReport, value: 0x0000_0002, name: "TCG Integrity Report", wire_name: "TCGIntegrityReport", versions: VersionSet::ALL },
+        Entry { item: Self::SamlAssertion, value: 0x0000_0003, name: "SAML Assertion", wire_name: "SAMLAssertion", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -143,9 +143,9 @@ impl Enumeration for BatchErrorContinuationOption {
     const SPEC_NAME: &'static str = "Batch Error Continuation Option";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Continue, value: 0x0000_0001, name: "Continue", versions: VersionSet::ALL },
-        Entry { item: Self::Stop, value: 0x0000_0002, name: "Stop", versions: VersionSet::ALL },
-        Entry { item: Self::Undo, value: 0x0000_0003, name: "Undo", versions: VersionSet::ALL },
+        Entry { item: Self::Continue, value: 0x0000_0001, name: "Continue", wire_name: "Continue", versions: VersionSet::ALL },
+        Entry { item: Self::Stop, value: 0x0000_0002, name: "Stop", wire_name: "Stop", versions: VersionSet::ALL },
+        Entry { item: Self::Undo, value: 0x0000_0003, name: "Undo", wire_name: "Undo", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -200,24 +200,24 @@ impl Enumeration for BlockCipherMode {
     const SPEC_NAME: &'static str = "Block Cipher Mode";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Cbc, value: 0x0000_0001, name: "CBC", versions: VersionSet::ALL },
-        Entry { item: Self::Ecb, value: 0x0000_0002, name: "ECB", versions: VersionSet::ALL },
-        Entry { item: Self::Pcbc, value: 0x0000_0003, name: "PCBC", versions: VersionSet::ALL },
-        Entry { item: Self::Cfb, value: 0x0000_0004, name: "CFB", versions: VersionSet::ALL },
-        Entry { item: Self::Ofb, value: 0x0000_0005, name: "OFB", versions: VersionSet::ALL },
-        Entry { item: Self::Ctr, value: 0x0000_0006, name: "CTR", versions: VersionSet::ALL },
-        Entry { item: Self::Cmac, value: 0x0000_0007, name: "CMAC", versions: VersionSet::ALL },
-        Entry { item: Self::Ccm, value: 0x0000_0008, name: "CCM", versions: VersionSet::ALL },
-        Entry { item: Self::Gcm, value: 0x0000_0009, name: "GCM", versions: VersionSet::ALL },
-        Entry { item: Self::CbcMac, value: 0x0000_000A, name: "CBC-MAC", versions: VersionSet::ALL },
-        Entry { item: Self::Xts, value: 0x0000_000B, name: "XTS", versions: VersionSet::ALL },
-        Entry { item: Self::AESKeyWrapPadding, value: 0x0000_000C, name: "AESKeyWrapPadding", versions: VersionSet::ALL },
-        Entry { item: Self::NISTKeyWrap, value: 0x0000_000D, name: "NISTKeyWrap", versions: VersionSet::ALL },
-        Entry { item: Self::X9_102Aeskw, value: 0x0000_000E, name: "X9.102 AESKW", versions: VersionSet::ALL },
-        Entry { item: Self::X9_102Tdkw, value: 0x0000_000F, name: "X9.102 TDKW", versions: VersionSet::ALL },
-        Entry { item: Self::X9_102Akw1, value: 0x0000_0010, name: "X9.102 AKW1", versions: VersionSet::ALL },
-        Entry { item: Self::X9_102Akw2, value: 0x0000_0011, name: "X9.102 AKW2", versions: VersionSet::ALL },
-        Entry { item: Self::Aead, value: 0x0000_0012, name: "AEAD", versions: VersionSet::ALL },
+        Entry { item: Self::Cbc, value: 0x0000_0001, name: "CBC", wire_name: "CBC", versions: VersionSet::ALL },
+        Entry { item: Self::Ecb, value: 0x0000_0002, name: "ECB", wire_name: "ECB", versions: VersionSet::ALL },
+        Entry { item: Self::Pcbc, value: 0x0000_0003, name: "PCBC", wire_name: "PCBC", versions: VersionSet::ALL },
+        Entry { item: Self::Cfb, value: 0x0000_0004, name: "CFB", wire_name: "CFB", versions: VersionSet::ALL },
+        Entry { item: Self::Ofb, value: 0x0000_0005, name: "OFB", wire_name: "OFB", versions: VersionSet::ALL },
+        Entry { item: Self::Ctr, value: 0x0000_0006, name: "CTR", wire_name: "CTR", versions: VersionSet::ALL },
+        Entry { item: Self::Cmac, value: 0x0000_0007, name: "CMAC", wire_name: "CMAC", versions: VersionSet::ALL },
+        Entry { item: Self::Ccm, value: 0x0000_0008, name: "CCM", wire_name: "CCM", versions: VersionSet::ALL },
+        Entry { item: Self::Gcm, value: 0x0000_0009, name: "GCM", wire_name: "GCM", versions: VersionSet::ALL },
+        Entry { item: Self::CbcMac, value: 0x0000_000A, name: "CBC-MAC", wire_name: "CBC_MAC", versions: VersionSet::ALL },
+        Entry { item: Self::Xts, value: 0x0000_000B, name: "XTS", wire_name: "XTS", versions: VersionSet::ALL },
+        Entry { item: Self::AESKeyWrapPadding, value: 0x0000_000C, name: "AESKeyWrapPadding", wire_name: "AESKeyWrapPadding", versions: VersionSet::ALL },
+        Entry { item: Self::NISTKeyWrap, value: 0x0000_000D, name: "NISTKeyWrap", wire_name: "NISTKeyWrap", versions: VersionSet::ALL },
+        Entry { item: Self::X9_102Aeskw, value: 0x0000_000E, name: "X9.102 AESKW", wire_name: "X9_102AESKW", versions: VersionSet::ALL },
+        Entry { item: Self::X9_102Tdkw, value: 0x0000_000F, name: "X9.102 TDKW", wire_name: "X9_102TDKW", versions: VersionSet::ALL },
+        Entry { item: Self::X9_102Akw1, value: 0x0000_0010, name: "X9.102 AKW1", wire_name: "X9_102AKW1", versions: VersionSet::ALL },
+        Entry { item: Self::X9_102Akw2, value: 0x0000_0011, name: "X9.102 AKW2", wire_name: "X9_102AKW2", versions: VersionSet::ALL },
+        Entry { item: Self::Aead, value: 0x0000_0012, name: "AEAD", wire_name: "AEAD", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -246,11 +246,11 @@ impl Enumeration for CancellationResult {
     const SPEC_NAME: &'static str = "Cancellation Result";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Canceled, value: 0x0000_0001, name: "Canceled", versions: VersionSet::ALL },
-        Entry { item: Self::UnableToCancel, value: 0x0000_0002, name: "Unable to Cancel", versions: VersionSet::ALL },
-        Entry { item: Self::Completed, value: 0x0000_0003, name: "Completed", versions: VersionSet::ALL },
-        Entry { item: Self::Failed, value: 0x0000_0004, name: "Failed", versions: VersionSet::ALL },
-        Entry { item: Self::Unavailable, value: 0x0000_0005, name: "Unavailable", versions: VersionSet::ALL },
+        Entry { item: Self::Canceled, value: 0x0000_0001, name: "Canceled", wire_name: "Canceled", versions: VersionSet::ALL },
+        Entry { item: Self::UnableToCancel, value: 0x0000_0002, name: "Unable to Cancel", wire_name: "UnableToCancel", versions: VersionSet::ALL },
+        Entry { item: Self::Completed, value: 0x0000_0003, name: "Completed", wire_name: "Completed", versions: VersionSet::ALL },
+        Entry { item: Self::Failed, value: 0x0000_0004, name: "Failed", wire_name: "Failed", versions: VersionSet::ALL },
+        Entry { item: Self::Unavailable, value: 0x0000_0005, name: "Unavailable", wire_name: "Unavailable", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -275,9 +275,9 @@ impl Enumeration for CertificateRequestType {
     const SPEC_NAME: &'static str = "Certificate Request Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Crmf, value: 0x0000_0001, name: "CRMF", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs10, value: 0x0000_0002, name: "PKCS#10", versions: VersionSet::ALL },
-        Entry { item: Self::Pem, value: 0x0000_0003, name: "PEM", versions: VersionSet::ALL },
+        Entry { item: Self::Crmf, value: 0x0000_0001, name: "CRMF", wire_name: "CRMF", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs10, value: 0x0000_0002, name: "PKCS#10", wire_name: "PKCS_10", versions: VersionSet::ALL },
+        Entry { item: Self::Pem, value: 0x0000_0003, name: "PEM", wire_name: "PEM", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -300,8 +300,8 @@ impl Enumeration for CertificateType {
     const SPEC_NAME: &'static str = "Certificate Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::X509, value: 0x0000_0001, name: "X.509", versions: VersionSet::ALL },
-        Entry { item: Self::Pgp, value: 0x0000_0002, name: "PGP", versions: VersionSet::ALL },
+        Entry { item: Self::X509, value: 0x0000_0001, name: "X.509", wire_name: "X_509", versions: VersionSet::ALL },
+        Entry { item: Self::Pgp, value: 0x0000_0002, name: "PGP", wire_name: "PGP", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -330,11 +330,11 @@ impl Enumeration for ClientRegistrationMethod {
     const SPEC_NAME: &'static str = "Client Registration Method";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::ServerPreGenerated, value: 0x0000_0002, name: "Server Pre-Generated", versions: VersionSet::ALL },
-        Entry { item: Self::ServerOnDemand, value: 0x0000_0003, name: "Server On-Demand", versions: VersionSet::ALL },
-        Entry { item: Self::ClientGenerated, value: 0x0000_0004, name: "Client Generated", versions: VersionSet::ALL },
-        Entry { item: Self::ClientRegistered, value: 0x0000_0005, name: "Client Registered", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::ServerPreGenerated, value: 0x0000_0002, name: "Server Pre-Generated", wire_name: "ServerPreGenerated", versions: VersionSet::ALL },
+        Entry { item: Self::ServerOnDemand, value: 0x0000_0003, name: "Server On-Demand", wire_name: "ServerOnDemand", versions: VersionSet::ALL },
+        Entry { item: Self::ClientGenerated, value: 0x0000_0004, name: "Client Generated", wire_name: "ClientGenerated", versions: VersionSet::ALL },
+        Entry { item: Self::ClientRegistered, value: 0x0000_0005, name: "Client Registered", wire_name: "ClientRegistered", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -369,14 +369,14 @@ impl Enumeration for CredentialType {
     const SPEC_NAME: &'static str = "Credential Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::UsernameAndPassword, value: 0x0000_0001, name: "Username and Password", versions: VersionSet::ALL },
-        Entry { item: Self::Device, value: 0x0000_0002, name: "Device", versions: VersionSet::ALL },
-        Entry { item: Self::Attestation, value: 0x0000_0003, name: "Attestation", versions: VersionSet::ALL },
-        Entry { item: Self::OneTimePassword, value: 0x0000_0004, name: "One Time Password", versions: VersionSet::ALL },
-        Entry { item: Self::HashedPassword, value: 0x0000_0005, name: "Hashed Password", versions: VersionSet::ALL },
-        Entry { item: Self::Ticket, value: 0x0000_0006, name: "Ticket", versions: VersionSet::ALL },
-        Entry { item: Self::Password, value: 0x0000_0007, name: "Password", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Certificate, value: 0x0000_0008, name: "Certificate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::UsernameAndPassword, value: 0x0000_0001, name: "Username and Password", wire_name: "UsernameAndPassword", versions: VersionSet::ALL },
+        Entry { item: Self::Device, value: 0x0000_0002, name: "Device", wire_name: "Device", versions: VersionSet::ALL },
+        Entry { item: Self::Attestation, value: 0x0000_0003, name: "Attestation", wire_name: "Attestation", versions: VersionSet::ALL },
+        Entry { item: Self::OneTimePassword, value: 0x0000_0004, name: "One Time Password", wire_name: "OneTimePassword", versions: VersionSet::ALL },
+        Entry { item: Self::HashedPassword, value: 0x0000_0005, name: "Hashed Password", wire_name: "HashedPassword", versions: VersionSet::ALL },
+        Entry { item: Self::Ticket, value: 0x0000_0006, name: "Ticket", wire_name: "Ticket", versions: VersionSet::ALL },
+        Entry { item: Self::Password, value: 0x0000_0007, name: "Password", wire_name: "Password", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Certificate, value: 0x0000_0008, name: "Certificate", wire_name: "Certificate", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -581,99 +581,99 @@ impl Enumeration for CryptographicAlgorithm {
     const SPEC_NAME: &'static str = "Cryptographic Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Des, value: 0x0000_0001, name: "DES", versions: VersionSet::ALL },
-        Entry { item: Self::TripleDes, value: 0x0000_0002, name: "3DES", versions: VersionSet::ALL },
-        Entry { item: Self::Aes, value: 0x0000_0003, name: "AES", versions: VersionSet::ALL },
-        Entry { item: Self::Rsa, value: 0x0000_0004, name: "RSA", versions: VersionSet::ALL },
-        Entry { item: Self::Dsa, value: 0x0000_0005, name: "DSA", versions: VersionSet::ALL },
-        Entry { item: Self::Ecdsa, value: 0x0000_0006, name: "ECDSA", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha1, value: 0x0000_0007, name: "HMAC-SHA1", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha224, value: 0x0000_0008, name: "HMAC-SHA224", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha256, value: 0x0000_0009, name: "HMAC-SHA256", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha384, value: 0x0000_000A, name: "HMAC-SHA384", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha512, value: 0x0000_000B, name: "HMAC-SHA512", versions: VersionSet::ALL },
-        Entry { item: Self::HmacMd5, value: 0x0000_000C, name: "HMAC-MD5", versions: VersionSet::ALL },
-        Entry { item: Self::Dh, value: 0x0000_000D, name: "DH", versions: VersionSet::ALL },
-        Entry { item: Self::Ecdh, value: 0x0000_000E, name: "ECDH", versions: VersionSet::ALL },
-        Entry { item: Self::Ecmqv, value: 0x0000_000F, name: "ECMQV", versions: VersionSet::ALL },
-        Entry { item: Self::Blowfish, value: 0x0000_0010, name: "Blowfish", versions: VersionSet::ALL },
-        Entry { item: Self::Camellia, value: 0x0000_0011, name: "Camellia", versions: VersionSet::ALL },
-        Entry { item: Self::Cast5, value: 0x0000_0012, name: "CAST5", versions: VersionSet::ALL },
-        Entry { item: Self::Idea, value: 0x0000_0013, name: "IDEA", versions: VersionSet::ALL },
-        Entry { item: Self::Mars, value: 0x0000_0014, name: "MARS", versions: VersionSet::ALL },
-        Entry { item: Self::Rc2, value: 0x0000_0015, name: "RC2", versions: VersionSet::ALL },
-        Entry { item: Self::Rc4, value: 0x0000_0016, name: "RC4", versions: VersionSet::ALL },
-        Entry { item: Self::Rc5, value: 0x0000_0017, name: "RC5", versions: VersionSet::ALL },
-        Entry { item: Self::Skipjack, value: 0x0000_0018, name: "SKIPJACK", versions: VersionSet::ALL },
-        Entry { item: Self::Twofish, value: 0x0000_0019, name: "Twofish", versions: VersionSet::ALL },
-        Entry { item: Self::Ec, value: 0x0000_001A, name: "EC", versions: VersionSet::ALL },
-        Entry { item: Self::OneTimePad, value: 0x0000_001B, name: "One Time Pad", versions: VersionSet::ALL },
-        Entry { item: Self::ChaCha20, value: 0x0000_001C, name: "ChaCha20", versions: VersionSet::ALL },
-        Entry { item: Self::Poly1305, value: 0x0000_001D, name: "Poly1305", versions: VersionSet::ALL },
-        Entry { item: Self::ChaCha20Poly1305, value: 0x0000_001E, name: "ChaCha20Poly1305", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_224, value: 0x0000_001F, name: "SHA3-224", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_256, value: 0x0000_0020, name: "SHA3-256", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_384, value: 0x0000_0021, name: "SHA3-384", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_512, value: 0x0000_0022, name: "SHA3-512", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha3_224, value: 0x0000_0023, name: "HMAC-SHA3-224", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha3_256, value: 0x0000_0024, name: "HMAC-SHA3-256", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha3_384, value: 0x0000_0025, name: "HMAC-SHA3-384", versions: VersionSet::ALL },
-        Entry { item: Self::HmacSha3_512, value: 0x0000_0026, name: "HMAC-SHA3-512", versions: VersionSet::ALL },
-        Entry { item: Self::Shake128, value: 0x0000_0027, name: "SHAKE-128", versions: VersionSet::ALL },
-        Entry { item: Self::Shake256, value: 0x0000_0028, name: "SHAKE-256", versions: VersionSet::ALL },
-        Entry { item: Self::Aria, value: 0x0000_0029, name: "ARIA", versions: VersionSet::ALL },
-        Entry { item: Self::Seed, value: 0x0000_002A, name: "SEED", versions: VersionSet::ALL },
-        Entry { item: Self::Sm2, value: 0x0000_002B, name: "SM2", versions: VersionSet::ALL },
-        Entry { item: Self::Sm3, value: 0x0000_002C, name: "SM3", versions: VersionSet::ALL },
-        Entry { item: Self::Sm4, value: 0x0000_002D, name: "SM4", versions: VersionSet::ALL },
-        Entry { item: Self::GostR34_10_2012, value: 0x0000_002E, name: "GOST R 34.10-2012", versions: VersionSet::ALL },
-        Entry { item: Self::GostR34_11_2012, value: 0x0000_002F, name: "GOST R 34.11-2012", versions: VersionSet::ALL },
-        Entry { item: Self::GostR34_13_2015, value: 0x0000_0030, name: "GOST R 34.13-2015", versions: VersionSet::ALL },
-        Entry { item: Self::Gost28147_89, value: 0x0000_0031, name: "GOST 28147-89", versions: VersionSet::ALL },
-        Entry { item: Self::Xmss, value: 0x0000_0032, name: "XMSS", versions: VersionSet::ALL },
-        Entry { item: Self::Sphincs256, value: 0x0000_0033, name: "SPHINCS-256", versions: VersionSet::ALL },
-        Entry { item: Self::McEliece, value: 0x0000_0034, name: "McEliece", versions: VersionSet::ALL },
-        Entry { item: Self::McEliece6960119, value: 0x0000_0035, name: "McEliece-6960119", versions: VersionSet::ALL },
-        Entry { item: Self::McEliece8192128, value: 0x0000_0036, name: "McEliece-8192128", versions: VersionSet::ALL },
-        Entry { item: Self::Ed25519, value: 0x0000_0037, name: "Ed25519", versions: VersionSet::ALL },
-        Entry { item: Self::Ed448, value: 0x0000_0038, name: "Ed448", versions: VersionSet::ALL },
-        Entry { item: Self::MlKem512, value: 0x0000_0039, name: "ML-KEM-512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::MlKem768, value: 0x0000_003A, name: "ML-KEM-768", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::MlKem1024, value: 0x0000_003B, name: "ML-KEM-1024", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::MlDsa44, value: 0x0000_003C, name: "ML-DSA-44", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::MlDsa65, value: 0x0000_003D, name: "ML-DSA-65", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::MlDsa87, value: 0x0000_003E, name: "ML-DSA-87", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaSha2_128s, value: 0x0000_003F, name: "SLH-DSA-SHA2-128s", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaSha2_128f, value: 0x0000_0040, name: "SLH-DSA-SHA2-128f", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaSha2_192s, value: 0x0000_0041, name: "SLH-DSA-SHA2-192s", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaSha2_192f, value: 0x0000_0042, name: "SLH-DSA-SHA2-192f", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaSha2_256s, value: 0x0000_0043, name: "SLH-DSA-SHA2-256s", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaSha2_256f, value: 0x0000_0044, name: "SLH-DSA-SHA2-256f", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaShake128s, value: 0x0000_0045, name: "SLH-DSA-SHAKE-128s", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaShake128f, value: 0x0000_0046, name: "SLH-DSA-SHAKE-128f", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaShake192s, value: 0x0000_0047, name: "SLH-DSA-SHAKE-192s", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaShake192f, value: 0x0000_0048, name: "SLH-DSA-SHAKE-192f", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaShake256s, value: 0x0000_0049, name: "SLH-DSA-SHAKE-256s", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::SlhDsaShake256f, value: 0x0000_004A, name: "SLH-DSA-SHAKE-256f", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaSha2_128sWithSha256, value: 0x0000_004B, name: "Hash-SLH-DSA-SHA2-128s-with-SHA256", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaSha2_128fWithSha256, value: 0x0000_004C, name: "Hash-SLH-DSA-SHA2-128f-with-SHA256", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaSha2_192sWithSha512, value: 0x0000_004D, name: "Hash-SLH-DSA-SHA2-192s-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaSha2_192fWithSha512, value: 0x0000_004E, name: "Hash-SLH-DSA-SHA2-192f-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaSha2_256sWithSha512, value: 0x0000_004F, name: "Hash-SLH-DSA-SHA2-256s-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaSha2_256fWithSha512, value: 0x0000_0050, name: "Hash-SLH-DSA-SHA2-256f-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaShake128sWithShake128, value: 0x0000_0051, name: "Hash-SLH-DSA-SHAKE-128s-with-SHAKE128", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaShake128fWithShake128, value: 0x0000_0052, name: "Hash-SLH-DSA-SHAKE-128f-with-SHAKE128", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaShake192sWithShake256, value: 0x0000_0053, name: "Hash-SLH-DSA-SHAKE-192s-with-SHAKE256", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaShake192fWithShake256, value: 0x0000_0054, name: "Hash-SLH-DSA-SHAKE-192f-with-SHAKE256", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaShake256sWithShake256, value: 0x0000_0055, name: "Hash-SLH-DSA-SHAKE-256s-with-SHAKE256", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashSlhDsaShake256fWithShake256, value: 0x0000_0056, name: "Hash-SLH-DSA-SHAKE-256f-with-SHAKE256", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashMlDsa44WithSha512, value: 0x0000_0057, name: "Hash-ML-DSA-44-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashMlDsa65WithSha512, value: 0x0000_0058, name: "Hash-ML-DSA-65-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashMlDsa87WithSha512, value: 0x0000_0059, name: "Hash-ML-DSA-87-with-SHA512", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::X25519, value: 0x0000_005A, name: "X25519", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::X448, value: 0x0000_005B, name: "X448", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::X25519mlkem768, value: 0x0000_005C, name: "X25519MLKEM768", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Secp256r1mlkem768, value: 0x0000_005D, name: "SECP256R1MLKEM768", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Des, value: 0x0000_0001, name: "DES", wire_name: "DES", versions: VersionSet::ALL },
+        Entry { item: Self::TripleDes, value: 0x0000_0002, name: "3DES", wire_name: "DES3", versions: VersionSet::ALL },
+        Entry { item: Self::Aes, value: 0x0000_0003, name: "AES", wire_name: "AES", versions: VersionSet::ALL },
+        Entry { item: Self::Rsa, value: 0x0000_0004, name: "RSA", wire_name: "RSA", versions: VersionSet::ALL },
+        Entry { item: Self::Dsa, value: 0x0000_0005, name: "DSA", wire_name: "DSA", versions: VersionSet::ALL },
+        Entry { item: Self::Ecdsa, value: 0x0000_0006, name: "ECDSA", wire_name: "ECDSA", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha1, value: 0x0000_0007, name: "HMAC-SHA1", wire_name: "HMAC_SHA1", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha224, value: 0x0000_0008, name: "HMAC-SHA224", wire_name: "HMAC_SHA224", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha256, value: 0x0000_0009, name: "HMAC-SHA256", wire_name: "HMAC_SHA256", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha384, value: 0x0000_000A, name: "HMAC-SHA384", wire_name: "HMAC_SHA384", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha512, value: 0x0000_000B, name: "HMAC-SHA512", wire_name: "HMAC_SHA512", versions: VersionSet::ALL },
+        Entry { item: Self::HmacMd5, value: 0x0000_000C, name: "HMAC-MD5", wire_name: "HMAC_MD5", versions: VersionSet::ALL },
+        Entry { item: Self::Dh, value: 0x0000_000D, name: "DH", wire_name: "DH", versions: VersionSet::ALL },
+        Entry { item: Self::Ecdh, value: 0x0000_000E, name: "ECDH", wire_name: "ECDH", versions: VersionSet::ALL },
+        Entry { item: Self::Ecmqv, value: 0x0000_000F, name: "ECMQV", wire_name: "ECMQV", versions: VersionSet::ALL },
+        Entry { item: Self::Blowfish, value: 0x0000_0010, name: "Blowfish", wire_name: "Blowfish", versions: VersionSet::ALL },
+        Entry { item: Self::Camellia, value: 0x0000_0011, name: "Camellia", wire_name: "Camellia", versions: VersionSet::ALL },
+        Entry { item: Self::Cast5, value: 0x0000_0012, name: "CAST5", wire_name: "CAST5", versions: VersionSet::ALL },
+        Entry { item: Self::Idea, value: 0x0000_0013, name: "IDEA", wire_name: "IDEA", versions: VersionSet::ALL },
+        Entry { item: Self::Mars, value: 0x0000_0014, name: "MARS", wire_name: "MARS", versions: VersionSet::ALL },
+        Entry { item: Self::Rc2, value: 0x0000_0015, name: "RC2", wire_name: "RC2", versions: VersionSet::ALL },
+        Entry { item: Self::Rc4, value: 0x0000_0016, name: "RC4", wire_name: "RC4", versions: VersionSet::ALL },
+        Entry { item: Self::Rc5, value: 0x0000_0017, name: "RC5", wire_name: "RC5", versions: VersionSet::ALL },
+        Entry { item: Self::Skipjack, value: 0x0000_0018, name: "SKIPJACK", wire_name: "SKIPJACK", versions: VersionSet::ALL },
+        Entry { item: Self::Twofish, value: 0x0000_0019, name: "Twofish", wire_name: "Twofish", versions: VersionSet::ALL },
+        Entry { item: Self::Ec, value: 0x0000_001A, name: "EC", wire_name: "EC", versions: VersionSet::ALL },
+        Entry { item: Self::OneTimePad, value: 0x0000_001B, name: "One Time Pad", wire_name: "OneTimePad", versions: VersionSet::ALL },
+        Entry { item: Self::ChaCha20, value: 0x0000_001C, name: "ChaCha20", wire_name: "ChaCha20", versions: VersionSet::ALL },
+        Entry { item: Self::Poly1305, value: 0x0000_001D, name: "Poly1305", wire_name: "Poly1305", versions: VersionSet::ALL },
+        Entry { item: Self::ChaCha20Poly1305, value: 0x0000_001E, name: "ChaCha20Poly1305", wire_name: "ChaCha20Poly1305", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_224, value: 0x0000_001F, name: "SHA3-224", wire_name: "SHA3_224", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_256, value: 0x0000_0020, name: "SHA3-256", wire_name: "SHA3_256", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_384, value: 0x0000_0021, name: "SHA3-384", wire_name: "SHA3_384", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_512, value: 0x0000_0022, name: "SHA3-512", wire_name: "SHA3_512", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha3_224, value: 0x0000_0023, name: "HMAC-SHA3-224", wire_name: "HMAC_SHA3_224", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha3_256, value: 0x0000_0024, name: "HMAC-SHA3-256", wire_name: "HMAC_SHA3_256", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha3_384, value: 0x0000_0025, name: "HMAC-SHA3-384", wire_name: "HMAC_SHA3_384", versions: VersionSet::ALL },
+        Entry { item: Self::HmacSha3_512, value: 0x0000_0026, name: "HMAC-SHA3-512", wire_name: "HMAC_SHA3_512", versions: VersionSet::ALL },
+        Entry { item: Self::Shake128, value: 0x0000_0027, name: "SHAKE-128", wire_name: "SHAKE_128", versions: VersionSet::ALL },
+        Entry { item: Self::Shake256, value: 0x0000_0028, name: "SHAKE-256", wire_name: "SHAKE_256", versions: VersionSet::ALL },
+        Entry { item: Self::Aria, value: 0x0000_0029, name: "ARIA", wire_name: "ARIA", versions: VersionSet::ALL },
+        Entry { item: Self::Seed, value: 0x0000_002A, name: "SEED", wire_name: "SEED", versions: VersionSet::ALL },
+        Entry { item: Self::Sm2, value: 0x0000_002B, name: "SM2", wire_name: "SM2", versions: VersionSet::ALL },
+        Entry { item: Self::Sm3, value: 0x0000_002C, name: "SM3", wire_name: "SM3", versions: VersionSet::ALL },
+        Entry { item: Self::Sm4, value: 0x0000_002D, name: "SM4", wire_name: "SM4", versions: VersionSet::ALL },
+        Entry { item: Self::GostR34_10_2012, value: 0x0000_002E, name: "GOST R 34.10-2012", wire_name: "GOSTR34_10_2012", versions: VersionSet::ALL },
+        Entry { item: Self::GostR34_11_2012, value: 0x0000_002F, name: "GOST R 34.11-2012", wire_name: "GOSTR34_11_2012", versions: VersionSet::ALL },
+        Entry { item: Self::GostR34_13_2015, value: 0x0000_0030, name: "GOST R 34.13-2015", wire_name: "GOSTR34_13_2015", versions: VersionSet::ALL },
+        Entry { item: Self::Gost28147_89, value: 0x0000_0031, name: "GOST 28147-89", wire_name: "GOST28147_89", versions: VersionSet::ALL },
+        Entry { item: Self::Xmss, value: 0x0000_0032, name: "XMSS", wire_name: "XMSS", versions: VersionSet::ALL },
+        Entry { item: Self::Sphincs256, value: 0x0000_0033, name: "SPHINCS-256", wire_name: "SPHINCS_256", versions: VersionSet::ALL },
+        Entry { item: Self::McEliece, value: 0x0000_0034, name: "McEliece", wire_name: "McEliece", versions: VersionSet::ALL },
+        Entry { item: Self::McEliece6960119, value: 0x0000_0035, name: "McEliece-6960119", wire_name: "McEliece_6960119", versions: VersionSet::ALL },
+        Entry { item: Self::McEliece8192128, value: 0x0000_0036, name: "McEliece-8192128", wire_name: "McEliece_8192128", versions: VersionSet::ALL },
+        Entry { item: Self::Ed25519, value: 0x0000_0037, name: "Ed25519", wire_name: "Ed25519", versions: VersionSet::ALL },
+        Entry { item: Self::Ed448, value: 0x0000_0038, name: "Ed448", wire_name: "Ed448", versions: VersionSet::ALL },
+        Entry { item: Self::MlKem512, value: 0x0000_0039, name: "ML-KEM-512", wire_name: "ML_KEM_512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::MlKem768, value: 0x0000_003A, name: "ML-KEM-768", wire_name: "ML_KEM_768", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::MlKem1024, value: 0x0000_003B, name: "ML-KEM-1024", wire_name: "ML_KEM_1024", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::MlDsa44, value: 0x0000_003C, name: "ML-DSA-44", wire_name: "ML_DSA_44", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::MlDsa65, value: 0x0000_003D, name: "ML-DSA-65", wire_name: "ML_DSA_65", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::MlDsa87, value: 0x0000_003E, name: "ML-DSA-87", wire_name: "ML_DSA_87", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaSha2_128s, value: 0x0000_003F, name: "SLH-DSA-SHA2-128s", wire_name: "SLH_DSA_SHA2_128s", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaSha2_128f, value: 0x0000_0040, name: "SLH-DSA-SHA2-128f", wire_name: "SLH_DSA_SHA2_128f", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaSha2_192s, value: 0x0000_0041, name: "SLH-DSA-SHA2-192s", wire_name: "SLH_DSA_SHA2_192s", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaSha2_192f, value: 0x0000_0042, name: "SLH-DSA-SHA2-192f", wire_name: "SLH_DSA_SHA2_192f", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaSha2_256s, value: 0x0000_0043, name: "SLH-DSA-SHA2-256s", wire_name: "SLH_DSA_SHA2_256s", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaSha2_256f, value: 0x0000_0044, name: "SLH-DSA-SHA2-256f", wire_name: "SLH_DSA_SHA2_256f", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaShake128s, value: 0x0000_0045, name: "SLH-DSA-SHAKE-128s", wire_name: "SLH_DSA_SHAKE_128s", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaShake128f, value: 0x0000_0046, name: "SLH-DSA-SHAKE-128f", wire_name: "SLH_DSA_SHAKE_128f", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaShake192s, value: 0x0000_0047, name: "SLH-DSA-SHAKE-192s", wire_name: "SLH_DSA_SHAKE_192s", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaShake192f, value: 0x0000_0048, name: "SLH-DSA-SHAKE-192f", wire_name: "SLH_DSA_SHAKE_192f", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaShake256s, value: 0x0000_0049, name: "SLH-DSA-SHAKE-256s", wire_name: "SLH_DSA_SHAKE_256s", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::SlhDsaShake256f, value: 0x0000_004A, name: "SLH-DSA-SHAKE-256f", wire_name: "SLH_DSA_SHAKE_256f", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaSha2_128sWithSha256, value: 0x0000_004B, name: "Hash-SLH-DSA-SHA2-128s-with-SHA256", wire_name: "Hash_SLH_DSA_SHA2_128sWith_SHA256", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaSha2_128fWithSha256, value: 0x0000_004C, name: "Hash-SLH-DSA-SHA2-128f-with-SHA256", wire_name: "Hash_SLH_DSA_SHA2_128fWith_SHA256", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaSha2_192sWithSha512, value: 0x0000_004D, name: "Hash-SLH-DSA-SHA2-192s-with-SHA512", wire_name: "Hash_SLH_DSA_SHA2_192sWith_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaSha2_192fWithSha512, value: 0x0000_004E, name: "Hash-SLH-DSA-SHA2-192f-with-SHA512", wire_name: "Hash_SLH_DSA_SHA2_192fWith_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaSha2_256sWithSha512, value: 0x0000_004F, name: "Hash-SLH-DSA-SHA2-256s-with-SHA512", wire_name: "Hash_SLH_DSA_SHA2_256sWith_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaSha2_256fWithSha512, value: 0x0000_0050, name: "Hash-SLH-DSA-SHA2-256f-with-SHA512", wire_name: "Hash_SLH_DSA_SHA2_256fWith_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaShake128sWithShake128, value: 0x0000_0051, name: "Hash-SLH-DSA-SHAKE-128s-with-SHAKE128", wire_name: "Hash_SLH_DSA_SHAKE_128sWith_SHAKE128", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaShake128fWithShake128, value: 0x0000_0052, name: "Hash-SLH-DSA-SHAKE-128f-with-SHAKE128", wire_name: "Hash_SLH_DSA_SHAKE_128fWith_SHAKE128", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaShake192sWithShake256, value: 0x0000_0053, name: "Hash-SLH-DSA-SHAKE-192s-with-SHAKE256", wire_name: "Hash_SLH_DSA_SHAKE_192sWith_SHAKE256", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaShake192fWithShake256, value: 0x0000_0054, name: "Hash-SLH-DSA-SHAKE-192f-with-SHAKE256", wire_name: "Hash_SLH_DSA_SHAKE_192fWith_SHAKE256", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaShake256sWithShake256, value: 0x0000_0055, name: "Hash-SLH-DSA-SHAKE-256s-with-SHAKE256", wire_name: "Hash_SLH_DSA_SHAKE_256sWith_SHAKE256", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashSlhDsaShake256fWithShake256, value: 0x0000_0056, name: "Hash-SLH-DSA-SHAKE-256f-with-SHAKE256", wire_name: "Hash_SLH_DSA_SHAKE_256fWith_SHAKE256", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashMlDsa44WithSha512, value: 0x0000_0057, name: "Hash-ML-DSA-44-with-SHA512", wire_name: "Hash_ML_DSA_44With_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashMlDsa65WithSha512, value: 0x0000_0058, name: "Hash-ML-DSA-65-with-SHA512", wire_name: "Hash_ML_DSA_65With_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashMlDsa87WithSha512, value: 0x0000_0059, name: "Hash-ML-DSA-87-with-SHA512", wire_name: "Hash_ML_DSA_87With_SHA512", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::X25519, value: 0x0000_005A, name: "X25519", wire_name: "X25519", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::X448, value: 0x0000_005B, name: "X448", wire_name: "X448", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::X25519mlkem768, value: 0x0000_005C, name: "X25519MLKEM768", wire_name: "X25519MLKEM768", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Secp256r1mlkem768, value: 0x0000_005D, name: "SECP256R1MLKEM768", wire_name: "SECP256R1MLKEM768", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -702,11 +702,11 @@ impl Enumeration for DrbgAlgorithm {
     const SPEC_NAME: &'static str = "DRBG Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::DualEc, value: 0x0000_0002, name: "Dual-EC", versions: VersionSet::ALL },
-        Entry { item: Self::Hash, value: 0x0000_0003, name: "Hash", versions: VersionSet::ALL },
-        Entry { item: Self::Hmac, value: 0x0000_0004, name: "HMAC", versions: VersionSet::ALL },
-        Entry { item: Self::Ctr, value: 0x0000_0005, name: "CTR", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::DualEc, value: 0x0000_0002, name: "Dual-EC", wire_name: "Dual_EC", versions: VersionSet::ALL },
+        Entry { item: Self::Hash, value: 0x0000_0003, name: "Hash", wire_name: "Hash", versions: VersionSet::ALL },
+        Entry { item: Self::Hmac, value: 0x0000_0004, name: "HMAC", wire_name: "HMAC", versions: VersionSet::ALL },
+        Entry { item: Self::Ctr, value: 0x0000_0005, name: "CTR", wire_name: "CTR", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -743,15 +743,15 @@ impl Enumeration for Data {
     const SPEC_NAME: &'static str = "Data";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Decrypt, value: 0x0000_0001, name: "Decrypt", versions: VersionSet::ALL },
-        Entry { item: Self::Encrypt, value: 0x0000_0002, name: "Encrypt", versions: VersionSet::ALL },
-        Entry { item: Self::Hash, value: 0x0000_0003, name: "Hash", versions: VersionSet::ALL },
-        Entry { item: Self::MacMacData, value: 0x0000_0004, name: "MAC MAC Data", versions: VersionSet::ALL },
-        Entry { item: Self::RngRetrieve, value: 0x0000_0005, name: "RNG Retrieve", versions: VersionSet::ALL },
-        Entry { item: Self::SignSignatureData, value: 0x0000_0006, name: "Sign Signature Data", versions: VersionSet::ALL },
-        Entry { item: Self::SignatureVerify, value: 0x0000_0007, name: "Signature Verify", versions: VersionSet::ALL },
-        Entry { item: Self::Encapsulate, value: 0x0000_0008, name: "Encapsulate", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Decapsulate, value: 0x0000_0009, name: "Decapsulate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Decrypt, value: 0x0000_0001, name: "Decrypt", wire_name: "Decrypt", versions: VersionSet::ALL },
+        Entry { item: Self::Encrypt, value: 0x0000_0002, name: "Encrypt", wire_name: "Encrypt", versions: VersionSet::ALL },
+        Entry { item: Self::Hash, value: 0x0000_0003, name: "Hash", wire_name: "Hash", versions: VersionSet::ALL },
+        Entry { item: Self::MacMacData, value: 0x0000_0004, name: "MAC MAC Data", wire_name: "MACMACData", versions: VersionSet::ALL },
+        Entry { item: Self::RngRetrieve, value: 0x0000_0005, name: "RNG Retrieve", wire_name: "RNGRetrieve", versions: VersionSet::ALL },
+        Entry { item: Self::SignSignatureData, value: 0x0000_0006, name: "Sign Signature Data", wire_name: "SignSignatureData", versions: VersionSet::ALL },
+        Entry { item: Self::SignatureVerify, value: 0x0000_0007, name: "Signature Verify", wire_name: "SignatureVerify", versions: VersionSet::ALL },
+        Entry { item: Self::Encapsulate, value: 0x0000_0008, name: "Encapsulate", wire_name: "Encapsulate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Decapsulate, value: 0x0000_0009, name: "Decapsulate", wire_name: "Decapsulate", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -778,10 +778,10 @@ impl Enumeration for DeactivationReasonCode {
     const SPEC_NAME: &'static str = "Deactivation Reason Code";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::DeactivationDate, value: 0x0000_0002, name: "Deactivation Date", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::ProtectStopDate, value: 0x0000_0003, name: "Protect Stop Date", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::UsageLimit, value: 0x0000_0004, name: "Usage Limit", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::DeactivationDate, value: 0x0000_0002, name: "Deactivation Date", wire_name: "DeactivationDate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::ProtectStopDate, value: 0x0000_0003, name: "Protect Stop Date", wire_name: "ProtectStopDate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::UsageLimit, value: 0x0000_0004, name: "Usage Limit", wire_name: "UsageLimit", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -820,16 +820,16 @@ impl Enumeration for DerivationMethod {
     const SPEC_NAME: &'static str = "Derivation Method";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Pbkdf2, value: 0x0000_0001, name: "PBKDF2", versions: VersionSet::ALL },
-        Entry { item: Self::Hash, value: 0x0000_0002, name: "HASH", versions: VersionSet::ALL },
-        Entry { item: Self::Hmac, value: 0x0000_0003, name: "HMAC", versions: VersionSet::ALL },
-        Entry { item: Self::Encrypt, value: 0x0000_0004, name: "ENCRYPT", versions: VersionSet::ALL },
-        Entry { item: Self::Nist800_108C, value: 0x0000_0005, name: "NIST800-108-C", versions: VersionSet::ALL },
-        Entry { item: Self::Nist800_108F, value: 0x0000_0006, name: "NIST800-108-F", versions: VersionSet::ALL },
-        Entry { item: Self::Nist800_108Dpi, value: 0x0000_0007, name: "NIST800-108-DPI", versions: VersionSet::ALL },
-        Entry { item: Self::AsymmetricKey, value: 0x0000_0008, name: "Asymmetric Key", versions: VersionSet::ALL },
-        Entry { item: Self::AwsSignatureVersion4, value: 0x0000_0009, name: "AWS Signature Version 4", versions: VersionSet::ALL },
-        Entry { item: Self::Hkdf, value: 0x0000_000A, name: "HKDF", versions: VersionSet::ALL },
+        Entry { item: Self::Pbkdf2, value: 0x0000_0001, name: "PBKDF2", wire_name: "PBKDF2", versions: VersionSet::ALL },
+        Entry { item: Self::Hash, value: 0x0000_0002, name: "HASH", wire_name: "HASH", versions: VersionSet::ALL },
+        Entry { item: Self::Hmac, value: 0x0000_0003, name: "HMAC", wire_name: "HMAC", versions: VersionSet::ALL },
+        Entry { item: Self::Encrypt, value: 0x0000_0004, name: "ENCRYPT", wire_name: "ENCRYPT", versions: VersionSet::ALL },
+        Entry { item: Self::Nist800_108C, value: 0x0000_0005, name: "NIST800-108-C", wire_name: "NIST800_108_C", versions: VersionSet::ALL },
+        Entry { item: Self::Nist800_108F, value: 0x0000_0006, name: "NIST800-108-F", wire_name: "NIST800_108_F", versions: VersionSet::ALL },
+        Entry { item: Self::Nist800_108Dpi, value: 0x0000_0007, name: "NIST800-108-DPI", wire_name: "NIST800_108_DPI", versions: VersionSet::ALL },
+        Entry { item: Self::AsymmetricKey, value: 0x0000_0008, name: "Asymmetric Key", wire_name: "AsymmetricKey", versions: VersionSet::ALL },
+        Entry { item: Self::AwsSignatureVersion4, value: 0x0000_0009, name: "AWS Signature Version 4", wire_name: "AWSSignatureVersion4", versions: VersionSet::ALL },
+        Entry { item: Self::Hkdf, value: 0x0000_000A, name: "HKDF", wire_name: "HKDF", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -862,13 +862,13 @@ impl Enumeration for DestroyAction {
     const SPEC_NAME: &'static str = "Destroy Action";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::KeyMaterialDeleted, value: 0x0000_0002, name: "Key Material Deleted", versions: VersionSet::ALL },
-        Entry { item: Self::KeyMaterialShredded, value: 0x0000_0003, name: "Key Material Shredded", versions: VersionSet::ALL },
-        Entry { item: Self::MetaDataDeleted, value: 0x0000_0004, name: "Meta Data Deleted", versions: VersionSet::ALL },
-        Entry { item: Self::MetaDataShredded, value: 0x0000_0005, name: "Meta Data Shredded", versions: VersionSet::ALL },
-        Entry { item: Self::Deleted, value: 0x0000_0006, name: "Deleted", versions: VersionSet::ALL },
-        Entry { item: Self::Shredded, value: 0x0000_0007, name: "Shredded", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::KeyMaterialDeleted, value: 0x0000_0002, name: "Key Material Deleted", wire_name: "KeyMaterialDeleted", versions: VersionSet::ALL },
+        Entry { item: Self::KeyMaterialShredded, value: 0x0000_0003, name: "Key Material Shredded", wire_name: "KeyMaterialShredded", versions: VersionSet::ALL },
+        Entry { item: Self::MetaDataDeleted, value: 0x0000_0004, name: "Meta Data Deleted", wire_name: "MetaDataDeleted", versions: VersionSet::ALL },
+        Entry { item: Self::MetaDataShredded, value: 0x0000_0005, name: "Meta Data Shredded", wire_name: "MetaDataShredded", versions: VersionSet::ALL },
+        Entry { item: Self::Deleted, value: 0x0000_0006, name: "Deleted", wire_name: "Deleted", versions: VersionSet::ALL },
+        Entry { item: Self::Shredded, value: 0x0000_0007, name: "Shredded", wire_name: "Shredded", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -925,25 +925,25 @@ impl Enumeration for DigitalSignatureAlgorithm {
     const SPEC_NAME: &'static str = "Digital Signature Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Md2WithRsaEncryption, value: 0x0000_0001, name: "MD2 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Md5WithRsaEncryption, value: 0x0000_0002, name: "MD5 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha1WithRsaEncryption, value: 0x0000_0003, name: "SHA-1 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha224WithRsaEncryption, value: 0x0000_0004, name: "SHA-224 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha256WithRsaEncryption, value: 0x0000_0005, name: "SHA-256 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha384WithRsaEncryption, value: 0x0000_0006, name: "SHA-384 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha512WithRsaEncryption, value: 0x0000_0007, name: "SHA-512 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::RsassaPss, value: 0x0000_0008, name: "RSASSA-PSS", versions: VersionSet::ALL },
-        Entry { item: Self::DsaWithSha1, value: 0x0000_0009, name: "DSA with SHA-1", versions: VersionSet::ALL },
-        Entry { item: Self::DsaWithSha224, value: 0x0000_000A, name: "DSA with SHA224", versions: VersionSet::ALL },
-        Entry { item: Self::DsaWithSha256, value: 0x0000_000B, name: "DSA with SHA256", versions: VersionSet::ALL },
-        Entry { item: Self::EcdsaWithSha1, value: 0x0000_000C, name: "ECDSA with SHA-1", versions: VersionSet::ALL },
-        Entry { item: Self::EcdsaWithSha224, value: 0x0000_000D, name: "ECDSA with SHA224", versions: VersionSet::ALL },
-        Entry { item: Self::EcdsaWithSha256, value: 0x0000_000E, name: "ECDSA with SHA256", versions: VersionSet::ALL },
-        Entry { item: Self::EcdsaWithSha384, value: 0x0000_000F, name: "ECDSA with SHA384", versions: VersionSet::ALL },
-        Entry { item: Self::EcdsaWithSha512, value: 0x0000_0010, name: "ECDSA with SHA512", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_256WithRsaEncryption, value: 0x0000_0011, name: "SHA3-256 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_384WithRsaEncryption, value: 0x0000_0012, name: "SHA3-384 with RSA Encryption", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_512WithRsaEncryption, value: 0x0000_0013, name: "SHA3-512 with RSA Encryption", versions: VersionSet::ALL },
+        Entry { item: Self::Md2WithRsaEncryption, value: 0x0000_0001, name: "MD2 with RSA Encryption", wire_name: "MD2WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Md5WithRsaEncryption, value: 0x0000_0002, name: "MD5 with RSA Encryption", wire_name: "MD5WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha1WithRsaEncryption, value: 0x0000_0003, name: "SHA-1 with RSA Encryption", wire_name: "SHA_1WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha224WithRsaEncryption, value: 0x0000_0004, name: "SHA-224 with RSA Encryption", wire_name: "SHA_224WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha256WithRsaEncryption, value: 0x0000_0005, name: "SHA-256 with RSA Encryption", wire_name: "SHA_256WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha384WithRsaEncryption, value: 0x0000_0006, name: "SHA-384 with RSA Encryption", wire_name: "SHA_384WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha512WithRsaEncryption, value: 0x0000_0007, name: "SHA-512 with RSA Encryption", wire_name: "SHA_512WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::RsassaPss, value: 0x0000_0008, name: "RSASSA-PSS", wire_name: "RSASSA_PSS", versions: VersionSet::ALL },
+        Entry { item: Self::DsaWithSha1, value: 0x0000_0009, name: "DSA with SHA-1", wire_name: "DSAWithSHA_1", versions: VersionSet::ALL },
+        Entry { item: Self::DsaWithSha224, value: 0x0000_000A, name: "DSA with SHA224", wire_name: "DSAWithSHA224", versions: VersionSet::ALL },
+        Entry { item: Self::DsaWithSha256, value: 0x0000_000B, name: "DSA with SHA256", wire_name: "DSAWithSHA256", versions: VersionSet::ALL },
+        Entry { item: Self::EcdsaWithSha1, value: 0x0000_000C, name: "ECDSA with SHA-1", wire_name: "ECDSAWithSHA_1", versions: VersionSet::ALL },
+        Entry { item: Self::EcdsaWithSha224, value: 0x0000_000D, name: "ECDSA with SHA224", wire_name: "ECDSAWithSHA224", versions: VersionSet::ALL },
+        Entry { item: Self::EcdsaWithSha256, value: 0x0000_000E, name: "ECDSA with SHA256", wire_name: "ECDSAWithSHA256", versions: VersionSet::ALL },
+        Entry { item: Self::EcdsaWithSha384, value: 0x0000_000F, name: "ECDSA with SHA384", wire_name: "ECDSAWithSHA384", versions: VersionSet::ALL },
+        Entry { item: Self::EcdsaWithSha512, value: 0x0000_0010, name: "ECDSA with SHA512", wire_name: "ECDSAWithSHA512", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_256WithRsaEncryption, value: 0x0000_0011, name: "SHA3-256 with RSA Encryption", wire_name: "SHA3_256WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_384WithRsaEncryption, value: 0x0000_0012, name: "SHA3-384 with RSA Encryption", wire_name: "SHA3_384WithRSAEncryption", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_512WithRsaEncryption, value: 0x0000_0013, name: "SHA3-512 with RSA Encryption", wire_name: "SHA3_512WithRSAEncryption", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -966,8 +966,8 @@ impl Enumeration for EncodingOption {
     const SPEC_NAME: &'static str = "Encoding Option";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::NoEncoding, value: 0x0000_0001, name: "No Encoding", versions: VersionSet::ALL },
-        Entry { item: Self::TtlvEncoding, value: 0x0000_0002, name: "TTLV Encoding", versions: VersionSet::ALL },
+        Entry { item: Self::NoEncoding, value: 0x0000_0001, name: "No Encoding", wire_name: "NoEncoding", versions: VersionSet::ALL },
+        Entry { item: Self::TtlvEncoding, value: 0x0000_0002, name: "TTLV Encoding", wire_name: "TTLVEncoding", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -990,8 +990,8 @@ impl Enumeration for EndpointRole {
     const SPEC_NAME: &'static str = "Endpoint Role";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Client, value: 0x0000_0001, name: "Client", versions: VersionSet::ALL },
-        Entry { item: Self::Server, value: 0x0000_0002, name: "Server", versions: VersionSet::ALL },
+        Entry { item: Self::Client, value: 0x0000_0001, name: "Client", wire_name: "Client", versions: VersionSet::ALL },
+        Entry { item: Self::Server, value: 0x0000_0002, name: "Server", wire_name: "Server", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1016,9 +1016,9 @@ impl Enumeration for Ephemeral {
     const SPEC_NAME: &'static str = "Ephemeral";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Data, value: 0x0000_0001, name: "Data", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Empty, value: 0x0000_0002, name: "Empty", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::UniqueIdentifier, value: 0x0000_0003, name: "Unique Identifier", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Data, value: 0x0000_0001, name: "Data", wire_name: "Data", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Empty, value: 0x0000_0002, name: "Empty", wire_name: "Empty", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::UniqueIdentifier, value: 0x0000_0003, name: "Unique Identifier", wire_name: "UniqueIdentifier", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1051,13 +1051,13 @@ impl Enumeration for Fips186Variation {
     const SPEC_NAME: &'static str = "FIPS186 Variation";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::GpXOriginal, value: 0x0000_0002, name: "GP x-Original", versions: VersionSet::ALL },
-        Entry { item: Self::GpXChangeNotice, value: 0x0000_0003, name: "GP x-Change Notice", versions: VersionSet::ALL },
-        Entry { item: Self::XOriginal, value: 0x0000_0004, name: "x-Original", versions: VersionSet::ALL },
-        Entry { item: Self::XChangeNotice, value: 0x0000_0005, name: "x-Change Notice", versions: VersionSet::ALL },
-        Entry { item: Self::KOriginal, value: 0x0000_0006, name: "k-Original", versions: VersionSet::ALL },
-        Entry { item: Self::KChangeNotice, value: 0x0000_0007, name: "k-Change Notice", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::GpXOriginal, value: 0x0000_0002, name: "GP x-Original", wire_name: "GPXOriginal", versions: VersionSet::ALL },
+        Entry { item: Self::GpXChangeNotice, value: 0x0000_0003, name: "GP x-Change Notice", wire_name: "GPXChangeNotice", versions: VersionSet::ALL },
+        Entry { item: Self::XOriginal, value: 0x0000_0004, name: "x-Original", wire_name: "XOriginal", versions: VersionSet::ALL },
+        Entry { item: Self::XChangeNotice, value: 0x0000_0005, name: "x-Change Notice", wire_name: "XChangeNotice", versions: VersionSet::ALL },
+        Entry { item: Self::KOriginal, value: 0x0000_0006, name: "k-Original", wire_name: "KOriginal", versions: VersionSet::ALL },
+        Entry { item: Self::KChangeNotice, value: 0x0000_0007, name: "k-Change Notice", wire_name: "KChangeNotice", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1110,23 +1110,23 @@ impl Enumeration for HashingAlgorithm {
     const SPEC_NAME: &'static str = "Hashing Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Md2, value: 0x0000_0001, name: "MD2", versions: VersionSet::ALL },
-        Entry { item: Self::Md4, value: 0x0000_0002, name: "MD4", versions: VersionSet::ALL },
-        Entry { item: Self::Md5, value: 0x0000_0003, name: "MD5", versions: VersionSet::ALL },
-        Entry { item: Self::Sha1, value: 0x0000_0004, name: "SHA-1", versions: VersionSet::ALL },
-        Entry { item: Self::Sha224, value: 0x0000_0005, name: "SHA-224", versions: VersionSet::ALL },
-        Entry { item: Self::Sha256, value: 0x0000_0006, name: "SHA-256", versions: VersionSet::ALL },
-        Entry { item: Self::Sha384, value: 0x0000_0007, name: "SHA-384", versions: VersionSet::ALL },
-        Entry { item: Self::Sha512, value: 0x0000_0008, name: "SHA-512", versions: VersionSet::ALL },
-        Entry { item: Self::Ripemd160, value: 0x0000_0009, name: "RIPEMD-160", versions: VersionSet::ALL },
-        Entry { item: Self::Tiger, value: 0x0000_000A, name: "Tiger", versions: VersionSet::ALL },
-        Entry { item: Self::Whirlpool, value: 0x0000_000B, name: "Whirlpool", versions: VersionSet::ALL },
-        Entry { item: Self::Sha512_224, value: 0x0000_000C, name: "SHA-512/224", versions: VersionSet::ALL },
-        Entry { item: Self::Sha512_256, value: 0x0000_000D, name: "SHA-512/256", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_224, value: 0x0000_000E, name: "SHA3-224", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_256, value: 0x0000_000F, name: "SHA3-256", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_384, value: 0x0000_0010, name: "SHA3-384", versions: VersionSet::ALL },
-        Entry { item: Self::Sha3_512, value: 0x0000_0011, name: "SHA3-512", versions: VersionSet::ALL },
+        Entry { item: Self::Md2, value: 0x0000_0001, name: "MD2", wire_name: "MD2", versions: VersionSet::ALL },
+        Entry { item: Self::Md4, value: 0x0000_0002, name: "MD4", wire_name: "MD4", versions: VersionSet::ALL },
+        Entry { item: Self::Md5, value: 0x0000_0003, name: "MD5", wire_name: "MD5", versions: VersionSet::ALL },
+        Entry { item: Self::Sha1, value: 0x0000_0004, name: "SHA-1", wire_name: "SHA_1", versions: VersionSet::ALL },
+        Entry { item: Self::Sha224, value: 0x0000_0005, name: "SHA-224", wire_name: "SHA_224", versions: VersionSet::ALL },
+        Entry { item: Self::Sha256, value: 0x0000_0006, name: "SHA-256", wire_name: "SHA_256", versions: VersionSet::ALL },
+        Entry { item: Self::Sha384, value: 0x0000_0007, name: "SHA-384", wire_name: "SHA_384", versions: VersionSet::ALL },
+        Entry { item: Self::Sha512, value: 0x0000_0008, name: "SHA-512", wire_name: "SHA_512", versions: VersionSet::ALL },
+        Entry { item: Self::Ripemd160, value: 0x0000_0009, name: "RIPEMD-160", wire_name: "RIPEMD_160", versions: VersionSet::ALL },
+        Entry { item: Self::Tiger, value: 0x0000_000A, name: "Tiger", wire_name: "Tiger", versions: VersionSet::ALL },
+        Entry { item: Self::Whirlpool, value: 0x0000_000B, name: "Whirlpool", wire_name: "Whirlpool", versions: VersionSet::ALL },
+        Entry { item: Self::Sha512_224, value: 0x0000_000C, name: "SHA-512/224", wire_name: "SHA_512_224", versions: VersionSet::ALL },
+        Entry { item: Self::Sha512_256, value: 0x0000_000D, name: "SHA-512/256", wire_name: "SHA_512_256", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_224, value: 0x0000_000E, name: "SHA3-224", wire_name: "SHA3_224", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_256, value: 0x0000_000F, name: "SHA3-256", wire_name: "SHA3_256", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_384, value: 0x0000_0010, name: "SHA3-384", wire_name: "SHA3_384", versions: VersionSet::ALL },
+        Entry { item: Self::Sha3_512, value: 0x0000_0011, name: "SHA3-512", wire_name: "SHA3_512", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1151,9 +1151,9 @@ impl Enumeration for InteropFunction {
     const SPEC_NAME: &'static str = "Interop Function";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Begin, value: 0x0000_0001, name: "Begin", versions: VersionSet::ALL },
-        Entry { item: Self::End, value: 0x0000_0002, name: "End", versions: VersionSet::ALL },
-        Entry { item: Self::Reset, value: 0x0000_0003, name: "Reset", versions: VersionSet::ALL },
+        Entry { item: Self::Begin, value: 0x0000_0001, name: "Begin", wire_name: "Begin", versions: VersionSet::ALL },
+        Entry { item: Self::End, value: 0x0000_0002, name: "End", wire_name: "End", versions: VersionSet::ALL },
+        Entry { item: Self::Reset, value: 0x0000_0003, name: "Reset", wire_name: "Reset", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1200,20 +1200,20 @@ impl Enumeration for ItemType {
     const SPEC_NAME: &'static str = "Item Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Structure, value: 0x0000_0001, name: "Structure", versions: VersionSet::ALL },
-        Entry { item: Self::Integer, value: 0x0000_0002, name: "Integer", versions: VersionSet::ALL },
-        Entry { item: Self::LongInteger, value: 0x0000_0003, name: "Long Integer", versions: VersionSet::ALL },
-        Entry { item: Self::BigInteger, value: 0x0000_0004, name: "Big Integer", versions: VersionSet::ALL },
-        Entry { item: Self::Enumeration, value: 0x0000_0005, name: "Enumeration", versions: VersionSet::ALL },
-        Entry { item: Self::Boolean, value: 0x0000_0006, name: "Boolean", versions: VersionSet::ALL },
-        Entry { item: Self::TextString, value: 0x0000_0007, name: "Text String", versions: VersionSet::ALL },
-        Entry { item: Self::ByteString, value: 0x0000_0008, name: "Byte String", versions: VersionSet::ALL },
-        Entry { item: Self::DateTime, value: 0x0000_0009, name: "Date Time", versions: VersionSet::ALL },
-        Entry { item: Self::Interval, value: 0x0000_000A, name: "Interval", versions: VersionSet::ALL },
-        Entry { item: Self::DateTimeExtended, value: 0x0000_000B, name: "Date Time Extended", versions: VersionSet::ALL },
-        Entry { item: Self::Identifier, value: 0x0000_000C, name: "Identifier", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Reference, value: 0x0000_000D, name: "Reference", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::NameReference, value: 0x0000_000E, name: "Name Reference", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Structure, value: 0x0000_0001, name: "Structure", wire_name: "Structure", versions: VersionSet::ALL },
+        Entry { item: Self::Integer, value: 0x0000_0002, name: "Integer", wire_name: "Integer", versions: VersionSet::ALL },
+        Entry { item: Self::LongInteger, value: 0x0000_0003, name: "Long Integer", wire_name: "LongInteger", versions: VersionSet::ALL },
+        Entry { item: Self::BigInteger, value: 0x0000_0004, name: "Big Integer", wire_name: "BigInteger", versions: VersionSet::ALL },
+        Entry { item: Self::Enumeration, value: 0x0000_0005, name: "Enumeration", wire_name: "Enumeration", versions: VersionSet::ALL },
+        Entry { item: Self::Boolean, value: 0x0000_0006, name: "Boolean", wire_name: "Boolean", versions: VersionSet::ALL },
+        Entry { item: Self::TextString, value: 0x0000_0007, name: "Text String", wire_name: "TextString", versions: VersionSet::ALL },
+        Entry { item: Self::ByteString, value: 0x0000_0008, name: "Byte String", wire_name: "ByteString", versions: VersionSet::ALL },
+        Entry { item: Self::DateTime, value: 0x0000_0009, name: "Date Time", wire_name: "DateTime", versions: VersionSet::ALL },
+        Entry { item: Self::Interval, value: 0x0000_000A, name: "Interval", wire_name: "Interval", versions: VersionSet::ALL },
+        Entry { item: Self::DateTimeExtended, value: 0x0000_000B, name: "Date Time Extended", wire_name: "DateTimeExtended", versions: VersionSet::ALL },
+        Entry { item: Self::Identifier, value: 0x0000_000C, name: "Identifier", wire_name: "Identifier", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Reference, value: 0x0000_000D, name: "Reference", wire_name: "Reference", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::NameReference, value: 0x0000_000E, name: "Name Reference", wire_name: "NameReference", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1238,9 +1238,9 @@ impl Enumeration for KemAlgorithm {
     const SPEC_NAME: &'static str = "KEM Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Rsasve, value: 0x0000_0001, name: "RSASVE", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Dhkem, value: 0x0000_0002, name: "DHKEM", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Mlkem, value: 0x0000_0003, name: "MLKEM", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Rsasve, value: 0x0000_0001, name: "RSASVE", wire_name: "RSASVE", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Dhkem, value: 0x0000_0002, name: "DHKEM", wire_name: "DHKEM", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Mlkem, value: 0x0000_0003, name: "MLKEM", wire_name: "MLKEM", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1267,10 +1267,10 @@ impl Enumeration for KeyCompressionType {
     const SPEC_NAME: &'static str = "Key Compression Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::EcPublicKeyTypeUncompressed, value: 0x0000_0001, name: "EC Public Key Type Uncompressed", versions: VersionSet::ALL },
-        Entry { item: Self::EcPublicKeyTypeX9_62CompressedPrime, value: 0x0000_0002, name: "EC Public Key Type X9.62 Compressed Prime", versions: VersionSet::ALL },
-        Entry { item: Self::EcPublicKeyTypeX9_62CompressedChar2, value: 0x0000_0003, name: "EC Public Key Type X9.62 Compressed Char2", versions: VersionSet::ALL },
-        Entry { item: Self::EcPublicKeyTypeX9_62Hybrid, value: 0x0000_0004, name: "EC Public Key Type X9.62 Hybrid", versions: VersionSet::ALL },
+        Entry { item: Self::EcPublicKeyTypeUncompressed, value: 0x0000_0001, name: "EC Public Key Type Uncompressed", wire_name: "ECPublicKeyTypeUncompressed", versions: VersionSet::ALL },
+        Entry { item: Self::EcPublicKeyTypeX9_62CompressedPrime, value: 0x0000_0002, name: "EC Public Key Type X9.62 Compressed Prime", wire_name: "ECPublicKeyTypeX9_62CompressedPrime", versions: VersionSet::ALL },
+        Entry { item: Self::EcPublicKeyTypeX9_62CompressedChar2, value: 0x0000_0003, name: "EC Public Key Type X9.62 Compressed Char2", wire_name: "ECPublicKeyTypeX9_62CompressedChar2", versions: VersionSet::ALL },
+        Entry { item: Self::EcPublicKeyTypeX9_62Hybrid, value: 0x0000_0004, name: "EC Public Key Type X9.62 Hybrid", wire_name: "ECPublicKeyTypeX9_62Hybrid", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1325,24 +1325,24 @@ impl Enumeration for KeyFormatType {
     const SPEC_NAME: &'static str = "Key Format Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Raw, value: 0x0000_0001, name: "Raw", versions: VersionSet::ALL },
-        Entry { item: Self::Opaque, value: 0x0000_0002, name: "Opaque", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs1, value: 0x0000_0003, name: "PKCS#1", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs8, value: 0x0000_0004, name: "PKCS#8", versions: VersionSet::ALL },
-        Entry { item: Self::X509, value: 0x0000_0005, name: "X.509", versions: VersionSet::ALL },
-        Entry { item: Self::ECPrivateKey, value: 0x0000_0006, name: "ECPrivateKey", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentSymmetricKey, value: 0x0000_0007, name: "Transparent Symmetric Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentDsaPrivateKey, value: 0x0000_0008, name: "Transparent DSA Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentDsaPublicKey, value: 0x0000_0009, name: "Transparent DSA Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentRsaPrivateKey, value: 0x0000_000A, name: "Transparent RSA Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentRsaPublicKey, value: 0x0000_000B, name: "Transparent RSA Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentDhPrivateKey, value: 0x0000_000C, name: "Transparent DH Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentDhPublicKey, value: 0x0000_000D, name: "Transparent DH Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentEcPrivateKey, value: 0x0000_0014, name: "Transparent EC Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::TransparentEcPublicKey, value: 0x0000_0015, name: "Transparent EC Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs12, value: 0x0000_0016, name: "PKCS#12", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs10, value: 0x0000_0017, name: "PKCS#10", versions: VersionSet::ALL },
-        Entry { item: Self::SeedPrivateKey, value: 0x0000_0018, name: "Seed Private Key", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Raw, value: 0x0000_0001, name: "Raw", wire_name: "Raw", versions: VersionSet::ALL },
+        Entry { item: Self::Opaque, value: 0x0000_0002, name: "Opaque", wire_name: "Opaque", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs1, value: 0x0000_0003, name: "PKCS#1", wire_name: "PKCS_1", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs8, value: 0x0000_0004, name: "PKCS#8", wire_name: "PKCS_8", versions: VersionSet::ALL },
+        Entry { item: Self::X509, value: 0x0000_0005, name: "X.509", wire_name: "X_509", versions: VersionSet::ALL },
+        Entry { item: Self::ECPrivateKey, value: 0x0000_0006, name: "ECPrivateKey", wire_name: "ECPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentSymmetricKey, value: 0x0000_0007, name: "Transparent Symmetric Key", wire_name: "TransparentSymmetricKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentDsaPrivateKey, value: 0x0000_0008, name: "Transparent DSA Private Key", wire_name: "TransparentDSAPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentDsaPublicKey, value: 0x0000_0009, name: "Transparent DSA Public Key", wire_name: "TransparentDSAPublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentRsaPrivateKey, value: 0x0000_000A, name: "Transparent RSA Private Key", wire_name: "TransparentRSAPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentRsaPublicKey, value: 0x0000_000B, name: "Transparent RSA Public Key", wire_name: "TransparentRSAPublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentDhPrivateKey, value: 0x0000_000C, name: "Transparent DH Private Key", wire_name: "TransparentDHPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentDhPublicKey, value: 0x0000_000D, name: "Transparent DH Public Key", wire_name: "TransparentDHPublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentEcPrivateKey, value: 0x0000_0014, name: "Transparent EC Private Key", wire_name: "TransparentECPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::TransparentEcPublicKey, value: 0x0000_0015, name: "Transparent EC Public Key", wire_name: "TransparentECPublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs12, value: 0x0000_0016, name: "PKCS#12", wire_name: "PKCS_12", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs10, value: 0x0000_0017, name: "PKCS#10", wire_name: "PKCS_10", versions: VersionSet::ALL },
+        Entry { item: Self::SeedPrivateKey, value: 0x0000_0018, name: "Seed Private Key", wire_name: "SeedPrivateKey", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1409,30 +1409,30 @@ impl Enumeration for KeyRoleType {
     const SPEC_NAME: &'static str = "Key Role Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Bdk, value: 0x0000_0001, name: "BDK", versions: VersionSet::ALL },
-        Entry { item: Self::Cvk, value: 0x0000_0002, name: "CVK", versions: VersionSet::ALL },
-        Entry { item: Self::Dek, value: 0x0000_0003, name: "DEK", versions: VersionSet::ALL },
-        Entry { item: Self::Mkac, value: 0x0000_0004, name: "MKAC", versions: VersionSet::ALL },
-        Entry { item: Self::Mksmc, value: 0x0000_0005, name: "MKSMC", versions: VersionSet::ALL },
-        Entry { item: Self::Mksmi, value: 0x0000_0006, name: "MKSMI", versions: VersionSet::ALL },
-        Entry { item: Self::Mkdac, value: 0x0000_0007, name: "MKDAC", versions: VersionSet::ALL },
-        Entry { item: Self::Mkdn, value: 0x0000_0008, name: "MKDN", versions: VersionSet::ALL },
-        Entry { item: Self::Mkcp, value: 0x0000_0009, name: "MKCP", versions: VersionSet::ALL },
-        Entry { item: Self::Mkoth, value: 0x0000_000A, name: "MKOTH", versions: VersionSet::ALL },
-        Entry { item: Self::Kek, value: 0x0000_000B, name: "KEK", versions: VersionSet::ALL },
-        Entry { item: Self::Mac16609, value: 0x0000_000C, name: "MAC16609", versions: VersionSet::ALL },
-        Entry { item: Self::Mac97971, value: 0x0000_000D, name: "MAC97971", versions: VersionSet::ALL },
-        Entry { item: Self::Mac97972, value: 0x0000_000E, name: "MAC97972", versions: VersionSet::ALL },
-        Entry { item: Self::Mac97973, value: 0x0000_000F, name: "MAC97973", versions: VersionSet::ALL },
-        Entry { item: Self::Mac97974, value: 0x0000_0010, name: "MAC97974", versions: VersionSet::ALL },
-        Entry { item: Self::Mac97975, value: 0x0000_0011, name: "MAC97975", versions: VersionSet::ALL },
-        Entry { item: Self::Zpk, value: 0x0000_0012, name: "ZPK", versions: VersionSet::ALL },
-        Entry { item: Self::Pvkibm, value: 0x0000_0013, name: "PVKIBM", versions: VersionSet::ALL },
-        Entry { item: Self::Pvkpvv, value: 0x0000_0014, name: "PVKPVV", versions: VersionSet::ALL },
-        Entry { item: Self::Pvkoth, value: 0x0000_0015, name: "PVKOTH", versions: VersionSet::ALL },
-        Entry { item: Self::Dukpt, value: 0x0000_0016, name: "DUKPT", versions: VersionSet::ALL },
-        Entry { item: Self::Iv, value: 0x0000_0017, name: "IV", versions: VersionSet::ALL },
-        Entry { item: Self::Trkbk, value: 0x0000_0018, name: "TRKBK", versions: VersionSet::ALL },
+        Entry { item: Self::Bdk, value: 0x0000_0001, name: "BDK", wire_name: "BDK", versions: VersionSet::ALL },
+        Entry { item: Self::Cvk, value: 0x0000_0002, name: "CVK", wire_name: "CVK", versions: VersionSet::ALL },
+        Entry { item: Self::Dek, value: 0x0000_0003, name: "DEK", wire_name: "DEK", versions: VersionSet::ALL },
+        Entry { item: Self::Mkac, value: 0x0000_0004, name: "MKAC", wire_name: "MKAC", versions: VersionSet::ALL },
+        Entry { item: Self::Mksmc, value: 0x0000_0005, name: "MKSMC", wire_name: "MKSMC", versions: VersionSet::ALL },
+        Entry { item: Self::Mksmi, value: 0x0000_0006, name: "MKSMI", wire_name: "MKSMI", versions: VersionSet::ALL },
+        Entry { item: Self::Mkdac, value: 0x0000_0007, name: "MKDAC", wire_name: "MKDAC", versions: VersionSet::ALL },
+        Entry { item: Self::Mkdn, value: 0x0000_0008, name: "MKDN", wire_name: "MKDN", versions: VersionSet::ALL },
+        Entry { item: Self::Mkcp, value: 0x0000_0009, name: "MKCP", wire_name: "MKCP", versions: VersionSet::ALL },
+        Entry { item: Self::Mkoth, value: 0x0000_000A, name: "MKOTH", wire_name: "MKOTH", versions: VersionSet::ALL },
+        Entry { item: Self::Kek, value: 0x0000_000B, name: "KEK", wire_name: "KEK", versions: VersionSet::ALL },
+        Entry { item: Self::Mac16609, value: 0x0000_000C, name: "MAC16609", wire_name: "MAC16609", versions: VersionSet::ALL },
+        Entry { item: Self::Mac97971, value: 0x0000_000D, name: "MAC97971", wire_name: "MAC97971", versions: VersionSet::ALL },
+        Entry { item: Self::Mac97972, value: 0x0000_000E, name: "MAC97972", wire_name: "MAC97972", versions: VersionSet::ALL },
+        Entry { item: Self::Mac97973, value: 0x0000_000F, name: "MAC97973", wire_name: "MAC97973", versions: VersionSet::ALL },
+        Entry { item: Self::Mac97974, value: 0x0000_0010, name: "MAC97974", wire_name: "MAC97974", versions: VersionSet::ALL },
+        Entry { item: Self::Mac97975, value: 0x0000_0011, name: "MAC97975", wire_name: "MAC97975", versions: VersionSet::ALL },
+        Entry { item: Self::Zpk, value: 0x0000_0012, name: "ZPK", wire_name: "ZPK", versions: VersionSet::ALL },
+        Entry { item: Self::Pvkibm, value: 0x0000_0013, name: "PVKIBM", wire_name: "PVKIBM", versions: VersionSet::ALL },
+        Entry { item: Self::Pvkpvv, value: 0x0000_0014, name: "PVKPVV", wire_name: "PVKPVV", versions: VersionSet::ALL },
+        Entry { item: Self::Pvkoth, value: 0x0000_0015, name: "PVKOTH", wire_name: "PVKOTH", versions: VersionSet::ALL },
+        Entry { item: Self::Dukpt, value: 0x0000_0016, name: "DUKPT", wire_name: "DUKPT", versions: VersionSet::ALL },
+        Entry { item: Self::Iv, value: 0x0000_0017, name: "IV", wire_name: "IV", versions: VersionSet::ALL },
+        Entry { item: Self::Trkbk, value: 0x0000_0018, name: "TRKBK", wire_name: "TRKBK", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1455,8 +1455,8 @@ impl Enumeration for KeyValueLocationType {
     const SPEC_NAME: &'static str = "Key Value Location Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", versions: VersionSet::ALL },
-        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", versions: VersionSet::ALL },
+        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", wire_name: "UninterpretedTextString", versions: VersionSet::ALL },
+        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", wire_name: "URI", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1479,8 +1479,8 @@ impl Enumeration for KeyWrapType {
     const SPEC_NAME: &'static str = "Key Wrap Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::NotWrapped, value: 0x0000_0001, name: "Not Wrapped", versions: VersionSet::ALL },
-        Entry { item: Self::AsRegistered, value: 0x0000_0002, name: "As Registered", versions: VersionSet::ALL },
+        Entry { item: Self::NotWrapped, value: 0x0000_0001, name: "Not Wrapped", wire_name: "NotWrapped", versions: VersionSet::ALL },
+        Entry { item: Self::AsRegistered, value: 0x0000_0002, name: "As Registered", wire_name: "AsRegistered", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1527,20 +1527,20 @@ impl Enumeration for LinkType {
     const SPEC_NAME: &'static str = "Link Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::CertificateLink, value: 0x0000_0101, name: "Certificate Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::PublicKeyLink, value: 0x0000_0102, name: "Public Key Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::PrivateKeyLink, value: 0x0000_0103, name: "Private Key Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::DerivationBaseObjectLink, value: 0x0000_0104, name: "Derivation Base Object Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::DerivedKeyLink, value: 0x0000_0105, name: "Derived Key Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::ReplacementObjectLink, value: 0x0000_0106, name: "Replacement Object Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::ReplacedObjectLink, value: 0x0000_0107, name: "Replaced Object Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::ParentLink, value: 0x0000_0108, name: "Parent Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::ChildLink, value: 0x0000_0109, name: "Child Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::PreviousLink, value: 0x0000_010A, name: "Previous Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::NextLink, value: 0x0000_010B, name: "Next Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::Pkcs12CertificateLink, value: 0x0000_010C, name: "PKCS#12 Certificate Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::Pkcs12PasswordLink, value: 0x0000_010D, name: "PKCS#12 Password Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::WrappingKeyLink, value: 0x0000_010E, name: "Wrapping Key Link", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::CertificateLink, value: 0x0000_0101, name: "Certificate Link", wire_name: "CertificateLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::PublicKeyLink, value: 0x0000_0102, name: "Public Key Link", wire_name: "PublicKeyLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::PrivateKeyLink, value: 0x0000_0103, name: "Private Key Link", wire_name: "PrivateKeyLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::DerivationBaseObjectLink, value: 0x0000_0104, name: "Derivation Base Object Link", wire_name: "DerivationBaseObjectLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::DerivedKeyLink, value: 0x0000_0105, name: "Derived Key Link", wire_name: "DerivedKeyLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::ReplacementObjectLink, value: 0x0000_0106, name: "Replacement Object Link", wire_name: "ReplacementObjectLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::ReplacedObjectLink, value: 0x0000_0107, name: "Replaced Object Link", wire_name: "ReplacedObjectLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::ParentLink, value: 0x0000_0108, name: "Parent Link", wire_name: "ParentLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::ChildLink, value: 0x0000_0109, name: "Child Link", wire_name: "ChildLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::PreviousLink, value: 0x0000_010A, name: "Previous Link", wire_name: "PreviousLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::NextLink, value: 0x0000_010B, name: "Next Link", wire_name: "NextLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::Pkcs12CertificateLink, value: 0x0000_010C, name: "PKCS#12 Certificate Link", wire_name: "PKCS_12CertificateLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::Pkcs12PasswordLink, value: 0x0000_010D, name: "PKCS#12 Password Link", wire_name: "PKCS_12PasswordLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::WrappingKeyLink, value: 0x0000_010E, name: "Wrapping Key Link", wire_name: "WrappingKeyLink", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1561,7 +1561,7 @@ impl Enumeration for MaskGenerator {
     const SPEC_NAME: &'static str = "Mask Generator";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Mgf1, value: 0x0000_0001, name: "MGF1", versions: VersionSet::ALL },
+        Entry { item: Self::Mgf1, value: 0x0000_0001, name: "MGF1", wire_name: "MGF1", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1618,25 +1618,25 @@ impl Enumeration for NistKeyType {
     const SPEC_NAME: &'static str = "NIST Key Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::PrivateSignatureKey, value: 0x0000_0001, name: "Private signature key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicSignatureVerificationKey, value: 0x0000_0002, name: "Public signature verification key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricAuthenticationKey, value: 0x0000_0003, name: "Symmetric authentication key", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateAuthenticationKey, value: 0x0000_0004, name: "Private authentication key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicAuthenticationKey, value: 0x0000_0005, name: "Public authentication key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricDataEncryptionKey, value: 0x0000_0006, name: "Symmetric data encryption key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricKeyWrappingKey, value: 0x0000_0007, name: "Symmetric key wrapping key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricRandomNumberGenerationKey, value: 0x0000_0008, name: "Symmetric random number generation key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricMasterKey, value: 0x0000_0009, name: "Symmetric master key", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateKeyTransportKey, value: 0x0000_000A, name: "Private key transport key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicKeyTransportKey, value: 0x0000_000B, name: "Public key transport key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricKeyAgreementKey, value: 0x0000_000C, name: "Symmetric key agreement key", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateStaticKeyAgreementKey, value: 0x0000_000D, name: "Private static key agreement key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicStaticKeyAgreementKey, value: 0x0000_000E, name: "Public static key agreement key", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateEphemeralKeyAgreementKey, value: 0x0000_000F, name: "Private ephemeral key agreement key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicEphemeralKeyAgreementKey, value: 0x0000_0010, name: "Public ephemeral key agreement key", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricAuthorizationKey, value: 0x0000_0011, name: "Symmetric authorization key", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateAuthorizationKey, value: 0x0000_0012, name: "Private authorization key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicAuthorizationKey, value: 0x0000_0013, name: "Public authorization key", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateSignatureKey, value: 0x0000_0001, name: "Private signature key", wire_name: "PrivateSignatureKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicSignatureVerificationKey, value: 0x0000_0002, name: "Public signature verification key", wire_name: "PublicSignatureVerificationKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricAuthenticationKey, value: 0x0000_0003, name: "Symmetric authentication key", wire_name: "SymmetricAuthenticationKey", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateAuthenticationKey, value: 0x0000_0004, name: "Private authentication key", wire_name: "PrivateAuthenticationKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicAuthenticationKey, value: 0x0000_0005, name: "Public authentication key", wire_name: "PublicAuthenticationKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricDataEncryptionKey, value: 0x0000_0006, name: "Symmetric data encryption key", wire_name: "SymmetricDataEncryptionKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricKeyWrappingKey, value: 0x0000_0007, name: "Symmetric key wrapping key", wire_name: "SymmetricKeyWrappingKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricRandomNumberGenerationKey, value: 0x0000_0008, name: "Symmetric random number generation key", wire_name: "SymmetricRandomNumberGenerationKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricMasterKey, value: 0x0000_0009, name: "Symmetric master key", wire_name: "SymmetricMasterKey", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateKeyTransportKey, value: 0x0000_000A, name: "Private key transport key", wire_name: "PrivateKeyTransportKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicKeyTransportKey, value: 0x0000_000B, name: "Public key transport key", wire_name: "PublicKeyTransportKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricKeyAgreementKey, value: 0x0000_000C, name: "Symmetric key agreement key", wire_name: "SymmetricKeyAgreementKey", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateStaticKeyAgreementKey, value: 0x0000_000D, name: "Private static key agreement key", wire_name: "PrivateStaticKeyAgreementKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicStaticKeyAgreementKey, value: 0x0000_000E, name: "Public static key agreement key", wire_name: "PublicStaticKeyAgreementKey", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateEphemeralKeyAgreementKey, value: 0x0000_000F, name: "Private ephemeral key agreement key", wire_name: "PrivateEphemeralKeyAgreementKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicEphemeralKeyAgreementKey, value: 0x0000_0010, name: "Public ephemeral key agreement key", wire_name: "PublicEphemeralKeyAgreementKey", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricAuthorizationKey, value: 0x0000_0011, name: "Symmetric authorization key", wire_name: "SymmetricAuthorizationKey", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateAuthorizationKey, value: 0x0000_0012, name: "Private authorization key", wire_name: "PrivateAuthorizationKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicAuthorizationKey, value: 0x0000_0013, name: "Public authorization key", wire_name: "PublicAuthorizationKey", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1659,8 +1659,8 @@ impl Enumeration for NameType {
     const SPEC_NAME: &'static str = "Name Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", wire_name: "UninterpretedTextString", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", wire_name: "URI", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1683,8 +1683,8 @@ impl Enumeration for OtpAlgorithm {
     const SPEC_NAME: &'static str = "OTP Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Hotp, value: 0x0000_0001, name: "HOTP", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Totp, value: 0x0000_0002, name: "TOTP", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Hotp, value: 0x0000_0001, name: "HOTP", wire_name: "HOTP", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Totp, value: 0x0000_0002, name: "TOTP", wire_name: "TOTP", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1707,8 +1707,8 @@ impl Enumeration for ObjectClass {
     const SPEC_NAME: &'static str = "Object Class";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::User, value: 0x0000_0001, name: "User", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::System, value: 0x0000_0002, name: "System", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::User, value: 0x0000_0001, name: "User", wire_name: "User", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::System, value: 0x0000_0002, name: "System", wire_name: "System", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1731,8 +1731,8 @@ impl Enumeration for ObjectGroupMember {
     const SPEC_NAME: &'static str = "Object Group Member";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::GroupMemberFresh, value: 0x0000_0001, name: "Group Member Fresh", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
-        Entry { item: Self::GroupMemberDefault, value: 0x0000_0002, name: "Group Member Default", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::GroupMemberFresh, value: 0x0000_0001, name: "Group Member Fresh", wire_name: "GroupMemberFresh", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
+        Entry { item: Self::GroupMemberDefault, value: 0x0000_0002, name: "Group Member Default", wire_name: "GroupMemberDefault", versions: VersionSet::range(Version::V2_0, Version::V2_1) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1781,21 +1781,21 @@ impl Enumeration for ObjectType {
     const SPEC_NAME: &'static str = "Object Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Certificate, value: 0x0000_0001, name: "Certificate", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricKey, value: 0x0000_0002, name: "Symmetric Key", versions: VersionSet::ALL },
-        Entry { item: Self::PublicKey, value: 0x0000_0003, name: "Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateKey, value: 0x0000_0004, name: "Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::SplitKey, value: 0x0000_0005, name: "Split Key", versions: VersionSet::ALL },
-        Entry { item: Self::SecretData, value: 0x0000_0007, name: "Secret Data", versions: VersionSet::ALL },
-        Entry { item: Self::OpaqueObject, value: 0x0000_0008, name: "Opaque Object", versions: VersionSet::ALL },
-        Entry { item: Self::PgpKey, value: 0x0000_0009, name: "PGP Key", versions: VersionSet::ALL },
-        Entry { item: Self::CertificateRequest, value: 0x0000_000A, name: "Certificate Request", versions: VersionSet::ALL },
-        Entry { item: Self::User, value: 0x0000_000B, name: "User", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Group, value: 0x0000_000C, name: "Group", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::PasswordCredential, value: 0x0000_000D, name: "Password Credential", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::DeviceCredential, value: 0x0000_000E, name: "Device Credential", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::OneTimePasswordCredential, value: 0x0000_000F, name: "One Time Password Credential", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::HashedPasswordCredential, value: 0x0000_0010, name: "Hashed Password Credential", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Certificate, value: 0x0000_0001, name: "Certificate", wire_name: "Certificate", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricKey, value: 0x0000_0002, name: "Symmetric Key", wire_name: "SymmetricKey", versions: VersionSet::ALL },
+        Entry { item: Self::PublicKey, value: 0x0000_0003, name: "Public Key", wire_name: "PublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateKey, value: 0x0000_0004, name: "Private Key", wire_name: "PrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::SplitKey, value: 0x0000_0005, name: "Split Key", wire_name: "SplitKey", versions: VersionSet::ALL },
+        Entry { item: Self::SecretData, value: 0x0000_0007, name: "Secret Data", wire_name: "SecretData", versions: VersionSet::ALL },
+        Entry { item: Self::OpaqueObject, value: 0x0000_0008, name: "Opaque Object", wire_name: "OpaqueObject", versions: VersionSet::ALL },
+        Entry { item: Self::PgpKey, value: 0x0000_0009, name: "PGP Key", wire_name: "PGPKey", versions: VersionSet::ALL },
+        Entry { item: Self::CertificateRequest, value: 0x0000_000A, name: "Certificate Request", wire_name: "CertificateRequest", versions: VersionSet::ALL },
+        Entry { item: Self::User, value: 0x0000_000B, name: "User", wire_name: "User", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Group, value: 0x0000_000C, name: "Group", wire_name: "Group", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::PasswordCredential, value: 0x0000_000D, name: "Password Credential", wire_name: "PasswordCredential", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::DeviceCredential, value: 0x0000_000E, name: "Device Credential", wire_name: "DeviceCredential", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::OneTimePasswordCredential, value: 0x0000_000F, name: "One Time Password Credential", wire_name: "OneTimePasswordCredential", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::HashedPasswordCredential, value: 0x0000_0010, name: "Hashed Password Credential", wire_name: "HashedPasswordCredential", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -1946,72 +1946,72 @@ impl Enumeration for Operation {
     const SPEC_NAME: &'static str = "Operation";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Create, value: 0x0000_0001, name: "Create", versions: VersionSet::ALL },
-        Entry { item: Self::CreateKeyPair, value: 0x0000_0002, name: "Create Key Pair", versions: VersionSet::ALL },
-        Entry { item: Self::Register, value: 0x0000_0003, name: "Register", versions: VersionSet::ALL },
-        Entry { item: Self::ReKey, value: 0x0000_0004, name: "Re-key", versions: VersionSet::ALL },
-        Entry { item: Self::DeriveKey, value: 0x0000_0005, name: "Derive Key", versions: VersionSet::ALL },
-        Entry { item: Self::Certify, value: 0x0000_0006, name: "Certify", versions: VersionSet::ALL },
-        Entry { item: Self::ReCertify, value: 0x0000_0007, name: "Re-certify", versions: VersionSet::ALL },
-        Entry { item: Self::Locate, value: 0x0000_0008, name: "Locate", versions: VersionSet::ALL },
-        Entry { item: Self::Check, value: 0x0000_0009, name: "Check", versions: VersionSet::ALL },
-        Entry { item: Self::Get, value: 0x0000_000A, name: "Get", versions: VersionSet::ALL },
-        Entry { item: Self::GetAttributes, value: 0x0000_000B, name: "Get Attributes", versions: VersionSet::ALL },
-        Entry { item: Self::GetAttributeList, value: 0x0000_000C, name: "Get Attribute List", versions: VersionSet::ALL },
-        Entry { item: Self::AddAttribute, value: 0x0000_000D, name: "Add Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::ModifyAttribute, value: 0x0000_000E, name: "Modify Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::DeleteAttribute, value: 0x0000_000F, name: "Delete Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::ObtainLease, value: 0x0000_0010, name: "Obtain Lease", versions: VersionSet::ALL },
-        Entry { item: Self::GetUsageAllocation, value: 0x0000_0011, name: "Get Usage Allocation", versions: VersionSet::ALL },
-        Entry { item: Self::Activate, value: 0x0000_0012, name: "Activate", versions: VersionSet::ALL },
-        Entry { item: Self::Revoke, value: 0x0000_0013, name: "Revoke", versions: VersionSet::ALL },
-        Entry { item: Self::Destroy, value: 0x0000_0014, name: "Destroy", versions: VersionSet::ALL },
-        Entry { item: Self::Archive, value: 0x0000_0015, name: "Archive", versions: VersionSet::ALL },
-        Entry { item: Self::Recover, value: 0x0000_0016, name: "Recover", versions: VersionSet::ALL },
-        Entry { item: Self::Validate, value: 0x0000_0017, name: "Validate", versions: VersionSet::ALL },
-        Entry { item: Self::Query, value: 0x0000_0018, name: "Query", versions: VersionSet::ALL },
-        Entry { item: Self::Cancel, value: 0x0000_0019, name: "Cancel", versions: VersionSet::ALL },
-        Entry { item: Self::Poll, value: 0x0000_001A, name: "Poll", versions: VersionSet::ALL },
-        Entry { item: Self::Notify, value: 0x0000_001B, name: "Notify", versions: VersionSet::ALL },
-        Entry { item: Self::Put, value: 0x0000_001C, name: "Put", versions: VersionSet::ALL },
-        Entry { item: Self::ReKeyKeyPair, value: 0x0000_001D, name: "Re-key Key Pair", versions: VersionSet::ALL },
-        Entry { item: Self::DiscoverVersions, value: 0x0000_001E, name: "Discover Versions", versions: VersionSet::ALL },
-        Entry { item: Self::Encrypt, value: 0x0000_001F, name: "Encrypt", versions: VersionSet::ALL },
-        Entry { item: Self::Decrypt, value: 0x0000_0020, name: "Decrypt", versions: VersionSet::ALL },
-        Entry { item: Self::Sign, value: 0x0000_0021, name: "Sign", versions: VersionSet::ALL },
-        Entry { item: Self::SignatureVerify, value: 0x0000_0022, name: "Signature Verify", versions: VersionSet::ALL },
-        Entry { item: Self::Mac, value: 0x0000_0023, name: "MAC", versions: VersionSet::ALL },
-        Entry { item: Self::MacVerify, value: 0x0000_0024, name: "MAC Verify", versions: VersionSet::ALL },
-        Entry { item: Self::RngRetrieve, value: 0x0000_0025, name: "RNG Retrieve", versions: VersionSet::ALL },
-        Entry { item: Self::RngSeed, value: 0x0000_0026, name: "RNG Seed", versions: VersionSet::ALL },
-        Entry { item: Self::Hash, value: 0x0000_0027, name: "Hash", versions: VersionSet::ALL },
-        Entry { item: Self::CreateSplitKey, value: 0x0000_0028, name: "Create Split Key", versions: VersionSet::ALL },
-        Entry { item: Self::JoinSplitKey, value: 0x0000_0029, name: "Join Split Key", versions: VersionSet::ALL },
-        Entry { item: Self::Import, value: 0x0000_002A, name: "Import", versions: VersionSet::ALL },
-        Entry { item: Self::Export, value: 0x0000_002B, name: "Export", versions: VersionSet::ALL },
-        Entry { item: Self::Log, value: 0x0000_002C, name: "Log", versions: VersionSet::ALL },
-        Entry { item: Self::Login, value: 0x0000_002D, name: "Login", versions: VersionSet::ALL },
-        Entry { item: Self::Logout, value: 0x0000_002E, name: "Logout", versions: VersionSet::ALL },
-        Entry { item: Self::DelegatedLogin, value: 0x0000_002F, name: "Delegated Login", versions: VersionSet::ALL },
-        Entry { item: Self::AdjustAttribute, value: 0x0000_0030, name: "Adjust Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::SetAttribute, value: 0x0000_0031, name: "Set Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::SetEndpointRole, value: 0x0000_0032, name: "Set Endpoint Role", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs11, value: 0x0000_0033, name: "PKCS#11", versions: VersionSet::ALL },
-        Entry { item: Self::Interop, value: 0x0000_0034, name: "Interop", versions: VersionSet::ALL },
-        Entry { item: Self::ReProvision, value: 0x0000_0035, name: "Re-Provision", versions: VersionSet::ALL },
-        Entry { item: Self::SetDefaults, value: 0x0000_0036, name: "Set Defaults", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::SetConstraints, value: 0x0000_0037, name: "Set Constraints", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::GetConstraints, value: 0x0000_0038, name: "Get Constraints", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::QueryAsynchronousRequests, value: 0x0000_0039, name: "Query Asynchronous Requests", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::Process, value: 0x0000_003A, name: "Process", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::Ping, value: 0x0000_003B, name: "Ping", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::CreateGroup, value: 0x0000_003C, name: "Create Group", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Obliterate, value: 0x0000_003D, name: "Obliterate", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::CreateUser, value: 0x0000_003E, name: "Create User", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::CreateCredential, value: 0x0000_003F, name: "Create Credential", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Deactivate, value: 0x0000_0040, name: "Deactivate", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Encapsulate, value: 0x0000_0041, name: "Encapsulate", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Decapsulate, value: 0x0000_0042, name: "Decapsulate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Create, value: 0x0000_0001, name: "Create", wire_name: "Create", versions: VersionSet::ALL },
+        Entry { item: Self::CreateKeyPair, value: 0x0000_0002, name: "Create Key Pair", wire_name: "CreateKeyPair", versions: VersionSet::ALL },
+        Entry { item: Self::Register, value: 0x0000_0003, name: "Register", wire_name: "Register", versions: VersionSet::ALL },
+        Entry { item: Self::ReKey, value: 0x0000_0004, name: "Re-key", wire_name: "ReKey", versions: VersionSet::ALL },
+        Entry { item: Self::DeriveKey, value: 0x0000_0005, name: "Derive Key", wire_name: "DeriveKey", versions: VersionSet::ALL },
+        Entry { item: Self::Certify, value: 0x0000_0006, name: "Certify", wire_name: "Certify", versions: VersionSet::ALL },
+        Entry { item: Self::ReCertify, value: 0x0000_0007, name: "Re-certify", wire_name: "ReCertify", versions: VersionSet::ALL },
+        Entry { item: Self::Locate, value: 0x0000_0008, name: "Locate", wire_name: "Locate", versions: VersionSet::ALL },
+        Entry { item: Self::Check, value: 0x0000_0009, name: "Check", wire_name: "Check", versions: VersionSet::ALL },
+        Entry { item: Self::Get, value: 0x0000_000A, name: "Get", wire_name: "Get", versions: VersionSet::ALL },
+        Entry { item: Self::GetAttributes, value: 0x0000_000B, name: "Get Attributes", wire_name: "GetAttributes", versions: VersionSet::ALL },
+        Entry { item: Self::GetAttributeList, value: 0x0000_000C, name: "Get Attribute List", wire_name: "GetAttributeList", versions: VersionSet::ALL },
+        Entry { item: Self::AddAttribute, value: 0x0000_000D, name: "Add Attribute", wire_name: "AddAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::ModifyAttribute, value: 0x0000_000E, name: "Modify Attribute", wire_name: "ModifyAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::DeleteAttribute, value: 0x0000_000F, name: "Delete Attribute", wire_name: "DeleteAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::ObtainLease, value: 0x0000_0010, name: "Obtain Lease", wire_name: "ObtainLease", versions: VersionSet::ALL },
+        Entry { item: Self::GetUsageAllocation, value: 0x0000_0011, name: "Get Usage Allocation", wire_name: "GetUsageAllocation", versions: VersionSet::ALL },
+        Entry { item: Self::Activate, value: 0x0000_0012, name: "Activate", wire_name: "Activate", versions: VersionSet::ALL },
+        Entry { item: Self::Revoke, value: 0x0000_0013, name: "Revoke", wire_name: "Revoke", versions: VersionSet::ALL },
+        Entry { item: Self::Destroy, value: 0x0000_0014, name: "Destroy", wire_name: "Destroy", versions: VersionSet::ALL },
+        Entry { item: Self::Archive, value: 0x0000_0015, name: "Archive", wire_name: "Archive", versions: VersionSet::ALL },
+        Entry { item: Self::Recover, value: 0x0000_0016, name: "Recover", wire_name: "Recover", versions: VersionSet::ALL },
+        Entry { item: Self::Validate, value: 0x0000_0017, name: "Validate", wire_name: "Validate", versions: VersionSet::ALL },
+        Entry { item: Self::Query, value: 0x0000_0018, name: "Query", wire_name: "Query", versions: VersionSet::ALL },
+        Entry { item: Self::Cancel, value: 0x0000_0019, name: "Cancel", wire_name: "Cancel", versions: VersionSet::ALL },
+        Entry { item: Self::Poll, value: 0x0000_001A, name: "Poll", wire_name: "Poll", versions: VersionSet::ALL },
+        Entry { item: Self::Notify, value: 0x0000_001B, name: "Notify", wire_name: "Notify", versions: VersionSet::ALL },
+        Entry { item: Self::Put, value: 0x0000_001C, name: "Put", wire_name: "Put", versions: VersionSet::ALL },
+        Entry { item: Self::ReKeyKeyPair, value: 0x0000_001D, name: "Re-key Key Pair", wire_name: "ReKeyKeyPair", versions: VersionSet::ALL },
+        Entry { item: Self::DiscoverVersions, value: 0x0000_001E, name: "Discover Versions", wire_name: "DiscoverVersions", versions: VersionSet::ALL },
+        Entry { item: Self::Encrypt, value: 0x0000_001F, name: "Encrypt", wire_name: "Encrypt", versions: VersionSet::ALL },
+        Entry { item: Self::Decrypt, value: 0x0000_0020, name: "Decrypt", wire_name: "Decrypt", versions: VersionSet::ALL },
+        Entry { item: Self::Sign, value: 0x0000_0021, name: "Sign", wire_name: "Sign", versions: VersionSet::ALL },
+        Entry { item: Self::SignatureVerify, value: 0x0000_0022, name: "Signature Verify", wire_name: "SignatureVerify", versions: VersionSet::ALL },
+        Entry { item: Self::Mac, value: 0x0000_0023, name: "MAC", wire_name: "MAC", versions: VersionSet::ALL },
+        Entry { item: Self::MacVerify, value: 0x0000_0024, name: "MAC Verify", wire_name: "MACVerify", versions: VersionSet::ALL },
+        Entry { item: Self::RngRetrieve, value: 0x0000_0025, name: "RNG Retrieve", wire_name: "RNGRetrieve", versions: VersionSet::ALL },
+        Entry { item: Self::RngSeed, value: 0x0000_0026, name: "RNG Seed", wire_name: "RNGSeed", versions: VersionSet::ALL },
+        Entry { item: Self::Hash, value: 0x0000_0027, name: "Hash", wire_name: "Hash", versions: VersionSet::ALL },
+        Entry { item: Self::CreateSplitKey, value: 0x0000_0028, name: "Create Split Key", wire_name: "CreateSplitKey", versions: VersionSet::ALL },
+        Entry { item: Self::JoinSplitKey, value: 0x0000_0029, name: "Join Split Key", wire_name: "JoinSplitKey", versions: VersionSet::ALL },
+        Entry { item: Self::Import, value: 0x0000_002A, name: "Import", wire_name: "Import", versions: VersionSet::ALL },
+        Entry { item: Self::Export, value: 0x0000_002B, name: "Export", wire_name: "Export", versions: VersionSet::ALL },
+        Entry { item: Self::Log, value: 0x0000_002C, name: "Log", wire_name: "Log", versions: VersionSet::ALL },
+        Entry { item: Self::Login, value: 0x0000_002D, name: "Login", wire_name: "Login", versions: VersionSet::ALL },
+        Entry { item: Self::Logout, value: 0x0000_002E, name: "Logout", wire_name: "Logout", versions: VersionSet::ALL },
+        Entry { item: Self::DelegatedLogin, value: 0x0000_002F, name: "Delegated Login", wire_name: "DelegatedLogin", versions: VersionSet::ALL },
+        Entry { item: Self::AdjustAttribute, value: 0x0000_0030, name: "Adjust Attribute", wire_name: "AdjustAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::SetAttribute, value: 0x0000_0031, name: "Set Attribute", wire_name: "SetAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::SetEndpointRole, value: 0x0000_0032, name: "Set Endpoint Role", wire_name: "SetEndpointRole", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs11, value: 0x0000_0033, name: "PKCS#11", wire_name: "PKCS_11", versions: VersionSet::ALL },
+        Entry { item: Self::Interop, value: 0x0000_0034, name: "Interop", wire_name: "Interop", versions: VersionSet::ALL },
+        Entry { item: Self::ReProvision, value: 0x0000_0035, name: "Re-Provision", wire_name: "ReProvision", versions: VersionSet::ALL },
+        Entry { item: Self::SetDefaults, value: 0x0000_0036, name: "Set Defaults", wire_name: "SetDefaults", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::SetConstraints, value: 0x0000_0037, name: "Set Constraints", wire_name: "SetConstraints", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::GetConstraints, value: 0x0000_0038, name: "Get Constraints", wire_name: "GetConstraints", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::QueryAsynchronousRequests, value: 0x0000_0039, name: "Query Asynchronous Requests", wire_name: "QueryAsynchronousRequests", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::Process, value: 0x0000_003A, name: "Process", wire_name: "Process", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::Ping, value: 0x0000_003B, name: "Ping", wire_name: "Ping", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::CreateGroup, value: 0x0000_003C, name: "Create Group", wire_name: "CreateGroup", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Obliterate, value: 0x0000_003D, name: "Obliterate", wire_name: "Obliterate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::CreateUser, value: 0x0000_003E, name: "Create User", wire_name: "CreateUser", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::CreateCredential, value: 0x0000_003F, name: "Create Credential", wire_name: "CreateCredential", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Deactivate, value: 0x0000_0040, name: "Deactivate", wire_name: "Deactivate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Encapsulate, value: 0x0000_0041, name: "Encapsulate", wire_name: "Encapsulate", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Decapsulate, value: 0x0000_0042, name: "Decapsulate", wire_name: "Decapsulate", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2050,16 +2050,16 @@ impl Enumeration for PaddingMethod {
     const SPEC_NAME: &'static str = "Padding Method";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::None, value: 0x0000_0001, name: "None", versions: VersionSet::ALL },
-        Entry { item: Self::Oaep, value: 0x0000_0002, name: "OAEP", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs5, value: 0x0000_0003, name: "PKCS5", versions: VersionSet::ALL },
-        Entry { item: Self::Ssl3, value: 0x0000_0004, name: "SSL3", versions: VersionSet::ALL },
-        Entry { item: Self::Zeros, value: 0x0000_0005, name: "Zeros", versions: VersionSet::ALL },
-        Entry { item: Self::AnsiX9_23, value: 0x0000_0006, name: "ANSI X9.23", versions: VersionSet::ALL },
-        Entry { item: Self::Iso10126, value: 0x0000_0007, name: "ISO 10126", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs1V1_5, value: 0x0000_0008, name: "PKCS1 v1.5", versions: VersionSet::ALL },
-        Entry { item: Self::X9_31, value: 0x0000_0009, name: "X9.31", versions: VersionSet::ALL },
-        Entry { item: Self::Pss, value: 0x0000_000A, name: "PSS", versions: VersionSet::ALL },
+        Entry { item: Self::None, value: 0x0000_0001, name: "None", wire_name: "None", versions: VersionSet::ALL },
+        Entry { item: Self::Oaep, value: 0x0000_0002, name: "OAEP", wire_name: "OAEP", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs5, value: 0x0000_0003, name: "PKCS5", wire_name: "PKCS5", versions: VersionSet::ALL },
+        Entry { item: Self::Ssl3, value: 0x0000_0004, name: "SSL3", wire_name: "SSL3", versions: VersionSet::ALL },
+        Entry { item: Self::Zeros, value: 0x0000_0005, name: "Zeros", wire_name: "Zeros", versions: VersionSet::ALL },
+        Entry { item: Self::AnsiX9_23, value: 0x0000_0006, name: "ANSI X9.23", wire_name: "ANSIX9_23", versions: VersionSet::ALL },
+        Entry { item: Self::Iso10126, value: 0x0000_0007, name: "ISO 10126", wire_name: "ISO10126", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs1V1_5, value: 0x0000_0008, name: "PKCS1 v1.5", wire_name: "PKCS1V1_5", versions: VersionSet::ALL },
+        Entry { item: Self::X9_31, value: 0x0000_0009, name: "X9.31", wire_name: "X9_31", versions: VersionSet::ALL },
+        Entry { item: Self::Pss, value: 0x0000_000A, name: "PSS", wire_name: "PSS", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2084,9 +2084,9 @@ impl Enumeration for ProcessingStage {
     const SPEC_NAME: &'static str = "Processing Stage";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Submitted, value: 0x0000_0001, name: "Submitted", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::InProcess, value: 0x0000_0002, name: "In Process", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::Completed, value: 0x0000_0003, name: "Completed", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::Submitted, value: 0x0000_0001, name: "Submitted", wire_name: "Submitted", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::InProcess, value: 0x0000_0002, name: "In Process", wire_name: "InProcess", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::Completed, value: 0x0000_0003, name: "Completed", wire_name: "Completed", versions: VersionSet::since(Version::V2_1) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2179,43 +2179,43 @@ impl Enumeration for ProfileName {
     const SPEC_NAME: &'static str = "Profile Name";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::CompleteServerBasic, value: 0x0000_0104, name: "Complete Server Basic", versions: VersionSet::ALL },
-        Entry { item: Self::CompleteServerTlsV1_2, value: 0x0000_0105, name: "Complete Server TLS v1.2", versions: VersionSet::ALL },
-        Entry { item: Self::TapeLibraryClient, value: 0x0000_0106, name: "Tape Library Client", versions: VersionSet::ALL },
-        Entry { item: Self::TapeLibraryServer, value: 0x0000_0107, name: "Tape Library Server", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricKeyLifecycleClient, value: 0x0000_0108, name: "Symmetric Key Lifecycle Client", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricKeyLifecycleServer, value: 0x0000_0109, name: "Symmetric Key Lifecycle Server", versions: VersionSet::ALL },
-        Entry { item: Self::AsymmetricKeyLifecycleClient, value: 0x0000_010A, name: "Asymmetric Key Lifecycle Client", versions: VersionSet::ALL },
-        Entry { item: Self::AsymmetricKeyLifecycleServer, value: 0x0000_010B, name: "Asymmetric Key Lifecycle Server", versions: VersionSet::ALL },
-        Entry { item: Self::BasicCryptographicClient, value: 0x0000_010C, name: "Basic Cryptographic Client", versions: VersionSet::ALL },
-        Entry { item: Self::BasicCryptographicServer, value: 0x0000_010D, name: "Basic Cryptographic Server", versions: VersionSet::ALL },
-        Entry { item: Self::AdvancedCryptographicClient, value: 0x0000_010E, name: "Advanced Cryptographic Client", versions: VersionSet::ALL },
-        Entry { item: Self::AdvancedCryptographicServer, value: 0x0000_010F, name: "Advanced Cryptographic Server", versions: VersionSet::ALL },
-        Entry { item: Self::RngCryptographicClient, value: 0x0000_0110, name: "RNG Cryptographic Client", versions: VersionSet::ALL },
-        Entry { item: Self::RngCryptographicServer, value: 0x0000_0111, name: "RNG Cryptographic Server", versions: VersionSet::ALL },
-        Entry { item: Self::BasicSymmetricKeyFoundryClient, value: 0x0000_0112, name: "Basic Symmetric Key Foundry Client", versions: VersionSet::ALL },
-        Entry { item: Self::IntermediateSymmetricKeyFoundryClient, value: 0x0000_0113, name: "Intermediate Symmetric Key Foundry Client", versions: VersionSet::ALL },
-        Entry { item: Self::AdvancedSymmetricKeyFoundryClient, value: 0x0000_0114, name: "Advanced Symmetric Key Foundry Client", versions: VersionSet::ALL },
-        Entry { item: Self::SymmetricKeyFoundryServer, value: 0x0000_0115, name: "Symmetric Key Foundry Server", versions: VersionSet::ALL },
-        Entry { item: Self::OpaqueManagedObjectStoreClient, value: 0x0000_0116, name: "Opaque Managed Object Store Client", versions: VersionSet::ALL },
-        Entry { item: Self::OpaqueManagedObjectStoreServer, value: 0x0000_0117, name: "Opaque Managed Object Store Server", versions: VersionSet::ALL },
-        Entry { item: Self::StorageArrayWithSelfEncryptingDriveClient, value: 0x0000_011C, name: "Storage Array with Self Encrypting Drive Client", versions: VersionSet::ALL },
-        Entry { item: Self::StorageArrayWithSelfEncryptingDriveServer, value: 0x0000_011D, name: "Storage Array with Self Encrypting Drive Server", versions: VersionSet::ALL },
-        Entry { item: Self::HttpsClient, value: 0x0000_011E, name: "HTTPS Client", versions: VersionSet::ALL },
-        Entry { item: Self::HttpsServer, value: 0x0000_011F, name: "HTTPS Server", versions: VersionSet::ALL },
-        Entry { item: Self::JsonClient, value: 0x0000_0120, name: "JSON Client", versions: VersionSet::ALL },
-        Entry { item: Self::JsonServer, value: 0x0000_0121, name: "JSON Server", versions: VersionSet::ALL },
-        Entry { item: Self::XmlClient, value: 0x0000_0122, name: "XML Client", versions: VersionSet::ALL },
-        Entry { item: Self::XmlServer, value: 0x0000_0123, name: "XML Server", versions: VersionSet::ALL },
-        Entry { item: Self::AesXtsClient, value: 0x0000_0124, name: "AES XTS Client", versions: VersionSet::ALL },
-        Entry { item: Self::AesXtsServer, value: 0x0000_0125, name: "AES XTS Server", versions: VersionSet::ALL },
-        Entry { item: Self::QuantumSafeClient, value: 0x0000_0126, name: "Quantum Safe Client", versions: VersionSet::ALL },
-        Entry { item: Self::QuantumSafeServer, value: 0x0000_0127, name: "Quantum Safe Server", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs11Client, value: 0x0000_0128, name: "PKCS#11 Client", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs11Server, value: 0x0000_0129, name: "PKCS#11 Server", versions: VersionSet::ALL },
-        Entry { item: Self::BaselineClient, value: 0x0000_012A, name: "Baseline Client", versions: VersionSet::ALL },
-        Entry { item: Self::BaselineServer, value: 0x0000_012B, name: "Baseline Server", versions: VersionSet::ALL },
-        Entry { item: Self::CompleteServer, value: 0x0000_012C, name: "Complete Server", versions: VersionSet::ALL },
+        Entry { item: Self::CompleteServerBasic, value: 0x0000_0104, name: "Complete Server Basic", wire_name: "CompleteServerBasic", versions: VersionSet::ALL },
+        Entry { item: Self::CompleteServerTlsV1_2, value: 0x0000_0105, name: "Complete Server TLS v1.2", wire_name: "CompleteServerTLSV1_2", versions: VersionSet::ALL },
+        Entry { item: Self::TapeLibraryClient, value: 0x0000_0106, name: "Tape Library Client", wire_name: "TapeLibraryClient", versions: VersionSet::ALL },
+        Entry { item: Self::TapeLibraryServer, value: 0x0000_0107, name: "Tape Library Server", wire_name: "TapeLibraryServer", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricKeyLifecycleClient, value: 0x0000_0108, name: "Symmetric Key Lifecycle Client", wire_name: "SymmetricKeyLifecycleClient", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricKeyLifecycleServer, value: 0x0000_0109, name: "Symmetric Key Lifecycle Server", wire_name: "SymmetricKeyLifecycleServer", versions: VersionSet::ALL },
+        Entry { item: Self::AsymmetricKeyLifecycleClient, value: 0x0000_010A, name: "Asymmetric Key Lifecycle Client", wire_name: "AsymmetricKeyLifecycleClient", versions: VersionSet::ALL },
+        Entry { item: Self::AsymmetricKeyLifecycleServer, value: 0x0000_010B, name: "Asymmetric Key Lifecycle Server", wire_name: "AsymmetricKeyLifecycleServer", versions: VersionSet::ALL },
+        Entry { item: Self::BasicCryptographicClient, value: 0x0000_010C, name: "Basic Cryptographic Client", wire_name: "BasicCryptographicClient", versions: VersionSet::ALL },
+        Entry { item: Self::BasicCryptographicServer, value: 0x0000_010D, name: "Basic Cryptographic Server", wire_name: "BasicCryptographicServer", versions: VersionSet::ALL },
+        Entry { item: Self::AdvancedCryptographicClient, value: 0x0000_010E, name: "Advanced Cryptographic Client", wire_name: "AdvancedCryptographicClient", versions: VersionSet::ALL },
+        Entry { item: Self::AdvancedCryptographicServer, value: 0x0000_010F, name: "Advanced Cryptographic Server", wire_name: "AdvancedCryptographicServer", versions: VersionSet::ALL },
+        Entry { item: Self::RngCryptographicClient, value: 0x0000_0110, name: "RNG Cryptographic Client", wire_name: "RNGCryptographicClient", versions: VersionSet::ALL },
+        Entry { item: Self::RngCryptographicServer, value: 0x0000_0111, name: "RNG Cryptographic Server", wire_name: "RNGCryptographicServer", versions: VersionSet::ALL },
+        Entry { item: Self::BasicSymmetricKeyFoundryClient, value: 0x0000_0112, name: "Basic Symmetric Key Foundry Client", wire_name: "BasicSymmetricKeyFoundryClient", versions: VersionSet::ALL },
+        Entry { item: Self::IntermediateSymmetricKeyFoundryClient, value: 0x0000_0113, name: "Intermediate Symmetric Key Foundry Client", wire_name: "IntermediateSymmetricKeyFoundryClient", versions: VersionSet::ALL },
+        Entry { item: Self::AdvancedSymmetricKeyFoundryClient, value: 0x0000_0114, name: "Advanced Symmetric Key Foundry Client", wire_name: "AdvancedSymmetricKeyFoundryClient", versions: VersionSet::ALL },
+        Entry { item: Self::SymmetricKeyFoundryServer, value: 0x0000_0115, name: "Symmetric Key Foundry Server", wire_name: "SymmetricKeyFoundryServer", versions: VersionSet::ALL },
+        Entry { item: Self::OpaqueManagedObjectStoreClient, value: 0x0000_0116, name: "Opaque Managed Object Store Client", wire_name: "OpaqueManagedObjectStoreClient", versions: VersionSet::ALL },
+        Entry { item: Self::OpaqueManagedObjectStoreServer, value: 0x0000_0117, name: "Opaque Managed Object Store Server", wire_name: "OpaqueManagedObjectStoreServer", versions: VersionSet::ALL },
+        Entry { item: Self::StorageArrayWithSelfEncryptingDriveClient, value: 0x0000_011C, name: "Storage Array with Self Encrypting Drive Client", wire_name: "StorageArrayWithSelfEncryptingDriveClient", versions: VersionSet::ALL },
+        Entry { item: Self::StorageArrayWithSelfEncryptingDriveServer, value: 0x0000_011D, name: "Storage Array with Self Encrypting Drive Server", wire_name: "StorageArrayWithSelfEncryptingDriveServer", versions: VersionSet::ALL },
+        Entry { item: Self::HttpsClient, value: 0x0000_011E, name: "HTTPS Client", wire_name: "HTTPSClient", versions: VersionSet::ALL },
+        Entry { item: Self::HttpsServer, value: 0x0000_011F, name: "HTTPS Server", wire_name: "HTTPSServer", versions: VersionSet::ALL },
+        Entry { item: Self::JsonClient, value: 0x0000_0120, name: "JSON Client", wire_name: "JSONClient", versions: VersionSet::ALL },
+        Entry { item: Self::JsonServer, value: 0x0000_0121, name: "JSON Server", wire_name: "JSONServer", versions: VersionSet::ALL },
+        Entry { item: Self::XmlClient, value: 0x0000_0122, name: "XML Client", wire_name: "XMLClient", versions: VersionSet::ALL },
+        Entry { item: Self::XmlServer, value: 0x0000_0123, name: "XML Server", wire_name: "XMLServer", versions: VersionSet::ALL },
+        Entry { item: Self::AesXtsClient, value: 0x0000_0124, name: "AES XTS Client", wire_name: "AESXTSClient", versions: VersionSet::ALL },
+        Entry { item: Self::AesXtsServer, value: 0x0000_0125, name: "AES XTS Server", wire_name: "AESXTSServer", versions: VersionSet::ALL },
+        Entry { item: Self::QuantumSafeClient, value: 0x0000_0126, name: "Quantum Safe Client", wire_name: "QuantumSafeClient", versions: VersionSet::ALL },
+        Entry { item: Self::QuantumSafeServer, value: 0x0000_0127, name: "Quantum Safe Server", wire_name: "QuantumSafeServer", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs11Client, value: 0x0000_0128, name: "PKCS#11 Client", wire_name: "PKCS_11Client", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs11Server, value: 0x0000_0129, name: "PKCS#11 Server", wire_name: "PKCS_11Server", versions: VersionSet::ALL },
+        Entry { item: Self::BaselineClient, value: 0x0000_012A, name: "Baseline Client", wire_name: "BaselineClient", versions: VersionSet::ALL },
+        Entry { item: Self::BaselineServer, value: 0x0000_012B, name: "Baseline Server", wire_name: "BaselineServer", versions: VersionSet::ALL },
+        Entry { item: Self::CompleteServer, value: 0x0000_012C, name: "Complete Server", wire_name: "CompleteServer", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2238,8 +2238,8 @@ impl Enumeration for ProtectionLevel {
     const SPEC_NAME: &'static str = "Protection Level";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::High, value: 0x0000_0001, name: "High", versions: VersionSet::ALL },
-        Entry { item: Self::Low, value: 0x0000_0002, name: "Low", versions: VersionSet::ALL },
+        Entry { item: Self::High, value: 0x0000_0001, name: "High", wire_name: "High", versions: VersionSet::ALL },
+        Entry { item: Self::Low, value: 0x0000_0002, name: "Low", wire_name: "Low", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2262,8 +2262,8 @@ impl Enumeration for PutFunction {
     const SPEC_NAME: &'static str = "Put Function";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::New, value: 0x0000_0001, name: "New", versions: VersionSet::ALL },
-        Entry { item: Self::Replace, value: 0x0000_0002, name: "Replace", versions: VersionSet::ALL },
+        Entry { item: Self::New, value: 0x0000_0001, name: "New", wire_name: "New", versions: VersionSet::ALL },
+        Entry { item: Self::Replace, value: 0x0000_0002, name: "Replace", wire_name: "Replace", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2312,21 +2312,21 @@ impl Enumeration for QueryFunction {
     const SPEC_NAME: &'static str = "Query Function";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::QueryOperations, value: 0x0000_0001, name: "Query Operations", versions: VersionSet::ALL },
-        Entry { item: Self::QueryObjects, value: 0x0000_0002, name: "Query Objects", versions: VersionSet::ALL },
-        Entry { item: Self::QueryServerInformation, value: 0x0000_0003, name: "Query Server Information", versions: VersionSet::ALL },
-        Entry { item: Self::QueryApplicationNamespaces, value: 0x0000_0004, name: "Query Application Namespaces", versions: VersionSet::ALL },
-        Entry { item: Self::QueryExtensionList, value: 0x0000_0005, name: "Query Extension List", versions: VersionSet::ALL },
-        Entry { item: Self::QueryExtensionMap, value: 0x0000_0006, name: "Query Extension Map", versions: VersionSet::ALL },
-        Entry { item: Self::QueryAttestationTypes, value: 0x0000_0007, name: "Query Attestation Types", versions: VersionSet::ALL },
-        Entry { item: Self::QueryRNGs, value: 0x0000_0008, name: "Query RNGs", versions: VersionSet::ALL },
-        Entry { item: Self::QueryValidations, value: 0x0000_0009, name: "Query Validations", versions: VersionSet::ALL },
-        Entry { item: Self::QueryProfiles, value: 0x0000_000A, name: "Query Profiles", versions: VersionSet::ALL },
-        Entry { item: Self::QueryCapabilities, value: 0x0000_000B, name: "Query Capabilities", versions: VersionSet::ALL },
-        Entry { item: Self::QueryClientRegistrationMethods, value: 0x0000_000C, name: "Query Client Registration Methods", versions: VersionSet::ALL },
-        Entry { item: Self::QueryDefaultsInformation, value: 0x0000_000D, name: "Query Defaults Information", versions: VersionSet::ALL },
-        Entry { item: Self::QueryStorageProtectionMasks, value: 0x0000_000E, name: "Query Storage Protection Masks", versions: VersionSet::ALL },
-        Entry { item: Self::QueryCredentialInformation, value: 0x0000_000F, name: "Query Credential Information", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::QueryOperations, value: 0x0000_0001, name: "Query Operations", wire_name: "QueryOperations", versions: VersionSet::ALL },
+        Entry { item: Self::QueryObjects, value: 0x0000_0002, name: "Query Objects", wire_name: "QueryObjects", versions: VersionSet::ALL },
+        Entry { item: Self::QueryServerInformation, value: 0x0000_0003, name: "Query Server Information", wire_name: "QueryServerInformation", versions: VersionSet::ALL },
+        Entry { item: Self::QueryApplicationNamespaces, value: 0x0000_0004, name: "Query Application Namespaces", wire_name: "QueryApplicationNamespaces", versions: VersionSet::ALL },
+        Entry { item: Self::QueryExtensionList, value: 0x0000_0005, name: "Query Extension List", wire_name: "QueryExtensionList", versions: VersionSet::ALL },
+        Entry { item: Self::QueryExtensionMap, value: 0x0000_0006, name: "Query Extension Map", wire_name: "QueryExtensionMap", versions: VersionSet::ALL },
+        Entry { item: Self::QueryAttestationTypes, value: 0x0000_0007, name: "Query Attestation Types", wire_name: "QueryAttestationTypes", versions: VersionSet::ALL },
+        Entry { item: Self::QueryRNGs, value: 0x0000_0008, name: "Query RNGs", wire_name: "QueryRNGs", versions: VersionSet::ALL },
+        Entry { item: Self::QueryValidations, value: 0x0000_0009, name: "Query Validations", wire_name: "QueryValidations", versions: VersionSet::ALL },
+        Entry { item: Self::QueryProfiles, value: 0x0000_000A, name: "Query Profiles", wire_name: "QueryProfiles", versions: VersionSet::ALL },
+        Entry { item: Self::QueryCapabilities, value: 0x0000_000B, name: "Query Capabilities", wire_name: "QueryCapabilities", versions: VersionSet::ALL },
+        Entry { item: Self::QueryClientRegistrationMethods, value: 0x0000_000C, name: "Query Client Registration Methods", wire_name: "QueryClientRegistrationMethods", versions: VersionSet::ALL },
+        Entry { item: Self::QueryDefaultsInformation, value: 0x0000_000D, name: "Query Defaults Information", wire_name: "QueryDefaultsInformation", versions: VersionSet::ALL },
+        Entry { item: Self::QueryStorageProtectionMasks, value: 0x0000_000E, name: "Query Storage Protection Masks", wire_name: "QueryStorageProtectionMasks", versions: VersionSet::ALL },
+        Entry { item: Self::QueryCredentialInformation, value: 0x0000_000F, name: "Query Credential Information", wire_name: "QueryCredentialInformation", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2357,12 +2357,12 @@ impl Enumeration for RngAlgorithm {
     const SPEC_NAME: &'static str = "RNG Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::Fips186_2, value: 0x0000_0002, name: "FIPS 186-2", versions: VersionSet::ALL },
-        Entry { item: Self::Drbg, value: 0x0000_0003, name: "DRBG", versions: VersionSet::ALL },
-        Entry { item: Self::Nrbg, value: 0x0000_0004, name: "NRBG", versions: VersionSet::ALL },
-        Entry { item: Self::AnsiX9_31, value: 0x0000_0005, name: "ANSI X9.31", versions: VersionSet::ALL },
-        Entry { item: Self::AnsiX9_62, value: 0x0000_0006, name: "ANSI X9.62", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::Fips186_2, value: 0x0000_0002, name: "FIPS 186-2", wire_name: "FIPS186_2", versions: VersionSet::ALL },
+        Entry { item: Self::Drbg, value: 0x0000_0003, name: "DRBG", wire_name: "DRBG", versions: VersionSet::ALL },
+        Entry { item: Self::Nrbg, value: 0x0000_0004, name: "NRBG", wire_name: "NRBG", versions: VersionSet::ALL },
+        Entry { item: Self::AnsiX9_31, value: 0x0000_0005, name: "ANSI X9.31", wire_name: "ANSIX9_31", versions: VersionSet::ALL },
+        Entry { item: Self::AnsiX9_62, value: 0x0000_0006, name: "ANSI X9.62", wire_name: "ANSIX9_62", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2387,9 +2387,9 @@ impl Enumeration for RngMode {
     const SPEC_NAME: &'static str = "RNG Mode";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::SharedInstantiation, value: 0x0000_0002, name: "Shared Instantiation", versions: VersionSet::ALL },
-        Entry { item: Self::NonSharedInstantiation, value: 0x0000_0003, name: "Non-Shared Instantiation", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::SharedInstantiation, value: 0x0000_0002, name: "Shared Instantiation", wire_name: "SharedInstantiation", versions: VersionSet::ALL },
+        Entry { item: Self::NonSharedInstantiation, value: 0x0000_0003, name: "Non-Shared Instantiation", wire_name: "NonSharedInstantiation", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2566,85 +2566,85 @@ impl Enumeration for RecommendedCurve {
     const SPEC_NAME: &'static str = "Recommended Curve";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::P192, value: 0x0000_0001, name: "P-192", versions: VersionSet::ALL },
-        Entry { item: Self::K163, value: 0x0000_0002, name: "K-163", versions: VersionSet::ALL },
-        Entry { item: Self::B163, value: 0x0000_0003, name: "B-163", versions: VersionSet::ALL },
-        Entry { item: Self::P224, value: 0x0000_0004, name: "P-224", versions: VersionSet::ALL },
-        Entry { item: Self::K233, value: 0x0000_0005, name: "K-233", versions: VersionSet::ALL },
-        Entry { item: Self::B233, value: 0x0000_0006, name: "B-233", versions: VersionSet::ALL },
-        Entry { item: Self::P256, value: 0x0000_0007, name: "P-256", versions: VersionSet::ALL },
-        Entry { item: Self::K283, value: 0x0000_0008, name: "K-283", versions: VersionSet::ALL },
-        Entry { item: Self::B283, value: 0x0000_0009, name: "B-283", versions: VersionSet::ALL },
-        Entry { item: Self::P384, value: 0x0000_000A, name: "P-384", versions: VersionSet::ALL },
-        Entry { item: Self::K409, value: 0x0000_000B, name: "K-409", versions: VersionSet::ALL },
-        Entry { item: Self::B409, value: 0x0000_000C, name: "B-409", versions: VersionSet::ALL },
-        Entry { item: Self::P521, value: 0x0000_000D, name: "P-521", versions: VersionSet::ALL },
-        Entry { item: Self::K571, value: 0x0000_000E, name: "K-571", versions: VersionSet::ALL },
-        Entry { item: Self::B571, value: 0x0000_000F, name: "B-571", versions: VersionSet::ALL },
-        Entry { item: Self::Secp112r1, value: 0x0000_0010, name: "SECP112R1", versions: VersionSet::ALL },
-        Entry { item: Self::Secp112r2, value: 0x0000_0011, name: "SECP112R2", versions: VersionSet::ALL },
-        Entry { item: Self::Secp128r1, value: 0x0000_0012, name: "SECP128R1", versions: VersionSet::ALL },
-        Entry { item: Self::Secp128r2, value: 0x0000_0013, name: "SECP128R2", versions: VersionSet::ALL },
-        Entry { item: Self::Secp160k1, value: 0x0000_0014, name: "SECP160K1", versions: VersionSet::ALL },
-        Entry { item: Self::Secp160r1, value: 0x0000_0015, name: "SECP160R1", versions: VersionSet::ALL },
-        Entry { item: Self::Secp160r2, value: 0x0000_0016, name: "SECP160R2", versions: VersionSet::ALL },
-        Entry { item: Self::Secp192k1, value: 0x0000_0017, name: "SECP192K1", versions: VersionSet::ALL },
-        Entry { item: Self::Secp224k1, value: 0x0000_0018, name: "SECP224K1", versions: VersionSet::ALL },
-        Entry { item: Self::Secp256k1, value: 0x0000_0019, name: "SECP256K1", versions: VersionSet::ALL },
-        Entry { item: Self::Sect113r1, value: 0x0000_001A, name: "SECT113R1", versions: VersionSet::ALL },
-        Entry { item: Self::Sect113r2, value: 0x0000_001B, name: "SECT113R2", versions: VersionSet::ALL },
-        Entry { item: Self::Sect131r1, value: 0x0000_001C, name: "SECT131R1", versions: VersionSet::ALL },
-        Entry { item: Self::Sect131r2, value: 0x0000_001D, name: "SECT131R2", versions: VersionSet::ALL },
-        Entry { item: Self::Sect163r1, value: 0x0000_001E, name: "SECT163R1", versions: VersionSet::ALL },
-        Entry { item: Self::Sect193r1, value: 0x0000_001F, name: "SECT193R1", versions: VersionSet::ALL },
-        Entry { item: Self::Sect193r2, value: 0x0000_0020, name: "SECT193R2", versions: VersionSet::ALL },
-        Entry { item: Self::Sect239k1, value: 0x0000_0021, name: "SECT239K1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9p192v2, value: 0x0000_0022, name: "ANSIX9P192V2", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9p192v3, value: 0x0000_0023, name: "ANSIX9P192V3", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9p239v1, value: 0x0000_0024, name: "ANSIX9P239V1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9p239v2, value: 0x0000_0025, name: "ANSIX9P239V2", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9p239v3, value: 0x0000_0026, name: "ANSIX9P239V3", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb163v1, value: 0x0000_0027, name: "ANSIX9C2PNB163V1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb163v2, value: 0x0000_0028, name: "ANSIX9C2PNB163V2", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb163v3, value: 0x0000_0029, name: "ANSIX9C2PNB163V3", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb176v1, value: 0x0000_002A, name: "ANSIX9C2PNB176V1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb191v1, value: 0x0000_002B, name: "ANSIX9C2TNB191V1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb191v2, value: 0x0000_002C, name: "ANSIX9C2TNB191V2", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb191v3, value: 0x0000_002D, name: "ANSIX9C2TNB191V3", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb208w1, value: 0x0000_002E, name: "ANSIX9C2PNB208W1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb239v1, value: 0x0000_002F, name: "ANSIX9C2TNB239V1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb239v2, value: 0x0000_0030, name: "ANSIX9C2TNB239V2", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb239v3, value: 0x0000_0031, name: "ANSIX9C2TNB239V3", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb272w1, value: 0x0000_0032, name: "ANSIX9C2PNB272W1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb304w1, value: 0x0000_0033, name: "ANSIX9C2PNB304W1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb359v1, value: 0x0000_0034, name: "ANSIX9C2TNB359V1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb368w1, value: 0x0000_0035, name: "ANSIX9C2PNB368W1", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2tnb431r1, value: 0x0000_0036, name: "ANSIX9C2TNB431R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp160r1, value: 0x0000_0037, name: "BRAINPOOLP160R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp160t1, value: 0x0000_0038, name: "BRAINPOOLP160T1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp192r1, value: 0x0000_0039, name: "BRAINPOOLP192R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp192t1, value: 0x0000_003A, name: "BRAINPOOLP192T1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp224r1, value: 0x0000_003B, name: "BRAINPOOLP224R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp224t1, value: 0x0000_003C, name: "BRAINPOOLP224T1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp256r1, value: 0x0000_003D, name: "BRAINPOOLP256R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp256t1, value: 0x0000_003E, name: "BRAINPOOLP256T1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp320r1, value: 0x0000_003F, name: "BRAINPOOLP320R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp320t1, value: 0x0000_0040, name: "BRAINPOOLP320T1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp384r1, value: 0x0000_0041, name: "BRAINPOOLP384R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp384t1, value: 0x0000_0042, name: "BRAINPOOLP384T1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp512r1, value: 0x0000_0043, name: "BRAINPOOLP512R1", versions: VersionSet::ALL },
-        Entry { item: Self::Brainpoolp512t1, value: 0x0000_0044, name: "BRAINPOOLP512T1", versions: VersionSet::ALL },
-        Entry { item: Self::Curve25519, value: 0x0000_0045, name: "CURVE25519", versions: VersionSet::ALL },
-        Entry { item: Self::Curve448, value: 0x0000_0046, name: "CURVE448", versions: VersionSet::ALL },
-        Entry { item: Self::Ansix9c2pnb176w1, value: 0x0000_0047, name: "ANSIX9C2PNB176W1", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Ansix9c2tnb191v4, value: 0x0000_0048, name: "ANSIX9C2TNB191V4", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Ansix9c2tnb191v5, value: 0x0000_0049, name: "ANSIX9C2TNB191V5", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Ansix9c2tnb239v4, value: 0x0000_004A, name: "ANSIX9C2TNB239V4", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Ansix9c2tnb239v5, value: 0x0000_004B, name: "ANSIX9C2TNB239V5", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Curve25519ph, value: 0x0000_004C, name: "CURVE25519PH", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Curve448ph, value: 0x0000_004D, name: "CURVE448PH", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::OpenPGPEd25519, value: 0x0000_004E, name: "OpenPGP Ed25519", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::OpenPGPCurve25519, value: 0x0000_004F, name: "OpenPGP Curve25519", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::P192, value: 0x0000_0001, name: "P-192", wire_name: "P_192", versions: VersionSet::ALL },
+        Entry { item: Self::K163, value: 0x0000_0002, name: "K-163", wire_name: "K_163", versions: VersionSet::ALL },
+        Entry { item: Self::B163, value: 0x0000_0003, name: "B-163", wire_name: "B_163", versions: VersionSet::ALL },
+        Entry { item: Self::P224, value: 0x0000_0004, name: "P-224", wire_name: "P_224", versions: VersionSet::ALL },
+        Entry { item: Self::K233, value: 0x0000_0005, name: "K-233", wire_name: "K_233", versions: VersionSet::ALL },
+        Entry { item: Self::B233, value: 0x0000_0006, name: "B-233", wire_name: "B_233", versions: VersionSet::ALL },
+        Entry { item: Self::P256, value: 0x0000_0007, name: "P-256", wire_name: "P_256", versions: VersionSet::ALL },
+        Entry { item: Self::K283, value: 0x0000_0008, name: "K-283", wire_name: "K_283", versions: VersionSet::ALL },
+        Entry { item: Self::B283, value: 0x0000_0009, name: "B-283", wire_name: "B_283", versions: VersionSet::ALL },
+        Entry { item: Self::P384, value: 0x0000_000A, name: "P-384", wire_name: "P_384", versions: VersionSet::ALL },
+        Entry { item: Self::K409, value: 0x0000_000B, name: "K-409", wire_name: "K_409", versions: VersionSet::ALL },
+        Entry { item: Self::B409, value: 0x0000_000C, name: "B-409", wire_name: "B_409", versions: VersionSet::ALL },
+        Entry { item: Self::P521, value: 0x0000_000D, name: "P-521", wire_name: "P_521", versions: VersionSet::ALL },
+        Entry { item: Self::K571, value: 0x0000_000E, name: "K-571", wire_name: "K_571", versions: VersionSet::ALL },
+        Entry { item: Self::B571, value: 0x0000_000F, name: "B-571", wire_name: "B_571", versions: VersionSet::ALL },
+        Entry { item: Self::Secp112r1, value: 0x0000_0010, name: "SECP112R1", wire_name: "SECP112R1", versions: VersionSet::ALL },
+        Entry { item: Self::Secp112r2, value: 0x0000_0011, name: "SECP112R2", wire_name: "SECP112R2", versions: VersionSet::ALL },
+        Entry { item: Self::Secp128r1, value: 0x0000_0012, name: "SECP128R1", wire_name: "SECP128R1", versions: VersionSet::ALL },
+        Entry { item: Self::Secp128r2, value: 0x0000_0013, name: "SECP128R2", wire_name: "SECP128R2", versions: VersionSet::ALL },
+        Entry { item: Self::Secp160k1, value: 0x0000_0014, name: "SECP160K1", wire_name: "SECP160K1", versions: VersionSet::ALL },
+        Entry { item: Self::Secp160r1, value: 0x0000_0015, name: "SECP160R1", wire_name: "SECP160R1", versions: VersionSet::ALL },
+        Entry { item: Self::Secp160r2, value: 0x0000_0016, name: "SECP160R2", wire_name: "SECP160R2", versions: VersionSet::ALL },
+        Entry { item: Self::Secp192k1, value: 0x0000_0017, name: "SECP192K1", wire_name: "SECP192K1", versions: VersionSet::ALL },
+        Entry { item: Self::Secp224k1, value: 0x0000_0018, name: "SECP224K1", wire_name: "SECP224K1", versions: VersionSet::ALL },
+        Entry { item: Self::Secp256k1, value: 0x0000_0019, name: "SECP256K1", wire_name: "SECP256K1", versions: VersionSet::ALL },
+        Entry { item: Self::Sect113r1, value: 0x0000_001A, name: "SECT113R1", wire_name: "SECT113R1", versions: VersionSet::ALL },
+        Entry { item: Self::Sect113r2, value: 0x0000_001B, name: "SECT113R2", wire_name: "SECT113R2", versions: VersionSet::ALL },
+        Entry { item: Self::Sect131r1, value: 0x0000_001C, name: "SECT131R1", wire_name: "SECT131R1", versions: VersionSet::ALL },
+        Entry { item: Self::Sect131r2, value: 0x0000_001D, name: "SECT131R2", wire_name: "SECT131R2", versions: VersionSet::ALL },
+        Entry { item: Self::Sect163r1, value: 0x0000_001E, name: "SECT163R1", wire_name: "SECT163R1", versions: VersionSet::ALL },
+        Entry { item: Self::Sect193r1, value: 0x0000_001F, name: "SECT193R1", wire_name: "SECT193R1", versions: VersionSet::ALL },
+        Entry { item: Self::Sect193r2, value: 0x0000_0020, name: "SECT193R2", wire_name: "SECT193R2", versions: VersionSet::ALL },
+        Entry { item: Self::Sect239k1, value: 0x0000_0021, name: "SECT239K1", wire_name: "SECT239K1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9p192v2, value: 0x0000_0022, name: "ANSIX9P192V2", wire_name: "ANSIX9P192V2", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9p192v3, value: 0x0000_0023, name: "ANSIX9P192V3", wire_name: "ANSIX9P192V3", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9p239v1, value: 0x0000_0024, name: "ANSIX9P239V1", wire_name: "ANSIX9P239V1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9p239v2, value: 0x0000_0025, name: "ANSIX9P239V2", wire_name: "ANSIX9P239V2", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9p239v3, value: 0x0000_0026, name: "ANSIX9P239V3", wire_name: "ANSIX9P239V3", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb163v1, value: 0x0000_0027, name: "ANSIX9C2PNB163V1", wire_name: "ANSIX9C2PNB163V1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb163v2, value: 0x0000_0028, name: "ANSIX9C2PNB163V2", wire_name: "ANSIX9C2PNB163V2", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb163v3, value: 0x0000_0029, name: "ANSIX9C2PNB163V3", wire_name: "ANSIX9C2PNB163V3", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb176v1, value: 0x0000_002A, name: "ANSIX9C2PNB176V1", wire_name: "ANSIX9C2PNB176V1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb191v1, value: 0x0000_002B, name: "ANSIX9C2TNB191V1", wire_name: "ANSIX9C2TNB191V1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb191v2, value: 0x0000_002C, name: "ANSIX9C2TNB191V2", wire_name: "ANSIX9C2TNB191V2", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb191v3, value: 0x0000_002D, name: "ANSIX9C2TNB191V3", wire_name: "ANSIX9C2TNB191V3", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb208w1, value: 0x0000_002E, name: "ANSIX9C2PNB208W1", wire_name: "ANSIX9C2PNB208W1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb239v1, value: 0x0000_002F, name: "ANSIX9C2TNB239V1", wire_name: "ANSIX9C2TNB239V1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb239v2, value: 0x0000_0030, name: "ANSIX9C2TNB239V2", wire_name: "ANSIX9C2TNB239V2", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb239v3, value: 0x0000_0031, name: "ANSIX9C2TNB239V3", wire_name: "ANSIX9C2TNB239V3", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb272w1, value: 0x0000_0032, name: "ANSIX9C2PNB272W1", wire_name: "ANSIX9C2PNB272W1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb304w1, value: 0x0000_0033, name: "ANSIX9C2PNB304W1", wire_name: "ANSIX9C2PNB304W1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb359v1, value: 0x0000_0034, name: "ANSIX9C2TNB359V1", wire_name: "ANSIX9C2TNB359V1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb368w1, value: 0x0000_0035, name: "ANSIX9C2PNB368W1", wire_name: "ANSIX9C2PNB368W1", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2tnb431r1, value: 0x0000_0036, name: "ANSIX9C2TNB431R1", wire_name: "ANSIX9C2TNB431R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp160r1, value: 0x0000_0037, name: "BRAINPOOLP160R1", wire_name: "BRAINPOOLP160R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp160t1, value: 0x0000_0038, name: "BRAINPOOLP160T1", wire_name: "BRAINPOOLP160T1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp192r1, value: 0x0000_0039, name: "BRAINPOOLP192R1", wire_name: "BRAINPOOLP192R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp192t1, value: 0x0000_003A, name: "BRAINPOOLP192T1", wire_name: "BRAINPOOLP192T1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp224r1, value: 0x0000_003B, name: "BRAINPOOLP224R1", wire_name: "BRAINPOOLP224R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp224t1, value: 0x0000_003C, name: "BRAINPOOLP224T1", wire_name: "BRAINPOOLP224T1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp256r1, value: 0x0000_003D, name: "BRAINPOOLP256R1", wire_name: "BRAINPOOLP256R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp256t1, value: 0x0000_003E, name: "BRAINPOOLP256T1", wire_name: "BRAINPOOLP256T1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp320r1, value: 0x0000_003F, name: "BRAINPOOLP320R1", wire_name: "BRAINPOOLP320R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp320t1, value: 0x0000_0040, name: "BRAINPOOLP320T1", wire_name: "BRAINPOOLP320T1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp384r1, value: 0x0000_0041, name: "BRAINPOOLP384R1", wire_name: "BRAINPOOLP384R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp384t1, value: 0x0000_0042, name: "BRAINPOOLP384T1", wire_name: "BRAINPOOLP384T1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp512r1, value: 0x0000_0043, name: "BRAINPOOLP512R1", wire_name: "BRAINPOOLP512R1", versions: VersionSet::ALL },
+        Entry { item: Self::Brainpoolp512t1, value: 0x0000_0044, name: "BRAINPOOLP512T1", wire_name: "BRAINPOOLP512T1", versions: VersionSet::ALL },
+        Entry { item: Self::Curve25519, value: 0x0000_0045, name: "CURVE25519", wire_name: "CURVE25519", versions: VersionSet::ALL },
+        Entry { item: Self::Curve448, value: 0x0000_0046, name: "CURVE448", wire_name: "CURVE448", versions: VersionSet::ALL },
+        Entry { item: Self::Ansix9c2pnb176w1, value: 0x0000_0047, name: "ANSIX9C2PNB176W1", wire_name: "ANSIX9C2PNB176W1", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Ansix9c2tnb191v4, value: 0x0000_0048, name: "ANSIX9C2TNB191V4", wire_name: "ANSIX9C2TNB191V4", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Ansix9c2tnb191v5, value: 0x0000_0049, name: "ANSIX9C2TNB191V5", wire_name: "ANSIX9C2TNB191V5", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Ansix9c2tnb239v4, value: 0x0000_004A, name: "ANSIX9C2TNB239V4", wire_name: "ANSIX9C2TNB239V4", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Ansix9c2tnb239v5, value: 0x0000_004B, name: "ANSIX9C2TNB239V5", wire_name: "ANSIX9C2TNB239V5", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Curve25519ph, value: 0x0000_004C, name: "CURVE25519PH", wire_name: "CURVE25519PH", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Curve448ph, value: 0x0000_004D, name: "CURVE448PH", wire_name: "CURVE448PH", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::OpenPGPEd25519, value: 0x0000_004E, name: "OpenPGP Ed25519", wire_name: "OpenPGPEd25519", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::OpenPGPCurve25519, value: 0x0000_004F, name: "OpenPGP Curve25519", wire_name: "OpenPGPCurve25519", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2807,78 +2807,78 @@ impl Enumeration for ResultReason {
     const SPEC_NAME: &'static str = "Result Reason";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::ItemNotFound, value: 0x0000_0001, name: "Item Not Found", versions: VersionSet::ALL },
-        Entry { item: Self::ResponseTooLarge, value: 0x0000_0002, name: "Response Too Large", versions: VersionSet::ALL },
-        Entry { item: Self::AuthenticationNotSuccessful, value: 0x0000_0003, name: "Authentication Not Successful", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidMessage, value: 0x0000_0004, name: "Invalid Message", versions: VersionSet::ALL },
-        Entry { item: Self::OperationNotSupported, value: 0x0000_0005, name: "Operation Not Supported", versions: VersionSet::ALL },
-        Entry { item: Self::MissingData, value: 0x0000_0006, name: "Missing Data", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidField, value: 0x0000_0007, name: "Invalid Field", versions: VersionSet::ALL },
-        Entry { item: Self::FeatureNotSupported, value: 0x0000_0008, name: "Feature Not Supported", versions: VersionSet::ALL },
-        Entry { item: Self::OperationCanceledByRequester, value: 0x0000_0009, name: "Operation Canceled By Requester", versions: VersionSet::ALL },
-        Entry { item: Self::CryptographicFailure, value: 0x0000_000A, name: "Cryptographic Failure", versions: VersionSet::ALL },
-        Entry { item: Self::PermissionDenied, value: 0x0000_000C, name: "Permission Denied", versions: VersionSet::ALL },
-        Entry { item: Self::ObjectArchived, value: 0x0000_000D, name: "Object Archived", versions: VersionSet::ALL },
-        Entry { item: Self::ApplicationNamespaceNotSupported, value: 0x0000_000F, name: "Application Namespace Not Supported", versions: VersionSet::ALL },
-        Entry { item: Self::KeyFormatTypeNotSupported, value: 0x0000_0010, name: "Key Format Type Not Supported", versions: VersionSet::ALL },
-        Entry { item: Self::KeyCompressionTypeNotSupported, value: 0x0000_0011, name: "Key Compression Type Not Supported", versions: VersionSet::ALL },
-        Entry { item: Self::EncodingOptionError, value: 0x0000_0012, name: "Encoding Option Error", versions: VersionSet::ALL },
-        Entry { item: Self::KeyValueNotPresent, value: 0x0000_0013, name: "Key Value Not Present", versions: VersionSet::ALL },
-        Entry { item: Self::AttestationRequired, value: 0x0000_0014, name: "Attestation Required", versions: VersionSet::ALL },
-        Entry { item: Self::AttestationFailed, value: 0x0000_0015, name: "Attestation Failed", versions: VersionSet::ALL },
-        Entry { item: Self::Sensitive, value: 0x0000_0016, name: "Sensitive", versions: VersionSet::ALL },
-        Entry { item: Self::NotExtractable, value: 0x0000_0017, name: "Not Extractable", versions: VersionSet::ALL },
-        Entry { item: Self::ObjectAlreadyExists, value: 0x0000_0018, name: "Object Already Exists", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidTicket, value: 0x0000_0019, name: "Invalid Ticket", versions: VersionSet::ALL },
-        Entry { item: Self::UsageLimitExceeded, value: 0x0000_001A, name: "Usage Limit Exceeded", versions: VersionSet::ALL },
-        Entry { item: Self::NumericRange, value: 0x0000_001B, name: "Numeric Range", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidDataType, value: 0x0000_001C, name: "Invalid Data Type", versions: VersionSet::ALL },
-        Entry { item: Self::ReadOnlyAttribute, value: 0x0000_001D, name: "Read Only Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::MultiValuedAttribute, value: 0x0000_001E, name: "Multi Valued Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::UnsupportedAttribute, value: 0x0000_001F, name: "Unsupported Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::AttributeInstanceNotFound, value: 0x0000_0020, name: "Attribute Instance Not Found", versions: VersionSet::ALL },
-        Entry { item: Self::AttributeNotFound, value: 0x0000_0021, name: "Attribute Not Found", versions: VersionSet::ALL },
-        Entry { item: Self::AttributeReadOnly, value: 0x0000_0022, name: "Attribute Read Only", versions: VersionSet::ALL },
-        Entry { item: Self::AttributeSingleValued, value: 0x0000_0023, name: "Attribute Single Valued", versions: VersionSet::ALL },
-        Entry { item: Self::BadCryptographicParameters, value: 0x0000_0024, name: "Bad Cryptographic Parameters", versions: VersionSet::ALL },
-        Entry { item: Self::BadPassword, value: 0x0000_0025, name: "Bad Password", versions: VersionSet::ALL },
-        Entry { item: Self::CodecError, value: 0x0000_0026, name: "Codec Error", versions: VersionSet::ALL },
-        Entry { item: Self::IllegalObjectType, value: 0x0000_0028, name: "Illegal Object Type", versions: VersionSet::ALL },
-        Entry { item: Self::IncompatibleCryptographicUsageMask, value: 0x0000_0029, name: "Incompatible Cryptographic Usage Mask", versions: VersionSet::ALL },
-        Entry { item: Self::InternalServerError, value: 0x0000_002A, name: "Internal Server Error", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidAsynchronousCorrelationValue, value: 0x0000_002B, name: "Invalid Asynchronous Correlation Value", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidAttribute, value: 0x0000_002C, name: "Invalid Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidAttributeValue, value: 0x0000_002D, name: "Invalid Attribute Value", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidCorrelationValue, value: 0x0000_002E, name: "Invalid Correlation Value", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidCsr, value: 0x0000_002F, name: "Invalid CSR", versions: VersionSet::ALL },
-        Entry { item: Self::InvalidObjectType, value: 0x0000_0030, name: "Invalid Object Type", versions: VersionSet::ALL },
-        Entry { item: Self::KeyWrapTypeNotSupported, value: 0x0000_0032, name: "Key Wrap Type Not Supported", versions: VersionSet::ALL },
-        Entry { item: Self::MissingInitializationVector, value: 0x0000_0034, name: "Missing Initialization Vector", versions: VersionSet::ALL },
-        Entry { item: Self::NonUniqueNameAttribute, value: 0x0000_0035, name: "Non Unique Name Attribute", versions: VersionSet::ALL },
-        Entry { item: Self::ObjectDestroyed, value: 0x0000_0036, name: "Object Destroyed", versions: VersionSet::ALL },
-        Entry { item: Self::ObjectNotFound, value: 0x0000_0037, name: "Object Not Found", versions: VersionSet::ALL },
-        Entry { item: Self::NotAuthorised, value: 0x0000_0039, name: "Not Authorised", versions: VersionSet::ALL },
-        Entry { item: Self::ServerLimitExceeded, value: 0x0000_003A, name: "Server Limit Exceeded", versions: VersionSet::ALL },
-        Entry { item: Self::UnknownEnumeration, value: 0x0000_003B, name: "Unknown Enumeration", versions: VersionSet::ALL },
-        Entry { item: Self::UnknownMessageExtension, value: 0x0000_003C, name: "Unknown Message Extension", versions: VersionSet::ALL },
-        Entry { item: Self::UnknownTag, value: 0x0000_003D, name: "Unknown Tag", versions: VersionSet::ALL },
-        Entry { item: Self::UnsupportedCryptographicParameters, value: 0x0000_003E, name: "Unsupported Cryptographic Parameters", versions: VersionSet::ALL },
-        Entry { item: Self::UnsupportedProtocolVersion, value: 0x0000_003F, name: "Unsupported Protocol Version", versions: VersionSet::ALL },
-        Entry { item: Self::WrappingObjectArchived, value: 0x0000_0040, name: "Wrapping Object Archived", versions: VersionSet::ALL },
-        Entry { item: Self::WrappingObjectDestroyed, value: 0x0000_0041, name: "Wrapping Object Destroyed", versions: VersionSet::ALL },
-        Entry { item: Self::WrappingObjectNotFound, value: 0x0000_0042, name: "Wrapping Object Not Found", versions: VersionSet::ALL },
-        Entry { item: Self::WrongKeyLifecycleState, value: 0x0000_0043, name: "Wrong Key Lifecycle State", versions: VersionSet::ALL },
-        Entry { item: Self::ProtectionStorageUnavailable, value: 0x0000_0044, name: "Protection Storage Unavailable", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs11CodecError, value: 0x0000_0045, name: "PKCS#11 Codec Error", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs11InvalidFunction, value: 0x0000_0046, name: "PKCS#11 Invalid Function", versions: VersionSet::ALL },
-        Entry { item: Self::Pkcs11InvalidInterface, value: 0x0000_0047, name: "PKCS#11 Invalid Interface", versions: VersionSet::ALL },
-        Entry { item: Self::PrivateProtectionStorageUnavailable, value: 0x0000_0048, name: "Private Protection Storage Unavailable", versions: VersionSet::ALL },
-        Entry { item: Self::PublicProtectionStorageUnavailable, value: 0x0000_0049, name: "Public Protection Storage Unavailable", versions: VersionSet::ALL },
-        Entry { item: Self::UnknownObjectGroup, value: 0x0000_004A, name: "Unknown Object Group", versions: VersionSet::only(Version::V2_1) },
-        Entry { item: Self::ConstraintViolation, value: 0x0000_004B, name: "Constraint Violation", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::DuplicateProcessRequest, value: 0x0000_004C, name: "Duplicate Process Request", versions: VersionSet::since(Version::V2_1) },
-        Entry { item: Self::CircularLinkError, value: 0x0000_004D, name: "Circular Link Error", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::GeneralFailure, value: 0x0000_0100, name: "General Failure", versions: VersionSet::ALL },
+        Entry { item: Self::ItemNotFound, value: 0x0000_0001, name: "Item Not Found", wire_name: "ItemNotFound", versions: VersionSet::ALL },
+        Entry { item: Self::ResponseTooLarge, value: 0x0000_0002, name: "Response Too Large", wire_name: "ResponseTooLarge", versions: VersionSet::ALL },
+        Entry { item: Self::AuthenticationNotSuccessful, value: 0x0000_0003, name: "Authentication Not Successful", wire_name: "AuthenticationNotSuccessful", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidMessage, value: 0x0000_0004, name: "Invalid Message", wire_name: "InvalidMessage", versions: VersionSet::ALL },
+        Entry { item: Self::OperationNotSupported, value: 0x0000_0005, name: "Operation Not Supported", wire_name: "OperationNotSupported", versions: VersionSet::ALL },
+        Entry { item: Self::MissingData, value: 0x0000_0006, name: "Missing Data", wire_name: "MissingData", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidField, value: 0x0000_0007, name: "Invalid Field", wire_name: "InvalidField", versions: VersionSet::ALL },
+        Entry { item: Self::FeatureNotSupported, value: 0x0000_0008, name: "Feature Not Supported", wire_name: "FeatureNotSupported", versions: VersionSet::ALL },
+        Entry { item: Self::OperationCanceledByRequester, value: 0x0000_0009, name: "Operation Canceled By Requester", wire_name: "OperationCanceledByRequester", versions: VersionSet::ALL },
+        Entry { item: Self::CryptographicFailure, value: 0x0000_000A, name: "Cryptographic Failure", wire_name: "CryptographicFailure", versions: VersionSet::ALL },
+        Entry { item: Self::PermissionDenied, value: 0x0000_000C, name: "Permission Denied", wire_name: "PermissionDenied", versions: VersionSet::ALL },
+        Entry { item: Self::ObjectArchived, value: 0x0000_000D, name: "Object Archived", wire_name: "ObjectArchived", versions: VersionSet::ALL },
+        Entry { item: Self::ApplicationNamespaceNotSupported, value: 0x0000_000F, name: "Application Namespace Not Supported", wire_name: "ApplicationNamespaceNotSupported", versions: VersionSet::ALL },
+        Entry { item: Self::KeyFormatTypeNotSupported, value: 0x0000_0010, name: "Key Format Type Not Supported", wire_name: "KeyFormatTypeNotSupported", versions: VersionSet::ALL },
+        Entry { item: Self::KeyCompressionTypeNotSupported, value: 0x0000_0011, name: "Key Compression Type Not Supported", wire_name: "KeyCompressionTypeNotSupported", versions: VersionSet::ALL },
+        Entry { item: Self::EncodingOptionError, value: 0x0000_0012, name: "Encoding Option Error", wire_name: "EncodingOptionError", versions: VersionSet::ALL },
+        Entry { item: Self::KeyValueNotPresent, value: 0x0000_0013, name: "Key Value Not Present", wire_name: "KeyValueNotPresent", versions: VersionSet::ALL },
+        Entry { item: Self::AttestationRequired, value: 0x0000_0014, name: "Attestation Required", wire_name: "AttestationRequired", versions: VersionSet::ALL },
+        Entry { item: Self::AttestationFailed, value: 0x0000_0015, name: "Attestation Failed", wire_name: "AttestationFailed", versions: VersionSet::ALL },
+        Entry { item: Self::Sensitive, value: 0x0000_0016, name: "Sensitive", wire_name: "Sensitive", versions: VersionSet::ALL },
+        Entry { item: Self::NotExtractable, value: 0x0000_0017, name: "Not Extractable", wire_name: "NotExtractable", versions: VersionSet::ALL },
+        Entry { item: Self::ObjectAlreadyExists, value: 0x0000_0018, name: "Object Already Exists", wire_name: "ObjectAlreadyExists", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidTicket, value: 0x0000_0019, name: "Invalid Ticket", wire_name: "InvalidTicket", versions: VersionSet::ALL },
+        Entry { item: Self::UsageLimitExceeded, value: 0x0000_001A, name: "Usage Limit Exceeded", wire_name: "UsageLimitExceeded", versions: VersionSet::ALL },
+        Entry { item: Self::NumericRange, value: 0x0000_001B, name: "Numeric Range", wire_name: "NumericRange", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidDataType, value: 0x0000_001C, name: "Invalid Data Type", wire_name: "InvalidDataType", versions: VersionSet::ALL },
+        Entry { item: Self::ReadOnlyAttribute, value: 0x0000_001D, name: "Read Only Attribute", wire_name: "ReadOnlyAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::MultiValuedAttribute, value: 0x0000_001E, name: "Multi Valued Attribute", wire_name: "MultiValuedAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::UnsupportedAttribute, value: 0x0000_001F, name: "Unsupported Attribute", wire_name: "UnsupportedAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::AttributeInstanceNotFound, value: 0x0000_0020, name: "Attribute Instance Not Found", wire_name: "AttributeInstanceNotFound", versions: VersionSet::ALL },
+        Entry { item: Self::AttributeNotFound, value: 0x0000_0021, name: "Attribute Not Found", wire_name: "AttributeNotFound", versions: VersionSet::ALL },
+        Entry { item: Self::AttributeReadOnly, value: 0x0000_0022, name: "Attribute Read Only", wire_name: "AttributeReadOnly", versions: VersionSet::ALL },
+        Entry { item: Self::AttributeSingleValued, value: 0x0000_0023, name: "Attribute Single Valued", wire_name: "AttributeSingleValued", versions: VersionSet::ALL },
+        Entry { item: Self::BadCryptographicParameters, value: 0x0000_0024, name: "Bad Cryptographic Parameters", wire_name: "BadCryptographicParameters", versions: VersionSet::ALL },
+        Entry { item: Self::BadPassword, value: 0x0000_0025, name: "Bad Password", wire_name: "BadPassword", versions: VersionSet::ALL },
+        Entry { item: Self::CodecError, value: 0x0000_0026, name: "Codec Error", wire_name: "CodecError", versions: VersionSet::ALL },
+        Entry { item: Self::IllegalObjectType, value: 0x0000_0028, name: "Illegal Object Type", wire_name: "IllegalObjectType", versions: VersionSet::ALL },
+        Entry { item: Self::IncompatibleCryptographicUsageMask, value: 0x0000_0029, name: "Incompatible Cryptographic Usage Mask", wire_name: "IncompatibleCryptographicUsageMask", versions: VersionSet::ALL },
+        Entry { item: Self::InternalServerError, value: 0x0000_002A, name: "Internal Server Error", wire_name: "InternalServerError", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidAsynchronousCorrelationValue, value: 0x0000_002B, name: "Invalid Asynchronous Correlation Value", wire_name: "InvalidAsynchronousCorrelationValue", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidAttribute, value: 0x0000_002C, name: "Invalid Attribute", wire_name: "InvalidAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidAttributeValue, value: 0x0000_002D, name: "Invalid Attribute Value", wire_name: "InvalidAttributeValue", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidCorrelationValue, value: 0x0000_002E, name: "Invalid Correlation Value", wire_name: "InvalidCorrelationValue", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidCsr, value: 0x0000_002F, name: "Invalid CSR", wire_name: "InvalidCSR", versions: VersionSet::ALL },
+        Entry { item: Self::InvalidObjectType, value: 0x0000_0030, name: "Invalid Object Type", wire_name: "InvalidObjectType", versions: VersionSet::ALL },
+        Entry { item: Self::KeyWrapTypeNotSupported, value: 0x0000_0032, name: "Key Wrap Type Not Supported", wire_name: "KeyWrapTypeNotSupported", versions: VersionSet::ALL },
+        Entry { item: Self::MissingInitializationVector, value: 0x0000_0034, name: "Missing Initialization Vector", wire_name: "MissingInitializationVector", versions: VersionSet::ALL },
+        Entry { item: Self::NonUniqueNameAttribute, value: 0x0000_0035, name: "Non Unique Name Attribute", wire_name: "NonUniqueNameAttribute", versions: VersionSet::ALL },
+        Entry { item: Self::ObjectDestroyed, value: 0x0000_0036, name: "Object Destroyed", wire_name: "ObjectDestroyed", versions: VersionSet::ALL },
+        Entry { item: Self::ObjectNotFound, value: 0x0000_0037, name: "Object Not Found", wire_name: "ObjectNotFound", versions: VersionSet::ALL },
+        Entry { item: Self::NotAuthorised, value: 0x0000_0039, name: "Not Authorised", wire_name: "NotAuthorised", versions: VersionSet::ALL },
+        Entry { item: Self::ServerLimitExceeded, value: 0x0000_003A, name: "Server Limit Exceeded", wire_name: "ServerLimitExceeded", versions: VersionSet::ALL },
+        Entry { item: Self::UnknownEnumeration, value: 0x0000_003B, name: "Unknown Enumeration", wire_name: "UnknownEnumeration", versions: VersionSet::ALL },
+        Entry { item: Self::UnknownMessageExtension, value: 0x0000_003C, name: "Unknown Message Extension", wire_name: "UnknownMessageExtension", versions: VersionSet::ALL },
+        Entry { item: Self::UnknownTag, value: 0x0000_003D, name: "Unknown Tag", wire_name: "UnknownTag", versions: VersionSet::ALL },
+        Entry { item: Self::UnsupportedCryptographicParameters, value: 0x0000_003E, name: "Unsupported Cryptographic Parameters", wire_name: "UnsupportedCryptographicParameters", versions: VersionSet::ALL },
+        Entry { item: Self::UnsupportedProtocolVersion, value: 0x0000_003F, name: "Unsupported Protocol Version", wire_name: "UnsupportedProtocolVersion", versions: VersionSet::ALL },
+        Entry { item: Self::WrappingObjectArchived, value: 0x0000_0040, name: "Wrapping Object Archived", wire_name: "WrappingObjectArchived", versions: VersionSet::ALL },
+        Entry { item: Self::WrappingObjectDestroyed, value: 0x0000_0041, name: "Wrapping Object Destroyed", wire_name: "WrappingObjectDestroyed", versions: VersionSet::ALL },
+        Entry { item: Self::WrappingObjectNotFound, value: 0x0000_0042, name: "Wrapping Object Not Found", wire_name: "WrappingObjectNotFound", versions: VersionSet::ALL },
+        Entry { item: Self::WrongKeyLifecycleState, value: 0x0000_0043, name: "Wrong Key Lifecycle State", wire_name: "WrongKeyLifecycleState", versions: VersionSet::ALL },
+        Entry { item: Self::ProtectionStorageUnavailable, value: 0x0000_0044, name: "Protection Storage Unavailable", wire_name: "ProtectionStorageUnavailable", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs11CodecError, value: 0x0000_0045, name: "PKCS#11 Codec Error", wire_name: "PKCS_11CodecError", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs11InvalidFunction, value: 0x0000_0046, name: "PKCS#11 Invalid Function", wire_name: "PKCS_11InvalidFunction", versions: VersionSet::ALL },
+        Entry { item: Self::Pkcs11InvalidInterface, value: 0x0000_0047, name: "PKCS#11 Invalid Interface", wire_name: "PKCS_11InvalidInterface", versions: VersionSet::ALL },
+        Entry { item: Self::PrivateProtectionStorageUnavailable, value: 0x0000_0048, name: "Private Protection Storage Unavailable", wire_name: "PrivateProtectionStorageUnavailable", versions: VersionSet::ALL },
+        Entry { item: Self::PublicProtectionStorageUnavailable, value: 0x0000_0049, name: "Public Protection Storage Unavailable", wire_name: "PublicProtectionStorageUnavailable", versions: VersionSet::ALL },
+        Entry { item: Self::UnknownObjectGroup, value: 0x0000_004A, name: "Unknown Object Group", wire_name: "UnknownObjectGroup", versions: VersionSet::only(Version::V2_1) },
+        Entry { item: Self::ConstraintViolation, value: 0x0000_004B, name: "Constraint Violation", wire_name: "ConstraintViolation", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::DuplicateProcessRequest, value: 0x0000_004C, name: "Duplicate Process Request", wire_name: "DuplicateProcessRequest", versions: VersionSet::since(Version::V2_1) },
+        Entry { item: Self::CircularLinkError, value: 0x0000_004D, name: "Circular Link Error", wire_name: "CircularLinkError", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::GeneralFailure, value: 0x0000_0100, name: "General Failure", wire_name: "GeneralFailure", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2905,10 +2905,10 @@ impl Enumeration for ResultStatus {
     const SPEC_NAME: &'static str = "Result Status";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Success, value: 0x0000_0000, name: "Success", versions: VersionSet::ALL },
-        Entry { item: Self::OperationFailed, value: 0x0000_0001, name: "Operation Failed", versions: VersionSet::ALL },
-        Entry { item: Self::OperationPending, value: 0x0000_0002, name: "Operation Pending", versions: VersionSet::ALL },
-        Entry { item: Self::OperationUndone, value: 0x0000_0003, name: "Operation Undone", versions: VersionSet::ALL },
+        Entry { item: Self::Success, value: 0x0000_0000, name: "Success", wire_name: "Success", versions: VersionSet::ALL },
+        Entry { item: Self::OperationFailed, value: 0x0000_0001, name: "Operation Failed", wire_name: "OperationFailed", versions: VersionSet::ALL },
+        Entry { item: Self::OperationPending, value: 0x0000_0002, name: "Operation Pending", wire_name: "OperationPending", versions: VersionSet::ALL },
+        Entry { item: Self::OperationUndone, value: 0x0000_0003, name: "Operation Undone", wire_name: "OperationUndone", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2947,16 +2947,16 @@ impl Enumeration for RevocationReasonCode {
     const SPEC_NAME: &'static str = "Revocation Reason Code";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::KeyCompromise, value: 0x0000_0002, name: "Key Compromise", versions: VersionSet::ALL },
-        Entry { item: Self::CaCompromise, value: 0x0000_0003, name: "CA Compromise", versions: VersionSet::ALL },
-        Entry { item: Self::AffiliationChanged, value: 0x0000_0004, name: "Affiliation Changed", versions: VersionSet::ALL },
-        Entry { item: Self::Superseded, value: 0x0000_0005, name: "Superseded", versions: VersionSet::ALL },
-        Entry { item: Self::CessationOfOperation, value: 0x0000_0006, name: "Cessation of Operation", versions: VersionSet::ALL },
-        Entry { item: Self::PrivilegeWithdrawn, value: 0x0000_0007, name: "Privilege Withdrawn", versions: VersionSet::ALL },
-        Entry { item: Self::CertificateHold, value: 0x0000_0008, name: "Certificate Hold", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::RemoveFromCrl, value: 0x0000_0009, name: "Remove From CRL", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::AaCompromise, value: 0x0000_000A, name: "AA Compromise", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::KeyCompromise, value: 0x0000_0002, name: "Key Compromise", wire_name: "KeyCompromise", versions: VersionSet::ALL },
+        Entry { item: Self::CaCompromise, value: 0x0000_0003, name: "CA Compromise", wire_name: "CACompromise", versions: VersionSet::ALL },
+        Entry { item: Self::AffiliationChanged, value: 0x0000_0004, name: "Affiliation Changed", wire_name: "AffiliationChanged", versions: VersionSet::ALL },
+        Entry { item: Self::Superseded, value: 0x0000_0005, name: "Superseded", wire_name: "Superseded", versions: VersionSet::ALL },
+        Entry { item: Self::CessationOfOperation, value: 0x0000_0006, name: "Cessation of Operation", wire_name: "CessationOfOperation", versions: VersionSet::ALL },
+        Entry { item: Self::PrivilegeWithdrawn, value: 0x0000_0007, name: "Privilege Withdrawn", wire_name: "PrivilegeWithdrawn", versions: VersionSet::ALL },
+        Entry { item: Self::CertificateHold, value: 0x0000_0008, name: "Certificate Hold", wire_name: "CertificateHold", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::RemoveFromCrl, value: 0x0000_0009, name: "Remove From CRL", wire_name: "RemoveFromCRL", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::AaCompromise, value: 0x0000_000A, name: "AA Compromise", wire_name: "AACompromise", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -2979,8 +2979,8 @@ impl Enumeration for RotateNameType {
     const SPEC_NAME: &'static str = "Rotate Name Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", versions: VersionSet::only(Version::V2_1) },
-        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", versions: VersionSet::only(Version::V2_1) },
+        Entry { item: Self::UninterpretedTextString, value: 0x0000_0001, name: "Uninterpreted Text String", wire_name: "UninterpretedTextString", versions: VersionSet::only(Version::V2_1) },
+        Entry { item: Self::Uri, value: 0x0000_0002, name: "URI", wire_name: "URI", versions: VersionSet::only(Version::V2_1) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3003,8 +3003,8 @@ impl Enumeration for SecretDataType {
     const SPEC_NAME: &'static str = "Secret Data Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Password, value: 0x0000_0001, name: "Password", versions: VersionSet::ALL },
-        Entry { item: Self::Seed, value: 0x0000_0002, name: "Seed", versions: VersionSet::ALL },
+        Entry { item: Self::Password, value: 0x0000_0001, name: "Password", wire_name: "Password", versions: VersionSet::ALL },
+        Entry { item: Self::Seed, value: 0x0000_0002, name: "Seed", wire_name: "Seed", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3029,9 +3029,9 @@ impl Enumeration for ShreddingAlgorithm {
     const SPEC_NAME: &'static str = "Shredding Algorithm";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::Cryptographic, value: 0x0000_0002, name: "Cryptographic", versions: VersionSet::ALL },
-        Entry { item: Self::Unsupported, value: 0x0000_0003, name: "Unsupported", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::Cryptographic, value: 0x0000_0002, name: "Cryptographic", wire_name: "Cryptographic", versions: VersionSet::ALL },
+        Entry { item: Self::Unsupported, value: 0x0000_0003, name: "Unsupported", wire_name: "Unsupported", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3058,10 +3058,10 @@ impl Enumeration for SplitKeyMethod {
     const SPEC_NAME: &'static str = "Split Key Method";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Xor, value: 0x0000_0001, name: "XOR", versions: VersionSet::ALL },
-        Entry { item: Self::PolynomialSharingGf2_16, value: 0x0000_0002, name: "Polynomial Sharing GF (2^16)", versions: VersionSet::ALL },
-        Entry { item: Self::PolynomialSharingPrimeField, value: 0x0000_0003, name: "Polynomial Sharing Prime Field", versions: VersionSet::ALL },
-        Entry { item: Self::PolynomialSharingGf2_8, value: 0x0000_0004, name: "Polynomial Sharing GF (2^8)", versions: VersionSet::ALL },
+        Entry { item: Self::Xor, value: 0x0000_0001, name: "XOR", wire_name: "XOR", versions: VersionSet::ALL },
+        Entry { item: Self::PolynomialSharingGf2_16, value: 0x0000_0002, name: "Polynomial Sharing GF (2^16)", wire_name: "PolynomialSharingGF2_16", versions: VersionSet::ALL },
+        Entry { item: Self::PolynomialSharingPrimeField, value: 0x0000_0003, name: "Polynomial Sharing Prime Field", wire_name: "PolynomialSharingPrimeField", versions: VersionSet::ALL },
+        Entry { item: Self::PolynomialSharingGf2_8, value: 0x0000_0004, name: "Polynomial Sharing GF (2^8)", wire_name: "PolynomialSharingGF2_8", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3084,8 +3084,8 @@ impl Enumeration for SplitKeyPolynomial {
     const SPEC_NAME: &'static str = "Split Key Polynomial";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Polynomial283, value: 0x0000_0001, name: "Polynomial-283", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::Polynomial285, value: 0x0000_0002, name: "Polynomial-285", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Polynomial283, value: 0x0000_0001, name: "Polynomial-283", wire_name: "Polynomial_283", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::Polynomial285, value: 0x0000_0002, name: "Polynomial-285", wire_name: "Polynomial_285", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3116,12 +3116,12 @@ impl Enumeration for State {
     const SPEC_NAME: &'static str = "State";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::PreActive, value: 0x0000_0001, name: "Pre-Active", versions: VersionSet::ALL },
-        Entry { item: Self::Active, value: 0x0000_0002, name: "Active", versions: VersionSet::ALL },
-        Entry { item: Self::Deactivated, value: 0x0000_0003, name: "Deactivated", versions: VersionSet::ALL },
-        Entry { item: Self::Compromised, value: 0x0000_0004, name: "Compromised", versions: VersionSet::ALL },
-        Entry { item: Self::Destroyed, value: 0x0000_0005, name: "Destroyed", versions: VersionSet::ALL },
-        Entry { item: Self::DestroyedCompromised, value: 0x0000_0006, name: "Destroyed Compromised", versions: VersionSet::ALL },
+        Entry { item: Self::PreActive, value: 0x0000_0001, name: "Pre-Active", wire_name: "PreActive", versions: VersionSet::ALL },
+        Entry { item: Self::Active, value: 0x0000_0002, name: "Active", wire_name: "Active", versions: VersionSet::ALL },
+        Entry { item: Self::Deactivated, value: 0x0000_0003, name: "Deactivated", wire_name: "Deactivated", versions: VersionSet::ALL },
+        Entry { item: Self::Compromised, value: 0x0000_0004, name: "Compromised", wire_name: "Compromised", versions: VersionSet::ALL },
+        Entry { item: Self::Destroyed, value: 0x0000_0005, name: "Destroyed", wire_name: "Destroyed", versions: VersionSet::ALL },
+        Entry { item: Self::DestroyedCompromised, value: 0x0000_0006, name: "Destroyed Compromised", wire_name: "DestroyedCompromised", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3142,7 +3142,7 @@ impl Enumeration for TicketType {
     const SPEC_NAME: &'static str = "Ticket Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Login, value: 0x0000_0001, name: "Login", versions: VersionSet::ALL },
+        Entry { item: Self::Login, value: 0x0000_0001, name: "Login", wire_name: "Login", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3203,27 +3203,27 @@ impl Enumeration for UniqueIdentifier {
     const SPEC_NAME: &'static str = "Unique Identifier";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::IdPlaceholder, value: 0x0000_0001, name: "ID Placeholder", versions: VersionSet::ALL },
-        Entry { item: Self::Certify, value: 0x0000_0002, name: "Certify", versions: VersionSet::ALL },
-        Entry { item: Self::Create, value: 0x0000_0003, name: "Create", versions: VersionSet::ALL },
-        Entry { item: Self::CreateKeyPair, value: 0x0000_0004, name: "Create Key Pair", versions: VersionSet::ALL },
-        Entry { item: Self::CreateKeyPairPrivateKey, value: 0x0000_0005, name: "Create Key Pair Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::CreateKeyPairPublicKey, value: 0x0000_0006, name: "Create Key Pair Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::CreateSplitKey, value: 0x0000_0007, name: "Create Split Key", versions: VersionSet::ALL },
-        Entry { item: Self::DeriveKey, value: 0x0000_0008, name: "Derive Key", versions: VersionSet::ALL },
-        Entry { item: Self::Import, value: 0x0000_0009, name: "Import", versions: VersionSet::ALL },
-        Entry { item: Self::JoinSplitKey, value: 0x0000_000A, name: "Join Split Key", versions: VersionSet::ALL },
-        Entry { item: Self::Locate, value: 0x0000_000B, name: "Locate", versions: VersionSet::ALL },
-        Entry { item: Self::Register, value: 0x0000_000C, name: "Register", versions: VersionSet::ALL },
-        Entry { item: Self::ReKey, value: 0x0000_000D, name: "Re-key", versions: VersionSet::ALL },
-        Entry { item: Self::ReCertify, value: 0x0000_000E, name: "Re-certify", versions: VersionSet::ALL },
-        Entry { item: Self::ReKeyKeyPair, value: 0x0000_000F, name: "Re-key Key Pair", versions: VersionSet::ALL },
-        Entry { item: Self::ReKeyKeyPairPrivateKey, value: 0x0000_0010, name: "Re-key Key Pair Private Key", versions: VersionSet::ALL },
-        Entry { item: Self::ReKeyKeyPairPublicKey, value: 0x0000_0011, name: "Re-key Key Pair Public Key", versions: VersionSet::ALL },
-        Entry { item: Self::ReProvision, value: 0x0000_0012, name: "Re-Provision", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::CreateUser, value: 0x0000_0013, name: "Create User", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::CreateGroup, value: 0x0000_0014, name: "Create Group", versions: VersionSet::only(Version::V3_0) },
-        Entry { item: Self::CreateCredential, value: 0x0000_0015, name: "Create Credential", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::IdPlaceholder, value: 0x0000_0001, name: "ID Placeholder", wire_name: "IDPlaceholder", versions: VersionSet::ALL },
+        Entry { item: Self::Certify, value: 0x0000_0002, name: "Certify", wire_name: "Certify", versions: VersionSet::ALL },
+        Entry { item: Self::Create, value: 0x0000_0003, name: "Create", wire_name: "Create", versions: VersionSet::ALL },
+        Entry { item: Self::CreateKeyPair, value: 0x0000_0004, name: "Create Key Pair", wire_name: "CreateKeyPair", versions: VersionSet::ALL },
+        Entry { item: Self::CreateKeyPairPrivateKey, value: 0x0000_0005, name: "Create Key Pair Private Key", wire_name: "CreateKeyPairPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::CreateKeyPairPublicKey, value: 0x0000_0006, name: "Create Key Pair Public Key", wire_name: "CreateKeyPairPublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::CreateSplitKey, value: 0x0000_0007, name: "Create Split Key", wire_name: "CreateSplitKey", versions: VersionSet::ALL },
+        Entry { item: Self::DeriveKey, value: 0x0000_0008, name: "Derive Key", wire_name: "DeriveKey", versions: VersionSet::ALL },
+        Entry { item: Self::Import, value: 0x0000_0009, name: "Import", wire_name: "Import", versions: VersionSet::ALL },
+        Entry { item: Self::JoinSplitKey, value: 0x0000_000A, name: "Join Split Key", wire_name: "JoinSplitKey", versions: VersionSet::ALL },
+        Entry { item: Self::Locate, value: 0x0000_000B, name: "Locate", wire_name: "Locate", versions: VersionSet::ALL },
+        Entry { item: Self::Register, value: 0x0000_000C, name: "Register", wire_name: "Register", versions: VersionSet::ALL },
+        Entry { item: Self::ReKey, value: 0x0000_000D, name: "Re-key", wire_name: "ReKey", versions: VersionSet::ALL },
+        Entry { item: Self::ReCertify, value: 0x0000_000E, name: "Re-certify", wire_name: "ReCertify", versions: VersionSet::ALL },
+        Entry { item: Self::ReKeyKeyPair, value: 0x0000_000F, name: "Re-key Key Pair", wire_name: "ReKeyKeyPair", versions: VersionSet::ALL },
+        Entry { item: Self::ReKeyKeyPairPrivateKey, value: 0x0000_0010, name: "Re-key Key Pair Private Key", wire_name: "ReKeyKeyPairPrivateKey", versions: VersionSet::ALL },
+        Entry { item: Self::ReKeyKeyPairPublicKey, value: 0x0000_0011, name: "Re-key Key Pair Public Key", wire_name: "ReKeyKeyPairPublicKey", versions: VersionSet::ALL },
+        Entry { item: Self::ReProvision, value: 0x0000_0012, name: "Re-Provision", wire_name: "ReProvision", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::CreateUser, value: 0x0000_0013, name: "Create User", wire_name: "CreateUser", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::CreateGroup, value: 0x0000_0014, name: "Create Group", wire_name: "CreateGroup", versions: VersionSet::only(Version::V3_0) },
+        Entry { item: Self::CreateCredential, value: 0x0000_0015, name: "Create Credential", wire_name: "CreateCredential", versions: VersionSet::only(Version::V3_0) },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3248,9 +3248,9 @@ impl Enumeration for UnwrapMode {
     const SPEC_NAME: &'static str = "Unwrap Mode";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::Processed, value: 0x0000_0002, name: "Processed", versions: VersionSet::ALL },
-        Entry { item: Self::NotProcessed, value: 0x0000_0003, name: "Not Processed", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::Processed, value: 0x0000_0002, name: "Processed", wire_name: "Processed", versions: VersionSet::ALL },
+        Entry { item: Self::NotProcessed, value: 0x0000_0003, name: "Not Processed", wire_name: "NotProcessed", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3273,8 +3273,8 @@ impl Enumeration for UsageLimitsUnit {
     const SPEC_NAME: &'static str = "Usage Limits Unit";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Byte, value: 0x0000_0001, name: "Byte", versions: VersionSet::ALL },
-        Entry { item: Self::Object, value: 0x0000_0002, name: "Object", versions: VersionSet::ALL },
+        Entry { item: Self::Byte, value: 0x0000_0001, name: "Byte", wire_name: "Byte", versions: VersionSet::ALL },
+        Entry { item: Self::Object, value: 0x0000_0002, name: "Object", wire_name: "Object", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3299,9 +3299,9 @@ impl Enumeration for ValidationAuthorityType {
     const SPEC_NAME: &'static str = "Validation Authority Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::NistCmvp, value: 0x0000_0002, name: "NIST CMVP", versions: VersionSet::ALL },
-        Entry { item: Self::CommonCriteria, value: 0x0000_0003, name: "Common Criteria", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::NistCmvp, value: 0x0000_0002, name: "NIST CMVP", wire_name: "NISTCMVP", versions: VersionSet::ALL },
+        Entry { item: Self::CommonCriteria, value: 0x0000_0003, name: "Common Criteria", wire_name: "CommonCriteria", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3330,11 +3330,11 @@ impl Enumeration for ValidationType {
     const SPEC_NAME: &'static str = "Validation Type";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", versions: VersionSet::ALL },
-        Entry { item: Self::Hardware, value: 0x0000_0002, name: "Hardware", versions: VersionSet::ALL },
-        Entry { item: Self::Software, value: 0x0000_0003, name: "Software", versions: VersionSet::ALL },
-        Entry { item: Self::Firmware, value: 0x0000_0004, name: "Firmware", versions: VersionSet::ALL },
-        Entry { item: Self::Hybrid, value: 0x0000_0005, name: "Hybrid", versions: VersionSet::ALL },
+        Entry { item: Self::Unspecified, value: 0x0000_0001, name: "Unspecified", wire_name: "Unspecified", versions: VersionSet::ALL },
+        Entry { item: Self::Hardware, value: 0x0000_0002, name: "Hardware", wire_name: "Hardware", versions: VersionSet::ALL },
+        Entry { item: Self::Software, value: 0x0000_0003, name: "Software", wire_name: "Software", versions: VersionSet::ALL },
+        Entry { item: Self::Firmware, value: 0x0000_0004, name: "Firmware", wire_name: "Firmware", versions: VersionSet::ALL },
+        Entry { item: Self::Hybrid, value: 0x0000_0005, name: "Hybrid", wire_name: "Hybrid", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3359,9 +3359,9 @@ impl Enumeration for ValidityIndicator {
     const SPEC_NAME: &'static str = "Validity Indicator";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Valid, value: 0x0000_0001, name: "Valid", versions: VersionSet::ALL },
-        Entry { item: Self::Invalid, value: 0x0000_0002, name: "Invalid", versions: VersionSet::ALL },
-        Entry { item: Self::Unknown, value: 0x0000_0003, name: "Unknown", versions: VersionSet::ALL },
+        Entry { item: Self::Valid, value: 0x0000_0001, name: "Valid", wire_name: "Valid", versions: VersionSet::ALL },
+        Entry { item: Self::Invalid, value: 0x0000_0002, name: "Invalid", wire_name: "Invalid", versions: VersionSet::ALL },
+        Entry { item: Self::Unknown, value: 0x0000_0003, name: "Unknown", wire_name: "Unknown", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {
@@ -3390,11 +3390,11 @@ impl Enumeration for WrappingMethod {
     const SPEC_NAME: &'static str = "Wrapping Method";
     #[rustfmt::skip] // one line per specification row
     const ENTRIES: &'static [Entry<Self>] = &[
-        Entry { item: Self::Encrypt, value: 0x0000_0001, name: "Encrypt", versions: VersionSet::ALL },
-        Entry { item: Self::MacSign, value: 0x0000_0002, name: "MAC/sign", versions: VersionSet::ALL },
-        Entry { item: Self::EncryptThenMacSign, value: 0x0000_0003, name: "Encrypt then MAC/sign", versions: VersionSet::ALL },
-        Entry { item: Self::MacSignThenEncrypt, value: 0x0000_0004, name: "MAC/sign then encrypt", versions: VersionSet::ALL },
-        Entry { item: Self::Tr31, value: 0x0000_0005, name: "TR-31", versions: VersionSet::ALL },
+        Entry { item: Self::Encrypt, value: 0x0000_0001, name: "Encrypt", wire_name: "Encrypt", versions: VersionSet::ALL },
+        Entry { item: Self::MacSign, value: 0x0000_0002, name: "MAC/sign", wire_name: "MACSign", versions: VersionSet::ALL },
+        Entry { item: Self::EncryptThenMacSign, value: 0x0000_0003, name: "Encrypt then MAC/sign", wire_name: "EncryptThenMACSign", versions: VersionSet::ALL },
+        Entry { item: Self::MacSignThenEncrypt, value: 0x0000_0004, name: "MAC/sign then encrypt", wire_name: "MACSignThenEncrypt", versions: VersionSet::ALL },
+        Entry { item: Self::Tr31, value: 0x0000_0005, name: "TR-31", wire_name: "TR_31", versions: VersionSet::ALL },
     ];
 
     fn entry(self) -> &'static Entry<Self> {

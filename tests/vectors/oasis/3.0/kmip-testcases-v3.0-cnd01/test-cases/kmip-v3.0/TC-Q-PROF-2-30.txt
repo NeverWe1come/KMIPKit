@@ -1,0 +1,151 @@
+<KMIP>
+<!--
+  Return details of the server claimed supported profiles.
+  This example shows a server claiming to support all profiles.
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-Q-PROF-2-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <RequestPayload>
+      <QueryFunction type="Enumeration" value="QueryProfiles"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="BaselineServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="CompleteServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="TapeLibraryServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="SymmetricKeyLifecycleServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="AsymmetricKeyLifecycleServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="BasicCryptographicServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="AdvancedCryptographicServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="RNGCryptographicServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="SymmetricKeyFoundryServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="OpaqueManagedObjectStoreServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="StorageArrayWithSelfEncryptingDriveServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="HTTPSServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="JSONServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="XMLServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="PKCS_11Server"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="QuantumSafeServer"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="3"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>

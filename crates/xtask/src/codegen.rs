@@ -44,6 +44,7 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
             generate_enumerations(&spec.enumerations)?,
         ),
         ("masks.rs", generate_masks(&spec.masks)?),
+        ("tag_values.rs", generate_tag_values(&spec)?),
     ];
 
     let dir = root.join(GENERATED_DIR);
@@ -396,6 +397,12 @@ fn write_enum(out: &mut String, table: &Table, doc: &str) -> Result<String, Stri
         variants.push(ident::camel(&table.spec_name, &entry.name)?);
     }
     unique(&variants, &format!("{} variants", table.spec_name))?;
+    let wire_names: Vec<String> = table
+        .entries
+        .values()
+        .map(|e| ident::wire_name(&e.name))
+        .collect();
+    unique(&wire_names, &format!("{} wire names", table.spec_name))?;
 
     let _ = writeln!(out, "/// {doc}");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]");
@@ -424,9 +431,10 @@ fn write_enum(out: &mut String, table: &Table, doc: &str) -> Result<String, Stri
     for ((value, entry), variant) in table.entries.iter().zip(&variants) {
         let _ = writeln!(
             out,
-            "        Entry {{ item: Self::{variant}, value: {}, name: {:?}, versions: {} }},",
+            "        Entry {{ item: Self::{variant}, value: {}, name: {:?}, wire_name: {:?}, versions: {} }},",
             hex(*value),
             entry.name,
+            ident::wire_name(&entry.name),
             version_set(&entry.versions)
         );
     }
@@ -453,6 +461,12 @@ fn generate_masks(tables: &BTreeMap<String, Table>) -> Result<String, String> {
             consts.push(ident::screaming(&table.spec_name, &entry.name)?);
         }
         unique(&consts, &format!("{} bits", table.spec_name))?;
+        let wire_names: Vec<String> = table
+            .entries
+            .values()
+            .map(|e| ident::wire_name(&e.name))
+            .collect();
+        unique(&wire_names, &format!("{} wire names", table.spec_name))?;
 
         let _ = writeln!(
             out,
@@ -490,9 +504,10 @@ fn generate_masks(tables: &BTreeMap<String, Table>) -> Result<String, String> {
         for ((value, entry), name) in table.entries.iter().zip(&consts) {
             let _ = writeln!(
                 out,
-                "        Entry {{ item: Self::{name}, value: {}, name: {:?}, versions: {} }},",
+                "        Entry {{ item: Self::{name}, value: {}, name: {:?}, wire_name: {:?}, versions: {} }},",
                 hex(*value),
                 entry.name,
+                ident::wire_name(&entry.name),
                 version_set(&entry.versions)
             );
         }
@@ -505,6 +520,109 @@ fn generate_masks(tables: &BTreeMap<String, Table>) -> Result<String, String> {
     }
     unique(&types, "mask type names")?;
     write_tests(&mut out, "check_mask", types);
+    Ok(out)
+}
+
+/// Tags whose Enumeration values are named by a table with a different name.
+/// `(tag, table)`.
+/// Each row cites where the specification gives the type of the tag.
+const TAG_VALUE_OVERRIDES: &[(&str, &str)] = &[
+    // 2.0, 2.1, 3.0 *Attribute Reference*: "Enumeration (Tag)".
+    ("Attribute Reference", "Tag"),
+    // 2.0, 2.1, 3.0 *Extension Information*, Extension Type: "Enumeration
+    // (Item Type)".
+    ("Extension Type", "Item Type"),
+    // 2.0, 2.1, 3.0 *Cryptographic Parameters*: "The Enumeration used for Mask
+    // Generator Hashing Algorithm is the Hashing Algorithm Enumeration".
+    ("Mask Generator Hashing Algorithm", "Hashing Algorithm"),
+    // 2.0, 2.1 *Link*, Linked Object Identifier: "Text String/Enumeration/
+    // Integer", like Unique Identifier.
+    ("Linked Object Identifier", "Unique Identifier"),
+    // 3.0 *Password Credential* and *One Time Password Credential*:
+    // "Cryptographic Algorithm Enumeration".
+    ("Password Salt Algorithm", "Cryptographic Algorithm"),
+    ("OTP Digest", "Cryptographic Algorithm"),
+    // 3.0 link attributes: "Reference or Name Reference or Unique Identifier
+    // Enumeration or Integer".
+    ("Certificate Link", "Unique Identifier"),
+    ("Certificate Request Link", "Unique Identifier"),
+    ("Child Link", "Unique Identifier"),
+    ("Credential Link", "Unique Identifier"),
+    ("Derived Object Link", "Unique Identifier"),
+    ("Group Link", "Unique Identifier"),
+    ("Joined Split Key Parts Link", "Unique Identifier"),
+    ("Next Link", "Unique Identifier"),
+    ("Parent Link", "Unique Identifier"),
+    ("Password Link", "Unique Identifier"),
+    ("PKCS#12 Certificate Link", "Unique Identifier"),
+    ("PKCS#12 Password Link", "Unique Identifier"),
+    ("Previous Link", "Unique Identifier"),
+    ("Private Key Link", "Unique Identifier"),
+    ("Public Key Link", "Unique Identifier"),
+    ("Replaced Object Link", "Unique Identifier"),
+    ("Replacement Object Link", "Unique Identifier"),
+    ("Split Key Base Link", "Unique Identifier"),
+    ("Wrapping Key Link", "Unique Identifier"),
+];
+
+/// Maps each tag to the enumeration or mask that names its values: the table
+/// with the same name as the tag, or an entry of [`TAG_VALUE_OVERRIDES`].
+fn generate_tag_values(spec: &Spec) -> Result<String, String> {
+    let mut out = String::from(HEADER);
+    out.push_str(
+        "//! Which enumeration or mask names the values of each tag, for the XML\n\
+         //! and JSON encodings.\n\n\
+         use super::enumerations::*;\n\
+         use super::masks::*;\n\
+         use super::tags::Tag;\n\
+         use crate::spec::{TagValues, enumeration_names, mask_names};\n\n\
+         /// The enumeration or mask whose names a value with this tag uses.\n\
+         pub(crate) fn tag_values(tag: Tag) -> Option<TagValues> {\n\
+         \x20   match tag {\n",
+    );
+    let mut unused_overrides: BTreeSet<&str> =
+        TAG_VALUE_OVERRIDES.iter().map(|(t, _)| *t).collect();
+    let mut used_tables = BTreeSet::new();
+    for entry in spec.tags.entries.values() {
+        let tag = ident::camel("Tag", &entry.name)?;
+        let table = TAG_VALUE_OVERRIDES
+            .iter()
+            .find(|(t, _)| *t == entry.name)
+            .map_or(entry.name.as_str(), |(_, table)| *table);
+        unused_overrides.remove(entry.name.as_str());
+        let line = if table == "Tag" {
+            "Some(enumeration_names::<Tag>())".to_string()
+        } else if spec.enumerations.contains_key(table) {
+            format!(
+                "Some(enumeration_names::<{}>())",
+                ident::camel(table, table)?
+            )
+        } else if spec.masks.contains_key(table) {
+            format!("Some(mask_names::<{}>())", ident::camel(table, table)?)
+        } else if table != entry.name {
+            return Err(format!(
+                "TAG_VALUE_OVERRIDES maps {:?} to an unknown table {table:?}",
+                entry.name
+            ));
+        } else {
+            continue;
+        };
+        used_tables.insert(table.to_string());
+        let _ = writeln!(out, "        Tag::{tag} => {line},");
+    }
+    if let Some(t) = unused_overrides.first() {
+        return Err(format!("TAG_VALUE_OVERRIDES names an unknown tag {t:?}"));
+    }
+    let _ = writeln!(out, "        _ => None,\n    }}\n}}");
+    let unmatched: Vec<&String> = spec
+        .enumerations
+        .keys()
+        .chain(spec.masks.keys())
+        .filter(|t| !used_tables.contains(*t))
+        .collect();
+    if !unmatched.is_empty() {
+        println!("note: tables not used by any tag: {unmatched:?}");
+    }
     Ok(out)
 }
 

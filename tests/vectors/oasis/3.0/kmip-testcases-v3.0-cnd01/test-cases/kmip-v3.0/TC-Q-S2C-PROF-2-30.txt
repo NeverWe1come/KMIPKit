@@ -1,0 +1,125 @@
+<KMIP>
+<!--
+  Return details of the client claimed supported profiles.
+  This is server-to-client request.
+  Client returns the profiles it may use on the client to server link.
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-Q-S2C-PROF-2-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <RequestPayload>
+      <QueryFunction type="Enumeration" value="QueryOperations"/>
+      <QueryFunction type="Enumeration" value="QueryObjects"/>
+      <QueryFunction type="Enumeration" value="QueryServerInformation"/>
+      <QueryFunction type="Enumeration" value="QueryAttestationTypes"/>
+      <QueryFunction type="Enumeration" value="QueryProfiles"/>
+      <QueryFunction type="Enumeration" value="QueryCapabilities"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <Operation type="Enumeration" value="Create"/>
+      <Operation type="Enumeration" value="CreateKeyPair"/>
+      <Operation type="Enumeration" value="Register"/>
+      <Operation type="Enumeration" value="ReKey"/>
+      <Operation type="Enumeration" value="DeriveKey"/>
+      <Operation type="Enumeration" value="Certify"/>
+      <Operation type="Enumeration" value="ReCertify"/>
+      <Operation type="Enumeration" value="Locate"/>
+      <Operation type="Enumeration" value="Check"/>
+      <Operation type="Enumeration" value="Get"/>
+      <Operation type="Enumeration" value="GetAttributes"/>
+      <Operation type="Enumeration" value="GetAttributeList"/>
+      <Operation type="Enumeration" value="AddAttribute"/>
+      <Operation type="Enumeration" value="ModifyAttribute"/>
+      <Operation type="Enumeration" value="DeleteAttribute"/>
+      <Operation type="Enumeration" value="ObtainLease"/>
+      <Operation type="Enumeration" value="GetUsageAllocation"/>
+      <Operation type="Enumeration" value="Activate"/>
+      <Operation type="Enumeration" value="Revoke"/>
+      <Operation type="Enumeration" value="Destroy"/>
+      <Operation type="Enumeration" value="Archive"/>
+      <Operation type="Enumeration" value="Recover"/>
+      <Operation type="Enumeration" value="Validate"/>
+      <Operation type="Enumeration" value="Query"/>
+      <Operation type="Enumeration" value="Cancel"/>
+      <Operation type="Enumeration" value="Poll"/>
+      <Operation type="Enumeration" value="ReKeyKeyPair"/>
+      <Operation type="Enumeration" value="DiscoverVersions"/>
+      <Operation type="Enumeration" value="Encrypt"/>
+      <Operation type="Enumeration" value="Decrypt"/>
+      <Operation type="Enumeration" value="Sign"/>
+      <Operation type="Enumeration" value="SignatureVerify"/>
+      <Operation type="Enumeration" value="MAC"/>
+      <Operation type="Enumeration" value="MACVerify"/>
+      <Operation type="Enumeration" value="RNGRetrieve"/>
+      <Operation type="Enumeration" value="RNGSeed"/>
+      <Operation type="Enumeration" value="Hash"/>
+      <Operation type="Enumeration" value="CreateSplitKey"/>
+      <Operation type="Enumeration" value="JoinSplitKey"/>
+      <ObjectType type="Enumeration" value="Certificate"/>
+      <ObjectType type="Enumeration" value="SymmetricKey"/>
+      <ObjectType type="Enumeration" value="PublicKey"/>
+      <ObjectType type="Enumeration" value="PrivateKey"/>
+      <ObjectType type="Enumeration" value="SplitKey"/>
+      <ObjectType type="Enumeration" value="SecretData"/>
+      <ObjectType type="Enumeration" value="OpaqueObject"/>
+      <ObjectType type="Enumeration" value="PGPKey"/>
+      <ObjectType type="Enumeration" value="CertificateRequest"/>
+      <VendorIdentification type="TextString" value="SOME-VENDOR-NAME"/>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="BaselineClient"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="2"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="TapeLibraryClient"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="2"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <ProfileInformation>
+        <ProfileName type="Enumeration" value="SymmetricKeyLifecycleClient"/>
+	<ProfileVersion>
+	  <ProfileVersionMajor type="Integer" value="2"/>
+	  <ProfileVersionMinor type="Integer" value="0"/>
+	</ProfileVersion>
+      </ProfileInformation>
+      <CapabilityInformation>
+        <StreamingCapability type="Boolean" value="false"/>
+        <AsynchronousCapability type="Boolean" value="false"/>
+        <AttestationCapability type="Boolean" value="false"/>
+        <UnwrapMode type="Enumeration" value="Unspecified"/>
+        <DestroyAction type="Enumeration" value="Unspecified"/>
+        <ShreddingAlgorithm type="Enumeration" value="Cryptographic"/>
+        <RNGMode type="Enumeration" value="Unspecified"/>
+        <QuantumSafeCapability type="Boolean" value="false"/>
+      </CapabilityInformation>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>

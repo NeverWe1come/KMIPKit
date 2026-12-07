@@ -14,7 +14,9 @@ than 2,000 of them.
   from tables extracted from the specification (`docs/codegen.md`).
 - All other code uses the generated enums by name (`Tag::UniqueIdentifier`).
 - `cargo xtask check`, run in CI, fails on any hexadecimal literal in a KMIP tag
-  range (`0x42xxxx`, `0x54xxxx`) outside a `generated` directory. Enumeration
+  range (`0x42xxxx`, `0x54xxxx`) outside a `generated` directory. Test data
+  may show tags in wire form, so `tests.rs` files and comment lines are exempt
+  (integration tests in `crates/kmipkit/tests/` are not scanned). Enumeration
   values and masks cannot be detected reliably by a tool, so reviewers enforce
   the rule for them.
 

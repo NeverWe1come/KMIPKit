@@ -1,0 +1,60 @@
+<KMIP>
+<!--
+  Return details of the supported RNGs where the server provides details
+  of a DRBG HMAC based HMAC-SHA256 with prediction resistance RNG and
+  a DRBG HMAC based HMAC-SHA1 with prediction resistance RNG and
+  a DRBG Hash based SHA256 with prediction resistance RNG.
+  (e.g. DRBGVAL 540)
+-->
+
+<RequestMessage>
+  <RequestHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <ClientCorrelationValue type="TextString" value="TC-Q-RNGS-4-30 step=0"/>
+  </RequestHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <RequestPayload>
+      <QueryFunction type="Enumeration" value="QueryRNGs"/>
+    </RequestPayload>
+  </BatchItem>
+</RequestMessage>
+
+<ResponseMessage>
+  <ResponseHeader>
+    <ProtocolVersion>
+      <ProtocolVersionMajor type="Integer" value="3"/>
+      <ProtocolVersionMinor type="Integer" value="0"/>
+    </ProtocolVersion>
+    <TimeStamp type="DateTime" value="$NOW"/>
+  </ResponseHeader>
+  <BatchItem>
+    <Operation type="Enumeration" value="Query"/>
+    <ResultStatus type="Enumeration" value="Success"/>
+    <ResponsePayload>
+      <RNGParameters>
+        <RNGAlgorithm type="Enumeration" value="DRBG"/>
+        <CryptographicAlgorithm type="Enumeration" value="HMAC_SHA256"/>
+        <DRBGAlgorithm type="Enumeration" value="HMAC"/>
+        <PredictionResistance type="Boolean" value="true"/>
+      </RNGParameters>
+      <RNGParameters>
+        <RNGAlgorithm type="Enumeration" value="DRBG"/>
+        <CryptographicAlgorithm type="Enumeration" value="HMAC_SHA1"/>
+        <DRBGAlgorithm type="Enumeration" value="HMAC"/>
+        <PredictionResistance type="Boolean" value="true"/>
+      </RNGParameters>
+      <RNGParameters>
+        <RNGAlgorithm type="Enumeration" value="DRBG"/>
+        <HashingAlgorithm type="Enumeration" value="SHA_256"/>
+        <DRBGAlgorithm type="Enumeration" value="Hash"/>
+        <PredictionResistance type="Boolean" value="true"/>
+      </RNGParameters>
+    </ResponsePayload>
+  </BatchItem>
+</ResponseMessage>
+
+</KMIP>
