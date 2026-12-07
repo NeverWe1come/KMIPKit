@@ -193,7 +193,22 @@ pub(crate) struct ValueNames {
 pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
     TagValues::Enumeration(ValueNames {
         name_of: |v| T::from_value(v).map(Enumeration::wire_name),
-        value_of: |n| T::from_wire_name(n).map(Enumeration::value),
+        // The normalized name or, failing that, the one value whose name
+        // differs from `n` only in underscores: servers do not agree on
+        // where normalization puts them ("SHA_256", "SHA256",
+        // "Invalid_Message").
+        value_of: |n| {
+            let exact = T::from_wire_name(n).map(Enumeration::value);
+            exact.or_else(|| {
+                let plain = |name: &str| name.replace('_', "");
+                let wanted = plain(n);
+                let mut alike = T::ENTRIES
+                    .iter()
+                    .filter(|entry| plain(entry.wire_name) == wanted);
+                let found = alike.next()?;
+                alike.next().is_none().then_some(found.value)
+            })
+        },
     })
 }
 

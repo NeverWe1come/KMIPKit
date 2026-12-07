@@ -235,9 +235,8 @@ fn value_from_text(
             if let Some(v) = parse_hex_number(text, 8) {
                 Value::Enumeration(v as u32)
             } else if let Some(TagValues::Enumeration(e)) = names {
-                Value::Enumeration(
-                    (e.value_of)(text).ok_or_else(|| format!("unknown value {text:?}"))?,
-                )
+                let value = (e.value_of)(text);
+                Value::Enumeration(value.ok_or_else(|| format!("unknown value {text:?}"))?)
             } else {
                 return Err(format!(
                     "no enumeration names are known for this tag; write {text:?} in hexadecimal"

@@ -16,7 +16,8 @@
 //! - `type` may be omitted for a structure, whose `value` may also be `null`
 //!   or omitted when it is empty;
 //! - numeric values may be JSON integers or `0x` hexadecimal strings, masks
-//!   may be bit names joined with `|`, and enumerations may be value names.
+//!   may be bit names joined with `|`, and enumerations may be value names
+//!   (with or without the underscores of normalization: servers differ).
 //!
 //! Other members, fractional numbers and values of the wrong JSON type are
 //! errors.
@@ -29,8 +30,8 @@
 use serde_json::Value as Json;
 
 use super::{
-    Error, Syntax, mask_text, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
-    value_from_text, value_text,
+    Error, Syntax, parse_item_type, parse_tag, tag_hex, tag_label, tag_name, value_from_text,
+    value_text,
 };
 use crate::spec::{Enumeration, ItemType, Tag};
 use crate::ttlv::{Limits, TagId, Ttlv, Value};
@@ -113,9 +114,10 @@ fn write_item(
 /// The JSON text of a value that is not a structure.
 fn value_json(tag: TagId, value: &Value) -> String {
     match value {
-        Value::Integer(v) => {
-            mask_text(tag, *v, Syntax::Json).map_or_else(|| v.to_string(), |m| string(&m))
-        }
+        // Masks too: bit names are optional in the Profiles and not every
+        // server reads them (Cosmian KMS does not); every server reads a
+        // number.
+        Value::Integer(v) => v.to_string(),
         Value::LongInteger(v) | Value::DateTimeExtended(v) => {
             if v.unsigned_abs() < EXACT_LIMIT.unsigned_abs() {
                 v.to_string()

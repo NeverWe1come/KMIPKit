@@ -201,7 +201,8 @@ impl Client {
     /// the server and this library share.
     ///
     /// It asks with *Discover Versions*, first in a KMIP 3.0 message and, if
-    /// the server refuses that, in 2.1 and then 2.0.
+    /// the server refuses that or its answer cannot be read, in 2.1 and then
+    /// 2.0.
     pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
         let newest_first = || Version::ALL.into_iter().rev();
@@ -221,7 +222,15 @@ impl Client {
                     client.version = shared;
                     return Ok(client);
                 }
-                Err(error @ Error::Server { .. }) => refusal = Some(error),
+                // A server that does not speak this version refuses the
+                // request, or answers in a way that is not valid in it (Cosmian
+                // KMS answers a 3.0 request with a 2.x message that says 3.0).
+                Err(
+                    error @ (Error::Server { .. }
+                    | Error::Protocol(_)
+                    | Error::Decode(_)
+                    | Error::Transport(transport::Error::Encoding(_))),
+                ) => refusal = Some(error),
                 Err(error) => return Err(error),
             }
         }

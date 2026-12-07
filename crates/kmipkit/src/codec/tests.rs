@@ -17,6 +17,19 @@ mod values {
     }
 
     #[test]
+    fn enumeration_names_are_read_with_or_without_underscores() {
+        let tag = TagId::from(Tag::HashingAlgorithm);
+        let read = |text| value_from_text(tag, ItemType::Enumeration, text, Syntax::Json);
+        let sha256 = read("SHA_256").unwrap();
+        assert_eq!(value_text(tag, &sha256, Syntax::Json), "SHA_256");
+        // As Cosmian KMS writes it.
+        assert_eq!(read("SHA256"), Ok(sha256.clone()));
+        assert_eq!(read("S_H_A256"), Ok(sha256));
+        assert!(read("sha256").is_err());
+        assert!(read("SHA-256").is_err());
+    }
+
+    #[test]
     fn masks_use_names_and_keep_unknown_bits() {
         let tag = TagId::from(Tag::CryptographicUsageMask);
         let value =
@@ -244,7 +257,7 @@ mod json {
         let expected = concat!(
             r#"{"tag":"RequestMessage","value":["#,
             r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":2},"#,
-            r#"{"tag":"CryptographicUsageMask","type":"Integer","value":"Encrypt|Decrypt"},"#,
+            r#"{"tag":"CryptographicUsageMask","type":"Integer","value":12},"#,
             r#"{"tag":"UsageLimitsTotal","type":"LongInteger","value":"0x1000000000000000"},"#,
             r#"{"tag":"UsageLimitsCount","type":"LongInteger","value":-5},"#,
             r#"{"tag":"Modulus","type":"BigInteger","value":"0x0000000000000001"},"#,

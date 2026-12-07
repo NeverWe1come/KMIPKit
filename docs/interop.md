@@ -50,5 +50,23 @@ afterwards.
 
 | Date | Server | KMIP | Transport | Result |
 |---|---|---|---|---|
-| | Cosmian KMS | | | not tested yet |
+| 2026-12-07 | Cosmian KMS 5.30.0 (Docker, non-FIPS, mutual TLS) | 2.1 (negotiated), 2.0 | TTLV over TLS, port 5696 | All four tests pass. |
+| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | TTLV over HTTPS, port 9998, `/kmip` | All four tests pass. |
+| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | JSON over HTTPS, port 9998, `/kmip` | All four tests pass. |
+| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 | XML over HTTPS; JSON over TLS | Not offered by the server (HTTP 422; connection closed). |
 | | Utimaco ESKM | | | not tested yet |
+
+### Cosmian KMS 5.30.0
+
+The server supports KMIP 1.0 to 2.1, not 3.0. What it does differently from
+the specification, and what the library does about it:
+
+| Difference | Handling |
+|---|---|
+| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. |
+| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. |
+| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name, which the server accepts. |
+| The TLS port keeps the connection open after a response. | Nothing: the client reuses it. |
+
+Not exercised yet against this server: key pairs, signatures, MAC,
+certificates, attribute changes, *Export*/*Import*, *Re-key*, split keys.
