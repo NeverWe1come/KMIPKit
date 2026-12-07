@@ -28,6 +28,9 @@
 //!   value from a vendor extension or a newer KMIP version does not prevent
 //!   reading the rest of the message.
 
+#[macro_use]
+mod layout;
+
 pub mod attributes;
 pub mod credential;
 mod fields;

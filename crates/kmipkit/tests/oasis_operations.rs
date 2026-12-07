@@ -12,15 +12,18 @@ use std::collections::BTreeMap;
 use kmipkit::Version;
 use kmipkit::codec::xml;
 use kmipkit::protocol::message::{RequestMessage, ResponseMessage};
-use kmipkit::protocol::operations::{
-    CreateRequest, DestroyRequest, DiscoverVersionsRequest, GetRequest, Operation, Payload,
-};
+use kmipkit::protocol::operations::{self, Operation, Payload};
 use kmipkit::spec::{self, Enumeration, Tag};
 use kmipkit::ttlv::Ttlv;
 
 /// Payloads of the vectors that are not valid for their version:
 /// `(error, explanation)`. Each must still occur.
-const KNOWN_DEVIATIONS: &[(&str, &str)] = &[];
+const KNOWN_DEVIATIONS: &[(&str, &str)] = &[(
+    "unexpected Certificate Request in Request Payload",
+    "the 2.1 Certify and Re-certify requests carry the certificate request in a Certificate \
+     Request Byte String, as KMIP 1.x did; the 2.1 payload tables name the field Certificate \
+     Request Value, which the 3.0 test cases use (TC-REKEY-9-21 to TC-REKEY-12-21)",
+)];
 
 /// Which side of an operation a payload is.
 #[derive(Clone, Copy)]
@@ -47,23 +50,73 @@ fn check<O: Operation>(side: Side, fields: &[Ttlv], version: Version) -> Result<
     }
 }
 
-/// Checks a payload of `operation`; `None` if the operation is not
-/// implemented.
-fn check_payload(
-    operation: spec::Operation,
-    side: Side,
-    fields: &[Ttlv],
-    version: Version,
-) -> Option<Result<(), String>> {
-    Some(match operation {
-        spec::Operation::Create => check::<CreateRequest>(side, fields, version),
-        spec::Operation::Destroy => check::<DestroyRequest>(side, fields, version),
-        spec::Operation::DiscoverVersions => {
-            check::<DiscoverVersionsRequest>(side, fields, version)
+/// The operations that are implemented: `Operation variant => request type`.
+macro_rules! implemented {
+    ($( $operation:ident => $request:ident, )*) => {
+        /// Checks a payload of `operation`; `None` if the operation is not
+        /// implemented.
+        fn check_payload(
+            operation: spec::Operation,
+            side: Side,
+            fields: &[Ttlv],
+            version: Version,
+        ) -> Option<Result<(), String>> {
+            Some(match operation {
+                $( spec::Operation::$operation => {
+                    check::<operations::$request>(side, fields, version)
+                } )*
+                _ => return None,
+            })
         }
-        spec::Operation::Get => check::<GetRequest>(side, fields, version),
-        _ => return None,
-    })
+    };
+}
+
+implemented! {
+    Activate => ActivateRequest,
+    AddAttribute => AddAttributeRequest,
+    AdjustAttribute => AdjustAttributeRequest,
+    Archive => ArchiveRequest,
+    Certify => CertifyRequest,
+    Check => CheckRequest,
+    Create => CreateRequest,
+    CreateKeyPair => CreateKeyPairRequest,
+    CreateSplitKey => CreateSplitKeyRequest,
+    Deactivate => DeactivateRequest,
+    Decapsulate => DecapsulateRequest,
+    Decrypt => DecryptRequest,
+    DeleteAttribute => DeleteAttributeRequest,
+    DeriveKey => DeriveKeyRequest,
+    Destroy => DestroyRequest,
+    DiscoverVersions => DiscoverVersionsRequest,
+    Encapsulate => EncapsulateRequest,
+    Encrypt => EncryptRequest,
+    Export => ExportRequest,
+    Get => GetRequest,
+    GetAttributeList => GetAttributeListRequest,
+    GetAttributes => GetAttributesRequest,
+    GetUsageAllocation => GetUsageAllocationRequest,
+    Hash => HashRequest,
+    Import => ImportRequest,
+    JoinSplitKey => JoinSplitKeyRequest,
+    Locate => LocateRequest,
+    Mac => MacRequest,
+    MacVerify => MacVerifyRequest,
+    ModifyAttribute => ModifyAttributeRequest,
+    Obliterate => ObliterateRequest,
+    ObtainLease => ObtainLeaseRequest,
+    ReCertify => ReCertifyRequest,
+    ReKey => ReKeyRequest,
+    ReKeyKeyPair => ReKeyKeyPairRequest,
+    ReProvision => ReProvisionRequest,
+    Recover => RecoverRequest,
+    Register => RegisterRequest,
+    Revoke => RevokeRequest,
+    RngRetrieve => RngRetrieveRequest,
+    RngSeed => RngSeedRequest,
+    SetAttribute => SetAttributeRequest,
+    Sign => SignRequest,
+    SignatureVerify => SignatureVerifyRequest,
+    Validate => ValidateRequest,
 }
 
 #[test]

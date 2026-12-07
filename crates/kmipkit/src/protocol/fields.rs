@@ -55,6 +55,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The version this structure is read in.
+    pub(crate) fn version(&self) -> Version {
+        self.version
+    }
+
     /// The first remaining field whose tag satisfies `wanted`.
     pub(crate) fn optional_where(&mut self, wanted: impl Fn(Tag) -> bool) -> Option<&'a Ttlv> {
         let tag = self

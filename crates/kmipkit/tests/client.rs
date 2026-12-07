@@ -123,7 +123,7 @@ fn calls_only_fill_the_request() {
                 Attribute::Name(Name::new("k")),
                 Attribute::CryptographicUsageMask(CryptographicUsageMask::ENCRYPT),
             ],
-            protection_storage_masks: vec![],
+            protection_storage_masks: None,
         }
     );
     // The same request, built by hand, through `Client::send`.

@@ -52,7 +52,7 @@ impl Client {
         self.call(CreateRequest {
             object_type: object_type.into(),
             attributes: Vec::new(),
-            protection_storage_masks: Vec::new(),
+            protection_storage_masks: None,
         })
     }
 

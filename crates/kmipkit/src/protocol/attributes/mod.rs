@@ -46,8 +46,6 @@
 
 mod structures;
 
-use std::marker::PhantomData;
-
 pub use structures::{
     AlternativeName, ApplicationSpecificInformation, CryptographicDomainParameters,
     CryptographicParameters, DeactivationReason, Digest, KeyValueLocation, Link, Name,
@@ -56,123 +54,14 @@ pub use structures::{
 };
 
 use super::fields::{self, Item, Reader, Result, Writer};
+use super::layout::{
+    BitMask, Boolean, ByteString, DateTime, Encoding, Enumerate, ExtensionEnumeration, Integer,
+    Interval, LongInteger, TextString, Typed,
+};
 use super::{Enumerated, Identifier};
 use crate::Version;
-use crate::spec::{self, Enumeration, Mask, Tag};
-use crate::ttlv::{Ttlv, Value};
-
-// --- How each kind of value is encoded ---------------------------------------
-
-/// A way of writing an attribute value as an item. The implementors are
-/// markers, named like the specification's *Encoding* column.
-trait Encoding {
-    /// The Rust type of the value.
-    type Value;
-    fn encode(value: &Self::Value, tag: Tag, version: Version) -> Result<Ttlv>;
-    fn decode(item: &Ttlv, tag: Tag, version: Version) -> Result<Self::Value>;
-}
-
-/// Declares a marker for a simple item type.
-macro_rules! simple_encoding {
-    ($(#[$doc:meta])* $marker:ident, $value:ty, $variant:ident, $read:path) => {
-        $(#[$doc])*
-        struct $marker;
-
-        impl Encoding for $marker {
-            type Value = $value;
-
-            fn encode(value: &$value, tag: Tag, version: Version) -> Result<Ttlv> {
-                fields::item(tag, Value::$variant(value.clone()), version)
-            }
-
-            fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<$value> {
-                $read(item)
-            }
-        }
-    };
-}
-
-simple_encoding!(
-    /// Seconds since the Unix epoch.
-    DateTime,
-    i64,
-    DateTime,
-    fields::date_time
-);
-simple_encoding!(Boolean, bool, Boolean, fields::boolean);
-simple_encoding!(Integer, i32, Integer, fields::integer);
-simple_encoding!(LongInteger, i64, LongInteger, fields::long_integer);
-simple_encoding!(
-    /// A duration in seconds.
-    Interval,
-    u32,
-    Interval,
-    fields::interval
-);
-simple_encoding!(TextString, String, TextString, fields::text);
-simple_encoding!(ByteString, Vec<u8>, ByteString, fields::bytes);
-
-/// An Enumeration with a table in the specification.
-struct Enumerate<T>(PhantomData<T>);
-
-impl<T: Enumeration> Encoding for Enumerate<T> {
-    type Value = Enumerated<T>;
-
-    fn encode(value: &Enumerated<T>, tag: Tag, version: Version) -> Result<Ttlv> {
-        fields::enumeration_item(tag, *value, version)
-    }
-
-    fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<Enumerated<T>> {
-        fields::enumeration(item)
-    }
-}
-
-/// An Enumeration for which the specification defines no values, only the
-/// extension range (*Opaque Data Type*).
-struct ExtensionEnumeration;
-
-impl Encoding for ExtensionEnumeration {
-    type Value = u32;
-
-    fn encode(value: &u32, tag: Tag, version: Version) -> Result<Ttlv> {
-        fields::item(tag, Value::Enumeration(*value), version)
-    }
-
-    fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<u32> {
-        fields::extension_enumeration(item)
-    }
-}
-
-/// An Integer holding a bit mask. Bits the specification does not define are
-/// kept.
-struct BitMask<T>(PhantomData<T>);
-
-impl<T: Mask> Encoding for BitMask<T> {
-    type Value = T;
-
-    fn encode(value: &T, tag: Tag, version: Version) -> Result<Ttlv> {
-        fields::item(tag, Value::Integer(value.bits() as i32), version)
-    }
-
-    fn decode(item: &Ttlv, _tag: Tag, _version: Version) -> Result<T> {
-        fields::integer(item).map(|bits| T::from_bits(bits as u32))
-    }
-}
-
-/// A value with its own type, usually a structure.
-struct Typed<T>(PhantomData<T>);
-
-impl<T: Item> Encoding for Typed<T> {
-    type Value = T;
-
-    fn encode(value: &T, tag: Tag, version: Version) -> Result<Ttlv> {
-        value.encode(tag, version)
-    }
-
-    fn decode(item: &Ttlv, tag: Tag, version: Version) -> Result<T> {
-        T::decode(item, tag, version)
-    }
-}
+use crate::spec::{self, Tag};
+use crate::ttlv::Ttlv;
 
 // --- The attributes ---------------------------------------------------------------
 

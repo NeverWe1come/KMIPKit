@@ -1385,10 +1385,10 @@ mod operations {
         let request = CreateRequest {
             object_type: ObjectType::SymmetricKey.into(),
             attributes: vec![Attribute::CryptographicLength(256)],
-            protection_storage_masks: vec![
+            protection_storage_masks: Some(vec![
                 ProtectionStorageMask::SOFTWARE,
                 ProtectionStorageMask::HARDWARE | ProtectionStorageMask::ON_PREMISES,
-            ],
+            ]),
         };
         let response = CreateResponse {
             object_type: ObjectType::SymmetricKey.into(),
@@ -1429,7 +1429,7 @@ mod operations {
         }
         // No masks, no structure.
         let plain = CreateRequest {
-            protection_storage_masks: vec![],
+            protection_storage_masks: None,
             ..request
         };
         assert_eq!(round_trip(&plain, Version::V2_1).len(), 2);

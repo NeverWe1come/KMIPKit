@@ -1,0 +1,81 @@
+//! *Export*: returns an object with all of its attributes, to move it to
+//! another server with *Import*.
+//!
+//! Specification: *Export* in *Client-to-Server Operations* (KMIP 2.0, 2.1
+//! and 3.0). In 2.x the request may omit the *Unique Identifier* (the ID
+//! Placeholder is used); in 3.0 it is required.
+
+use super::{KeyWrappingSpecification, Payload};
+use crate::Version;
+use crate::protocol::attributes::Attribute;
+use crate::protocol::fields::{Reader, Result, Writer};
+use crate::protocol::layout::{Attributes, Enumerate, Field, Optional, Required, Target, Typed};
+use crate::protocol::objects::ManagedObject;
+use crate::protocol::{Enumerated, Identifier};
+use crate::spec::{KeyCompressionType, KeyFormatType, KeyWrapType, ObjectType, Tag};
+use crate::ttlv::Ttlv;
+
+payload! {
+    /// The request payload of *Export*.
+    #[derive(Default)]
+    pub struct ExportRequest in RequestPayload {
+        /// *Unique Identifier* of the object to export. `None`, only in KMIP
+        /// 2.x, means the ID Placeholder.
+        pub unique_identifier: Option<Identifier> = Target[UniqueIdentifier],
+        /// *Key Format Type*: the format to return the key in.
+        pub key_format_type: Option<Enumerated<KeyFormatType>> = Optional<Enumerate<KeyFormatType>>[KeyFormatType],
+        /// *Key Wrap Type*: whether to return a wrapped key as it was
+        /// registered or unwrapped.
+        pub key_wrap_type: Option<Enumerated<KeyWrapType>> = Optional<Enumerate<KeyWrapType>>[KeyWrapType],
+        /// *Key Compression Type*, for elliptic curve public keys.
+        pub key_compression_type: Option<Enumerated<KeyCompressionType>> = Optional<Enumerate<KeyCompressionType>>[KeyCompressionType],
+        /// *Key Wrapping Specification*: wrap the key before returning it.
+        pub key_wrapping_specification: Option<KeyWrappingSpecification> = Optional<Typed<KeyWrappingSpecification>>[KeyWrappingSpecification],
+    }
+}
+
+operation!(ExportRequest, Export, ExportResponse);
+
+/// The response payload of *Export*.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportResponse {
+    /// *Object Type* of the object.
+    pub object_type: Enumerated<ObjectType>,
+    /// *Unique Identifier* of the object.
+    pub unique_identifier: Identifier,
+    /// *Attributes*: all those of the object.
+    pub attributes: Vec<Attribute>,
+    /// The object.
+    pub object: ManagedObject,
+}
+
+// Written by hand: the object is a field whose tag depends on its type.
+impl Payload for ExportResponse {
+    fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
+        let mut response = Writer::new(Tag::ResponsePayload, version)?;
+        <Required<Enumerate<ObjectType>>>::put(&mut response, Tag::ObjectType, &self.object_type)?;
+        <Required<Typed<Identifier>>>::put(
+            &mut response,
+            Tag::UniqueIdentifier,
+            &self.unique_identifier,
+        )?;
+        <Required<Attributes>>::put(&mut response, Tag::Attributes, &self.attributes)?;
+        response.put_item(self.object.encode(version)?);
+        Ok(response.into_fields())
+    }
+
+    fn decode(fields: &[Ttlv], version: Version) -> Result<ExportResponse> {
+        let mut response = Reader::of_fields(Tag::ResponsePayload, fields, version);
+        let decoded = ExportResponse {
+            object_type: <Required<Enumerate<ObjectType>>>::take(&mut response, Tag::ObjectType)?,
+            unique_identifier: <Required<Typed<Identifier>>>::take(
+                &mut response,
+                Tag::UniqueIdentifier,
+            )?,
+            attributes: <Required<Attributes>>::take(&mut response, Tag::Attributes)?,
+            object: super::take_object(&mut response)?,
+        };
+        response.finish()?;
+        Ok(decoded)
+    }
+}
