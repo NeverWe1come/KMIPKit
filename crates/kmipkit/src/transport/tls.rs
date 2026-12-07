@@ -1,7 +1,10 @@
-//! TTLV over TLS: the transport every KMIP server offers, on port 5696.
+//! Messages straight over TLS: the transport every KMIP server offers, on
+//! port 5696.
 //!
 //! Each message is written as it is; the receiver finds where it ends from
-//! the length in the first eight bytes (KMIP *Message Encoding*, TTLV).
+//! the length in the first eight bytes (KMIP *Message Encoding*, TTLV). With
+//! [`TlsTransport::with_encoding`] the messages are JSON or XML instead, and
+//! end where the document does.
 //!
 //! TLS is OpenSSL (see `docs/decisions/0008-tls-with-openssl.md`). The
 //! connection always requires TLS 1.2 or later and, unless
@@ -19,7 +22,7 @@
 //! ```
 
 use std::fmt;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -30,8 +33,8 @@ use openssl::pkey::{PKey, Private};
 use openssl::ssl::{SslConnector, SslMethod, SslStream, SslVerifyMode, SslVersion};
 use openssl::x509::X509;
 
-use super::{Error, Transport};
-use crate::ttlv::{self, HEADER_LEN, Limits};
+use super::{Encoding, Error, Transport};
+use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
 pub const DEFAULT_PORT: u16 = 5696;
@@ -196,6 +199,29 @@ impl TlsConfig {
         self
     }
 
+    /// The largest response accepted.
+    pub(super) fn response_limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Opens a TCP connection to `host:port` and completes the TLS
+    /// handshake on it.
+    pub(super) fn open(&self, host: &str, port: u16) -> Result<SslStream<TcpStream>, Error> {
+        let connector = self.connector()?;
+        let tcp = connect_tcp(host, port, self.timeout)?;
+        tcp.set_read_timeout(self.timeout)?;
+        tcp.set_write_timeout(self.timeout)?;
+        tcp.set_nodelay(true)?;
+        let mut settings = connector
+            .configure()
+            .map_err(|e| Error::Configuration(e.to_string()))?;
+        settings.set_verify_hostname(self.verify);
+        let name = self.server_name.as_deref().unwrap_or(host);
+        settings
+            .connect(name, tcp)
+            .map_err(|e| Error::Handshake(e.to_string()))
+    }
+
     fn connector(&self) -> Result<SslConnector, Error> {
         let invalid = |what: &str| {
             let what = what.to_string();
@@ -303,29 +329,25 @@ impl fmt::Debug for TlsConfig {
 /// An open TLS connection to a KMIP server.
 pub struct TlsTransport {
     stream: SslStream<TcpStream>,
+    encoding: Encoding,
     limits: Limits,
 }
 
 impl TlsTransport {
     /// Opens a connection to `host:port` and completes the TLS handshake.
     pub fn connect(host: &str, port: u16, config: &TlsConfig) -> Result<TlsTransport, Error> {
-        let connector = config.connector()?;
-        let tcp = connect_tcp(host, port, config.timeout)?;
-        tcp.set_read_timeout(config.timeout)?;
-        tcp.set_write_timeout(config.timeout)?;
-        tcp.set_nodelay(true)?;
-        let mut settings = connector
-            .configure()
-            .map_err(|e| Error::Configuration(e.to_string()))?;
-        settings.set_verify_hostname(config.verify);
-        let name = config.server_name.as_deref().unwrap_or(host);
-        let stream = settings
-            .connect(name, tcp)
-            .map_err(|e| Error::Handshake(e.to_string()))?;
         Ok(TlsTransport {
-            stream,
+            stream: config.open(host, port)?,
+            encoding: Encoding::Ttlv,
             limits: config.limits,
         })
+    }
+
+    /// Writes and reads messages in `encoding` instead of TTLV, for servers
+    /// that offer the JSON or XML profile on this port.
+    pub fn with_encoding(mut self, encoding: Encoding) -> TlsTransport {
+        self.encoding = encoding;
+        self
     }
 
     /// The TLS version in use, such as `"TLSv1.3"`.
@@ -365,15 +387,11 @@ fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpSt
 
 impl Transport for TlsTransport {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
-        self.stream.write_all(request)?;
+        let request = self.encoding.write(request, &self.limits)?;
+        self.stream.write_all(&request)?;
         self.stream.flush()?;
-        let mut header = [0; HEADER_LEN];
-        self.stream.read_exact(&mut header)?;
-        let length = ttlv::message_length(&header, &self.limits).map_err(Error::Framing)?;
-        let mut response = vec![0; length];
-        response[..HEADER_LEN].copy_from_slice(&header);
-        self.stream.read_exact(&mut response[HEADER_LEN..])?;
-        Ok(response)
+        let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
+        self.encoding.read(response, &self.limits)
     }
 }
 
@@ -381,6 +399,7 @@ impl fmt::Debug for TlsTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TlsTransport")
             .field("peer", &self.stream.get_ref().peer_addr().ok())
+            .field("encoding", &self.encoding)
             .field("tls_version", &self.tls_version())
             .field("cipher_suite", &self.cipher_suite())
             .finish()

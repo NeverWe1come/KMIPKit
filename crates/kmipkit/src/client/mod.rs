@@ -45,8 +45,9 @@ use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage
 use crate::protocol::operations::{DiscoverVersionsRequest, Operation, Payload, ProtocolVersion};
 use crate::protocol::{self, Enumerated};
 use crate::spec::{self, ResultReason, ResultStatus};
+use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
-use crate::transport::{self, Transport};
+use crate::transport::{self, Encoding, Transport};
 use crate::ttlv::{self, Limits};
 
 /// Why a call to the server failed.
@@ -170,12 +171,15 @@ pub struct Client {
 }
 
 impl Client {
-    /// Starts configuring a connection to `host` over TLS.
+    /// Starts configuring a connection to `host`: TTLV over TLS on port
+    /// 5696, unless the builder is told otherwise.
     pub fn builder(host: impl Into<String>) -> ClientBuilder {
         ClientBuilder {
             host: host.into(),
             port: DEFAULT_PORT,
             tls: TlsConfig::new(),
+            http_path: None,
+            encoding: Encoding::Ttlv,
             version: None,
             credentials: Vec::new(),
         }
@@ -308,6 +312,9 @@ pub struct ClientBuilder {
     host: String,
     port: u16,
     tls: TlsConfig,
+    /// The path to `POST` to, if the connection is HTTPS.
+    http_path: Option<String>,
+    encoding: Encoding,
     version: Option<Version>,
     credentials: Vec<Credential>,
 }
@@ -323,6 +330,25 @@ impl ClientBuilder {
     /// timeout.
     pub fn tls(mut self, tls: TlsConfig) -> ClientBuilder {
         self.tls = tls;
+        self
+    }
+
+    /// Sends each message as an HTTPS request to the path `/kmip`, instead
+    /// of straight over TLS.
+    pub fn https(self) -> ClientBuilder {
+        self.https_path(DEFAULT_PATH)
+    }
+
+    /// Like [`ClientBuilder::https`], to another path.
+    pub fn https_path(mut self, path: impl Into<String>) -> ClientBuilder {
+        self.http_path = Some(path.into());
+        self
+    }
+
+    /// Writes messages in JSON or XML instead of TTLV, for servers that
+    /// offer those profiles.
+    pub fn encoding(mut self, encoding: Encoding) -> ClientBuilder {
+        self.encoding = encoding;
         self
     }
 
@@ -342,7 +368,17 @@ impl ClientBuilder {
 
     /// Connects, and agrees on the KMIP version unless one was fixed.
     pub fn connect(self) -> Result<Client, Error> {
-        let transport = TlsTransport::connect(&self.host, self.port, &self.tls)?;
+        let (host, port) = (self.host.as_str(), self.port);
+        let transport: Box<dyn Transport> = match self.http_path {
+            Some(path) => Box::new(
+                HttpsTransport::connect(host, port, &self.tls)?
+                    .with_path(path)
+                    .with_encoding(self.encoding),
+            ),
+            None => {
+                Box::new(TlsTransport::connect(host, port, &self.tls)?.with_encoding(self.encoding))
+            }
+        };
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
             None => Client::negotiate(transport)?,

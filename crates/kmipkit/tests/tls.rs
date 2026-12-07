@@ -6,6 +6,7 @@
 //! verification of the server's certificate and name, client certificates,
 //! the minimum protocol version and timeouts.
 
+mod certificates;
 mod fake;
 
 use std::io::{Read, Write};
@@ -13,134 +14,21 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use certificates::Certificates;
 use fake::FakeServer;
 use kmipkit::transport::tls::{TlsConfig, TlsTransport};
 use kmipkit::transport::{self, Transport};
 use kmipkit::{Client, Error, Version, ttlv};
-use openssl::asn1::Asn1Time;
-use openssl::bn::BigNum;
-use openssl::ec::{EcGroup, EcKey};
-use openssl::hash::MessageDigest;
-use openssl::nid::Nid;
 use openssl::pkcs12::Pkcs12;
-use openssl::pkey::{PKey, Private};
 use openssl::ssl::{
     SslAcceptor, SslConnector, SslMethod, SslOptions, SslStream, SslVerifyMode, SslVersion,
 };
-use openssl::x509::extension::{BasicConstraints, SubjectAlternativeName};
-use openssl::x509::{X509, X509NameBuilder};
-
-/// A certificate and its private key.
-struct Identity {
-    certificate: X509,
-    key: PKey<Private>,
-}
-
-impl Identity {
-    fn certificate_pem(&self) -> Vec<u8> {
-        self.certificate.to_pem().unwrap()
-    }
-
-    fn key_pem(&self) -> Vec<u8> {
-        self.key.private_key_to_pem_pkcs8().unwrap()
-    }
-}
-
-/// Makes a certificate for `name`, signed by `issuer` (or by itself, as a
-/// certificate authority). `dns` is the host name it is valid for.
-fn identity(name: &str, issuer: Option<&Identity>, dns: Option<&str>) -> Identity {
-    let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
-    let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
-    let mut subject = X509NameBuilder::new().unwrap();
-    subject.append_entry_by_text("CN", name).unwrap();
-    let subject = subject.build();
-
-    let mut builder = X509::builder().unwrap();
-    builder.set_version(2).unwrap();
-    let serial = BigNum::from_u32(name.len() as u32 + 1).unwrap();
-    builder
-        .set_serial_number(&serial.to_asn1_integer().unwrap())
-        .unwrap();
-    builder.set_subject_name(&subject).unwrap();
-    builder.set_pubkey(&key).unwrap();
-    builder
-        .set_not_before(&Asn1Time::days_from_now(0).unwrap())
-        .unwrap();
-    builder
-        .set_not_after(&Asn1Time::days_from_now(1).unwrap())
-        .unwrap();
-    match issuer {
-        Some(issuer) => {
-            builder
-                .set_issuer_name(issuer.certificate.subject_name())
-                .unwrap();
-            if let Some(dns) = dns {
-                let context = builder.x509v3_context(Some(&issuer.certificate), None);
-                let names = SubjectAlternativeName::new()
-                    .dns(dns)
-                    .build(&context)
-                    .unwrap();
-                builder.append_extension(names).unwrap();
-            }
-            builder.sign(&issuer.key, MessageDigest::sha256()).unwrap();
-        }
-        None => {
-            builder.set_issuer_name(&subject).unwrap();
-            let authority = BasicConstraints::new().critical().ca().build().unwrap();
-            builder.append_extension(authority).unwrap();
-            builder.sign(&key, MessageDigest::sha256()).unwrap();
-        }
-    }
-    Identity {
-        certificate: builder.build(),
-        key,
-    }
-}
-
-/// The certificates of one test: an authority, a server certificate for
-/// `localhost` and a client certificate.
-struct Certificates {
-    authority: Identity,
-    server: Identity,
-    client: Identity,
-}
-
-impl Certificates {
-    fn new() -> Certificates {
-        let authority = identity("Test CA", None, None);
-        Certificates {
-            server: identity("server", Some(&authority), Some("localhost")),
-            client: identity("client", Some(&authority), None),
-            authority,
-        }
-    }
-
-    /// Settings that trust the authority and present the client certificate.
-    fn config(&self) -> TlsConfig {
-        TlsConfig::new()
-            .ca_pem(self.authority.certificate_pem())
-            .identity_pem(self.client.certificate_pem(), self.client.key_pem())
-            .timeout(Some(Duration::from_secs(10)))
-    }
-}
 
 /// Starts a KMIP server on a free loopback port and returns the port. It
 /// requires a client certificate signed by the authority and serves
 /// connections one after another until the test process ends.
 fn serve(certificates: &Certificates, tls: SslVersion) -> u16 {
-    let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls_server()).unwrap();
-    acceptor.set_min_proto_version(Some(tls)).unwrap();
-    acceptor.set_max_proto_version(Some(tls)).unwrap();
-    acceptor
-        .set_certificate(&certificates.server.certificate)
-        .unwrap();
-    acceptor.set_private_key(&certificates.server.key).unwrap();
-    acceptor
-        .cert_store_mut()
-        .add_cert(certificates.authority.certificate.clone())
-        .unwrap();
-    acceptor.set_verify(SslVerifyMode::PEER | SslVerifyMode::FAIL_IF_NO_PEER_CERT);
-    let acceptor = acceptor.build();
+    let acceptor = certificates.acceptor(tls).build();
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

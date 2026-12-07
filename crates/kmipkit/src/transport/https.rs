@@ -1,0 +1,363 @@
+//! Messages over HTTPS: each request is the body of an HTTP `POST`, and its
+//! response the body of the answer (KMIP profiles, *HTTPS Profiles*).
+//!
+//! The profile asks little of HTTP, and this module implements just that, on
+//! the same OpenSSL connection as [`tls`](super::tls): HTTP/1.1, `POST` to a
+//! path (`/kmip` unless set), the `Content-Type` of the message's
+//! [`Encoding`], `Content-Length` and `Cache-Control: no-cache`. The
+//! connection is kept open between requests and reopened if the server
+//! closes it after a response.
+//!
+//! ```no_run
+//! use kmipkit::transport::Encoding;
+//! use kmipkit::transport::https::HttpsTransport;
+//! use kmipkit::transport::tls::TlsConfig;
+//!
+//! let config = TlsConfig::new().ca_file("ca.pem");
+//! let transport = HttpsTransport::connect("kms.example.com", 5696, &config)?
+//!     .with_path("/kmip")
+//!     .with_encoding(Encoding::Json);
+//! # Ok::<(), kmipkit::transport::Error>(())
+//! ```
+
+use std::fmt;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+
+use openssl::ssl::SslStream;
+
+use super::tls::TlsConfig;
+use super::{Encoding, Error, Transport};
+use crate::ttlv::Limits;
+
+/// The path KMIP servers receive requests on.
+pub const DEFAULT_PATH: &str = "/kmip";
+
+/// The longest status line or header line accepted, and the most of them.
+const MAX_LINE: usize = 8 * 1024;
+const MAX_HEADERS: usize = 100;
+
+/// An HTTPS connection to a KMIP server.
+pub struct HttpsTransport {
+    host: String,
+    port: u16,
+    config: TlsConfig,
+    path: String,
+    encoding: Encoding,
+    /// `None` after the server closed the connection.
+    stream: Option<SslStream<TcpStream>>,
+}
+
+impl HttpsTransport {
+    /// Opens a connection to `host:port` and completes the TLS handshake.
+    /// Requests go to [`DEFAULT_PATH`] in TTLV until told otherwise.
+    pub fn connect(host: &str, port: u16, config: &TlsConfig) -> Result<HttpsTransport, Error> {
+        Ok(HttpsTransport {
+            stream: Some(config.open(host, port)?),
+            host: host.to_string(),
+            port,
+            config: config.clone(),
+            path: DEFAULT_PATH.to_string(),
+            encoding: Encoding::Ttlv,
+        })
+    }
+
+    /// Sends requests to this path instead of `/kmip`.
+    pub fn with_path(mut self, path: impl Into<String>) -> HttpsTransport {
+        self.path = path.into();
+        self
+    }
+
+    /// Writes and reads messages in `encoding` instead of TTLV.
+    pub fn with_encoding(mut self, encoding: Encoding) -> HttpsTransport {
+        self.encoding = encoding;
+        self
+    }
+
+    /// The head of the request for a body of `length` bytes.
+    fn head(&self, length: usize) -> Result<String, Error> {
+        // A line break in the path would let it add headers of its own.
+        let valid =
+            self.path.starts_with('/') && self.path.bytes().all(|byte| byte.is_ascii_graphic());
+        if !valid {
+            return Err(Error::Configuration(format!(
+                "{:?} is not an HTTP path",
+                self.path
+            )));
+        }
+        Ok(format!(
+            "POST {} HTTP/1.1\r\n\
+             Host: {}:{}\r\n\
+             Content-Type: {}\r\n\
+             Content-Length: {length}\r\n\
+             Cache-Control: no-cache\r\n\
+             Pragma: no-cache\r\n\
+             Connection: keep-alive\r\n\r\n",
+            self.path,
+            self.host,
+            self.port,
+            self.encoding.content_type(),
+        ))
+    }
+}
+
+impl Transport for HttpsTransport {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
+        let limits = self.config.response_limits();
+        let body = self.encoding.write(request, &limits)?;
+        let head = self.head(body.len())?;
+        let mut stream = match self.stream.take() {
+            Some(stream) => stream,
+            None => self.config.open(&self.host, self.port)?,
+        };
+        stream.write_all(head.as_bytes())?;
+        stream.write_all(&body)?;
+        stream.flush()?;
+
+        let response = Response::read(&mut stream, &limits)?;
+        if response.status != 200 {
+            // The connection is dropped: its body was not read.
+            return Err(Error::Http(format!(
+                "the server answered {} {}",
+                response.status, response.reason
+            )));
+        }
+        if response.keep_alive {
+            self.stream = Some(stream);
+        }
+        self.encoding.read(response.body, &limits)
+    }
+}
+
+impl fmt::Debug for HttpsTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpsTransport")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("path", &self.path)
+            .field("encoding", &self.encoding)
+            .field("connected", &self.stream.is_some())
+            .finish()
+    }
+}
+
+/// An HTTP response.
+struct Response {
+    status: u16,
+    reason: String,
+    body: Vec<u8>,
+    /// Whether the server keeps the connection open for another request.
+    keep_alive: bool,
+}
+
+impl Response {
+    /// Reads one response. The body is what `Content-Length` says, the
+    /// chunks of a chunked transfer or, with neither, everything until the
+    /// server closes the connection.
+    fn read(stream: &mut impl Read, limits: &Limits) -> Result<Response, Error> {
+        // Nothing follows a response until the next request is sent, so the
+        // reader's buffer never holds bytes that belong to anything else.
+        let mut reader = BufReader::new(stream);
+        let status_line = read_line(&mut reader)?;
+        let mut parts = status_line.splitn(3, ' ');
+        let version = parts.next().unwrap_or_default();
+        let status = parts.next().and_then(|status| status.parse().ok());
+        let (true, Some(status)) = (version.starts_with("HTTP/1."), status) else {
+            return Err(Error::Http(format!(
+                "not an HTTP response: {status_line:?}"
+            )));
+        };
+        let reason = parts.next().unwrap_or_default().to_string();
+
+        let mut length = None;
+        let mut chunked = false;
+        let mut keep_alive = version != "HTTP/1.0";
+        for count in 0.. {
+            let line = read_line(&mut reader)?;
+            if line.is_empty() {
+                break;
+            }
+            let Some((name, value)) = line.split_once(':') else {
+                return Err(Error::Http(format!("not an HTTP header: {line:?}")));
+            };
+            if count == MAX_HEADERS {
+                return Err(Error::Http("too many headers".into()));
+            }
+            let value = value.trim();
+            match name.to_ascii_lowercase().as_str() {
+                "content-length" => {
+                    let parsed = value
+                        .parse::<usize>()
+                        .map_err(|_| Error::Http(format!("invalid Content-Length {value:?}")))?;
+                    length = Some(parsed);
+                }
+                "transfer-encoding" => chunked = value.to_ascii_lowercase().contains("chunked"),
+                "connection" => match value.to_ascii_lowercase().as_str() {
+                    "close" => keep_alive = false,
+                    "keep-alive" => keep_alive = true,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+
+        let too_large = || {
+            Error::Http(format!(
+                "the response is larger than {} bytes",
+                limits.max_message_size
+            ))
+        };
+        let mut body = Vec::new();
+        if chunked {
+            loop {
+                let line = read_line(&mut reader)?;
+                let size = line.split(';').next().unwrap_or_default().trim();
+                let size = usize::from_str_radix(size, 16)
+                    .map_err(|_| Error::Http(format!("invalid chunk size {line:?}")))?;
+                if size == 0 {
+                    // Trailers, if any, up to the empty line.
+                    while !read_line(&mut reader)?.is_empty() {}
+                    break;
+                }
+                if size > limits.max_message_size - body.len() {
+                    return Err(too_large());
+                }
+                let start = body.len();
+                body.resize(start + size, 0);
+                reader.read_exact(&mut body[start..])?;
+                read_line(&mut reader)?;
+            }
+        } else if let Some(length) = length {
+            if length > limits.max_message_size {
+                return Err(too_large());
+            }
+            body.resize(length, 0);
+            reader.read_exact(&mut body)?;
+        } else {
+            keep_alive = false;
+            let limit = limits.max_message_size as u64 + 1;
+            reader.by_ref().take(limit).read_to_end(&mut body)?;
+            if body.len() > limits.max_message_size {
+                return Err(too_large());
+            }
+        }
+        Ok(Response {
+            status,
+            reason,
+            body,
+            keep_alive,
+        })
+    }
+}
+
+/// Reads one line of the head of a response, without its line break.
+fn read_line(reader: &mut impl BufRead) -> Result<String, Error> {
+    let mut line = Vec::new();
+    let limit = MAX_LINE as u64 + 1;
+    reader.by_ref().take(limit).read_until(b'\n', &mut line)?;
+    if line.last() != Some(&b'\n') {
+        return Err(if line.len() > MAX_LINE {
+            Error::Http("a header line is too long".into())
+        } else {
+            Error::Io(std::io::ErrorKind::UnexpectedEof.into())
+        });
+    }
+    line.pop();
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    String::from_utf8(line).map_err(|_| Error::Http("the response head is not text".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(response: &str) -> Result<Response, Error> {
+        Response::read(&mut response.as_bytes(), &Limits::default())
+    }
+
+    #[test]
+    fn the_body_is_what_content_length_says() {
+        let response =
+            read("HTTP/1.1 200 OK\r\ncontent-LENGTH: 4\r\nX: y\r\n\r\nbodyextra").unwrap();
+        assert_eq!((response.status, response.reason.as_str()), (200, "OK"));
+        assert_eq!(response.body, b"body");
+        assert!(response.keep_alive);
+
+        let closing = read("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        assert!(!closing.unwrap().keep_alive);
+        // HTTP/1.0 closes unless it says otherwise; line breaks may be bare.
+        assert!(
+            !read("HTTP/1.0 200 OK\nContent-Length: 0\n\n")
+                .unwrap()
+                .keep_alive
+        );
+        let kept = read("HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 0\r\n\r\n");
+        assert!(kept.unwrap().keep_alive);
+    }
+
+    #[test]
+    fn chunked_and_unsized_bodies_are_read() {
+        let chunked = read(concat!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+            "4;name=value\r\nbody\r\nA\r\n0123456789\r\n0\r\nTrailer: x\r\n\r\n"
+        ))
+        .unwrap();
+        assert_eq!(chunked.body, b"body0123456789");
+        assert!(chunked.keep_alive);
+
+        let unsized_body = read("HTTP/1.1 500 Internal Server Error\r\n\r\nto the end").unwrap();
+        assert_eq!(unsized_body.status, 500);
+        assert_eq!(unsized_body.reason, "Internal Server Error");
+        assert_eq!(unsized_body.body, b"to the end");
+        assert!(!unsized_body.keep_alive);
+    }
+
+    #[test]
+    fn what_is_not_http_or_too_large_is_refused() {
+        let http = |response: &str| match read(response) {
+            Err(Error::Http(reason)) => reason,
+            other => panic!("{:?}", other.map(|response| response.status)),
+        };
+        assert!(http("SSH-2.0-OpenSSH\r\n\r\n").starts_with("not an HTTP response"));
+        assert!(http("HTTP/1.1 abc\r\n\r\n").starts_with("not an HTTP response"));
+        assert!(http("HTTP/1.1 200 OK\r\nno colon\r\n\r\n").starts_with("not an HTTP header"));
+        assert!(http("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n").starts_with("invalid"));
+        assert!(
+            http("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n")
+                .starts_with("invalid chunk")
+        );
+        assert_eq!(
+            http(&format!("HTTP/1.1 200 {}\r\n\r\n", "a".repeat(MAX_LINE))),
+            "a header line is too long"
+        );
+        let many = "X: y\r\n".repeat(MAX_HEADERS + 1);
+        assert_eq!(
+            http(&format!("HTTP/1.1 200 OK\r\n{many}\r\n")),
+            "too many headers"
+        );
+
+        let small = Limits {
+            max_message_size: 8,
+            ..Limits::default()
+        };
+        for response in [
+            "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n01234\r\n4\r\n",
+            "HTTP/1.1 200 OK\r\n\r\n012345678",
+        ] {
+            let result = Response::read(&mut response.as_bytes(), &small);
+            assert!(matches!(result, Err(Error::Http(reason)) if reason.contains("larger")));
+        }
+        // A response cut short is a connection failure.
+        assert!(matches!(
+            read("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc"),
+            Err(Error::Io(_))
+        ));
+        assert!(matches!(
+            read("HTTP/1.1 200 OK\r\nContent-"),
+            Err(Error::Io(_))
+        ));
+    }
+}

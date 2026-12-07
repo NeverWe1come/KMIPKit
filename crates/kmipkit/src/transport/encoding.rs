@@ -1,0 +1,314 @@
+//! The three encodings of a KMIP message and where a text message ends.
+//!
+//! A [`Transport`](super::Transport) is given, and returns, messages in TTLV:
+//! the encoding the rest of the library works in. A transport set to another
+//! [`Encoding`] translates on the way out and on the way back, with
+//! [`codec`](crate::codec), so that nothing above it changes.
+
+use std::io::Read;
+
+use super::Error;
+use crate::codec;
+use crate::ttlv::{self, Limits};
+
+/// How messages are written on the connection. Every KMIP server speaks TTLV;
+/// JSON and XML are optional profiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Encoding {
+    /// The binary encoding of the specification (*Message Encoding*).
+    #[default]
+    Ttlv,
+    /// The JSON encoding of the KMIP profiles (*JSON Profiles*).
+    Json,
+    /// The XML encoding of the KMIP profiles (*XML Profiles*).
+    Xml,
+}
+
+impl Encoding {
+    /// The HTTP `Content-Type` of a message in this encoding (*HTTPS
+    /// Profiles*).
+    pub fn content_type(self) -> &'static str {
+        match self {
+            Encoding::Ttlv => "application/octet-stream",
+            Encoding::Json => "application/json",
+            Encoding::Xml => "text/xml",
+        }
+    }
+
+    /// Writes a TTLV message in this encoding.
+    pub(super) fn write(self, message: &[u8], limits: &Limits) -> Result<Vec<u8>, Error> {
+        let text = |encode: fn(&ttlv::Ttlv) -> Result<String, codec::Error>| {
+            let tree = ttlv::decode_with(message, limits).map_err(Error::Framing)?;
+            let text = encode(&tree).map_err(|e| Error::Encoding(e.to_string()))?;
+            Ok(text.into_bytes())
+        };
+        match self {
+            Encoding::Ttlv => Ok(message.to_vec()),
+            Encoding::Json => text(codec::json::encode),
+            Encoding::Xml => text(codec::xml::encode),
+        }
+    }
+
+    /// Reads a message in this encoding and returns it in TTLV.
+    pub(super) fn read(self, message: Vec<u8>, limits: &Limits) -> Result<Vec<u8>, Error> {
+        let text = |decode: fn(&str, &Limits) -> Result<ttlv::Ttlv, codec::Error>| {
+            let invalid = |why: String| Error::Encoding(why);
+            let text = std::str::from_utf8(&message).map_err(|e| invalid(e.to_string()))?;
+            let tree = decode(text, limits).map_err(|e| invalid(e.to_string()))?;
+            ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))
+        };
+        match self {
+            Encoding::Ttlv => Ok(message),
+            Encoding::Json => text(codec::json::decode_with),
+            Encoding::Xml => text(codec::xml::decode_with),
+        }
+    }
+
+    /// Reads one message in this encoding from a stream that has nothing
+    /// else to say where the message ends (TLS without HTTP).
+    ///
+    /// A TTLV message carries its length. A JSON or XML message ends where
+    /// its outermost object or element closes.
+    pub(super) fn read_from(
+        self,
+        stream: &mut impl Read,
+        limits: &Limits,
+    ) -> Result<Vec<u8>, Error> {
+        match self {
+            Encoding::Ttlv => {
+                let mut header = [0; ttlv::HEADER_LEN];
+                stream.read_exact(&mut header)?;
+                let length = ttlv::message_length(&header, limits).map_err(Error::Framing)?;
+                let mut message = vec![0; length];
+                message[..ttlv::HEADER_LEN].copy_from_slice(&header);
+                stream.read_exact(&mut message[ttlv::HEADER_LEN..])?;
+                Ok(message)
+            }
+            Encoding::Json => read_document(stream, limits, JsonEnd::default()),
+            Encoding::Xml => read_document(stream, limits, XmlEnd::default()),
+        }
+    }
+}
+
+/// Finds the end of a document as its bytes arrive.
+trait DocumentEnd {
+    /// Takes the next byte; true if it is the last one of the document.
+    fn ends_with(&mut self, byte: u8) -> bool;
+}
+
+/// Reads from `stream` until `end` sees the last byte of a document.
+fn read_document(
+    stream: &mut impl Read,
+    limits: &Limits,
+    mut end: impl DocumentEnd,
+) -> Result<Vec<u8>, Error> {
+    let mut document = Vec::new();
+    let mut chunk = [0; 8192];
+    loop {
+        let read = stream.read(&mut chunk)?;
+        if read == 0 {
+            return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
+        }
+        for (index, byte) in chunk[..read].iter().enumerate() {
+            if end.ends_with(*byte) {
+                // Nothing follows a response but, at most, a line break.
+                document.extend_from_slice(&chunk[..=index]);
+                return Ok(document);
+            }
+        }
+        document.extend_from_slice(&chunk[..read]);
+        if document.len() > limits.max_message_size {
+            return Err(Error::Encoding(format!(
+                "the message is larger than {} bytes",
+                limits.max_message_size
+            )));
+        }
+    }
+}
+
+/// The end of a JSON document: the bracket that closes the first one opened,
+/// outside strings.
+#[derive(Default)]
+struct JsonEnd {
+    depth: usize,
+    in_string: bool,
+    escaped: bool,
+}
+
+impl DocumentEnd for JsonEnd {
+    fn ends_with(&mut self, byte: u8) -> bool {
+        if self.in_string {
+            match byte {
+                _ if self.escaped => self.escaped = false,
+                b'\\' => self.escaped = true,
+                b'"' => self.in_string = false,
+                _ => {}
+            }
+            return false;
+        }
+        match byte {
+            b'"' => self.in_string = true,
+            b'{' | b'[' => self.depth += 1,
+            b'}' | b']' => {
+                self.depth = self.depth.saturating_sub(1);
+                return self.depth == 0;
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+/// The end of an XML document: the tag that closes the first element opened.
+/// Declarations (`<?xml ...?>`) and comments before it are skipped.
+#[derive(Default)]
+struct XmlEnd {
+    depth: usize,
+    state: XmlState,
+}
+
+#[derive(Default)]
+enum XmlState {
+    /// Between tags.
+    #[default]
+    Text,
+    /// After `<`.
+    Open,
+    /// After `<!`.
+    Bang,
+    /// Inside `<?...?>`, `<!--...-->` or `<!...>`: until `end`, of which
+    /// `matched` bytes have just been seen.
+    Until { end: &'static [u8], matched: usize },
+    /// Inside the tag of an element.
+    Tag {
+        closing: bool,
+        /// The quote that opened the attribute value being read.
+        quote: Option<u8>,
+        /// The previous byte outside attribute values.
+        last: u8,
+    },
+}
+
+impl DocumentEnd for XmlEnd {
+    fn ends_with(&mut self, byte: u8) -> bool {
+        let until = |end| XmlState::Until { end, matched: 0 };
+        let tag = |closing| XmlState::Tag {
+            closing,
+            quote: None,
+            last: byte,
+        };
+        match &mut self.state {
+            XmlState::Text => {
+                if byte == b'<' {
+                    self.state = XmlState::Open;
+                }
+            }
+            XmlState::Open => {
+                self.state = match byte {
+                    b'?' => until(b"?>"),
+                    b'!' => XmlState::Bang,
+                    b'/' => tag(true),
+                    _ => tag(false),
+                }
+            }
+            XmlState::Bang => {
+                self.state = match byte {
+                    b'-' => until(b"-->"),
+                    _ => until(b">"),
+                }
+            }
+            XmlState::Until { end, matched } => {
+                if byte == end[*matched] {
+                    *matched += 1;
+                } else if !(*matched == 2 && byte == b'-') {
+                    // "--->" still ends a comment: keep "--" matched.
+                    *matched = usize::from(byte == end[0]);
+                }
+                if *matched == end.len() {
+                    self.state = XmlState::Text;
+                }
+            }
+            XmlState::Tag {
+                closing,
+                quote,
+                last,
+            } => match (*quote, byte) {
+                (Some(open), _) => {
+                    if byte == open {
+                        *quote = None;
+                    }
+                }
+                (None, b'"' | b'\'') => *quote = Some(byte),
+                (None, b'>') => {
+                    let (closing, empty) = (*closing, *last == b'/');
+                    self.state = XmlState::Text;
+                    if closing {
+                        self.depth = self.depth.saturating_sub(1);
+                    } else if !empty {
+                        self.depth += 1;
+                    }
+                    return self.depth == 0;
+                }
+                (None, _) => *last = byte,
+            },
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the document ends in `text`, if it does.
+    fn end(mut scanner: impl DocumentEnd, text: &str) -> Option<usize> {
+        text.bytes().position(|byte| scanner.ends_with(byte))
+    }
+
+    #[test]
+    fn json_ends_where_the_outermost_bracket_closes() {
+        let document = r#" {"tag":"A","value":[{"x":"}\"]"},{"y":[1,2]}]}"#;
+        assert_eq!(end(JsonEnd::default(), document), Some(document.len() - 1));
+        let two = format!("{document}\n{document}");
+        assert_eq!(end(JsonEnd::default(), &two), Some(document.len() - 1));
+        assert_eq!(end(JsonEnd::default(), r#"{"a":"}""#), None);
+        assert_eq!(end(JsonEnd::default(), r#"{"a":"\\"}"#), Some(9));
+    }
+
+    #[test]
+    fn xml_ends_where_the_outermost_element_closes() {
+        let document = concat!(
+            "<?xml version=\"1.0\"?>\n<!-- a > comment --->\n",
+            "<A><B type=\"TextString\" value=\"1 > 0 </A>\"/><C a='\"/>'>x</C></A>"
+        );
+        assert_eq!(end(XmlEnd::default(), document), Some(document.len() - 1));
+        let two = format!("{document}\n<A/>");
+        assert_eq!(end(XmlEnd::default(), &two), Some(document.len() - 1));
+        assert_eq!(end(XmlEnd::default(), "<A><B/>"), None);
+        assert_eq!(end(XmlEnd::default(), "<?xml?><A x=\"1\"/>"), Some(16));
+    }
+
+    #[test]
+    fn documents_are_read_from_a_stream_up_to_the_limit() {
+        let limits = Limits::default();
+        let mut stream = &b"<A><B/></A>\n"[..];
+        let document = Encoding::Xml.read_from(&mut stream, &limits).unwrap();
+        assert_eq!(document, b"<A><B/></A>");
+
+        let mut cut = &b"{\"a\":["[..];
+        assert!(matches!(
+            Encoding::Json.read_from(&mut cut, &limits),
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof
+        ));
+
+        let small = Limits {
+            max_message_size: 16,
+            ..limits
+        };
+        let endless = std::io::repeat(b' ');
+        assert!(matches!(
+            Encoding::Json.read_from(&mut endless.take(1 << 20), &small),
+            Err(Error::Encoding(_))
+        ));
+    }
+}

@@ -15,6 +15,7 @@ supersedes the old one and both stay.
 | [0007](0007-synchronous-first-io-free-core.md) | Synchronous first, I/O-free core | Accepted |
 | [0008](0008-tls-with-openssl.md) | TLS with OpenSSL | Accepted |
 | [0009](0009-commit-directly-to-master.md) | Commit directly to `master` | Accepted |
+| [0010](0010-https-and-text-encodings-in-the-transport.md) | HTTPS and the text encodings live in the transport | Accepted |
 
 To add a record, copy the structure of an existing one, take the next number,
 and add it to this table.

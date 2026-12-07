@@ -21,9 +21,9 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** every layer up to `client` exists, with every client-to-server
-> operation of KMIP 2.0, 2.1 and 3.0 and TLS as the only transport. HTTPS and
-> `s2c` are the plan, built in the order given at the end of this document.
+> **Status:** every layer up to `client` exists: every client-to-server
+> operation of KMIP 2.0, 2.1 and 3.0, over TLS and HTTPS, in TTLV, JSON and
+> XML. `s2c` is the plan, built in the order given at the end of this document.
 
 ## Layers
 
@@ -139,19 +139,26 @@ are kept as their list of fields: the operation types decode them.
 
 ### `transport`
 Moves bytes: the `Transport` trait has one method, `exchange(request bytes) ->
-response bytes`. Raw TLS on port 5696 (`transport::tls`, *exists*) and HTTPS
-(HTTP/1.1 `POST`, planned), both on OpenSSL. Synchronous; an asynchronous
-variant can be added later without changing the layers below, because they
-never do I/O.
+response bytes`, both in TTLV. Straight over TLS on port 5696
+(`transport::tls`) and HTTPS (`transport::https`: HTTP/1.1 `POST` to `/kmip`),
+both on OpenSSL *(exist)*. Synchronous; an asynchronous variant can be added
+later without changing the layers below, because they never do I/O.
+
+Either transport can write messages in JSON or XML instead of TTLV
+(`Encoding`): it translates with `codec` on the way out and back, so the
+layers above only ever see TTLV. HTTPS is implemented here rather than with an
+HTTP library; see
+[decision 0010](decisions/0010-https-and-text-encodings-in-the-transport.md).
 
 `TlsConfig` holds the settings: certificate authorities, client certificate
 (PEM or PKCS#12), server name, cipher suites, timeout. TLS 1.2 is the minimum
 and the server's certificate and name are verified unless
 `insecure_skip_verification()` is called. Errors say which stage failed:
-`Configuration`, `Io`, `Handshake` or `Framing`.
+`Configuration`, `Io`, `Handshake`, `Framing`, `Encoding` or `Http`.
 
 ### `client`
-What applications use *(exists)*: `Client::builder(host).tls(config).connect()`,
+What applications use *(exists)*: `Client::builder(host).tls(config).connect()`
+(with `.https()` and `.encoding(Encoding::Json)` for the other transports),
 version negotiation, and fluent calls such as
 `client.create_aes_key(256).name("x").send()`.
 
@@ -209,6 +216,6 @@ client.encrypt(&key, data).send()
 6. A first end-to-end slice: Create, Get and Destroy through TLS and the fluent
    client, to validate the design early. *(done)*
 7. The remaining operations, by group. *(done)*
-8. HTTPS.
+8. HTTPS, and JSON and XML on both transports. *(done)*
 9. Server-to-client operations.
 10. Interoperability testing against real servers.

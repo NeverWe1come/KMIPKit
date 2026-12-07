@@ -12,7 +12,7 @@ checks that the code agrees with itself is of little value.
 | Specification examples | The encoding examples printed in the Profiles. | `crates/kmipkit/tests/profiles_examples.rs` |
 | OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs`, `oasis_attributes.rs`, `oasis_objects.rs` and `oasis_operations.rs`, vectors in `tests/vectors/oasis/` |
 | Client tests | The client end to end against a small KMIP server written with the same `protocol` types: negotiation, operations, credentials, failures. | `crates/kmipkit/tests/client.rs`, server in `tests/fake/mod.rs` |
-| Transport tests | The same server behind a real TLS listener on localhost, with certificates made by the test: verification, client certificates, minimum TLS version, timeouts. HTTPS is planned. | `crates/kmipkit/tests/tls.rs` |
+| Transport tests | The same server behind a real TLS listener on localhost, with certificates made by the test: verification, client certificates, minimum TLS version, timeouts. For HTTPS, a small HTTP server written for the tests, which checks the requests against the *HTTPS Profiles* and answers as real servers may (keep-alive, close, chunked); every encoding on both transports. | `crates/kmipkit/tests/tls.rs`, `crates/kmipkit/tests/https.rs` |
 | Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). | Opt-in, needs a configured server (planned). |
 
 ## Specification examples
