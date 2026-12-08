@@ -45,6 +45,18 @@ never left unusable.
 A client made with `Client::over(transport, version)` was given its
 transport and cannot open another: it reconnects nothing.
 
+## Closing
+
+A connection the client closes (a client dropped, a connection per request,
+an HTTPS response that says `Connection: close`) is closed as TLS asks:
+the client says so first (`close_notify`), without waiting for the server's
+answer. A server that closes without saying so, as many do, is understood
+all the same: it is the end of the connection, not an error of its own,
+whichever version of OpenSSL the program is built with.
+
+An asynchronous transport of your own closes in order by implementing
+`AsyncTransport::close`; the ones of the library do.
+
 ## What is sent again, and what is not
 
 When the connection fails or times out during an exchange, the request may

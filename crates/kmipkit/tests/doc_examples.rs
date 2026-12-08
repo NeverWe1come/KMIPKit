@@ -15,9 +15,9 @@ mod given {
     pub use kmipkit::vendors::cosmian;
 }
 
-/// `README.md`, line 34.
+/// `README.md`, example 1.
 #[rustfmt::skip]
-mod readme_line_34 {
+mod readme_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -44,9 +44,9 @@ mod readme_line_34 {
     }
 }
 
-/// `docs/configuration.md`, line 13.
+/// `docs/configuration.md`, example 1.
 #[rustfmt::skip]
-mod docs_configuration_line_13 {
+mod docs_configuration_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -75,9 +75,9 @@ mod docs_configuration_line_13 {
     }
 }
 
-/// `docs/connections.md`, line 66.
+/// `docs/connections.md`, example 1.
 #[rustfmt::skip]
-mod docs_connections_line_66 {
+mod docs_connections_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -95,9 +95,9 @@ mod docs_connections_line_66 {
     }
 }
 
-/// `docs/connections.md`, line 82.
+/// `docs/connections.md`, example 2.
 #[rustfmt::skip]
-mod docs_connections_line_82 {
+mod docs_connections_2 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -113,9 +113,9 @@ mod docs_connections_line_82 {
     }
 }
 
-/// `docs/connections.md`, line 96.
+/// `docs/connections.md`, example 3.
 #[rustfmt::skip]
-mod docs_connections_line_96 {
+mod docs_connections_3 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -126,9 +126,9 @@ mod docs_connections_line_96 {
     }
 }
 
-/// `docs/connections.md`, line 119.
+/// `docs/connections.md`, example 4.
 #[rustfmt::skip]
-mod docs_connections_line_119 {
+mod docs_connections_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -147,9 +147,9 @@ mod docs_connections_line_119 {
     }
 }
 
-/// `docs/connections.md`, line 150.
+/// `docs/connections.md`, example 5.
 #[rustfmt::skip]
-mod docs_connections_line_150 {
+mod docs_connections_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -164,9 +164,9 @@ mod docs_connections_line_150 {
     }
 }
 
-/// `docs/connections.md`, line 184.
+/// `docs/connections.md`, example 6.
 #[rustfmt::skip]
-mod docs_connections_line_184 {
+mod docs_connections_6 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -183,9 +183,9 @@ mod docs_connections_line_184 {
     }
 }
 
-/// `docs/diagnostics.md`, line 12.
+/// `docs/diagnostics.md`, example 1.
 #[rustfmt::skip]
-mod docs_diagnostics_line_12 {
+mod docs_diagnostics_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -202,9 +202,9 @@ mod docs_diagnostics_line_12 {
     }
 }
 
-/// `docs/diagnostics.md`, line 41.
+/// `docs/diagnostics.md`, example 2.
 #[rustfmt::skip]
-mod docs_diagnostics_line_41 {
+mod docs_diagnostics_2 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -217,9 +217,9 @@ mod docs_diagnostics_line_41 {
     }
 }
 
-/// `docs/diagnostics.md`, line 64.
+/// `docs/diagnostics.md`, example 3.
 #[rustfmt::skip]
-mod docs_diagnostics_line_64 {
+mod docs_diagnostics_3 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -231,9 +231,9 @@ mod docs_diagnostics_line_64 {
     }
 }
 
-/// `docs/interop.md`, line 125.
+/// `docs/interop.md`, example 1.
 #[rustfmt::skip]
-mod docs_interop_line_125 {
+mod docs_interop_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -248,9 +248,9 @@ mod docs_interop_line_125 {
     }
 }
 
-/// `docs/secrets.md`, line 53.
+/// `docs/secrets.md`, example 1.
 #[rustfmt::skip]
-mod docs_secrets_line_53 {
+mod docs_secrets_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -269,9 +269,9 @@ mod docs_secrets_line_53 {
     }
 }
 
-/// `docs/vendors.md`, line 32.
+/// `docs/vendors.md`, example 1.
 #[rustfmt::skip]
-mod docs_vendors_line_32 {
+mod docs_vendors_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -298,9 +298,9 @@ mod docs_vendors_line_32 {
     }
 }
 
-/// `docs/vendors.md`, line 67.
+/// `docs/vendors.md`, example 2.
 #[rustfmt::skip]
-mod docs_vendors_line_67 {
+mod docs_vendors_2 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -318,9 +318,9 @@ mod docs_vendors_line_67 {
     }
 }
 
-/// `docs/vendors.md`, line 87.
+/// `docs/vendors.md`, example 3.
 #[rustfmt::skip]
-mod docs_vendors_line_87 {
+mod docs_vendors_3 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -333,9 +333,9 @@ mod docs_vendors_line_87 {
     }
 }
 
-/// `docs/vendors.md`, line 165.
+/// `docs/vendors.md`, example 4.
 #[rustfmt::skip]
-mod docs_vendors_line_165 {
+mod docs_vendors_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -357,9 +357,9 @@ mod docs_vendors_line_165 {
     }
 }
 
-/// `docs/versioning.md`, line 50.
+/// `docs/versioning.md`, example 1.
 #[rustfmt::skip]
-mod docs_versioning_line_50 {
+mod docs_versioning_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

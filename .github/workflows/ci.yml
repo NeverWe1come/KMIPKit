@@ -67,10 +67,15 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      # The runners bring OpenSSL: 3.0 on Linux, 3.x on Windows and, on
+      # macOS, the newest Homebrew has (4.x), so the three are tried. On
+      # Windows the build has to be told where it is.
       - name: Point the build at the runner's OpenSSL
         if: runner.os == 'Windows'
         shell: bash
-        run: echo 'OPENSSL_DIR=C:\Program Files\OpenSSL' >> "$GITHUB_ENV"
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --locked
       - name: Test, with every feature

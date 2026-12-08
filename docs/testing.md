@@ -146,7 +146,7 @@ Rust, a new advisory):
 
 | Workflow | What it checks |
 |---|---|
-| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `doc-examples --check`) on Linux; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. |
+| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `doc-examples --check`) on Linux; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
 | `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io. Daily. |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. |

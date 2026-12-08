@@ -140,8 +140,11 @@ impl Encoding {
         limits: &Limits,
     ) -> Result<Option<Vec<u8>>, Error> {
         let mut first = [0];
-        if stream.read(&mut first)? == 0 {
-            return Ok(None);
+        match stream.read(&mut first) {
+            Ok(0) => return Ok(None),
+            Ok(_) => {}
+            Err(error) if super::tls::closed_without_notice(&error) => return Ok(None),
+            Err(error) => return Err(error.into()),
         }
         self.read_from(&mut first.chain(stream), limits).map(Some)
     }

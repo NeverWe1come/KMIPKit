@@ -84,8 +84,10 @@ pub(crate) fn run(root: &Path, check: bool) -> Result<(), String> {
             .display()
             .to_string()
             .replace('\\', "/");
-        for (line, body) in fragments(&text) {
-            write_example(&mut out, &shown, line, &body);
+        // Numbered, not named after their line: changing the prose around
+        // an example does not change this file.
+        for (index, (_, body)) in fragments(&text).iter().enumerate() {
+            write_example(&mut out, &shown, index + 1, body);
             count += 1;
         }
     }
@@ -151,7 +153,7 @@ fn fragments(text: &str) -> Vec<(usize, String)> {
 }
 
 /// One fragment as a function that declares what the fragment assumes.
-fn write_example(out: &mut String, file: &str, line: usize, body: &str) {
+fn write_example(out: &mut String, file: &str, number: usize, body: &str) {
     let name: String = file
         .trim_end_matches(".md")
         .chars()
@@ -163,10 +165,10 @@ fn write_example(out: &mut String, file: &str, line: usize, body: &str) {
             }
         })
         .collect();
-    let _ = writeln!(out, "\n/// `{file}`, line {line}.");
+    let _ = writeln!(out, "\n/// `{file}`, example {number}.");
     // The text is the documentation's, to the letter: rustfmt leaves it.
     let _ = writeln!(out, "#[rustfmt::skip]");
-    let _ = writeln!(out, "mod {name}_line_{line} {{");
+    let _ = writeln!(out, "mod {name}_{number} {{");
     let _ = writeln!(out, "    use super::given::*;\n");
     let _ = writeln!(
         out,

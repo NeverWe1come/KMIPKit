@@ -43,10 +43,15 @@ pub fn serve(certificates: &Certificates, requests_per_connection: usize) -> Ser
     let (shared, counter) = (Arc::clone(&state), Arc::clone(&connections));
     thread::spawn(move || {
         for connection in listener.incoming() {
-            let Ok(mut stream) = acceptor.accept(connection.unwrap()) else {
+            let Ok(connection) = connection else {
                 continue;
             };
+            // Counted before the handshake: a client that connects only to
+            // see that the server is there may be gone before it ends.
             counter.fetch_add(1, Ordering::SeqCst);
+            let Ok(mut stream) = acceptor.accept(connection) else {
+                continue;
+            };
             let state = Arc::clone(&shared);
             thread::spawn(move || {
                 let mut served = 0;

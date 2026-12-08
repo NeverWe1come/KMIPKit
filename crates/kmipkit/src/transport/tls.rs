@@ -436,6 +436,37 @@ impl fmt::Debug for TlsConfig {
     }
 }
 
+/// Tells the other end that this one is closing the connection, as TLS
+/// asks before closing it (the `close_notify` alert, RFC 8446, 6.1). It
+/// does not wait for the other end's: the connection is being dropped, and
+/// what could go wrong no longer matters.
+pub(super) fn say_goodbye(stream: &mut SslStream<TcpStream>) {
+    let _ = stream.shutdown();
+}
+
+/// OpenSSL's number for its own part that speaks TLS (`ERR_LIB_SSL`), and
+/// its reason for a connection that ended without the alert that says so
+/// (`SSL_R_UNEXPECTED_EOF_WHILE_READING`).
+const OPENSSL_TLS_LIBRARY: i32 = 20;
+const OPENSSL_UNEXPECTED_EOF: i32 = 294;
+
+/// Whether `error` is the other end closing the connection without saying
+/// so in TLS first. Many do. OpenSSL reports it as the end of the stream or
+/// as an error of its own depending on its version (4 always as an error),
+/// and the library treats both alike.
+pub(super) fn closed_without_notice(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<openssl::ssl::Error>())
+        .and_then(openssl::ssl::Error::ssl_error)
+        .is_some_and(|stack| {
+            stack.errors().iter().any(|error| {
+                error.library_code() == OPENSSL_TLS_LIBRARY
+                    && error.reason_code() == OPENSSL_UNEXPECTED_EOF
+            })
+        })
+}
+
 /// An open TLS connection to a KMIP server.
 pub struct TlsTransport {
     stream: SslStream<TcpStream>,
@@ -503,6 +534,12 @@ fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpSt
             format!("{host} has no address"),
         )
     })))
+}
+
+impl Drop for TlsTransport {
+    fn drop(&mut self) {
+        say_goodbye(&mut self.stream);
+    }
 }
 
 impl Transport for TlsTransport {

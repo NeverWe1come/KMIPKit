@@ -63,4 +63,6 @@
 //! only the synchronous client does.
 
 pub use crate::client::aio::{Client, Pool, PooledClient};
-pub use crate::transport::aio::{AsyncHttpsTransport, AsyncTlsTransport, AsyncTransport, Exchange};
+pub use crate::transport::aio::{
+    AsyncHttpsTransport, AsyncTlsTransport, AsyncTransport, Closing, Exchange,
+};

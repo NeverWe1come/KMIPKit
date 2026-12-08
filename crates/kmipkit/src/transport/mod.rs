@@ -153,6 +153,11 @@ impl std::error::Error for Error {
 
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Error {
+        // One kind for a connection the other end closed, whatever the
+        // version of OpenSSL calls it.
+        if tls::closed_without_notice(&error) {
+            return Error::Io(io::Error::new(io::ErrorKind::UnexpectedEof, error));
+        }
         Error::Io(error)
     }
 }

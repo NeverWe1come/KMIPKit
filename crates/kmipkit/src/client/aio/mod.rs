@@ -38,6 +38,13 @@ pub struct Client {
 }
 
 impl Client {
+    /// Closes the connection, if one is open, telling the server first.
+    async fn close(&mut self) {
+        if let Some(mut transport) = self.transport.take() {
+            transport.close().await;
+        }
+    }
+
     /// Starts configuring a connection to `host`: the builder of the
     /// synchronous client ([`Client::builder`](crate::Client::builder)),
     /// to finish with [`ClientBuilder::connect_async`].
@@ -184,7 +191,7 @@ impl Client {
                 Ok(received) => {
                     // Dropping the transport closes the connection.
                     if self.core.connection == Connection::PerRequest && self.connector.is_some() {
-                        self.transport = None;
+                        self.close().await;
                     }
                     return Ok(received);
                 }
@@ -315,7 +322,7 @@ impl ClientBuilder {
         self.version = Some(client.core.version);
         client.core.configure(&mut self);
         if self.connection == Connection::PerRequest {
-            client.transport = None;
+            client.close().await;
         }
         client.connector = Some(Box::new(self));
         Ok(client)

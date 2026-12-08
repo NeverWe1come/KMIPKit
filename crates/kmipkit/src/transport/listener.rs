@@ -279,6 +279,12 @@ pub struct Connection {
     open: bool,
 }
 
+impl Drop for Connection {
+    fn drop(&mut self) {
+        super::tls::say_goodbye(&mut self.stream);
+    }
+}
+
 impl Connection {
     /// The address of the server.
     pub fn peer_addr(&self) -> Result<SocketAddr, Error> {

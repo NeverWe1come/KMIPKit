@@ -37,6 +37,10 @@ use crate::ttlv::{self, Limits};
 /// which happens when awaited.
 pub type Exchange<'a> = Pin<Box<dyn Future<Output = Result<Received, Error>> + Send + 'a>>;
 
+/// What [`AsyncTransport::close`] returns: the closing, which happens when
+/// awaited.
+pub type Closing<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
 /// A way of exchanging messages with one server without blocking a thread:
 /// what [`Transport`](super::Transport) is for the synchronous client.
 ///
@@ -50,12 +54,31 @@ pub trait AsyncTransport: Send {
     /// After an error the connection is in an unknown state and must not be
     /// used again.
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a>;
+
+    /// Closes the connection in order, before the transport is dropped:
+    /// what dropping does for a synchronous transport, and cannot do for
+    /// one that has to wait without blocking. The client calls it when it
+    /// closes a connection itself. Does nothing unless told otherwise.
+    fn close(&mut self) -> Closing<'_> {
+        Box::pin(async {})
+    }
 }
 
 impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         (**self).exchange_keeping_text(request)
     }
+
+    fn close(&mut self) -> Closing<'_> {
+        (**self).close()
+    }
+}
+
+/// Tells the other end that this one is closing the connection, as TLS
+/// asks (`close_notify`), for as long as `timeout` allows and without
+/// waiting for its answer.
+async fn say_goodbye(stream: &mut SslStream<TcpStream>, timeout: Option<Duration>) {
+    let _ = timed(timeout, stream.shutdown()).await;
 }
 
 /// Waits for `step`, for as long as `timeout` allows.
@@ -206,6 +229,10 @@ impl AsyncTransport for AsyncTlsTransport {
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         Box::pin(self.exchange(request))
     }
+
+    fn close(&mut self) -> Closing<'_> {
+        Box::pin(say_goodbye(&mut self.stream, self.timeout))
+    }
 }
 
 impl fmt::Debug for AsyncTlsTransport {
@@ -288,6 +315,8 @@ impl AsyncHttpsTransport {
         let message = response.message()?;
         if keep_alive {
             self.stream = Some(stream);
+        } else {
+            say_goodbye(&mut stream, timeout).await;
         }
         self.encoding
             .read_keeping_text(message, &limits, &self.names)
@@ -297,6 +326,14 @@ impl AsyncHttpsTransport {
 impl AsyncTransport for AsyncHttpsTransport {
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         Box::pin(self.exchange(request))
+    }
+
+    fn close(&mut self) -> Closing<'_> {
+        Box::pin(async {
+            if let Some(mut stream) = self.stream.take() {
+                say_goodbye(&mut stream, self.config.time_allowed()).await;
+            }
+        })
     }
 }
 

@@ -121,6 +121,14 @@ pub(super) fn request_head(
     ))
 }
 
+impl Drop for HttpsTransport {
+    fn drop(&mut self) {
+        if let Some(stream) = &mut self.stream {
+            super::tls::say_goodbye(stream);
+        }
+    }
+}
+
 impl Transport for HttpsTransport {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let received = self.exchange_keeping_text(request)?;
@@ -146,6 +154,8 @@ impl Transport for HttpsTransport {
         let message = response.message()?;
         if keep_alive {
             self.stream = Some(stream);
+        } else {
+            super::tls::say_goodbye(&mut stream);
         }
         self.encoding
             .read_keeping_text(message, &limits, &self.names)
