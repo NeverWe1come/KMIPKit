@@ -39,6 +39,9 @@ struct Go {
     constants: BTreeSet<String>,
     /// C function → the exported Go functions that call it.
     callers: BTreeMap<String, BTreeSet<String>>,
+    /// Function of `shim.c` → the functions of the library it calls: a Go
+    /// function that calls the first is a caller of the second.
+    wrapped: BTreeMap<String, BTreeSet<String>>,
 }
 
 fn exported(name: &str) -> bool {
@@ -53,12 +56,41 @@ fn identifier_at(text: &str) -> &str {
 }
 
 impl Go {
-    fn read(sources: &[String]) -> Go {
+    fn read(sources: &[String], shim: &str) -> Go {
         let mut go = Go::default();
+        go.read_shim(shim);
         for source in sources {
             go.read_one(source);
         }
         go
+    }
+
+    /// What each function of `shim.c` calls. A definition starts a line
+    /// with its type and has the name before the parenthesis; its body is
+    /// indented.
+    fn read_shim(&mut self, shim: &str) {
+        let mut wrapper: Option<String> = None;
+        for line in shim.lines() {
+            if !line.starts_with([' ', '\t', '}', '{', '#', '/']) {
+                wrapper = line
+                    .find("kmipkit_go_")
+                    .map(|at| identifier_at(&line[at..]).to_string());
+                continue;
+            }
+            let Some(wrapper) = &wrapper else { continue };
+            let mut rest = line;
+            while let Some(at) = rest.find("kmip_") {
+                let name = identifier_at(&rest[at..]);
+                let whole = !rest[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+                if whole && rest[at + name.len()..].starts_with('(') {
+                    self.wrapped
+                        .entry(wrapper.clone())
+                        .or_default()
+                        .insert(name.to_string());
+                }
+                rest = &rest[at + name.len()..];
+            }
+        }
     }
 
     fn read_one(&mut self, source: &str) {
@@ -131,6 +163,17 @@ impl Go {
                         .entry(name.to_string())
                         .or_default()
                         .insert(caller.clone());
+                    rest = &rest[at + 2 + name.len()..];
+                }
+                let mut rest = line;
+                while let Some(at) = rest.find("C.kmipkit_go_") {
+                    let name = identifier_at(&rest[at + 2..]);
+                    for wrapped in self.wrapped.get(name).into_iter().flatten() {
+                        self.callers
+                            .entry(wrapped.clone())
+                            .or_default()
+                            .insert(caller.clone());
+                    }
                     rest = &rest[at + 2 + name.len()..];
                 }
             }
@@ -277,8 +320,9 @@ pub(super) fn file(
     constants: &str,
     operations: &[Operation],
     go_sources: &[String],
+    shim: &str,
 ) -> String {
-    let go = Go::read(go_sources);
+    let go = Go::read(go_sources, shim);
     let c = C::read(&format!("{header}\n{operations_header}"), constants);
     let mut table: BTreeMap<String, String> = BTreeMap::new();
 

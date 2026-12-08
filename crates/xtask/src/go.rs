@@ -59,6 +59,7 @@ fn hints_file(
     for path in names {
         sources.push(read(&path)?);
     }
+    let shim = read(&directory.join("shim.c"))?;
     Ok(hints::file(
         NOTICE,
         &header,
@@ -66,6 +67,7 @@ fn hints_file(
         &constants,
         operations,
         &sources,
+        &shim,
     ))
 }
 
