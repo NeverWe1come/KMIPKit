@@ -37,7 +37,7 @@ mod describe;
 pub mod json;
 pub mod xml;
 
-pub use describe::describe;
+pub use describe::{describe, describe_naming};
 
 use std::fmt;
 

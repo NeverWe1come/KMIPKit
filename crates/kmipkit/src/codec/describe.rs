@@ -39,13 +39,27 @@ const SECRET_TEXT: [Tag; 2] = [Tag::Password, Tag::OneTimePassword];
 /// );
 /// ```
 pub fn describe(item: &Ttlv) -> String {
+    describe_naming(item, &Naming::default())
+}
+
+/// [`describe`], with the items and values of the vendors in `names` by
+/// their names: the text is for people, so they are named whether or not
+/// `names.vendor_names` says to write them so in JSON and XML.
+pub fn describe_naming(item: &Ttlv, names: &Naming) -> String {
+    let names = Naming {
+        vendor_names: true,
+        ..names.clone()
+    };
     let mut out = String::new();
-    write_item(&mut out, item, 0);
+    write_item(&mut out, item, 0, &names);
     out
 }
 
-fn write_item(out: &mut String, item: &Ttlv, depth: usize) {
-    let label = tag_label(item.tag);
+fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
+    let label = match names.vendors.iter().find_map(|vendor| vendor.tag(item.tag)) {
+        Some(entry) => entry.name.to_string(),
+        None => tag_label(item.tag),
+    };
     let indent = depth * 2;
     let secret_text = item
         .tag
@@ -55,7 +69,7 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize) {
         Value::Structure(children) => {
             writeln!(out, "{:indent$}{label}", "").unwrap();
             for child in children {
-                write_item(out, child, depth + 1);
+                write_item(out, child, depth + 1, names);
             }
         }
         Value::ByteString(bytes) | Value::BigInteger(bytes) => {
@@ -69,7 +83,7 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize) {
         }
         _ if secret_text => writeln!(out, "{:indent$}{label}: (hidden)", "").unwrap(),
         value => {
-            let text = value_text(item.tag, value, Syntax::Xml, &Naming::default());
+            let text = value_text(item.tag, value, Syntax::Xml, names);
             writeln!(out, "{:indent$}{label}: {text}", "").unwrap();
         }
     }

@@ -179,7 +179,7 @@ impl Client {
         extensions: &[ttlv::Ttlv],
     ) -> Result<String, Error> {
         let tree = self.core.prepared(request, asynchronous, extensions)?;
-        Ok(crate::codec::describe(&tree))
+        Ok(self.core.describe(&tree))
     }
 
     /// Sends one request in a message of its own, with the client's
@@ -305,7 +305,7 @@ impl<O: Operation> Call<'_, O, Client> {
             .client
             .core
             .prepared(&self.request, self.asynchronous, &self.extensions)?;
-        Ok(crate::codec::describe(&tree))
+        Ok(self.client.core.describe(&tree))
     }
 }
 

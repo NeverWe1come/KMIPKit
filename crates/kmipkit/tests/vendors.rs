@@ -338,3 +338,24 @@ fn a_name_kmip_uses_stays_with_kmip() {
     assert_ne!(read, item);
     assert!(matches!(read.value, Value::Enumeration(value) if value < 0x8000_0000));
 }
+
+#[test]
+fn a_preview_names_the_items_of_the_vendors_of_the_client() {
+    let (mut client, sent) = client_answered(created());
+    client.add_vendor(cosmian::version(5, 30, 0));
+    let curve = Ttlv::new(Tag::RecommendedCurve, Value::Enumeration(0x8000_0001));
+    let item = cosmian::Tag::CertificateAttributes.structure(vec![curve]);
+    let preview = client
+        .create_aes_key(256)
+        .extension_field(item)
+        .preview()
+        .unwrap();
+    // For people, whether or not JSON and XML write them by name.
+    assert!(preview.contains("Certificate Attributes"), "{preview}");
+    assert!(
+        preview.contains("RecommendedCurve: CURVEED25519"),
+        "{preview}"
+    );
+    assert!(!preview.contains("0x540001"), "{preview}");
+    assert!(sent.lock().unwrap().is_empty(), "nothing was sent");
+}

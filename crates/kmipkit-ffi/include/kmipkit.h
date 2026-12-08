@@ -1012,7 +1012,9 @@ typedef struct kmip_event {
      */
     uint32_t kind;
     /**
-     * The event in one line, for a log.
+     * The event as text for a log: what Rust's trace prints. Its first
+     * line says what happened; a request or a response follows on the next
+     * lines, and a hint on a line of its own.
      */
     const char *text;
     /**

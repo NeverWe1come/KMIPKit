@@ -756,7 +756,7 @@ impl Client {
         extensions: &[ttlv::Ttlv],
     ) -> Result<String, Error> {
         let tree = self.core.prepared(request, asynchronous, extensions)?;
-        Ok(crate::codec::describe(&tree))
+        Ok(self.core.describe(&tree))
     }
 
     /// Sends one request in a message of its own, with the client's

@@ -86,7 +86,9 @@ pub struct kmip_vendor {
 pub struct kmip_event {
     /// `KMIP_EVENT_*`.
     pub kind: u32,
-    /// The event in one line, for a log.
+    /// The event as text for a log: what Rust's trace prints. Its first
+    /// line says what happened; a request or a response follows on the next
+    /// lines, and a hint on a line of its own.
     pub text: *const c_char,
     /// The message sent or received, as text for a person (secrets masked).
     pub message: *const c_char,

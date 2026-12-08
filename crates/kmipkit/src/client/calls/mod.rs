@@ -105,7 +105,7 @@ impl<O: Operation> Call<'_, O> {
             .client
             .core
             .prepared(&self.request, self.asynchronous, &self.extensions)?;
-        Ok(crate::codec::describe(&tree))
+        Ok(self.client.core.describe(&tree))
     }
 }
 

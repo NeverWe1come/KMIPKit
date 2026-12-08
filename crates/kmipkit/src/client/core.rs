@@ -64,6 +64,16 @@ impl Core {
 
     /// Takes from the builder what it says about a client, once the
     /// connection is open and the version agreed.
+    /// A message as text for people (traces, previews), with the items of
+    /// the client's vendors by their names.
+    pub(crate) fn describe(&self, tree: &crate::ttlv::Ttlv) -> String {
+        let names = codec::Naming {
+            vendors: self.products.iter().map(|product| product.vendor).collect(),
+            ..codec::Naming::default()
+        };
+        codec::describe_naming(tree, &names)
+    }
+
     pub(crate) fn configure(&mut self, builder: &mut ClientBuilder) {
         self.credentials = std::mem::take(&mut builder.credentials);
         self.products = builder.products.clone();
@@ -154,7 +164,7 @@ impl Core {
         let tree = self.checked(message)?;
         let bytes = Zeroizing::new(ttlv::encode(&tree)?);
         self.emit(|| Event::Request {
-            message: codec::describe(&tree),
+            message: self.describe(&tree),
         });
         let repeatable = message
             .batch_items
@@ -182,7 +192,7 @@ impl Core {
             .map(|(encoding, text)| (encoding, Raw::new(text)));
         let tree = ttlv::decode_with(&ttlv, &self.limits)?;
         self.emit(|| Event::Response {
-            message: codec::describe(&tree),
+            message: self.describe(&tree),
             elapsed: started.elapsed(),
         });
         let response = ResponseMessage::decode(&tree).map_err(Error::InvalidResponse)?;
