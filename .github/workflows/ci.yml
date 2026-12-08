@@ -1,9 +1,19 @@
 name: CI
 
+# What every change must pass. docs/testing.md says what each job is for.
+
 on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    # Mondays: a new stable Rust or a new OpenSSL on the runners can break
+    # what no commit touched.
+    - cron: '17 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -13,37 +23,65 @@ env:
 
 jobs:
   checks:
-    name: fmt, clippy, test, doc, repository rules
+    name: fmt, clippy, doc, repository rules
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          components: rustfmt, clippy
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy, with every feature
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Test
-        run: cargo test --workspace
-      - name: Test, with every feature
-        run: cargo test --workspace --all-features
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Docs
-        run: cargo doc --workspace --no-deps --all-features
+        run: cargo doc --workspace --no-deps --all-features --locked
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Repository rules
         run: cargo xtask check
       - name: Generated code is up to date
         run: cargo xtask codegen --check
+      - name: The examples of the documentation are the ones compiled
+        run: cargo xtask doc-examples --check
+
+  test:
+    name: test / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'OPENSSL_DIR=C:\Program Files\OpenSSL' >> "$GITHUB_ENV"
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Test, with every feature
+        run: cargo test --workspace --all-features --locked
 
   msrv:
     name: minimum supported Rust version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.94
-      - run: cargo build --workspace
-      - run: cargo build --workspace --all-features
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.94
+        run: rustup toolchain install 1.94 --profile minimal
+      - run: cargo +1.94 build --workspace --locked
+      - run: cargo +1.94 build --workspace --all-features --locked

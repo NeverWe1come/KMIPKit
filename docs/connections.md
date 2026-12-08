@@ -96,7 +96,7 @@ operation is harmless says so, and the third row no longer applies to it:
 ```rust
 use kmipkit::spec::Operation;
 
-Retry::times(3).also([Operation::Encrypt, Operation::Decrypt])
+let retry = Retry::times(3).also([Operation::Encrypt, Operation::Decrypt]);
 ```
 
 ## Timeouts

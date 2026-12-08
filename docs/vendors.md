@@ -71,7 +71,7 @@ let response = client.get_attributes(&id).send()?;
 // One method per tag of the vendor, on responses and on attribute lists:
 let subject = response.attributes.cosmian_certificate_attributes()?;
 // A vendor's value of a standard enumeration:
-let curve = cosmian::RecommendedCurve::read(parameters.recommended_curve?);
+let curve = parameters.recommended_curve.and_then(cosmian::RecommendedCurve::read);
 ```
 
 A method returns `None` if the item is not there and fails if it is there

@@ -7,6 +7,8 @@
 //!   (see `docs/decisions/0005-no-hardcoded-protocol-constants.md`).
 //!
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
+//! - `doc-examples [--check]`: copies the Rust examples of the documentation
+//!   into a test file, so that they compile (see `docs/testing.md`).
 //! - `codegen [--check]`: generates Rust from `spec/` and `vendors/` (see
 //!   `docs/codegen.md` and `docs/vendors.md`).
 
@@ -16,6 +18,7 @@ use std::{env, fs};
 
 mod codegen;
 mod csv;
+mod doc_examples;
 mod docx;
 mod extract;
 mod hardcoded_tags;
@@ -41,6 +44,10 @@ fn main() -> ExitCode {
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
+        Some("doc-examples") => report(doc_examples::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
         Some("help" | "--help" | "-h") | None => {
             print_help();
             ExitCode::SUCCESS
@@ -60,6 +67,7 @@ fn print_help() {
          check                    run repository rules (no hand-written KMIP tags)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
+         doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          help                     show this message"
     );
 }

@@ -1,0 +1,27 @@
+# What a dependency must be to be one of ours. Checked by cargo-deny in
+# .github/workflows/dependencies.yml; locally: `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+# A known vulnerability or an unmaintained crate fails the check. An
+# exception goes here with its identifier and the reason.
+ignore = []
+
+[licenses]
+# The library is Apache-2.0: only licences that let it stay so.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.93
+
+[bans]
+# Two versions of one crate are not an error, but they are worth seeing.
+multiple-versions = "warn"
+wildcards = "deny"
+# The workspace's own crates depend on each other by path.
+allow-wildcard-paths = true
+
+[sources]
+# Crates come from crates.io and nowhere else.
+unknown-registry = "deny"
+unknown-git = "deny"

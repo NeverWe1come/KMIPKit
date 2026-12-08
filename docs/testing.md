@@ -125,6 +125,42 @@ A negative test must show that its server works: `tls_older_than_1_2_is_refused`
 first connects a lenient OpenSSL client to the TLS 1.1 server, then checks that
 KMIPKit refuses it.
 
+## The examples of the documentation
+
+The guides and the README show fragments: they use a `client` or a `tls`
+they do not declare. `cargo xtask doc-examples` copies every ```` ```rust ````
+block of `README.md` and `docs/` into `tests/doc_examples.rs`, each in a
+function that declares the names the fragment takes for granted (the list is
+at the top of `crates/xtask/src/doc_examples.rs`), and the file is built
+with the other tests. Nothing in it runs: an example only has to compile.
+
+After changing an example, run `cargo xtask doc-examples` and commit the
+file; CI fails if it is not what the documentation says. A block that
+cannot compile by nature is opened with ```` ```rust,ignore ````.
+
+## Continuous integration
+
+Four workflows in `.github/workflows/`, all on every push to `master`, on
+every pull request and on a schedule (what breaks without a commit: a new
+Rust, a new advisory):
+
+| Workflow | What it checks |
+|---|---|
+| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `doc-examples --check`) on Linux; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. |
+| `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io. Daily. |
+| `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. |
+| `codeql.yml` | CodeQL on the Rust code and on the workflows. |
+
+The rules the workflows keep, so that a new one keeps them too:
+
+- An action is named by the commit, with the version in a comment, never by
+  a tag that can be moved.
+- `permissions` are the least the job needs, and a checkout does not keep
+  the token (`persist-credentials: false`).
+- Cargo runs with `--locked`: CI tests the dependencies in `Cargo.lock`,
+  not whatever is newest that day.
+- No workflow has secrets.
+
 ## Rules
 
 - Never disable a test with `#[cfg(any())]` or by commenting it out. Use

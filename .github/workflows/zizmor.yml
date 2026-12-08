@@ -1,0 +1,32 @@
+name: zizmor
+
+# Audits these workflows themselves: what they may do with the repository's
+# token, actions not pinned to a commit, input used where it could be code.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '43 4 * * 0'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  audit:
+    name: audit the workflows
+    # A pull request from a fork has no permission to publish findings.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2

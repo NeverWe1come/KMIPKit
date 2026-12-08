@@ -59,7 +59,13 @@ cargo test --workspace
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo xtask check
 cargo xtask codegen --check
+cargo xtask doc-examples --check
 ```
+
+CI also runs the tests on macOS and Windows and checks the dependencies
+against `deny.toml` (`cargo deny check`, if you have
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny)); see
+[`docs/testing.md`](docs/testing.md#continuous-integration).
 
 ## Style
 
