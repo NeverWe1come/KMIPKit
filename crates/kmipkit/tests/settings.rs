@@ -22,10 +22,13 @@ use kmipkit::{Client, Error, Version, transport};
 use openssl::ssl::SslVersion;
 use servers::{Reply, Server, serve, serve_https};
 
+/// By address, not by name: these tests measure time, and where `localhost`
+/// is also an IPv6 address nothing listens on, trying it first can take
+/// seconds (it does on Windows).
 fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
-    Client::builder("localhost")
+    Client::builder("127.0.0.1")
         .port(server.port)
-        .tls(certificates.config())
+        .tls(certificates.config().server_name("localhost"))
         .version(Version::V2_1)
 }
 

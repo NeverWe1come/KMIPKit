@@ -311,13 +311,14 @@ impl AsyncHttpsTransport {
 
         let response = read_response(&mut stream, &limits, timeout).await?;
         let keep_alive = response.keep_alive;
-        // After an answer that is not a message the connection is dropped.
-        let message = response.message()?;
-        if keep_alive {
+        // After an answer that is not a message the connection is closed.
+        let message = response.message();
+        if keep_alive && message.is_ok() {
             self.stream = Some(stream);
         } else {
             say_goodbye(&mut stream, timeout).await;
         }
+        let message = message?;
         self.encoding
             .read_keeping_text(message, &limits, &self.names)
     }

@@ -304,8 +304,12 @@ impl Connection {
             // Nothing follows a request until it is answered, so the
             // reader's buffer never holds bytes of the next one.
             let mut reader = BufReader::new(&mut self.stream);
-            if reader.fill_buf()?.is_empty() {
-                break;
+            match reader.fill_buf() {
+                Ok([]) => break,
+                Ok(_) => {}
+                // The server closed the connection without saying so.
+                Err(error) if super::tls::closed_without_notice(&error) => break,
+                Err(error) => return Err(error.into()),
             }
             let request_line = read_line(&mut reader)?;
             let parts: Vec<&str> = request_line.split(' ').collect();
