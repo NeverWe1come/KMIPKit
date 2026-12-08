@@ -3,6 +3,7 @@
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Instant;
 
 use super::{Client, ClientBuilder, Error};
 use crate::Version;
@@ -82,18 +83,34 @@ impl Pool {
     ///
     /// If every connection is in use and the pool is at its size, waits for
     /// one to come back. Fails only if a new connection cannot be opened.
+    ///
+    /// It waits for as long as it takes unless the builder said otherwise
+    /// ([`ClientBuilder::pool_wait`]); then, after that long, it fails with
+    /// [`Error::PoolTimeout`].
     pub fn get(&self) -> Result<PooledClient, Error> {
+        let started = Instant::now();
         let mut state = self.lock();
         let builder = loop {
             match self.next(&mut state) {
                 Next::Idle(client) => return Ok(self.lend(client)),
                 Next::Open(builder) => break *builder,
                 Next::Full => {
-                    state = self
-                        .shared
-                        .returned
-                        .wait(state)
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let returned = &self.shared.returned;
+                    state = match self.shared.builder.pool_wait {
+                        None => returned.wait(state),
+                        Some(wait) => {
+                            let Some(left) = wait.checked_sub(started.elapsed()) else {
+                                return Err(Error::PoolTimeout { waited: wait });
+                            };
+                            returned
+                                .wait_timeout(state, left)
+                                .map(|(state, _)| state)
+                                .map_err(|poisoned| {
+                                    std::sync::PoisonError::new(poisoned.into_inner().0)
+                                })
+                        }
+                    }
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 }
             }
         };

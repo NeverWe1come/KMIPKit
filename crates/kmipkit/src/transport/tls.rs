@@ -44,6 +44,10 @@ use crate::ttlv::Limits;
 /// The port KMIP servers listen on.
 pub const DEFAULT_PORT: u16 = 5696;
 
+/// How long a connection waits, unless told otherwise
+/// ([`TlsConfig::timeout`]): 30 seconds.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// PEM data, or the file to read it from when connecting.
 ///
 /// The data can be a private key, so it is erased when dropped, in the
@@ -96,7 +100,22 @@ pub struct TlsConfig {
     cipher_list: Option<String>,
     cipher_suites: Option<String>,
     timeout: Option<Duration>,
+    /// `None` until set: opening the connection then takes `timeout`.
+    connect_timeout: Option<Option<Duration>>,
+    minimum_version: TlsVersion,
     limits: Limits,
+}
+
+/// A version of TLS a connection may be required to use at least
+/// ([`TlsConfig::minimum_version`]). KMIP does not allow any older than
+/// 1.2, so none is offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum TlsVersion {
+    /// TLS 1.2.
+    #[default]
+    Tls12,
+    /// TLS 1.3.
+    Tls13,
 }
 
 impl Default for TlsConfig {
@@ -115,7 +134,9 @@ impl TlsConfig {
             verify: true,
             cipher_list: None,
             cipher_suites: None,
-            timeout: Some(Duration::from_secs(30)),
+            timeout: Some(DEFAULT_TIMEOUT),
+            connect_timeout: None,
+            minimum_version: TlsVersion::Tls12,
             limits: Limits::default(),
         }
     }
@@ -202,10 +223,29 @@ impl TlsConfig {
         self
     }
 
-    /// How long to wait for the connection to open and for each read and
-    /// write; `None` waits for ever.
+    /// How long to wait for each read and write, and for the connection to
+    /// open unless [`connect_timeout`](TlsConfig::connect_timeout) says
+    /// otherwise; `None` waits for ever. The default is
+    /// [`DEFAULT_TIMEOUT`], 30 seconds.
     pub fn timeout(mut self, timeout: Option<Duration>) -> TlsConfig {
         self.timeout = timeout;
+        self
+    }
+
+    /// How long to wait for the connection to open (each address the host
+    /// has is given this long), when that is not the same as for reading
+    /// and writing: usually less, to find out soon that a server is not
+    /// there. `None` waits for as long as the system does. Unless set, it
+    /// is the [`timeout`](TlsConfig::timeout).
+    pub fn connect_timeout(mut self, timeout: Option<Duration>) -> TlsConfig {
+        self.connect_timeout = Some(timeout);
+        self
+    }
+
+    /// The oldest version of TLS accepted. The default, TLS 1.2, is the
+    /// oldest KMIP allows.
+    pub fn minimum_version(mut self, version: TlsVersion) -> TlsConfig {
+        self.minimum_version = version;
         self
     }
 
@@ -215,8 +255,13 @@ impl TlsConfig {
         self
     }
 
+    /// How long opening the connection may take.
+    pub(super) fn time_to_connect(&self) -> Option<Duration> {
+        self.connect_timeout.unwrap_or(self.timeout)
+    }
+
     /// The largest response accepted.
-    pub(super) fn response_limits(&self) -> Limits {
+    pub(crate) fn response_limits(&self) -> Limits {
         self.limits
     }
 
@@ -224,7 +269,7 @@ impl TlsConfig {
     /// handshake on it.
     pub(super) fn open(&self, host: &str, port: u16) -> Result<SslStream<TcpStream>, Error> {
         let connector = self.connector()?;
-        let tcp = connect_tcp(host, port, self.timeout)?;
+        let tcp = connect_tcp(host, port, self.time_to_connect())?;
         tcp.set_read_timeout(self.timeout)?;
         tcp.set_write_timeout(self.timeout)?;
         tcp.set_nodelay(true)?;
@@ -263,9 +308,13 @@ impl TlsConfig {
     fn connector(&self) -> Result<SslConnector, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls_client())
             .map_err(invalid("cannot initialise OpenSSL"))?;
+        let minimum = match self.minimum_version {
+            TlsVersion::Tls12 => SslVersion::TLS1_2,
+            TlsVersion::Tls13 => SslVersion::TLS1_3,
+        };
         builder
-            .set_min_proto_version(Some(SslVersion::TLS1_2))
-            .map_err(invalid("cannot require TLS 1.2"))?;
+            .set_min_proto_version(Some(minimum))
+            .map_err(invalid("cannot require the minimum TLS version"))?;
         if let Some(list) = &self.cipher_list {
             builder
                 .set_cipher_list(list)
@@ -380,6 +429,8 @@ impl fmt::Debug for TlsConfig {
             .field("cipher_list", &self.cipher_list)
             .field("cipher_suites", &self.cipher_suites)
             .field("timeout", &self.timeout)
+            .field("connect_timeout", &self.time_to_connect())
+            .field("minimum_version", &self.minimum_version)
             .field("limits", &self.limits)
             .finish()
     }

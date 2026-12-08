@@ -39,6 +39,12 @@ accepted.
   and what the standard says. The format is in
   [`docs/interop.md`](docs/interop.md#marking-code-written-for-a-server);
   reviewers enforce it.
+- **What the client decides is a setting.** A timeout, a number of attempts,
+  a size: if the value is the program's to choose, it has a reasonable
+  default, a method on the builder, a row in
+  [`docs/configuration.md`](docs/configuration.md) and a test in
+  `tests/settings.rs`
+  ([decision 0017](docs/decisions/0017-client-decisions-are-settings.md)).
 - **Tests are never disabled silently.** No `#[cfg(any())]`, no commented-out
   tests. A known failure is marked `#[ignore = "reason and tracking note"]`.
 

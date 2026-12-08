@@ -78,7 +78,7 @@ use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, Resul
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
-use crate::ttlv::{self, TagId};
+use crate::ttlv::{self, Limits, TagId};
 use crate::vendors::{Product, ProductVersion};
 
 /// Why a call to the server failed. [`Error::hint`] says what may fix it.
@@ -124,7 +124,15 @@ pub enum Error {
     /// The server did not perform this request of a [`Batch`], because an
     /// earlier one failed and the batch was to stop there.
     NotPerformed,
-    /// The server supports none of the KMIP versions this library does.
+    /// Every connection of the pool was in use for as long as the pool was
+    /// told to wait ([`ClientBuilder::pool_wait`]). Nothing was sent.
+    PoolTimeout {
+        /// How long it waited.
+        waited: Duration,
+    },
+    /// The server supports none of the KMIP versions the client speaks:
+    /// those of this library, or those it was limited to
+    /// ([`ClientBuilder::versions`]).
     NoCommonVersion {
         /// The versions the server offered.
         server: Vec<ProtocolVersion>,
@@ -184,8 +192,11 @@ impl fmt::Display for Error {
                 product,
                 version,
             } => write!(f, "{what} does not exist in {product} {version}"),
+            Error::PoolTimeout { waited } => {
+                write!(f, "no connection of the pool was free after {waited:?}")
+            }
             Error::NoCommonVersion { server } => {
-                f.write_str("the server supports no KMIP version this library does; it offers")?;
+                f.write_str("the server supports no KMIP version this client speaks; it offers")?;
                 for version in server {
                     write!(f, " {}.{}", version.major, version.minor)?;
                 }
@@ -238,7 +249,12 @@ impl Error {
                 "ask for the result later with `Client::poll` and the value in this error."
             }
             Error::NoCommonVersion { .. } => {
-                "this library speaks KMIP 2.0, 2.1 and 3.0; the server offers none of them."
+                "this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was \
+                 limited to (`ClientBuilder::versions`); the server offers none of them."
+            }
+            Error::PoolTimeout { .. } => {
+                "every connection was in use: make the pool larger, wait longer \
+                 (`ClientBuilder::pool_wait`), or give clients back sooner."
             }
             Error::NotInProduct { .. } => {
                 "the client was told the product and version of the server \
@@ -352,17 +368,42 @@ fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>)
 }
 
 /// How many times a client sends a request again when the connection fails,
-/// and how long it waits before each ([`ClientBuilder::retry`]).
+/// how long it waits before each, and which requests it may send again
+/// ([`ClientBuilder::retry`]).
 ///
 /// The default is once, at once: enough for the usual case, a connection
-/// the server closed while it was idle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// the server closed while it was idle. Everything else is said here:
+///
+/// ```
+/// use std::time::Duration;
+/// use kmipkit::client::Retry;
+///
+/// // Up to four more times, after 100, 200, 400 and 800 milliseconds.
+/// let retry = Retry::times(4).delay(Duration::from_millis(100));
+/// // Always after half a second.
+/// let steady = Retry::times(4).delay(Duration::from_millis(500)).backoff(1);
+/// // Growing ten times each, and never more than five seconds.
+/// let capped = Retry::times(6)
+///     .delay(Duration::from_millis(50))
+///     .backoff(10)
+///     .max_delay(Duration::from_secs(5));
+/// # let _ = (retry, steady, capped);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Retry {
     attempts: u32,
     delay: Duration,
+    backoff: u32,
+    max_delay: Duration,
+    /// Operations sent again besides those that only read.
+    also: Vec<spec::Operation>,
 }
 
 impl Retry {
+    /// The longest wait between two attempts unless
+    /// [`max_delay`](Retry::max_delay) says otherwise: 30 seconds.
+    pub const DEFAULT_MAX_DELAY: Duration = Duration::from_secs(30);
+
     /// Never: a failed exchange is an error.
     pub const fn never() -> Retry {
         Retry::times(0)
@@ -373,20 +414,61 @@ impl Retry {
         Retry {
             attempts,
             delay: Duration::ZERO,
+            backoff: 2,
+            max_delay: Retry::DEFAULT_MAX_DELAY,
+            also: Vec::new(),
         }
     }
 
-    /// Waits `delay` before the first repetition and twice as long before
-    /// each one after it.
+    /// Waits `delay` before the first repetition, and before each one after
+    /// it as [`backoff`](Retry::backoff) says: twice as long, by default.
     pub const fn delay(mut self, delay: Duration) -> Retry {
         self.delay = delay;
         self
     }
 
+    /// How the wait grows: before each repetition it is `factor` times the
+    /// one before. The default is 2 (100 ms, 200 ms, 400 ms...); 1 waits
+    /// the same every time.
+    pub const fn backoff(mut self, factor: u32) -> Retry {
+        self.backoff = factor;
+        self
+    }
+
+    /// The longest wait before a repetition, however much it has grown. The
+    /// default is [`DEFAULT_MAX_DELAY`](Retry::DEFAULT_MAX_DELAY), 30
+    /// seconds.
+    pub const fn max_delay(mut self, delay: Duration) -> Retry {
+        self.max_delay = delay;
+        self
+    }
+
+    /// Sends again requests of these operations too, besides the ones that
+    /// only read.
+    ///
+    /// By default a request that may have reached the server is repeated
+    /// only if doing it twice is the same as doing it once
+    /// ([`ClientBuilder::retry`]). This adds operations to those, for a
+    /// program that knows repeating them is harmless for it: for example
+    /// `Encrypt` with a key that has no usage limits, or `Activate`, which
+    /// a server refuses the second time. Whoever adds an operation accepts
+    /// that the server may perform it twice.
+    pub fn also(mut self, operations: impl IntoIterator<Item = spec::Operation>) -> Retry {
+        self.also.extend(operations);
+        self
+    }
+
+    /// Whether a request of `operation` is sent again after it may have
+    /// reached the server.
+    pub(crate) fn repeats(&self, operation: &Enumerated<spec::Operation>) -> bool {
+        is_repeatable(operation)
+            || matches!(operation, Enumerated::Known(known) if self.also.contains(known))
+    }
+
     /// How long to wait before repetition number `attempt`, from 1.
-    fn pause(self, attempt: u32) -> Duration {
-        self.delay
-            .saturating_mul(1 << attempt.saturating_sub(1).min(16))
+    pub(crate) fn pause(&self, attempt: u32) -> Duration {
+        let grown = self.backoff.saturating_pow(attempt.saturating_sub(1));
+        self.delay.saturating_mul(grown).min(self.max_delay)
     }
 }
 
@@ -444,6 +526,7 @@ impl std::error::Error for Error {
             | Error::Pending(_)
             | Error::NotPerformed
             | Error::NotInProduct { .. }
+            | Error::PoolTimeout { .. }
             | Error::NoCommonVersion { .. } => None,
         }
     }
@@ -505,6 +588,11 @@ impl Client {
             retry: Retry::default(),
             connection: Connection::Persistent,
             tracer: None,
+            versions: Vec::new(),
+            timeout: None,
+            connect_timeout: None,
+            limits: None,
+            pool_wait: None,
         }
     }
 
@@ -529,13 +617,22 @@ impl Client {
     /// the server refuses that or its answer cannot be read, in 2.1 and then
     /// 2.0.
     pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
+        Client::negotiate_among(transport, &Version::ALL)
+    }
+
+    /// Like [`negotiate`](Client::negotiate), agreeing only on one of
+    /// `allowed` ([`ClientBuilder::versions`]).
+    fn negotiate_among(
+        transport: impl Transport + 'static,
+        allowed: &[Version],
+    ) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
         let mut refusal = None;
-        for version in core::newest_first() {
+        for version in core::newest_first(allowed) {
             client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
-            let answer = client.exchange(&core::discover(), false, None, &[]);
-            match core::agreed(answer)? {
+            let answer = client.exchange(&core::discover(allowed), false, None, &[]);
+            match core::agreed(answer, allowed)? {
                 Ok(shared) => {
                     client.core.version = shared;
                     return Ok(client);
@@ -543,7 +640,7 @@ impl Client {
                 Err(error) => refusal = Some(error),
             }
         }
-        Err(refusal.expect("there is at least one version"))
+        Err(refusal.unwrap_or(Error::NoCommonVersion { server: Vec::new() }))
     }
 
     /// Sends `credential` with every request from now on. May be called
@@ -819,6 +916,15 @@ pub struct ClientBuilder {
     retry: Retry,
     connection: Connection,
     tracer: Option<Tracer>,
+    /// The KMIP versions to agree on; empty for every one of the library.
+    versions: Vec<Version>,
+    /// What replaces the timeouts and limits of `tls`, whichever is set
+    /// first.
+    timeout: Option<Option<Duration>>,
+    connect_timeout: Option<Option<Duration>>,
+    limits: Option<Limits>,
+    /// How long a pool waits for a connection; `None` for ever.
+    pool_wait: Option<Duration>,
 }
 
 /// How the values of KMIP's enumerations are written in JSON and XML
@@ -902,6 +1008,52 @@ impl ClientBuilder {
         self
     }
 
+    /// Agrees with the server on one of these KMIP versions only, the
+    /// newest both have: for a program that must not speak one the library
+    /// has. By default, any of the library's (2.0, 2.1 and 3.0).
+    /// [`version`](ClientBuilder::version) fixes one without asking.
+    pub fn versions(mut self, versions: impl IntoIterator<Item = Version>) -> ClientBuilder {
+        self.versions = versions.into_iter().collect();
+        self
+    }
+
+    /// How long to wait for each read and write on the connection, and for
+    /// it to open unless [`connect_timeout`](ClientBuilder::connect_timeout)
+    /// says otherwise; `None` waits for ever. The default is 30 seconds
+    /// ([`DEFAULT_TIMEOUT`](crate::transport::tls::DEFAULT_TIMEOUT)).
+    ///
+    /// The same as [`TlsConfig::timeout`], here so that it is found:
+    /// whichever is called, in any order, this one counts.
+    pub fn timeout(mut self, timeout: Option<Duration>) -> ClientBuilder {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    /// How long to wait for the connection to open, when that is not the
+    /// same as for reading and writing: usually less, to find out soon that
+    /// a server is not there ([`TlsConfig::connect_timeout`]).
+    pub fn connect_timeout(mut self, timeout: Option<Duration>) -> ClientBuilder {
+        self.connect_timeout = Some(timeout);
+        self
+    }
+
+    /// The largest and most deeply nested response accepted
+    /// ([`Limits`]): by default 16 MiB and 64 levels.
+    pub fn limits(mut self, limits: Limits) -> ClientBuilder {
+        self.limits = Some(limits);
+        self
+    }
+
+    /// How long a [`Pool`] of this builder waits for a connection when all
+    /// are in use, before [`Pool::get`] fails with
+    /// [`Error::PoolTimeout`]. `None`, the default, waits for as long as it
+    /// takes: every request in flight ends, at the latest, when its own
+    /// timeout does.
+    pub fn pool_wait(mut self, wait: Option<Duration>) -> ClientBuilder {
+        self.pool_wait = wait;
+        self
+    }
+
     /// Sends this credential with every request (see
     /// [`Client::add_credential`]).
     pub fn credential(mut self, credential: Credential) -> ClientBuilder {
@@ -967,7 +1119,9 @@ impl ClientBuilder {
     ///   nothing had been sent;
     /// - any other is not: the server may have performed it (a second
     ///   *Create* would make a second key). The call returns the error
-    ///   ([`Error::is_connection_failure`]) and the program decides.
+    ///   ([`Error::is_connection_failure`]) and the program decides. A
+    ///   program that knows better for some operation names it with
+    ///   [`Retry::also`].
     ///
     /// Only a failed or timed out connection is retried, never an answer of
     /// the server.
@@ -1038,19 +1192,45 @@ impl ClientBuilder {
         }
     }
 
+    /// The TLS settings with what the builder itself was told about
+    /// timeouts and limits.
+    pub(crate) fn tls_settings(&self) -> TlsConfig {
+        let mut tls = self.tls.clone();
+        if let Some(timeout) = self.timeout {
+            tls = tls.timeout(timeout);
+        }
+        if let Some(timeout) = self.connect_timeout {
+            tls = tls.connect_timeout(timeout);
+        }
+        if let Some(limits) = self.limits {
+            tls = tls.limits(limits);
+        }
+        tls
+    }
+
+    /// The KMIP versions a client of this builder may agree on.
+    pub(crate) fn allowed_versions(&self) -> Vec<Version> {
+        if self.versions.is_empty() {
+            Version::ALL.to_vec()
+        } else {
+            self.versions.clone()
+        }
+    }
+
     /// Opens the connection, without sending anything.
     fn open(&self) -> Result<Box<dyn Transport>, transport::Error> {
         let (host, port) = (self.host.as_str(), self.port);
         let names = self.naming();
+        let tls = self.tls_settings();
         Ok(match &self.http_path {
             Some(path) => Box::new(
-                HttpsTransport::connect(host, port, &self.tls)?
+                HttpsTransport::connect(host, port, &tls)?
                     .with_path(path.clone())
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),
             None => Box::new(
-                TlsTransport::connect(host, port, &self.tls)?
+                TlsTransport::connect(host, port, &tls)?
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),
@@ -1062,7 +1242,7 @@ impl ClientBuilder {
         let transport = self.open()?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
-            None => Client::negotiate(transport)?,
+            None => Client::negotiate_among(transport, &self.allowed_versions())?,
         };
         // A connection opened later speaks the version agreed now.
         self.version = Some(client.core.version);
@@ -1072,5 +1252,56 @@ impl ClientBuilder {
         }
         client.connector = Some(Box::new(self));
         Ok(client)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wait_before_a_retry_grows_as_told_up_to_its_maximum() {
+        let millis = |retry: &Retry, attempt| retry.pause(attempt).as_millis();
+        let first = Duration::from_millis(100);
+
+        // By default: no wait at all.
+        assert_eq!(millis(&Retry::times(3), 1), 0);
+        assert_eq!(millis(&Retry::times(3), 3), 0);
+
+        // With a delay: twice as long each time, and never more than 30 s.
+        let doubling = Retry::times(20).delay(first);
+        let waits: Vec<_> = (1..=5).map(|n| millis(&doubling, n)).collect();
+        assert_eq!(waits, [100, 200, 400, 800, 1600]);
+        assert_eq!(doubling.pause(15), Retry::DEFAULT_MAX_DELAY);
+        assert_eq!(doubling.pause(u32::MAX), Retry::DEFAULT_MAX_DELAY);
+
+        // Always the same.
+        let steady = Retry::times(5).delay(first).backoff(1);
+        assert_eq!(millis(&steady, 1), 100);
+        assert_eq!(millis(&steady, 5), 100);
+
+        // Another growth and another maximum.
+        let fast = Retry::times(5)
+            .delay(first)
+            .backoff(10)
+            .max_delay(Duration::from_secs(5));
+        let waits: Vec<_> = (1..=4).map(|n| millis(&fast, n)).collect();
+        assert_eq!(waits, [100, 1000, 5000, 5000]);
+    }
+
+    #[test]
+    fn only_what_reads_is_sent_again_unless_more_is_named() {
+        let known = |operation| Enumerated::Known(operation);
+        let retry = Retry::default();
+        assert!(retry.repeats(&known(spec::Operation::Get)));
+        assert!(retry.repeats(&known(spec::Operation::Locate)));
+        assert!(!retry.repeats(&known(spec::Operation::Create)));
+        assert!(!retry.repeats(&known(spec::Operation::Encrypt)));
+        assert!(!retry.repeats(&Enumerated::Unknown(0x8000_0001)));
+
+        let retry = Retry::times(2).also([spec::Operation::Encrypt]);
+        assert!(retry.repeats(&known(spec::Operation::Encrypt)));
+        assert!(retry.repeats(&known(spec::Operation::Get)));
+        assert!(!retry.repeats(&known(spec::Operation::Create)));
     }
 }

@@ -63,13 +63,23 @@ impl Client {
     /// the server and this library share: what
     /// [`Client::negotiate`](crate::Client::negotiate) does.
     pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Client, Error> {
+        Client::negotiate_among(transport, &Version::ALL).await
+    }
+
+    /// Like [`negotiate`](Client::negotiate), agreeing only on one of
+    /// `allowed` ([`ClientBuilder::versions`]).
+    async fn negotiate_among(
+        transport: impl AsyncTransport + 'static,
+        allowed: &[Version],
+    ) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
         let mut refusal = None;
-        for version in core::newest_first() {
+        for version in core::newest_first(allowed) {
             client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
-            let answer = client.exchange(&core::discover(), false, None, &[]).await;
-            match core::agreed(answer)? {
+            let request = core::discover(allowed);
+            let answer = client.exchange(&request, false, None, &[]).await;
+            match core::agreed(answer, allowed)? {
                 Ok(shared) => {
                     client.core.version = shared;
                     return Ok(client);
@@ -77,7 +87,7 @@ impl Client {
                 Err(error) => refusal = Some(error),
             }
         }
-        Err(refusal.expect("there is at least one version"))
+        Err(refusal.unwrap_or(Error::NoCommonVersion { server: Vec::new() }))
     }
 
     /// Sends `credential` with every request from now on. May be called
@@ -272,16 +282,17 @@ impl ClientBuilder {
     async fn open_async(&self) -> Result<Box<dyn AsyncTransport>, transport::Error> {
         let (host, port) = (self.host.as_str(), self.port);
         let names = self.naming();
+        let tls = self.tls_settings();
         Ok(match &self.http_path {
             Some(path) => Box::new(
-                AsyncHttpsTransport::connect(host, port, &self.tls)
+                AsyncHttpsTransport::connect(host, port, &tls)
                     .await?
                     .with_path(path.clone())
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),
             None => Box::new(
-                AsyncTlsTransport::connect(host, port, &self.tls)
+                AsyncTlsTransport::connect(host, port, &tls)
                     .await?
                     .with_encoding(self.encoding)
                     .with_naming(names),
@@ -298,7 +309,7 @@ impl ClientBuilder {
         let transport = self.open_async().await?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
-            None => Client::negotiate(transport).await?,
+            None => Client::negotiate_among(transport, &self.allowed_versions()).await?,
         };
         // A connection opened later speaks the version agreed now.
         self.version = Some(client.core.version);

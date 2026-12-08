@@ -31,6 +31,7 @@ in the current directory. The options, which `--help` lists:
 | `--versions LIST` | `2.0`, `2.1`, `3.0`. Default: those of them the server lists in *Discover Versions*. |
 | `--tls-port`, `--https-port`, `--https-path` | Default: 5696, 9998 and `/kmip`. |
 | `--ca`, `--cert`, `--key`, `--pkcs12`, `--pkcs12-password`, `--server-name`, `--cipher-list`, `--insecure` | TLS: how the server is verified and who the client is. |
+| `--timeout SECONDS` | How long to wait for the server in each read and write. Default: 30. |
 | `--username`, `--password` | A *Username and Password* credential in every request. |
 | `--vendor NAME` | The product, if KMIPKit has its tables (`cosmian`). Its own items are written by name in the flexible way, and the checks of what it adds to KMIP run. |
 | `--claims FILE` | What the server's documentation says, to compare with what is measured. |

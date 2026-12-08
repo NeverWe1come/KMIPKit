@@ -89,12 +89,26 @@ Client::builder("kms.example.com")
     .connect()?;
 ```
 
+The wait doubles each time up to 30 seconds; `Retry::backoff` and
+`Retry::max_delay` change both. A program for which repeating some other
+operation is harmless says so, and the third row no longer applies to it:
+
+```rust
+use kmipkit::spec::Operation;
+
+Retry::times(3).also([Operation::Encrypt, Operation::Decrypt])
+```
+
 ## Timeouts
 
-`TlsConfig::timeout` (30 seconds unless told otherwise) bounds connecting
-and every read and write. A request that times out is a connection failure
-like any other: the connection is discarded, and the request is sent again
-only if the table above says so.
+`ClientBuilder::timeout` (30 seconds unless told otherwise; `None` waits
+for ever) bounds every read and write, and connecting too unless
+`connect_timeout` gives that its own, usually shorter, time. A request that
+times out is a connection failure like any other: the connection is
+discarded, and the request is sent again only if the table above says so.
+
+Every setting of the client and its default is in
+[configuration.md](configuration.md).
 
 ## A pool for several threads
 
@@ -112,6 +126,8 @@ client.encrypt(&key, data).send()?;
 ```
 
 - `get` waits for a connection; `try_get` returns `None` instead.
+  `ClientBuilder::pool_wait` bounds the wait: past it, `get` fails with
+  `Error::PoolTimeout`.
 - The first connection agrees the KMIP version with the server; the others
   speak it without asking.
 - A client whose connection fails is not thrown away: it reconnects by

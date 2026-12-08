@@ -77,6 +77,9 @@ cargo run --example connect
   [`docs/diagnostics.md`](docs/diagnostics.md).
 - **Standard by default.** What a particular server needs beyond KMIP is an
   option, off unless asked for.
+- **Reasonable defaults, all of them yours to change.** Timeouts, retries,
+  what is sent again, the pool, the versions of KMIP and TLS accepted: see
+  [`docs/configuration.md`](docs/configuration.md).
 
 ## Repository layout
 

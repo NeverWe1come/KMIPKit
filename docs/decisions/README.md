@@ -22,6 +22,7 @@ supersedes the old one and both stay.
 | [0014](0014-connections-reconnect-retry-pool.md) | The client reconnects; it repeats only what only reads | Accepted |
 | [0015](0015-async-is-a-second-client.md) | Async is a second client over the same core | Accepted, implemented |
 | [0016](0016-verification-is-its-own-project.md) | Verifying a server is a project of its own, for any server | Accepted |
+| [0017](0017-client-decisions-are-settings.md) | What the client decides has a default and a setting | Accepted |
 
 To add a record, copy the structure of an existing one, take the next number,
 and add it to this table.

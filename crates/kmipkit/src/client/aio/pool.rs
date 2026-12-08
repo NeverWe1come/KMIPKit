@@ -96,11 +96,20 @@ impl Pool {
     ///
     /// If every connection is in use and the pool is at its size, waits for
     /// one to come back. Fails only if a new connection cannot be opened.
+    ///
+    /// It waits for as long as it takes unless the builder said otherwise
+    /// ([`ClientBuilder::pool_wait`]); then, after that long, it fails with
+    /// [`Error::PoolTimeout`].
     pub async fn get(&self) -> Result<PooledClient, Error> {
-        let permit = Arc::clone(&self.shared.permits)
-            .acquire_owned()
-            .await
-            .expect("the pool never closes its semaphore");
+        let free = Arc::clone(&self.shared.permits).acquire_owned();
+        let permit = match self.shared.builder.pool_wait {
+            None => free.await,
+            Some(wait) => match tokio::time::timeout(wait, free).await {
+                Ok(permit) => permit,
+                Err(_) => return Err(Error::PoolTimeout { waited: wait }),
+            },
+        }
+        .expect("the pool never closes its semaphore");
         let (idle, version) = {
             let mut state = self.shared.state();
             (state.idle.pop(), state.version)

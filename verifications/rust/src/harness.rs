@@ -127,6 +127,12 @@ impl Transport {
         }
 
         let mut builder = Client::builder(host).tls(tls);
+        if let Some(seconds) = option("timeout") {
+            let seconds: u64 = seconds
+                .parse()
+                .unwrap_or_else(|_| panic!("--timeout {seconds}: a number of seconds"));
+            builder = builder.timeout(Some(std::time::Duration::from_secs(seconds)));
+        }
         if let Some(version) = version {
             builder = builder.version(version);
         }

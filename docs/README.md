@@ -12,6 +12,7 @@ task.
 | [codegen.md](codegen.md) | You need a tag, enumeration or mask, or the spec tables change. |
 | [adding-an-operation.md](adding-an-operation.md) | You implement a KMIP operation. |
 | [vendors.md](vendors.md) | You use or add what a vendor's product adds to KMIP (tags and enumeration values of its own). |
+| [configuration.md](configuration.md) | You want to know what you can set on a client and what it does if you do not: timeouts, retries, pool, versions, limits. |
 | [connections.md](connections.md) | You want to know what happens when a connection drops, what is retried, or how to use the client from several threads or from async code. |
 | [diagnostics.md](diagnostics.md) | Something does not work against a server: hints, `validate`, `preview`, traces. |
 | [secrets.md](secrets.md) | You add a field that can hold a key, a password or plaintext, or want to know what is erased from memory. |

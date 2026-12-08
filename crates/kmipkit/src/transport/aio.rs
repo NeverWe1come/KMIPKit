@@ -7,9 +7,10 @@
 //! ends and what an HTTP response means are decided by the code the
 //! synchronous transports use ([`tls`](super::tls), [`https`](super::https)).
 //!
-//! The timeout of the [`TlsConfig`] is the longest each step may take:
-//! opening the connection, the handshake, writing a request, and each part
-//! of reading its response.
+//! The timeout of the [`TlsConfig`] is the longest each step may take: the
+//! handshake, writing a request, and each part of reading its response.
+//! Opening the connection has its own
+//! ([`TlsConfig::connect_timeout`]), which is the same unless set.
 
 use std::fmt;
 use std::future::Future;
@@ -76,7 +77,7 @@ async fn timed<T>(
 async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<TcpStream>, Error> {
     let session = config.session(host)?;
     let timeout = config.time_allowed();
-    let tcp = timed(timeout, TcpStream::connect((host, port))).await?;
+    let tcp = timed(config.time_to_connect(), TcpStream::connect((host, port))).await?;
     tcp.set_nodelay(true)?;
     let mut stream =
         SslStream::new(session, tcp).map_err(|e| Error::Configuration(e.to_string()))?;

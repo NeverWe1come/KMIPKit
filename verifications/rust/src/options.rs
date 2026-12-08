@@ -82,6 +82,11 @@ pub const FLAGS: &[Flag] = &[
     ),
     flag("insecure", "", "Do not verify the server certificate."),
     flag(
+        "timeout",
+        "SECONDS",
+        "How long to wait for the server in each read and write. Default: 30.",
+    ),
+    flag(
         "username",
         "TEXT",
         "A Username and Password credential for every request.",

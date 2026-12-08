@@ -11,9 +11,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 use super::trace::Tracer;
-use super::{
-    ClientBuilder, Connection, Error, Event, Retry, UnreadableAttributes, is_repeatable, result,
-};
+use super::{ClientBuilder, Connection, Error, Event, Retry, UnreadableAttributes, result};
 use crate::codec;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
@@ -70,7 +68,8 @@ impl Core {
         self.credentials = std::mem::take(&mut builder.credentials);
         self.products = builder.products.clone();
         self.unreadable_attributes = builder.unreadable_attributes;
-        self.retry = builder.retry;
+        self.retry = builder.retry.clone();
+        self.limits = builder.tls_settings().response_limits();
         self.connection = builder.connection;
         self.tracer = builder.tracer.clone();
     }
@@ -158,7 +157,7 @@ impl Core {
         let repeatable = message
             .batch_items
             .iter()
-            .all(|item| is_repeatable(&item.operation));
+            .all(|item| self.retry.repeats(&item.operation));
         Ok(Outgoing {
             bytes,
             repeatable,
@@ -245,15 +244,18 @@ impl Core {
 }
 
 /// The versions a client offers when it negotiates, in the order it tries
-/// them.
-pub(crate) fn newest_first() -> impl Iterator<Item = Version> {
-    Version::ALL.into_iter().rev()
+/// them: those of `allowed` the library has, the newest first.
+pub(crate) fn newest_first(allowed: &[Version]) -> impl Iterator<Item = Version> + '_ {
+    Version::ALL
+        .into_iter()
+        .rev()
+        .filter(|version| allowed.contains(version))
 }
 
 /// The *Discover Versions* request of a negotiation.
-pub(crate) fn discover() -> DiscoverVersionsRequest {
+pub(crate) fn discover(allowed: &[Version]) -> DiscoverVersionsRequest {
     DiscoverVersionsRequest {
-        protocol_versions: newest_first().map(ProtocolVersion::from).collect(),
+        protocol_versions: newest_first(allowed).map(ProtocolVersion::from).collect(),
     }
 }
 
@@ -263,11 +265,16 @@ pub(crate) fn discover() -> DiscoverVersionsRequest {
 /// (`Ok(Err)`), or that the negotiation failed (`Err`).
 pub(crate) fn agreed(
     answer: Result<DiscoverVersionsResponse, Error>,
+    allowed: &[Version],
 ) -> Result<Result<Version, Error>, Error> {
     match answer {
         Ok(response) => {
             let server = response.protocol_versions;
-            match server.iter().find_map(|listed| listed.supported()) {
+            let shared = server
+                .iter()
+                .filter_map(|listed| listed.supported())
+                .find(|version| allowed.contains(version));
+            match shared {
                 Some(shared) => Ok(Ok(shared)),
                 None => Err(Error::NoCommonVersion { server }),
             }
