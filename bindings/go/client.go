@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"context"
+	"reflect"
 	"runtime"
 	"runtime/cgo"
 	"sync"
@@ -100,6 +101,10 @@ type clientHeld struct {
 }
 
 func (h *clientHeld) free() {
+	// A client lent by a pool goes back to it, which sets on the
+	// connection what the pool's options say (its Options.Trace among
+	// them) before lending it again: the handle of a trace SetTrace gave
+	// can go.
 	C.kmip_client_free(h.client)
 	deleteHandle(h.trace)
 	// The transport's handle is deleted by its close function, which
@@ -151,14 +156,9 @@ func ClientOver(transport Transport, version Version) (*Client, error) {
 		return nil, argumentError("no transport")
 	}
 	handle := cgo.NewHandle(transport)
-	c := C.kmip_transport{
-		user:     C.kmipkit_go_user(C.uintptr_t(handle)),
-		exchange: (*[0]byte)(C.kmipkit_go_exchange),
-		close:    (*[0]byte)(C.kmipkit_go_close),
-	}
 	var client *C.kmip_client
 	var failure *C.kmip_error
-	if status := C.kmip_client_over(&c, C.uint32_t(version), &client, &failure); status != C.KMIP_STATUS_OK {
+	if status := C.kmipkit_go_client_over(C.uintptr_t(handle), C.uint32_t(version), &client, &failure); status != C.KMIP_STATUS_OK {
 		// The library has called close, which deleted the handle: it does so
 		// as soon as it has read the transport, whether the client is made
 		// or not.
@@ -195,8 +195,9 @@ func (c *Client) with(f func(client *C.kmip_client) error) error {
 }
 
 // Send sends a request and fills its response, which must be of the same
-// operation: Send(ctx, &GetRequest{...}, &GetResponse{}). The methods
-// named after the operations (Get, Create...) do the same.
+// operation: Send(ctx, &GetRequest{...}, &GetResponse{}); nil if only the
+// success matters. The methods named after the operations (Get, Create...)
+// do the same.
 func (c *Client) Send(ctx context.Context, request Request, response Response) error {
 	return c.SendWith(ctx, request, response, nil)
 }
@@ -206,6 +207,10 @@ func (c *Client) Send(ctx context.Context, request Request, response Response) e
 func (c *Client) SendWith(ctx context.Context, request Request, response Response, options *CallOptions) error {
 	if err := check(ctx, request, response); err != nil {
 		return err
+	}
+	if response == nil {
+		// Only the success matters to the caller.
+		response = NewResponse(request.Op())
 	}
 	return c.with(func(client *C.kmip_client) error {
 		a := newArena()
@@ -227,6 +232,16 @@ func (c *Client) SendWith(ctx context.Context, request Request, response Respons
 	})
 }
 
+// isNil is true for nil, and for a nil pointer in an interface (a
+// (*GetRequest)(nil) given as a Request), which would be read as nothing.
+func isNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}
+
 // check looks at what every sending function is given before it sends.
 func check(ctx context.Context, request Request, response Response) error {
 	if ctx != nil {
@@ -234,8 +249,11 @@ func check(ctx context.Context, request Request, response Response) error {
 			return err
 		}
 	}
-	if request == nil {
+	if isNil(request) {
 		return argumentError("no request")
+	}
+	if response != nil && isNil(response) {
+		return argumentError("a nil %T for the response: pass nil, or a response to fill", response)
 	}
 	if response != nil && response.Op() != request.Op() {
 		return argumentError("a response of %v for a request of %v", response.Op(), request.Op())
@@ -373,19 +391,17 @@ func (c *Client) SetUnreadableAttributes(what UnreadableAttributes) error {
 }
 
 // SetTrace sets the function told what the client does from now on; nil
-// stops tracing.
+// stops tracing. On a client lent by a pool it lasts until the client is
+// given back, as everything set on it: the pool lends the connection again
+// with its own Options.Trace.
 func (c *Client) SetTrace(trace func(Event)) error {
 	return c.with(func(client *C.kmip_client) error {
 		var handle cgo.Handle
-		var function C.kmip_trace_function
-		var user unsafe.Pointer
 		if trace != nil {
 			handle = cgo.NewHandle(trace)
-			function = C.kmip_trace_function(C.kmipkit_go_trace)
-			user = C.kmipkit_go_user(C.uintptr_t(handle))
 		}
 		var failure *C.kmip_error
-		if status := C.kmip_client_set_trace(client, function, user, &failure); status != C.KMIP_STATUS_OK {
+		if status := C.kmipkit_go_set_trace(client, C.uintptr_t(handle), &failure); status != C.KMIP_STATUS_OK {
 			deleteHandle(handle)
 			return newError(status, failure)
 		}
@@ -442,7 +458,11 @@ func DescribeMask(tag Tag, bits uint32) (string, bool) {
 func VendorProduct(name string) (string, bool) {
 	a := newArena()
 	defer a.free()
-	product := C.kmip_vendor_product(a.cText(name))
+	c := a.cText(name)
+	if a.err != nil {
+		return "", false
+	}
+	product := C.kmip_vendor_product(c)
 	if product == nil {
 		return "", false
 	}
@@ -466,7 +486,11 @@ func VendorProducts() []string {
 func VendorTag(product, name string) (Tag, bool) {
 	a := newArena()
 	defer a.free()
-	tag := C.kmip_vendor_tag(a.cText(product), a.cText(name))
+	cProduct, cName := a.cText(product), a.cText(name)
+	if a.err != nil {
+		return 0, false
+	}
+	tag := C.kmip_vendor_tag(cProduct, cName)
 	return Tag(tag), tag != 0
 }
 
@@ -475,6 +499,10 @@ func VendorTag(product, name string) (Tag, bool) {
 func VendorValue(product string, tag Tag, name string) (uint32, bool) {
 	a := newArena()
 	defer a.free()
-	value := C.kmip_vendor_value(a.cText(product), C.uint32_t(tag), a.cText(name))
+	cProduct, cName := a.cText(product), a.cText(name)
+	if a.err != nil {
+		return 0, false
+	}
+	value := C.kmip_vendor_value(cProduct, C.uint32_t(tag), cName)
 	return uint32(value), value != 0
 }

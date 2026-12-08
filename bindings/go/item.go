@@ -7,6 +7,9 @@ package kmipkit
 import "C"
 
 import (
+	"encoding/json"
+	"fmt"
+	"strconv"
 	"time"
 	"unsafe"
 )
@@ -127,7 +130,11 @@ func NameReference(tag Tag, text string) *Item {
 func UniqueIdentifierItem(tag Tag, text string, version Version) (*Item, error) {
 	a := newArena()
 	defer a.free()
-	item := C.kmip_item_unique_identifier(C.uint32_t(tag), a.cText(text), C.uint32_t(version))
+	c := a.cText(text)
+	if a.err != nil {
+		return nil, a.err
+	}
+	item := C.kmip_item_unique_identifier(C.uint32_t(tag), c, C.uint32_t(version))
 	if item == nil {
 		return nil, argumentError("no identifier of tag %v in version %v", tag, version)
 	}
@@ -306,12 +313,31 @@ func (i *Item) String() string {
 	}
 	a := newArena()
 	defer a.free()
-	item := a.ownedItem(i)
+	// Freed (and erased) with the arena, even if it could not be built
+	// whole.
+	item := a.item(i)
 	if a.err != nil {
 		return "<" + a.err.Error() + ">"
 	}
 	return takeText(C.kmip_item_describe(item))
 }
+
+// GoString is String, for %#v: the fields would show the bytes.
+func (i Item) GoString() string { return i.String() }
+
+// Format writes String whatever the verb (%q quotes it), for an Item and
+// an *Item alike: printing the fields would show the bytes.
+func (i Item) Format(f fmt.State, verb rune) {
+	text := i.String()
+	if verb == 'q' {
+		text = strconv.Quote(text)
+	}
+	_, _ = f.Write([]byte(text))
+}
+
+// MarshalJSON is String as a JSON string: encoding/json would write the
+// bytes otherwise.
+func (i Item) MarshalJSON() ([]byte, error) { return json.Marshal(i.String()) }
 
 // ---------------------------------------------------------------------------
 // Crossing to C and back
@@ -456,7 +482,7 @@ func getItem(item *C.kmip_item) *Item {
 	case ItemTypeTextString, ItemTypeIdentifier, ItemTypeReference, ItemTypeNameReference:
 		text := C.kmip_item_get_text(item)
 		if text.data != nil {
-			out.Text = C.GoStringN((*C.char)(unsafe.Pointer(text.data)), C.int(text.len))
+			out.Text = string(unsafe.Slice((*byte)(unsafe.Pointer(text.data)), int(text.len)))
 		}
 	case ItemTypeByteString, ItemTypeBigInteger:
 		out.Bytes = nonNil(getBytes(C.kmip_item_get_bytes(item)))

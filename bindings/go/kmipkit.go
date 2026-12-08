@@ -225,7 +225,7 @@ func takeBuffer(buffer *C.kmip_buffer) []byte {
 	if buffer.data == nil {
 		return nil
 	}
-	return C.GoBytes(unsafe.Pointer(buffer.data), C.int(buffer.len))
+	return goBytes(unsafe.Pointer(buffer.data), buffer.len)
 }
 
 // LibraryVersion is the version of the C library ("0.1.0").

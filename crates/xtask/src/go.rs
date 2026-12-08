@@ -720,14 +720,23 @@ fn operations_file(operations: &[Operation], spec: &Spec, names: &Names) -> Resu
              \treturn response, nil\n\
              }}"
         );
-        constants.push((constant, response_type.clone()));
+        constants.push((constant, request_type.clone(), response_type.clone()));
     }
+    out.push_str(
+        "\n// NewRequest is an empty request of the operation, or nil if the\n\
+         // library does not have it.\n\
+         func NewRequest(operation Operation) Request {\n\tswitch operation {\n",
+    );
+    for (constant, request, _) in &constants {
+        let _ = writeln!(out, "\tcase {constant}:\n\t\treturn new({request})");
+    }
+    out.push_str("\t}\n\treturn nil\n}\n");
     out.push_str(
         "\n// NewResponse is an empty response of the operation, or nil if the\n\
          // library does not have it.\n\
          func NewResponse(operation Operation) Response {\n\tswitch operation {\n",
     );
-    for (constant, response) in &constants {
+    for (constant, _, response) in &constants {
         let _ = writeln!(out, "\tcase {constant}:\n\t\treturn new({response})");
     }
     out.push_str("\t}\n\treturn nil\n}\n");

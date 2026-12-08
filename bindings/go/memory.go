@@ -10,6 +10,7 @@ import "C"
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"unsafe"
 )
 
@@ -70,8 +71,26 @@ func (a *arena) free() {
 	*a = arena{}
 }
 
-// cText is a C copy of text, with its zero byte.
+// cText is a C copy of text, with its zero byte. A text with a zero byte
+// of its own cannot be carried by C, which would end it there: the call
+// fails (the text is not quoted, it may be a password) instead of sending
+// a shorter one.
 func (a *arena) cText(text string) *C.char {
+	if strings.IndexByte(text, 0) >= 0 {
+		a.fail(argumentError("a text holds a zero byte, which C cannot carry"))
+		text = ""
+	}
+	return a.cTextUnchecked(text)
+}
+
+// cMessage is cText for a message the library only shows (an error of a
+// transport, a refusal of a handler): a zero byte becomes U+FFFD instead
+// of failing.
+func (a *arena) cMessage(text string) *C.char {
+	return a.cTextUnchecked(strings.ReplaceAll(text, "\x00", "\uFFFD"))
+}
+
+func (a *arena) cTextUnchecked(text string) *C.char {
 	pointer := a.alloc(C.size_t(len(text) + 1))
 	copy(unsafe.Slice((*byte)(pointer), len(text)), text)
 	return (*C.char)(pointer)
@@ -243,7 +262,16 @@ func getBytes(bytes C.kmip_bytes) []byte {
 	if bytes.len == 0 {
 		return []byte{}
 	}
-	return C.GoBytes(unsafe.Pointer(bytes.data), C.int(bytes.len))
+	return goBytes(unsafe.Pointer(bytes.data), bytes.len)
+}
+
+// goBytes is a Go copy of length bytes of C memory. C.GoBytes takes a C
+// int, which would be wrong from 2 GiB.
+func goBytes(pointer unsafe.Pointer, length C.size_t) []byte {
+	if pointer == nil {
+		return nil
+	}
+	return append([]byte{}, unsafe.Slice((*byte)(pointer), int(length))...)
 }
 
 func getBytesList(list C.kmip_bytes_list) [][]byte {
@@ -367,22 +395,52 @@ func getU32List[T ~uint32](list C.kmip_u32_list) []T {
 // Values of the fields
 // ---------------------------------------------------------------------------
 
+// redacted is what a secret prints as.
+const redacted = "<redacted>"
+
 // Secret is bytes that may be a key, a password or data to protect. It
-// prints as <redacted> whatever the verb, and Wipe overwrites it with zeros.
-// It is a []byte: it is read, sliced and given as one.
+// prints as <redacted> whatever the verb, encodes in JSON and as text as
+// "<redacted>" too, and Wipe overwrites it with zeros. It is a []byte: it
+// is read, sliced and given as one ([]byte(secret) for the bytes).
 type Secret []byte
 
 // String is "<redacted>": a secret is not printed.
-func (s Secret) String() string { return "<redacted>" }
+func (s Secret) String() string { return redacted }
 
 // GoString is "<redacted>" too, for %#v.
-func (s Secret) GoString() string { return "<redacted>" }
+func (s Secret) GoString() string { return redacted }
 
 // Format writes "<redacted>" whatever the verb (%x and %d included).
-func (s Secret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("<redacted>")) }
+func (s Secret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+
+// MarshalJSON is "<redacted>" as a JSON string: encoding/json would give
+// the bytes in base64 otherwise.
+func (s Secret) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+
+// MarshalText is "<redacted>", for the encoders that write text.
+func (s Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 
 // Wipe overwrites the bytes with zeros.
 func (s Secret) Wipe() { clear(s) }
+
+// SecretText is a password: a string that prints, and encodes in JSON and
+// as text, as "<redacted>" whatever the verb. string(text) is the text.
+type SecretText string
+
+// String is "<redacted>": a password is not printed.
+func (s SecretText) String() string { return redacted }
+
+// GoString is "<redacted>" too, for %#v.
+func (s SecretText) GoString() string { return redacted }
+
+// Format writes "<redacted>" whatever the verb.
+func (s SecretText) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+
+// MarshalJSON is "<redacted>" as a JSON string.
+func (s SecretText) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+
+// MarshalText is "<redacted>".
+func (s SecretText) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 
 // IDKind is the form of an identifier.
 type IDKind uint32

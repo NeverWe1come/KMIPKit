@@ -1,9 +1,16 @@
 /*
  * The C side of the functions the library calls back (a trace, a
  * transport, a handler, the completion of an asynchronous request). Each
- * receives as its `user` a cgo.Handle of the Go value it is for, carried as
- * an integer: no Go pointer is ever given to C. The functions are in
- * shim.c; they call the Go functions of callbacks.go.
+ * receives as its `user` a cgo.Handle of the Go value it is for: no Go
+ * pointer is ever given to C. The functions are in shim.c; they call the Go
+ * functions of callbacks.go.
+ *
+ * On the Go side a handle is always an integer (uintptr_t), never a
+ * pointer: a small integer in a pointer-typed Go variable or structure is
+ * what Go's runtime stops the program for ("invalid pointer found on
+ * stack") when it copies a stack or collects. So the handle becomes the
+ * `void *user` of the library only here, in C: the functions below take it
+ * as an integer and make the call, or fill the structure, that holds it.
  */
 
 #ifndef KMIPKIT_GO_SHIM_H
@@ -13,8 +20,19 @@
 
 #include "kmipkit.h"
 
-/* A cgo.Handle as the `user` pointer of a callback. */
-void *kmipkit_go_user(uintptr_t handle);
+/* options->trace and options->trace_user: the trace of handle. */
+void kmipkit_go_options_trace(kmip_options *options, uintptr_t handle);
+
+/* kmip_client_set_trace with the trace of handle; 0: no trace. */
+kmip_status kmipkit_go_set_trace(kmip_client *client, uintptr_t handle, kmip_error **error);
+
+/* kmip_client_over with the transport of handle. */
+kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_client **client,
+                                   kmip_error **error);
+
+/* Fills handler with the handler of handle, with the functions asked for. */
+void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int on_notify,
+                        int on_query);
 
 void kmipkit_go_trace(void *user, const kmip_event *event);
 
@@ -28,6 +46,13 @@ uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint
                              kmip_query_response *response, kmip_refusal *refusal);
 
 #ifndef KMIP_NO_ASYNC
+/* kmip_async_send_with and kmip_async_batch_send, answered to handle. */
+kmip_status kmipkit_go_async_send(const kmip_async_pool *pool, uint32_t operation,
+                                  const void *request, const kmip_call *call, uintptr_t handle,
+                                  kmip_error **error);
+kmip_status kmipkit_go_async_batch_send(const kmip_async_pool *pool, kmip_batch *batch,
+                                        uintptr_t handle, kmip_error **error);
+
 void kmipkit_go_completion(void *user, kmip_status status, const void *response,
                            const kmip_error *error);
 void kmipkit_go_batch_completion(void *user, kmip_status status,

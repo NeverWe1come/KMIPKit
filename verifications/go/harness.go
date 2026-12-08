@@ -142,7 +142,7 @@ func connect(t transport, version kmipkit.Version, w way) (*kmipkit.Client, erro
 			os.Exit(1)
 		}
 		options.PKCS12 = archive
-		options.PKCS12Password = option("pkcs12-password")
+		options.PKCS12Password = kmipkit.SecretText(option("pkcs12-password"))
 	}
 	if option("timeout") != "" {
 		options.Timeout = time.Duration(numberOption("timeout", 30, 86400, "a number of seconds")) * time.Second
@@ -173,7 +173,7 @@ func connect(t transport, version kmipkit.Version, w way) (*kmipkit.Client, erro
 	}
 	if option("username") != "" {
 		options.Username = option("username")
-		options.Password = option("password")
+		options.Password = kmipkit.SecretText(option("password"))
 	}
 	return kmipkit.Connect(options)
 }

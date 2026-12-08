@@ -10,6 +10,7 @@ import "C"
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"runtime/cgo"
 	"sync"
@@ -56,13 +57,14 @@ func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 	a := newArena()
 	defer a.free()
 	c, trace := a.options(options)
+	cSize := a.count("the size of the pool", size)
 	if a.err != nil {
 		deleteHandle(trace)
 		return nil, a.err
 	}
 	var pool *C.kmip_async_pool
 	var failure *C.kmip_error
-	if status := C.kmip_async_pool_new(c, C.size_t(size), &pool, &failure); status != C.KMIP_STATUS_OK {
+	if status := C.kmip_async_pool_new(c, cSize, &pool, &failure); status != C.KMIP_STATUS_OK {
 		deleteHandle(trace)
 		return nil, newError(status, failure)
 	}
@@ -143,7 +145,35 @@ type Pending struct {
 	// ended exclusive: an abandoned Pending's response is not written.
 	mu        sync.Mutex
 	abandoned bool
+	completed bool
 }
+
+// String names the operation and says how it went. The request and the
+// response are not printed: fmt would print what they hold without their
+// methods under a verb that does not suit a pointer (%s), which would show
+// their secrets; they are printed on their own.
+func (p *Pending) String() string {
+	if p == nil {
+		return "<nil>"
+	}
+	what := "batch"
+	if p.Request != nil {
+		what = describeOperation(p.Request)
+	}
+	if p.Results != nil {
+		what += ", " + p.Results.String()
+	}
+	if p.Err != nil {
+		return fmt.Sprintf("Pending{%s, failed: %v}", what, p.Err)
+	}
+	return fmt.Sprintf("Pending{%s}", what)
+}
+
+// GoString is String, for %#v.
+func (p *Pending) GoString() string { return p.String() }
+
+// Format writes String whatever the verb.
+func (p *Pending) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(p.String())) }
 
 // complete writes the answer, unless the Pending was abandoned, and
 // delivers it.
@@ -158,6 +188,7 @@ func (p *Pending) complete(write func()) {
 			}()
 			write()
 		}()
+		p.completed = true
 	}
 	p.mu.Unlock()
 	// Done is buffered (Go asks for it): this does not block the thread of
@@ -168,10 +199,16 @@ func (p *Pending) complete(write func()) {
 	}
 }
 
-func (p *Pending) abandon() {
+// abandon makes sure the answer is not written, unless it already was:
+// true then.
+func (p *Pending) abandon() bool {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.completed {
+		return true
+	}
 	p.abandoned = true
-	p.mu.Unlock()
+	return false
 }
 
 func pendingChannel(done chan *Pending) chan *Pending {
@@ -207,8 +244,8 @@ func (p *AsyncPool) Go(request Request, response Response, options *CallOptions,
 		}
 		handle := cgo.NewHandle(pending)
 		var failure *C.kmip_error
-		status := C.kmip_async_send_with(pool, C.uint32_t(request.Op()), r, call,
-			C.kmip_completion(C.kmipkit_go_completion), C.kmipkit_go_user(C.uintptr_t(handle)), &failure)
+		status := C.kmipkit_go_async_send(pool, C.uint32_t(request.Op()), r, call,
+			C.uintptr_t(handle), &failure)
 		if status != C.KMIP_STATUS_OK {
 			// The completion function is never called then.
 			handle.Delete()
@@ -231,7 +268,12 @@ func wait(ctx context.Context, pending *Pending) error {
 	case <-pending.Done:
 		return pending.Err
 	case <-ctx.Done():
-		pending.abandon()
+		if pending.abandon() {
+			// The answer arrived as the context ended, and was written:
+			// it is the result, so that a written response is never
+			// reported as abandoned.
+			return pending.Err
+		}
 		return ctx.Err()
 	}
 }
@@ -274,8 +316,7 @@ func (p *AsyncPool) GoBatch(batch *Batch, done chan *Pending) (*Pending, error) 
 		pending.batch = sent
 		handle := cgo.NewHandle(pending)
 		var failure *C.kmip_error
-		status := C.kmip_async_batch_send(pool, cBatch,
-			C.kmip_batch_completion(C.kmipkit_go_batch_completion), C.kmipkit_go_user(C.uintptr_t(handle)), &failure)
+		status := C.kmipkit_go_async_batch_send(pool, cBatch, C.uintptr_t(handle), &failure)
 		if status != C.KMIP_STATUS_OK {
 			handle.Delete()
 			return newError(status, failure)

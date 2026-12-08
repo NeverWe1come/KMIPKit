@@ -7,6 +7,8 @@ import "C"
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 )
 
 // Batch is several operations to send in one message. Each request is
@@ -54,12 +56,60 @@ func (b *Batch) Add(request Request, response Response) Receipt {
 // Len is how many requests the batch has.
 func (b *Batch) Len() int { return len(b.entries) }
 
+// String names the operations of the batch. Its requests and responses
+// are not printed: fmt prints what a structure holds without the methods
+// of its values under a verb that does not suit them (%s of a pointer),
+// which would show their secrets.
+func (b Batch) String() string {
+	operations := make([]string, len(b.entries))
+	for n, entry := range b.entries {
+		operations[n] = describeOperation(entry.request)
+	}
+	return fmt.Sprintf("Batch%v", operations)
+}
+
+// GoString is String, for %#v.
+func (b Batch) GoString() string { return b.String() }
+
+// Format writes String whatever the verb.
+func (b Batch) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(b.String())) }
+
+// describeOperation is the operation of a request, for String.
+func describeOperation(request Request) string {
+	if isNil(request) {
+		return "<nil>"
+	}
+	return request.Op().String()
+}
+
 // BatchResults are the results of a batch that was sent: the responses
 // given to Add are filled, and Err says how each request went.
 type BatchResults struct {
 	errs []error
 	raw  map[Encoding]Secret
 }
+
+// String says how many requests the batch had and how many failed; the
+// messages, which may hold keys, are never printed (Raw gives them).
+func (r BatchResults) String() string {
+	failed := 0
+	for _, err := range r.errs {
+		if err != nil {
+			failed++
+		}
+	}
+	return fmt.Sprintf("BatchResults{%d requests, %d failed}", len(r.errs), failed)
+}
+
+// GoString is String, for %#v.
+func (r BatchResults) GoString() string { return r.String() }
+
+// Format writes String whatever the verb (%+v and %#v included), which
+// would otherwise print the raw messages.
+func (r BatchResults) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(r.String())) }
+
+// MarshalJSON is String as a JSON string.
+func (r BatchResults) MarshalJSON() ([]byte, error) { return json.Marshal(r.String()) }
 
 // Len is how many requests the batch had.
 func (r *BatchResults) Len() int { return len(r.errs) }

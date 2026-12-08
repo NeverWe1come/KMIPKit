@@ -32,15 +32,15 @@ func goExchange(user C.uintptr_t, request *C.uint8_t, length C.size_t, reply *C.
 	defer a.free()
 	defer func() {
 		if failure := recover(); failure != nil {
-			C.kmip_reply_fail(reply, a.cText(fmt.Sprint("the transport panicked: ", failure)))
+			C.kmip_reply_fail(reply, a.cMessage(fmt.Sprint("the transport panicked: ", failure)))
 		}
 	}()
 	transport := cgo.Handle(user).Value().(Transport)
-	message := C.GoBytes(unsafe.Pointer(request), C.int(length))
+	message := goBytes(unsafe.Pointer(request), length)
 	response, err := transport.Exchange(message)
 	clear(message)
 	if err != nil {
-		C.kmip_reply_fail(reply, a.cText(err.Error()))
+		C.kmip_reply_fail(reply, a.cMessage(err.Error()))
 		return
 	}
 	bytes := a.bytes(nonNil(response))
@@ -64,7 +64,7 @@ func refuse(refusal *C.kmip_refusal, state *handlerState, r *Refusal) C.uint32_t
 	}
 	if r.Message != "" {
 		a := state.keep()
-		C.kmip_refusal_set_message(refusal, a.cText(r.Message))
+		C.kmip_refusal_set_message(refusal, a.cMessage(r.Message))
 	}
 	reason := r.Reason
 	if reason == 0 {
@@ -86,6 +86,7 @@ func recovered(refusal *C.kmip_refusal, state *handlerState, reason *C.uint32_t)
 //export goOnPut
 func goOnPut(user C.uintptr_t, request *C.kmip_put_request, refusal *C.kmip_refusal) (reason C.uint32_t) {
 	state := cgo.Handle(user).Value().(*handlerState)
+	state.begin()
 	defer recovered(refusal, state, &reason)
 	put := new(PutRequest)
 	put.fromC(unsafe.Pointer(request))
@@ -95,6 +96,7 @@ func goOnPut(user C.uintptr_t, request *C.kmip_put_request, refusal *C.kmip_refu
 //export goOnNotify
 func goOnNotify(user C.uintptr_t, request *C.kmip_notify_request, refusal *C.kmip_refusal) (reason C.uint32_t) {
 	state := cgo.Handle(user).Value().(*handlerState)
+	state.begin()
 	defer recovered(refusal, state, &reason)
 	notify := new(NotifyRequest)
 	notify.fromC(unsafe.Pointer(request))
@@ -105,6 +107,7 @@ func goOnNotify(user C.uintptr_t, request *C.kmip_notify_request, refusal *C.kmi
 func goOnQuery(user C.uintptr_t, request *C.kmip_query_request, version C.uint32_t,
 	response *C.kmip_query_response, refusal *C.kmip_refusal) (reason C.uint32_t) {
 	state := cgo.Handle(user).Value().(*handlerState)
+	state.begin()
 	defer recovered(refusal, state, &reason)
 	query := new(QueryRequest)
 	query.fromC(unsafe.Pointer(request))
@@ -114,10 +117,19 @@ func goOnQuery(user C.uintptr_t, request *C.kmip_query_request, version C.uint32
 		return refuse(refusal, state, r)
 	}
 	// The answer is written back where the library left its own, in memory
-	// that lives until the serving ends (the library reads it after this
-	// function returns).
+	// that lives until the next call of the handler or the end of the
+	// serving (the library reads it after this function returns). An answer
+	// that cannot be written is refused, not sent half written.
+	a := state.keep()
+	written := (*C.kmip_query_response)(answer.toC(a))
+	if a.err != nil {
+		return refuse(refusal, state, &Refusal{
+			Reason:  ResultReasonGeneralFailure,
+			Message: "the answer of OnQuery cannot be written: " + a.err.Error(),
+		})
+	}
 	owner := response.owner
-	*response = *(*C.kmip_query_response)(answer.toC(state.keep()))
+	*response = *written
 	response.owner = owner
 	return 0
 }

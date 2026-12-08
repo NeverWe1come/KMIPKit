@@ -93,11 +93,13 @@ const (
 type Retry struct {
 	// Attempts is how many times more, at most. 0: never.
 	Attempts uint32
-	// Delay is how long to wait before the first.
+	// Delay is how long to wait before the first. Under a millisecond
+	// counts as one; negative is refused.
 	Delay time.Duration
 	// Backoff is by how much the wait is multiplied each time. 0: 2.
 	Backoff uint32
-	// MaxDelay is the longest wait. 0: 30 s.
+	// MaxDelay is the longest wait. 0: 30 s. Under a millisecond counts as
+	// one; negative is refused.
 	MaxDelay time.Duration
 	// Also are operations to repeat besides the ones that only read.
 	Also []Operation
@@ -176,8 +178,9 @@ type Options struct {
 	KeyPEM Secret
 	// PKCS12 is the client's certificate and key as a PKCS #12 archive.
 	PKCS12 Secret
-	// PKCS12Password is the password of the archive.
-	PKCS12Password string
+	// PKCS12Password is the password of the archive. It prints as
+	// <redacted>.
+	PKCS12Password SecretText
 	// ServerName is the name the server's certificate must have, if not Host.
 	ServerName string
 	// InsecureSkipVerification does not verify the server's certificate.
@@ -205,17 +208,18 @@ type Options struct {
 	// default; negative: for ever.
 	ConnectTimeout time.Duration
 	// MaxMessageSize is the largest message accepted, in bytes. 0: the
-	// default.
+	// default; negative is refused.
 	MaxMessageSize int
-	// MaxDepth is the deepest nesting accepted. 0: the default.
+	// MaxDepth is the deepest nesting accepted. 0: the default; negative
+	// is refused.
 	MaxDepth int
 	// PoolWait is how long a pool makes a caller wait for a connection. 0:
 	// the default; negative: for ever.
 	PoolWait time.Duration
 	// Username is the Username of a credential sent with every request.
 	Username string
-	// Password is its Password.
-	Password string
+	// Password is its Password. It prints as <redacted>.
+	Password SecretText
 	// Vendors are the products the server is.
 	Vendors []Vendor
 	// ExtensionNames says how a vendor's items are written in JSON and XML.
@@ -251,6 +255,39 @@ func milliseconds(d time.Duration) C.int64_t {
 	return C.int64_t(d.Milliseconds())
 }
 
+// delay is a wait of a Retry in milliseconds (retryMilliseconds).
+func (a *arena) delay(name string, d time.Duration) C.uint64_t {
+	ms, err := retryMilliseconds(name, d)
+	if err != nil {
+		a.fail(err)
+	}
+	return C.uint64_t(ms)
+}
+
+// retryMilliseconds is a wait of a Retry in milliseconds: 0 is 0 (for
+// MaxDelay: the default, 30 s), under a millisecond is rounded up to one,
+// as for the timeouts, so that a short wait is not read as none (or as the
+// default), and a negative one is refused.
+func retryMilliseconds(name string, d time.Duration) (uint64, error) {
+	switch {
+	case d < 0:
+		return 0, argumentError("%s is negative (%v)", name, d)
+	case d > 0 && d < time.Millisecond:
+		return 1, nil
+	}
+	return uint64(d.Milliseconds()), nil
+}
+
+// count is a size or a number the library takes as a size_t: a negative
+// one is refused instead of becoming a huge one.
+func (a *arena) count(name string, n int) C.size_t {
+	if n < 0 {
+		a.fail(argumentError("%s is negative (%d)", name, n))
+		return 0
+	}
+	return C.size_t(n)
+}
+
 func (a *arena) vendor(vendor Vendor) C.kmip_vendor {
 	return C.kmip_vendor{
 		product:   a.cText(vendor.Product),
@@ -280,7 +317,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.certificate_pem = a.bytes(options.CertificatePEM)
 	c.key_pem = a.bytes(options.KeyPEM)
 	c.pkcs12 = a.bytes(options.PKCS12)
-	c.pkcs12_password = a.cTextOrNil(options.PKCS12Password)
+	c.pkcs12_password = a.cTextOrNil(string(options.PKCS12Password))
 	c.server_name = a.cTextOrNil(options.ServerName)
 	c.insecure_skip_verification = C.bool(options.InsecureSkipVerification)
 	c.cipher_list = a.cTextOrNil(options.CipherList)
@@ -292,11 +329,11 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.versions = u32List(a, options.Versions)
 	c.timeout_ms = milliseconds(options.Timeout)
 	c.connect_timeout_ms = milliseconds(options.ConnectTimeout)
-	c.max_message_size = C.size_t(options.MaxMessageSize)
-	c.max_depth = C.size_t(options.MaxDepth)
+	c.max_message_size = a.count("Options.MaxMessageSize", options.MaxMessageSize)
+	c.max_depth = a.count("Options.MaxDepth", options.MaxDepth)
 	c.pool_wait_ms = milliseconds(options.PoolWait)
 	c.username = a.cTextOrNil(options.Username)
-	c.password = a.cTextOrNil(options.Password)
+	c.password = a.cTextOrNil(string(options.Password))
 	if options.Vendors != nil {
 		first, vendors := cArray[C.kmip_vendor](a, len(options.Vendors))
 		for n, vendor := range options.Vendors {
@@ -310,9 +347,9 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	if retry := options.Retry; retry != nil {
 		r := (*C.kmip_retry)(a.alloc(C.sizeof_kmip_retry))
 		r.attempts = C.uint32_t(retry.Attempts)
-		r.delay_ms = C.uint64_t(max(retry.Delay.Milliseconds(), 0))
+		r.delay_ms = a.delay("Retry.Delay", retry.Delay)
 		r.backoff = C.uint32_t(retry.Backoff)
-		r.max_delay_ms = C.uint64_t(max(retry.MaxDelay.Milliseconds(), 0))
+		r.max_delay_ms = a.delay("Retry.MaxDelay", retry.MaxDelay)
 		r.also = u32List(a, retry.Also)
 		c.retry = r
 	}
@@ -320,8 +357,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	var trace cgo.Handle
 	if options.Trace != nil {
 		trace = cgo.NewHandle(options.Trace)
-		c.trace = C.kmip_trace_function(C.kmipkit_go_trace)
-		c.trace_user = C.kmipkit_go_user(C.uintptr_t(trace))
+		C.kmipkit_go_options_trace(c, C.uintptr_t(trace))
 	}
 	return c, trace
 }

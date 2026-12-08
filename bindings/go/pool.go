@@ -64,13 +64,14 @@ func NewPool(options *Options, size int) (*Pool, error) {
 	a := newArena()
 	defer a.free()
 	c, trace := a.options(options)
+	cSize := a.count("the size of the pool", size)
 	if a.err != nil {
 		deleteHandle(trace)
 		return nil, a.err
 	}
 	var pool *C.kmip_pool
 	var failure *C.kmip_error
-	if status := C.kmip_pool_new(c, C.size_t(size), &pool, &failure); status != C.KMIP_STATUS_OK {
+	if status := C.kmip_pool_new(c, cSize, &pool, &failure); status != C.KMIP_STATUS_OK {
 		deleteHandle(trace)
 		return nil, newError(status, failure)
 	}

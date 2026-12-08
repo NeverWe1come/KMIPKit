@@ -1,16 +1,43 @@
 /*
  * The functions the library calls back, which call the Go functions of
- * callbacks.go with the handle they were given. They only cast: what the
- * library lends lives during the call, and the Go side copies what it keeps.
+ * callbacks.go with the handle they were given, and the functions that give
+ * the library a handle as its `user` pointer (shim.h says why that happens
+ * here and not in Go). They only cast: what the library lends lives during
+ * the call, and the Go side copies what it keeps.
  */
 
 #include "shim.h"
 
 #include "_cgo_export.h"
 
-void *kmipkit_go_user(uintptr_t handle)
+void kmipkit_go_options_trace(kmip_options *options, uintptr_t handle)
 {
-    return (void *)handle;
+    options->trace = kmipkit_go_trace;
+    options->trace_user = (void *)handle;
+}
+
+kmip_status kmipkit_go_set_trace(kmip_client *client, uintptr_t handle, kmip_error **error)
+{
+    if (handle == 0) {
+        return kmip_client_set_trace(client, NULL, NULL, error);
+    }
+    return kmip_client_set_trace(client, kmipkit_go_trace, (void *)handle, error);
+}
+
+kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_client **client,
+                                   kmip_error **error)
+{
+    kmip_transport transport = {(void *)handle, kmipkit_go_exchange, kmipkit_go_close};
+    return kmip_client_over(&transport, version, client, error);
+}
+
+void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int on_notify,
+                        int on_query)
+{
+    handler->user = (void *)handle;
+    handler->on_put = on_put ? kmipkit_go_on_put : NULL;
+    handler->on_notify = on_notify ? kmipkit_go_on_notify : NULL;
+    handler->on_query = on_query ? kmipkit_go_on_query : NULL;
 }
 
 void kmipkit_go_trace(void *user, const kmip_event *event)
@@ -46,6 +73,20 @@ uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint
 }
 
 #ifndef KMIP_NO_ASYNC
+kmip_status kmipkit_go_async_send(const kmip_async_pool *pool, uint32_t operation,
+                                  const void *request, const kmip_call *call, uintptr_t handle,
+                                  kmip_error **error)
+{
+    return kmip_async_send_with(pool, operation, request, call, kmipkit_go_completion,
+                                (void *)handle, error);
+}
+
+kmip_status kmipkit_go_async_batch_send(const kmip_async_pool *pool, kmip_batch *batch,
+                                        uintptr_t handle, kmip_error **error)
+{
+    return kmip_async_batch_send(pool, batch, kmipkit_go_batch_completion, (void *)handle, error);
+}
+
 void kmipkit_go_completion(void *user, kmip_status status, const void *response,
                            const kmip_error *error)
 {

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,23 +50,38 @@ const (
 	ServeEndRolesRestored ServeEnd = C.KMIP_SERVE_END_ROLES_RESTORED
 )
 
-// handlerState is a Handler while it serves, with the C memory its answers
-// are written in, which lives until the serving ends.
+// handlerState is a Handler while it serves, with the C memory its last
+// answer is written in. The library reads that memory after the function
+// returns, until the request is answered: until it calls a function of the
+// handler again, or the serving ends (kmip_handler in kmipkit.h). So each
+// call frees what the previous one kept, and the end of the serving frees
+// the last: a long Serve does not grow.
 type handlerState struct {
 	handler *Handler
 	arenas  []*arena
 }
 
+// liveHandlerArenas counts the arenas kept for handlers and not yet freed,
+// for the tests.
+var liveHandlerArenas atomic.Int64
+
+// begin starts a call of a function of the handler: what the previous call
+// kept is no longer read.
+func (s *handlerState) begin() { s.free() }
+
 func (s *handlerState) keep() *arena {
 	a := newArena()
 	s.arenas = append(s.arenas, a)
+	liveHandlerArenas.Add(1)
 	return a
 }
 
 func (s *handlerState) free() {
 	for _, a := range s.arenas {
 		a.free()
+		liveHandlerArenas.Add(-1)
 	}
+	s.arenas = s.arenas[:0]
 }
 
 // serving runs f with the C handler of h; what f's answers point to is
@@ -78,23 +94,25 @@ func serving(h *Handler, f func(handler *C.kmip_handler) error) error {
 	handle := cgo.NewHandle(state)
 	defer handle.Delete()
 	defer state.free()
-	c := C.kmip_handler{user: C.kmipkit_go_user(C.uintptr_t(handle))}
-	if h.OnPut != nil {
-		c.on_put = (*[0]byte)(C.kmipkit_go_on_put)
+	// In C memory, filled in C: the handle is never a pointer in Go.
+	a := newArena()
+	defer a.free()
+	c := (*C.kmip_handler)(a.alloc(C.sizeof_kmip_handler))
+	flag := func(set bool) C.int {
+		if set {
+			return 1
+		}
+		return 0
 	}
-	if h.OnNotify != nil {
-		c.on_notify = (*[0]byte)(C.kmipkit_go_on_notify)
-	}
-	if h.OnQuery != nil {
-		c.on_query = (*[0]byte)(C.kmipkit_go_on_query)
-	}
-	// c lives in Go memory and holds no Go pointer: it can be given to C.
-	return f(&c)
+	C.kmipkit_go_handler(c, C.uintptr_t(handle), flag(h.OnPut != nil), flag(h.OnNotify != nil), flag(h.OnQuery != nil))
+	return f(c)
 }
 
 // Serve exchanges roles with the server (Set Endpoint Role) and answers
 // what it sends over this same connection until it closes it or gives the
-// roles back.
+// roles back, or until the server says nothing for Options.Timeout, which
+// ends it with an error. The client is busy meanwhile: Close and the other
+// methods wait for Serve to return, which the library cannot interrupt.
 func (c *Client) Serve(h *Handler) (ServeEnd, error) {
 	var how C.uint32_t
 	err := c.with(func(client *C.kmip_client) error {
@@ -144,8 +162,9 @@ type ListenerOptions struct {
 	KeyPEM Secret
 	// PKCS12 is certificate and key as a PKCS #12 archive.
 	PKCS12 Secret
-	// PKCS12Password is the password of the archive.
-	PKCS12Password string
+	// PKCS12Password is the password of the archive. It prints as
+	// <redacted>.
+	PKCS12Password SecretText
 	// CAFile is a file with the CAs whose servers are accepted, PEM.
 	CAFile string
 	// CAPEM is the same, in memory.
@@ -162,9 +181,11 @@ type ListenerOptions struct {
 	// Timeout is how long to wait for a server to speak. 0: the default;
 	// negative: for ever.
 	Timeout time.Duration
-	// MaxMessageSize is the largest message accepted. 0: the default.
+	// MaxMessageSize is the largest message accepted. 0: the default;
+	// negative is refused.
 	MaxMessageSize int
-	// MaxDepth is the deepest nesting accepted. 0: the default.
+	// MaxDepth is the deepest nesting accepted. 0: the default; negative is
+	// refused.
 	MaxDepth int
 }
 
@@ -191,7 +212,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 	c.certificate_pem = a.bytes(options.CertificatePEM)
 	c.key_pem = a.bytes(options.KeyPEM)
 	c.pkcs12 = a.bytes(options.PKCS12)
-	c.pkcs12_password = a.cTextOrNil(options.PKCS12Password)
+	c.pkcs12_password = a.cTextOrNil(string(options.PKCS12Password))
 	c.ca_file = a.cTextOrNil(options.CAFile)
 	c.ca_pem = a.bytes(options.CAPEM)
 	c.insecure_accept_anyone = C.bool(options.InsecureAcceptAnyone)
@@ -199,8 +220,11 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 	c.https = C.bool(options.HTTPS)
 	c.https_path = a.cTextOrNil(options.HTTPSPath)
 	c.timeout_ms = milliseconds(options.Timeout)
-	c.max_message_size = C.size_t(options.MaxMessageSize)
-	c.max_depth = C.size_t(options.MaxDepth)
+	c.max_message_size = a.count("ListenerOptions.MaxMessageSize", options.MaxMessageSize)
+	c.max_depth = a.count("ListenerOptions.MaxDepth", options.MaxDepth)
+	if a.err != nil {
+		return nil, a.err
+	}
 	var listener *C.kmip_listener
 	var failure *C.kmip_error
 	if status := C.kmip_listener_bind(c, &listener, &failure); status != C.KMIP_STATUS_OK {
@@ -223,6 +247,7 @@ func (l *Listener) Port() uint16 {
 }
 
 // Accept waits for a server to connect and does the TLS handshake with it.
+// It waits for as long as no one connects; Close waits for it (see Close).
 func (l *Listener) Accept() (*Connection, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -239,8 +264,15 @@ func (l *Listener) Accept() (*Connection, error) {
 	return c, nil
 }
 
-// Close stops listening. It waits for an Accept in progress to return.
-// Closing twice does nothing.
+// Close stops listening. Closing twice does nothing.
+//
+// Close waits for an Accept in progress to return, and Accept returns only
+// when something connects to the port: the library has no way to
+// interrupt it (ListenerOptions.Timeout counts only once a server is
+// connected). A program that stops accepting stops calling Accept, or
+// wakes the Accept in progress by connecting to Port itself (a TCP
+// connection it closes at once: Accept then fails with the handshake),
+// before calling Close.
 func (l *Listener) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -295,7 +327,11 @@ func (c *Connection) PeerCertificate() []byte {
 }
 
 // Serve answers what the server sends until it closes the connection or
-// gives the roles back.
+// gives the roles back, or until the server says nothing for
+// ListenerOptions.Timeout (30 s by default; negative: for ever), which
+// ends it with an error. Close waits for it to return: the library has no
+// way to interrupt it, so the Timeout is how long a Serve can make a
+// Close wait.
 func (c *Connection) Serve(h *Handler) (ServeEnd, error) {
 	var how C.uint32_t
 	err := c.with(func(connection *C.kmip_connection) error {
@@ -310,7 +346,8 @@ func (c *Connection) Serve(h *Handler) (ServeEnd, error) {
 	return ServeEnd(how), err
 }
 
-// Close closes the connection. Closing twice does nothing.
+// Close closes the connection. Closing twice does nothing. It waits for a
+// Serve in progress to return (see Serve).
 func (c *Connection) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

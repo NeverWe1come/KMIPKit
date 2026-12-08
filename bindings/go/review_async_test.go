@@ -1,0 +1,101 @@
+//go:build !kmipkit_no_async
+
+package kmipkit_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// A context that ends while an AsyncPool call waits: either the answer
+// arrived first and is the result, or the call says the context ended and
+// the response is left as it was (docs/go.md).
+func TestAsyncContextEndsWhileWaiting(t *testing.T) {
+	s := needServer(t)
+	pool, err := kmipkit.NewAsyncPool(s.options(), 2)
+	if err != nil {
+		t.Fatalf("asynchronous pool: %v", err)
+	}
+	defer pool.Close()
+	ended, answered := 0, 0
+	for n := range 200 {
+		soon, cancel := context.WithTimeout(ctx, time.Duration(n%20)*20*time.Microsecond)
+		response := &kmipkit.DiscoverVersionsResponse{}
+		err := pool.Send(soon, serverCall, response)
+		cancel()
+		switch {
+		case err == nil:
+			answered++
+			expect(t, len(response.ProtocolVersions) > 0, "an answer is written")
+		case errors.Is(err, context.DeadlineExceeded):
+			ended++
+			expect(t, response.ProtocolVersions == nil, fmt.Sprintf("attempt %d: the context ended and the response was written", n))
+		default:
+			t.Fatalf("attempt %d: %v", n, err)
+		}
+	}
+	t.Logf("%d answered, %d ended first", answered, ended)
+	// The answers dropped did arrive, and nothing is left in flight.
+	deadline := time.Now().Add(10 * time.Second)
+	for pool.InFlight() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	expect(t, pool.InFlight() == 0, "nothing in flight")
+}
+
+// Close while requests are in flight, given from other goroutines: Close
+// waits for their answers, every request given is answered, and the
+// requests given after Close are refused.
+func TestAsyncCloseRacesInFlightCalls(t *testing.T) {
+	s := needServer(t)
+	pool, err := kmipkit.NewAsyncPool(s.options(), 2)
+	if err != nil {
+		t.Fatalf("asynchronous pool: %v", err)
+	}
+	var mu sync.Mutex
+	var given []*kmipkit.Pending
+	refused := 0
+	var senders sync.WaitGroup
+	started := make(chan struct{})
+	var once sync.Once
+	for range 3 {
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			for range 2000 {
+				done := make(chan *kmipkit.Pending, 1)
+				pending, err := pool.Go(serverCall, nil, nil, done)
+				once.Do(func() { close(started) })
+				mu.Lock()
+				if err != nil {
+					expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("after Close: ", err))
+					refused++
+					mu.Unlock()
+					return
+				}
+				given = append(given, pending)
+				mu.Unlock()
+			}
+		}()
+	}
+	<-started
+	expect(t, pool.Close() == nil, "close")
+	senders.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	for n, pending := range given {
+		select {
+		case answered := <-pending.Done:
+			expect(t, answered.Err == nil, fmt.Sprintf("request %d: %v", n, answered.Err))
+		default:
+			t.Fatalf("request %d was given and not answered when Close returned", n)
+		}
+	}
+	t.Logf("%d given before Close, %d senders refused after", len(given), refused)
+}

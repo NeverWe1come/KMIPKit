@@ -156,7 +156,9 @@ tables of the specification; nothing of KMIP is written by hand.
   is closed with `Close`, usually deferred. Closing twice does nothing.
   What is not closed is closed when the garbage collector frees it
   (`runtime.AddCleanup`): a safety net, not a plan, since nothing says when
-  the collector runs.
+  the collector runs. `Close` waits for a call in progress on the same
+  value, and three calls cannot be interrupted (the C ABI has no way to):
+  see [Closing what waits](#closing-what-waits).
 - **Goroutines.** A `Client` is one connection and carries one request at a
   time; goroutines that share one take turns. A `Pool` lends each goroutine
   a connection of its own. An `AsyncPool` takes requests from any number of
@@ -173,18 +175,48 @@ tables of the specification; nothing of KMIP is written by hand.
 - **What a request holds** is read when it is sent; the request can be
   changed and sent again. **What a response holds** is Go memory: it stays
   valid after the client is closed.
-- **Secrets.** Key material, plaintexts, passwords and private keys are of
-  type `kmipkit.Secret`, a `[]byte` that prints as `<redacted>` with every
-  verb of `fmt`. Every request and response has a `Wipe` method that
-  overwrites its secrets with zeros, because Go does not erase what it
-  collects. The library's own copies are erased by it, and the C copies the
-  binding makes for a call are erased before they are freed. The text of an
-  `Item` (`String`) shows its tag and type, never a value that may be
-  secret.
+- **Secrets.** Key material, plaintexts and private keys are of type
+  `kmipkit.Secret`, a `[]byte` that prints as `<redacted>` with every verb
+  of `fmt` and encodes as `"<redacted>"` with `encoding/json` (and as text);
+  `[]byte(secret)` is the bytes. The passwords of `Options` and
+  `ListenerOptions` (`Password`, `PKCS12Password`) are of type
+  `kmipkit.SecretText`, a `string` that does the same; `string(password)`
+  is the text. An `Item` and an `*Item` print, with every verb, and encode
+  in JSON as the library's description, which shows tags, types and values
+  but never a byte string, a big integer or a password. `BatchResults`,
+  `Batch` and `Pending` print a summary (the operations, how many failed),
+  never the messages or the requests and responses they hold: `fmt` prints
+  what a structure holds without the methods of its values under a verb
+  that does not suit them, which would show a secret. A test fills every
+  request and response with a secret by reflection and checks that none
+  shows with `%v %+v %#v %s %q %x %X %d`, `fmt.Sprint` or `json.Marshal`.
+  The other `[]byte` fields (IVs, correlation values, signatures, MAC
+  data) are not secrets, as in the Rust library. Every request and response
+  has a `Wipe` method that overwrites its secrets with zeros, because Go
+  does not erase what it collects. The library's own copies are erased by
+  it, and the C copies the binding makes for a call are erased before they
+  are freed.
+- **Texts and numbers that C cannot carry** are refused with
+  `StatusInvalidArgument`, nothing sent: a text with a zero byte (C would
+  end it there and send a shorter one; the error does not quote it, it may
+  be a password), a negative size (`MaxMessageSize`, `MaxDepth`, the size
+  of a pool) and a negative `Retry` delay. A duration under a millisecond
+  is one millisecond (timeouts and `Retry` delays alike), never none or the
+  default. The message of a `Refusal` or of a transport's error, only
+  shown, keeps a zero byte as U+FFFD.
+- **Nil.** The response given to `Send` may be `nil` when only the
+  success matters. A `nil` request, also a typed one (`(*GetRequest)(nil)`
+  given to `client.Get`), and a typed `nil` response are
+  `StatusInvalidArgument`, not a panic.
 - **cgo.** No Go pointer is kept by C: requests are copied into C memory for
   the call. The functions C calls back (a trace, a transport, a handler, the
   answer of the asynchronous pool) are reached through a `cgo.Handle`, which
-  is deleted when what holds it is closed.
+  is deleted when what holds it is closed. A handle is an integer, and is
+  never held in a pointer-typed Go value: `shim.c` takes it as a
+  `uintptr_t` and makes it the `void *` of C there (the runtime stops the
+  program on an "invalid pointer found on stack" otherwise, when it moves a
+  stack). The tests use each function that gives one while goroutines
+  collect garbage without pause and stacks grow.
 
 ## How the fields of an operation look in Go
 
@@ -369,6 +401,9 @@ attestation, ticket) to every request from then on.
 and response, as text with the secrets masked, of reconnections, attempts
 and failures. It is called on the goroutine that sends (for the
 asynchronous pool, on the pool's thread) and must not use the client.
+`SetTrace` on a client a pool lent lasts until it is given back, as
+everything set on it: the pool lends the connection again with its own
+`Options.Trace` (the Rust library's rule for a `PooledClient`).
 
 ```go
 func traced(options kmipkit.Options) (*kmipkit.Client, error) {
@@ -460,7 +495,10 @@ where a goroutine that waits is cheap, it is used two ways.
 the answer, and here the context is honoured **while waiting**: when it is
 done the call returns the context's error at once. The request is not taken
 back (the library cannot recall what it sent); its answer, when it comes,
-is dropped, and the response is left as it was.
+is dropped, and the response is left as it was. If the answer arrives as the
+context ends, whichever is first wins: a call that returns the context's
+error has not written the response, and a response that was written is
+returned as the result (`nil`, or the request's own error).
 
 **Started, and collected later**, as `net/rpc`'s `Client.Go`: `Go` returns
 a `*kmipkit.Pending` at once, and sends it on a channel when the answer
@@ -539,7 +577,29 @@ function refuses `Put` and `Notify` as not supported and gives the
 library's own answer to `Query`. `client.Serve(handler)` serves on the
 client's connection until the server gives the roles back.
 `kmipkit.Respond(handler, message)` answers one request message, for who
-carries the messages another way.
+carries the messages another way. What an `OnQuery` answers is kept in C
+memory until the next call of the handler (the library reads it after the
+function returns), so a long `Serve` does not grow; an answer that cannot
+be written in C is refused with General Failure rather than sent half
+written.
+
+### Closing what waits
+
+Three calls wait for the other side, and the C ABI has no function to
+interrupt them; `Close` on the same value waits for them to return:
+
+| Call | Returns when | `Close` that waits for it |
+|---|---|---|
+| `Listener.Accept` | something connects to the port | `Listener.Close` |
+| `Connection.Serve` | the server closes, gives the roles back, or says nothing for `ListenerOptions.Timeout` (30 s by default; negative: never) | `Connection.Close` |
+| `Client.Serve` | the same, with `Options.Timeout` | `Client.Close`, and every other method of the client |
+
+So the timeouts bound how long a `Serve` can make a `Close` wait: keep them
+finite where something must stop. `Accept` has no timeout
+(`ListenerOptions.Timeout` counts once a server is connected): a program
+that stops accepting stops calling `Accept`, or wakes the one in progress by
+connecting to `listener.Port()` itself and closing that connection at once
+(`Accept` then fails with the handshake), and then calls `Close`.
 
 ## Vendors' extensions
 
@@ -599,7 +659,7 @@ are always those of the C ABI under them:
 
 | File | What it has |
 |---|---|
-| `operations_gen.go` | The request and response structures of every operation, their conversion to and from the C structures, their `Wipe`, and the methods of the client, the pool and the asynchronous pool. |
+| `operations_gen.go` | The request and response structures of every operation, their conversion to and from the C structures, their `Wipe`, the methods of the client, the pool and the asynchronous pool, and `NewRequest` and `NewResponse`. |
 | `constants_gen.go` | `Tag`, every enumeration and mask as a type with its values, and vendors' tags and values. |
 | `hints_gen.go` | Every name of the C ABI (function, per-operation function, structure and field, constant) that has a Go counterpart, and that counterpart, found by rules (`crates/xtask/src/go_hints.rs`): what hints and messages are translated with. |
 
@@ -610,7 +670,7 @@ rest is written once for every operation:
 | File | What it has |
 |---|---|
 | `kmipkit.go` | `Status`, `*Error`. |
-| `memory.go` | The arena a call's C memory is taken from and erased and freed with; `ID`, `OperationData`, `Secret`. |
+| `memory.go` | The arena a call's C memory is taken from and erased and freed with; `ID`, `OperationData`, `Secret`, `SecretText`. |
 | `item.go`, `attributes.go` | `Item`, `Attributes`, encoding and decoding. |
 | `options.go` | `Options` and what it converts to. |
 | `client.go`, `pool.go`, `async.go`, `batch.go` | Sending: alone, from a pool, without waiting, in a batch. |
@@ -627,7 +687,12 @@ gofmt -l . && go vet ./...
 ```
 
 - Without a server: items in every type and encoding, attributes, names,
-  statuses, vendors, that secrets do not print; that every function of
+  statuses, vendors; that no secret prints or encodes, over every request
+  and response filled by reflection (`secrets_test.go`); texts with a zero
+  byte, nil requests and responses, negative sizes, `Retry` delays, that
+  `Item.String` frees what it builds (`review_test.go`,
+  `options_internal_test.go`); the handles C holds while goroutines collect
+  garbage and stacks grow (`gc_test.go`); that every function of
   `kmipkit.h` is called by the package or listed with the reason it needs
   no wrapper (`abi_test.go`); that hints show Go names (`hints_test.go`);
   that the blocks of Go of this page compile (`docs_test.go`).
@@ -637,8 +702,10 @@ gofmt -l . && go vet ./...
   `KMIPKIT_TEST_SERVER` names), over TLS and HTTPS, TTLV and
   JSON, KMIP 2.1 and 3.0: a key's life, every operation crossing to C and
   back, refusals, connection errors, batches, the pool from goroutines, the
-  asynchronous pool, a transport and a handler of Go, a listener, and that a
-  forgotten client is freed. Without cargo these tests are skipped and the
+  asynchronous pool (a context that ends while it waits, `Close` racing
+  calls in flight), a transport and a handler of Go, a listener, a long
+  `Serve` that does not grow, a `Serve` ended by its timeout, `SetTrace` on
+  a lent client, and that a forgotten client is freed. Without cargo these tests are skipped and the
   others run. The tests fail if they leave an object on the fake server.
 - The battery [`verifications/go`](../verifications/go/README.md) runs every
   check of the Rust battery against a real server with this package, and
