@@ -2,9 +2,10 @@
 
 The library is the one `KMIPKIT_LIBRARY` names or, if it names none, the one
 `cargo build -p kmipkit-ffi` leaves in `target/debug` of the repository.
-The servers are the fake KMIP server of the Rust tests
-(`crates/kmipkit/tests`) on loopback ports, started by a small Rust program
-(`tests/server`). Without cargo, the tests that need them are skipped.
+The servers are the fake KMIP servers of the Rust tests
+(`crates/kmipkit/tests`) on loopback ports, run by the workspace program
+`kmipkit-test-server` (`crates/kmipkit-test-server`), which the tests of every
+binding share. Without cargo, the tests that need them are skipped.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-TARGET = HERE.parent / "target"
 
 
 def _library_name() -> str:
@@ -67,7 +67,9 @@ class Servers:
         assert self.process.stdin is not None and self.process.stdout is not None
         self.process.stdin.write("stored\n")
         self.process.stdin.flush()
-        return int(self.process.stdout.readline())
+        stored, count = self.process.stdout.readline().split()
+        assert stored == "stored"
+        return int(count)
 
 
 @pytest.fixture(scope="session")
@@ -75,15 +77,14 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     cargo = _cargo()
     if cargo is None:
         pytest.skip("cargo is needed to build the test servers")
-    manifest = HERE / "server" / "Cargo.toml"
     subprocess.run(
-        [cargo, "build", "--quiet", "--manifest-path", str(manifest), "--target-dir", str(TARGET)],
-        check=True,
+        [cargo, "build", "--quiet", "--locked", "-p", "kmipkit-test-server"], cwd=ROOT, check=True
     )
     program = (
-        TARGET
+        ROOT
+        / "target"
         / "debug"
-        / ("kmipkit-python-test-server" + (".exe" if sys.platform == "win32" else ""))
+        / ("kmipkit-test-server" + (".exe" if sys.platform == "win32" else ""))
     )
     directory = tmp_path_factory.mktemp("servers")
     process = subprocess.Popen(
@@ -93,11 +94,12 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
         text=True,
     )
     assert process.stdout is not None
-    tls_port, https_port = (int(port) for port in process.stdout.readline().split())
+    ready, tls_port, https_port = process.stdout.readline().split()
+    assert ready == "ready"
     try:
         yield Servers(
-            tls_port,
-            https_port,
+            int(tls_port),
+            int(https_port),
             directory / "ca.pem",
             directory / "client.pem",
             directory / "client.key",
@@ -109,3 +111,5 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
         assert process.stdin is not None
         process.stdin.close()
         process.wait(timeout=30)
+        assert process.stdout is not None
+        process.stdout.close()

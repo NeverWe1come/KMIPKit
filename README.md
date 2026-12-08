@@ -23,8 +23,10 @@ versions **2.0**, **2.1** and **3.0** (draft).
   `kmipkit::aio`, on tokio, is an optional feature.
 - **Multi-language.** Rust first, and all of it from C: a C ABI with every
   operation, the same examples and the same verification of a server
-  ([docs/c-abi.md](docs/c-abi.md)). Java and Python bindings will follow,
-  built on it.
+  ([docs/c-abi.md](docs/c-abi.md)). On it, bindings for
+  [Java](docs/java.md), [Python](docs/python.md) and [Go](docs/go.md): each
+  one generated from the same source, with every operation, the same
+  examples and the same verification of a server.
 
 ## What it looks like
 
@@ -91,7 +93,7 @@ cargo run --example connect
 | `crates/kmipkit` | The Rust library. |
 | `crates/xtask` | Repository tooling: spec extraction, code generation, checks. |
 | `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
-| `bindings/` | Bindings for other languages, on the C ABI (planned). |
+| `bindings/` | The bindings for Java, Python and Go, on the C ABI. |
 | `verifications/` | Verifies what a KMIP server does and writes it as a report: one project per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification; the single source for generated code. |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor. |

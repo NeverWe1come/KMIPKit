@@ -1,9 +1,11 @@
 package kmipkit_test
 
-// The tests start the fake servers of the Rust tests (testserver/, the
-// ones the C ABI is tested against) on the loopback interface. They need
-// cargo to build it, or KMIPKIT_TEST_SERVER naming a built one; without
-// either, the tests that need a server are skipped and the others run.
+// The tests start the fake servers of the Rust tests (the workspace crate
+// crates/kmipkit-test-server, the ones the C ABI is tested against) on the
+// loopback interface. They build it with cargo (cargo build -p
+// kmipkit-test-server, into the workspace's target/), or use the program
+// KMIPKIT_TEST_SERVER names; without either, the tests that need a server
+// are skipped and the others run.
 
 import (
 	"bufio"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,17 +70,15 @@ func startServer() (*testServer, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
-	var cmd *exec.Cmd
-	if built := os.Getenv("KMIPKIT_TEST_SERVER"); built != "" {
-		cmd = exec.Command(built, dir)
-	} else {
-		cargo, err := exec.LookPath("cargo")
-		if err != nil {
-			return nil, "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+	program := os.Getenv("KMIPKIT_TEST_SERVER")
+	if program == "" {
+		built, why := buildServer()
+		if built == "" {
+			return nil, why
 		}
-		cmd = exec.Command(cargo, "run", "--quiet", "--locked", "--manifest-path",
-			filepath.Join("testserver", "Cargo.toml"), "--", dir)
+		program = built
 	}
+	cmd := exec.Command(program, dir)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -107,6 +108,36 @@ func startServer() (*testServer, string) {
 		out:       out,
 		cmd:       cmd,
 	}, ""
+}
+
+// buildServer builds the test server with cargo and returns its path, or
+// "" and why it could not.
+func buildServer() (string, string) {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		return "", "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		return "", err.Error()
+	}
+	build := exec.Command(cargo, "build", "--quiet", "--locked", "-p", "kmipkit-test-server")
+	build.Dir = root
+	build.Stderr = os.Stderr
+	if err := build.Run(); err != nil {
+		return "", "cargo build -p kmipkit-test-server: " + err.Error()
+	}
+	target := os.Getenv("CARGO_TARGET_DIR")
+	if target == "" {
+		target = filepath.Join(root, "target")
+	} else if !filepath.IsAbs(target) {
+		target = filepath.Join(root, target)
+	}
+	program := filepath.Join(target, "debug", "kmipkit-test-server")
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	return program, ""
 }
 
 // stored is how many objects the TLS server holds.

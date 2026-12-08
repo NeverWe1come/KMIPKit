@@ -193,6 +193,15 @@ def test_batch(servers: Servers, client: Client) -> None:
     assert servers.stored() == 0
 
 
+def test_pool_timeout_hint_names_the_option(servers: Servers) -> None:
+    with Pool(options(servers, pool_wait_ms=1), 1) as pool, pool.get():
+        with pytest.raises(kmipkit.PoolTimeout) as waited:
+            pool.get()
+        assert waited.value.hint is not None
+        assert "`Options.pool_wait_ms`" in waited.value.hint
+        assert "kmip_" not in waited.value.hint
+
+
 def test_pool(servers: Servers) -> None:
     with Pool(options(servers, pool_wait_ms=10_000), 2) as pool:
         assert pool.size == 2
@@ -443,9 +452,16 @@ def test_async_loop_closed_with_requests_in_flight(servers: Servers) -> None:
         return tasks
 
     tasks = loop.run_until_complete(start())
-    assert tasks
+    assert len(tasks) == 8
+    # What asyncio says of the tasks the closed loop can no longer finish.
+    reported: list[str] = []
+    loop.set_exception_handler(lambda _, context: reported.append(context["message"]))
     # The loop goes away while the answers are on their way: they are dropped.
     loop.close()
     pool.close()  # waits for every answer; none may crash or stay registered
     assert not aio._pending
+    assert not any(task.done() for task in tasks)
+    del tasks
     gc.collect()
+    # Nothing else went wrong: only the unfinished tasks are reported, once each.
+    assert reported == ["Task was destroyed but it is pending!"] * 8

@@ -100,8 +100,8 @@ jobs:
           uv pip install -e . pytest mypy
         env:
           PYTHON: ${{ matrix.python }}
-      # The tests start the fake servers of the Rust tests with a small
-      # Rust program (tests/server), which they build with cargo.
+      # The tests start the fake servers of the Rust tests with the
+      # workspace program kmipkit-test-server, which they build with cargo.
       - name: Test
         working-directory: bindings/python
         shell: bash

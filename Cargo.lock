@@ -217,6 +217,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-test-server"
+version = "0.1.0"
+dependencies = [
+ "kmipkit",
+ "openssl",
+]
+
+[[package]]
 name = "kmipkit-verify"
 version = "0.1.0"
 dependencies = [

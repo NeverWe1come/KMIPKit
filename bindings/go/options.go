@@ -330,15 +330,15 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 func getEvent(event *C.kmip_event) Event {
 	return Event{
 		Kind:     EventKind(event.kind),
-		Text:     goText(event.text),
+		Text:     inGo(goText(event.text)),
 		Message:  goText(event.message),
 		Elapsed:  time.Duration(event.elapsed_us) * time.Microsecond,
 		Host:     goText(event.host),
 		Port:     uint16(event.port),
 		Attempt:  uint32(event.attempt),
 		Attempts: uint32(event.attempts),
-		Error:    goText(event.error),
-		Hint:     goText(event.hint),
+		Error:    inGo(goText(event.error)),
+		Hint:     inGo(goText(event.hint)),
 	}
 }
 

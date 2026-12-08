@@ -53,6 +53,11 @@ accepted.
   function in `crates/kmipkit-ffi` with its test in `tests/c/abi.c`. The
   headers are generated: never edited
   ([decision 0019](docs/decisions/0019-the-c-abi.md)).
+- **What C can do, the bindings can do.** After `cargo xtask ffi`, run
+  `cargo xtask java`, `cargo xtask python` and `cargo xtask go`: an
+  operation or a constant reaches the three without writing a line. A new
+  function of the ABI gets its wrapper in each runtime, with its test
+  ([decision 0020](docs/decisions/0020-the-bindings.md)).
 - **What the client decides is a setting.** A timeout, a number of attempts,
   a size: if the value is the program's to choose, it has a reasonable
   default, a method on the builder, a row in

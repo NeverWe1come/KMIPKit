@@ -66,18 +66,22 @@ jobs:
         run: |
           echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
-      - name: Build the library
-        run: cargo build -p kmipkit-ffi --locked
+      # The tests start the fake servers of the Rust tests
+      # (crates/kmipkit-test-server); they build it themselves too, but here a
+      # failure to build it shows as such and not as a failed test.
+      - name: Build the library and the test server
+        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
       # Windows looks for the DLLs a library needs where the program (java,
       # the test server) is and in PATH, not next to the library.
       - name: Put OpenSSL in PATH
         if: runner.os == 'Windows'
         shell: bash
         run: echo 'C:\Program Files\OpenSSL\bin' >> "$GITHUB_PATH"
-      # The tests start the fake servers of the Rust tests with a small
-      # Rust program (bindings/java/test-server), which they build with
-      # cargo; the pom passes the library of target/debug to them.
+      # The pom picks the library of target/debug for the system
+      # (libkmipkit_c.so, libkmipkit_c.dylib, kmipkit_c.dll). bash on every
+      # system: PowerShell splits arguments such as -Da.b=c at the dot.
       - name: Lint, test, package
+        shell: bash
         run: mvn -B -ntp -f bindings/java/pom.xml install
 
   verifier:

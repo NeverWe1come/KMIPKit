@@ -270,6 +270,14 @@ Every error has `message`, `kind`, `hint` (what may fix it, or `None`),
 gives the kind, the message, the reason and the hint. The errors can be
 pickled.
 
+The library writes its messages and hints for C. Where they name something of
+the C ABI, the exception names what Python has instead: `kmip_locate` is
+`Client.locate`, `kmip_client_version` is `Client.version`,
+`kmip_options.pool_wait_ms` is `Options.pool_wait_ms`,
+`KMIP_UNREADABLE_ATTRIBUTES_KEEP` is `UnreadableAttributes.KEEP`. The table
+is generated (`_names.py`, below); a name Python has no equivalent of stays
+as it is. `kmipkit.errors.in_python` does the same to any text.
+
 ```python
 from kmipkit import Client, KmipError, ServerError
 from kmipkit.constants import ResultReason
@@ -531,7 +539,7 @@ def through(send: Callable[[bytes], bytes]) -> Client:
 ## How it is made
 
 Nothing of KMIP is written by hand in the package. `cargo xtask python`
-generates four modules of `bindings/python/src/kmipkit` from the C headers
+generates five modules of `bindings/python/src/kmipkit` from the C headers
 (which are generated themselves) and the tables of the specification:
 
 | Module | What it has | From |
@@ -540,6 +548,7 @@ generates four modules of `bindings/python/src/kmipkit` from the C headers
 | `constants.py` | `Tag`, every enumeration and mask, and the library's numbers (`Status`, `Encoding`, `Version`...). | `spec/`, `kmipkit.h` |
 | `vendors.py` | A class per vendor. | `vendors/` |
 | `operations.py` | The request and response dataclasses of every operation, and the methods of the client, the asynchronous pool and the batch. | the headers and `crates/kmipkit-ffi/src/generated.rs` |
+| `_names.py` | What Python calls each function, structure, field and constant of the headers, for the messages and hints of the library: a function is the public method that calls it (directly or through private helpers), a structure the class of the same name. | the headers and the modules written by hand |
 
 `cargo xtask python --check` fails if one of them is out of date. The rest
 (the client, items, errors, the conversion of a field to and from C) is
@@ -551,17 +560,19 @@ generated modules declare.
 ```bash
 cd bindings/python
 uv venv && uv pip install -e . pytest ruff mypy
-.venv/bin/pytest                    # builds the library and the test server with cargo if needed
+.venv/bin/pytest                    # builds the library and kmipkit-test-server with cargo if needed
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
 ```
 
 - `tests/test_offline.py`: every function of the C header is used by the
   package (or listed with the reason it needs no wrapper), the generated
   operations match the C structures, items in every type and encoding,
-  attributes, vendors, names, and that secrets are not printed.
+  attributes, vendors, names, that secrets are not printed, and that hints
+  name what Python has.
 - `tests/test_server.py`: the fake servers of the Rust tests
-  (`crates/kmipkit/tests`), started by a small Rust program
-  (`tests/server`), over TLS and HTTPS, TTLV and JSON, KMIP 2.1 and 3.0:
+  (`crates/kmipkit/tests`), run by the workspace program
+  `kmipkit-test-server` that the tests of every binding share, over TLS
+  and HTTPS, TTLV and JSON, KMIP 2.1 and 3.0:
   operations, refusals, batches, the pool from threads, the asynchronous pool,
   a transport and a handler of Python, a listener. Without `cargo` these tests
   are skipped.

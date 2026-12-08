@@ -73,7 +73,9 @@ func TestEveryABIFunctionIsUsed(t *testing.T) {
 			continue
 		}
 		seen[name] = true
-		called := regexp.MustCompile(`\b` + name + `\b`).MatchString(used)
+		// A call from Go (C.name) or from shim.c (name followed by "(");
+		// hints_gen.go has every name as text, which is no call.
+		called := regexp.MustCompile(`\bC\.` + name + `\b|\b` + name + `\(`).MatchString(used)
 		_, listed := noWrapper[name]
 		switch {
 		case called && listed:

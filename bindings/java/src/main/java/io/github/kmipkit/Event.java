@@ -59,8 +59,8 @@ public record Event(
             Short.toUnsignedInt(event.get(JAVA_SHORT, PORT)),
             event.get(JAVA_INT, ATTEMPT),
             event.get(JAVA_INT, ATTEMPTS),
-            Read.cText(event.get(ADDRESS, ERROR)),
-            Read.cText(event.get(ADDRESS, HINT)));
+            CNames.translate(Read.cText(event.get(ADDRESS, ERROR))),
+            CNames.translate(Read.cText(event.get(ADDRESS, HINT))));
     }
 
     /** The event in one line: {@link #text()}. */

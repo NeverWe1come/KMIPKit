@@ -1,0 +1,396 @@
+//! The names of the C ABI and their Go names, for `bindings/go/hints_gen.go`.
+//!
+//! The C library writes its hints and some of its messages with the names a
+//! C program knows (`kmip_locate`, `kmip_client_version`, `kmip_options.encoding`,
+//! `KMIP_ENCODING_JSON`). The Go binding shows the Go names instead. This table
+//! is how: every identifier of the three headers (functions, the
+//! per-operation functions, structures and their fields, constants) whose Go
+//! counterpart exists in the binding, found by rules, never listed by hand.
+//! What has no Go counterpart is left out, and stays as it is in a hint.
+//!
+//! The rules:
+//! - a per-operation function: `kmip_<op>` → `Client.<Op>`,
+//!   `kmip_async_<op>` → `AsyncPool.<Op>`, `kmip_batch_add_<op>` → `Batch.Add`,
+//!   `kmip_batch_get_<op>` → `BatchResults.Err`;
+//! - a structure `kmip_x` → the Go type `X` (or `XOptions`) if it exists, and
+//!   its field `f` → `X.F` (a field `f_ms` → `X.F`, a `time.Duration` in Go)
+//!   if the Go structure has it; a field with a `_` in its name is also
+//!   translated alone when every structure that has it agrees;
+//! - a function `kmip_x_m` of a structure `kmip_x` → the method `X.M`
+//!   (`_new` → `NewX`, `_free` → `X.Close`), a function `kmip_f` → the Go
+//!   function `F`, or else the one exported Go function that calls it;
+//! - a constant `KMIP_A_B` → the one Go constant whose name is the same
+//!   letters (`KMIP_ENCODING_JSON` → `EncodingJSON`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use crate::ffi::Operation;
+
+/// What the Go sources declare.
+#[derive(Default)]
+struct Go {
+    /// `Client.Version`, `Connect`...
+    functions: BTreeSet<String>,
+    /// The Go structures (a C structure is one of them, never a number).
+    structs: BTreeSet<String>,
+    /// Go structure → its exported fields.
+    fields: BTreeMap<String, BTreeSet<String>>,
+    constants: BTreeSet<String>,
+    /// C function → the exported Go functions that call it.
+    callers: BTreeMap<String, BTreeSet<String>>,
+}
+
+fn exported(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+fn identifier_at(text: &str) -> &str {
+    let end = text
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
+impl Go {
+    fn read(sources: &[String]) -> Go {
+        let mut go = Go::default();
+        for source in sources {
+            go.read_one(source);
+        }
+        go
+    }
+
+    fn read_one(&mut self, source: &str) {
+        let mut function: Option<String> = None;
+        let mut structure: Option<String> = None;
+        let mut in_constants = false;
+        for line in source.lines() {
+            if let Some(rest) = line.strip_prefix("func ") {
+                function = Self::function_name(rest);
+                if let Some(name) = &function {
+                    self.functions.insert(name.clone());
+                }
+                continue;
+            }
+            if line == "}" {
+                structure = None;
+                function = None;
+            }
+            if line == ")" {
+                in_constants = false;
+            }
+            if let Some(rest) = line.strip_prefix("type ") {
+                let name = identifier_at(rest);
+                if exported(name) && rest[name.len()..].trim_start().starts_with("struct {") {
+                    self.structs.insert(name.to_string());
+                    if !rest.trim_end().ends_with('}') {
+                        structure = Some(name.to_string());
+                    }
+                }
+                continue;
+            }
+            if line.starts_with("const (") {
+                in_constants = true;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("const ") {
+                let name = identifier_at(rest);
+                if exported(name) {
+                    self.constants.insert(name.to_string());
+                }
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix('\t') {
+                if in_constants && !rest.starts_with(['\t', '/']) {
+                    let name = identifier_at(rest);
+                    if exported(name) {
+                        self.constants.insert(name.to_string());
+                    }
+                }
+                if let Some(owner) = &structure
+                    && !rest.starts_with(['\t', '/'])
+                {
+                    let declared = rest.split_once([' ', '\t']);
+                    for name in declared.map_or(rest, |(names, _)| names).split(", ") {
+                        let name = identifier_at(name.trim());
+                        if exported(name) {
+                            self.fields
+                                .entry(owner.clone())
+                                .or_default()
+                                .insert(name.to_string());
+                        }
+                    }
+                }
+            }
+            if let Some(caller) = &function {
+                let mut rest = line;
+                while let Some(at) = rest.find("C.kmip_") {
+                    let name = identifier_at(&rest[at + 2..]);
+                    self.callers
+                        .entry(name.to_string())
+                        .or_default()
+                        .insert(caller.clone());
+                    rest = &rest[at + 2 + name.len()..];
+                }
+            }
+        }
+    }
+
+    /// `(c *Client) Version() Version {` → `Client.Version`; `Connect(...` →
+    /// `Connect`; `None` for what is not exported.
+    fn function_name(rest: &str) -> Option<String> {
+        let (receiver, rest) = match rest.strip_prefix('(') {
+            Some(inside) => {
+                let (receiver, rest) = inside.split_once(')')?;
+                let typ = receiver.split_whitespace().last()?.trim_start_matches('*');
+                (Some(identifier_at(typ).to_string()), rest.trim_start())
+            }
+            None => (None, rest),
+        };
+        let name = identifier_at(rest);
+        if !exported(name) {
+            return None;
+        }
+        match receiver {
+            Some(typ) if exported(&typ) => Some(format!("{typ}.{name}")),
+            Some(_) => None,
+            None => Some(name.to_string()),
+        }
+    }
+
+    /// The field of the structure, itself or in a structure it embeds
+    /// (every response embeds ResponseInfo), whose name has the letters of
+    /// `field` whatever their case (`HttpsPath` finds `HTTPSPath`).
+    fn field(&self, structure: &str, field: &str) -> Option<String> {
+        let fields = self.fields.get(structure)?;
+        let same = |name: &&String| name.eq_ignore_ascii_case(field);
+        fields.iter().find(same).cloned().or_else(|| {
+            fields
+                .iter()
+                .filter_map(|embedded| self.fields.get(embedded))
+                .find_map(|inner| inner.iter().find(same).cloned())
+        })
+    }
+
+    /// The function whose name has the letters of `name` whatever their case.
+    fn function(&self, name: &str) -> Option<String> {
+        self.functions
+            .iter()
+            .find(|function| function.eq_ignore_ascii_case(name))
+            .cloned()
+    }
+}
+
+/// `unique_identifier` → `UniqueIdentifier`.
+fn camel(snake: &str) -> String {
+    super::field_name(snake)
+}
+
+/// What the headers declare.
+struct C {
+    functions: BTreeSet<String>,
+    /// Structure → its fields.
+    structures: BTreeMap<String, Vec<String>>,
+    constants: BTreeSet<String>,
+}
+
+impl C {
+    fn read(header: &str, constants: &str) -> C {
+        let mut c = C {
+            functions: BTreeSet::new(),
+            structures: BTreeMap::new(),
+            constants: BTreeSet::new(),
+        };
+        let mut structure: Option<String> = None;
+        let mut depth = 0usize;
+        for line in header.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("typedef struct ") {
+                let name = identifier_at(rest).to_string();
+                if rest.trim_end().ends_with('{') {
+                    structure = Some(name.clone());
+                    depth = 1;
+                }
+                c.structures.entry(name).or_default();
+                continue;
+            }
+            if let Some(owner) = structure.clone() {
+                depth += trimmed.matches('{').count();
+                depth -= trimmed.matches('}').count().min(depth);
+                if depth == 0 {
+                    structure = None;
+                } else if depth == 1 && trimmed.ends_with(';') && !trimmed.starts_with(['*', '/']) {
+                    let declaration = trimmed.trim_end_matches(';');
+                    let name = match declaration.split_once("(*") {
+                        Some((_, rest)) => identifier_at(rest),
+                        None => {
+                            let last = declaration.split_whitespace().last().unwrap_or("");
+                            identifier_at(last.trim_start_matches('*'))
+                        }
+                    };
+                    if !name.is_empty() {
+                        c.structures
+                            .get_mut(&owner)
+                            .expect("inserted above")
+                            .push(name.to_string());
+                    }
+                }
+                continue;
+            }
+            // A declaration: the identifier right before `(`.
+            if !line.starts_with([' ', '\t', '*', '/', '#'])
+                && let Some(at) = line.find("kmip_")
+                && let Some(open) = line[at..].find('(')
+            {
+                let candidate = line[at..at + open].rsplit([' ', '*']).next().unwrap_or("");
+                if candidate.starts_with("kmip_")
+                    && candidate
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    c.functions.insert(candidate.to_string());
+                }
+            }
+        }
+        for text in [header, constants] {
+            for line in text.lines() {
+                if let Some(rest) = line.strip_prefix("#define KMIP_") {
+                    let name = identifier_at(rest);
+                    // Macros with arguments and the guards are not names
+                    // a hint uses.
+                    if !rest[name.len()..].starts_with('(') && !name.ends_with("_H") {
+                        c.constants.insert(format!("KMIP_{name}"));
+                    }
+                }
+            }
+        }
+        c
+    }
+}
+
+/// The table, as Go source.
+pub(super) fn file(
+    notice: &str,
+    header: &str,
+    operations_header: &str,
+    constants: &str,
+    operations: &[Operation],
+    go_sources: &[String],
+) -> String {
+    let go = Go::read(go_sources);
+    let c = C::read(&format!("{header}\n{operations_header}"), constants);
+    let mut table: BTreeMap<String, String> = BTreeMap::new();
+
+    // The per-operation functions of kmipkit_operations.h.
+    for operation in operations {
+        let snake = &operation.snake;
+        let method = &operation.variant;
+        table.insert(format!("kmip_{snake}"), format!("Client.{method}"));
+        table.insert(format!("kmip_async_{snake}"), format!("AsyncPool.{method}"));
+        table.insert(format!("kmip_batch_add_{snake}"), "Batch.Add".into());
+        table.insert(format!("kmip_batch_get_{snake}"), "BatchResults.Err".into());
+    }
+
+    // Structures and their fields.
+    let mut types: BTreeMap<&str, String> = BTreeMap::new();
+    for structure in c.structures.keys() {
+        let base = camel(structure.trim_start_matches("kmip_"));
+        let go_type = [base.clone(), format!("{base}Options")]
+            .into_iter()
+            .find(|name| go.structs.contains(name));
+        if let Some(go_type) = go_type {
+            table.insert(structure.clone(), go_type.clone());
+            types.insert(structure, go_type);
+        }
+    }
+    let mut alone: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (structure, go_type) in &types {
+        for field in &c.structures[*structure] {
+            let found = [field.as_str(), field.trim_end_matches("_ms")]
+                .into_iter()
+                .find_map(|name| go.field(go_type, &camel(name)));
+            if let Some(name) = found {
+                table.insert(format!("{structure}.{field}"), format!("{go_type}.{name}"));
+                if field.contains('_') {
+                    alone.entry(field).or_default().insert(name);
+                }
+            }
+        }
+    }
+    for (field, names) in alone {
+        if names.len() == 1 && !table.contains_key(field) {
+            table.insert(field.to_string(), names.into_iter().next().expect("one"));
+        }
+    }
+
+    // The functions of kmipkit.h.
+    let mut prefixes: Vec<(&str, &String)> = types.iter().map(|(c, go)| (*c, go)).collect();
+    prefixes.sort_by_key(|(c, _)| std::cmp::Reverse(c.len()));
+    for function in &c.functions {
+        if table.contains_key(function) {
+            continue;
+        }
+        let mut candidates = Vec::new();
+        for (structure, go_type) in &prefixes {
+            if let Some(method) = function
+                .strip_prefix(*structure)
+                .and_then(|rest| rest.strip_prefix('_'))
+            {
+                candidates.push(match method {
+                    "new" => format!("New{go_type}"),
+                    "free" => format!("{go_type}.Close"),
+                    _ => format!("{go_type}.{}", camel(method)),
+                });
+            }
+        }
+        candidates.push(camel(function.trim_start_matches("kmip_")));
+        let found = candidates
+            .into_iter()
+            .find_map(|name| go.function(&name))
+            .or_else(|| {
+                let callers = go.callers.get(function)?;
+                (callers.len() == 1).then(|| callers.iter().next().expect("one").clone())
+            });
+        if let Some(name) = found {
+            table.insert(function.clone(), name);
+        }
+    }
+
+    // Constants.
+    let mut by_letters: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for name in &go.constants {
+        by_letters
+            .entry(name.to_lowercase())
+            .or_default()
+            .push(name);
+    }
+    for constant in &c.constants {
+        let letters = constant["KMIP_".len()..].replace('_', "").to_lowercase();
+        if let Some([name]) = by_letters.get(&letters).map(Vec::as_slice) {
+            table.insert(constant.clone(), (*name).clone());
+        }
+    }
+
+    let mut out = format!(
+        "{notice}\n\n\
+         package kmipkit\n\n\
+         // goNames are the identifiers of the C ABI and their Go names, for the\n\
+         // hints and messages of the library: crates/xtask/src/go_hints.rs says\n\
+         // how each is found. An identifier of the ABI that is not here has no Go\n\
+         // counterpart and is shown as it is.\n\
+         var goNames = func() map[string]string {{\n\
+         \tnames := make(map[string]string, len(goNamesTable))\n\
+         \tfor _, pair := range goNamesTable {{\n\
+         \t\tnames[pair[0]] = pair[1]\n\
+         \t}}\n\
+         \treturn names\n\
+         }}()\n\n\
+         var goNamesTable = [...][2]string{{\n"
+    );
+    for (c_name, go_name) in &table {
+        let _ = writeln!(out, "\t{{{c_name:?}, {go_name:?}}},");
+    }
+    out.push_str("}\n");
+    out
+}

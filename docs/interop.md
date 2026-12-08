@@ -110,6 +110,13 @@ checks pass, 360 of them only the flexible way); the reports differ only in
 how some notes print a value and in three messages the C ABI words as an
 unreadable response where Rust says transport error.
 
+The bindings are checked the same way: [`verifications/java`](../verifications/java/README.md),
+[`verifications/python`](../verifications/python/README.md) and
+[`verifications/go`](../verifications/go/README.md) are the same battery
+written with each binding, with the same options and report. Against Cosmian
+KMS 5.30.0 the three give the numbers of Rust and C in the six
+configurations, and the text of the C report.
+
 ```bash
 cargo build -p kmipkit-ffi && make -C verifications/c
 ```

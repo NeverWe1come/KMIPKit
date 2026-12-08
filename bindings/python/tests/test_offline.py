@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import kmipkit
-from kmipkit import Attributes, Id, Item, Naming, Options, _ffi, _library, operations
+from kmipkit import Attributes, Id, Item, Naming, Options, _ffi, _library, constants, operations
 from kmipkit.constants import (
     BlockCipherMode,
     CryptographicAlgorithm,
@@ -243,3 +243,58 @@ def test_errors_carry_their_kind() -> None:
         kmipkit.Client(Options(host="localhost", ca_file="/nowhere/ca.pem"))
     assert configuration.value.kind == Status.CONFIGURATION
     assert "CONFIGURATION" in str(configuration.value)
+
+
+class _Nowhere:
+    """A transport that is never used: what is tested fails before sending."""
+
+    def exchange(self, request: bytes) -> bytes:
+        raise AssertionError("nothing is to be sent")
+
+    def close(self) -> None:
+        pass
+
+
+def test_hints_name_what_python_has() -> None:
+    """The library's hints are written for C; the exception says the Python names."""
+    with (
+        kmipkit.Client.over(_Nowhere(), Version.V2_0) as client,
+        pytest.raises(kmipkit.InvalidRequest) as refused,
+    ):
+        client.validate_request(operations.CreateGroupRequest())
+    assert refused.value.is_not_in_version
+    assert refused.value.hint is not None
+    assert "`Client.version`" in refused.value.hint
+    assert "kmip_" not in refused.value.hint
+
+
+def test_c_names_become_python_names() -> None:
+    from kmipkit.errors import in_python
+
+    assert in_python(
+        "`kmip_query` with `KMIP_QUERY_FUNCTION_QUERY_OPERATIONS`; "
+        "`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`; "
+        "`kmip_options.timeout_ms`; send it with kmip_async_batch_send."
+    ) == (
+        "`Client.query` with `QueryFunction.QUERY_OPERATIONS`; "
+        "`unreadable_attributes = UnreadableAttributes.KEEP` in `Options`; "
+        "`Options.timeout_ms`; send it with AsyncPool.send_batch."
+    )
+    # What Python has no name for stays as it is.
+    assert in_python("kmip_error_free, KMIP_NO_ASYNC, kmip_options.size") == (
+        "kmip_error_free, KMIP_NO_ASYNC, kmip_options.size"
+    )
+
+
+def test_every_python_name_of_the_table_exists() -> None:
+    from kmipkit._names import CONSTANT_PREFIXES, NAMES
+
+    for c, python in NAMES.items():
+        owner: object = kmipkit
+        parts = python.removeprefix("kmipkit.").split(".")
+        for part in parts:
+            fields = getattr(owner, "__dataclass_fields__", {})
+            assert hasattr(owner, part) or part in fields, f"{c}: {python}"
+            owner = getattr(owner, part, None)
+    for enumeration in CONSTANT_PREFIXES.values():
+        assert hasattr(constants, enumeration), enumeration

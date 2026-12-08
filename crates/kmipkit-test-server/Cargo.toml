@@ -1,0 +1,16 @@
+[package]
+name = "kmipkit-test-server"
+description = "The fake KMIP servers of KMIPKit's tests as a program, for the tests of the bindings."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+kmipkit = { path = "../kmipkit" }
+openssl = "0.10"
+
+[lints]
+workspace = true

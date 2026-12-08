@@ -44,6 +44,7 @@ package kmipkit
 /*
 #include <stdlib.h>
 #include "kmipkit.h"
+#include "shim.h"
 */
 import "C"
 
@@ -175,11 +176,11 @@ func readError(status C.kmip_status, failure *C.kmip_error) *Error {
 	if failure == nil {
 		return &Error{Kind: Status(status), Message: Status(status).String()}
 	}
-	correlation := C.kmip_error_correlation_value(failure)
+	correlation := C.kmipkit_go_correlation_value(failure)
 	return &Error{
 		Kind:              Status(C.kmip_error_status(failure)),
-		Message:           goText(C.kmip_error_message(failure)),
-		Hint:              goText(C.kmip_error_hint(failure)),
+		Message:           inGo(goText(C.kmip_error_message(failure))),
+		Hint:              inGo(goText(C.kmip_error_hint(failure))),
 		ResultStatus:      ResultStatus(C.kmip_error_result_status(failure)),
 		ResultReason:      ResultReason(C.kmip_error_result_reason(failure)),
 		ResultMessage:     goText(C.kmip_error_result_message(failure)),

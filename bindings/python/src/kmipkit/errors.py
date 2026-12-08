@@ -7,6 +7,12 @@ changes ([diagnostics.md](../../../../docs/diagnostics.md)); `message` says
 what happened, `hint` what may fix it, and a server's refusal has its
 *Result Status*, *Result Reason* and *Result Message*.
 
+The library writes its messages and hints for C: the names of the C ABI in
+them (`kmip_locate`, `kmip_options.timeout_ms`, `KMIP_QUERY_FUNCTION_...`)
+are replaced with what Python calls the same thing (`Client.locate`,
+`Options.timeout_ms`, `QueryFunction....`), from the table `cargo xtask
+python` generates (`_names.py`). A name with no Python equivalent stays.
+
 A mistake of the program itself (a value of the wrong type, a client used
 after it was closed) is the usual Python exception: `TypeError`,
 `ValueError`.
@@ -14,10 +20,12 @@ after it was closed) is the usual Python exception: `TypeError`,
 
 from __future__ import annotations
 
+import re
 from ctypes import c_void_p, string_at
 from typing import Any
 
-from . import _library
+from . import _library, constants
+from ._names import CONSTANT_PREFIXES, NAMES
 from .constants import ResultReason, Status
 
 
@@ -191,6 +199,32 @@ def _text(value: bytes | None) -> str | None:
     return None if value is None else value.decode("utf-8", "replace")
 
 
+_C_NAME = re.compile(r"\bkmip_[a-z0-9_]+(?:\.[a-z0-9_]+)?|\bKMIP_[A-Z0-9_]+")
+_PREFIXES = sorted(CONSTANT_PREFIXES.items(), key=lambda item: -len(item[0]))
+
+
+def _python_name(match: re.Match[str]) -> str:
+    name = match.group(0)
+    if name in NAMES:
+        return NAMES[name]
+    for prefix, enumeration in _PREFIXES:
+        member = name[len(prefix) :]
+        if name.startswith(prefix) and hasattr(getattr(constants, enumeration), member):
+            return f"{enumeration}.{member}"
+    return name
+
+
+def in_python(text: str) -> str:
+    """A message or hint of the library with the Python names of what it
+    calls by its C name."""
+    return _C_NAME.sub(_python_name, text)
+
+
+def _python_text(value: bytes | None) -> str | None:
+    text = _text(value)
+    return None if text is None else in_python(text)
+
+
 def error_from(status: int, handle: int | None) -> KmipError:
     """The exception of a failed call, read from its `kmip_error` (which is
     not freed here; it may be null)."""
@@ -201,16 +235,16 @@ def error_from(status: int, handle: int | None) -> KmipError:
     cls = _CLASSES.get(kind, KmipError)
     if not handle:
         name = _library.lib().kmip_status_name(status)
-        return cls(_text(name) or f"status {status}", kind=status)
+        return cls(_python_text(name) or f"status {status}", kind=status)
     c = _library.lib()
     # The error says which status it is the details of: the same, unless the
     # caller of this function mixed them up.
     assert c.kmip_error_status(handle) == status
     correlation = c.kmip_error_correlation_value(handle)
     return cls(
-        _text(c.kmip_error_message(handle)) or "",
+        _python_text(c.kmip_error_message(handle)) or "",
         kind=status,
-        hint=_text(c.kmip_error_hint(handle)),
+        hint=_python_text(c.kmip_error_hint(handle)),
         result_status=c.kmip_error_result_status(handle),
         result_reason=c.kmip_error_result_reason(handle),
         result_message=_text(c.kmip_error_result_message(handle)),

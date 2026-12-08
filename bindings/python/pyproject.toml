@@ -52,6 +52,7 @@ extend-exclude = [
     "src/kmipkit/constants.py",
     "src/kmipkit/operations.py",
     "src/kmipkit/vendors.py",
+    "src/kmipkit/_names.py",
 ]
 
 [tool.ruff.lint]
@@ -70,3 +71,5 @@ disallow_any_explicit = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A warning nobody expected fails the suite.
+filterwarnings = ["error"]

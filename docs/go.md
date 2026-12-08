@@ -114,7 +114,8 @@ the build tag `kmipkit_no_async`: the package then has no `AsyncPool`.
 
 **Go 1.24** is the oldest Go the module accepts (`go.mod`), because
 `runtime.AddCleanup`, which frees what a forgotten client holds, appeared in
-it. The package uses nothing outside the standard library.
+it; the package is built and tested with Go 1.24.13 and 1.27.4. It uses
+nothing outside the standard library.
 
 ## The shape
 
@@ -290,7 +291,12 @@ func explain(err error) {
 ```
 
 `Message` says what happened and `Hint` what may fix it (a server that
-speaks only an older version, a certificate the server rejects...).
+speaks only an older version, a certificate the server rejects...). The C
+library writes both with the names of its C interface; the package shows
+the Go names instead (`Client.Version` for `kmip_client_version`,
+`Options.PoolWait` for `kmip_options.pool_wait_ms`), from a table
+`cargo xtask go` generates. A name of the C interface with no Go
+counterpart is left as it is.
 `NothingWasSent` says the request can be sent again without doing anything
 twice; `ConnectionFailure` that the connection is what failed;
 `NotInVersion` that the request uses something the version of KMIP in use
@@ -586,17 +592,18 @@ func overLoopback() (*kmipkit.Client, error) {
 ## How it is made
 
 Nothing of KMIP is written by hand in the package. `cargo xtask go`
-generates two files of `bindings/go` from the source `cargo xtask ffi`
+generates three files of `bindings/go` from the source `cargo xtask ffi`
 reads for the C header (the Rust payloads of the operations, and the tables
-of `spec/` and `vendors/`), so the Go types are always those of the C ABI
-under them:
+of `spec/` and `vendors/`) and from the headers themselves, so the Go types
+are always those of the C ABI under them:
 
 | File | What it has |
 |---|---|
 | `operations_gen.go` | The request and response structures of every operation, their conversion to and from the C structures, their `Wipe`, and the methods of the client, the pool and the asynchronous pool. |
 | `constants_gen.go` | `Tag`, every enumeration and mask as a type with its values, and vendors' tags and values. |
+| `hints_gen.go` | Every name of the C ABI (function, per-operation function, structure and field, constant) that has a Go counterpart, and that counterpart, found by rules (`crates/xtask/src/go_hints.rs`): what hints and messages are translated with. |
 
-`cargo xtask go --check` fails in CI if either is out of date. The output
+`cargo xtask go --check` fails in CI if one of them is out of date. The output
 is written as `gofmt` writes it, so generating and checking need no Go. The
 rest is written once for every operation:
 
@@ -614,7 +621,7 @@ rest is written once for every operation:
 
 ```bash
 cd bindings/go
-make test                          # builds the library and the .pc, then go test ./...
+make test                          # builds the library, the test server and the .pc, then go test ./...
 go test -race ./...                # with PKG_CONFIG_PATH=$PWD/.pkgconfig
 gofmt -l . && go vet ./...
 ```
@@ -622,20 +629,17 @@ gofmt -l . && go vet ./...
 - Without a server: items in every type and encoding, attributes, names,
   statuses, vendors, that secrets do not print; that every function of
   `kmipkit.h` is called by the package or listed with the reason it needs
-  no wrapper (`abi_test.go`); that the blocks of Go of this page compile
-  (`docs_test.go`).
+  no wrapper (`abi_test.go`); that hints show Go names (`hints_test.go`);
+  that the blocks of Go of this page compile (`docs_test.go`).
 - Against the fake servers of the Rust tests (`crates/kmipkit/tests`),
-  started by a small Rust program (`testserver/`, built by the tests with
-  cargo, or named by `KMIPKIT_TEST_SERVER`), over TLS and HTTPS, TTLV and
+  started by the workspace's program `crates/kmipkit-test-server` (which
+  the tests build with `cargo build -p kmipkit-test-server`, or which
+  `KMIPKIT_TEST_SERVER` names), over TLS and HTTPS, TTLV and
   JSON, KMIP 2.1 and 3.0: a key's life, every operation crossing to C and
   back, refusals, connection errors, batches, the pool from goroutines, the
   asynchronous pool, a transport and a handler of Go, a listener, and that a
   forgotten client is freed. Without cargo these tests are skipped and the
   others run. The tests fail if they leave an object on the fake server.
-- `testserver/` is a Cargo project of its own, outside the workspace, like
-  `fuzz/`. Its `Cargo.lock` cannot drift unnoticed: a test fails if a crate
-  it shares with the workspace's `Cargo.lock` has another version, and CI
-  runs rustfmt, clippy and cargo-deny on it.
 - The battery [`verifications/go`](../verifications/go/README.md) runs every
   check of the Rust battery against a real server with this package, and
   gives the same counts.

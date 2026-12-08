@@ -1,5 +1,3 @@
 # What `make` writes here (Makefile)
 /.pkgconfig/
 /bin/
-# What the tests build of the fake servers
-/testserver/target/

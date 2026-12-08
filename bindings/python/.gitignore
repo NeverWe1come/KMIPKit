@@ -1,5 +1,4 @@
 # Build and tool products.
-/target/
 /dist/
 /.venv/
 __pycache__/

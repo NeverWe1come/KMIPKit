@@ -25,7 +25,7 @@ env:
 
 jobs:
   checks:
-    name: generated code, gofmt, vet, test server
+    name: generated code, gofmt, vet
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,7 +37,7 @@ jobs:
           cache: false
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup toolchain install stable --profile minimal
           rustup default stable
       - name: The generated files are up to date
         run: cargo xtask go --check
@@ -61,19 +61,6 @@ jobs:
           cargo build -p kmipkit-ffi --locked --no-default-features
           export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
           (cd bindings/go && go vet -tags kmipkit_no_async ./... && go build -tags kmipkit_no_async ./...)
-      # The program the tests start the fake servers with is a Cargo
-      # project of its own, outside the workspace (like fuzz/): it gets the
-      # checks the workspace gets.
-      - name: Test server (rustfmt, clippy)
-        working-directory: bindings/go/testserver
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          command: check
-          manifest-path: bindings/go/testserver/Cargo.toml
-          arguments: --all-features --locked
 
   test:
     name: test / ${{ matrix.os }} / Go ${{ matrix.go }}
@@ -117,23 +104,50 @@ jobs:
           (cd bindings/go && go test -race ./...)
           make -C bindings/go examples
       # Windows has no pkg-config: the tag kmipkit_manual, and the header
-      # and the DLL named in CGO_CFLAGS and CGO_LDFLAGS. cgo needs the GCC
-      # of MinGW-w64, which links the DLL that cargo builds with Microsoft's
-      # toolchain; the DLL and OpenSSL's are found in PATH at run time.
-      - name: Test (Windows)
+      # and the DLL named in CGO_CFLAGS and CGO_LDFLAGS. cgo needs a GCC
+      # that targets MinGW-w64: the windows-latest image has one on PATH
+      # (C:\mingw64). The library is built by cargo with Microsoft's
+      # toolchain; the GNU linker links the DLL itself (named whole: the
+      # import library kmipkit_c.dll.lib is Microsoft's), and the program
+      # finds the DLL and OpenSSL's in PATH when it runs. Each step below
+      # fails on its own, so a red job says which of these did not hold.
+      - name: "Windows: a MinGW-w64 GCC for cgo"
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if ! machine="$(gcc -dumpmachine)" || [[ "$machine" != *mingw32* ]]; then
+            echo "::error::cgo needs a MinGW-w64 GCC on PATH; found: ${machine:-none}" >&2
+            exit 1
+          fi
+          gcc --version
+      - name: "Windows: build the library and the test server (MSVC)"
+        if: runner.os == 'Windows'
+        run: cargo build -p kmipkit-ffi -p kmipkit-test-server --locked
+      - name: "Windows: link the package against kmipkit_c.dll"
         if: runner.os == 'Windows'
         shell: bash
         env:
           CGO_ENABLED: '1'
         run: |
-          gcc --version
-          cargo build -p kmipkit-ffi --locked
           root="$(cygpath -m "$GITHUB_WORKSPACE")"
+          {
+            echo "CGO_CFLAGS=-I$root/crates/kmipkit-ffi/include"
+            echo "CGO_LDFLAGS=$root/target/debug/kmipkit_c.dll"
+            echo "KMIPKIT_TEST_SERVER=$root/target/debug/kmipkit-test-server.exe"
+          } >> "$GITHUB_ENV"
           export CGO_CFLAGS="-I$root/crates/kmipkit-ffi/include"
           export CGO_LDFLAGS="$root/target/debug/kmipkit_c.dll"
-          export PATH="$GITHUB_WORKSPACE/target/debug:/c/Program Files/OpenSSL/bin:$PATH"
           cd bindings/go
           go vet -tags kmipkit_manual ./...
+          go build -tags kmipkit_manual ./...
+      - name: "Windows: test"
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          export PATH="$GITHUB_WORKSPACE/target/debug:/c/Program Files/OpenSSL/bin:$PATH"
+          cd bindings/go
           go test -tags kmipkit_manual ./...
 
   verifier:

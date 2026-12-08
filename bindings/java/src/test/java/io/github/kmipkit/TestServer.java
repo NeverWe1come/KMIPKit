@@ -13,7 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 
 /**
- * The fake servers of the Rust tests (bindings/java/test-server), started
+ * The fake servers of the Rust tests (crates/kmipkit-test-server), started
  * once for all the tests: KMIP 2.1 over TLS and KMIP 3.0 over HTTPS on the
  * loopback interface. Built with cargo; the tests that need it are skipped
  * when cargo is not there.
@@ -62,10 +62,11 @@ final class TestServer {
 
     private static TestServer start() throws IOException, InterruptedException {
         Path repository = repository();
-        Path target = repository.resolve("bindings/java/target/test-server");
-        ProcessBuilder build = new ProcessBuilder("cargo", "build", "--quiet",
-            "--manifest-path", repository.resolve("bindings/java/test-server/Cargo.toml").toString(),
-            "--target-dir", target.toString())
+        // The shared target directory, where `cargo build -p kmipkit-ffi`
+        // put the library the tests load.
+        ProcessBuilder build = new ProcessBuilder("cargo", "build", "--quiet", "--locked",
+            "-p", "kmipkit-test-server")
+            .directory(repository.toFile())
             .redirectErrorStream(true);
         Process cargo;
         try {
@@ -77,10 +78,10 @@ final class TestServer {
         if (cargo.waitFor() != 0) {
             throw new IllegalStateException("the test server does not build:\n" + output);
         }
-        String name = "kmipkit-java-testserver"
+        String name = "kmipkit-test-server"
             + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : "");
         Path directory = Files.createTempDirectory("kmipkit-java-test");
-        Process process = new ProcessBuilder(target.resolve("debug").resolve(name).toString(), directory.toString())
+        Process process = new ProcessBuilder(repository.resolve("target/debug").resolve(name).toString(), directory.toString())
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start();
         TestServer server = new TestServer(process, directory);

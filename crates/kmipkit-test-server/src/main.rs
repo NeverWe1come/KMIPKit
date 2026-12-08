@@ -1,22 +1,26 @@
-//! The fake servers of the Rust tests on the loopback interface, for the
-//! tests of the Go binding: KMIP 2.1 over TLS, and KMIP 3.0 (and 2.1) over
-//! HTTPS. The same ones `crates/kmipkit-ffi/tests/c.rs` runs the C program
-//! of the C ABI against.
+//! The fake servers of the Rust tests on the loopback interface, as a
+//! program: what the tests of every binding (Java, Python, Go) run against.
+//! KMIP 2.1 over TLS, and KMIP 3.0 (and 2.1) over HTTPS; the same ones
+//! `crates/kmipkit-ffi/tests/c.rs` runs the C program of the C ABI against.
 //!
-//! `kmipkit-go-testserver <directory>` writes the certificates there (ca.pem,
+//! `kmipkit-test-server <directory>` writes the certificates there (ca.pem,
 //! client.pem, client.key, server.pem, server.key), prints one line
 //! `ready <tls port> <https port>`, and then answers each line it reads on
 //! its standard input with `stored <n>`: how many objects the TLS server
 //! holds (a test that cleans up after itself leaves none). It ends when its
 //! standard input is closed.
+//!
+//! A test builds it with `cargo build -p kmipkit-test-server` and runs
+//! `target/debug/kmipkit-test-server`.
 
-#![allow(missing_docs)]
+// The modules are the tests' own: they have more than this program uses.
+#![allow(missing_docs, dead_code, unreachable_pub)]
 
-#[path = "../../../../crates/kmipkit/tests/certificates/mod.rs"]
+#[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
-#[path = "../../../../crates/kmipkit/tests/fake/mod.rs"]
+#[path = "../../kmipkit/tests/fake/mod.rs"]
 mod fake;
-#[path = "../../../../crates/kmipkit/tests/servers/mod.rs"]
+#[path = "../../kmipkit/tests/servers/mod.rs"]
 mod servers;
 
 use std::io::{BufRead, Write};
@@ -27,7 +31,7 @@ fn main() {
     let directory = PathBuf::from(
         env::args()
             .nth(1)
-            .expect("usage: kmipkit-go-testserver <dir>"),
+            .expect("usage: kmipkit-test-server <directory>"),
     );
     fs::create_dir_all(&directory).unwrap();
     let certificates = certificates::Certificates::new();

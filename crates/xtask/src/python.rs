@@ -8,6 +8,10 @@
 //!   and `IntFlag` classes, and the numbers of `kmipkit.h` (statuses,
 //!   encodings, versions...);
 //! - `vendors.py`: what each product of `vendors/` adds;
+//! - `_names.py`: what Python calls each function, structure and constant of
+//!   `kmipkit.h`, read from the modules written by hand (which public
+//!   method calls which function), so that the library's hints and messages,
+//!   written for C, name what a Python program has;
 //! - `operations.py`: the request and response of every operation as data
 //!   classes, with how each field crosses the ABI (the function of
 //!   `crates/kmipkit-ffi/src/convert.rs` that `generated.rs` uses for it),
@@ -159,7 +163,7 @@ struct PayloadField {
     crossing: String,
 }
 
-/// Generates the four files, or with `check` fails if any is out of date.
+/// Generates the five files, or with `check` fails if any is out of date.
 pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let spec = Spec::load(&root.join("spec"))?;
     let declarations = python_c::read(&root.join(HEADER))?;
@@ -169,6 +173,10 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         ("constants.py", constants(&spec, &declarations)?),
         ("vendors.py", vendors(root, &spec)?),
         ("operations.py", operations_module(&operations)?),
+        (
+            "_names.py",
+            names_module(root, &spec, &declarations, &operations)?,
+        ),
     ];
     let mut stale = Vec::new();
     for (name, text) in files {
@@ -998,10 +1006,7 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
             );
         }
         for operation in operations {
-            let mut method = operation.snake.clone();
-            if PYTHON_KEYWORDS.contains(&method.as_str()) {
-                method.push('_');
-            }
+            let method = operation_method(&operation.snake);
             if CLIENT_METHODS.contains(&method.as_str()) {
                 return Err(format!(
                     "the operation {} would be the method `{method}` of the client",
@@ -1123,4 +1128,431 @@ fn payload_class(
         let _ = writeln!(out, "    {}: {python}{value}", field.name);
     }
     Ok(())
+}
+
+/// The method an operation is in Python: its snake name, with `_` after a
+/// keyword (`import_`).
+fn operation_method(snake: &str) -> String {
+    let mut method = snake.to_string();
+    if PYTHON_KEYWORDS.contains(&method.as_str()) {
+        method.push('_');
+    }
+    method
+}
+
+// ---------------------------------------------------------------------------
+// _names.py
+// ---------------------------------------------------------------------------
+
+/// The modules of the package that are generated: not read for names.
+const GENERATED_MODULES: &[&str] = &[
+    "_ffi.py",
+    "constants.py",
+    "vendors.py",
+    "operations.py",
+    "_names.py",
+];
+
+fn names_module(
+    root: &Path,
+    spec: &Spec,
+    declarations: &[Declaration],
+    operations: &[Operation],
+) -> Result<String, String> {
+    let directory = root.join(OUT_DIR);
+    let mut sources = Vec::new();
+    let mut paths: Vec<_> = fs::read_dir(&directory)
+        .map_err(|e| format!("{}: {e}", directory.display()))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension().is_some_and(|e| e == "py")
+                && path
+                    .file_name()
+                    .is_some_and(|n| !GENERATED_MODULES.contains(&n.to_string_lossy().as_ref()))
+        })
+        .collect();
+    paths.sort();
+    for path in paths {
+        sources.push(fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?);
+    }
+    let exported = exported(
+        sources
+            .iter()
+            .find(|text| text.contains("__all__ = ["))
+            .map_or("", String::as_str),
+    );
+    let package = scan(&sources.join("\n"), &exported);
+
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    // The operations, which the client, the pool and a batch generate.
+    for operation in operations {
+        let snake = &operation.snake;
+        let method = operation_method(snake);
+        names.insert(format!("kmip_{snake}"), format!("Client.{method}"));
+        names.insert(format!("kmip_async_{snake}"), format!("AsyncPool.{method}"));
+        names.insert(format!("kmip_batch_add_{snake}"), format!("Batch.{method}"));
+        names.insert(
+            format!("kmip_batch_get_{snake}"),
+            "BatchResults.get".to_string(),
+        );
+    }
+    for declaration in declarations {
+        match declaration {
+            Declaration::Function(function) => {
+                if let Some(python) = package.function(&function.name) {
+                    names.insert(function.name.clone(), python);
+                }
+            }
+            Declaration::Opaque(name) => {
+                if let Some(class) = package.class_of(name) {
+                    names.insert(name.clone(), class.to_string());
+                }
+            }
+            Declaration::Structure(structure) => {
+                let Some(class) = package.class_of(&structure.name) else {
+                    continue;
+                };
+                names.insert(structure.name.clone(), class.to_string());
+                for field in &structure.fields {
+                    if package.has_attribute(class, &field.name) {
+                        names.insert(
+                            format!("{}.{}", structure.name, field.name),
+                            format!("{class}.{}", field.name),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut prefixes: BTreeMap<String, String> = BTreeMap::new();
+    for (prefix, class, ..) in LIBRARY_ENUMS {
+        prefixes.insert((*prefix).to_string(), (*class).to_string());
+    }
+    prefixes.insert("KMIP_TAG_".to_string(), "Tag".to_string());
+    for name in spec.enumerations.keys().chain(spec.masks.keys()) {
+        prefixes.insert(
+            format!("KMIP_{}_", screaming(name)),
+            ident::camel(name, name)?,
+        );
+    }
+
+    let mut out = format!(
+        "{NOTICE}\n\n\"\"\"What Python calls the names of the C ABI.\n\n\
+         The library writes its messages and hints for C (`kmip_locate`,\n\
+         `kmip_options.timeout_ms`, `KMIP_UNREADABLE_ATTRIBUTES_KEEP`); `errors.py` puts\n\
+         the Python names in their place. Read by `cargo xtask python` from the C\n\
+         headers and from the modules written by hand: a function is the public\n\
+         method that calls it.\n\"\"\"\n\n\
+         from __future__ import annotations\n\n\
+         #: A function, structure or field of `kmipkit.h`: its Python name.\n\
+         NAMES: dict[str, str] = {{\n"
+    );
+    for (c, python) in &names {
+        let _ = writeln!(out, "    \"{c}\": \"{python}\",");
+    }
+    out.push_str(
+        "}\n\n#: The prefix of the constants of `kmipkit.h`: the enumeration of\n\
+         #: `kmipkit.constants` the rest of the name is a member of.\n\
+         CONSTANT_PREFIXES: dict[str, str] = {\n",
+    );
+    for (prefix, class) in &prefixes {
+        let _ = writeln!(out, "    \"{prefix}\": \"{class}\",");
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
+/// The names in the `__all__` of `__init__.py`.
+fn exported(init: &str) -> BTreeSet<String> {
+    let Some((_, rest)) = init.split_once("__all__ = [") else {
+        return BTreeSet::new();
+    };
+    let list = rest.split(']').next().unwrap_or("");
+    list.split(',')
+        .map(|item| item.trim().trim_matches('"').to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+/// What the modules written by hand define: for each function and method,
+/// what it calls, and the attributes of each class.
+#[derive(Default)]
+struct Package {
+    /// `Client.version`, `_fill`, `tag_name`: the names called in its body.
+    calls: BTreeMap<String, BTreeSet<String>>,
+    /// The names of `__all__` of the package.
+    exported: BTreeSet<String>,
+    /// The annotated attributes of each class.
+    attributes: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Package {
+    /// The name a program writes for a function or method, if it is public.
+    fn public(&self, scope: &str) -> Option<String> {
+        match scope.split_once('.') {
+            Some((class, method)) => {
+                if !self.exported.contains(class) {
+                    return None;
+                }
+                if method == "__init__" {
+                    return Some(class.to_string());
+                }
+                (!method.starts_with('_')).then(|| scope.to_string())
+            }
+            None => self
+                .exported
+                .contains(scope)
+                .then(|| format!("kmipkit.{scope}")),
+        }
+    }
+
+    /// The public function or method that calls a C function, directly or
+    /// through private ones; if several do, the one named as it is.
+    fn function(&self, c: &str) -> Option<String> {
+        let mut found = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut next = vec![c.to_string()];
+        while let Some(callee) = next.pop() {
+            for (scope, calls) in &self.calls {
+                if !calls.contains(&callee) || !seen.insert(scope.clone()) {
+                    continue;
+                }
+                match self.public(scope) {
+                    Some(python) => {
+                        found.insert(python);
+                    }
+                    None => next.push(scope.clone()),
+                }
+            }
+        }
+        let rest = c.strip_prefix("kmip_").unwrap_or(c);
+        let last = |python: &String| python.rsplit('.').next().unwrap_or("").to_string();
+        let named: BTreeSet<String> = found
+            .iter()
+            .filter(|python| {
+                let method = last(python);
+                rest == method || rest.ends_with(&format!("_{method}"))
+            })
+            .cloned()
+            .collect();
+        let mut candidates = if named.is_empty() { found } else { named };
+        if candidates.len() > 1 {
+            candidates.retain(|python| {
+                let class = python.split('.').next().unwrap_or("");
+                rest.starts_with(&format!("{}_", snake_of(class)))
+            });
+        }
+        if candidates.len() == 1 {
+            candidates.pop_first()
+        } else {
+            None
+        }
+    }
+
+    /// The class of a type of the header (`kmip_listener_options` is
+    /// `ListenerOptions`), if the package has it.
+    fn class_of(&self, c: &str) -> Option<&str> {
+        let rest = c.strip_prefix("kmip_")?;
+        let class: String = rest
+            .split('_')
+            .map(|word| {
+                let mut chars = word.chars();
+                chars.next().map_or_else(String::new, |first| {
+                    first.to_ascii_uppercase().to_string() + chars.as_str()
+                })
+            })
+            .collect();
+        self.exported.get(&class).map(String::as_str)
+    }
+
+    fn has_attribute(&self, class: &str, name: &str) -> bool {
+        self.attributes
+            .get(class)
+            .is_some_and(|attributes| attributes.contains(name))
+    }
+}
+
+/// `AsyncPool` → `async_pool`.
+fn snake_of(class: &str) -> String {
+    let mut out = String::new();
+    for (index, c) in class.chars().enumerate() {
+        if c.is_ascii_uppercase() && index > 0 {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+/// Reads Python source line by line: which `def` each line belongs to (a
+/// function of the module, or a method of a class of the module), and the
+/// names it calls (`self._live(` is `Client._live` inside `Client`).
+fn scan(source: &str, exported: &BTreeSet<String>) -> Package {
+    let mut package = Package {
+        exported: exported.clone(),
+        ..Package::default()
+    };
+    let mut class: Option<String> = None;
+    let mut scope: Option<String> = None;
+    let mut in_string = false;
+    for line in source.lines() {
+        let text = line.trim_start();
+        let indent = line.len() - text.len();
+        let quotes = text.matches("\"\"\"").count();
+        if in_string {
+            in_string = quotes % 2 == 0;
+            continue;
+        }
+        if quotes % 2 == 1 {
+            in_string = true;
+        }
+        if text.is_empty() || text.starts_with('#') || text.starts_with('@') || quotes > 0 {
+            continue;
+        }
+        let definition = text
+            .strip_prefix("async def ")
+            .or_else(|| text.strip_prefix("def "))
+            .map(|rest| rest.split('(').next().unwrap_or("").to_string());
+        if indent == 0 {
+            scope = None;
+            class = text
+                .strip_prefix("class ")
+                .map(|rest| rest.split(['(', ':']).next().unwrap_or("").to_string());
+            if class.is_none() {
+                scope = definition;
+            }
+        } else if indent == 4
+            && let Some(class) = &class
+        {
+            scope = definition.map(|method| format!("{class}.{method}"));
+            if scope.is_none()
+                && let Some((name, _)) = text.split_once(':')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                package
+                    .attributes
+                    .entry(class.clone())
+                    .or_default()
+                    .insert(name.to_string());
+            }
+        }
+        let Some(scope) = &scope else {
+            continue;
+        };
+        let calls = package.calls.entry(scope.clone()).or_default();
+        for (start, name) in identifiers(text) {
+            if !text[start + name.len()..].starts_with('(') {
+                continue;
+            }
+            let before = &text[..start];
+            if before.ends_with("self.")
+                && let Some(class) = &class
+            {
+                calls.insert(format!("{class}.{name}"));
+            } else {
+                calls.insert(name.to_string());
+            }
+        }
+    }
+    package
+}
+
+/// The identifiers of a line of Python, with where each starts.
+fn identifiers(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (index, c) in text.char_indices().chain([(text.len(), ' ')]) {
+        let word = c.is_ascii_alphanumeric() || c == '_';
+        match (start, word) {
+            (None, true) => start = Some(index),
+            (Some(from), false) => {
+                let name = &text[from..index];
+                if !name.starts_with(|c: char| c.is_ascii_digit()) {
+                    out.push((from, name));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCE: &str = "\
+class Client:
+    \"\"\"A client.
+
+    def fake(self): kmip_fake()
+    \"\"\"
+
+    host: str
+
+    def __init__(self, options):
+        kmip_connect(options)
+
+    def version(self) -> int:
+        return _lib().kmip_client_version(self._live())
+
+    def close(self) -> None:
+        kmip_client_close(self._live())
+
+    def _live(self) -> int:
+        return _lib().kmip_client_live()
+
+    def send_batch(self, batch):
+        return _send(batch)
+
+
+def _send(batch):
+    return c.kmip_batch_send(batch)
+
+
+def tag_name(tag):
+    return c.kmip_tag_name(tag)
+";
+
+    fn package() -> Package {
+        let exported = ["Client", "tag_name"].map(String::from).into();
+        scan(SOURCE, &exported)
+    }
+
+    #[test]
+    fn a_function_is_the_public_method_that_calls_it() {
+        let package = package();
+        let function = |c| package.function(c);
+        assert_eq!(
+            function("kmip_client_version").as_deref(),
+            Some("Client.version")
+        );
+        assert_eq!(
+            function("kmip_batch_send").as_deref(),
+            Some("Client.send_batch")
+        );
+        assert_eq!(
+            function("kmip_tag_name").as_deref(),
+            Some("kmipkit.tag_name")
+        );
+        // Called by one public method only: that one, whatever its name.
+        assert_eq!(function("kmip_connect").as_deref(), Some("Client"));
+        // Called (through `self._live()`) by two, and named after neither.
+        assert_eq!(function("kmip_client_live"), None);
+        // What a docstring says is not a call.
+        assert_eq!(function("kmip_fake"), None);
+    }
+
+    #[test]
+    fn a_structure_is_the_class_of_its_name() {
+        let package = package();
+        assert_eq!(package.class_of("kmip_client"), Some("Client"));
+        assert_eq!(package.class_of("kmip_pool"), None);
+        assert!(package.has_attribute("Client", "host"));
+        assert!(!package.has_attribute("Client", "port"));
+    }
 }

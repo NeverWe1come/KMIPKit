@@ -3,6 +3,7 @@ package kmipkit
 /*
 #include <stdlib.h>
 #include "kmipkit.h"
+#include "shim.h"
 */
 import "C"
 
@@ -454,12 +455,12 @@ func getItem(item *C.kmip_item) *Item {
 		C.kmip_item_get_interval(item, &value)
 		out.Number = int64(value)
 	case ItemTypeTextString, ItemTypeIdentifier, ItemTypeReference, ItemTypeNameReference:
-		text := C.kmip_item_get_text(item)
+		text := C.kmipkit_go_item_text(item)
 		if text.data != nil {
 			out.Text = C.GoStringN((*C.char)(unsafe.Pointer(text.data)), C.int(text.len))
 		}
 	case ItemTypeByteString, ItemTypeBigInteger:
-		out.Bytes = nonNil(getBytes(C.kmip_item_get_bytes(item)))
+		out.Bytes = nonNil(getBytes(C.kmipkit_go_item_bytes(item)))
 	}
 	return out
 }

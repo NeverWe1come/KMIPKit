@@ -59,7 +59,7 @@ Rust and C examples:
 | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
-| `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only. | none |
+| `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only (see below). | none |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -96,6 +96,24 @@ example. The tests of the binding compile all of them
   `io.github.kmipkit.spec`, and a vendor's of `io.github.kmipkit.vendors`.
 - The asynchronous pool's methods return a `CompletableFuture` at once;
   `thenCompose` chains a request to the answer of another, `join()` waits.
+
+## Why `Certificate.java` needs `KMIP_VENDOR` on Cosmian KMS
+
+Without a vendor the example sends the standard request: Certify with the
+subject in the Certificate Subject attribute of KMIP. Cosmian KMS 5.30.0
+ignores that attribute and reads the subject only from a structure of its own
+(`CertificateAttributes`, tag 0x540001), so it refuses the request. Run on
+2026-12-08 without `KMIP_VENDOR`, it answered:
+
+```text
+Operation Failed (Invalid Field): Invalid Request: Certify from Subject: the subject name is not found in the attributes
+```
+
+With `KMIP_VENDOR=cosmian` the example also sends that structure, by name, in
+the same request. A server that follows the standard needs no vendor. The fake
+server of the tests (`crates/kmipkit-test-server`) cannot stand in: it answers
+only Create, Get, Destroy and Discover Versions, not Create Key Pair or
+Certify.
 
 ## Tested against
 

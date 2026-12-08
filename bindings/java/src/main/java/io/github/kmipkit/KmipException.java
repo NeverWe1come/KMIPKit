@@ -51,9 +51,9 @@ public class KmipException extends RuntimeException {
     }
 
     private KmipException(int status, MemorySegment error) {
-        super(message(status, error));
+        super(CNames.translate(message(status, error)));
         this.kind = ErrorKind.of(status);
-        this.hint = Read.cText(Native.kmip_error_hint(error));
+        this.hint = CNames.translate(Read.cText(Native.kmip_error_hint(error)));
         this.resultStatus = Native.kmip_error_result_status(error);
         this.resultReason = Native.kmip_error_result_reason(error);
         this.resultMessage = Read.cText(Native.kmip_error_result_message(error));

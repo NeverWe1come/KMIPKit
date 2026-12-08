@@ -8,6 +8,9 @@ The same checks for every server, so that the documents can be compared.
 |---|---|
 | `rust/` | `kmipkit-verify`, built on the Rust library. |
 | `c/` | `kmipkit-verify-c`, built on the C ABI ([`c/README.md`](c/README.md)): the same checks, options and report. |
+| `java/` | `kmipkit-verify-java`, built on the Java binding ([`java/README.md`](java/README.md)). |
+| `python/` | `kmipkit-verify-python`, built on the Python binding ([`python/README.md`](python/README.md)). |
+| `go/` | `kmipkit-verify-go`, built on the Go binding ([`go/README.md`](go/README.md)). |
 | `claims/` | What each server's documentation says it supports, as data, to compare with what is measured. Shared by every language. |
 
 One project per language: when the library exists in another one, its
@@ -37,6 +40,9 @@ make -C verifications/c
 verifications/c/kmipkit-verify-c --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
+
+In Java, Python and Go the options are the same too; the README of each
+says how it is built and run.
 
 That verifies every KMIP version the server offers (of 2.0, 2.1 and 3.0)
 over TTLV on TLS, port 5696, and writes `<server name and version>-results.md`

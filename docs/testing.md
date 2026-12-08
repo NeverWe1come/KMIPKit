@@ -183,6 +183,26 @@ cross to C and back.
 what the Rust source generates: run `cargo xtask ffi` after changing a
 payload or anything `extern "C"`.
 
+## The bindings
+
+Each binding has its tests in its own language and its own workflow
+(`.github/workflows/java.yml`, `python.yml`, `go.yml`), on Linux, macOS and
+Windows. All of them run against the same servers: `kmipkit-test-server`
+(`crates/kmipkit-test-server`), the fake servers of the Rust tests as a
+program, which writes its certificates in a directory, says its ports and
+answers how many objects it holds, so that a test can tell it cleaned up.
+The tests build it with cargo and are skipped where there is none.
+
+| | Run with | Guide |
+|---|---|---|
+| Java | `mvn -f bindings/java/pom.xml install` | [java.md](java.md) |
+| Python | `pytest` in `bindings/python` | [python.md](python.md) |
+| Go | `make -C bindings/go test` | [go.md](go.md) |
+
+`cargo xtask java --check`, `python --check` and `go --check` fail if the
+generated part of a binding is not what the C headers and `spec/` generate:
+after `cargo xtask ffi`, run the three.
+
 ## Continuous integration
 
 Five workflows in `.github/workflows/`, all on every push to `master`, on

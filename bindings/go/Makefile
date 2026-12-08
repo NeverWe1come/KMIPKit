@@ -2,6 +2,7 @@
 #
 #   make             builds the library (cargo) and the binding, and vets it
 #   make test        the tests, against the fake servers of the Rust tests
+#                    (crates/kmipkit-test-server, built here with cargo)
 #   make examples    builds the examples into ./bin
 #   make pkgconfig   only writes .pkgconfig/kmipkit.pc (see below)
 #
@@ -28,6 +29,9 @@ all: library pkgconfig
 library:
 	$(CARGO) build -p kmipkit-ffi --locked
 
+testserver:
+	$(CARGO) build -p kmipkit-test-server --locked
+
 pkgconfig:
 	@mkdir -p $(PCDIR)
 	@printf '%s\n' \
@@ -40,10 +44,10 @@ pkgconfig:
 	    'Libs: -L$${libdir} -lkmipkit_c -Wl,-rpath,$${libdir}' \
 	    'Cflags: -I$${includedir}' > $(PCDIR)/kmipkit.pc
 
-test: library pkgconfig
+test: library testserver pkgconfig
 	$(GO) test ./...
 
 examples: library pkgconfig
 	$(GO) build -o bin/ ./examples/...
 
-.PHONY: all library pkgconfig test examples
+.PHONY: all library testserver pkgconfig test examples
