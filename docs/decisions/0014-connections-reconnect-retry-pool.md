@@ -29,6 +29,10 @@ server performed once already.
 - **`Transport: Send`**, so `Client: Send`. A `Pool` lends clients to
   threads; it is made from the same builder, opens connections lazily and
   never discards a client, because a client repairs its own connection.
+- **These are settings of the client**, said once on the builder and never
+  per request: `connection` (persistent, or opened and closed for each
+  request), `retry`, `pool`, and the timeout of `TlsConfig`. A request says
+  what to do; the client says how to reach the server.
 - No dependency was added: the pool is a mutex and a condition variable.
 
 ## Consequences

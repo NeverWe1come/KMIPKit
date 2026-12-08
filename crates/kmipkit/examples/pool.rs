@@ -34,6 +34,11 @@ fn main() -> ExitCode {
 fn example() -> Result<(), Error> {
     // Nothing is opened yet: connections are made when first needed.
     //
+    // How the program reaches the server is said here, once, on the
+    // builder: retries, the pool, and `.connection(Connection::PerRequest)`
+    // to open and close a connection for each request instead of keeping
+    // them open.
+    //
     // Every client of the pool opens a new connection by itself if its own
     // is lost, and sends again a request that only reads. `retry` says how
     // many times and how long to wait: here three, after 100, 200 and 400

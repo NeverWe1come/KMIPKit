@@ -13,7 +13,7 @@ use std::thread;
 
 use certificates::Certificates;
 use fake::FakeServer;
-use kmipkit::client::{ClientBuilder, Event, Retry};
+use kmipkit::client::{ClientBuilder, Connection, Event, Retry};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::{Client, Error, Version, ttlv};
 use openssl::ssl::{SslStream, SslVersion};
@@ -162,6 +162,41 @@ fn nothing_is_repeated_when_the_server_is_gone() {
         .unwrap_err();
     assert!(error.is_connection_failure(), "{error:?}");
     assert!(error.hint().unwrap().contains("port"));
+}
+
+#[test]
+fn a_connection_can_be_opened_and_closed_for_each_request() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&events);
+    let mut client = builder(&certificates, &server)
+        .connection(Connection::PerRequest)
+        .trace(move |event| log.lock().unwrap().push(event.clone()))
+        .connect()
+        .unwrap();
+    // Connecting checked that the server is there, and kept nothing open.
+
+    let created = client.create_aes_key(256).send().unwrap();
+    client.get(&created.unique_identifier).send().unwrap();
+    client.destroy(&created.unique_identifier).send().unwrap();
+    // One connection each, although the server would have kept one open.
+    assert_eq!(server.connections.load(Ordering::SeqCst), 4);
+    // Nothing was lost, so nothing is reported as reconnecting.
+    let reconnections = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|event| matches!(event, Event::Reconnecting { .. }))
+        .count();
+    assert_eq!(reconnections, 0);
+
+    // By default the same three requests share one connection.
+    let mut client = builder(&certificates, &server).connect().unwrap();
+    let created = client.create_aes_key(256).send().unwrap();
+    client.get(&created.unique_identifier).send().unwrap();
+    client.destroy(&created.unique_identifier).send().unwrap();
+    assert_eq!(server.connections.load(Ordering::SeqCst), 5);
 }
 
 #[test]

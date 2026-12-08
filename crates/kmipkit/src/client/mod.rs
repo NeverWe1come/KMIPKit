@@ -397,6 +397,20 @@ impl Default for Retry {
     }
 }
 
+/// How long a client keeps its connection ([`ClientBuilder::connection`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Connection {
+    /// The connection stays open between requests and is opened again only
+    /// if it is lost: one TLS handshake for many requests.
+    #[default]
+    Persistent,
+    /// A connection is opened for each message and closed when its response
+    /// arrives: nothing stays open while the client is idle, at the cost of
+    /// a TLS handshake per request. For servers or networks that do not
+    /// keep idle connections, and for clients that talk rarely.
+    PerRequest,
+}
+
 /// Whether performing the operation twice leaves the server as performing
 /// it once: the operations that only read.
 ///
@@ -470,6 +484,7 @@ pub struct Client {
     /// How the connection was opened, if the client did it.
     connector: Option<Box<ClientBuilder>>,
     retry: Retry,
+    connection: Connection,
     tracer: Option<Tracer>,
     version: Version,
     credentials: Vec<Credential>,
@@ -495,6 +510,7 @@ impl Client {
             enumeration_names: EnumerationNames::ByName,
             unreadable_attributes: UnreadableAttributes::Fail,
             retry: Retry::default(),
+            connection: Connection::Persistent,
             tracer: None,
         }
     }
@@ -510,6 +526,7 @@ impl Client {
             transport: Some(Box::new(transport)),
             connector: None,
             retry: Retry::never(),
+            connection: Connection::Persistent,
             tracer: None,
             version,
             credentials: Vec::new(),
@@ -803,7 +820,13 @@ impl Client {
         let mut failures = 0;
         loop {
             let (error, sent) = match self.carry_once(request) {
-                Ok(received) => return Ok(received),
+                Ok(received) => {
+                    // Dropping the transport closes the connection.
+                    if self.connection == Connection::PerRequest && self.connector.is_some() {
+                        self.transport = None;
+                    }
+                    return Ok(received);
+                }
                 Err(failure) => failure,
             };
             let lost = matches!(error, transport::Error::Io(_));
@@ -829,10 +852,13 @@ impl Client {
     ) -> Result<transport::Received, (transport::Error, bool)> {
         if self.transport.is_none() {
             let connector = self.connector.as_ref().expect("only a connector closes it");
-            self.emit(|| Event::Reconnecting {
-                host: connector.host.clone(),
-                port: connector.port,
-            });
+            // Opening one for each request is not news.
+            if self.connection == Connection::Persistent {
+                self.emit(|| Event::Reconnecting {
+                    host: connector.host.clone(),
+                    port: connector.port,
+                });
+            }
             let transport = connector.open().map_err(|error| (error, false))?;
             self.transport = Some(transport);
         }
@@ -960,6 +986,7 @@ pub struct ClientBuilder {
     enumeration_names: EnumerationNames,
     unreadable_attributes: UnreadableAttributes,
     retry: Retry,
+    connection: Connection,
     tracer: Option<Tracer>,
 }
 
@@ -1118,6 +1145,20 @@ impl ClientBuilder {
         self
     }
 
+    /// Whether the connection stays open between requests
+    /// ([`Connection::Persistent`], the default) or one is opened for each
+    /// message and closed after its response ([`Connection::PerRequest`]).
+    ///
+    /// What [`retry`](ClientBuilder::retry) says holds either way. A
+    /// [`Pool`] of clients that connect per request limits how many
+    /// requests are in flight at once and keeps nothing open. Answering the
+    /// server's own requests ([`Client::serve`]) needs a persistent
+    /// connection.
+    pub fn connection(mut self, connection: Connection) -> ClientBuilder {
+        self.connection = connection;
+        self
+    }
+
     /// Gives every exchange to `function` as it happens: the request, the
     /// response, reconnections, retries and errors ([`Event`]). The
     /// messages are text without the values that may be secret, so the
@@ -1181,7 +1222,11 @@ impl ClientBuilder {
         client.products = self.products.clone();
         client.unreadable_attributes = self.unreadable_attributes;
         client.retry = self.retry;
+        client.connection = self.connection;
         client.tracer = self.tracer.clone();
+        if self.connection == Connection::PerRequest {
+            client.transport = None;
+        }
         client.connector = Some(Box::new(self));
         Ok(client)
     }

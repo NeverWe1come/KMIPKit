@@ -10,6 +10,30 @@ A `Client` is one connection and serves one request at a time (`&mut self`).
 It can be moved to another thread (`Client: Send`); to use the server from
 several threads at once, use a [pool](#a-pool-for-several-threads).
 
+Everything on this page is a setting of the client, said once on
+`Client::builder` and the same for every request:
+
+| Setting | Says | Default |
+|---|---|---|
+| `.connection(Connection::...)` | Whether the connection stays open between requests (`Persistent`) or one is opened and closed for each (`PerRequest`). | `Persistent` |
+| `.retry(Retry::...)` | Whether, how many times and how far apart a request is sent again when the connection fails. | once, at once |
+| `.pool(size)` | How many connections (and so how many requests at once) the threads of the program share. | no pool: one client |
+| `.tls(TlsConfig::new().timeout(...))` | How long to wait for the server. | 30 seconds |
+
+## Persistent, or one connection per request
+
+By default a client keeps its connection open: one TLS handshake serves
+every request. With `.connection(Connection::PerRequest)` it opens a
+connection for each message and closes it when the response arrives, so
+nothing stays open while the program is idle. That costs a handshake per
+request; it is for servers or networks that do not keep idle connections,
+and for programs that talk to the server rarely.
+
+Retries work the same either way. A pool of per-request clients keeps
+nothing open and still limits how many requests are in flight.
+`Client::serve`, which answers the server's own requests, needs a
+persistent connection.
+
 ## A lost connection is opened again
 
 Servers close connections that stay idle, and networks drop them. A client
