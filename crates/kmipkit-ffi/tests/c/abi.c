@@ -88,7 +88,9 @@ static char *create_key(kmip_client *client, const char *name)
         CHECK(response.object_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
         CHECK(response.unique_identifier.kind == KMIP_ID_TEXT);
         CHECK(response.unique_identifier.text != NULL);
-        CHECK(response.raw_ttlv.data != NULL && response.raw_ttlv.len > 8);
+        /* The response as it arrived, in the encoding of the connection. */
+        CHECK((response.raw_ttlv.data != NULL && response.raw_ttlv.len > 8) ||
+              (response.raw_json.data != NULL && response.raw_json.len > 8));
         id = strdup(response.unique_identifier.text);
     }
     kmip_response_free(&response);
@@ -120,6 +122,27 @@ static void test_names_and_statuses(void)
     CHECK(strlen(kmip_library_version()) >= 5);
     CHECK(strcmp(kmip_vendor_product("cosmian"), "Cosmian KMS") == 0);
     CHECK(kmip_vendor_product("no such product") == NULL);
+    CHECK(kmip_vendor_product_count() >= 1);
+    CHECK(strcmp(kmip_vendor_product_at(0), "Cosmian KMS") == 0);
+    CHECK(kmip_vendor_product_at(kmip_vendor_product_count()) == NULL);
+    CHECK(kmip_vendor_tag("Cosmian KMS", "CertificateAttributes") ==
+          KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+    CHECK(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES >= KMIP_TAG_EXTENSION_FIRST &&
+          KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES <= KMIP_TAG_EXTENSION_LAST);
+    CHECK(KMIP_COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV >= KMIP_ENUMERATION_EXTENSION_FIRST);
+
+    char *mask = kmip_mask_describe(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                    KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                        KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+    CHECK(mask != NULL && strcmp(mask, "Encrypt | Decrypt") == 0);
+    kmip_string_free(mask);
+    mask = kmip_mask_describe(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, 0);
+    CHECK(mask != NULL && strcmp(mask, "0") == 0);
+    kmip_string_free(mask);
+    mask = kmip_mask_describe(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, 0x80000004u);
+    CHECK(mask != NULL && strcmp(mask, "Encrypt | 0x80000000") == 0);
+    kmip_string_free(mask);
+    CHECK(kmip_mask_describe(KMIP_TAG_OBJECT_TYPE, 1) == NULL);
     CHECK(kmip_value_name(KMIP_TAG_NAME_VALUE, 1) == NULL);
 }
 
@@ -192,6 +215,58 @@ static void test_items(void)
     kmip_item_free(parameters);
     CHECK(kmip_item_count(clone) == 3);
     kmip_item_free(clone);
+
+    /* JSON and XML with the names a vendor uses, and with numbers. */
+    kmip_item *theirs = kmip_item_structure(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+    kmip_item_add(theirs, kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE,
+                                                KMIP_OBJECT_TYPE_SYMMETRIC_KEY));
+    const char *products[] = {"cosmian"};
+    kmip_naming names = KMIP_NAMING_INIT;
+    names.vendors.items = products;
+    names.vendors.count = 1;
+    names.vendor_names = true;
+    names.hexadecimal_enumerations = true;
+    kmip_error *naming_error = NULL;
+    for (uint32_t encoding = KMIP_ENCODING_TTLV; encoding <= KMIP_ENCODING_XML; encoding++) {
+        kmip_buffer plain = {0}, named = {0};
+        kmip_item *back = NULL;
+        CHECK(kmip_item_encode(theirs, encoding, &plain, &naming_error) == KMIP_STATUS_OK);
+        CHECK(kmip_item_encode_naming(theirs, encoding, &names, &named, &naming_error) ==
+              KMIP_STATUS_OK);
+        if (encoding != KMIP_ENCODING_TTLV && named.data != NULL && plain.data != NULL) {
+            char *text = calloc(named.len + 1, 1);
+            memcpy(text, named.data, named.len);
+            CHECK(strstr(text, "CertificateAttributes") != NULL);
+            CHECK(strstr(text, "0x00000002") != NULL && strstr(text, "SymmetricKey") == NULL);
+            free(text);
+            text = calloc(plain.len + 1, 1);
+            memcpy(text, plain.data, plain.len);
+            CHECK(strstr(text, "CertificateAttributes") == NULL);
+            CHECK(strstr(text, "SymmetricKey") != NULL);
+            free(text);
+        }
+        CHECK(kmip_item_decode_naming(encoding, named.data, named.len, &names, &back,
+                                      &naming_error) == KMIP_STATUS_OK);
+        CHECK(kmip_item_tag(back) == KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+        CHECK(kmip_item_count(back) == 1);
+        kmip_item_free(back);
+        back = NULL;
+        /* Without the vendor, its name means nothing. */
+        if (encoding != KMIP_ENCODING_TTLV) {
+            CHECK(kmip_item_decode_naming(encoding, named.data, named.len, NULL, &back,
+                                          &naming_error) == KMIP_STATUS_INVALID_ARGUMENT);
+            kmip_error_free(naming_error);
+            naming_error = NULL;
+        }
+        kmip_buffer_free(&plain);
+        kmip_buffer_free(&named);
+    }
+    products[0] = "no such product";
+    kmip_buffer never = {0};
+    CHECK(kmip_item_encode_naming(theirs, KMIP_ENCODING_JSON, &names, &never, &naming_error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(naming_error);
+    kmip_item_free(theirs);
 
     /* What is not KMIP is an error with a message, not a crash. */
     kmip_error *error = NULL;
@@ -310,8 +385,8 @@ static void test_key_lifecycle(void)
 
     /* A request can be checked and read before it is sent. */
     char *preview = NULL;
-    OK(kmip_request_validate(client, KMIP_OPERATION_GET, &get, &error));
-    OK(kmip_request_preview(client, KMIP_OPERATION_GET, &get, &preview, &error));
+    OK(kmip_request_validate(client, KMIP_OPERATION_GET, &get, NULL, &error));
+    OK(kmip_request_preview(client, KMIP_OPERATION_GET, &get, NULL, &preview, &error));
     CHECK(preview != NULL && strstr(preview, "Get") != NULL);
     CHECK(preview != NULL && strstr(preview, id) != NULL);
     kmip_string_free(preview);
@@ -319,7 +394,7 @@ static void test_key_lifecycle(void)
     kmip_get_request by_name = KMIP_GET_REQUEST_INIT;
     by_name.unique_identifier.kind = KMIP_ID_NAME;
     by_name.unique_identifier.text = "a-name";
-    CHECK(kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, &error) ==
+    CHECK(kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, NULL, &error) ==
           KMIP_STATUS_INVALID_REQUEST);
     CHECK(kmip_error_nothing_was_sent(error));
     /* The hint speaks of the header, not of the Rust behind it. */
@@ -334,12 +409,12 @@ static void test_key_lifecycle(void)
     CHECK(copy != NULL && kmip_error_message(copy) != NULL && kmip_error_hint(copy) != NULL);
     kmip_error_free(copy);
     CHECK(kmip_error_clone(NULL) == NULL);
-    CHECK(kmip_request_preview(client, KMIP_OPERATION_GET, &by_name, &preview, &error) ==
+    CHECK(kmip_request_preview(client, KMIP_OPERATION_GET, &by_name, NULL, &preview, &error) ==
           KMIP_STATUS_INVALID_REQUEST);
     CHECK(preview == NULL);
     kmip_error_free(error);
     error = NULL;
-    CHECK(kmip_request_validate(client, 0x7777, &get, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_request_validate(client, 0x7777, &get, NULL, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
 
     /* A request is sent with more than its fields: an Asynchronous Indicator
      * and fields of a vendor, which the server must find in the message. */
@@ -383,14 +458,57 @@ static void test_key_lifecycle(void)
     CHECK(!kmip_attributes_add_raw(raw, NULL));
     CHECK(kmip_attributes_count(raw) == 1);
     later.attributes = checked;
-    CHECK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &later, &error) ==
+    CHECK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &later, NULL, &error) ==
           KMIP_STATUS_INVALID_REQUEST);
     kmip_error_free(error);
     error = NULL;
     later.attributes = raw;
-    OK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &later, &error));
+    OK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &later, NULL, &error));
     kmip_attributes_free(checked);
     kmip_attributes_free(raw);
+
+    /* A value of a later version, anywhere in a request, is refused by the
+     * library unless the call says to send the numbers as given. */
+    kmip_create_request newer = KMIP_CREATE_REQUEST_INIT;
+    newer.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    kmip_attributes *of_3_0 = kmip_attributes_new();
+    kmip_attributes_add_enumeration(of_3_0, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768);
+    newer.attributes = of_3_0;
+    kmip_call as_given = KMIP_CALL_INIT;
+    CHECK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &newer, &as_given, &error) ==
+          KMIP_STATUS_INVALID_REQUEST);
+    CHECK(kmip_error_is_not_in_version(error));
+    kmip_error_free(error);
+    error = NULL;
+    as_given.values_as_given = true;
+    OK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &newer, &as_given, &error));
+    as_given.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL;
+    OK(kmip_request_preview(client, KMIP_OPERATION_CREATE, &newer, &as_given, &preview, &error));
+    CHECK(preview != NULL && strstr(preview, "AsynchronousIndicator") != NULL);
+    kmip_string_free(preview);
+    preview = NULL;
+    kmip_attributes_free(of_3_0);
+
+    /* The payload of a response as it arrived, without reading it. */
+    kmip_item *payload = NULL;
+    OK(kmip_send_raw(client, KMIP_OPERATION_GET, &get, NULL, &payload, &error));
+    CHECK(kmip_item_tag(payload) == KMIP_TAG_RESPONSE_PAYLOAD);
+    uint32_t type = 0;
+    CHECK(kmip_item_get_enumeration(kmip_item_child(payload, KMIP_TAG_OBJECT_TYPE), &type) &&
+          type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    CHECK(kmip_item_child(payload, KMIP_TAG_SYMMETRIC_KEY) != NULL);
+    kmip_item_free(payload);
+    payload = NULL;
+    CHECK(kmip_send_raw(client, KMIP_OPERATION_GET, &missing, NULL, &payload, &error) ==
+          KMIP_STATUS_SERVER);
+    CHECK(payload == NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_send_raw(client, KMIP_OPERATION_GET, &get, NULL, NULL, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
 
     /* An operation the server does not have. */
     kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
@@ -411,6 +529,60 @@ static void test_key_lifecycle(void)
 
     CHECK(trace.requests >= 5 && trace.responses >= 5 && trace.failed >= 2);
     free(id);
+    kmip_client_free(client);
+}
+
+/* KMIP 3.0: identifiers are their own type, and an object is named in more
+ * ways than by its identifier. */
+static void test_kmip_3_0(void)
+{
+    /* The server of the test that speaks KMIP 3.0 is the HTTPS one: the
+     * newest version both have is agreed, and the messages go in JSON. */
+    kmip_options opts = options();
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_HTTPS_PORT"));
+    opts.https = true;
+    opts.encoding = KMIP_ENCODING_JSON;
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    if (client == NULL) {
+        return;
+    }
+    CHECK(kmip_client_version(client) == KMIP_VERSION_3_0);
+    char *id = create_key(client, "abi-3-0-key");
+    CHECK(id != NULL);
+    if (id != NULL) {
+        kmip_get_request get = KMIP_GET_REQUEST_INIT;
+        get.unique_identifier.text = id;
+        kmip_get_response got = {0};
+        OK(kmip_get(client, &get, &got, &error));
+        CHECK(got.unique_identifier.kind == KMIP_ID_TEXT);
+        CHECK(got.unique_identifier.text != NULL && strcmp(got.unique_identifier.text, id) == 0);
+        kmip_response_free(&got);
+
+        /* By name: what KMIP 2.x cannot say is a valid request here. */
+        kmip_get_request by_name = KMIP_GET_REQUEST_INIT;
+        by_name.unique_identifier.kind = KMIP_ID_NAME;
+        by_name.unique_identifier.text = "abi-3-0-key";
+        OK(kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, NULL, &error));
+        char *preview = NULL;
+        OK(kmip_request_preview(client, KMIP_OPERATION_GET, &by_name, NULL, &preview, &error));
+        CHECK(preview != NULL && strstr(preview, "abi-3-0-key") != NULL);
+        kmip_string_free(preview);
+
+        /* The payload as it arrived has the identifier as KMIP 3.0 writes it. */
+        kmip_item *payload = NULL;
+        OK(kmip_send_raw(client, KMIP_OPERATION_GET, &get, NULL, &payload, &error));
+        CHECK(kmip_item_type(kmip_item_child(payload, KMIP_TAG_UNIQUE_IDENTIFIER)) ==
+              KMIP_ITEM_TYPE_IDENTIFIER);
+        kmip_item_free(payload);
+
+        kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
+        destroy.unique_identifier.text = id;
+        kmip_destroy_response destroyed = {0};
+        OK(kmip_destroy(client, &destroy, &destroyed, &error));
+        kmip_response_free(&destroyed);
+        free(id);
+    }
     kmip_client_free(client);
 }
 
@@ -876,6 +1048,24 @@ static void test_async(void)
     CHECK(kmip_async_pool_size(pool) == 3);
     CHECK(kmip_async_pool_idle(pool) == 1);
     CHECK(kmip_async_pool_size(NULL) == 0 && kmip_async_pool_idle(NULL) == 0);
+
+    /* A request is checked and read before it goes through the pool, too. */
+    kmip_get_request ask = KMIP_GET_REQUEST_INIT;
+    ask.unique_identifier.text = "a-key";
+    kmip_error *asked = NULL;
+    char *message = NULL;
+    CHECK(kmip_async_request_validate(pool, KMIP_OPERATION_GET, &ask, NULL, &asked) ==
+          KMIP_STATUS_OK);
+    CHECK(kmip_async_request_preview(pool, KMIP_OPERATION_GET, &ask, NULL, &message, &asked) ==
+          KMIP_STATUS_OK);
+    CHECK(message != NULL && strstr(message, "a-key") != NULL);
+    kmip_string_free(message);
+    ask.unique_identifier.kind = KMIP_ID_NAME;
+    CHECK(kmip_async_request_validate(pool, KMIP_OPERATION_GET, &ask, NULL, &asked) ==
+          KMIP_STATUS_INVALID_REQUEST);
+    CHECK(kmip_error_is_not_in_version(asked));
+    kmip_error_free(asked);
+    CHECK(kmip_async_pool_idle(pool) == 1);
     struct async_state state = {.pool = pool};
     pthread_mutex_init(&state.lock, NULL);
 
@@ -927,6 +1117,7 @@ int main(void)
     test_items();
     test_attributes();
     test_key_lifecycle();
+    test_kmip_3_0();
     test_batch();
     test_pool();
     test_connection_errors();

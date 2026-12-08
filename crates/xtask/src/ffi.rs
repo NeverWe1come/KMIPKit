@@ -69,7 +69,7 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let files = [
         (RUST_OUT, codegen::rustfmt(root, &rust(&operations)?)?),
         (OPERATIONS_HEADER, operations_header(&operations, &spec)?),
-        (CONSTANTS_HEADER, constants_header(&spec)?),
+        (CONSTANTS_HEADER, constants_header(root, &spec)?),
         (
             crate::ffi_header::HEADER,
             crate::ffi_header::generate(root)?,
@@ -640,12 +640,14 @@ fn operations_header(operations: &[Operation], spec: &Spec) -> Result<String, St
              static inline kmip_status kmip_batch_add_{snake}(kmip_batch *batch,\n    \
              const kmip_{snake}_request *request, size_t *receipt, kmip_error **error)\n{{\n    \
              return kmip_batch_add(batch, {constant}, request, receipt, error);\n}}\n\n\
+             #ifndef KMIP_NO_ASYNC\n\
              /** Sends *{v}* without waiting; the response `completion` receives is a\n \
              * `kmip_{snake}_response`. */\n\
              static inline kmip_status kmip_async_{snake}(const kmip_async_pool *pool,\n    \
              const kmip_{snake}_request *request, kmip_completion completion, void *user,\n    \
              kmip_error **error)\n{{\n    \
-             return kmip_async_send(pool, {constant}, request, completion, user, error);\n}}\n\n\
+             return kmip_async_send(pool, {constant}, request, completion, user, error);\n}}\n\
+             #endif\n\n\
              /** The result of a *{v}* of a batch that was sent. */\n\
              static inline kmip_status kmip_batch_get_{snake}(const kmip_batch_results *results,\n    \
              size_t receipt, kmip_{snake}_response *response, kmip_error **error)\n{{\n    \
@@ -717,12 +719,14 @@ fn c_structure(
 pub(crate) fn init_macro(name: &str) -> String {
     let upper = name.to_ascii_uppercase();
     format!(
-        "#ifdef __cplusplus\n#define {upper}_INIT {{ sizeof({name}) }}\n\
+        "#ifdef __cplusplus\n\
+         #define {upper}_INIT \\\n    \
+         ([] {{ {name} value = {name}(); value.size = sizeof({name}); return value; }}())\n\
          #else\n#define {upper}_INIT {{ .size = sizeof({name}) }}\n#endif\n"
     )
 }
 
-fn constants_header(spec: &Spec) -> Result<String, String> {
+fn constants_header(root: &Path, spec: &Spec) -> Result<String, String> {
     let mut out = format!(
         "/* {NOTICE} */\n\n\
          /*\n \
@@ -751,6 +755,44 @@ fn constants_header(spec: &Spec) -> Result<String, String> {
     }
     for (name, entries) in &spec.masks {
         table(&mut out, name, &screaming(name), entries, 8)?;
+    }
+    let (first, last) = spec.extension_tags;
+    let _ = writeln!(
+        out,
+        "/* What KMIP leaves to vendors: the tags in this range, and the values of\n \
+         * any enumeration from this one on. */\n\
+         #define KMIP_TAG_EXTENSION_FIRST 0x{first:06X}u\n\
+         #define KMIP_TAG_EXTENSION_LAST 0x{last:06X}u\n\
+         #define KMIP_ENUMERATION_EXTENSION_FIRST 0x80000000u\n"
+    );
+    for vendor in crate::vendors::constants(root, spec)? {
+        let crate::vendors::Constants {
+            module,
+            product,
+            tags,
+            values,
+        } = vendor;
+        let vendor = screaming(&module);
+        let _ = writeln!(
+            out,
+            "/* {product} (vendors/{module} in the repository). The values of an\n \
+             * enumeration are given where the standard ones are. */"
+        );
+        let mut define = |name: String, value: u32, digits: usize| {
+            if !names.insert(name.clone()) {
+                return Err(format!("the C constant {name} is defined twice"));
+            }
+            let _ = writeln!(out, "#define {name} 0x{value:0digits$X}u");
+            Ok(())
+        };
+        for (name, value) in tags {
+            define(format!("KMIP_{vendor}_TAG_{}", screaming(&name)), value, 6)?;
+        }
+        for (enumeration, name, value) in values {
+            let name = format!("{}_{}", screaming(&enumeration), screaming(&name));
+            define(format!("KMIP_{vendor}_{name}"), value, 8)?;
+        }
+        out.push('\n');
     }
     out.push_str("#endif /* KMIPKIT_CONSTANTS_H */\n");
     Ok(out)

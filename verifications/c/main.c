@@ -296,8 +296,14 @@ static int run_verification(char **problem)
     if (option("vendor") != NULL) {
         product = kmip_vendor_product(option("vendor"));
         if (product == NULL) {
-            *problem = format_text("--vendor %s: KMIPKit has no tables for a product called so",
-                                   option("vendor"));
+            text known = {0};
+            text_add(&known, "");
+            for (size_t i = 0; i < kmip_vendor_product_count(); i++) {
+                text_addf(&known, "%s%s", i > 0 ? ", " : "", kmip_vendor_product_at(i));
+            }
+            *problem = format_text("--vendor %s: KMIPKit has tables for %s", option("vendor"),
+                                   known.data);
+            free(known.data);
             return 1;
         }
     }

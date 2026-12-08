@@ -653,13 +653,12 @@ static bool check_usage_mask(session *s, const void *argument)
     request.cryptographic_usage_mask = &(uint32_t){KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN};
     kmip_check_response answer = {0};
     if (GO(s, "Check", kmip_check, &request, &answer)) {
-        /* ABI: the Rust verifier prints the mask with the names of its
-         * bits; the C ABI has no function that names a whole mask, so the
-         * number is printed. */
         if (answer.cryptographic_usage_mask != NULL) {
-            note(s,
-                 "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask Some(0x%08X)",
-                 (unsigned)*answer.cryptographic_usage_mask);
+            const char *bits =
+                keep_string(s, kmip_mask_describe(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                                  *answer.cryptographic_usage_mask));
+            note(s, "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask Some(%s)",
+                 bits != NULL ? bits : "");
         } else {
             note(s, "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None");
         }

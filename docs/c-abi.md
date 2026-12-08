@@ -21,18 +21,45 @@ is in [decision 0019](decisions/0019-the-c-abi.md).
 
 ## Building and linking
 
+Installed, the library is found with pkg-config:
+
+```bash
+make -C crates/kmipkit-ffi install PREFIX=/usr/local
+```
+
+```bash
+cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit)
+```
+
+`make install` builds the library for release and installs the three
+headers, the shared library with its version in its name
+(`libkmipkit_c.so.0.1.0`, which programs look for as `libkmipkit_c.so.0`),
+the static one and `kmipkit.pc`. `PREFIX`, `LIBDIR`, `INCLUDEDIR` and
+`DESTDIR` say where; `make uninstall` removes it. To link the static
+library, `pkg-config --static` adds what it needs (OpenSSL and the system's
+libraries).
+
+Without installing, from the repository:
+
 ```text
 cargo build --release -p kmipkit-ffi
 cc -std=c11 program.c -I crates/kmipkit-ffi/include \
-   -L target/release -lkmipkit_c -Wl,-rpath,$PWD/target/release -lpthread
+   -L target/release -lkmipkit_c -Wl,-rpath,$PWD/target/release
 ```
 
-The library needs OpenSSL, like the Rust one
-([decision 0008](decisions/0008-tls-with-openssl.md)). The header is C99 and
-can be included from C++.
+On Windows `cargo build` gives `kmipkit_c.dll` and its import library
+`kmipkit_c.dll.lib`; the `CMakeLists.txt` of the examples shows how a
+program is built with them.
 
-`--no-default-features` builds the library without the `kmip_async_*`
-functions and without tokio.
+The library needs OpenSSL, like the Rust one
+([decision 0008](decisions/0008-tls-with-openssl.md)). The header is C99,
+and a C++ program (C++11 or later) includes it as it is: the `_INIT` macros
+and the functions written in the header are valid in both.
+
+Built with `--no-default-features` (`make FEATURES=""`), the library has no
+`kmip_async_*` functions and no tokio. A program that uses such a library
+defines `KMIP_NO_ASYNC` before including the header, which then declares
+none of them.
 
 ## A first program
 
@@ -283,7 +310,8 @@ Some items that are often needed:
 uses, for messages to a person: `kmip_value_name(KMIP_TAG_STATE,
 KMIP_STATE_ACTIVE)` is `"Active"`. (A trace, a preview and
 `kmip_item_describe` write the names of the JSON and XML encodings instead:
-`SymmetricKey`.) `kmip_tag_in_version` says whether a version of KMIP has a
+`SymmetricKey`.) `kmip_mask_describe` names every bit of a mask
+(`"Encrypt | Decrypt"`). `kmip_tag_in_version` says whether a version of KMIP has a
 tag, `kmip_vendor_product` the full name of a product the library has the
 extensions of, and `kmip_library_version` the version of the library.
 
@@ -355,7 +383,7 @@ whole message as text, with the values that may be secret masked.
 kmip_get_request request = KMIP_GET_REQUEST_INIT;
 request.unique_identifier.text = id;
 char *text = NULL;
-if (kmip_request_preview(client, KMIP_OPERATION_GET, &request, &text, &error) ==
+if (kmip_request_preview(client, KMIP_OPERATION_GET, &request, NULL, &text, &error) ==
     KMIP_STATUS_OK) {
     puts(text);
     kmip_string_free(text);
@@ -369,7 +397,8 @@ error = NULL;
 Two things travel with a request that are not fields of its payload:
 whether the server may perform it asynchronously, and fields of a vendor
 after those of KMIP. They are given in a `kmip_call`, to `kmip_send_with`
-(and `kmip_async_send_with`), which is `kmip_send` with one parameter more:
+(and `kmip_async_send_with`), which is `kmip_send` with one parameter more.
+`kmip_request_validate` and `kmip_request_preview` take it too.
 
 ```c
 kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
@@ -386,6 +415,33 @@ if (status == KMIP_STATUS_PENDING) {
     printf("pending, %zu bytes to ask with\n", correlation.len);
 } else if (status == KMIP_STATUS_OK) {
     kmip_response_free(&response);
+}
+kmip_error_free(error);
+error = NULL;
+```
+
+A `kmip_call` also says how strictly the request is written. With
+`values_as_given`, the values of enumerations are sent as the numbers
+given, wherever they are in the request, without checking that the version
+of KMIP in use defines them: the way to send a value of KMIP 3.0 on a 2.1
+connection to a server that accepts it. It is off unless asked for, like
+everything that is not strictly the standard.
+
+And `kmip_send_raw` sends a request and gives the payload of the response as
+the server wrote it, as an item, without reading it: for the response the
+library refuses (`KMIP_STATUS_INVALID_RESPONSE`), to see what a server that
+does not follow KMIP answered.
+
+```c
+kmip_get_request request = KMIP_GET_REQUEST_INIT;
+request.unique_identifier.text = id;
+kmip_item *payload = NULL;
+if (kmip_send_raw(client, KMIP_OPERATION_GET, &request, NULL, &payload, &error) ==
+    KMIP_STATUS_OK) {
+    char *text = kmip_item_describe(payload);
+    puts(text);
+    kmip_string_free(text);
+    kmip_item_free(payload);
 }
 kmip_error_free(error);
 error = NULL;
@@ -540,6 +596,10 @@ A completion function may start more requests. It must not block for long
 `kmip_async_pool_size`, `kmip_async_pool_idle` and
 `kmip_async_pool_in_flight` say how the pool is doing.
 
+`kmip_async_request_validate` and `kmip_async_request_preview` check and
+describe a request as the pool would send it. They wait for a connection of
+the pool, so they are not for a completion function.
+
 ## What a server sends to the client
 
 A server can send *Put*, *Notify* and *Query* to a client: over a
@@ -600,6 +660,37 @@ if (tag != 0) {
 ```
 
 In a response, the fields with a vendor's tag are in `extensions`.
+
+The header also has a constant for each of them
+(`KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES`,
+`KMIP_COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV`), generated from the same tables
+as the Rust ones (`vendors/`), and the range KMIP leaves to vendors
+(`KMIP_TAG_EXTENSION_FIRST`, `KMIP_TAG_EXTENSION_LAST`,
+`KMIP_ENUMERATION_EXTENSION_FIRST`). `kmip_vendor_product_count` and
+`kmip_vendor_product_at` list the products the library knows.
+
+In JSON and XML a vendor's item is written in hexadecimal unless told
+otherwise. `kmip_item_encode_naming` and `kmip_item_decode_naming` take a
+`kmip_naming` that says which products' names are understood, whether they
+are written, and whether the values of KMIP's own enumerations are written
+as numbers:
+
+```c
+static const char *const products[] = {"Cosmian KMS"};
+kmip_naming naming = KMIP_NAMING_INIT;
+naming.vendors.items = products;
+naming.vendors.count = 1;
+naming.vendor_names = true;
+
+kmip_item *item = kmip_item_structure(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+kmip_buffer json = {0};
+if (kmip_item_encode_naming(item, KMIP_ENCODING_JSON, &naming, &json, &error) ==
+    KMIP_STATUS_OK) {
+    printf("%.*s\n", (int)json.len, (const char *)json.data);
+    kmip_buffer_free(&json);
+}
+kmip_item_free(item);
+```
 
 ## A transport of your own
 
@@ -662,8 +753,10 @@ address and undefined-behaviour sanitizers, and runs it against the fake
 server of the Rust tests on the loopback interface: connections and their
 errors, operations, batches, a pool from several threads, the trace, a
 transport of the caller, a listener with its handler, and the asynchronous
-pool. It also compiles every C example of this document
-([testing.md](testing.md)). A C compiler is needed (`cc`, or `CC`).
+pool, in KMIP 2.1 over TLS and in KMIP 3.0 in JSON over HTTPS. It also
+compiles every C example of this document, and the header as C++ and
+without the asynchronous pool ([testing.md](testing.md)). A C compiler is
+needed (`cc`, or `CC`).
 
 Against a real server, the examples and `verifications/c` do what their
 Rust counterparts do ([interop.md](interop.md)).

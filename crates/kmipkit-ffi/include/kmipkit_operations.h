@@ -38,7 +38,8 @@ typedef struct kmip_activate_request {
 
 /** A `kmip_activate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_ACTIVATE_REQUEST_INIT { sizeof(kmip_activate_request) }
+#define KMIP_ACTIVATE_REQUEST_INIT \
+    ([] { kmip_activate_request value = kmip_activate_request(); value.size = sizeof(kmip_activate_request); return value; }())
 #else
 #define KMIP_ACTIVATE_REQUEST_INIT { .size = sizeof(kmip_activate_request) }
 #endif
@@ -80,6 +81,7 @@ static inline kmip_status kmip_batch_add_activate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_ACTIVATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Activate* without waiting; the response `completion` receives is a
  * `kmip_activate_response`. */
 static inline kmip_status kmip_async_activate(const kmip_async_pool *pool,
@@ -88,6 +90,7 @@ static inline kmip_status kmip_async_activate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_ACTIVATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Activate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_activate(const kmip_batch_results *results,
@@ -119,7 +122,8 @@ typedef struct kmip_add_attribute_request {
 
 /** A `kmip_add_attribute_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_ADD_ATTRIBUTE_REQUEST_INIT { sizeof(kmip_add_attribute_request) }
+#define KMIP_ADD_ATTRIBUTE_REQUEST_INIT \
+    ([] { kmip_add_attribute_request value = kmip_add_attribute_request(); value.size = sizeof(kmip_add_attribute_request); return value; }())
 #else
 #define KMIP_ADD_ATTRIBUTE_REQUEST_INIT { .size = sizeof(kmip_add_attribute_request) }
 #endif
@@ -161,6 +165,7 @@ static inline kmip_status kmip_batch_add_add_attribute(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_ADD_ATTRIBUTE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *AddAttribute* without waiting; the response `completion` receives is a
  * `kmip_add_attribute_response`. */
 static inline kmip_status kmip_async_add_attribute(const kmip_async_pool *pool,
@@ -169,6 +174,7 @@ static inline kmip_status kmip_async_add_attribute(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_ADD_ATTRIBUTE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *AddAttribute* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_add_attribute(const kmip_batch_results *results,
@@ -210,7 +216,8 @@ typedef struct kmip_adjust_attribute_request {
 
 /** A `kmip_adjust_attribute_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_ADJUST_ATTRIBUTE_REQUEST_INIT { sizeof(kmip_adjust_attribute_request) }
+#define KMIP_ADJUST_ATTRIBUTE_REQUEST_INIT \
+    ([] { kmip_adjust_attribute_request value = kmip_adjust_attribute_request(); value.size = sizeof(kmip_adjust_attribute_request); return value; }())
 #else
 #define KMIP_ADJUST_ATTRIBUTE_REQUEST_INIT { .size = sizeof(kmip_adjust_attribute_request) }
 #endif
@@ -252,6 +259,7 @@ static inline kmip_status kmip_batch_add_adjust_attribute(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_ADJUST_ATTRIBUTE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *AdjustAttribute* without waiting; the response `completion` receives is a
  * `kmip_adjust_attribute_response`. */
 static inline kmip_status kmip_async_adjust_attribute(const kmip_async_pool *pool,
@@ -260,6 +268,7 @@ static inline kmip_status kmip_async_adjust_attribute(const kmip_async_pool *poo
 {
     return kmip_async_send(pool, KMIP_OPERATION_ADJUST_ATTRIBUTE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *AdjustAttribute* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_adjust_attribute(const kmip_batch_results *results,
@@ -286,7 +295,8 @@ typedef struct kmip_archive_request {
 
 /** A `kmip_archive_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_ARCHIVE_REQUEST_INIT { sizeof(kmip_archive_request) }
+#define KMIP_ARCHIVE_REQUEST_INIT \
+    ([] { kmip_archive_request value = kmip_archive_request(); value.size = sizeof(kmip_archive_request); return value; }())
 #else
 #define KMIP_ARCHIVE_REQUEST_INIT { .size = sizeof(kmip_archive_request) }
 #endif
@@ -328,6 +338,7 @@ static inline kmip_status kmip_batch_add_archive(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_ARCHIVE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Archive* without waiting; the response `completion` receives is a
  * `kmip_archive_response`. */
 static inline kmip_status kmip_async_archive(const kmip_async_pool *pool,
@@ -336,6 +347,7 @@ static inline kmip_status kmip_async_archive(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_ARCHIVE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Archive* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_archive(const kmip_batch_results *results,
@@ -360,7 +372,8 @@ typedef struct kmip_cancel_request {
 
 /** A `kmip_cancel_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CANCEL_REQUEST_INIT { sizeof(kmip_cancel_request) }
+#define KMIP_CANCEL_REQUEST_INIT \
+    ([] { kmip_cancel_request value = kmip_cancel_request(); value.size = sizeof(kmip_cancel_request); return value; }())
 #else
 #define KMIP_CANCEL_REQUEST_INIT { .size = sizeof(kmip_cancel_request) }
 #endif
@@ -407,6 +420,7 @@ static inline kmip_status kmip_batch_add_cancel(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CANCEL, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Cancel* without waiting; the response `completion` receives is a
  * `kmip_cancel_response`. */
 static inline kmip_status kmip_async_cancel(const kmip_async_pool *pool,
@@ -415,6 +429,7 @@ static inline kmip_status kmip_async_cancel(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_CANCEL, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Cancel* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_cancel(const kmip_batch_results *results,
@@ -463,7 +478,8 @@ typedef struct kmip_certify_request {
 
 /** A `kmip_certify_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CERTIFY_REQUEST_INIT { sizeof(kmip_certify_request) }
+#define KMIP_CERTIFY_REQUEST_INIT \
+    ([] { kmip_certify_request value = kmip_certify_request(); value.size = sizeof(kmip_certify_request); return value; }())
 #else
 #define KMIP_CERTIFY_REQUEST_INIT { .size = sizeof(kmip_certify_request) }
 #endif
@@ -505,6 +521,7 @@ static inline kmip_status kmip_batch_add_certify(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CERTIFY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Certify* without waiting; the response `completion` receives is a
  * `kmip_certify_response`. */
 static inline kmip_status kmip_async_certify(const kmip_async_pool *pool,
@@ -513,6 +530,7 @@ static inline kmip_status kmip_async_certify(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_CERTIFY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Certify* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_certify(const kmip_batch_results *results,
@@ -554,7 +572,8 @@ typedef struct kmip_check_request {
 
 /** A `kmip_check_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CHECK_REQUEST_INIT { sizeof(kmip_check_request) }
+#define KMIP_CHECK_REQUEST_INIT \
+    ([] { kmip_check_request value = kmip_check_request(); value.size = sizeof(kmip_check_request); return value; }())
 #else
 #define KMIP_CHECK_REQUEST_INIT { .size = sizeof(kmip_check_request) }
 #endif
@@ -613,6 +632,7 @@ static inline kmip_status kmip_batch_add_check(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CHECK, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Check* without waiting; the response `completion` receives is a
  * `kmip_check_response`. */
 static inline kmip_status kmip_async_check(const kmip_async_pool *pool,
@@ -621,6 +641,7 @@ static inline kmip_status kmip_async_check(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_CHECK, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Check* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_check(const kmip_batch_results *results,
@@ -656,7 +677,8 @@ typedef struct kmip_create_request {
 
 /** A `kmip_create_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CREATE_REQUEST_INIT { sizeof(kmip_create_request) }
+#define KMIP_CREATE_REQUEST_INIT \
+    ([] { kmip_create_request value = kmip_create_request(); value.size = sizeof(kmip_create_request); return value; }())
 #else
 #define KMIP_CREATE_REQUEST_INIT { .size = sizeof(kmip_create_request) }
 #endif
@@ -703,6 +725,7 @@ static inline kmip_status kmip_batch_add_create(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CREATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Create* without waiting; the response `completion` receives is a
  * `kmip_create_response`. */
 static inline kmip_status kmip_async_create(const kmip_async_pool *pool,
@@ -711,6 +734,7 @@ static inline kmip_status kmip_async_create(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_CREATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Create* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_create(const kmip_batch_results *results,
@@ -746,7 +770,8 @@ typedef struct kmip_create_credential_request {
 
 /** A `kmip_create_credential_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CREATE_CREDENTIAL_REQUEST_INIT { sizeof(kmip_create_credential_request) }
+#define KMIP_CREATE_CREDENTIAL_REQUEST_INIT \
+    ([] { kmip_create_credential_request value = kmip_create_credential_request(); value.size = sizeof(kmip_create_credential_request); return value; }())
 #else
 #define KMIP_CREATE_CREDENTIAL_REQUEST_INIT { .size = sizeof(kmip_create_credential_request) }
 #endif
@@ -788,6 +813,7 @@ static inline kmip_status kmip_batch_add_create_credential(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CREATE_CREDENTIAL, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *CreateCredential* without waiting; the response `completion` receives is a
  * `kmip_create_credential_response`. */
 static inline kmip_status kmip_async_create_credential(const kmip_async_pool *pool,
@@ -796,6 +822,7 @@ static inline kmip_status kmip_async_create_credential(const kmip_async_pool *po
 {
     return kmip_async_send(pool, KMIP_OPERATION_CREATE_CREDENTIAL, request, completion, user, error);
 }
+#endif
 
 /** The result of a *CreateCredential* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_create_credential(const kmip_batch_results *results,
@@ -820,7 +847,8 @@ typedef struct kmip_create_group_request {
 
 /** A `kmip_create_group_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CREATE_GROUP_REQUEST_INIT { sizeof(kmip_create_group_request) }
+#define KMIP_CREATE_GROUP_REQUEST_INIT \
+    ([] { kmip_create_group_request value = kmip_create_group_request(); value.size = sizeof(kmip_create_group_request); return value; }())
 #else
 #define KMIP_CREATE_GROUP_REQUEST_INIT { .size = sizeof(kmip_create_group_request) }
 #endif
@@ -862,6 +890,7 @@ static inline kmip_status kmip_batch_add_create_group(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CREATE_GROUP, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *CreateGroup* without waiting; the response `completion` receives is a
  * `kmip_create_group_response`. */
 static inline kmip_status kmip_async_create_group(const kmip_async_pool *pool,
@@ -870,6 +899,7 @@ static inline kmip_status kmip_async_create_group(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_CREATE_GROUP, request, completion, user, error);
 }
+#endif
 
 /** The result of a *CreateGroup* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_create_group(const kmip_batch_results *results,
@@ -927,7 +957,8 @@ typedef struct kmip_create_key_pair_request {
 
 /** A `kmip_create_key_pair_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CREATE_KEY_PAIR_REQUEST_INIT { sizeof(kmip_create_key_pair_request) }
+#define KMIP_CREATE_KEY_PAIR_REQUEST_INIT \
+    ([] { kmip_create_key_pair_request value = kmip_create_key_pair_request(); value.size = sizeof(kmip_create_key_pair_request); return value; }())
 #else
 #define KMIP_CREATE_KEY_PAIR_REQUEST_INIT { .size = sizeof(kmip_create_key_pair_request) }
 #endif
@@ -973,6 +1004,7 @@ static inline kmip_status kmip_batch_add_create_key_pair(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CREATE_KEY_PAIR, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *CreateKeyPair* without waiting; the response `completion` receives is a
  * `kmip_create_key_pair_response`. */
 static inline kmip_status kmip_async_create_key_pair(const kmip_async_pool *pool,
@@ -981,6 +1013,7 @@ static inline kmip_status kmip_async_create_key_pair(const kmip_async_pool *pool
 {
     return kmip_async_send(pool, KMIP_OPERATION_CREATE_KEY_PAIR, request, completion, user, error);
 }
+#endif
 
 /** The result of a *CreateKeyPair* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_create_key_pair(const kmip_batch_results *results,
@@ -1040,7 +1073,8 @@ typedef struct kmip_create_split_key_request {
 
 /** A `kmip_create_split_key_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CREATE_SPLIT_KEY_REQUEST_INIT { sizeof(kmip_create_split_key_request) }
+#define KMIP_CREATE_SPLIT_KEY_REQUEST_INIT \
+    ([] { kmip_create_split_key_request value = kmip_create_split_key_request(); value.size = sizeof(kmip_create_split_key_request); return value; }())
 #else
 #define KMIP_CREATE_SPLIT_KEY_REQUEST_INIT { .size = sizeof(kmip_create_split_key_request) }
 #endif
@@ -1082,6 +1116,7 @@ static inline kmip_status kmip_batch_add_create_split_key(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CREATE_SPLIT_KEY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *CreateSplitKey* without waiting; the response `completion` receives is a
  * `kmip_create_split_key_response`. */
 static inline kmip_status kmip_async_create_split_key(const kmip_async_pool *pool,
@@ -1090,6 +1125,7 @@ static inline kmip_status kmip_async_create_split_key(const kmip_async_pool *poo
 {
     return kmip_async_send(pool, KMIP_OPERATION_CREATE_SPLIT_KEY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *CreateSplitKey* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_create_split_key(const kmip_batch_results *results,
@@ -1114,7 +1150,8 @@ typedef struct kmip_create_user_request {
 
 /** A `kmip_create_user_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_CREATE_USER_REQUEST_INIT { sizeof(kmip_create_user_request) }
+#define KMIP_CREATE_USER_REQUEST_INIT \
+    ([] { kmip_create_user_request value = kmip_create_user_request(); value.size = sizeof(kmip_create_user_request); return value; }())
 #else
 #define KMIP_CREATE_USER_REQUEST_INIT { .size = sizeof(kmip_create_user_request) }
 #endif
@@ -1156,6 +1193,7 @@ static inline kmip_status kmip_batch_add_create_user(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_CREATE_USER, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *CreateUser* without waiting; the response `completion` receives is a
  * `kmip_create_user_response`. */
 static inline kmip_status kmip_async_create_user(const kmip_async_pool *pool,
@@ -1164,6 +1202,7 @@ static inline kmip_status kmip_async_create_user(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_CREATE_USER, request, completion, user, error);
 }
+#endif
 
 /** The result of a *CreateUser* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_create_user(const kmip_batch_results *results,
@@ -1199,7 +1238,8 @@ typedef struct kmip_deactivate_request {
 
 /** A `kmip_deactivate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DEACTIVATE_REQUEST_INIT { sizeof(kmip_deactivate_request) }
+#define KMIP_DEACTIVATE_REQUEST_INIT \
+    ([] { kmip_deactivate_request value = kmip_deactivate_request(); value.size = sizeof(kmip_deactivate_request); return value; }())
 #else
 #define KMIP_DEACTIVATE_REQUEST_INIT { .size = sizeof(kmip_deactivate_request) }
 #endif
@@ -1241,6 +1281,7 @@ static inline kmip_status kmip_batch_add_deactivate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DEACTIVATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Deactivate* without waiting; the response `completion` receives is a
  * `kmip_deactivate_response`. */
 static inline kmip_status kmip_async_deactivate(const kmip_async_pool *pool,
@@ -1249,6 +1290,7 @@ static inline kmip_status kmip_async_deactivate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_DEACTIVATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Deactivate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_deactivate(const kmip_batch_results *results,
@@ -1288,7 +1330,8 @@ typedef struct kmip_decapsulate_request {
 
 /** A `kmip_decapsulate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DECAPSULATE_REQUEST_INIT { sizeof(kmip_decapsulate_request) }
+#define KMIP_DECAPSULATE_REQUEST_INIT \
+    ([] { kmip_decapsulate_request value = kmip_decapsulate_request(); value.size = sizeof(kmip_decapsulate_request); return value; }())
 #else
 #define KMIP_DECAPSULATE_REQUEST_INIT { .size = sizeof(kmip_decapsulate_request) }
 #endif
@@ -1330,6 +1373,7 @@ static inline kmip_status kmip_batch_add_decapsulate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DECAPSULATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Decapsulate* without waiting; the response `completion` receives is a
  * `kmip_decapsulate_response`. */
 static inline kmip_status kmip_async_decapsulate(const kmip_async_pool *pool,
@@ -1338,6 +1382,7 @@ static inline kmip_status kmip_async_decapsulate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_DECAPSULATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Decapsulate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_decapsulate(const kmip_batch_results *results,
@@ -1410,7 +1455,8 @@ typedef struct kmip_decrypt_request {
 
 /** A `kmip_decrypt_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DECRYPT_REQUEST_INIT { sizeof(kmip_decrypt_request) }
+#define KMIP_DECRYPT_REQUEST_INIT \
+    ([] { kmip_decrypt_request value = kmip_decrypt_request(); value.size = sizeof(kmip_decrypt_request); return value; }())
 #else
 #define KMIP_DECRYPT_REQUEST_INIT { .size = sizeof(kmip_decrypt_request) }
 #endif
@@ -1465,6 +1511,7 @@ static inline kmip_status kmip_batch_add_decrypt(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DECRYPT, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Decrypt* without waiting; the response `completion` receives is a
  * `kmip_decrypt_response`. */
 static inline kmip_status kmip_async_decrypt(const kmip_async_pool *pool,
@@ -1473,6 +1520,7 @@ static inline kmip_status kmip_async_decrypt(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_DECRYPT, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Decrypt* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_decrypt(const kmip_batch_results *results,
@@ -1513,7 +1561,8 @@ typedef struct kmip_delegated_login_request {
 
 /** A `kmip_delegated_login_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DELEGATED_LOGIN_REQUEST_INIT { sizeof(kmip_delegated_login_request) }
+#define KMIP_DELEGATED_LOGIN_REQUEST_INIT \
+    ([] { kmip_delegated_login_request value = kmip_delegated_login_request(); value.size = sizeof(kmip_delegated_login_request); return value; }())
 #else
 #define KMIP_DELEGATED_LOGIN_REQUEST_INIT { .size = sizeof(kmip_delegated_login_request) }
 #endif
@@ -1556,6 +1605,7 @@ static inline kmip_status kmip_batch_add_delegated_login(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DELEGATED_LOGIN, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *DelegatedLogin* without waiting; the response `completion` receives is a
  * `kmip_delegated_login_response`. */
 static inline kmip_status kmip_async_delegated_login(const kmip_async_pool *pool,
@@ -1564,6 +1614,7 @@ static inline kmip_status kmip_async_delegated_login(const kmip_async_pool *pool
 {
     return kmip_async_send(pool, KMIP_OPERATION_DELEGATED_LOGIN, request, completion, user, error);
 }
+#endif
 
 /** The result of a *DelegatedLogin* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_delegated_login(const kmip_batch_results *results,
@@ -1601,7 +1652,8 @@ typedef struct kmip_delete_attribute_request {
 
 /** A `kmip_delete_attribute_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DELETE_ATTRIBUTE_REQUEST_INIT { sizeof(kmip_delete_attribute_request) }
+#define KMIP_DELETE_ATTRIBUTE_REQUEST_INIT \
+    ([] { kmip_delete_attribute_request value = kmip_delete_attribute_request(); value.size = sizeof(kmip_delete_attribute_request); return value; }())
 #else
 #define KMIP_DELETE_ATTRIBUTE_REQUEST_INIT { .size = sizeof(kmip_delete_attribute_request) }
 #endif
@@ -1643,6 +1695,7 @@ static inline kmip_status kmip_batch_add_delete_attribute(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DELETE_ATTRIBUTE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *DeleteAttribute* without waiting; the response `completion` receives is a
  * `kmip_delete_attribute_response`. */
 static inline kmip_status kmip_async_delete_attribute(const kmip_async_pool *pool,
@@ -1651,6 +1704,7 @@ static inline kmip_status kmip_async_delete_attribute(const kmip_async_pool *poo
 {
     return kmip_async_send(pool, KMIP_OPERATION_DELETE_ATTRIBUTE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *DeleteAttribute* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_delete_attribute(const kmip_batch_results *results,
@@ -1694,7 +1748,8 @@ typedef struct kmip_derive_key_request {
 
 /** A `kmip_derive_key_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DERIVE_KEY_REQUEST_INIT { sizeof(kmip_derive_key_request) }
+#define KMIP_DERIVE_KEY_REQUEST_INIT \
+    ([] { kmip_derive_key_request value = kmip_derive_key_request(); value.size = sizeof(kmip_derive_key_request); return value; }())
 #else
 #define KMIP_DERIVE_KEY_REQUEST_INIT { .size = sizeof(kmip_derive_key_request) }
 #endif
@@ -1736,6 +1791,7 @@ static inline kmip_status kmip_batch_add_derive_key(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DERIVE_KEY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *DeriveKey* without waiting; the response `completion` receives is a
  * `kmip_derive_key_response`. */
 static inline kmip_status kmip_async_derive_key(const kmip_async_pool *pool,
@@ -1744,6 +1800,7 @@ static inline kmip_status kmip_async_derive_key(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_DERIVE_KEY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *DeriveKey* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_derive_key(const kmip_batch_results *results,
@@ -1770,7 +1827,8 @@ typedef struct kmip_destroy_request {
 
 /** A `kmip_destroy_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DESTROY_REQUEST_INIT { sizeof(kmip_destroy_request) }
+#define KMIP_DESTROY_REQUEST_INIT \
+    ([] { kmip_destroy_request value = kmip_destroy_request(); value.size = sizeof(kmip_destroy_request); return value; }())
 #else
 #define KMIP_DESTROY_REQUEST_INIT { .size = sizeof(kmip_destroy_request) }
 #endif
@@ -1812,6 +1870,7 @@ static inline kmip_status kmip_batch_add_destroy(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DESTROY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Destroy* without waiting; the response `completion` receives is a
  * `kmip_destroy_response`. */
 static inline kmip_status kmip_async_destroy(const kmip_async_pool *pool,
@@ -1820,6 +1879,7 @@ static inline kmip_status kmip_async_destroy(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_DESTROY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Destroy* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_destroy(const kmip_batch_results *results,
@@ -1847,7 +1907,8 @@ typedef struct kmip_discover_versions_request {
 
 /** A `kmip_discover_versions_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_DISCOVER_VERSIONS_REQUEST_INIT { sizeof(kmip_discover_versions_request) }
+#define KMIP_DISCOVER_VERSIONS_REQUEST_INIT \
+    ([] { kmip_discover_versions_request value = kmip_discover_versions_request(); value.size = sizeof(kmip_discover_versions_request); return value; }())
 #else
 #define KMIP_DISCOVER_VERSIONS_REQUEST_INIT { .size = sizeof(kmip_discover_versions_request) }
 #endif
@@ -1891,6 +1952,7 @@ static inline kmip_status kmip_batch_add_discover_versions(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_DISCOVER_VERSIONS, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *DiscoverVersions* without waiting; the response `completion` receives is a
  * `kmip_discover_versions_response`. */
 static inline kmip_status kmip_async_discover_versions(const kmip_async_pool *pool,
@@ -1899,6 +1961,7 @@ static inline kmip_status kmip_async_discover_versions(const kmip_async_pool *po
 {
     return kmip_async_send(pool, KMIP_OPERATION_DISCOVER_VERSIONS, request, completion, user, error);
 }
+#endif
 
 /** The result of a *DiscoverVersions* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_discover_versions(const kmip_batch_results *results,
@@ -1934,7 +1997,8 @@ typedef struct kmip_encapsulate_request {
 
 /** A `kmip_encapsulate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_ENCAPSULATE_REQUEST_INIT { sizeof(kmip_encapsulate_request) }
+#define KMIP_ENCAPSULATE_REQUEST_INIT \
+    ([] { kmip_encapsulate_request value = kmip_encapsulate_request(); value.size = sizeof(kmip_encapsulate_request); return value; }())
 #else
 #define KMIP_ENCAPSULATE_REQUEST_INIT { .size = sizeof(kmip_encapsulate_request) }
 #endif
@@ -1980,6 +2044,7 @@ static inline kmip_status kmip_batch_add_encapsulate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_ENCAPSULATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Encapsulate* without waiting; the response `completion` receives is a
  * `kmip_encapsulate_response`. */
 static inline kmip_status kmip_async_encapsulate(const kmip_async_pool *pool,
@@ -1988,6 +2053,7 @@ static inline kmip_status kmip_async_encapsulate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_ENCAPSULATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Encapsulate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_encapsulate(const kmip_batch_results *results,
@@ -2055,7 +2121,8 @@ typedef struct kmip_encrypt_request {
 
 /** A `kmip_encrypt_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_ENCRYPT_REQUEST_INIT { sizeof(kmip_encrypt_request) }
+#define KMIP_ENCRYPT_REQUEST_INIT \
+    ([] { kmip_encrypt_request value = kmip_encrypt_request(); value.size = sizeof(kmip_encrypt_request); return value; }())
 #else
 #define KMIP_ENCRYPT_REQUEST_INIT { .size = sizeof(kmip_encrypt_request) }
 #endif
@@ -2120,6 +2187,7 @@ static inline kmip_status kmip_batch_add_encrypt(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_ENCRYPT, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Encrypt* without waiting; the response `completion` receives is a
  * `kmip_encrypt_response`. */
 static inline kmip_status kmip_async_encrypt(const kmip_async_pool *pool,
@@ -2128,6 +2196,7 @@ static inline kmip_status kmip_async_encrypt(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_ENCRYPT, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Encrypt* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_encrypt(const kmip_batch_results *results,
@@ -2175,7 +2244,8 @@ typedef struct kmip_export_request {
 
 /** A `kmip_export_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_EXPORT_REQUEST_INIT { sizeof(kmip_export_request) }
+#define KMIP_EXPORT_REQUEST_INIT \
+    ([] { kmip_export_request value = kmip_export_request(); value.size = sizeof(kmip_export_request); return value; }())
 #else
 #define KMIP_EXPORT_REQUEST_INIT { .size = sizeof(kmip_export_request) }
 #endif
@@ -2231,6 +2301,7 @@ static inline kmip_status kmip_batch_add_export(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_EXPORT, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Export* without waiting; the response `completion` receives is a
  * `kmip_export_response`. */
 static inline kmip_status kmip_async_export(const kmip_async_pool *pool,
@@ -2239,6 +2310,7 @@ static inline kmip_status kmip_async_export(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_EXPORT, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Export* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_export(const kmip_batch_results *results,
@@ -2286,7 +2358,8 @@ typedef struct kmip_get_request {
 
 /** A `kmip_get_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_GET_REQUEST_INIT { sizeof(kmip_get_request) }
+#define KMIP_GET_REQUEST_INIT \
+    ([] { kmip_get_request value = kmip_get_request(); value.size = sizeof(kmip_get_request); return value; }())
 #else
 #define KMIP_GET_REQUEST_INIT { .size = sizeof(kmip_get_request) }
 #endif
@@ -2338,6 +2411,7 @@ static inline kmip_status kmip_batch_add_get(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_GET, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Get* without waiting; the response `completion` receives is a
  * `kmip_get_response`. */
 static inline kmip_status kmip_async_get(const kmip_async_pool *pool,
@@ -2346,6 +2420,7 @@ static inline kmip_status kmip_async_get(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_GET, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Get* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_get(const kmip_batch_results *results,
@@ -2372,7 +2447,8 @@ typedef struct kmip_get_attribute_list_request {
 
 /** A `kmip_get_attribute_list_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_GET_ATTRIBUTE_LIST_REQUEST_INIT { sizeof(kmip_get_attribute_list_request) }
+#define KMIP_GET_ATTRIBUTE_LIST_REQUEST_INIT \
+    ([] { kmip_get_attribute_list_request value = kmip_get_attribute_list_request(); value.size = sizeof(kmip_get_attribute_list_request); return value; }())
 #else
 #define KMIP_GET_ATTRIBUTE_LIST_REQUEST_INIT { .size = sizeof(kmip_get_attribute_list_request) }
 #endif
@@ -2419,6 +2495,7 @@ static inline kmip_status kmip_batch_add_get_attribute_list(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_GET_ATTRIBUTE_LIST, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *GetAttributeList* without waiting; the response `completion` receives is a
  * `kmip_get_attribute_list_response`. */
 static inline kmip_status kmip_async_get_attribute_list(const kmip_async_pool *pool,
@@ -2427,6 +2504,7 @@ static inline kmip_status kmip_async_get_attribute_list(const kmip_async_pool *p
 {
     return kmip_async_send(pool, KMIP_OPERATION_GET_ATTRIBUTE_LIST, request, completion, user, error);
 }
+#endif
 
 /** The result of a *GetAttributeList* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_get_attribute_list(const kmip_batch_results *results,
@@ -2459,7 +2537,8 @@ typedef struct kmip_get_attributes_request {
 
 /** A `kmip_get_attributes_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_GET_ATTRIBUTES_REQUEST_INIT { sizeof(kmip_get_attributes_request) }
+#define KMIP_GET_ATTRIBUTES_REQUEST_INIT \
+    ([] { kmip_get_attributes_request value = kmip_get_attributes_request(); value.size = sizeof(kmip_get_attributes_request); return value; }())
 #else
 #define KMIP_GET_ATTRIBUTES_REQUEST_INIT { .size = sizeof(kmip_get_attributes_request) }
 #endif
@@ -2506,6 +2585,7 @@ static inline kmip_status kmip_batch_add_get_attributes(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_GET_ATTRIBUTES, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *GetAttributes* without waiting; the response `completion` receives is a
  * `kmip_get_attributes_response`. */
 static inline kmip_status kmip_async_get_attributes(const kmip_async_pool *pool,
@@ -2514,6 +2594,7 @@ static inline kmip_status kmip_async_get_attributes(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_GET_ATTRIBUTES, request, completion, user, error);
 }
+#endif
 
 /** The result of a *GetAttributes* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_get_attributes(const kmip_batch_results *results,
@@ -2534,7 +2615,8 @@ typedef struct kmip_get_constraints_request {
 
 /** A `kmip_get_constraints_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_GET_CONSTRAINTS_REQUEST_INIT { sizeof(kmip_get_constraints_request) }
+#define KMIP_GET_CONSTRAINTS_REQUEST_INIT \
+    ([] { kmip_get_constraints_request value = kmip_get_constraints_request(); value.size = sizeof(kmip_get_constraints_request); return value; }())
 #else
 #define KMIP_GET_CONSTRAINTS_REQUEST_INIT { .size = sizeof(kmip_get_constraints_request) }
 #endif
@@ -2577,6 +2659,7 @@ static inline kmip_status kmip_batch_add_get_constraints(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_GET_CONSTRAINTS, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *GetConstraints* without waiting; the response `completion` receives is a
  * `kmip_get_constraints_response`. */
 static inline kmip_status kmip_async_get_constraints(const kmip_async_pool *pool,
@@ -2585,6 +2668,7 @@ static inline kmip_status kmip_async_get_constraints(const kmip_async_pool *pool
 {
     return kmip_async_send(pool, KMIP_OPERATION_GET_CONSTRAINTS, request, completion, user, error);
 }
+#endif
 
 /** The result of a *GetConstraints* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_get_constraints(const kmip_batch_results *results,
@@ -2616,7 +2700,8 @@ typedef struct kmip_get_usage_allocation_request {
 
 /** A `kmip_get_usage_allocation_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_GET_USAGE_ALLOCATION_REQUEST_INIT { sizeof(kmip_get_usage_allocation_request) }
+#define KMIP_GET_USAGE_ALLOCATION_REQUEST_INIT \
+    ([] { kmip_get_usage_allocation_request value = kmip_get_usage_allocation_request(); value.size = sizeof(kmip_get_usage_allocation_request); return value; }())
 #else
 #define KMIP_GET_USAGE_ALLOCATION_REQUEST_INIT { .size = sizeof(kmip_get_usage_allocation_request) }
 #endif
@@ -2658,6 +2743,7 @@ static inline kmip_status kmip_batch_add_get_usage_allocation(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_GET_USAGE_ALLOCATION, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *GetUsageAllocation* without waiting; the response `completion` receives is a
  * `kmip_get_usage_allocation_response`. */
 static inline kmip_status kmip_async_get_usage_allocation(const kmip_async_pool *pool,
@@ -2666,6 +2752,7 @@ static inline kmip_status kmip_async_get_usage_allocation(const kmip_async_pool 
 {
     return kmip_async_send(pool, KMIP_OPERATION_GET_USAGE_ALLOCATION, request, completion, user, error);
 }
+#endif
 
 /** The result of a *GetUsageAllocation* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_get_usage_allocation(const kmip_batch_results *results,
@@ -2714,7 +2801,8 @@ typedef struct kmip_hash_request {
 
 /** A `kmip_hash_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_HASH_REQUEST_INIT { sizeof(kmip_hash_request) }
+#define KMIP_HASH_REQUEST_INIT \
+    ([] { kmip_hash_request value = kmip_hash_request(); value.size = sizeof(kmip_hash_request); return value; }())
 #else
 #define KMIP_HASH_REQUEST_INIT { .size = sizeof(kmip_hash_request) }
 #endif
@@ -2763,6 +2851,7 @@ static inline kmip_status kmip_batch_add_hash(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_HASH, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Hash* without waiting; the response `completion` receives is a
  * `kmip_hash_response`. */
 static inline kmip_status kmip_async_hash(const kmip_async_pool *pool,
@@ -2771,6 +2860,7 @@ static inline kmip_status kmip_async_hash(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_HASH, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Hash* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_hash(const kmip_batch_results *results,
@@ -2821,7 +2911,8 @@ typedef struct kmip_import_request {
 
 /** A `kmip_import_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_IMPORT_REQUEST_INIT { sizeof(kmip_import_request) }
+#define KMIP_IMPORT_REQUEST_INIT \
+    ([] { kmip_import_request value = kmip_import_request(); value.size = sizeof(kmip_import_request); return value; }())
 #else
 #define KMIP_IMPORT_REQUEST_INIT { .size = sizeof(kmip_import_request) }
 #endif
@@ -2863,6 +2954,7 @@ static inline kmip_status kmip_batch_add_import(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_IMPORT, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Import* without waiting; the response `completion` receives is a
  * `kmip_import_response`. */
 static inline kmip_status kmip_async_import(const kmip_async_pool *pool,
@@ -2871,6 +2963,7 @@ static inline kmip_status kmip_async_import(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_IMPORT, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Import* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_import(const kmip_batch_results *results,
@@ -2900,7 +2993,8 @@ typedef struct kmip_interop_request {
 
 /** A `kmip_interop_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_INTEROP_REQUEST_INIT { sizeof(kmip_interop_request) }
+#define KMIP_INTEROP_REQUEST_INIT \
+    ([] { kmip_interop_request value = kmip_interop_request(); value.size = sizeof(kmip_interop_request); return value; }())
 #else
 #define KMIP_INTEROP_REQUEST_INIT { .size = sizeof(kmip_interop_request) }
 #endif
@@ -2938,6 +3032,7 @@ static inline kmip_status kmip_batch_add_interop(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_INTEROP, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Interop* without waiting; the response `completion` receives is a
  * `kmip_interop_response`. */
 static inline kmip_status kmip_async_interop(const kmip_async_pool *pool,
@@ -2946,6 +3041,7 @@ static inline kmip_status kmip_async_interop(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_INTEROP, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Interop* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_interop(const kmip_batch_results *results,
@@ -2991,7 +3087,8 @@ typedef struct kmip_join_split_key_request {
 
 /** A `kmip_join_split_key_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_JOIN_SPLIT_KEY_REQUEST_INIT { sizeof(kmip_join_split_key_request) }
+#define KMIP_JOIN_SPLIT_KEY_REQUEST_INIT \
+    ([] { kmip_join_split_key_request value = kmip_join_split_key_request(); value.size = sizeof(kmip_join_split_key_request); return value; }())
 #else
 #define KMIP_JOIN_SPLIT_KEY_REQUEST_INIT { .size = sizeof(kmip_join_split_key_request) }
 #endif
@@ -3033,6 +3130,7 @@ static inline kmip_status kmip_batch_add_join_split_key(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_JOIN_SPLIT_KEY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *JoinSplitKey* without waiting; the response `completion` receives is a
  * `kmip_join_split_key_response`. */
 static inline kmip_status kmip_async_join_split_key(const kmip_async_pool *pool,
@@ -3041,6 +3139,7 @@ static inline kmip_status kmip_async_join_split_key(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_JOIN_SPLIT_KEY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *JoinSplitKey* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_join_split_key(const kmip_batch_results *results,
@@ -3094,7 +3193,8 @@ typedef struct kmip_locate_request {
 
 /** A `kmip_locate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_LOCATE_REQUEST_INIT { sizeof(kmip_locate_request) }
+#define KMIP_LOCATE_REQUEST_INIT \
+    ([] { kmip_locate_request value = kmip_locate_request(); value.size = sizeof(kmip_locate_request); return value; }())
 #else
 #define KMIP_LOCATE_REQUEST_INIT { .size = sizeof(kmip_locate_request) }
 #endif
@@ -3142,6 +3242,7 @@ static inline kmip_status kmip_batch_add_locate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_LOCATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Locate* without waiting; the response `completion` receives is a
  * `kmip_locate_response`. */
 static inline kmip_status kmip_async_locate(const kmip_async_pool *pool,
@@ -3150,6 +3251,7 @@ static inline kmip_status kmip_async_locate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_LOCATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Locate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_locate(const kmip_batch_results *results,
@@ -3174,7 +3276,8 @@ typedef struct kmip_log_request {
 
 /** A `kmip_log_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_LOG_REQUEST_INIT { sizeof(kmip_log_request) }
+#define KMIP_LOG_REQUEST_INIT \
+    ([] { kmip_log_request value = kmip_log_request(); value.size = sizeof(kmip_log_request); return value; }())
 #else
 #define KMIP_LOG_REQUEST_INIT { .size = sizeof(kmip_log_request) }
 #endif
@@ -3212,6 +3315,7 @@ static inline kmip_status kmip_batch_add_log(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_LOG, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Log* without waiting; the response `completion` receives is a
  * `kmip_log_response`. */
 static inline kmip_status kmip_async_log(const kmip_async_pool *pool,
@@ -3220,6 +3324,7 @@ static inline kmip_status kmip_async_log(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_LOG, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Log* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_log(const kmip_batch_results *results,
@@ -3255,7 +3360,8 @@ typedef struct kmip_login_request {
 
 /** A `kmip_login_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_LOGIN_REQUEST_INIT { sizeof(kmip_login_request) }
+#define KMIP_LOGIN_REQUEST_INIT \
+    ([] { kmip_login_request value = kmip_login_request(); value.size = sizeof(kmip_login_request); return value; }())
 #else
 #define KMIP_LOGIN_REQUEST_INIT { .size = sizeof(kmip_login_request) }
 #endif
@@ -3298,6 +3404,7 @@ static inline kmip_status kmip_batch_add_login(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_LOGIN, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Login* without waiting; the response `completion` receives is a
  * `kmip_login_response`. */
 static inline kmip_status kmip_async_login(const kmip_async_pool *pool,
@@ -3306,6 +3413,7 @@ static inline kmip_status kmip_async_login(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_LOGIN, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Login* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_login(const kmip_batch_results *results,
@@ -3331,7 +3439,8 @@ typedef struct kmip_logout_request {
 
 /** A `kmip_logout_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_LOGOUT_REQUEST_INIT { sizeof(kmip_logout_request) }
+#define KMIP_LOGOUT_REQUEST_INIT \
+    ([] { kmip_logout_request value = kmip_logout_request(); value.size = sizeof(kmip_logout_request); return value; }())
 #else
 #define KMIP_LOGOUT_REQUEST_INIT { .size = sizeof(kmip_logout_request) }
 #endif
@@ -3369,6 +3478,7 @@ static inline kmip_status kmip_batch_add_logout(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_LOGOUT, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Logout* without waiting; the response `completion` receives is a
  * `kmip_logout_response`. */
 static inline kmip_status kmip_async_logout(const kmip_async_pool *pool,
@@ -3377,6 +3487,7 @@ static inline kmip_status kmip_async_logout(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_LOGOUT, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Logout* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_logout(const kmip_batch_results *results,
@@ -3432,7 +3543,8 @@ typedef struct kmip_mac_request {
 
 /** A `kmip_mac_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_MAC_REQUEST_INIT { sizeof(kmip_mac_request) }
+#define KMIP_MAC_REQUEST_INIT \
+    ([] { kmip_mac_request value = kmip_mac_request(); value.size = sizeof(kmip_mac_request); return value; }())
 #else
 #define KMIP_MAC_REQUEST_INIT { .size = sizeof(kmip_mac_request) }
 #endif
@@ -3487,6 +3599,7 @@ static inline kmip_status kmip_batch_add_mac(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_MAC, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Mac* without waiting; the response `completion` receives is a
  * `kmip_mac_response`. */
 static inline kmip_status kmip_async_mac(const kmip_async_pool *pool,
@@ -3495,6 +3608,7 @@ static inline kmip_status kmip_async_mac(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_MAC, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Mac* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_mac(const kmip_batch_results *results,
@@ -3555,7 +3669,8 @@ typedef struct kmip_mac_verify_request {
 
 /** A `kmip_mac_verify_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_MAC_VERIFY_REQUEST_INIT { sizeof(kmip_mac_verify_request) }
+#define KMIP_MAC_VERIFY_REQUEST_INIT \
+    ([] { kmip_mac_verify_request value = kmip_mac_verify_request(); value.size = sizeof(kmip_mac_verify_request); return value; }())
 #else
 #define KMIP_MAC_VERIFY_REQUEST_INIT { .size = sizeof(kmip_mac_verify_request) }
 #endif
@@ -3610,6 +3725,7 @@ static inline kmip_status kmip_batch_add_mac_verify(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_MAC_VERIFY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *MacVerify* without waiting; the response `completion` receives is a
  * `kmip_mac_verify_response`. */
 static inline kmip_status kmip_async_mac_verify(const kmip_async_pool *pool,
@@ -3618,6 +3734,7 @@ static inline kmip_status kmip_async_mac_verify(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_MAC_VERIFY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *MacVerify* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_mac_verify(const kmip_batch_results *results,
@@ -3655,7 +3772,8 @@ typedef struct kmip_modify_attribute_request {
 
 /** A `kmip_modify_attribute_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT { sizeof(kmip_modify_attribute_request) }
+#define KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT \
+    ([] { kmip_modify_attribute_request value = kmip_modify_attribute_request(); value.size = sizeof(kmip_modify_attribute_request); return value; }())
 #else
 #define KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT { .size = sizeof(kmip_modify_attribute_request) }
 #endif
@@ -3697,6 +3815,7 @@ static inline kmip_status kmip_batch_add_modify_attribute(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_MODIFY_ATTRIBUTE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *ModifyAttribute* without waiting; the response `completion` receives is a
  * `kmip_modify_attribute_response`. */
 static inline kmip_status kmip_async_modify_attribute(const kmip_async_pool *pool,
@@ -3705,6 +3824,7 @@ static inline kmip_status kmip_async_modify_attribute(const kmip_async_pool *poo
 {
     return kmip_async_send(pool, KMIP_OPERATION_MODIFY_ATTRIBUTE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *ModifyAttribute* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_modify_attribute(const kmip_batch_results *results,
@@ -3740,7 +3860,8 @@ typedef struct kmip_notify_request {
 
 /** A `kmip_notify_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_NOTIFY_REQUEST_INIT { sizeof(kmip_notify_request) }
+#define KMIP_NOTIFY_REQUEST_INIT \
+    ([] { kmip_notify_request value = kmip_notify_request(); value.size = sizeof(kmip_notify_request); return value; }())
 #else
 #define KMIP_NOTIFY_REQUEST_INIT { .size = sizeof(kmip_notify_request) }
 #endif
@@ -3778,6 +3899,7 @@ static inline kmip_status kmip_batch_add_notify(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_NOTIFY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Notify* without waiting; the response `completion` receives is a
  * `kmip_notify_response`. */
 static inline kmip_status kmip_async_notify(const kmip_async_pool *pool,
@@ -3786,6 +3908,7 @@ static inline kmip_status kmip_async_notify(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_NOTIFY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Notify* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_notify(const kmip_batch_results *results,
@@ -3810,7 +3933,8 @@ typedef struct kmip_obliterate_request {
 
 /** A `kmip_obliterate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_OBLITERATE_REQUEST_INIT { sizeof(kmip_obliterate_request) }
+#define KMIP_OBLITERATE_REQUEST_INIT \
+    ([] { kmip_obliterate_request value = kmip_obliterate_request(); value.size = sizeof(kmip_obliterate_request); return value; }())
 #else
 #define KMIP_OBLITERATE_REQUEST_INIT { .size = sizeof(kmip_obliterate_request) }
 #endif
@@ -3848,6 +3972,7 @@ static inline kmip_status kmip_batch_add_obliterate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_OBLITERATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Obliterate* without waiting; the response `completion` receives is a
  * `kmip_obliterate_response`. */
 static inline kmip_status kmip_async_obliterate(const kmip_async_pool *pool,
@@ -3856,6 +3981,7 @@ static inline kmip_status kmip_async_obliterate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_OBLITERATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Obliterate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_obliterate(const kmip_batch_results *results,
@@ -3882,7 +4008,8 @@ typedef struct kmip_obtain_lease_request {
 
 /** A `kmip_obtain_lease_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_OBTAIN_LEASE_REQUEST_INIT { sizeof(kmip_obtain_lease_request) }
+#define KMIP_OBTAIN_LEASE_REQUEST_INIT \
+    ([] { kmip_obtain_lease_request value = kmip_obtain_lease_request(); value.size = sizeof(kmip_obtain_lease_request); return value; }())
 #else
 #define KMIP_OBTAIN_LEASE_REQUEST_INIT { .size = sizeof(kmip_obtain_lease_request) }
 #endif
@@ -3934,6 +4061,7 @@ static inline kmip_status kmip_batch_add_obtain_lease(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_OBTAIN_LEASE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *ObtainLease* without waiting; the response `completion` receives is a
  * `kmip_obtain_lease_response`. */
 static inline kmip_status kmip_async_obtain_lease(const kmip_async_pool *pool,
@@ -3942,6 +4070,7 @@ static inline kmip_status kmip_async_obtain_lease(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_OBTAIN_LEASE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *ObtainLease* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_obtain_lease(const kmip_batch_results *results,
@@ -3962,7 +4091,8 @@ typedef struct kmip_ping_request {
 
 /** A `kmip_ping_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_PING_REQUEST_INIT { sizeof(kmip_ping_request) }
+#define KMIP_PING_REQUEST_INIT \
+    ([] { kmip_ping_request value = kmip_ping_request(); value.size = sizeof(kmip_ping_request); return value; }())
 #else
 #define KMIP_PING_REQUEST_INIT { .size = sizeof(kmip_ping_request) }
 #endif
@@ -4000,6 +4130,7 @@ static inline kmip_status kmip_batch_add_ping(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_PING, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Ping* without waiting; the response `completion` receives is a
  * `kmip_ping_response`. */
 static inline kmip_status kmip_async_ping(const kmip_async_pool *pool,
@@ -4008,6 +4139,7 @@ static inline kmip_status kmip_async_ping(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_PING, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Ping* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_ping(const kmip_batch_results *results,
@@ -4050,7 +4182,8 @@ typedef struct kmip_pkcs11_request {
 
 /** A `kmip_pkcs11_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_PKCS11_REQUEST_INIT { sizeof(kmip_pkcs11_request) }
+#define KMIP_PKCS11_REQUEST_INIT \
+    ([] { kmip_pkcs11_request value = kmip_pkcs11_request(); value.size = sizeof(kmip_pkcs11_request); return value; }())
 #else
 #define KMIP_PKCS11_REQUEST_INIT { .size = sizeof(kmip_pkcs11_request) }
 #endif
@@ -4114,6 +4247,7 @@ static inline kmip_status kmip_batch_add_pkcs11(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_PKCS_11, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Pkcs11* without waiting; the response `completion` receives is a
  * `kmip_pkcs11_response`. */
 static inline kmip_status kmip_async_pkcs11(const kmip_async_pool *pool,
@@ -4122,6 +4256,7 @@ static inline kmip_status kmip_async_pkcs11(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_PKCS_11, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Pkcs11* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_pkcs11(const kmip_batch_results *results,
@@ -4146,7 +4281,8 @@ typedef struct kmip_poll_request {
 
 /** A `kmip_poll_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_POLL_REQUEST_INIT { sizeof(kmip_poll_request) }
+#define KMIP_POLL_REQUEST_INIT \
+    ([] { kmip_poll_request value = kmip_poll_request(); value.size = sizeof(kmip_poll_request); return value; }())
 #else
 #define KMIP_POLL_REQUEST_INIT { .size = sizeof(kmip_poll_request) }
 #endif
@@ -4189,6 +4325,7 @@ static inline kmip_status kmip_batch_add_poll(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_POLL, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Poll* without waiting; the response `completion` receives is a
  * `kmip_poll_response`. */
 static inline kmip_status kmip_async_poll(const kmip_async_pool *pool,
@@ -4197,6 +4334,7 @@ static inline kmip_status kmip_async_poll(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_POLL, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Poll* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_poll(const kmip_batch_results *results,
@@ -4221,7 +4359,8 @@ typedef struct kmip_process_request {
 
 /** A `kmip_process_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_PROCESS_REQUEST_INIT { sizeof(kmip_process_request) }
+#define KMIP_PROCESS_REQUEST_INIT \
+    ([] { kmip_process_request value = kmip_process_request(); value.size = sizeof(kmip_process_request); return value; }())
 #else
 #define KMIP_PROCESS_REQUEST_INIT { .size = sizeof(kmip_process_request) }
 #endif
@@ -4264,6 +4403,7 @@ static inline kmip_status kmip_batch_add_process(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_PROCESS, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Process* without waiting; the response `completion` receives is a
  * `kmip_process_response`. */
 static inline kmip_status kmip_async_process(const kmip_async_pool *pool,
@@ -4272,6 +4412,7 @@ static inline kmip_status kmip_async_process(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_PROCESS, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Process* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_process(const kmip_batch_results *results,
@@ -4317,7 +4458,8 @@ typedef struct kmip_put_request {
 
 /** A `kmip_put_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_PUT_REQUEST_INIT { sizeof(kmip_put_request) }
+#define KMIP_PUT_REQUEST_INIT \
+    ([] { kmip_put_request value = kmip_put_request(); value.size = sizeof(kmip_put_request); return value; }())
 #else
 #define KMIP_PUT_REQUEST_INIT { .size = sizeof(kmip_put_request) }
 #endif
@@ -4355,6 +4497,7 @@ static inline kmip_status kmip_batch_add_put(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_PUT, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Put* without waiting; the response `completion` receives is a
  * `kmip_put_response`. */
 static inline kmip_status kmip_async_put(const kmip_async_pool *pool,
@@ -4363,6 +4506,7 @@ static inline kmip_status kmip_async_put(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_PUT, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Put* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_put(const kmip_batch_results *results,
@@ -4393,7 +4537,8 @@ typedef struct kmip_query_request {
 
 /** A `kmip_query_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_QUERY_REQUEST_INIT { sizeof(kmip_query_request) }
+#define KMIP_QUERY_REQUEST_INIT \
+    ([] { kmip_query_request value = kmip_query_request(); value.size = sizeof(kmip_query_request); return value; }())
 #else
 #define KMIP_QUERY_REQUEST_INIT { .size = sizeof(kmip_query_request) }
 #endif
@@ -4507,6 +4652,7 @@ static inline kmip_status kmip_batch_add_query(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_QUERY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Query* without waiting; the response `completion` receives is a
  * `kmip_query_response`. */
 static inline kmip_status kmip_async_query(const kmip_async_pool *pool,
@@ -4515,6 +4661,7 @@ static inline kmip_status kmip_async_query(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_QUERY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Query* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_query(const kmip_batch_results *results,
@@ -4545,7 +4692,8 @@ typedef struct kmip_query_asynchronous_requests_request {
 
 /** A `kmip_query_asynchronous_requests_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_QUERY_ASYNCHRONOUS_REQUESTS_REQUEST_INIT { sizeof(kmip_query_asynchronous_requests_request) }
+#define KMIP_QUERY_ASYNCHRONOUS_REQUESTS_REQUEST_INIT \
+    ([] { kmip_query_asynchronous_requests_request value = kmip_query_asynchronous_requests_request(); value.size = sizeof(kmip_query_asynchronous_requests_request); return value; }())
 #else
 #define KMIP_QUERY_ASYNCHRONOUS_REQUESTS_REQUEST_INIT { .size = sizeof(kmip_query_asynchronous_requests_request) }
 #endif
@@ -4588,6 +4736,7 @@ static inline kmip_status kmip_batch_add_query_asynchronous_requests(kmip_batch 
     return kmip_batch_add(batch, KMIP_OPERATION_QUERY_ASYNCHRONOUS_REQUESTS, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *QueryAsynchronousRequests* without waiting; the response `completion` receives is a
  * `kmip_query_asynchronous_requests_response`. */
 static inline kmip_status kmip_async_query_asynchronous_requests(const kmip_async_pool *pool,
@@ -4596,6 +4745,7 @@ static inline kmip_status kmip_async_query_asynchronous_requests(const kmip_asyn
 {
     return kmip_async_send(pool, KMIP_OPERATION_QUERY_ASYNCHRONOUS_REQUESTS, request, completion, user, error);
 }
+#endif
 
 /** The result of a *QueryAsynchronousRequests* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_query_asynchronous_requests(const kmip_batch_results *results,
@@ -4656,7 +4806,8 @@ typedef struct kmip_re_certify_request {
 
 /** A `kmip_re_certify_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RE_CERTIFY_REQUEST_INIT { sizeof(kmip_re_certify_request) }
+#define KMIP_RE_CERTIFY_REQUEST_INIT \
+    ([] { kmip_re_certify_request value = kmip_re_certify_request(); value.size = sizeof(kmip_re_certify_request); return value; }())
 #else
 #define KMIP_RE_CERTIFY_REQUEST_INIT { .size = sizeof(kmip_re_certify_request) }
 #endif
@@ -4698,6 +4849,7 @@ static inline kmip_status kmip_batch_add_re_certify(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RE_CERTIFY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *ReCertify* without waiting; the response `completion` receives is a
  * `kmip_re_certify_response`. */
 static inline kmip_status kmip_async_re_certify(const kmip_async_pool *pool,
@@ -4706,6 +4858,7 @@ static inline kmip_status kmip_async_re_certify(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_RE_CERTIFY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *ReCertify* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_re_certify(const kmip_batch_results *results,
@@ -4749,7 +4902,8 @@ typedef struct kmip_re_key_request {
 
 /** A `kmip_re_key_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RE_KEY_REQUEST_INIT { sizeof(kmip_re_key_request) }
+#define KMIP_RE_KEY_REQUEST_INIT \
+    ([] { kmip_re_key_request value = kmip_re_key_request(); value.size = sizeof(kmip_re_key_request); return value; }())
 #else
 #define KMIP_RE_KEY_REQUEST_INIT { .size = sizeof(kmip_re_key_request) }
 #endif
@@ -4791,6 +4945,7 @@ static inline kmip_status kmip_batch_add_re_key(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RE_KEY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *ReKey* without waiting; the response `completion` receives is a
  * `kmip_re_key_response`. */
 static inline kmip_status kmip_async_re_key(const kmip_async_pool *pool,
@@ -4799,6 +4954,7 @@ static inline kmip_status kmip_async_re_key(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_RE_KEY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *ReKey* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_re_key(const kmip_batch_results *results,
@@ -4862,7 +5018,8 @@ typedef struct kmip_re_key_key_pair_request {
 
 /** A `kmip_re_key_key_pair_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT { sizeof(kmip_re_key_key_pair_request) }
+#define KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT \
+    ([] { kmip_re_key_key_pair_request value = kmip_re_key_key_pair_request(); value.size = sizeof(kmip_re_key_key_pair_request); return value; }())
 #else
 #define KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT { .size = sizeof(kmip_re_key_key_pair_request) }
 #endif
@@ -4908,6 +5065,7 @@ static inline kmip_status kmip_batch_add_re_key_key_pair(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RE_KEY_KEY_PAIR, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *ReKeyKeyPair* without waiting; the response `completion` receives is a
  * `kmip_re_key_key_pair_response`. */
 static inline kmip_status kmip_async_re_key_key_pair(const kmip_async_pool *pool,
@@ -4916,6 +5074,7 @@ static inline kmip_status kmip_async_re_key_key_pair(const kmip_async_pool *pool
 {
     return kmip_async_send(pool, KMIP_OPERATION_RE_KEY_KEY_PAIR, request, completion, user, error);
 }
+#endif
 
 /** The result of a *ReKeyKeyPair* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_re_key_key_pair(const kmip_batch_results *results,
@@ -4946,7 +5105,8 @@ typedef struct kmip_re_provision_request {
 
 /** A `kmip_re_provision_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RE_PROVISION_REQUEST_INIT { sizeof(kmip_re_provision_request) }
+#define KMIP_RE_PROVISION_REQUEST_INIT \
+    ([] { kmip_re_provision_request value = kmip_re_provision_request(); value.size = sizeof(kmip_re_provision_request); return value; }())
 #else
 #define KMIP_RE_PROVISION_REQUEST_INIT { .size = sizeof(kmip_re_provision_request) }
 #endif
@@ -4989,6 +5149,7 @@ static inline kmip_status kmip_batch_add_re_provision(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RE_PROVISION, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *ReProvision* without waiting; the response `completion` receives is a
  * `kmip_re_provision_response`. */
 static inline kmip_status kmip_async_re_provision(const kmip_async_pool *pool,
@@ -4997,6 +5158,7 @@ static inline kmip_status kmip_async_re_provision(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_RE_PROVISION, request, completion, user, error);
 }
+#endif
 
 /** The result of a *ReProvision* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_re_provision(const kmip_batch_results *results,
@@ -5023,7 +5185,8 @@ typedef struct kmip_recover_request {
 
 /** A `kmip_recover_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RECOVER_REQUEST_INIT { sizeof(kmip_recover_request) }
+#define KMIP_RECOVER_REQUEST_INIT \
+    ([] { kmip_recover_request value = kmip_recover_request(); value.size = sizeof(kmip_recover_request); return value; }())
 #else
 #define KMIP_RECOVER_REQUEST_INIT { .size = sizeof(kmip_recover_request) }
 #endif
@@ -5065,6 +5228,7 @@ static inline kmip_status kmip_batch_add_recover(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RECOVER, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Recover* without waiting; the response `completion` receives is a
  * `kmip_recover_response`. */
 static inline kmip_status kmip_async_recover(const kmip_async_pool *pool,
@@ -5073,6 +5237,7 @@ static inline kmip_status kmip_async_recover(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_RECOVER, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Recover* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_recover(const kmip_batch_results *results,
@@ -5113,7 +5278,8 @@ typedef struct kmip_register_request {
 
 /** A `kmip_register_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_REGISTER_REQUEST_INIT { sizeof(kmip_register_request) }
+#define KMIP_REGISTER_REQUEST_INIT \
+    ([] { kmip_register_request value = kmip_register_request(); value.size = sizeof(kmip_register_request); return value; }())
 #else
 #define KMIP_REGISTER_REQUEST_INIT { .size = sizeof(kmip_register_request) }
 #endif
@@ -5155,6 +5321,7 @@ static inline kmip_status kmip_batch_add_register(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_REGISTER, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Register* without waiting; the response `completion` receives is a
  * `kmip_register_response`. */
 static inline kmip_status kmip_async_register(const kmip_async_pool *pool,
@@ -5163,6 +5330,7 @@ static inline kmip_status kmip_async_register(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_REGISTER, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Register* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_register(const kmip_batch_results *results,
@@ -5201,7 +5369,8 @@ typedef struct kmip_revoke_request {
 
 /** A `kmip_revoke_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_REVOKE_REQUEST_INIT { sizeof(kmip_revoke_request) }
+#define KMIP_REVOKE_REQUEST_INIT \
+    ([] { kmip_revoke_request value = kmip_revoke_request(); value.size = sizeof(kmip_revoke_request); return value; }())
 #else
 #define KMIP_REVOKE_REQUEST_INIT { .size = sizeof(kmip_revoke_request) }
 #endif
@@ -5243,6 +5412,7 @@ static inline kmip_status kmip_batch_add_revoke(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_REVOKE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Revoke* without waiting; the response `completion` receives is a
  * `kmip_revoke_response`. */
 static inline kmip_status kmip_async_revoke(const kmip_async_pool *pool,
@@ -5251,6 +5421,7 @@ static inline kmip_status kmip_async_revoke(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_REVOKE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Revoke* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_revoke(const kmip_batch_results *results,
@@ -5275,7 +5446,8 @@ typedef struct kmip_rng_retrieve_request {
 
 /** A `kmip_rng_retrieve_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RNG_RETRIEVE_REQUEST_INIT { sizeof(kmip_rng_retrieve_request) }
+#define KMIP_RNG_RETRIEVE_REQUEST_INIT \
+    ([] { kmip_rng_retrieve_request value = kmip_rng_retrieve_request(); value.size = sizeof(kmip_rng_retrieve_request); return value; }())
 #else
 #define KMIP_RNG_RETRIEVE_REQUEST_INIT { .size = sizeof(kmip_rng_retrieve_request) }
 #endif
@@ -5317,6 +5489,7 @@ static inline kmip_status kmip_batch_add_rng_retrieve(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RNG_RETRIEVE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *RngRetrieve* without waiting; the response `completion` receives is a
  * `kmip_rng_retrieve_response`. */
 static inline kmip_status kmip_async_rng_retrieve(const kmip_async_pool *pool,
@@ -5325,6 +5498,7 @@ static inline kmip_status kmip_async_rng_retrieve(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_RNG_RETRIEVE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *RngRetrieve* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_rng_retrieve(const kmip_batch_results *results,
@@ -5349,7 +5523,8 @@ typedef struct kmip_rng_seed_request {
 
 /** A `kmip_rng_seed_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_RNG_SEED_REQUEST_INIT { sizeof(kmip_rng_seed_request) }
+#define KMIP_RNG_SEED_REQUEST_INIT \
+    ([] { kmip_rng_seed_request value = kmip_rng_seed_request(); value.size = sizeof(kmip_rng_seed_request); return value; }())
 #else
 #define KMIP_RNG_SEED_REQUEST_INIT { .size = sizeof(kmip_rng_seed_request) }
 #endif
@@ -5391,6 +5566,7 @@ static inline kmip_status kmip_batch_add_rng_seed(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_RNG_SEED, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *RngSeed* without waiting; the response `completion` receives is a
  * `kmip_rng_seed_response`. */
 static inline kmip_status kmip_async_rng_seed(const kmip_async_pool *pool,
@@ -5399,6 +5575,7 @@ static inline kmip_status kmip_async_rng_seed(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_RNG_SEED, request, completion, user, error);
 }
+#endif
 
 /** The result of a *RngSeed* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_rng_seed(const kmip_batch_results *results,
@@ -5430,7 +5607,8 @@ typedef struct kmip_set_attribute_request {
 
 /** A `kmip_set_attribute_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_SET_ATTRIBUTE_REQUEST_INIT { sizeof(kmip_set_attribute_request) }
+#define KMIP_SET_ATTRIBUTE_REQUEST_INIT \
+    ([] { kmip_set_attribute_request value = kmip_set_attribute_request(); value.size = sizeof(kmip_set_attribute_request); return value; }())
 #else
 #define KMIP_SET_ATTRIBUTE_REQUEST_INIT { .size = sizeof(kmip_set_attribute_request) }
 #endif
@@ -5472,6 +5650,7 @@ static inline kmip_status kmip_batch_add_set_attribute(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_SET_ATTRIBUTE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *SetAttribute* without waiting; the response `completion` receives is a
  * `kmip_set_attribute_response`. */
 static inline kmip_status kmip_async_set_attribute(const kmip_async_pool *pool,
@@ -5480,6 +5659,7 @@ static inline kmip_status kmip_async_set_attribute(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_SET_ATTRIBUTE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *SetAttribute* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_set_attribute(const kmip_batch_results *results,
@@ -5505,7 +5685,8 @@ typedef struct kmip_set_constraints_request {
 
 /** A `kmip_set_constraints_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_SET_CONSTRAINTS_REQUEST_INIT { sizeof(kmip_set_constraints_request) }
+#define KMIP_SET_CONSTRAINTS_REQUEST_INIT \
+    ([] { kmip_set_constraints_request value = kmip_set_constraints_request(); value.size = sizeof(kmip_set_constraints_request); return value; }())
 #else
 #define KMIP_SET_CONSTRAINTS_REQUEST_INIT { .size = sizeof(kmip_set_constraints_request) }
 #endif
@@ -5543,6 +5724,7 @@ static inline kmip_status kmip_batch_add_set_constraints(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_SET_CONSTRAINTS, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *SetConstraints* without waiting; the response `completion` receives is a
  * `kmip_set_constraints_response`. */
 static inline kmip_status kmip_async_set_constraints(const kmip_async_pool *pool,
@@ -5551,6 +5733,7 @@ static inline kmip_status kmip_async_set_constraints(const kmip_async_pool *pool
 {
     return kmip_async_send(pool, KMIP_OPERATION_SET_CONSTRAINTS, request, completion, user, error);
 }
+#endif
 
 /** The result of a *SetConstraints* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_set_constraints(const kmip_batch_results *results,
@@ -5577,7 +5760,8 @@ typedef struct kmip_set_defaults_request {
 
 /** A `kmip_set_defaults_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_SET_DEFAULTS_REQUEST_INIT { sizeof(kmip_set_defaults_request) }
+#define KMIP_SET_DEFAULTS_REQUEST_INIT \
+    ([] { kmip_set_defaults_request value = kmip_set_defaults_request(); value.size = sizeof(kmip_set_defaults_request); return value; }())
 #else
 #define KMIP_SET_DEFAULTS_REQUEST_INIT { .size = sizeof(kmip_set_defaults_request) }
 #endif
@@ -5615,6 +5799,7 @@ static inline kmip_status kmip_batch_add_set_defaults(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_SET_DEFAULTS, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *SetDefaults* without waiting; the response `completion` receives is a
  * `kmip_set_defaults_response`. */
 static inline kmip_status kmip_async_set_defaults(const kmip_async_pool *pool,
@@ -5623,6 +5808,7 @@ static inline kmip_status kmip_async_set_defaults(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_SET_DEFAULTS, request, completion, user, error);
 }
+#endif
 
 /** The result of a *SetDefaults* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_set_defaults(const kmip_batch_results *results,
@@ -5648,7 +5834,8 @@ typedef struct kmip_set_endpoint_role_request {
 
 /** A `kmip_set_endpoint_role_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_SET_ENDPOINT_ROLE_REQUEST_INIT { sizeof(kmip_set_endpoint_role_request) }
+#define KMIP_SET_ENDPOINT_ROLE_REQUEST_INIT \
+    ([] { kmip_set_endpoint_role_request value = kmip_set_endpoint_role_request(); value.size = sizeof(kmip_set_endpoint_role_request); return value; }())
 #else
 #define KMIP_SET_ENDPOINT_ROLE_REQUEST_INIT { .size = sizeof(kmip_set_endpoint_role_request) }
 #endif
@@ -5691,6 +5878,7 @@ static inline kmip_status kmip_batch_add_set_endpoint_role(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_SET_ENDPOINT_ROLE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *SetEndpointRole* without waiting; the response `completion` receives is a
  * `kmip_set_endpoint_role_response`. */
 static inline kmip_status kmip_async_set_endpoint_role(const kmip_async_pool *pool,
@@ -5699,6 +5887,7 @@ static inline kmip_status kmip_async_set_endpoint_role(const kmip_async_pool *po
 {
     return kmip_async_send(pool, KMIP_OPERATION_SET_ENDPOINT_ROLE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *SetEndpointRole* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_set_endpoint_role(const kmip_batch_results *results,
@@ -5759,7 +5948,8 @@ typedef struct kmip_sign_request {
 
 /** A `kmip_sign_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_SIGN_REQUEST_INIT { sizeof(kmip_sign_request) }
+#define KMIP_SIGN_REQUEST_INIT \
+    ([] { kmip_sign_request value = kmip_sign_request(); value.size = sizeof(kmip_sign_request); return value; }())
 #else
 #define KMIP_SIGN_REQUEST_INIT { .size = sizeof(kmip_sign_request) }
 #endif
@@ -5814,6 +6004,7 @@ static inline kmip_status kmip_batch_add_sign(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_SIGN, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Sign* without waiting; the response `completion` receives is a
  * `kmip_sign_response`. */
 static inline kmip_status kmip_async_sign(const kmip_async_pool *pool,
@@ -5822,6 +6013,7 @@ static inline kmip_status kmip_async_sign(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_SIGN, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Sign* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_sign(const kmip_batch_results *results,
@@ -5887,7 +6079,8 @@ typedef struct kmip_signature_verify_request {
 
 /** A `kmip_signature_verify_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_SIGNATURE_VERIFY_REQUEST_INIT { sizeof(kmip_signature_verify_request) }
+#define KMIP_SIGNATURE_VERIFY_REQUEST_INIT \
+    ([] { kmip_signature_verify_request value = kmip_signature_verify_request(); value.size = sizeof(kmip_signature_verify_request); return value; }())
 #else
 #define KMIP_SIGNATURE_VERIFY_REQUEST_INIT { .size = sizeof(kmip_signature_verify_request) }
 #endif
@@ -5948,6 +6141,7 @@ static inline kmip_status kmip_batch_add_signature_verify(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_SIGNATURE_VERIFY, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *SignatureVerify* without waiting; the response `completion` receives is a
  * `kmip_signature_verify_response`. */
 static inline kmip_status kmip_async_signature_verify(const kmip_async_pool *pool,
@@ -5956,6 +6150,7 @@ static inline kmip_status kmip_async_signature_verify(const kmip_async_pool *poo
 {
     return kmip_async_send(pool, KMIP_OPERATION_SIGNATURE_VERIFY, request, completion, user, error);
 }
+#endif
 
 /** The result of a *SignatureVerify* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_signature_verify(const kmip_batch_results *results,
@@ -5991,7 +6186,8 @@ typedef struct kmip_validate_request {
 
 /** A `kmip_validate_request` with nothing set. */
 #ifdef __cplusplus
-#define KMIP_VALIDATE_REQUEST_INIT { sizeof(kmip_validate_request) }
+#define KMIP_VALIDATE_REQUEST_INIT \
+    ([] { kmip_validate_request value = kmip_validate_request(); value.size = sizeof(kmip_validate_request); return value; }())
 #else
 #define KMIP_VALIDATE_REQUEST_INIT { .size = sizeof(kmip_validate_request) }
 #endif
@@ -6034,6 +6230,7 @@ static inline kmip_status kmip_batch_add_validate(kmip_batch *batch,
     return kmip_batch_add(batch, KMIP_OPERATION_VALIDATE, request, receipt, error);
 }
 
+#ifndef KMIP_NO_ASYNC
 /** Sends *Validate* without waiting; the response `completion` receives is a
  * `kmip_validate_response`. */
 static inline kmip_status kmip_async_validate(const kmip_async_pool *pool,
@@ -6042,6 +6239,7 @@ static inline kmip_status kmip_async_validate(const kmip_async_pool *pool,
 {
     return kmip_async_send(pool, KMIP_OPERATION_VALIDATE, request, completion, user, error);
 }
+#endif
 
 /** The result of a *Validate* of a batch that was sent. */
 static inline kmip_status kmip_batch_get_validate(const kmip_batch_results *results,

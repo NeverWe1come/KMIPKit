@@ -48,6 +48,20 @@ make CFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
 
 `make clean` removes the programs.
 
+On Windows, and anywhere else CMake is preferred, the same programs are
+built with the `CMakeLists.txt` of this directory, from the root of the
+repository:
+
+```sh
+cargo build -p kmipkit-ffi
+cmake -S crates/kmipkit-ffi/examples -B build/examples
+cmake --build build/examples
+```
+
+`portable.h` is what lets the examples be written once: the number of the
+process, a clock and threads, which are POSIX on Linux and macOS and the
+Windows API on Windows. A program that uses KMIPKit needs none of it.
+
 ## Running them
 
 The server is named with environment variables, the same ones as for the

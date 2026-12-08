@@ -116,3 +116,15 @@ Three shapes were considered:
   `kmip_attributes_add_raw`. Both were found missing by writing the
   verification of a server in C (`verifications/c`), which is what keeps
   the two interfaces equal.
+- What is strict by default stays strict in C, and what Rust can relax C
+  can relax the same way, asked for explicitly: `values_as_given` in a
+  `kmip_call` (Rust's `Enumerated::Unknown`), `kmip_send_raw` (a response
+  type that keeps the fields undecoded), `kmip_attributes_add_raw`.
+- The library is installed with `make install` (headers, a shared library
+  with a versioned name, the static one and a pkg-config file). The name a
+  program looks for is only given to the library when it is built to be
+  installed, so that the tests and the examples keep using the one in
+  `target/` by its path.
+- The header is valid C99 and C++11, and declares nothing of the
+  asynchronous pool when `KMIP_NO_ASYNC` is defined, for a library built
+  without it. Both are tested by compiling.

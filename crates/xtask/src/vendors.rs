@@ -50,7 +50,8 @@ const ITEM_TYPES: &[(&str, &str, &str)] = &[
 ];
 
 /// The generated files: `(path from the repository root, source)`.
-pub fn generate(root: &Path, spec: &Spec) -> Result<Vec<(String, String)>, String> {
+/// The directories of `vendors/`, in order: one per vendor.
+fn modules(root: &Path) -> Result<Vec<String>, String> {
     let dir = root.join(VENDORS_DIR);
     let mut modules = Vec::new();
     let entries = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -62,6 +63,12 @@ pub fn generate(root: &Path, spec: &Spec) -> Result<Vec<(String, String)>, Strin
         }
     }
     modules.sort();
+    Ok(modules)
+}
+
+pub fn generate(root: &Path, spec: &Spec) -> Result<Vec<(String, String)>, String> {
+    let dir = root.join(VENDORS_DIR);
+    let modules = modules(root)?;
 
     let mut files = Vec::new();
     let mut index = String::from(HEADER);
@@ -84,6 +91,40 @@ pub fn generate(root: &Path, spec: &Spec) -> Result<Vec<(String, String)>, Strin
     );
     files.push((format!("{GENERATED_DIR}/mod.rs"), index));
     Ok(files)
+}
+
+/// What a vendor adds, for the constants of the C header.
+pub struct Constants {
+    /// Its directory in `vendors/`.
+    pub module: String,
+    /// The name of its product.
+    pub product: String,
+    /// Its tags: name and value.
+    pub tags: Vec<(String, u32)>,
+    /// Its enumeration values: enumeration, name and value.
+    pub values: Vec<(String, String, u32)>,
+}
+
+/// What each vendor adds, in the order of their directories.
+pub fn constants(root: &Path, spec: &Spec) -> Result<Vec<Constants>, String> {
+    let mut all = Vec::new();
+    for module in modules(root)? {
+        let vendor = Vendor::load(&root.join(VENDORS_DIR).join(&module), &module, spec)?;
+        let tags = vendor.tags.iter();
+        let enumerations = vendor.enumerations.iter();
+        all.push(Constants {
+            tags: tags.map(|tag| (tag.name.clone(), tag.value)).collect(),
+            values: enumerations
+                .flat_map(|(name, enumeration)| {
+                    let values = enumeration.values.iter();
+                    values.map(move |value| (name.clone(), value.name.clone(), value.value))
+                })
+                .collect(),
+            product: vendor.product,
+            module,
+        });
+    }
+    Ok(all)
 }
 
 /// When a row exists: the `since`, `until` and `since_is` columns.

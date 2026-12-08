@@ -368,17 +368,6 @@ static void key_pairs(session *s)
 
 /* ---- Encrypt and Decrypt ------------------------------------------------------ */
 
-/*
- * INTEROP (2026-12-08, Cosmian KMS 5.30.0)
- * Change: a Block Cipher Mode value outside the standard, tried only against
- *   that product (--vendor cosmian).
- * Reason: KMIP has no Block Cipher Mode for AES-GCM-SIV; this is the value
- *   Cosmian KMS adds for it.
- * Standard: KMIP 2.1 section 11.3 (Block Cipher Mode Enumeration); values
- *   from 0x80000000 are extensions.
- */
-#define COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV 0x80000002u
-
 /* A symmetric cipher to check against OpenSSL. */
 typedef struct symmetric {
     const char *row;
@@ -402,6 +391,16 @@ typedef struct symmetric {
      .padding_method = KMIP_PADDING_METHOD_##padding}
 #define PLAIN(algorithm) {.cryptographic_algorithm = (algorithm)}
 
+/*
+ * INTEROP (2026-12-08, Cosmian KMS 5.30.0)
+ * Change: a Block Cipher Mode value outside the standard, tried only against
+ *   that product (--vendor cosmian).
+ *   It is KMIP_COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV in the table below.
+ * Reason: KMIP has no Block Cipher Mode for AES-GCM-SIV; this is the value
+ *   Cosmian KMS adds for it.
+ * Standard: KMIP 2.1 section 11.3 (Block Cipher Mode Enumeration); values
+ *   from 0x80000000 are extensions.
+ */
 static const symmetric SYMMETRIC[] = {
     {"AES-GCM", "AES-128", AES, 16, AES_MODE(GCM), 12, 45, EVP_aes_128_gcm, false, true},
     {"AES-GCM", "AES-192", AES, 24, AES_MODE(GCM), 12, 45, EVP_aes_192_gcm, false, true},
@@ -426,7 +425,7 @@ static const symmetric SYMMETRIC[] = {
     {"AES-XTS", "a 512-bit key", AES, 64, AES_MODE(XTS), 16, 48, EVP_aes_256_xts, false, false},
     {"AES-XTS", "a 256-bit key", AES, 32, AES_MODE(XTS), 16, 48, EVP_aes_128_xts, false, false},
     {"AES-GCM-SIV", "AES-256, Cosmian's Block Cipher Mode 0x80000002", AES, 32,
-     {.cryptographic_algorithm = AES, .block_cipher_mode = COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV}, 12,
+     {.cryptographic_algorithm = AES, .block_cipher_mode = KMIP_COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV}, 12,
      45, NULL, false, true},
     {"AES Key Wrap (RFC 3394) as a mode of Encrypt", "AES-256", AES, 32, AES_MODE(NISTKEYWRAP), 0,
      32, NULL, false, false},

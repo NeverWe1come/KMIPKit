@@ -4,6 +4,7 @@
 #   make SANITIZE=1      the same with the address and undefined-behaviour
 #                        sanitizers (leaks are reported when the program ends)
 #   make KMIPKIT_LIB=dir links the library of another directory
+#   make OPENSSL_PREFIX=dir  OpenSSL 3 of another directory (Homebrew)
 #
 # The library is built first with `cargo build -p kmipkit-ffi`.
 
@@ -17,6 +18,14 @@ WARN     = -std=c11 -Wall -Wextra -Wpedantic -Wsign-conversion -Werror
 ifdef SANITIZE
 CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer
 LDFLAGS += -fsanitize=address,undefined
+endif
+
+# Where OpenSSL 3 is, when it is not where the compiler looks (macOS with
+# Homebrew: make OPENSSL_PREFIX=$(brew --prefix openssl@3)).
+OPENSSL_PREFIX ?=
+ifneq ($(OPENSSL_PREFIX),)
+CFLAGS  += -I$(OPENSSL_PREFIX)/include
+LDFLAGS += -L$(OPENSSL_PREFIX)/lib
 endif
 
 # OpenSSL is what local.c computes with, to compare with the server; the

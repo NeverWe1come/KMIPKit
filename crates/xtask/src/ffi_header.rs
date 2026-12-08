@@ -108,8 +108,16 @@ pub fn generate(root: &Path) -> Result<String, String> {
             );
         }
         let _ = writeln!(out, "/* ---- {module} ---- */\n");
+        // What a library built without its `async` feature does not have.
+        let optional = *module == "aio";
+        if optional {
+            out.push_str("#ifndef KMIP_NO_ASYNC\n\n");
+        }
         for documented in items {
             write(&mut out, documented)?;
+        }
+        if optional {
+            out.push_str("#endif /* KMIP_NO_ASYNC */\n\n");
         }
     }
     out.push_str("#ifdef __cplusplus\n}\n#endif\n\n#endif /* KMIPKIT_H */\n");
@@ -608,7 +616,7 @@ pub unsafe extern \"C\" fn kmip_do(
         }
         assert!(out.contains("#define KMIP_ONE 1u"));
         assert!(out.contains("    uint32_t (*call)(void *);"));
-        assert!(out.contains("#define KMIP_PAIR_INIT { sizeof(kmip_pair) }"));
+        assert!(out.contains("#define KMIP_PAIR_INIT { .size = sizeof(kmip_pair) }"));
         assert!(out.contains("kmip_status kmip_do(const kmip_pair *pair);"));
     }
 }

@@ -19,6 +19,15 @@ make -C verifications/c SANITIZE=1  # the same, with ASan and UBSan
 make -C verifications/c KMIPKIT_LIB=/another/dir   # another build of the library
 ```
 
+On macOS, with OpenSSL 3 from Homebrew:
+
+```sh
+make -C verifications/c OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+```
+
+Linux and macOS are the targets (gcc and clang). Windows is not: the sources
+use POSIX (`getpid`, `mkdir`) and the Makefile is for a Unix toolchain.
+
 It needs a C11 compiler, the KMIPKit library and its headers, and OpenSSL 3
 (`libcrypto` and its headers). OpenSSL is what the battery computes with on
 its own side, to compare with what the server answers (a signature the server
@@ -76,11 +85,8 @@ why and returns false, and the body returns false in turn.
 The catalogue is the same, check for check, and so are the outcomes: against
 Cosmian KMS 5.30.0 the two reports have the same numbers in every
 configuration ([`docs/interop.md`](../../docs/interop.md)). What differs is
-how a few things are said, because the C ABI gives them differently; each
-place carries a comment that starts with `ABI:` in the source.
+how a few things are said, because the C ABI gives them differently.
 
-- **A response the library rejects** is read through a batch of one request,
-  whose raw message the ABI does give.
 - **A message that is not KMIP** (an enumeration name the library does not
   know, over JSON) is reported as a library error; the Rust battery calls it a
   transport error. The ABI gives it the status of an unreadable response.

@@ -84,8 +84,12 @@ jobs:
         run: cargo test --workspace --all-features --locked
 
   c:
-    name: C examples and verifier
-    runs-on: ubuntu-latest
+    name: C / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,14 +98,46 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
       - name: Build the library
         run: cargo build -p kmipkit-ffi --locked
       # With the warnings as errors, as a program that uses the header
       # would be built.
-      - name: Build the examples
+      - name: Build the examples (make)
+        if: runner.os != 'Windows'
         run: make -C crates/kmipkit-ffi/examples
+      - name: Build the examples (CMake)
+        run: |
+          cmake -S crates/kmipkit-ffi/examples -B build/examples
+          cmake --build build/examples
+      # The verifier computes with OpenSSL on its own side; on macOS it is
+      # Homebrew's.
       - name: Build the verifier
+        if: runner.os == 'Linux'
         run: make -C verifications/c
+      - name: Build the verifier (macOS)
+        if: runner.os == 'macOS'
+        run: make -C verifications/c OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+      # What `make install` leaves is what a program is built against.
+      - name: Install the library and build a program with pkg-config
+        if: runner.os != 'Windows'
+        run: |
+          make -C crates/kmipkit-ffi install PREFIX="$RUNNER_TEMP/kmipkit"
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/kmipkit/lib/pkgconfig"
+          cc -std=c11 -Wall -Wextra -Werror crates/kmipkit-ffi/examples/connect.c \
+              -o "$RUNNER_TEMP/connect" $(pkg-config --cflags --libs kmipkit)
+      - name: Build the library without the asynchronous pool
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p kmipkit-ffi --locked --no-default-features
+          cc -std=c11 -Wall -Wextra -Werror -DKMIP_NO_ASYNC -Icrates/kmipkit-ffi/include \
+              crates/kmipkit-ffi/examples/connect.c -o "$RUNNER_TEMP/connect-no-async" \
+              -Ltarget/debug -lkmipkit_c
 
   msrv:
     name: minimum supported Rust version

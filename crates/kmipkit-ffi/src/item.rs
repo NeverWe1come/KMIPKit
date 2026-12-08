@@ -6,12 +6,12 @@
 use std::ffi::c_char;
 use std::ptr;
 
-use kmipkit::codec::{self, json, xml};
+use kmipkit::codec::{self, Naming, json, xml};
 use kmipkit::spec::{Enumeration, Tag};
 use kmipkit::transport::Encoding;
 use kmipkit::ttlv::{self, TagId, Ttlv, Value};
 
-use crate::memory::{self, kmip_buffer, kmip_bytes};
+use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_list};
 use crate::status::{Failure, guard, guard_pointer, kmip_error, kmip_status};
 
 /// An item. C only sees pointers to it.
@@ -511,6 +511,147 @@ pub unsafe extern "C" fn kmip_item_decode(
         // SAFETY: the caller gave a place for a pointer.
         unsafe { out.write(Box::into_raw(Box::new(item))) };
         Ok(())
+    })
+}
+
+/// How names are written and read in JSON and XML, besides the names of
+/// the specification.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_naming {
+    /// `sizeof(kmip_naming)`: set by `KMIP_NAMING_INIT`.
+    pub size: usize,
+    /// The products (`kmip_vendor_product`) whose names are understood
+    /// when reading.
+    pub vendors: kmip_list<*const c_char>,
+    /// Whether their items are written by name instead of in hexadecimal.
+    pub vendor_names: bool,
+    /// Whether the enumeration values of KMIP are written in hexadecimal
+    /// instead of by name.
+    pub hexadecimal_enumerations: bool,
+}
+
+/// # Safety
+/// `naming` is null or points to a `kmip_naming` the caller initialised.
+unsafe fn naming(naming: *const kmip_naming) -> Result<Naming, Failure> {
+    if naming.is_null() {
+        return Ok(Naming::default());
+    }
+    // SAFETY: the caller's promise; the structure starts with its size.
+    let naming: kmip_naming = unsafe { memory::sized(naming) }?;
+    let mut vendors = Vec::new();
+    // SAFETY: a list of C text of the caller (kmipkit.h).
+    for product in unsafe { naming.vendors.values() } {
+        vendors.push(
+            crate::client::vendor(*product).ok_or_else(|| {
+                Failure::argument("vendors: the library knows no product called so")
+            })?,
+        );
+    }
+    Ok(Naming {
+        vendors,
+        vendor_names: naming.vendor_names,
+        hexadecimal_enumerations: naming.hexadecimal_enumerations,
+    })
+}
+
+/// `kmip_item_encode` with the names said by `naming` (null: those of the
+/// specification only), which TTLV does not use.
+///
+/// # Safety
+/// As `kmip_item_encode`; `names` is null or a `kmip_naming`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_encode_naming(
+    item: *const kmip_item,
+    encoding_number: u32,
+    names: *const kmip_naming,
+    out: *mut kmip_buffer,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let item = required(item)?;
+        // SAFETY: the caller's promise.
+        let names = unsafe { naming(names) }?;
+        let bytes = match encoding(encoding_number)? {
+            Encoding::Ttlv => ttlv::encode(item).map_err(codec_failure)?,
+            Encoding::Json => json::encode_naming(item, &names)
+                .map_err(codec_failure)?
+                .into_bytes(),
+            Encoding::Xml => xml::encode_naming(item, &names)
+                .map_err(codec_failure)?
+                .into_bytes(),
+        };
+        if out.is_null() {
+            return Err(Failure::argument("out is required"));
+        }
+        // SAFETY: the caller gave a place for a buffer.
+        unsafe { out.write(kmip_buffer::new(bytes)) };
+        Ok(())
+    })
+}
+
+/// `kmip_item_decode` with the names said by `naming` (null: those of the
+/// specification only), which TTLV does not use.
+///
+/// # Safety
+/// As `kmip_item_decode`; `names` is null or a `kmip_naming`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_decode_naming(
+    encoding_number: u32,
+    data: *const u8,
+    len: usize,
+    names: *const kmip_naming,
+    out: *mut *mut kmip_item,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promises.
+        let (bytes, names) = unsafe { ((kmip_bytes { data, len }).read(), naming(names)?) };
+        let bytes = bytes.ok_or_else(|| Failure::argument("data is required"))?;
+        let text = || std::str::from_utf8(&bytes).map_err(codec_failure);
+        let limits = ttlv::Limits::default();
+        let item = match encoding(encoding_number)? {
+            Encoding::Ttlv => ttlv::decode(&bytes).map_err(codec_failure)?,
+            Encoding::Json => {
+                json::decode_naming(text()?, &limits, &names).map_err(codec_failure)?
+            }
+            Encoding::Xml => xml::decode_naming(text()?, &limits, &names).map_err(codec_failure)?,
+        };
+        if out.is_null() {
+            return Err(Failure::argument("out is required"));
+        }
+        // SAFETY: the caller gave a place for a pointer.
+        unsafe { out.write(Box::into_raw(Box::new(item))) };
+        Ok(())
+    })
+}
+
+/// The bits of a mask by the names the specification gives them, joined
+/// with `" | "` (`"Encrypt | Decrypt"`); a bit the standard does not define
+/// is written as its number, and no bit at all as `"0"`. `tag` says which
+/// mask (`KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK`...). For the caller to free
+/// with `kmip_string_free`. Null if the tag does not hold a mask.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_mask_describe(tag: u32, bits: u32) -> *mut c_char {
+    guard_pointer(|| {
+        let tag = Tag::from_value(tag)?;
+        if !kmipkit::spec::holds_mask(tag) {
+            return None;
+        }
+        let names: Vec<String> = (0..u32::BITS)
+            .map(|bit| 1u32 << bit)
+            .filter(|bit| bits & bit != 0)
+            .map(|bit| match kmipkit::spec::value_name(tag, bit) {
+                Some(name) => name.to_string(),
+                None => format!("{bit:#010X}"),
+            })
+            .collect();
+        let text = if names.is_empty() {
+            "0".to_string()
+        } else {
+            names.join(" | ")
+        };
+        Some(memory::owned_text(&text))
     })
 }
 

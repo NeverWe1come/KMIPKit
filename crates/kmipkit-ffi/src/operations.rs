@@ -3,10 +3,10 @@
 
 use std::ffi::{c_char, c_void};
 
-use kmipkit::protocol::operations::{Operation, Response};
-use kmipkit::spec::{AsynchronousIndicator, Enumeration};
+use kmipkit::protocol::operations::{Operation, Payload, RawMessages, Response};
+use kmipkit::spec::{AsynchronousIndicator, Enumeration, Tag};
 use kmipkit::ttlv::Ttlv;
-use kmipkit::{Client, Error};
+use kmipkit::{Client, Error, Version, protocol};
 
 use crate::client::kmip_client;
 use crate::convert::Context;
@@ -126,22 +126,32 @@ pub struct kmip_call {
     /// from a tag of the vendor (`kmip_vendor_tag`). For a vendor's
     /// *attribute*, `kmip_attributes_add_item` instead.
     pub extensions: kmip_list<*const kmip_item>,
+    /// Sends the values of enumerations as the numbers given, without
+    /// checking that the version of KMIP in use defines them: a value of
+    /// KMIP 3.0 in a message of 2.1, wherever it is in the request (a
+    /// field, a structure, an attribute). Everything else is checked as
+    /// always. For what a server accepts and KMIP does not say, and for
+    /// testing servers; never needed for a value of a vendor, which is
+    /// always sent as given.
+    pub values_as_given: bool,
 }
 
 /// What a `kmip_call` says, read.
 pub(crate) struct Call {
     pub(crate) asynchronous: Option<AsynchronousIndicator>,
     pub(crate) extensions: Vec<Ttlv>,
+    values_as_given: bool,
 }
 
 impl Call {
     /// # Safety
     /// `call` is null or points to a `kmip_call` the caller initialised.
-    pub(crate) unsafe fn read(call: *const kmip_call, context: Context) -> Result<Call, Failure> {
+    unsafe fn read(call: *const kmip_call, context: Context) -> Result<Call, Failure> {
         if call.is_null() {
             return Ok(Call {
                 asynchronous: None,
                 extensions: Vec::new(),
+                values_as_given: false,
             });
         }
         // SAFETY: the caller's promise; the structure starts with its size.
@@ -157,15 +167,129 @@ impl Call {
         Ok(Call {
             asynchronous,
             extensions,
+            values_as_given: call.values_as_given,
         })
     }
+}
+
+/// A request as it is sent: the payload, written as the call says.
+#[derive(Debug)]
+pub(crate) struct Sent<O> {
+    request: O,
+    values_as_given: bool,
+}
+
+impl<O: Operation> Payload for Sent<O> {
+    fn encode(&self, version: Version) -> Result<Vec<Ttlv>, protocol::Error> {
+        if self.values_as_given {
+            protocol::as_received(|| self.request.encode(version))
+        } else {
+            self.request.encode(version)
+        }
+    }
+
+    fn decode(fields: &[Ttlv], version: Version) -> Result<Self, protocol::Error> {
+        Ok(Sent {
+            request: O::decode(fields, version)?,
+            values_as_given: false,
+        })
+    }
+}
+
+impl<O: Operation> Operation for Sent<O> {
+    const OPERATION: kmipkit::spec::Operation = O::OPERATION;
+    type Response = O::Response;
+}
+
+/// A request whose response is kept as the fields the server sent.
+#[derive(Debug)]
+struct Undecoded<O>(O);
+
+/// The fields of a response payload, as they arrived.
+#[derive(Debug)]
+struct Fields(Vec<Ttlv>);
+
+impl<O: Operation> Payload for Undecoded<O> {
+    fn encode(&self, version: Version) -> Result<Vec<Ttlv>, protocol::Error> {
+        self.0.encode(version)
+    }
+
+    fn decode(fields: &[Ttlv], version: Version) -> Result<Self, protocol::Error> {
+        O::decode(fields, version).map(Undecoded)
+    }
+}
+
+impl<O: Operation> Operation for Undecoded<O> {
+    const OPERATION: kmipkit::spec::Operation = O::OPERATION;
+    type Response = Fields;
+}
+
+impl Payload for Fields {
+    fn encode(&self, _: Version) -> Result<Vec<Ttlv>, protocol::Error> {
+        Ok(self.0.clone())
+    }
+
+    fn decode(fields: &[Ttlv], _: Version) -> Result<Self, protocol::Error> {
+        Ok(Fields(fields.to_vec()))
+    }
+}
+
+impl Response for Fields {
+    fn set_raw(&mut self, _: RawMessages) {}
+
+    // Every field is in the list, those of vendors too.
+    fn extensions(&self) -> &[Ttlv] {
+        &[]
+    }
+
+    // No field is read, so none is unreadable.
+    fn unread_attributes(&self) -> &[Ttlv] {
+        &[]
+    }
+
+    fn set_unread_attributes(&mut self, _: Vec<Ttlv>) {}
+}
+
+/// Reads a request structure and the call it is sent with.
+///
+/// # Safety
+/// `request` is null or points to a `Rq` the caller initialised; `call` is
+/// null or points to a `kmip_call` the caller initialised.
+pub(crate) unsafe fn called<Rq: Structure>(
+    request_pointer: *const c_void,
+    call: *const kmip_call,
+    context: Context,
+) -> Result<(Sent<Rq::Rust>, Call), Failure> {
+    // SAFETY: the caller's promises.
+    let (request, call) = unsafe {
+        (
+            request::<Rq>(request_pointer, context)?,
+            Call::read(call, context)?,
+        )
+    };
+    let values_as_given = call.values_as_given;
+    Ok((
+        Sent {
+            request,
+            values_as_given,
+        },
+        call,
+    ))
+}
+
+/// Where the answer of a request goes.
+enum Answer {
+    /// A response structure of the operation.
+    Structure(*mut c_void),
+    /// The payload as an item, undecoded.
+    Payload(*mut *mut kmip_item),
 }
 
 struct Sending<'a> {
     client: &'a mut Client,
     request: *const c_void,
-    response: *mut c_void,
     call: *const kmip_call,
+    answer: Answer,
 }
 
 impl Visitor for Sending<'_> {
@@ -182,14 +306,26 @@ impl Visitor for Sending<'_> {
             version: self.client.version(),
         };
         // SAFETY: the structures are those of the operation (kmipkit.h).
-        let request = unsafe { request::<Rq>(self.request, context) }?;
-        // SAFETY: null or a `kmip_call` of the caller (kmipkit.h).
-        let call = unsafe { Call::read(self.call, context) }?;
-        let response = self
-            .client
-            .send_with(&request, call.asynchronous, &call.extensions)?;
-        // SAFETY: as above.
-        unsafe { give::<Rs>(self.response, &response, context) }
+        let (request, call) = unsafe { called::<Rq>(self.request, self.call, context) }?;
+        let (asynchronous, extensions) = (call.asynchronous, &call.extensions);
+        match self.answer {
+            Answer::Structure(response) => {
+                let answer = self.client.send_with(&request, asynchronous, extensions)?;
+                // SAFETY: as above.
+                unsafe { give::<Rs>(response, &answer, context) }
+            }
+            Answer::Payload(payload) => {
+                if payload.is_null() {
+                    return Err(Failure::argument("payload is required"));
+                }
+                let request = Undecoded(request);
+                let Fields(fields) = self.client.send_with(&request, asynchronous, extensions)?;
+                let item = Ttlv::structure(Tag::ResponsePayload, fields);
+                // SAFETY: the caller gave a place for one pointer.
+                unsafe { payload.write(Box::into_raw(Box::new(item))) };
+                Ok(())
+            }
+        }
     }
 }
 
@@ -205,25 +341,23 @@ pub unsafe extern "C" fn kmip_send(
     response: *mut c_void,
     error: *mut *mut kmip_error,
 ) -> kmip_status {
-    guard(error, || {
-        // SAFETY: null or a client of the caller (kmipkit.h).
-        let client = unsafe { kmip_client::of(client) }?;
-        let call = std::ptr::null();
-        dispatch(
+    // SAFETY: the caller's promises, passed on.
+    unsafe {
+        kmip_send_with(
+            client,
             operation,
-            Sending {
-                client,
-                request,
-                response,
-                call,
-            },
-        )?
-    })
+            request,
+            std::ptr::null(),
+            response,
+            error,
+        )
+    }
 }
 
 /// `kmip_send` with what a request is sent with besides its own fields:
-/// the *Asynchronous Indicator* and fields of a vendor, in a `kmip_call`
-/// that starts as `KMIP_CALL_INIT`. `call` null is `kmip_send`.
+/// the *Asynchronous Indicator*, fields of a vendor, and whether the
+/// values of enumerations are checked, in a `kmip_call` that starts as
+/// `KMIP_CALL_INIT`. `call` null is `kmip_send`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_send_with(
     client: *mut kmip_client,
@@ -236,29 +370,100 @@ pub unsafe extern "C" fn kmip_send_with(
     guard(error, || {
         // SAFETY: null or a client of the caller (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
+        let answer = Answer::Structure(response);
         dispatch(
             operation,
             Sending {
                 client,
                 request,
-                response,
                 call,
+                answer,
+            },
+        )?
+    })
+}
+
+/// Sends a request and gives the payload of the response as the server
+/// sent it, without reading it: a *Response Payload* item with its fields,
+/// for the caller to free with `kmip_item_free`. For a response the
+/// library would refuse to read (`KMIP_STATUS_INVALID_RESPONSE`), to see
+/// what a server that does not follow KMIP answered. The request is checked
+/// and sent as always, and a refusal of the server is an error as always.
+/// `call` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_send_raw(
+    client: *mut kmip_client,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    payload: *mut *mut kmip_item,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: null or a client of the caller (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        let answer = Answer::Payload(payload);
+        dispatch(
+            operation,
+            Sending {
+                client,
+                request,
+                call,
+                answer,
             },
         )?
     })
 }
 
 /// What to do with a request that is not sent.
-enum Asked {
+#[derive(Clone, Copy)]
+pub(crate) enum Asked {
     /// Only check it.
     Validity,
     /// Describe the message it would be.
     Preview(*mut *mut c_char),
 }
 
+impl Asked {
+    /// The place for the text, checked.
+    pub(crate) fn checked(self) -> Result<Asked, Failure> {
+        match self {
+            Asked::Preview(text) if text.is_null() => Err(Failure::argument("text is required")),
+            asked => Ok(asked),
+        }
+    }
+
+    /// Gives the caller what it asked for.
+    pub(crate) fn answer(self, preview: Option<String>) {
+        if let (Asked::Preview(text), Some(preview)) = (self, preview) {
+            // SAFETY: the caller gave a place for one pointer.
+            unsafe { text.write(memory::owned_text(&preview)) };
+        }
+    }
+
+    pub(crate) fn wants_text(self) -> bool {
+        matches!(self, Asked::Preview(_))
+    }
+}
+
+/// Checks a request with `validate` or describes it with `preview`,
+/// whichever is asked.
+pub(crate) fn check<E>(
+    asked_text: bool,
+    validate: impl FnOnce() -> Result<(), E>,
+    preview: impl FnOnce() -> Result<String, E>,
+) -> Result<Option<String>, E> {
+    if asked_text {
+        preview().map(Some)
+    } else {
+        validate().map(|()| None)
+    }
+}
+
 struct Checking<'a> {
     client: &'a Client,
     request: *const c_void,
+    call: *const kmip_call,
     asked: Asked,
 }
 
@@ -276,15 +481,15 @@ impl Visitor for Checking<'_> {
             version: self.client.version(),
         };
         // SAFETY: the structure is the one of the operation (kmipkit.h).
-        let request = unsafe { request::<Rq>(self.request, context) }?;
-        match self.asked {
-            Asked::Validity => self.client.validate_request(&request)?,
-            Asked::Preview(text) => {
-                let preview = self.client.preview_request(&request)?;
-                // SAFETY: the caller gave a place for one pointer.
-                unsafe { text.write(memory::owned_text(&preview)) };
-            }
-        }
+        let (request, call) = unsafe { called::<Rq>(self.request, self.call, context) }?;
+        let (asynchronous, extensions) = (call.asynchronous, &call.extensions);
+        let client = self.client;
+        let preview = check(
+            self.asked.wants_text(),
+            || client.validate_request(&request, asynchronous, extensions),
+            || client.preview_request(&request, asynchronous, extensions),
+        )?;
+        self.asked.answer(preview);
         Ok(())
     }
 }
@@ -293,14 +498,15 @@ impl Visitor for Checking<'_> {
 /// no server: that it can be written in the KMIP version of the connection
 /// (every field, attribute and enumeration value exists in it), that it
 /// uses nothing of a vendor that the declared product does not have, and
-/// that it fits in a message. `operation` and `request` are as in
-/// `kmip_send`, which makes the same checks: calling this first is never
-/// necessary.
+/// that it fits in a message. `operation`, `request` and `call` (which may
+/// be null) are as in `kmip_send_with`, which makes the same checks:
+/// calling this first is never necessary.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_request_validate(
     client: *mut kmip_client,
     operation: u32,
     request: *const c_void,
+    call: *const kmip_call,
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
@@ -312,36 +518,36 @@ pub unsafe extern "C" fn kmip_request_validate(
             Checking {
                 client,
                 request,
+                call,
                 asked,
             },
         )?
     })
 }
 
-/// The whole message `kmip_send` would send for the request, as readable
-/// text without the values that may be secret, after the checks of
-/// `kmip_request_validate`. Nothing is sent. `text` receives it, for the caller to
-/// free with `kmip_string_free`.
+/// The whole message `kmip_send_with` would send for the request, as
+/// readable text without the values that may be secret, after the checks
+/// of `kmip_request_validate`. Nothing is sent. `text` receives it, for the
+/// caller to free with `kmip_string_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_request_preview(
     client: *mut kmip_client,
     operation: u32,
     request: *const c_void,
+    call: *const kmip_call,
     text: *mut *mut c_char,
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
-        if text.is_null() {
-            return Err(Failure::argument("text is required"));
-        }
+        let asked = Asked::Preview(text).checked()?;
         // SAFETY: null or a client of the caller (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
-        let asked = Asked::Preview(text);
         dispatch(
             operation,
             Checking {
                 client,
                 request,
+                call,
                 asked,
             },
         )?

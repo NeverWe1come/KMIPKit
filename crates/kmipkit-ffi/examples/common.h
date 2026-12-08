@@ -14,22 +14,19 @@
  *   KMIP_TRACE             Set to anything to print every      off
  *                          message exchanged.
  *
- * Include this file before any other: it asks the C library for the POSIX
- * functions the examples use (getpid, strdup, clock_gettime).
+ * Include this file before any other: portable.h, which it includes, asks
+ * the system for what the examples use besides the C library (the number of
+ * the process, a clock, threads).
  */
 
 #ifndef KMIPKIT_EXAMPLES_COMMON_H
 #define KMIPKIT_EXAMPLES_COMMON_H
 
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
+#include "portable.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <unistd.h>
 
 #include "kmipkit.h"
 
@@ -258,15 +255,13 @@ static inline void common_retire(kmip_client *client, const char *id)
 /* A name no other run of the examples uses, written into `name`. */
 static inline void common_unique_name(char *name, size_t size, const char *what)
 {
-    snprintf(name, size, "kmipkit-example-%s-%ld", what, (long)getpid());
+    snprintf(name, size, "kmipkit-example-%s-%ld", what, portable_process());
 }
 
 /* Milliseconds of a clock that only goes forward, to measure how long. */
 static inline double common_milliseconds(void)
 {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1e6;
+    return portable_milliseconds();
 }
 
 #endif /* KMIPKIT_EXAMPLES_COMMON_H */

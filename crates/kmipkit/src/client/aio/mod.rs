@@ -155,6 +155,33 @@ impl Client {
         self.send_one(request, asynchronous, extensions).await
     }
 
+    /// Checks a request built by hand without sending it: what
+    /// [`Client::validate_request`](crate::Client::validate_request) of the
+    /// synchronous client does.
+    pub fn validate_request<O: Operation>(
+        &self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<(), Error> {
+        self.core
+            .prepared(request, asynchronous, extensions)
+            .map(drop)
+    }
+
+    /// The message that would be sent for a request built by hand: what
+    /// [`Client::preview_request`](crate::Client::preview_request) of the
+    /// synchronous client does.
+    pub fn preview_request<O: Operation>(
+        &self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<String, Error> {
+        let tree = self.core.prepared(request, asynchronous, extensions)?;
+        Ok(crate::codec::describe(&tree))
+    }
+
     /// Sends one request in a message of its own, with the client's
     /// credentials.
     async fn send_one<O: Operation>(

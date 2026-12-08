@@ -44,11 +44,11 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     char *preview = NULL;
     kmip_create_response created = {0};
     kmip_status status =
-        kmip_request_preview(client, KMIP_OPERATION_CREATE, &create, &preview, error);
+        kmip_request_preview(client, KMIP_OPERATION_CREATE, &create, NULL, &preview, error);
     if (status == KMIP_STATUS_OK) {
         printf("--- what would be sent ---\n%s\n", preview);
         kmip_string_free(preview);
-        status = kmip_request_validate(client, KMIP_OPERATION_CREATE, &create, error);
+        status = kmip_request_validate(client, KMIP_OPERATION_CREATE, &create, NULL, error);
     }
     if (status == KMIP_STATUS_OK) {
         status = kmip_create(client, &create, &created, error);
@@ -69,7 +69,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     by_name.unique_identifier.text = "backups";
     kmip_get_response got = {0};
     kmip_error *refusal = NULL;
-    kmip_status refused = kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, &refusal);
+    kmip_status refused = kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, NULL, &refusal);
     if (refused != KMIP_STATUS_OK) {
         uint32_t version = kmip_client_version(client);
         printf("--- not valid in KMIP %u.%u ---\n%s\n\n", (unsigned)(version >> 8),

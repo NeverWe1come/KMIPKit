@@ -709,33 +709,8 @@ static kmip_item *tolerable(const kmip_item *item, uint32_t version)
     return kmip_item_clone(item);
 }
 
-/* The response message of a batch, as an item the caller frees; NULL if it
- * cannot be read. */
-static kmip_item *response_message(const kmip_batch_results *results)
-{
-    static const uint32_t encodings[] = {KMIP_ENCODING_TTLV, KMIP_ENCODING_JSON,
-                                         KMIP_ENCODING_XML};
-    for (size_t i = 0; i < sizeof encodings / sizeof encodings[0]; i++) {
-        kmip_bytes raw = kmip_batch_results_raw(results, encodings[i]);
-        kmip_item *message = NULL;
-        if (raw.data != NULL &&
-            kmip_item_decode(encodings[i], raw.data, raw.len, &message, NULL) == KMIP_STATUS_OK) {
-            return message;
-        }
-    }
-    return NULL;
-}
-
-/*
- * ABI: the Rust verifier reads a response the library rejects by sending the
- * request with a response type of its own that keeps the fields undecoded
- * (harness::Raw). The C ABI has no such thing: a call that fails gives no
- * response, and so no raw message either. What it does have is the raw
- * message of a batch, whose items are only read when asked for. So the
- * request goes alone in a batch (the same message as without one, except
- * that in KMIP 2.x the library gives the item a Unique Batch Item ID) and
- * its payload is read from the message.
- */
+/* Sends a request and gives the payload of the response as the server sent
+ * it (kmip_send_raw), after tolerable() has rewritten it. */
 bool kit_send_tolerant(session *s, const char *step, uint32_t operation, const void *request,
                        const kmip_item **payload)
 {
@@ -743,41 +718,17 @@ bool kit_send_tolerant(session *s, const char *step, uint32_t operation, const v
     if (client == NULL) {
         return false;
     }
-    kmip_batch *batch = keep_batch(s, kmip_batch_new(client));
+    kmip_item *sent = NULL;
     kmip_error *error = NULL;
-    kmip_status status = kmip_batch_add(batch, operation, request, NULL, &error);
-    if (status != KMIP_STATUS_OK) {
-        return fail_step(s, step, status, error);
-    }
-    kmip_batch_results *results = NULL;
-    status = kmip_batch_send(batch, &results, &error);
+    kmip_status status = kmip_send_raw(client, operation, request, NULL, &sent, &error);
     if (status != KMIP_STATUS_OK) {
         if (kmip_error_is_connection_failure(error)) {
             session_reconnect(s);
         }
         return fail_step(s, step, status, error);
     }
-    keep_results(s, results);
-    kmip_item *message = response_message(results);
-    if (message == NULL) {
-        return fail_wrong(s, "%s: the response message cannot be read as items", step);
-    }
-    keep_item(s, message);
-    const kmip_item *item = kmip_item_child(message, KMIP_TAG_BATCH_ITEM);
-    uint32_t result_status = 0;
-    if (!kmip_item_get_enumeration(kmip_item_child(item, KMIP_TAG_RESULT_STATUS),
-                                   &result_status)) {
-        return fail_wrong(s, "%s: the response has no Result Status", step);
-    }
-    if (result_status != KMIP_RESULT_STATUS_SUCCESS) {
-        return fail_refused(s, step, child_enumeration(item, KMIP_TAG_RESULT_REASON),
-                            child_text(s, item, KMIP_TAG_RESULT_MESSAGE));
-    }
-    const kmip_item *sent = kmip_item_child(item, KMIP_TAG_RESPONSE_PAYLOAD);
-    if (sent == NULL) {
-        return fail_wrong(s, "%s: the response has no Response Payload", step);
-    }
     *payload = keep_item(s, tolerable(sent, session_version(s)));
+    kmip_item_free(sent);
     return true;
 }
 

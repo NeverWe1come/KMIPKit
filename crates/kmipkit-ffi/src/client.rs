@@ -856,7 +856,7 @@ pub unsafe extern "C" fn kmip_client_over(
 
 // --- The names of a vendor --------------------------------------------------------
 
-fn vendor(product_name: *const c_char) -> Option<&'static Vendor> {
+pub(crate) fn vendor(product_name: *const c_char) -> Option<&'static Vendor> {
     let vendor = kmip_vendor {
         product: product_name,
         versioned: false,
@@ -873,6 +873,21 @@ fn vendor(product_name: *const c_char) -> Option<&'static Vendor> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_vendor_product(name: *const c_char) -> *const c_char {
     vendor(name).map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
+}
+
+/// How many products the library has the extensions of.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_vendor_product_count() -> usize {
+    vendors::ALL.len()
+}
+
+/// The full name of the product at `index` (from 0 to
+/// `kmip_vendor_product_count() - 1`), or null beyond.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_vendor_product_at(index: usize) -> *const c_char {
+    vendors::ALL
+        .get(index)
+        .map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
 }
 
 /// The number of a tag of a vendor from the name of its product and the

@@ -732,18 +732,30 @@ impl Client {
     }
 
     /// Checks a request built by hand without sending it: what
-    /// [`validate`](Call::validate) checks for a call.
-    pub fn validate_request<O: Operation>(&self, request: &O) -> Result<(), Error> {
-        self.core.prepared(request, None, &[]).map(drop)
+    /// [`validate`](Call::validate) checks for a call, with what
+    /// [`send_with`](Client::send_with) takes.
+    pub fn validate_request<O: Operation>(
+        &self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<(), Error> {
+        self.core
+            .prepared(request, asynchronous, extensions)
+            .map(drop)
     }
 
-    /// The whole message [`send`](Client::send) would send for a request
-    /// built by hand, as readable text without the values that may be
-    /// secret, after the checks of
-    /// [`validate_request`](Client::validate_request). Nothing is
-    /// sent.
-    pub fn preview_request<O: Operation>(&self, request: &O) -> Result<String, Error> {
-        let tree = self.core.prepared(request, None, &[])?;
+    /// The whole message [`send_with`](Client::send_with) would send for a
+    /// request built by hand, as readable text without the values that may
+    /// be secret, after the checks of
+    /// [`validate_request`](Client::validate_request). Nothing is sent.
+    pub fn preview_request<O: Operation>(
+        &self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<String, Error> {
+        let tree = self.core.prepared(request, asynchronous, extensions)?;
         Ok(crate::codec::describe(&tree))
     }
 

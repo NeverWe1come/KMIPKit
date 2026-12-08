@@ -243,6 +243,15 @@ pub fn value_name(tag: Tag, value: u32) -> Option<&'static str> {
     }
 }
 
+/// Whether the value of a tag is an Integer made of the bits of a mask
+/// (*Cryptographic Usage Mask*, *Storage Status Mask*...).
+pub fn holds_mask(tag: Tag) -> bool {
+    matches!(
+        generated::tag_values::tag_values(tag),
+        Some(TagValues::Mask(_))
+    )
+}
+
 pub(crate) const fn mask_names<T: Mask>() -> TagValues {
     TagValues::Mask(ValueNames {
         name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.wire_name),

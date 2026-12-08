@@ -35,7 +35,7 @@ impl kmip_attributes {
                 if self.as_they_are.contains(&position) {
                     Ok(Attribute::Other(item.clone()))
                 } else {
-                    Attribute::decode(item, version)
+                    Attribute::decode(item, written_in(item, version))
                 }
             })
             .collect::<Result<_, _>>()?)
@@ -50,6 +50,22 @@ impl kmip_attributes {
                 .collect::<Result<_, _>>()?,
             as_they_are: Vec::new(),
         })
+    }
+}
+
+/// The version an attribute of the caller is read in. A *Name* is a
+/// structure in KMIP 2.x and a Text String in 3.0, and a list is filled
+/// before it is known which connection it is for
+/// (`kmip_attributes_add_name`): a name is read in the version it is
+/// written as, and then sent as the connection writes it.
+fn written_in(item: &Ttlv, version: Version) -> Version {
+    if item.tag != Tag::Name {
+        return version;
+    }
+    match &item.value {
+        Value::Structure(_) if version >= Version::V3_0 => Version::V2_1,
+        Value::TextString(_) if version < Version::V3_0 => Version::V3_0,
+        _ => version,
     }
 }
 
@@ -311,7 +327,8 @@ pub unsafe extern "C" fn kmip_attributes_copy_name(
 ) -> *mut c_char {
     let name = list(attributes)
         .and_then(|attributes| attributes.items.iter().find(|item| item.tag == Tag::Name))
-        .and_then(|name| name.child(Tag::NameValue));
+        // A structure in KMIP 2.x, the text itself in 3.0.
+        .and_then(|name| name.child(Tag::NameValue).or(Some(name)));
     // SAFETY: null, or an item of the list, which is alive.
     unsafe { item::kmip_item_copy_text(name.map_or(ptr::null(), |name| name)) }
 }

@@ -1,0 +1,23 @@
+//! Gives the shared library the name programs that link it will look for,
+//! when it is built to be installed.
+//!
+//! `KMIPKIT_INSTALL_NAME` is that name: on Linux the soname
+//! (`libkmipkit_c.so.0`), on macOS the install name
+//! (`/usr/local/lib/libkmipkit_c.0.dylib`). The `Makefile` of this crate
+//! sets it for `make install`. Without it the library has no such name, and
+//! a program finds it by the path it was linked with, which is what the
+//! tests and the examples do with the library in `target/`.
+
+use std::env;
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=KMIPKIT_INSTALL_NAME");
+    let Ok(name) = env::var("KMIPKIT_INSTALL_NAME") else {
+        return;
+    };
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,{name}"),
+        Ok("windows") => {}
+        _ => println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,{name}"),
+    }
+}

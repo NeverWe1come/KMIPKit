@@ -11,8 +11,6 @@
 
 #include "common.h"
 
-#include <pthread.h>
-
 #define THREADS 8
 #define CONNECTIONS 3
 #define MESSAGES 10

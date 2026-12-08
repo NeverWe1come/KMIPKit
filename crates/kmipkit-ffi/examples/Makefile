@@ -20,7 +20,7 @@ EXAMPLES = connect key_lifecycle encrypt sign wrap_export certificate pool \
 
 all: $(EXAMPLES)
 
-$(EXAMPLES): %: %.c common.h
+$(EXAMPLES): %: %.c common.h portable.h
 	$(CC) $(WARNINGS) $(CFLAGS) -I$(KMIPKIT_INCLUDE) $< -o $@ \
 	    -L$(KMIPKIT_LIB) -lkmipkit_c -Wl,-rpath,$(KMIPKIT_LIB) -lpthread $(LDFLAGS)
 

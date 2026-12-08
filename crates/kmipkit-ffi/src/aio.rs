@@ -6,7 +6,7 @@
 //! function, and the function is called on that thread when the answer
 //! arrives; the call that gave it returns at once.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
@@ -20,7 +20,7 @@ use crate::batch::{self, kmip_batch, kmip_batch_results};
 use crate::client::{self, kmip_options};
 use crate::convert::Context;
 use crate::memory::kmip_owner;
-use crate::operations::{self, Call, Structure, Visitor, kmip_call};
+use crate::operations::{self, Asked, Structure, Visitor, kmip_call};
 use crate::status::{Failure, KMIP_STATUS_OK, guard, kmip_error, kmip_status};
 
 /// Called when a request is answered, on the thread of the pool: `status`
@@ -260,9 +260,8 @@ impl Visitor for Launch<'_> {
     {
         let context = self.pool.context;
         // SAFETY: the structure is the one of the operation (kmipkit.h).
-        let request = unsafe { operations::request::<Rq>(self.request, context) }?;
-        // SAFETY: null or a `kmip_call` of the caller (kmipkit.h).
-        let call = unsafe { Call::read(self.call, context) }?;
+        let (request, call) =
+            unsafe { operations::called::<Rq>(self.request, self.call, context) }?;
         let (connections, completion) = (self.pool.pool.clone(), self.completion);
         let flight = self.pool.in_flight.one_more();
         self.pool.runtime.spawn(async move {
@@ -334,6 +333,129 @@ pub unsafe extern "C" fn kmip_async_send_with(
             },
         )?
     })
+}
+
+struct Asking<'a> {
+    pool: &'a kmip_async_pool,
+    request: *const c_void,
+    call: *const kmip_call,
+    asked: Asked,
+}
+
+impl Visitor for Asking<'_> {
+    type Output = Result<(), Failure>;
+
+    fn visit<Rq, Rs>(self) -> Self::Output
+    where
+        Rq: Structure,
+        Rs: Structure,
+        Rq::Rust: Operation<Response = Rs::Rust>,
+        Rs::Rust: Response,
+    {
+        let context = self.pool.context;
+        // SAFETY: the structure is the one of the operation (kmipkit.h).
+        let (request, call) =
+            unsafe { operations::called::<Rq>(self.request, self.call, context) }?;
+        let (connections, text) = (self.pool.pool.clone(), self.asked.wants_text());
+        let (answer, checked) = std::sync::mpsc::channel();
+        // A connection of the pool is what knows how a request is checked,
+        // and taking one may have to wait: on the thread of the pool.
+        self.pool.runtime.spawn(async move {
+            let result = async {
+                let client = connections.get().await?;
+                let (asynchronous, extensions) = (call.asynchronous, &call.extensions);
+                operations::check(
+                    text,
+                    || client.validate_request(&request, asynchronous, extensions),
+                    || client.preview_request(&request, asynchronous, extensions),
+                )
+            };
+            let _ = answer.send(result.await);
+        });
+        let preview = checked
+            .recv()
+            .map_err(|_| Failure::argument("the pool is stopping"))??;
+        self.asked.answer(preview);
+        Ok(())
+    }
+}
+
+/// # Safety
+/// As the two functions below.
+unsafe fn ask(
+    pool_pointer: *const kmip_async_pool,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    asked: Asked,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let asked = asked.checked()?;
+        let pool = pool(pool_pointer)?;
+        if Handle::try_current().is_ok() {
+            return Err(Failure::argument(
+                "not to be called from a completion function: it waits for the thread of the pool",
+            ));
+        }
+        operations::dispatch(
+            operation,
+            Asking {
+                pool,
+                request,
+                call,
+                asked,
+            },
+        )?
+    })
+}
+
+/// `kmip_request_validate` for a request that would go through the pool.
+/// It waits for a connection of the pool, without sending anything on it:
+/// not to be called from a completion function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_request_validate(
+    pool_pointer: *const kmip_async_pool,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    // SAFETY: the caller's promises, passed on.
+    unsafe {
+        ask(
+            pool_pointer,
+            operation,
+            request,
+            call,
+            Asked::Validity,
+            error,
+        )
+    }
+}
+
+/// `kmip_request_preview` for a request that would go through the pool,
+/// with the same condition as `kmip_async_request_validate`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_request_preview(
+    pool_pointer: *const kmip_async_pool,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    text: *mut *mut c_char,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    // SAFETY: the caller's promises, passed on.
+    unsafe {
+        ask(
+            pool_pointer,
+            operation,
+            request,
+            call,
+            Asked::Preview(text),
+            error,
+        )
+    }
 }
 
 /// An empty batch to send through the pool with `kmip_async_batch_send`,

@@ -159,7 +159,7 @@ cannot compile by nature is opened with ```` ```rust,ignore ````.
 ## The C ABI
 
 `cargo test -p kmipkit-ffi` needs a C compiler (`cc`, or the one `CC`
-names) and runs only on Unix. It does two things
+names) and runs only on Unix. It does four things
 ([c-abi.md](c-abi.md#how-it-is-tested)):
 
 - compiles `crates/kmipkit-ffi/tests/c/abi.c` with every warning as an
@@ -170,6 +170,14 @@ names) and runs only on Unix. It does two things
   Linux);
 - compiles every ```` ```c ```` block of `docs/c-abi.md`, so that the guide
   cannot show something the header does not have.
+- compiles a C++ program that includes the header, as C++11 and C++17 with
+  every warning as an error (if there is a C++ compiler: `c++`, or `CXX`);
+- checks that with `KMIP_NO_ASYNC` the header declares nothing of the
+  asynchronous pool.
+
+The program also speaks KMIP 3.0, in JSON over HTTPS, with the fake server
+that has that version: the types that changed in 3.0 (identifiers, names)
+cross to C and back.
 
 `cargo xtask ffi --check` fails if the headers or `src/generated.rs` are not
 what the Rust source generates: run `cargo xtask ffi` after changing a
@@ -183,7 +191,7 @@ Rust, a new advisory):
 
 | Workflow | What it checks |
 |---|---|
-| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`) on Linux; the C examples and the C verifier built with every warning as an error; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
+| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`) on Linux; on Linux, macOS and Windows, the C library and its examples built as a C program would use them (with every warning as an error where the compiler is GCC or Clang), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and the library without its asynchronous pool; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
 | `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers. Daily. |
 | `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. |
