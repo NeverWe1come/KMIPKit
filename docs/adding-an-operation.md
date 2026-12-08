@@ -95,7 +95,10 @@ structures; `register.rs` shows a payload written by hand.
    - unit tests for what the vectors do not cover: fields they never use,
      rejection in versions that do not define the operation or a field;
    - if the fake server (`tests/fake/mod.rs`) can answer it in a few lines, a
-     client test in `tests/client.rs`.
+     client test in `tests/client.rs`;
+   - add its request and its response to the list at the end of
+     `fuzz/fuzz_targets/payloads.rs`, so that the fuzzer reads them too
+     (`cargo xtask check` fails while they are missing).
 
 ## What not to do
 

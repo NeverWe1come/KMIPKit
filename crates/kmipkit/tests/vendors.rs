@@ -145,7 +145,7 @@ fn a_response_keeps_the_fields_of_vendors() {
     let (mut client, _) = client_answered(wrong);
     assert!(matches!(
         client.create_aes_key(256).send(),
-        Err(Error::Protocol(protocol::Error::Unexpected { .. }))
+        Err(Error::InvalidResponse(protocol::Error::Unexpected { .. }))
     ));
 }
 

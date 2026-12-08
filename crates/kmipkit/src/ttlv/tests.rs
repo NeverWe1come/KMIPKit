@@ -135,6 +135,9 @@ fn big_integer_is_sign_extended_and_extension_counts_in_length() {
         encode(&item).unwrap(),
         bytes(&[&h, &[0xFF; 6], &[0x80, 0x00]])
     );
+    // No bytes: zero, as the text encodings write it.
+    let item = Ttlv::new(TAG, Value::BigInteger(Vec::new()));
+    assert_eq!(encode(&item).unwrap(), bytes(&[&h, &[0; 8]]));
     // The decoder keeps the received bytes, extension included.
     let decoded = decode(&bytes(&[&h, &[0xFF; 6], &[0x80, 0x00]])).unwrap();
     assert_eq!(
@@ -340,6 +343,15 @@ fn rejects_lengths_not_allowed_for_the_type() {
     assert!(matches!(
         decode_kind(&unaligned_big),
         DecodeErrorKind::InvalidLength { .. }
+    ));
+    // Found by the fuzzer: it was read, and could not be written in JSON.
+    let empty_big = header(TAG, ItemType::BigInteger, 0);
+    assert!(matches!(
+        decode_kind(&empty_big),
+        DecodeErrorKind::InvalidLength {
+            item_type: ItemType::BigInteger,
+            length: 0
+        }
     ));
     let unaligned_structure = bytes(&[&header(TAG, ItemType::Structure, 4), &[0; 8]]);
     assert!(matches!(

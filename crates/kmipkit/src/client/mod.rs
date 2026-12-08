@@ -49,11 +49,13 @@ pub(crate) mod aio;
 mod batch;
 mod calls;
 mod core;
+mod kind;
 mod pool;
 mod trace;
 
 pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::Call;
+pub use kind::ErrorKind;
 pub use pool::{Pool, PooledClient};
 pub use trace::Event;
 
@@ -88,10 +90,13 @@ pub enum Error {
     /// The message could not be exchanged: no connection, a TLS failure, a
     /// timeout.
     Transport(transport::Error),
-    /// The request cannot be written for the connection's KMIP version (for
-    /// example, it uses something that version does not have), or the
-    /// server's response is not valid KMIP.
-    Protocol(protocol::Error),
+    /// The request cannot be written for the connection's KMIP version: it
+    /// uses something that version does not have, or lacks something it
+    /// requires. Nothing was sent.
+    InvalidRequest(protocol::Error),
+    /// The server's response is not valid KMIP in the connection's version.
+    /// The server may have done what was asked.
+    InvalidResponse(protocol::Error),
     /// The server's response has attributes that are not as KMIP defines
     /// them, and would be read without them: see
     /// [`ClientBuilder::unreadable_attributes`].
@@ -154,7 +159,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Transport(error) => error.fmt(f),
-            Error::Protocol(error) => error.fmt(f),
+            Error::InvalidRequest(error) | Error::InvalidResponse(error) => error.fmt(f),
             Error::UnreadableAttributes { attributes, error } => {
                 f.write_str("the response has attributes that are not as KMIP defines them (")?;
                 for (index, tag) in attributes.iter().enumerate() {
@@ -233,14 +238,18 @@ impl Error {
                  the client with `.unreadable_attributes(UnreadableAttributes::Keep)`: those \
                  attributes are then in the response's `unread_attributes`, as they arrived."
             }
-            Error::Protocol(protocol::Error::NotInVersion { .. }) => {
+            Error::InvalidRequest(protocol::Error::NotInVersion { .. }) => {
                 "the connection speaks the KMIP version `Client::version` says, agreed with the \
                  server when connecting; what the request uses belongs to another."
             }
-            Error::Protocol(_) | Error::Decode(_) => {
-                "if this is the response, the server sent something KMIP does not define. A \
-                 trace (`ClientBuilder::trace`) shows the message; if the server is a product \
-                 with extensions of its own, see `kmipkit::vendors`."
+            Error::InvalidRequest(_) => {
+                "nothing was sent: the request is not one KMIP allows in the version the \
+                 connection speaks (`Client::version`)."
+            }
+            Error::InvalidResponse(_) | Error::Decode(_) => {
+                "the server sent something KMIP does not define, and it may have done what was \
+                 asked. A trace (`ClientBuilder::trace`) shows the message; if the server is a \
+                 product with extensions of its own, see `kmipkit::vendors`."
             }
             Error::Server {
                 reason, message, ..
@@ -518,7 +527,9 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Transport(error) => Some(error),
-            Error::Protocol(error) | Error::UnreadableAttributes { error, .. } => Some(error),
+            Error::InvalidRequest(error)
+            | Error::InvalidResponse(error)
+            | Error::UnreadableAttributes { error, .. } => Some(error),
             Error::Encode(error) => Some(error),
             Error::Decode(error) => Some(error),
             Error::Server { .. }
@@ -535,12 +546,6 @@ impl std::error::Error for Error {
 impl From<transport::Error> for Error {
     fn from(error: transport::Error) -> Error {
         Error::Transport(error)
-    }
-}
-
-impl From<protocol::Error> for Error {
-    fn from(error: protocol::Error) -> Error {
-        Error::Protocol(error)
     }
 }
 
@@ -854,7 +859,7 @@ fn result<O: Operation>(
                         error,
                     });
                 }
-                return Err(error.into());
+                return Err(Error::InvalidResponse(error));
             }
         },
         // INTEROP
@@ -880,7 +885,8 @@ fn result<O: Operation>(
         UnreadableAttributes::Keep => {
             let mut fields = fields.to_vec();
             let unread = Attribute::take_unreadable(&mut fields, version);
-            let mut response = O::Response::decode(&fields, version)?;
+            let mut response =
+                O::Response::decode(&fields, version).map_err(Error::InvalidResponse)?;
             response.set_unread_attributes(unread);
             response
         }
@@ -945,7 +951,7 @@ pub enum EnumerationNames {
 /// the KMIP version of the response, or is not encoded as KMIP defines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UnreadableAttributes {
-    /// The response fails ([`Error::Protocol`]): it is not valid KMIP.
+    /// The response fails ([`Error::InvalidResponse`]): it is not valid KMIP.
     #[default]
     Fail,
     /// The response is read without them, and they are kept as they

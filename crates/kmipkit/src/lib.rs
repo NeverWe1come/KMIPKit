@@ -40,6 +40,6 @@ pub mod ttlv;
 pub mod vendors;
 pub mod version;
 
-pub use client::{Client, Error};
+pub use client::{Client, Error, ErrorKind};
 pub use secret::Secret;
 pub use version::{Version, VersionSet};

@@ -362,16 +362,17 @@ fn classify(step: &str, error: Error, encoding: bool) -> Outcome {
             reason: reason_name(reason),
             message: message.unwrap_or_default(),
         },
-        // The payload is encoded before sending to tell these apart; the
-        // operation itself is only refused when the message is written.
-        Error::Protocol(protocol::Error::NotInVersion { what, version })
-            if encoding || what.starts_with("Operation ") =>
-        {
+        // Nothing was sent: the version has no such thing.
+        Error::InvalidRequest(protocol::Error::NotInVersion { what, version }) => {
             Outcome::NotInVersion(format!("{what} does not exist in KMIP {version}"))
         }
         Error::Transport(error) => Outcome::Transport {
             step,
             error: error.to_string(),
+        },
+        error @ Error::InvalidRequest(_) => Outcome::Library {
+            step,
+            error: format!("the request cannot be encoded: {error}"),
         },
         error if encoding => Outcome::Library {
             step,
@@ -452,7 +453,7 @@ impl Session {
         // Encoding first, apart from sending, tells a request the library
         // cannot write from a response it cannot read.
         if let Err(error) = call.request().encode(version) {
-            return Err(Fail(classify(step, Error::Protocol(error), true)));
+            return Err(Fail(classify(step, Error::InvalidRequest(error), true)));
         }
         let result = call.send();
         self.settle(step, result)
@@ -468,7 +469,7 @@ impl Session {
     pub fn send<O: Operation>(&mut self, step: &str, request: &O) -> Checked<O::Response> {
         let version = self.version();
         if let Err(error) = request.encode(version) {
-            return Err(Fail(classify(step, Error::Protocol(error), true)));
+            return Err(Fail(classify(step, Error::InvalidRequest(error), true)));
         }
         let result = self.client()?.send(request);
         self.settle(step, result)

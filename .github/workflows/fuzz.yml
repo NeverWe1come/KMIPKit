@@ -1,0 +1,67 @@
+name: Fuzz
+
+# The fuzzers in fuzz/ against what the library reads from the other end:
+# a minute each on every change, ten minutes each every night. A crash is
+# kept as an artifact of the run. docs/testing.md says what each one does.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 2 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # cargo-fuzz needs a nightly compiler. A date, not "nightly": the fuzzers
+  # must not break because of a compiler nobody chose.
+  NIGHTLY: nightly-2026-12-07
+  SECONDS_EACH: ${{ github.event_name == 'schedule' && '600' || '60' }}
+
+jobs:
+  fuzz:
+    name: every fuzzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and cargo-fuzz
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup toolchain install "$NIGHTLY" --profile minimal
+          cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Write the seeds, from the OASIS vectors
+        run: cargo test --locked -p kmipkit --test fuzz_seeds -- --ignored
+      - name: Build the fuzzers
+        working-directory: fuzz
+        run: cargo "+$NIGHTLY" fuzz build
+      - name: Fuzz
+        working-directory: fuzz
+        run: |
+          failed=0
+          for target in $(cargo "+$NIGHTLY" fuzz list); do
+            echo "::group::$target"
+            cargo "+$NIGHTLY" fuzz run "$target" -- \
+              -max_total_time="$SECONDS_EACH" -max_len=8192 -timeout=10 -print_final_stats=1 \
+              || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: Keep what made a fuzzer fail
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore

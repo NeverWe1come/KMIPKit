@@ -14,6 +14,12 @@ ignore = []
 allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.93
 
+# The fuzzing engine (LLVM's libFuzzer) has LLVM's licence. It is in the
+# fuzzers of fuzz/, never in the library nor in what links to it.
+[[licenses.exceptions]]
+allow = ["NCSA"]
+crate = "libfuzzer-sys"
+
 [bans]
 # Two versions of one crate are not an error, but they are worth seeing.
 multiple-versions = "warn"

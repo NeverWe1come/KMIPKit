@@ -102,7 +102,9 @@ impl Core {
         asynchronous: Option<AsynchronousIndicator>,
         extensions: &[ttlv::Ttlv],
     ) -> Result<RequestMessage, Error> {
-        let mut fields = request.encode(self.version)?;
+        let mut fields = request
+            .encode(self.version)
+            .map_err(Error::InvalidRequest)?;
         fields.extend_from_slice(extensions);
         let item = RequestBatchItem::new(O::OPERATION, fields);
         let mut message = RequestMessage::new(self.version, vec![item]);
@@ -117,7 +119,7 @@ impl Core {
     /// needs no server: it can be written in the connection's KMIP version
     /// and uses nothing the declared products do not have.
     fn checked(&self, message: &RequestMessage) -> Result<ttlv::Ttlv, Error> {
-        let tree = message.encode()?;
+        let tree = message.encode().map_err(Error::InvalidRequest)?;
         for product in &self.products {
             if let (Some(what), Some(version)) = (product.missing_in(&tree), product.version) {
                 return Err(Error::NotInProduct {
@@ -183,7 +185,7 @@ impl Core {
             message: codec::describe(&tree),
             elapsed: started.elapsed(),
         });
-        let response = ResponseMessage::decode(&tree)?;
+        let response = ResponseMessage::decode(&tree).map_err(Error::InvalidResponse)?;
 
         // The response as it arrived: in the encoding of the connection,
         // and only in that one.
@@ -285,7 +287,7 @@ pub(crate) fn agreed(
         // INTEROP
         // Date:     2026-12-07
         // Server:   Cosmian KMS 5.30.0
-        // Change:   an answer that cannot be read (`Protocol`,
+        // Change:   an answer that cannot be read (`InvalidResponse`,
         //           `Decode`, `Transport(Encoding)`) also counts as a
         //           refusal of this version, and the next one is tried.
         // Reason:   the server answers a KMIP 3.0 request with a
@@ -300,7 +302,7 @@ pub(crate) fn agreed(
         //           (tests/client.rs); docs/interop.md.
         Err(
             error @ (Error::Server { .. }
-            | Error::Protocol(_)
+            | Error::InvalidResponse(_)
             | Error::Decode(_)
             | Error::Transport(transport::Error::Encoding(_))),
         ) => Ok(Err(error)),

@@ -1,0 +1,106 @@
+//! Writes the corpus the fuzzers in `fuzz/` start from: the messages of
+//! the OASIS test vectors, in the form each fuzzer reads. Starting from
+//! real messages, a fuzzer changes one thing in a valid message instead of
+//! having to find by chance what a message looks like.
+//!
+//! Not a test of anything, so it does not run with the others:
+//!
+//! ```text
+//! cargo test -p kmipkit --test fuzz_seeds -- --ignored
+//! ```
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use kmipkit::codec::{json, xml};
+use kmipkit::spec::Tag;
+use kmipkit::ttlv::{self, Ttlv};
+
+mod common;
+
+/// Writes `bytes` as a seed of `target`, once.
+struct Corpus {
+    root: PathBuf,
+    written: HashSet<(String, Vec<u8>)>,
+    /// How many seeds each target has.
+    seeds: HashMap<String, usize>,
+}
+
+impl Corpus {
+    fn add(&mut self, target: &str, bytes: Vec<u8>) {
+        if self.written.insert((target.to_string(), bytes.clone())) {
+            let directory = self.root.join(target);
+            let number = self.seeds.entry(target.to_string()).or_default();
+            fs::create_dir_all(&directory).unwrap();
+            fs::write(directory.join(format!("vector-{number:05}")), bytes).unwrap();
+            *number += 1;
+        }
+    }
+}
+
+/// The payloads of the batch items of a message, each as a structure.
+fn payloads(message: &Ttlv) -> Vec<&Ttlv> {
+    message
+        .children_with(Tag::BatchItem)
+        .flat_map(|item| {
+            item.children_with(Tag::RequestPayload)
+                .chain(item.children_with(Tag::ResponsePayload))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "writes fuzz/corpus; run it before fuzzing (docs/testing.md)"]
+fn write_the_seeds_of_the_fuzzers() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus");
+    let mut corpus = Corpus {
+        root,
+        written: HashSet::new(),
+        seeds: HashMap::new(),
+    };
+    common::for_each_message(|_, message| {
+        let Ok(tree) = xml::decode(message) else {
+            return;
+        };
+        let bytes = ttlv::encode(&tree).unwrap();
+        let is_request = tree.tag == kmipkit::ttlv::TagId::from(Tag::RequestMessage);
+
+        corpus.add("ttlv", bytes.clone());
+        corpus.add("messages", bytes.clone());
+        corpus.add("stream", bytes.clone());
+        corpus.add("xml", xml::encode(&tree).unwrap().into_bytes());
+        corpus.add("json", json::encode(&tree).unwrap().into_bytes());
+        for payload in payloads(&tree) {
+            let payload = ttlv::encode(payload).unwrap();
+            corpus.add("payloads", payload.clone());
+            if !is_request {
+                // The client's fuzzer: a version, "this is only the
+                // payload", a call, and the payload. One call each: the
+                // fuzzer finds the others by changing that byte.
+                let call = (payload.len() % 24) as u8;
+                corpus.add("client", [&[5, call][..], &payload].concat());
+            }
+        }
+        if is_request {
+            corpus.add("serve", bytes.clone());
+            let head = format!(
+                "POST /kmip HTTP/1.1\r\nHost: kms\r\nContent-Type: application/octet-stream\r\n\
+                 Content-Length: {}\r\n\r\n",
+                bytes.len()
+            );
+            corpus.add("http", [head.as_bytes(), &bytes].concat());
+        } else {
+            corpus.add("client", [&[1, 0][..], &bytes].concat());
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+                 Content-Length: {}\r\n\r\n",
+                bytes.len()
+            );
+            corpus.add("http", [head.as_bytes(), &bytes].concat());
+        }
+    });
+    let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nBtlv\r\n0\r\n\r\n";
+    corpus.add("http", chunked.to_vec());
+    println!("{} seeds", corpus.written.len());
+}

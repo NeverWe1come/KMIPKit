@@ -117,7 +117,10 @@ fn what_cannot_be_sent_is_an_error_before_anything_travels() {
     let mut client = Client::over(shared.clone(), Version::V2_1);
 
     // An empty batch is not a message.
-    assert!(matches!(client.batch().send(), Err(Error::Protocol(_))));
+    assert!(matches!(
+        client.batch().send(),
+        Err(Error::InvalidRequest(_))
+    ));
 
     // Finding an object by name is KMIP 3.0.
     let by_name = GetRequest {
@@ -126,7 +129,7 @@ fn what_cannot_be_sent_is_an_error_before_anything_travels() {
     };
     assert!(matches!(
         client.batch().add(&by_name),
-        Err(Error::Protocol(_))
+        Err(Error::InvalidRequest(_))
     ));
     assert!(shared.0.lock().unwrap().received.is_empty());
 }

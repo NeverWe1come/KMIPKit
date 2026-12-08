@@ -39,6 +39,13 @@ accepted.
   and what the standard says. The format is in
   [`docs/interop.md`](docs/interop.md#marking-code-written-for-a-server);
   reviewers enforce it.
+- **Nothing read from the other end makes the library panic.** A panic
+  (`unwrap`, `expect`, an index) is only for what the code itself
+  guarantees; what a server sends ends in an `Error`. The fuzzers in
+  [`fuzz/`](fuzz/README.md) look for the exceptions.
+- **An error has a kind.** A new variant of `Error` gets an `ErrorKind`; a
+  new kind gets the next number and never another's
+  ([decision 0018](docs/decisions/0018-errors-have-a-kind-with-a-number.md)).
 - **What the client decides is a setting.** A timeout, a number of attempts,
   a size: if the value is the program's to choose, it has a reasonable
   default, a method on the builder, a row in

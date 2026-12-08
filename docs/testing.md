@@ -125,6 +125,24 @@ A negative test must show that its server works: `tls_older_than_1_2_is_refused`
 first connects a lenient OpenSSL client to the TLS 1.1 server, then checks that
 KMIPKit refuses it.
 
+## Fuzzing
+
+`fuzz/` has nine fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))
+for everything the library reads from the other end: the three encodings,
+messages, the payload of every operation in every version, the whole
+client against a server that answers anything, the client answering a
+server, HTTP and the framing of messages on a stream. Whatever arrives, a
+call ends in a response or in an error, never in a panic: that is what
+lets other languages call the library through C.
+[`fuzz/README.md`](../fuzz/README.md) has the list and how to run them.
+
+They start from the OASIS vectors, so that the fuzzer changes one thing in
+a real message instead of having to find by chance what a message is.
+CI runs each for a minute on every change and for ten every night
+(`fuzz.yml`); an input that makes one fail is kept with the run.
+
+`cargo xtask check` fails if an operation is not in the fuzzer of payloads.
+
 ## The examples of the documentation
 
 The guides and the README show fragments: they use a `client` or a `tls`
@@ -140,14 +158,15 @@ cannot compile by nature is opened with ```` ```rust,ignore ````.
 
 ## Continuous integration
 
-Four workflows in `.github/workflows/`, all on every push to `master`, on
+Five workflows in `.github/workflows/`, all on every push to `master`, on
 every pull request and on a schedule (what breaks without a commit: a new
 Rust, a new advisory):
 
 | Workflow | What it checks |
 |---|---|
 | `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `doc-examples --check`) on Linux; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
-| `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io. Daily. |
+| `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers. Daily. |
+| `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. |
 

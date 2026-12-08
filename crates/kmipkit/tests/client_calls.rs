@@ -347,7 +347,7 @@ fn a_call_can_be_checked_and_seen_without_sending_it() {
     let call = client.get(Identifier::Name("backups".into()));
     assert!(matches!(
         call.validate(),
-        Err(Error::Protocol(protocol::Error::NotInVersion { .. }))
+        Err(Error::InvalidRequest(protocol::Error::NotInVersion { .. }))
     ));
     assert!(call.preview().is_err());
     assert!(

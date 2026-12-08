@@ -145,7 +145,11 @@ impl<O: Operation, C> Call<'_, O, C> {
     ///         std::thread::sleep(Duration::from_secs(1));
     ///         match client.poll(correlation_value.clone()).send() {
     ///             Err(kmipkit::Error::Pending(_)) => continue,
-    ///             polled => break polled?.payload::<CreateResponse>(client.version())?,
+    ///             polled => {
+    ///                 break polled?
+    ///                     .payload::<CreateResponse>(client.version())
+    ///                     .map_err(kmipkit::Error::InvalidResponse)?;
+    ///             }
     ///         }
     ///     },
     ///     answered => answered?,

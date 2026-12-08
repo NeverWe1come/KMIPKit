@@ -3,6 +3,44 @@
 Four tools, from the cheapest to the most detailed.
 `crates/kmipkit/examples/diagnostics.rs` uses all of them.
 
+## 0. The kind of error
+
+`Error::kind()` says which of twelve kinds a failure is: what a program
+decides by before, or instead of, looking inside the error.
+
+| Number | `ErrorKind` | What happened | Was anything sent? |
+|---|---|---|---|
+| 1 | `Configuration` | A setting cannot be used: an unreadable certificate, a refused cipher list. | No. |
+| 2 | `Connection` | The connection could not be opened, or was lost. | Perhaps. |
+| 3 | `Timeout` | The server did not answer in the time allowed. | Perhaps. |
+| 4 | `Tls` | The TLS handshake failed. | No. |
+| 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, or uses what the declared product lacks. | No. |
+| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. |
+| 7 | `Server` | The server refused or failed: `Error::Server` has its *Result Reason* and message. | Yes. |
+| 8 | `Pending` | The server is doing it asynchronously: ask later (`Client::poll`). | Yes. |
+| 9 | `NotPerformed` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. |
+| 10 | `PoolTimeout` | Every connection of the pool was in use for too long. | No. |
+| 11 | `NoCommonVersion` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. |
+| 12 | `Http` | The HTTPS request was not answered with a KMIP message: a status other than 200. | Perhaps. |
+
+```rust
+use kmipkit::ErrorKind;
+
+match client.create_aes_key(256).send() {
+    Ok(created) => println!("{}", created.unique_identifier),
+    // Nothing reached the server: asking again cannot make a second key.
+    Err(error) if error.kind().nothing_was_sent() => return Err(error.into()),
+    Err(error) if error.kind() == ErrorKind::Timeout => { /* was it made? Locate. */ }
+    Err(error) => return Err(error.into()),
+}
+```
+
+**The numbers are part of the interface.** A kind keeps its number in every
+version of the library and in every language that uses it through C; a new
+kind gets the next number; zero is never an error
+([decision 0018](decisions/0018-errors-have-a-kind-with-a-number.md)).
+A test in `client/kind.rs` is the list that must not change.
+
 ## 1. The error's hint
 
 `Error` says what happened. `Error::hint()` says, when the library can tell,

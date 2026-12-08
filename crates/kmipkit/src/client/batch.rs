@@ -113,7 +113,9 @@ impl<'c, C> Batch<'c, C> {
     /// The fluent calls build requests too: finish them with
     /// [`Call::into_request`](super::Call::into_request) instead of `send`.
     pub fn add<O: Operation>(&mut self, request: &O) -> Result<Receipt<O>, Error> {
-        let payload = request.encode(self.version)?;
+        let payload = request
+            .encode(self.version)
+            .map_err(Error::InvalidRequest)?;
         self.items
             .push(RequestBatchItem::new(O::OPERATION, payload));
         Ok(Receipt {

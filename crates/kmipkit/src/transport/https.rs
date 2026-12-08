@@ -187,7 +187,7 @@ pub(super) struct Response {
 impl Response {
     /// Reads one response. Without a length, its body is everything until
     /// the server closes the connection.
-    fn read(stream: &mut impl Read, limits: &Limits) -> Result<Response, Error> {
+    pub(super) fn read(stream: &mut impl Read, limits: &Limits) -> Result<Response, Error> {
         // Nothing follows a response until the next request is sent, so the
         // reader's buffer never holds bytes that belong to anything else.
         let mut reader = BufReader::new(stream);

@@ -190,13 +190,16 @@ mod docs_diagnostics_1 {
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
-        let id: kmipkit::protocol::Identifier = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
-        if let Err(error) = client.get(&id).send() {
-            eprintln!("error: {error}");
-            if let Some(hint) = error.hint() {
-                eprintln!("hint: {hint}");
-            }
+        use kmipkit::ErrorKind;
+
+        match client.create_aes_key(256).send() {
+            Ok(created) => println!("{}", created.unique_identifier),
+            // Nothing reached the server: asking again cannot make a second key.
+            Err(error) if error.kind().nothing_was_sent() => return Err(error.into()),
+            Err(error) if error.kind() == ErrorKind::Timeout => { /* was it made? Locate. */ }
+            Err(error) => return Err(error.into()),
         }
         Ok(())
     }
@@ -209,6 +212,25 @@ mod docs_diagnostics_2 {
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        if let Err(error) = client.get(&id).send() {
+            eprintln!("error: {error}");
+            if let Some(hint) = error.hint() {
+                eprintln!("hint: {hint}");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/diagnostics.md`, example 3.
+#[rustfmt::skip]
+mod docs_diagnostics_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
         let call = client.create_aes_key(256).name("backups");
         call.validate()?;                 // can it be sent on this connection?
         println!("{}", call.preview()?);  // the message, as it would travel
@@ -217,9 +239,9 @@ mod docs_diagnostics_2 {
     }
 }
 
-/// `docs/diagnostics.md`, example 3.
+/// `docs/diagnostics.md`, example 4.
 #[rustfmt::skip]
-mod docs_diagnostics_3 {
+mod docs_diagnostics_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

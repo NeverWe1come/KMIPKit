@@ -161,3 +161,42 @@ impl From<io::Error> for Error {
         Error::Io(error)
     }
 }
+
+/// What the fuzzers in `fuzz/` call: the parts of the transports that read
+/// what the other end sends, given bytes instead of a connection. Only
+/// there when the crate is built for fuzzing; not part of the API.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub mod fuzzing {
+    use std::io::BufReader;
+
+    use super::{Encoding, https};
+    use crate::codec::Naming;
+    use crate::ttlv::Limits;
+
+    /// An HTTP response, as the HTTPS transport reads it.
+    pub fn http_response(bytes: &[u8]) {
+        let limits = Limits::default();
+        if let Ok(response) = https::Response::read(&mut &bytes[..], &limits) {
+            let _ = response.message();
+        }
+    }
+
+    /// An HTTP request, as the listener reads it.
+    pub fn http_request(bytes: &[u8]) {
+        let mut reader = BufReader::new(bytes);
+        if let Ok(line) = https::read_line(&mut reader) {
+            let version = line.rsplit(' ').next().unwrap_or_default();
+            let _ = https::Rest::read(&mut reader, version, false, &Limits::default());
+        }
+    }
+
+    /// A message in `encoding` on a stream that does not say where it ends,
+    /// and its translation to TTLV.
+    pub fn stream(encoding: Encoding, bytes: &[u8]) {
+        let limits = Limits::default();
+        if let Ok(message) = encoding.read_from(&mut &bytes[..], &limits) {
+            let _ = encoding.read(message, &limits, &Naming::default());
+        }
+    }
+}

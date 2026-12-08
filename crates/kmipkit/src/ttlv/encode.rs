@@ -39,7 +39,7 @@ fn encoded_length(item: &Ttlv, depth: usize, max_depth: usize) -> Result<usize, 
         | Value::DateTime(_)
         | Value::DateTimeExtended(_)
         | Value::Boolean(_) => 8,
-        Value::BigInteger(bytes) => bytes.len() + padding(bytes.len()),
+        Value::BigInteger(bytes) => bytes.len() + big_integer_extension(bytes),
         Value::TextString(s)
         | Value::Identifier(s)
         | Value::Reference(s)
@@ -100,7 +100,7 @@ fn write_item(out: &mut Vec<u8>, item: &Ttlv) -> Result<(), EncodeError> {
             } else {
                 0x00
             };
-            out.resize(out.len() + padding(bytes.len()), fill);
+            out.resize(out.len() + big_integer_extension(bytes), fill);
             out.extend_from_slice(bytes);
         }
         Value::Enumeration(v) | Value::Interval(v) => out.extend_from_slice(&v.to_be_bytes()),
@@ -122,4 +122,15 @@ fn write_item(out: &mut Vec<u8>, item: &Ttlv) -> Result<(), EncodeError> {
 
 fn item_type_byte(value: &Value) -> u8 {
     u8::try_from(value.item_type().value()).expect("item type values fit in one byte")
+}
+
+/// How many bytes of sign go before those of a Big Integer to make its
+/// length a multiple of eight. An integer of no bytes is written as zero:
+/// eight of them.
+fn big_integer_extension(bytes: &[u8]) -> usize {
+    if bytes.is_empty() {
+        super::ALIGNMENT
+    } else {
+        padding(bytes.len())
+    }
 }

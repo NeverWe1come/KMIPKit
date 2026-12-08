@@ -163,6 +163,11 @@ impl Reader<'_> {
         {
             return Err(invalid_length());
         }
+        // An integer of no bytes has no value; the text encodings cannot
+        // even write one.
+        if item_type == ItemType::BigInteger && length == 0 {
+            return Err(invalid_length());
+        }
 
         let value_at = at + HEADER_LEN;
         let len = length as usize;

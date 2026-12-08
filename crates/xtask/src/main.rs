@@ -2,9 +2,10 @@
 //!
 //! Commands:
 //!
-//! - `check`: repository rules that `cargo clippy` cannot express. Today it
-//!   enforces that no KMIP tag value is written by hand outside generated code
-//!   (see `docs/decisions/0005-no-hardcoded-protocol-constants.md`).
+//! - `check`: repository rules that `cargo clippy` cannot express: no KMIP tag
+//!   value is written by hand outside generated code (see
+//!   `docs/decisions/0005-no-hardcoded-protocol-constants.md`), and the
+//!   fuzzer of payloads reads every operation (`docs/testing.md`).
 //!
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
 //! - `doc-examples [--check]`: copies the Rust examples of the documentation
@@ -21,6 +22,7 @@ mod csv;
 mod doc_examples;
 mod docx;
 mod extract;
+mod fuzzed;
 mod hardcoded_tags;
 mod ident;
 mod vendors;
@@ -64,7 +66,7 @@ fn print_help() {
     println!(
         "usage: cargo xtask <command>\n\n\
          commands:\n  \
-         check                    run repository rules (no hand-written KMIP tags)\n  \
+         check                    run repository rules (no hand-written KMIP tags, every payload fuzzed)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
@@ -100,9 +102,27 @@ fn check() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if violations.is_empty() {
-        println!("check: ok (no hand-written KMIP tags outside generated code)");
+    let unfuzzed = match fuzzed::missing(&repo_root()) {
+        Ok(names) => names,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for name in &unfuzzed {
+        eprintln!(
+            "fuzz/fuzz_targets/payloads.rs: `{name}` is not in the list of payloads the fuzzer reads"
+        );
+    }
+    if violations.is_empty() && unfuzzed.is_empty() {
+        println!(
+            "check: ok (no hand-written KMIP tags outside generated code; every payload is fuzzed)"
+        );
         return ExitCode::SUCCESS;
+    }
+    if violations.is_empty() {
+        eprintln!("check: {} payload(s) not fuzzed", unfuzzed.len());
+        return ExitCode::FAILURE;
     }
     for v in &violations {
         let path = v.path.strip_prefix(repo_root()).unwrap_or(&v.path);

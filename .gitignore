@@ -25,3 +25,8 @@ rustc-ice-*.txt
 
 # Working copies of Claude Code agents
 .claude/worktrees/
+
+# What the fuzzers find and keep (fuzz/README.md)
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/

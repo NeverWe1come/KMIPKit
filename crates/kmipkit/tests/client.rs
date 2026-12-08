@@ -208,7 +208,7 @@ fn a_request_the_version_cannot_express_is_not_sent() {
     let result = client.get(Identifier::Name("backups".into())).send();
     assert!(matches!(
         result,
-        Err(Error::Protocol(protocol::Error::NotInVersion { .. }))
+        Err(Error::InvalidRequest(protocol::Error::NotInVersion { .. }))
     ));
     assert!(shared.0.lock().unwrap().received.is_empty());
 }
@@ -262,7 +262,7 @@ fn responses_that_do_not_answer_the_request_are_errors() {
     empty.operation = Some(Operation::Get.into());
     assert!(matches!(
         send(response(version, vec![empty])),
-        Err(Error::Protocol(protocol::Error::Missing { .. }))
+        Err(Error::InvalidResponse(protocol::Error::Missing { .. }))
     ));
     assert!(matches!(send(vec![1, 2, 3]), Err(Error::Decode(_))));
 
