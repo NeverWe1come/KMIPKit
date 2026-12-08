@@ -39,6 +39,7 @@ pub mod message;
 pub mod objects;
 pub mod operations;
 
+pub use fields::Item;
 pub use identifier::Identifier;
 
 #[cfg(test)]

@@ -105,7 +105,7 @@ pub(crate) struct Spec {
     /// Ranges of the `(Unused)` rows of the Tag table.
     unused_tags: Vec<(u32, u32)>,
     pub(crate) enumerations: BTreeMap<String, Table>,
-    masks: BTreeMap<String, Table>,
+    pub(crate) masks: BTreeMap<String, Table>,
 }
 
 struct Correction {

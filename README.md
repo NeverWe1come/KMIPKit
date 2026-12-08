@@ -21,8 +21,10 @@ versions **2.0**, **2.1** and **3.0** (draft).
   HTTPS, with TLS provided by OpenSSL.
 - **Synchronous and asynchronous.** The same calls with or without `.await`:
   `kmipkit::aio`, on tokio, is an optional feature.
-- **Multi-language.** Rust first; a C ABI and Java and Python bindings will
-  follow, built on the same Rust core.
+- **Multi-language.** Rust first, and all of it from C: a C ABI with every
+  operation, the same examples and the same verification of a server
+  ([docs/c-abi.md](docs/c-abi.md)). Java and Python bindings will follow,
+  built on it.
 
 ## What it looks like
 
@@ -87,7 +89,8 @@ cargo run --example connect
 |---|---|
 | `crates/kmipkit` | The Rust library. |
 | `crates/xtask` | Repository tooling: spec extraction, code generation, checks. |
-| `bindings/` | Bindings for other languages (planned). |
+| `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
+| `bindings/` | Bindings for other languages, on the C ABI (planned). |
 | `verifications/` | Verifies what a KMIP server does and writes it as a report: one project per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification; the single source for generated code. |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor. |
@@ -102,6 +105,7 @@ cargo build --workspace
 cargo test --workspace
 cargo xtask check
 cargo xtask codegen --check
+cargo xtask ffi --check
 ```
 
 ## Documentation

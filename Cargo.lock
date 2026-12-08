@@ -207,6 +207,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kmipkit-ffi"
+version = "0.1.0"
+dependencies = [
+ "kmipkit",
+ "openssl",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "kmipkit-verify"
 version = "0.1.0"
 dependencies = [

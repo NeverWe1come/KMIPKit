@@ -46,6 +46,13 @@ accepted.
 - **An error has a kind.** A new variant of `Error` gets an `ErrorKind`; a
   new kind gets the next number and never another's
   ([decision 0018](docs/decisions/0018-errors-have-a-kind-with-a-number.md)).
+- **What Rust can do, C can do.** The C ABI is the whole library
+  ([docs/c-abi.md](docs/c-abi.md)). Something new in the public API is
+  reachable from C in the same change: an operation, by running
+  `cargo xtask ffi`; a setting, a field in `kmip_options`; anything else, a
+  function in `crates/kmipkit-ffi` with its test in `tests/c/abi.c`. The
+  headers are generated: never edited
+  ([decision 0019](docs/decisions/0019-the-c-abi.md)).
 - **What the client decides is a setting.** A timeout, a number of attempts,
   a size: if the value is the program's to choose, it has a reasonable
   default, a method on the builder, a row in
@@ -66,6 +73,7 @@ cargo test --workspace
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo xtask check
 cargo xtask codegen --check
+cargo xtask ffi --check
 cargo xtask doc-examples --check
 ```
 

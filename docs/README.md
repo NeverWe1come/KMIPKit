@@ -16,6 +16,7 @@ task.
 | [connections.md](connections.md) | You want to know what happens when a connection drops, what is retried, or how to use the client from several threads or from async code. |
 | [diagnostics.md](diagnostics.md) | Something does not work against a server: hints, `validate`, `preview`, traces. |
 | [secrets.md](secrets.md) | You add a field that can hold a key, a password or plaintext, or want to know what is erased from memory. |
+| [c-abi.md](c-abi.md) | You use the library from C or another language, or change what it exports. |
 | [testing.md](testing.md) | You write or run tests. |
 | [interop.md](interop.md) | You test against a real KMIP server. |
 | [decisions/](decisions/) | You wonder *why* something is done a certain way. |

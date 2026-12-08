@@ -1,0 +1,612 @@
+//! Between the fields of the C structures and the fields of the Rust ones.
+//!
+//! The generated code (`generated.rs`) calls one function of `get` to read
+//! each field C gives and one of `put` to write each field given to C. The
+//! Rust structures are the ones of `kmipkit::protocol::operations`, so what
+//! the protocol says of each field (its tag, its type, the versions that
+//! have it) is decided there and nowhere else.
+
+use std::ffi::c_char;
+
+use kmipkit::Version;
+use kmipkit::protocol::{Identifier, Item};
+use kmipkit::spec::Tag;
+
+use crate::item::kmip_item;
+use crate::memory::{kmip_bytes, kmip_list, kmip_owner};
+use crate::status::Failure;
+
+/// What a conversion needs to know of where it happens.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Context {
+    /// The version of the protocol in use.
+    pub(crate) version: Version,
+}
+
+/// A *Unique Identifier*: almost always the text a server gave
+/// (`kind` 0); the other forms of the specification are the other kinds.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_id {
+    /// The text, for the kinds that have one. Null with kind 0: no identifier.
+    pub text: *const c_char,
+    /// `KMIP_ID_*`.
+    pub kind: u32,
+    /// The value of the *Unique Identifier* enumeration (`KMIP_ID_PLACEHOLDER`)
+    /// or the index (`KMIP_ID_INDEX`).
+    pub number: i32,
+}
+
+/// The identifier is `text`: what a server returned.
+pub const KMIP_ID_TEXT: u32 = 0;
+/// A *Reference* (KMIP 3.0).
+pub const KMIP_ID_REFERENCE: u32 = 1;
+/// A *Name Reference* (KMIP 3.0): the *Name* of the object.
+pub const KMIP_ID_NAME: u32 = 2;
+/// A value of the *Unique Identifier* enumeration: `number` (ID
+/// Placeholder...).
+pub const KMIP_ID_PLACEHOLDER: u32 = 3;
+/// The nth identifier of the batch: `number`.
+pub const KMIP_ID_INDEX: u32 = 4;
+
+/// *Data* of a cryptographic operation: the bytes (`kind` 0) or, in a
+/// batch, data an earlier item of it produced.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_data {
+    /// The bytes, with `KMIP_DATA_BYTES`. Null: no data.
+    pub data: *const u8,
+    /// How many bytes.
+    pub len: usize,
+    /// `KMIP_DATA_*`.
+    pub kind: u32,
+    /// The value of the *Data* enumeration (`KMIP_DATA_OUTPUT_OF`) or the
+    /// index (`KMIP_DATA_INDEX`).
+    pub number: i32,
+}
+
+/// The data is the bytes.
+pub const KMIP_DATA_BYTES: u32 = 0;
+/// The output of an earlier operation of the batch: `number` is a value of
+/// the *Data* enumeration.
+pub const KMIP_DATA_OUTPUT_OF: u32 = 1;
+/// The nth data of the batch: `number`.
+pub const KMIP_DATA_INDEX: u32 = 2;
+
+fn missing() -> Failure {
+    Failure::argument("is required")
+}
+
+/// From C to Rust.
+pub(crate) mod get {
+    use kmipkit::Secret;
+    use kmipkit::protocol::Enumerated;
+    use kmipkit::protocol::attributes::Attribute;
+    use kmipkit::protocol::objects::ManagedObject;
+    use kmipkit::protocol::operations::Data;
+    use kmipkit::spec::{Enumeration, Mask};
+    use kmipkit::ttlv::Ttlv;
+
+    use super::*;
+    use crate::attributes::kmip_attributes;
+    use crate::{item, memory};
+
+    type Get<T> = Result<T, Failure>;
+
+    pub(crate) fn value<T: Copy>(c: &T, _: Context) -> Get<T> {
+        Ok(*c)
+    }
+
+    pub(crate) fn optional<T: Copy>(c: &*const T, _: Context) -> Get<Option<T>> {
+        // SAFETY: null, or a value of the caller (kmipkit.h).
+        Ok(unsafe { c.as_ref() }.copied())
+    }
+
+    pub(crate) fn optional_id(c: &kmip_id, _: Context) -> Get<Option<Identifier>> {
+        // SAFETY: null, or C text (kmipkit.h).
+        let text = unsafe { memory::text(c.text) }?;
+        let needs_text = || text.clone().ok_or_else(|| Failure::argument("has no text"));
+        Ok(Some(match c.kind {
+            KMIP_ID_TEXT => match text {
+                Some(text) => Identifier::Id(text),
+                None => return Ok(None),
+            },
+            KMIP_ID_REFERENCE => Identifier::Reference(needs_text()?),
+            KMIP_ID_NAME => Identifier::Name(needs_text()?),
+            KMIP_ID_PLACEHOLDER => Identifier::Placeholder(Enumerated::from_value(c.number as u32)),
+            KMIP_ID_INDEX => Identifier::Index(c.number),
+            _ => return Err(Failure::argument("its kind is not a KMIP_ID_*")),
+        }))
+    }
+
+    pub(crate) fn id(c: &kmip_id, context: Context) -> Get<Identifier> {
+        optional_id(c, context)?.ok_or_else(missing)
+    }
+
+    pub(crate) fn ids(c: &kmip_list<kmip_id>, context: Context) -> Get<Vec<Identifier>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let ids = unsafe { c.values() }.iter();
+        ids.map(|c| id(c, context)).collect()
+    }
+
+    pub(crate) fn optional_bytes(c: &kmip_bytes, _: Context) -> Get<Option<Vec<u8>>> {
+        // SAFETY: bytes of the caller (kmipkit.h).
+        Ok(unsafe { c.read() })
+    }
+
+    pub(crate) fn bytes(c: &kmip_bytes, context: Context) -> Get<Vec<u8>> {
+        optional_bytes(c, context)?.ok_or_else(missing)
+    }
+
+    pub(crate) fn optional_secret(
+        c: &kmip_bytes,
+        context: Context,
+    ) -> Get<Option<Secret<Vec<u8>>>> {
+        Ok(optional_bytes(c, context)?.map(Secret::new))
+    }
+
+    pub(crate) fn secret(c: &kmip_bytes, context: Context) -> Get<Secret<Vec<u8>>> {
+        bytes(c, context).map(Secret::new)
+    }
+
+    // No payload has a list of byte strings today; the generator knows
+    // what to call the day one does.
+    #[allow(dead_code)]
+    pub(crate) fn bytes_list(c: &kmip_list<kmip_bytes>, context: Context) -> Get<Vec<Vec<u8>>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        all.map(|c| bytes(c, context)).collect()
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn secrets(
+        c: &kmip_list<kmip_bytes>,
+        context: Context,
+    ) -> Get<Vec<Secret<Vec<u8>>>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        all.map(|c| secret(c, context)).collect()
+    }
+
+    pub(crate) fn optional_text(c: &*const c_char, _: Context) -> Get<Option<String>> {
+        // SAFETY: null, or C text (kmipkit.h).
+        unsafe { memory::text(*c) }
+    }
+
+    pub(crate) fn text(c: &*const c_char, context: Context) -> Get<String> {
+        optional_text(c, context)?.ok_or_else(missing)
+    }
+
+    pub(crate) fn texts(c: &kmip_list<*const c_char>, context: Context) -> Get<Vec<String>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        all.map(|c| text(c, context)).collect()
+    }
+
+    pub(crate) fn optional_enumeration<T: Enumeration>(
+        c: &u32,
+        _: Context,
+    ) -> Get<Option<Enumerated<T>>> {
+        // No enumeration of KMIP has a value 0.
+        Ok((*c != 0).then(|| Enumerated::from_value(*c)))
+    }
+
+    pub(crate) fn enumeration<T: Enumeration>(c: &u32, context: Context) -> Get<Enumerated<T>> {
+        optional_enumeration(c, context)?.ok_or_else(missing)
+    }
+
+    pub(crate) fn enumerations<T: Enumeration>(
+        c: &kmip_list<u32>,
+        _: Context,
+    ) -> Get<Vec<Enumerated<T>>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        Ok(all.map(|c| Enumerated::from_value(*c)).collect())
+    }
+
+    pub(crate) fn optional_mask<T: Mask>(c: &*const u32, _: Context) -> Get<Option<T>> {
+        // SAFETY: null, or a value of the caller (kmipkit.h).
+        Ok(unsafe { c.as_ref() }.map(|bits| T::from_bits(*bits)))
+    }
+
+    pub(crate) fn optional_masks<T: Mask>(c: &kmip_list<u32>, _: Context) -> Get<Option<Vec<T>>> {
+        if c.is_none() {
+            return Ok(None);
+        }
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        Ok(Some(all.map(|bits| T::from_bits(*bits)).collect()))
+    }
+
+    pub(crate) fn optional_attributes(
+        c: &*const kmip_attributes,
+        context: Context,
+    ) -> Get<Option<Vec<Attribute>>> {
+        // SAFETY: null, or a list of this library that is alive (kmipkit.h).
+        match unsafe { c.as_ref() } {
+            Some(attributes) => attributes.read(context.version).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn attributes(c: &*const kmip_attributes, context: Context) -> Get<Vec<Attribute>> {
+        Ok(optional_attributes(c, context)?.unwrap_or_default())
+    }
+
+    pub(crate) fn optional_attribute(
+        c: &*const kmip_item,
+        context: Context,
+    ) -> Get<Option<Attribute>> {
+        match item::borrowed(*c) {
+            Some(item) => Ok(Some(Attribute::decode(item, context.version)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn attribute(c: &*const kmip_item, context: Context) -> Get<Attribute> {
+        optional_attribute(c, context)?.ok_or_else(missing)
+    }
+
+    pub(crate) fn object(c: &*const kmip_item, context: Context) -> Get<ManagedObject> {
+        let item = item::borrowed(*c).ok_or_else(missing)?;
+        Ok(ManagedObject::decode(item, context.version)?)
+    }
+
+    pub(crate) fn optional_data(c: &kmip_data, _: Context) -> Get<Option<Data>> {
+        // SAFETY: bytes of the caller (kmipkit.h).
+        let bytes = unsafe {
+            (kmip_bytes {
+                data: c.data,
+                len: c.len,
+            })
+            .read()
+        };
+        Ok(match c.kind {
+            KMIP_DATA_BYTES => bytes.map(Data::from),
+            KMIP_DATA_OUTPUT_OF => Some(Data::OutputOf(Enumerated::from_value(c.number as u32))),
+            KMIP_DATA_INDEX => Some(Data::Index(c.number)),
+            _ => return Err(Failure::argument("its kind is not a KMIP_DATA_*")),
+        })
+    }
+
+    pub(crate) fn items(c: &kmip_list<*const kmip_item>, _: Context) -> Get<Vec<Ttlv>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        all.map(|c| item::required(*c).cloned()).collect()
+    }
+
+    pub(crate) fn optional_structure<T: Item>(
+        c: &*const kmip_item,
+        tag: Tag,
+        context: Context,
+    ) -> Get<Option<T>> {
+        match item::borrowed(*c) {
+            Some(item) => Ok(Some(T::decode(item, tag, context.version)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn structure<T: Item>(c: &*const kmip_item, tag: Tag, context: Context) -> Get<T> {
+        optional_structure(c, tag, context)?.ok_or_else(missing)
+    }
+
+    pub(crate) fn structures<T: Item>(
+        c: &kmip_list<*const kmip_item>,
+        tag: Tag,
+        context: Context,
+    ) -> Get<Vec<T>> {
+        // SAFETY: a list of the caller (kmipkit.h).
+        let all = unsafe { c.values() }.iter();
+        all.map(|c| structure(c, tag, context)).collect()
+    }
+}
+
+/// From Rust to C: what is written lives in the owner.
+pub(crate) mod put {
+    use std::ptr;
+
+    use kmipkit::Secret;
+    use kmipkit::protocol::Enumerated;
+    use kmipkit::protocol::attributes::Attribute;
+    use kmipkit::protocol::objects::ManagedObject;
+    use kmipkit::protocol::operations::Data;
+    use kmipkit::spec::{Enumeration, Mask};
+    use kmipkit::ttlv::Ttlv;
+
+    use super::*;
+    use crate::attributes::kmip_attributes;
+
+    type Put<T> = Result<T, Failure>;
+    type Owner<'a> = &'a mut kmip_owner;
+
+    const NO_ID: kmip_id = kmip_id {
+        text: ptr::null(),
+        kind: KMIP_ID_TEXT,
+        number: 0,
+    };
+
+    pub(crate) fn value<T: Copy>(rust: &T, _: Owner<'_>, _: Context) -> Put<T> {
+        Ok(*rust)
+    }
+
+    pub(crate) fn optional<T: Copy + 'static>(
+        rust: &Option<T>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<*const T> {
+        Ok(rust.map_or(ptr::null(), |value| owner.keep(value)))
+    }
+
+    pub(crate) fn id(rust: &Identifier, owner: Owner<'_>, _: Context) -> Put<kmip_id> {
+        let text = |kind, text: &str, owner: Owner<'_>| kmip_id {
+            text: owner.text(text),
+            kind,
+            number: 0,
+        };
+        Ok(match rust {
+            Identifier::Id(id) => text(KMIP_ID_TEXT, id, owner),
+            Identifier::Reference(id) => text(KMIP_ID_REFERENCE, id, owner),
+            Identifier::Name(name) => text(KMIP_ID_NAME, name, owner),
+            Identifier::Placeholder(placeholder) => kmip_id {
+                kind: KMIP_ID_PLACEHOLDER,
+                number: placeholder.value() as i32,
+                ..NO_ID
+            },
+            Identifier::Index(index) => kmip_id {
+                kind: KMIP_ID_INDEX,
+                number: *index,
+                ..NO_ID
+            },
+        })
+    }
+
+    pub(crate) fn optional_id(
+        rust: &Option<Identifier>,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<kmip_id> {
+        rust.as_ref()
+            .map_or(Ok(NO_ID), |rust| id(rust, owner, context))
+    }
+
+    pub(crate) fn ids(
+        rust: &[Identifier],
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<kmip_list<kmip_id>> {
+        let mut all = Vec::with_capacity(rust.len());
+        for rust in rust {
+            all.push(id(rust, owner, context)?);
+        }
+        Ok(owner.list(all))
+    }
+
+    pub(crate) fn bytes(rust: &[u8], owner: Owner<'_>, _: Context) -> Put<kmip_bytes> {
+        Ok(owner.bytes(rust))
+    }
+
+    pub(crate) fn optional_bytes(
+        rust: &Option<Vec<u8>>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_bytes> {
+        Ok(rust
+            .as_ref()
+            .map_or(kmip_bytes::NONE, |rust| owner.bytes(rust)))
+    }
+
+    pub(crate) fn secret(rust: &Secret<Vec<u8>>, owner: Owner<'_>, _: Context) -> Put<kmip_bytes> {
+        Ok(owner.bytes(rust))
+    }
+
+    pub(crate) fn optional_secret(
+        rust: &Option<Secret<Vec<u8>>>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_bytes> {
+        Ok(rust
+            .as_ref()
+            .map_or(kmip_bytes::NONE, |rust| owner.bytes(rust)))
+    }
+
+    // No payload has a list of byte strings today; the generator knows
+    // what to call the day one does.
+    #[allow(dead_code)]
+    pub(crate) fn bytes_list(
+        rust: &[Vec<u8>],
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_list<kmip_bytes>> {
+        let all = rust.iter().map(|rust| owner.bytes(rust)).collect();
+        Ok(owner.list(all))
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn secrets(
+        rust: &[Secret<Vec<u8>>],
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_list<kmip_bytes>> {
+        let all = rust.iter().map(|rust| owner.bytes(rust)).collect();
+        Ok(owner.list(all))
+    }
+
+    pub(crate) fn text(rust: &str, owner: Owner<'_>, _: Context) -> Put<*const c_char> {
+        Ok(owner.text(rust))
+    }
+
+    pub(crate) fn optional_text(
+        rust: &Option<String>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<*const c_char> {
+        Ok(rust.as_ref().map_or(ptr::null(), |rust| owner.text(rust)))
+    }
+
+    pub(crate) fn texts(
+        rust: &[String],
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_list<*const c_char>> {
+        let all = rust.iter().map(|rust| owner.text(rust)).collect();
+        Ok(owner.list(all))
+    }
+
+    pub(crate) fn enumeration<T: Enumeration>(
+        rust: &Enumerated<T>,
+        _: Owner<'_>,
+        _: Context,
+    ) -> Put<u32> {
+        Ok(rust.value())
+    }
+
+    pub(crate) fn optional_enumeration<T: Enumeration>(
+        rust: &Option<Enumerated<T>>,
+        _: Owner<'_>,
+        _: Context,
+    ) -> Put<u32> {
+        Ok(rust.map_or(0, |rust| rust.value()))
+    }
+
+    pub(crate) fn enumerations<T: Enumeration>(
+        rust: &[Enumerated<T>],
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_list<u32>> {
+        Ok(owner.list(rust.iter().map(|rust| rust.value()).collect()))
+    }
+
+    pub(crate) fn optional_mask<T: Mask>(
+        rust: &Option<T>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<*const u32> {
+        Ok(rust.map_or(ptr::null(), |rust| owner.keep(rust.bits())))
+    }
+
+    pub(crate) fn optional_masks<T: Mask>(
+        rust: &Option<Vec<T>>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_list<u32>> {
+        Ok(match rust {
+            Some(rust) => owner.list(rust.iter().map(|rust| rust.bits()).collect()),
+            None => kmip_list::NONE,
+        })
+    }
+
+    pub(crate) fn attributes(
+        rust: &[Attribute],
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_attributes> {
+        Ok(owner.keep(kmip_attributes::of(rust, context.version)?))
+    }
+
+    pub(crate) fn optional_attributes(
+        rust: &Option<Vec<Attribute>>,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_attributes> {
+        match rust {
+            Some(rust) => attributes(rust, owner, context),
+            None => Ok(ptr::null()),
+        }
+    }
+
+    pub(crate) fn attribute(
+        rust: &Attribute,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_item> {
+        Ok(owner.keep(rust.encode(context.version)?))
+    }
+
+    pub(crate) fn optional_attribute(
+        rust: &Option<Attribute>,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_item> {
+        match rust {
+            Some(rust) => attribute(rust, owner, context),
+            None => Ok(ptr::null()),
+        }
+    }
+
+    pub(crate) fn object(
+        rust: &ManagedObject,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_item> {
+        Ok(owner.keep(rust.encode(context.version)?))
+    }
+
+    pub(crate) fn optional_data(
+        rust: &Option<Data>,
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_data> {
+        let other = |kind, number| kmip_data {
+            data: ptr::null(),
+            len: 0,
+            kind,
+            number,
+        };
+        Ok(match rust {
+            Some(Data::Bytes(bytes)) => {
+                let bytes = owner.bytes(bytes);
+                kmip_data {
+                    data: bytes.data,
+                    len: bytes.len,
+                    ..other(KMIP_DATA_BYTES, 0)
+                }
+            }
+            Some(Data::OutputOf(operation)) => other(KMIP_DATA_OUTPUT_OF, operation.value() as i32),
+            Some(Data::Index(index)) => other(KMIP_DATA_INDEX, *index),
+            None => other(KMIP_DATA_BYTES, 0),
+        })
+    }
+
+    pub(crate) fn items(
+        rust: &[Ttlv],
+        owner: Owner<'_>,
+        _: Context,
+    ) -> Put<kmip_list<*const kmip_item>> {
+        let all = rust.iter().map(|rust| owner.keep(rust.clone())).collect();
+        Ok(owner.list(all))
+    }
+
+    pub(crate) fn structure<T: Item>(
+        rust: &T,
+        tag: Tag,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_item> {
+        Ok(owner.keep(rust.encode(tag, context.version)?))
+    }
+
+    pub(crate) fn optional_structure<T: Item>(
+        rust: &Option<T>,
+        tag: Tag,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<*const kmip_item> {
+        match rust {
+            Some(rust) => structure(rust, tag, owner, context),
+            None => Ok(ptr::null()),
+        }
+    }
+
+    pub(crate) fn structures<T: Item>(
+        rust: &[T],
+        tag: Tag,
+        owner: Owner<'_>,
+        context: Context,
+    ) -> Put<kmip_list<*const kmip_item>> {
+        let mut all = Vec::with_capacity(rust.len());
+        for rust in rust {
+            all.push(structure(rust, tag, owner, context)?);
+        }
+        Ok(owner.list(all))
+    }
+}

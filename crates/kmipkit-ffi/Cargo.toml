@@ -1,0 +1,38 @@
+[package]
+name = "kmipkit-ffi"
+description = "The C ABI of KMIPKit: the whole library behind a C header."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "kmipkit_c"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = ["async"]
+# The kmip_async_* functions: requests that do not block the caller, on a
+# thread of the library (tokio). Without it the library does not have them.
+async = ["kmipkit/tokio", "dep:tokio"]
+
+[dependencies]
+kmipkit = { path = "../kmipkit" }
+tokio = { version = "1", default-features = false, features = ["rt", "sync"], optional = true }
+zeroize = "1"
+
+# The workspace forbids `unsafe`; a C ABI is made of it. This crate is the
+# only one that allows it (docs/decisions/0019-the-c-abi.md).
+[lints.rust]
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dev-dependencies]
+# The tests start the fake server of kmipkit's own tests (tests/c.rs).
+openssl = "0.10"

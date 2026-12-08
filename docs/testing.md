@@ -156,6 +156,25 @@ After changing an example, run `cargo xtask doc-examples` and commit the
 file; CI fails if it is not what the documentation says. A block that
 cannot compile by nature is opened with ```` ```rust,ignore ````.
 
+## The C ABI
+
+`cargo test -p kmipkit-ffi` needs a C compiler (`cc`, or the one `CC`
+names) and runs only on Unix. It does two things
+([c-abi.md](c-abi.md#how-it-is-tested)):
+
+- compiles `crates/kmipkit-ffi/tests/c/abi.c` with every warning as an
+  error and the address and undefined-behaviour sanitizers, and runs it
+  against the fake server over TLS on the loopback interface. The program
+  is what a C user would write: it is the test of the header as much as of
+  the library. A leak is a failure (where the sanitizer detects them:
+  Linux);
+- compiles every ```` ```c ```` block of `docs/c-abi.md`, so that the guide
+  cannot show something the header does not have.
+
+`cargo xtask ffi --check` fails if the headers or `src/generated.rs` are not
+what the Rust source generates: run `cargo xtask ffi` after changing a
+payload or anything `extern "C"`.
+
 ## Continuous integration
 
 Five workflows in `.github/workflows/`, all on every push to `master`, on
@@ -164,7 +183,7 @@ Rust, a new advisory):
 
 | Workflow | What it checks |
 |---|---|
-| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `doc-examples --check`) on Linux; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
+| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`) on Linux; the C examples and the C verifier built with every warning as an error; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
 | `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers. Daily. |
 | `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. |

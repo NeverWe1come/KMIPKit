@@ -1,0 +1,1725 @@
+/*
+ * KMIPKit for C: a client of the Key Management Interoperability Protocol
+ * (KMIP 2.0, 2.1 and 3.0), every operation, over TLS or HTTPS, in TTLV, JSON
+ * or XML. The guide is docs/c-abi.md; the examples are in examples/c.
+ *
+ * THE SHAPE
+ *
+ *   One function per operation: kmip_<operation>(client, &request, &response,
+ *   &error). The request is a structure the caller fills; the response is a
+ *   structure the library fills.
+ *
+ *       kmip_get_request request = KMIP_GET_REQUEST_INIT;
+ *       kmip_get_response response;
+ *       request.unique_identifier.text = "a-key";
+ *       if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
+ *           ... response.object ...
+ *           kmip_response_free(&response);
+ *       }
+ *
+ *   A handle only where a structure cannot do: a connection (kmip_client), a
+ *   pool of them (kmip_pool), a list of attributes (kmip_attributes), a batch
+ *   (kmip_batch) and an item of a message (kmip_item), with which any
+ *   structure of KMIP that the header does not spell out is built and read.
+ *
+ * THE RULES
+ *
+ *   Structures the caller fills (requests, options) start with their size:
+ *   always start from the _INIT macro, which sets it and leaves the rest at
+ *   zero. Zero or null means "not given": the library's default, or an
+ *   optional field that is absent. For an optional number or boolean, which
+ *   has no spare value, the field is a pointer: null if absent.
+ *
+ *   What the caller gives is only read during the call. Nothing given is
+ *   kept, except where a function says it takes ownership (kmip_item_add,
+ *   kmip_attributes_add_item) and the functions of a trace, a transport or a
+ *   handler, which must stay valid as long as what uses them.
+ *
+ *   What the library gives belongs to an object the caller frees:
+ *     - the fields of a response, to the response: kmip_response_free;
+ *     - a kmip_buffer: kmip_buffer_free; a char *: kmip_string_free;
+ *     - a const pointer returned by a getter, to the object it was got from.
+ *   Every _free accepts null. Secrets are erased when freed.
+ *
+ *   Text is UTF-8 and ends with a zero byte. Times are in milliseconds
+ *   unless the name says otherwise.
+ *
+ * ERRORS
+ *
+ *   A function that can fail returns a kmip_status: KMIP_STATUS_OK, or what
+ *   kind of failure it was. Its last parameter, which may be null, receives
+ *   an object with the details (message, hint, the server's Result Reason),
+ *   to free with kmip_error_free. Nothing is written to the other outputs of
+ *   a call that fails.
+ *
+ * THREADS
+ *
+ *   A client, a batch, a connection and the items and lists of attributes
+ *   are for one thread at a time. A pool and a listener can be shared.
+ *
+ * This file is generated from the Rust source of crates/kmipkit-ffi by
+ * `cargo xtask ffi`: it is always what the library exports.
+ */
+
+#ifndef KMIPKIT_H
+#define KMIPKIT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "kmipkit_constants.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- The kinds of error of the library (kmip_status) ---- */
+
+/**
+ * A setting cannot be used: a certificate or key that cannot be read,
+ * a cipher list that is refused. Nothing was sent.
+ */
+#define KMIP_STATUS_CONFIGURATION 1u
+
+/**
+ * The connection could not be opened, or was lost while in use. The
+ * server may or may not have received the request
+ * (`ClientBuilder::retry`(super::ClientBuilder::retry)).
+ */
+#define KMIP_STATUS_CONNECTION 2u
+
+/**
+ * The server did not answer in the time allowed
+ * (`ClientBuilder::timeout`(super::ClientBuilder::timeout)). It may
+ * have received the request.
+ */
+#define KMIP_STATUS_TIMEOUT 3u
+
+/**
+ * The TLS handshake failed: a certificate was not accepted by one of
+ * the two ends, or they share no version or cipher suite. Nothing was
+ * sent.
+ */
+#define KMIP_STATUS_TLS 4u
+
+/**
+ * The request is not one KMIP allows in the version the connection
+ * speaks, is too large, or uses something the declared product does
+ * not have. Nothing was sent.
+ */
+#define KMIP_STATUS_INVALID_REQUEST 5u
+
+/**
+ * What the server answered is not a valid KMIP response to the
+ * request. The server may have done what was asked.
+ */
+#define KMIP_STATUS_INVALID_RESPONSE 6u
+
+/**
+ * The server understood the request and refused or failed to do it:
+ * `Error::Server` has its *Result Status*, *Result Reason* and
+ * *Result Message*.
+ */
+#define KMIP_STATUS_SERVER 7u
+
+/**
+ * The server accepted the request and is doing it asynchronously
+ * (`Error::Pending`). Not a failure: ask for the result later.
+ */
+#define KMIP_STATUS_PENDING 8u
+
+/**
+ * The server did not perform this request of a batch because an
+ * earlier one failed (`Error::NotPerformed`).
+ */
+#define KMIP_STATUS_NOT_PERFORMED 9u
+
+/**
+ * Every connection of the pool was in use for as long as the pool was
+ * told to wait. Nothing was sent.
+ */
+#define KMIP_STATUS_POOL_TIMEOUT 10u
+
+/**
+ * The server speaks none of the KMIP versions the client does.
+ */
+#define KMIP_STATUS_NO_COMMON_VERSION 11u
+
+/**
+ * The server did not answer the HTTPS request with a KMIP message: an
+ * HTTP status other than 200 (a wrong path, a proxy that wants
+ * credentials), or something that is not HTTP.
+ */
+#define KMIP_STATUS_HTTP 12u
+
+/* ---- The objects C only sees pointers to ---- */
+
+/**
+ * What a result of the library points into: everything it allocated to
+ * fill a C structure, freed together. What may hold a secret is erased.
+ */
+typedef struct kmip_owner kmip_owner;
+
+/**
+ * The details of a failure. Freed with `kmip_error_free`.
+ */
+typedef struct kmip_error kmip_error;
+
+/**
+ * An item. C only sees pointers to it.
+ */
+typedef struct kmip_item kmip_item;
+
+/**
+ * A list of attributes. C only sees pointers to it.
+ */
+typedef struct kmip_attributes kmip_attributes;
+
+/**
+ * A connection to a server (or one lent by a pool). Used by one thread at
+ * a time.
+ */
+typedef struct kmip_client kmip_client;
+
+/**
+ * Connections to one server shared by several threads. Unlike a client, a
+ * pool can be used by many threads at once.
+ */
+typedef struct kmip_pool kmip_pool;
+
+/**
+ * Where a transport of the caller leaves the answer to a request.
+ */
+typedef struct kmip_reply kmip_reply;
+
+/**
+ * A batch being filled. It belongs to the client it was made for, which
+ * must outlive it and is not to be used until the batch is sent or freed.
+ */
+typedef struct kmip_batch kmip_batch;
+
+/**
+ * The results of a batch that was sent.
+ */
+typedef struct kmip_batch_results kmip_batch_results;
+
+/**
+ * Connections to one server for requests that do not block. Can be used
+ * by several threads at once.
+ */
+typedef struct kmip_async_pool kmip_async_pool;
+
+/**
+ * Where a function of the handler says why it refuses a request.
+ */
+typedef struct kmip_refusal kmip_refusal;
+
+/**
+ * A port servers connect to. Can be used by several threads at once.
+ */
+typedef struct kmip_listener kmip_listener;
+
+/**
+ * A server that connected. Used by one thread at a time.
+ */
+typedef struct kmip_connection kmip_connection;
+
+/** Several values in a row. `items` null: none, not even an empty list. */
+typedef struct kmip_u32_list {
+    const uint32_t *items;
+    size_t count;
+} kmip_u32_list;
+
+/** Several values in a row. `items` null: none, not even an empty list. */
+typedef struct kmip_text_list {
+    const char *const *items;
+    size_t count;
+} kmip_text_list;
+
+/** Several values in a row. `items` null: none, not even an empty list. */
+typedef struct kmip_item_list {
+    const kmip_item *const *items;
+    size_t count;
+} kmip_item_list;
+
+/* ---- memory ---- */
+
+/**
+ * Bytes: a pointer and how many. A null pointer means "none", which is
+ * not the same as empty.
+ */
+typedef struct kmip_bytes {
+    /**
+     * The first byte, or null.
+     */
+    const uint8_t *data;
+    /**
+     * How many bytes.
+     */
+    size_t len;
+} kmip_bytes;
+
+/** Several values in a row. `items` null: none, not even an empty list. */
+typedef struct kmip_bytes_list {
+    const kmip_bytes *items;
+    size_t count;
+} kmip_bytes_list;
+
+/**
+ * Bytes the library allocated and the caller frees (`kmip_buffer_free`).
+ */
+typedef struct kmip_buffer {
+    /**
+     * The first byte, or null.
+     */
+    uint8_t *data;
+    /**
+     * How many bytes.
+     */
+    size_t len;
+} kmip_buffer;
+
+/**
+ * Frees a buffer the library filled, erasing it first, and empties the
+ * structure. Null and an empty structure are accepted.
+ */
+void kmip_buffer_free(kmip_buffer *buffer);
+
+/**
+ * Frees text the library returned as `char *`. Null is accepted.
+ */
+void kmip_string_free(char *text);
+
+/* ---- status ---- */
+
+/**
+ * What a function returns: `0` if it worked, the number of an
+ * `ErrorKind` if the library failed, or one of the two numbers below.
+ */
+typedef uint32_t kmip_status;
+
+/**
+ * The call worked.
+ */
+#define KMIP_STATUS_OK 0u
+
+/**
+ * The caller gave something the ABI cannot use: a null pointer where one
+ * is required, text that is not UTF-8, a number that names nothing.
+ */
+#define KMIP_STATUS_INVALID_ARGUMENT 100u
+
+/**
+ * A defect of the library: it panicked. Nothing is known about what was
+ * sent.
+ */
+#define KMIP_STATUS_INTERNAL 101u
+
+/**
+ * The status the failed call returned.
+ */
+kmip_status kmip_error_status(const kmip_error *error);
+
+/**
+ * What happened, in English.
+ */
+const char *kmip_error_message(const kmip_error *error);
+
+/**
+ * What may fix it, or null if the library has nothing to add.
+ */
+const char *kmip_error_hint(const kmip_error *error);
+
+/**
+ * *Result Status* of the server's answer, or 0 if the error is not the
+ * server's.
+ */
+uint32_t kmip_error_result_status(const kmip_error *error);
+
+/**
+ * *Result Reason* of the server's answer, or 0 if there is none.
+ */
+uint32_t kmip_error_result_reason(const kmip_error *error);
+
+/**
+ * *Result Message* of the server's answer, or null if there is none.
+ */
+const char *kmip_error_result_message(const kmip_error *error);
+
+/**
+ * *Asynchronous Correlation Value* of an operation the server left pending
+ * (`KMIP_STATUS_PENDING`): what to give to Poll. Empty otherwise.
+ */
+kmip_bytes kmip_error_correlation_value(const kmip_error *error);
+
+/**
+ * Whether it is certain that the server received nothing: the request can
+ * be sent again without doing anything twice.
+ */
+bool kmip_error_nothing_was_sent(const kmip_error *error);
+
+/**
+ * Whether the connection is what failed (and connecting again may help).
+ */
+bool kmip_error_is_connection_failure(const kmip_error *error);
+
+/**
+ * Frees an error. Null is accepted.
+ */
+void kmip_error_free(kmip_error *error);
+
+/**
+ * The name of a status (`"TIMEOUT"`, `"SERVER"`...), or null if the number
+ * is not one.
+ */
+const char *kmip_status_name(kmip_status status);
+
+/* ---- convert ---- */
+
+/**
+ * A *Unique Identifier*: almost always the text a server gave
+ * (`kind` 0); the other forms of the specification are the other kinds.
+ */
+typedef struct kmip_id {
+    /**
+     * The text, for the kinds that have one. Null with kind 0: no identifier.
+     */
+    const char *text;
+    /**
+     * `KMIP_ID_*`.
+     */
+    uint32_t kind;
+    /**
+     * The value of the *Unique Identifier* enumeration (`KMIP_ID_PLACEHOLDER`)
+     * or the index (`KMIP_ID_INDEX`).
+     */
+    int32_t number;
+} kmip_id;
+
+/** Several values in a row. `items` null: none, not even an empty list. */
+typedef struct kmip_id_list {
+    const kmip_id *items;
+    size_t count;
+} kmip_id_list;
+
+/**
+ * The identifier is `text`: what a server returned.
+ */
+#define KMIP_ID_TEXT 0u
+
+/**
+ * A *Reference* (KMIP 3.0).
+ */
+#define KMIP_ID_REFERENCE 1u
+
+/**
+ * A *Name Reference* (KMIP 3.0): the *Name* of the object.
+ */
+#define KMIP_ID_NAME 2u
+
+/**
+ * A value of the *Unique Identifier* enumeration: `number` (ID
+ * Placeholder...).
+ */
+#define KMIP_ID_PLACEHOLDER 3u
+
+/**
+ * The nth identifier of the batch: `number`.
+ */
+#define KMIP_ID_INDEX 4u
+
+/**
+ * *Data* of a cryptographic operation: the bytes (`kind` 0) or, in a
+ * batch, data an earlier item of it produced.
+ */
+typedef struct kmip_data {
+    /**
+     * The bytes, with `KMIP_DATA_BYTES`. Null: no data.
+     */
+    const uint8_t *data;
+    /**
+     * How many bytes.
+     */
+    size_t len;
+    /**
+     * `KMIP_DATA_*`.
+     */
+    uint32_t kind;
+    /**
+     * The value of the *Data* enumeration (`KMIP_DATA_OUTPUT_OF`) or the
+     * index (`KMIP_DATA_INDEX`).
+     */
+    int32_t number;
+} kmip_data;
+
+/**
+ * The data is the bytes.
+ */
+#define KMIP_DATA_BYTES 0u
+
+/**
+ * The output of an earlier operation of the batch: `number` is a value of
+ * the *Data* enumeration.
+ */
+#define KMIP_DATA_OUTPUT_OF 1u
+
+/**
+ * The nth data of the batch: `number`.
+ */
+#define KMIP_DATA_INDEX 2u
+
+/* ---- item ---- */
+
+/**
+ * An empty structure. Null if `tag` is not a tag.
+ */
+kmip_item *kmip_item_structure(uint32_t tag);
+
+/**
+ * An Integer.
+ */
+kmip_item *kmip_item_integer(uint32_t tag, int32_t value);
+
+/**
+ * A Long Integer.
+ */
+kmip_item *kmip_item_long_integer(uint32_t tag, int64_t value);
+
+/**
+ * A Big Integer: two's complement, big endian.
+ */
+kmip_item *kmip_item_big_integer(uint32_t tag, const uint8_t *data, size_t len);
+
+/**
+ * An Enumeration.
+ */
+kmip_item *kmip_item_enumeration(uint32_t tag, uint32_t value);
+
+/**
+ * A Boolean.
+ */
+kmip_item *kmip_item_boolean(uint32_t tag, bool value);
+
+/**
+ * A Text String. Null if `text` is null or not UTF-8.
+ */
+kmip_item *kmip_item_text(uint32_t tag, const char *text);
+
+/**
+ * A Byte String.
+ */
+kmip_item *kmip_item_bytes(uint32_t tag, const uint8_t *data, size_t len);
+
+/**
+ * A Date Time: seconds since 1970-01-01 UTC.
+ */
+kmip_item *kmip_item_date_time(uint32_t tag, int64_t seconds);
+
+/**
+ * An Interval: seconds.
+ */
+kmip_item *kmip_item_interval(uint32_t tag, uint32_t seconds);
+
+/**
+ * A Date Time Extended: microseconds since 1970-01-01 UTC.
+ */
+kmip_item *kmip_item_date_time_extended(uint32_t tag, int64_t microseconds);
+
+/**
+ * An Identifier (KMIP 3.0).
+ */
+kmip_item *kmip_item_identifier(uint32_t tag, const char *text);
+
+/**
+ * A Reference (KMIP 3.0).
+ */
+kmip_item *kmip_item_reference(uint32_t tag, const char *text);
+
+/**
+ * A Name Reference (KMIP 3.0).
+ */
+kmip_item *kmip_item_name_reference(uint32_t tag, const char *text);
+
+/**
+ * Adds `child` at the end of the structure `parent`, which becomes its
+ * owner: `child` is not to be used or freed afterwards, whatever the
+ * result. Returns whether it was added (it is not if either is null or
+ * `parent` is not a structure), so that calls can be nested and checked
+ * once: `ok &= kmip_item_add(p, kmip_item_integer(...))`.
+ */
+bool kmip_item_add(kmip_item *parent, kmip_item *child);
+
+/**
+ * A copy of an item, for the caller to free. Null if `item` is null.
+ */
+kmip_item *kmip_item_clone(const kmip_item *item);
+
+/**
+ * Frees an item the caller owns, with everything in it. Null is accepted.
+ */
+void kmip_item_free(kmip_item *item);
+
+/**
+ * The tag of an item, or 0 if it is null.
+ */
+uint32_t kmip_item_tag(const kmip_item *item);
+
+/**
+ * The type of an item (`KMIP_ITEM_TYPE_*`), or 0 if it is null.
+ */
+uint32_t kmip_item_type(const kmip_item *item);
+
+/**
+ * How many items a structure has; 0 if it is not one.
+ */
+size_t kmip_item_count(const kmip_item *item);
+
+/**
+ * The item at `index` of a structure, or null. It belongs to the
+ * structure: it lives while it does and is not freed.
+ */
+const kmip_item *kmip_item_at(const kmip_item *item, size_t index);
+
+/**
+ * The first item with tag `tag` directly inside a structure, or null.
+ */
+const kmip_item *kmip_item_child(const kmip_item *item, uint32_t tag);
+
+/**
+ * The first item with tag `tag` anywhere inside `item` (or `item`
+ * itself), looking in depth and in order; null if there is none.
+ */
+const kmip_item *kmip_item_find(const kmip_item *item, uint32_t tag);
+
+/**
+ * The value of an Integer. False, and `out` untouched, if it is not one.
+ */
+bool kmip_item_get_integer(const kmip_item *item, int32_t *out);
+
+/**
+ * The value of a Long Integer.
+ */
+bool kmip_item_get_long_integer(const kmip_item *item, int64_t *out);
+
+/**
+ * The value of an Enumeration.
+ */
+bool kmip_item_get_enumeration(const kmip_item *item, uint32_t *out);
+
+/**
+ * The value of a Boolean.
+ */
+bool kmip_item_get_boolean(const kmip_item *item, bool *out);
+
+/**
+ * The value of a Date Time (seconds) or a Date Time Extended
+ * (microseconds).
+ */
+bool kmip_item_get_date_time(const kmip_item *item, int64_t *out);
+
+/**
+ * The value of an Interval.
+ */
+bool kmip_item_get_interval(const kmip_item *item, uint32_t *out);
+
+/**
+ * The text of a Text String, Identifier, Reference or Name Reference, as
+ * UTF-8 bytes that belong to the item and do **not** end with a zero
+ * byte; `data` is null if the item has no text.
+ */
+kmip_bytes kmip_item_get_text(const kmip_item *item);
+
+/**
+ * The same text as C text, for the caller to free with
+ * `kmip_string_free`; null if the item has no text.
+ */
+char *kmip_item_copy_text(const kmip_item *item);
+
+/**
+ * The bytes of a Byte String or Big Integer, which belong to the item;
+ * `data` is null if it is neither.
+ */
+kmip_bytes kmip_item_get_bytes(const kmip_item *item);
+
+/**
+ * The item as text for a person: names instead of numbers, one item per
+ * line. For the caller to free with `kmip_string_free`.
+ */
+char *kmip_item_describe(const kmip_item *item);
+
+/**
+ * TTLV, the binary encoding of the specification.
+ */
+#define KMIP_ENCODING_TTLV 0u
+
+/**
+ * JSON, as the KMIP profiles define it.
+ */
+#define KMIP_ENCODING_JSON 1u
+
+/**
+ * XML, as the KMIP profiles define it.
+ */
+#define KMIP_ENCODING_XML 2u
+
+/**
+ * Writes an item in one of the three encodings: the bytes of TTLV, or the
+ * UTF-8 text of JSON or XML (with no zero byte at the end). `out` is for
+ * the caller to free with `kmip_buffer_free`.
+ */
+kmip_status kmip_item_encode(
+    const kmip_item *item,
+    uint32_t encoding_number,
+    kmip_buffer *out,
+    kmip_error **error);
+
+/**
+ * Reads an item from one of the three encodings. `out` receives an item
+ * for the caller to free.
+ */
+kmip_status kmip_item_decode(
+    uint32_t encoding_number,
+    const uint8_t *data,
+    size_t len,
+    kmip_item **out,
+    kmip_error **error);
+
+/**
+ * The name of a tag in the specification (`"Unique Identifier"`), or null
+ * if the standard does not define it.
+ */
+const char *kmip_tag_name(uint32_t tag);
+
+/**
+ * The key (or secret) of an object as bytes: what is inside the *Key
+ * Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long
+ * as it is not wrapped. `object` is the item of a response (`object` of
+ * Get, for example), `version` the one of the client that got it
+ * (`kmip_client_version`), and `out` receives a copy to free with
+ * `kmip_buffer_free`. Fails if the object has no such bytes.
+ */
+kmip_status kmip_object_key_bytes(
+    const kmip_item *object,
+    uint32_t version,
+    kmip_buffer *out,
+    kmip_error **error);
+
+/* ---- attributes ---- */
+
+/**
+ * An empty list, for the caller to free with `kmip_attributes_free`.
+ */
+kmip_attributes *kmip_attributes_new(void);
+
+/**
+ * Frees a list the caller owns. Null is accepted.
+ */
+void kmip_attributes_free(kmip_attributes *attributes);
+
+/**
+ * Adds an attribute whose value is an Integer (or a bit mask: *Cryptographic
+ * Usage Mask*, *Cryptographic Length*...). Like every `kmip_attributes_add_*`,
+ * returns false only if the list is null or `tag` is not a tag.
+ */
+bool kmip_attributes_add_integer(kmip_attributes *attributes, uint32_t tag, int32_t value);
+
+/**
+ * Adds an attribute whose value is a Long Integer.
+ */
+bool kmip_attributes_add_long_integer(kmip_attributes *attributes, uint32_t tag, int64_t value);
+
+/**
+ * Adds an attribute whose value is an Enumeration (*Cryptographic
+ * Algorithm*, *Object Type*, *State*...).
+ */
+bool kmip_attributes_add_enumeration(kmip_attributes *attributes, uint32_t tag, uint32_t value);
+
+/**
+ * Adds an attribute whose value is a Boolean (*Sensitive*, *Extractable*...).
+ */
+bool kmip_attributes_add_boolean(kmip_attributes *attributes, uint32_t tag, bool value);
+
+/**
+ * Adds an attribute whose value is a Text String (*Object Group*,
+ * *Contact Information*...).
+ */
+bool kmip_attributes_add_text(kmip_attributes *attributes, uint32_t tag, const char *text);
+
+/**
+ * Adds an attribute whose value is a Byte String.
+ */
+bool kmip_attributes_add_bytes(
+    kmip_attributes *attributes,
+    uint32_t tag,
+    const uint8_t *data,
+    size_t len);
+
+/**
+ * Adds an attribute whose value is a Date Time, in seconds since
+ * 1970-01-01 UTC (*Activation Date*, *Process Start Date*...).
+ */
+bool kmip_attributes_add_date_time(kmip_attributes *attributes, uint32_t tag, int64_t seconds);
+
+/**
+ * Adds an attribute whose value is an Interval, in seconds.
+ */
+bool kmip_attributes_add_interval(kmip_attributes *attributes, uint32_t tag, uint32_t seconds);
+
+/**
+ * Adds the attribute *Name*: the text and its type (*Uninterpreted Text
+ * String* if `name_type` is 0).
+ */
+bool kmip_attributes_add_name(
+    kmip_attributes *attributes,
+    const char *name,
+    uint32_t name_type);
+
+/**
+ * Adds an attribute that is any item: a structure (*Cryptographic
+ * Parameters*, *Link*, a vendor's attribute...) or a value built with
+ * `kmip_item_*`. The list becomes the owner of `item`, which is not to be
+ * used or freed afterwards, whatever the result.
+ */
+bool kmip_attributes_add_item(kmip_attributes *attributes, kmip_item *item);
+
+/**
+ * How many attributes the list has.
+ */
+size_t kmip_attributes_count(const kmip_attributes *attributes);
+
+/**
+ * The attribute at `index`, or null: an item that belongs to the list,
+ * read with the `kmip_item_*` functions.
+ */
+const kmip_item *kmip_attributes_at(const kmip_attributes *attributes, size_t index);
+
+/**
+ * The first attribute with tag `tag`, or null.
+ */
+const kmip_item *kmip_attributes_get(const kmip_attributes *attributes, uint32_t tag);
+
+/**
+ * The text of the first attribute *Name*, for the caller to free with
+ * `kmip_string_free`; null if the list has none.
+ */
+char *kmip_attributes_copy_name(const kmip_attributes *attributes);
+
+/* ---- client ---- */
+
+/**
+ * When to send a request again after the connection failed.
+ */
+typedef struct kmip_retry {
+    /**
+     * How many times more, at most. 0: never.
+     */
+    uint32_t attempts;
+    /**
+     * How long to wait before the first, in milliseconds.
+     */
+    uint64_t delay_ms;
+    /**
+     * By how much the wait is multiplied each time. 0: the default, 2.
+     */
+    uint32_t backoff;
+    /**
+     * The longest wait, in milliseconds. 0: the default, 30 s.
+     */
+    uint64_t max_delay_ms;
+    /**
+     * Operations (`KMIP_OPERATION_*`) to repeat besides the ones that
+     * only read.
+     */
+    kmip_u32_list also;
+} kmip_retry;
+
+/**
+ * A product of a vendor the server is, so that its extensions have names.
+ */
+typedef struct kmip_vendor {
+    /**
+     * The product: `"Cosmian KMS"`, or its first word.
+     */
+    const char *product;
+    /**
+     * Whether the version below is given.
+     */
+    bool versioned;
+    /**
+     * The version of the product.
+     */
+    uint16_t major;
+    /**
+     * The version of the product.
+     */
+    uint16_t minor;
+    /**
+     * The version of the product.
+     */
+    uint16_t patch;
+} kmip_vendor;
+
+/** Several values in a row. `items` null: none, not even an empty list. */
+typedef struct kmip_vendor_list {
+    const kmip_vendor *items;
+    size_t count;
+} kmip_vendor_list;
+
+/**
+ * What a client does, told to the trace function.
+ */
+typedef struct kmip_event {
+    /**
+     * `KMIP_EVENT_*`.
+     */
+    uint32_t kind;
+    /**
+     * The event in one line, for a log.
+     */
+    const char *text;
+    /**
+     * The message sent or received, as text for a person (secrets masked).
+     */
+    const char *message;
+    /**
+     * How long the server took, in microseconds (`KMIP_EVENT_RESPONSE`).
+     */
+    uint64_t elapsed_us;
+    /**
+     * Where it connects again (`KMIP_EVENT_RECONNECTING`).
+     */
+    const char *host;
+    /**
+     * Where it connects again.
+     */
+    uint16_t port;
+    /**
+     * Which attempt this is (`KMIP_EVENT_RETRYING`).
+     */
+    uint32_t attempt;
+    /**
+     * How many attempts there may be.
+     */
+    uint32_t attempts;
+    /**
+     * The error (`KMIP_EVENT_RETRYING`, `KMIP_EVENT_FAILED`).
+     */
+    const char *error;
+    /**
+     * What may fix it (`KMIP_EVENT_FAILED`), or null.
+     */
+    const char *hint;
+} kmip_event;
+
+/**
+ * The trace function: called by the thread that uses the client, with an
+ * event that lives only during the call.
+ */
+typedef void (*kmip_trace_function)(void *, const kmip_event *);
+
+/**
+ * Everything that can be said of a connection. Only `host` is required:
+ * what is zero or null is the default of the library.
+ */
+typedef struct kmip_options {
+    /**
+     * sizeof the structure.
+     */
+    size_t size;
+    /**
+     * The server.
+     */
+    const char *host;
+    /**
+     * Its port. 0: 5696.
+     */
+    uint16_t port;
+    /**
+     * A file with the CA certificates to trust, in PEM.
+     */
+    const char *ca_file;
+    /**
+     * The same, in memory.
+     */
+    kmip_bytes ca_pem;
+    /**
+     * The client's certificate (and its chain), a PEM file.
+     */
+    const char *certificate_file;
+    /**
+     * The client's private key, a PEM file.
+     */
+    const char *key_file;
+    /**
+     * The client's certificate, in memory.
+     */
+    kmip_bytes certificate_pem;
+    /**
+     * The client's private key, in memory.
+     */
+    kmip_bytes key_pem;
+    /**
+     * The client's certificate and key as a PKCS #12 archive.
+     */
+    kmip_bytes pkcs12;
+    /**
+     * The password of the archive.
+     */
+    const char *pkcs12_password;
+    /**
+     * The name the server's certificate must have, if not `host`.
+     */
+    const char *server_name;
+    /**
+     * Do not verify the server's certificate. For tests only.
+     */
+    bool insecure_skip_verification;
+    /**
+     * The TLS 1.2 ciphers, in OpenSSL's syntax.
+     */
+    const char *cipher_list;
+    /**
+     * The TLS 1.3 cipher suites, in OpenSSL's syntax.
+     */
+    const char *cipher_suites;
+    /**
+     * `KMIP_TLS_1_2` or `KMIP_TLS_1_3`. 0: TLS 1.2.
+     */
+    uint32_t minimum_tls_version;
+    /**
+     * Send the messages in HTTPS POST requests instead of over TLS.
+     */
+    bool https;
+    /**
+     * The path of those requests. Null: `/kmip`.
+     */
+    const char *https_path;
+    /**
+     * `KMIP_ENCODING_*`. 0: TTLV.
+     */
+    uint32_t encoding;
+    /**
+     * The versions of KMIP to accept (`KMIP_VERSION_*`). One: that one,
+     * without asking the server. None: the newest both have.
+     */
+    kmip_u32_list versions;
+    /**
+     * How long to wait for an answer, in milliseconds. 0: the default;
+     * negative: for ever.
+     */
+    int64_t timeout_ms;
+    /**
+     * How long to wait for the connection. 0: the default; negative: for
+     * ever.
+     */
+    int64_t connect_timeout_ms;
+    /**
+     * The largest message accepted, in bytes. 0: the default.
+     */
+    size_t max_message_size;
+    /**
+     * The deepest nesting accepted. 0: the default.
+     */
+    size_t max_depth;
+    /**
+     * How long a pool makes a caller wait for a connection, in
+     * milliseconds. 0: the default; negative: for ever.
+     */
+    int64_t pool_wait_ms;
+    /**
+     * *Username* of a credential sent with every request.
+     */
+    const char *username;
+    /**
+     * Its *Password*.
+     */
+    const char *password;
+    /**
+     * The products the server is.
+     */
+    kmip_vendor_list vendors;
+    /**
+     * `KMIP_EXTENSION_NAMES_*`.
+     */
+    uint32_t extension_names;
+    /**
+     * `KMIP_ENUMERATION_NAMES_*`.
+     */
+    uint32_t enumeration_names;
+    /**
+     * `KMIP_UNREADABLE_ATTRIBUTES_*`.
+     */
+    uint32_t unreadable_attributes;
+    /**
+     * When to send again. Null: once, the operations that only read.
+     */
+    const kmip_retry *retry;
+    /**
+     * `KMIP_CONNECTION_*`.
+     */
+    uint32_t connection;
+    /**
+     * A function told what the client does.
+     */
+    kmip_trace_function trace;
+    /**
+     * What that function is given as its first argument.
+     */
+    void *trace_user;
+} kmip_options;
+
+/** A `kmip_options` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_OPTIONS_INIT { sizeof(kmip_options) }
+#else
+#define KMIP_OPTIONS_INIT { .size = sizeof(kmip_options) }
+#endif
+
+/**
+ * KMIP 2.0.
+ */
+#define KMIP_VERSION_2_0 0x0200u
+
+/**
+ * KMIP 2.1.
+ */
+#define KMIP_VERSION_2_1 0x0201u
+
+/**
+ * KMIP 3.0.
+ */
+#define KMIP_VERSION_3_0 0x0300u
+
+/**
+ * TLS 1.2.
+ */
+#define KMIP_TLS_1_2 12u
+
+/**
+ * TLS 1.3.
+ */
+#define KMIP_TLS_1_3 13u
+
+/**
+ * A vendor's tags and values are written by name in JSON and XML.
+ */
+#define KMIP_EXTENSION_NAMES_BY_NAME 1u
+
+/**
+ * A vendor's tags and values are written as numbers (the default: what
+ * the profiles say).
+ */
+#define KMIP_EXTENSION_NAMES_HEXADECIMAL 2u
+
+/**
+ * Enumeration values are written by name in JSON and XML (the default).
+ */
+#define KMIP_ENUMERATION_NAMES_BY_NAME 1u
+
+/**
+ * Enumeration values are written as numbers.
+ */
+#define KMIP_ENUMERATION_NAMES_HEXADECIMAL 2u
+
+/**
+ * A response with an attribute the library cannot read is an error (the
+ * default).
+ */
+#define KMIP_UNREADABLE_ATTRIBUTES_FAIL 1u
+
+/**
+ * Such attributes are set apart in `unread_attributes` and the rest is
+ * read.
+ */
+#define KMIP_UNREADABLE_ATTRIBUTES_KEEP 2u
+
+/**
+ * One connection, kept open between requests (the default).
+ */
+#define KMIP_CONNECTION_PERSISTENT 1u
+
+/**
+ * A new connection for each request.
+ */
+#define KMIP_CONNECTION_PER_REQUEST 2u
+
+/**
+ * The client sent a request.
+ */
+#define KMIP_EVENT_REQUEST 1u
+
+/**
+ * The client received a response.
+ */
+#define KMIP_EVENT_RESPONSE 2u
+
+/**
+ * The client connects again.
+ */
+#define KMIP_EVENT_RECONNECTING 3u
+
+/**
+ * The client sends a request again.
+ */
+#define KMIP_EVENT_RETRYING 4u
+
+/**
+ * An operation failed.
+ */
+#define KMIP_EVENT_FAILED 5u
+
+/**
+ * Connects to a server: TLS, and unless the options name one version, the
+ * agreement on the version of KMIP. `client` receives the connection, to
+ * free with `kmip_client_free`.
+ */
+kmip_status kmip_connect(const kmip_options *options, kmip_client **client, kmip_error **error);
+
+/**
+ * Closes a connection, or gives it back to its pool. Null is accepted.
+ */
+void kmip_client_free(kmip_client *client);
+
+/**
+ * The version of KMIP the client speaks (`KMIP_VERSION_*`); 0 if `client`
+ * is null.
+ */
+uint32_t kmip_client_version(kmip_client *client);
+
+/**
+ * Adds a credential sent with every request from now on: a *Credential*
+ * structure built with `kmip_item_*` (the options cover user and
+ * password; this covers the rest: device, attestation, ticket...).
+ */
+kmip_status kmip_client_add_credential(
+    kmip_client *client,
+    const kmip_item *credential,
+    kmip_error **error);
+
+/**
+ * Tells the client one more product the server is.
+ */
+kmip_status kmip_client_add_vendor(
+    kmip_client *client,
+    const kmip_vendor *vendor,
+    kmip_error **error);
+
+/**
+ * Changes what the client does with attributes it cannot read
+ * (`KMIP_UNREADABLE_ATTRIBUTES_*`).
+ */
+kmip_status kmip_client_set_unreadable_attributes(
+    kmip_client *client,
+    uint32_t unreadable_attributes,
+    kmip_error **error);
+
+/**
+ * Sets the function told what the client does from now on.
+ */
+kmip_status kmip_client_set_trace(
+    kmip_client *client,
+    kmip_trace_function trace,
+    void *user,
+    kmip_error **error);
+
+/**
+ * A pool of at most `size` connections, opened as they are needed.
+ */
+kmip_status kmip_pool_new(
+    const kmip_options *options,
+    size_t size,
+    kmip_pool **pool,
+    kmip_error **error);
+
+/**
+ * Takes a connection of the pool, waiting for one if all are in use (as
+ * long as `pool_wait_ms` says). It is a client like any other; freeing it
+ * gives it back.
+ */
+kmip_status kmip_pool_get(
+    const kmip_pool *pool_pointer,
+    kmip_client **client,
+    kmip_error **error);
+
+/**
+ * The same without waiting: if every connection is in use, `client`
+ * receives null and the call succeeds.
+ */
+kmip_status kmip_pool_try_get(
+    const kmip_pool *pool_pointer,
+    kmip_client **client,
+    kmip_error **error);
+
+/**
+ * How many connections the pool may have.
+ */
+size_t kmip_pool_size(const kmip_pool *pool_pointer);
+
+/**
+ * How many connections are open and not in use.
+ */
+size_t kmip_pool_idle(const kmip_pool *pool_pointer);
+
+/**
+ * Closes the pool. The clients it lent are to be freed first. Null is
+ * accepted.
+ */
+void kmip_pool_free(kmip_pool *pool);
+
+/**
+ * Gives the answer: one whole response message, in TTLV.
+ */
+void kmip_reply_set(kmip_reply *reply, const uint8_t *data, size_t len);
+
+/**
+ * Says why there is no answer.
+ */
+void kmip_reply_fail(kmip_reply *reply, const char *message);
+
+/**
+ * A way of the caller's own to carry messages (a tunnel, a test double...).
+ */
+typedef struct kmip_transport {
+    /**
+     * Given to the functions as their first argument.
+     */
+    void *user;
+    /**
+     * Sends one request message (TTLV) and leaves the response in `reply`
+     * with `kmip_reply_set`, or the reason there is none with
+     * `kmip_reply_fail`.
+     */
+    void (*exchange)(void *, const uint8_t *, size_t, kmip_reply *);
+    /**
+     * Called once when the client is freed. May be null.
+     */
+    void (*close)(void *);
+} kmip_transport;
+
+/**
+ * A client over a transport of the caller. `version` is the version of
+ * KMIP to speak (`KMIP_VERSION_*`), or 0 to ask the server which.
+ */
+kmip_status kmip_client_over(
+    const kmip_transport *transport,
+    uint32_t version_number,
+    kmip_client **client,
+    kmip_error **error);
+
+/**
+ * The number of a tag of a vendor from its name (`"X-..."`, as the vendor
+ * writes it in JSON and XML); 0 if the product or the name is not known.
+ */
+uint32_t kmip_vendor_tag(const char *product, const char *name);
+
+/**
+ * The number of a value a vendor adds to the enumeration of the standard
+ * tag `tag`, from its name; 0 if it is not known.
+ */
+uint32_t kmip_vendor_value(const char *product, uint32_t tag, const char *name);
+
+/* ---- operations ---- */
+
+/**
+ * Sends the operation `operation` (`KMIP_OPERATION_*`) with the request
+ * structure `request` and fills the response structure `response`, both
+ * those of that operation. The typed `kmip_<operation>` functions of the
+ * header call this; a binding for another language can call it directly.
+ */
+kmip_status kmip_send(
+    kmip_client *client,
+    uint32_t operation,
+    const void *request,
+    void *response,
+    kmip_error **error);
+
+/**
+ * Frees what a response structure points to and clears its `owner`. The
+ * other fields are left as they were and must not be used afterwards.
+ * `response` is a pointer to any `kmip_*_response`; null, and a structure
+ * never filled whose `owner` is null, are accepted.
+ */
+void kmip_response_free(void *response);
+
+/* ---- batch ---- */
+
+/**
+ * An empty batch for `client`, to free with `kmip_batch_free` (also after
+ * sending it). Null if `client` is null.
+ */
+kmip_batch *kmip_batch_new(kmip_client *client);
+
+/**
+ * Frees a batch. Null is accepted.
+ */
+void kmip_batch_free(kmip_batch *batch);
+
+/**
+ * What the server does with the rest of the batch when an operation fails
+ * (`KMIP_BATCH_ERROR_CONTINUATION_OPTION_*`).
+ */
+kmip_status kmip_batch_set_error_continuation(
+    kmip_batch *batch_pointer,
+    uint32_t option,
+    kmip_error **error);
+
+/**
+ * Whether the server may answer later (`KMIP_ASYNCHRONOUS_INDICATOR_*`).
+ */
+kmip_status kmip_batch_set_asynchronous(
+    kmip_batch *batch_pointer,
+    uint32_t indicator,
+    kmip_error **error);
+
+/**
+ * Adds the operation `operation` with its request structure; `receipt`
+ * receives what to give to `kmip_batch_get`. The typed
+ * `kmip_batch_add_<operation>` functions of the header call this.
+ */
+kmip_status kmip_batch_add(
+    kmip_batch *batch_pointer,
+    uint32_t operation,
+    const void *request,
+    size_t *receipt,
+    kmip_error **error);
+
+/**
+ * Sends the batch and waits for the answer. `results` receives the
+ * results, to free with `kmip_batch_results_free`; the batch is left empty.
+ */
+kmip_status kmip_batch_send(
+    kmip_batch *batch_pointer,
+    kmip_batch_results **results,
+    kmip_error **error);
+
+/**
+ * The result of the request with receipt `receipt`, which was the
+ * operation `operation`: fills its response structure, or fails as the
+ * operation alone would have. The typed `kmip_batch_get_<operation>`
+ * functions of the header call this.
+ */
+kmip_status kmip_batch_get(
+    const kmip_batch_results *results_pointer,
+    size_t receipt,
+    uint32_t operation,
+    void *response,
+    kmip_error **error);
+
+/**
+ * How many requests the batch had.
+ */
+size_t kmip_batch_results_count(const kmip_batch_results *results_pointer);
+
+/**
+ * The whole response message as it arrived in `encoding`
+ * (`KMIP_ENCODING_*`); `data` is null if it did not arrive in that one.
+ * The bytes belong to the results.
+ */
+kmip_bytes kmip_batch_results_raw(const kmip_batch_results *results_pointer, uint32_t encoding);
+
+/**
+ * Frees the results of a batch. What their response structures point to
+ * is freed apart, with `kmip_response_free`. Null is accepted.
+ */
+void kmip_batch_results_free(kmip_batch_results *results);
+
+/* ---- aio ---- */
+
+/**
+ * Called when a request is answered, on the thread of the pool: `status`
+ * says how it went; if it went well `response` points to the response
+ * structure of the operation, and if not `error` has the details. Both
+ * live only during the call: what is to be kept is copied.
+ */
+typedef void (*kmip_completion)(void *, kmip_status, const void *, const kmip_error *);
+
+/**
+ * Called when a batch is answered, on the thread of the pool. `results`
+ * lives only during the call; the response structures got from it with
+ * `kmip_batch_get` are freed as always.
+ */
+typedef void (*kmip_batch_completion)(void *, kmip_status, const kmip_batch_results *, const kmip_error *);
+
+/**
+ * An asynchronous pool of at most `size` connections, with its thread.
+ * The first connection is opened now, to agree with the server on the
+ * version of KMIP: if the server cannot be reached, this is what fails.
+ */
+kmip_status kmip_async_pool_new(
+    const kmip_options *options,
+    size_t size,
+    kmip_async_pool **pool_out,
+    kmip_error **error);
+
+/**
+ * The version of KMIP the pool speaks (`KMIP_VERSION_*`); 0 if it is null.
+ */
+uint32_t kmip_async_pool_version(const kmip_async_pool *pool_pointer);
+
+/**
+ * How many requests are waiting for their answer.
+ */
+size_t kmip_async_pool_in_flight(const kmip_async_pool *pool_pointer);
+
+/**
+ * Waits until every request given has been answered and its function has
+ * returned, closes the connections and stops the thread. Not to be called
+ * from a completion function. Null is accepted.
+ */
+void kmip_async_pool_free(kmip_async_pool *pool);
+
+/**
+ * Sends the operation `operation` with its request structure without
+ * waiting: returns once the request is read, and `completion` is called
+ * with `user` on the thread of the pool when the answer arrives. If this
+ * call itself fails (a request the library cannot read), `completion` is
+ * never called. The typed `kmip_async_<operation>` functions of the header
+ * call this.
+ */
+kmip_status kmip_async_send(
+    const kmip_async_pool *pool_pointer,
+    uint32_t operation,
+    const void *request,
+    kmip_completion completion,
+    void *user,
+    kmip_error **error);
+
+/**
+ * An empty batch to send through the pool with `kmip_async_batch_send`,
+ * filled like any other. Null if `pool` is null.
+ */
+kmip_batch *kmip_async_batch_new(const kmip_async_pool *pool_pointer);
+
+/**
+ * Sends a batch without waiting; `completion` is called with its results
+ * on the thread of the pool. The batch is left empty and can be freed or
+ * filled again at once.
+ */
+kmip_status kmip_async_batch_send(
+    const kmip_async_pool *pool_pointer,
+    kmip_batch *batch_pointer,
+    kmip_batch_completion completion,
+    void *user,
+    kmip_error **error);
+
+#ifdef __cplusplus
+}
+#endif
+
+#include "kmipkit_operations.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- serve ---- */
+
+/**
+ * Sets the *Result Message* of a refusal.
+ */
+void kmip_refusal_set_message(kmip_refusal *refusal, const char *message);
+
+/**
+ * What to do with what a server sends. Each function returns 0 to accept
+ * the request or the *Result Reason* (`KMIP_RESULT_REASON_*`) it is refused
+ * with; what the structures point to lives only during the call.
+ */
+typedef struct kmip_handler {
+    /**
+     * Given to the functions as their first argument.
+     */
+    void *user;
+    /**
+     * A *Put*: the server gives an object. Null: refused as not supported.
+     */
+    uint32_t (*on_put)(void *, const kmip_put_request *, kmip_refusal *);
+    /**
+     * A *Notify*: the server tells of a change. Null: refused.
+     */
+    uint32_t (*on_notify)(void *, const kmip_notify_request *, kmip_refusal *);
+    /**
+     * A *Query*: the server asks what the client supports. The response
+     * arrives filled with the library's answer; the function changes what
+     * it wants (what it sets must live until it returns). Null: the
+     * library's answer.
+     */
+    uint32_t (*on_query)(void *, const kmip_query_request *, uint32_t, kmip_query_response *, kmip_refusal *);
+} kmip_handler;
+
+/**
+ * The server closed the connection.
+ */
+#define KMIP_SERVE_END_CLOSED 1u
+
+/**
+ * The server gave the roles back: the connection is the client's again.
+ */
+#define KMIP_SERVE_END_ROLES_RESTORED 2u
+
+/**
+ * Exchanges roles with the server (*Set Endpoint Role*) and answers what
+ * it sends over this same connection until it closes it or gives the
+ * roles back; `how` (may be null) receives which, a `KMIP_SERVE_END_*`.
+ */
+kmip_status kmip_client_serve(
+    kmip_client *client,
+    const kmip_handler *handler_pointer,
+    uint32_t *how,
+    kmip_error **error);
+
+/**
+ * The answer to one request message of a server, for whoever carries the
+ * messages on its own: `request` is the message in TTLV, `reply` receives
+ * the response (to free with `kmip_buffer_free`) and `role` (may be null)
+ * the role the client has after it, a `KMIP_ENDPOINT_ROLE_*`.
+ */
+kmip_status kmip_respond(
+    const kmip_handler *handler_pointer,
+    kmip_bytes request,
+    kmip_buffer *reply,
+    uint32_t *role,
+    kmip_error **error);
+
+/**
+ * Where servers connect to: what `kmip_listener_bind` needs to know.
+ */
+typedef struct kmip_listener_options {
+    /**
+     * sizeof the structure.
+     */
+    size_t size;
+    /**
+     * The address to listen at: `"0.0.0.0:5697"`, `"127.0.0.1:0"`...
+     */
+    const char *address;
+    /**
+     * The listener's certificate (and its chain), a PEM file.
+     */
+    const char *certificate_file;
+    /**
+     * Its private key, a PEM file.
+     */
+    const char *key_file;
+    /**
+     * The certificate, in memory.
+     */
+    kmip_bytes certificate_pem;
+    /**
+     * The private key, in memory.
+     */
+    kmip_bytes key_pem;
+    /**
+     * Certificate and key as a PKCS #12 archive.
+     */
+    kmip_bytes pkcs12;
+    /**
+     * The password of the archive.
+     */
+    const char *pkcs12_password;
+    /**
+     * A file with the CAs whose servers are accepted, in PEM.
+     */
+    const char *ca_file;
+    /**
+     * The same, in memory.
+     */
+    kmip_bytes ca_pem;
+    /**
+     * Accept whoever connects, with or without a certificate. For tests.
+     */
+    bool insecure_accept_anyone;
+    /**
+     * `KMIP_ENCODING_*`. 0: TTLV.
+     */
+    uint32_t encoding;
+    /**
+     * Expect the messages in HTTPS POST requests.
+     */
+    bool https;
+    /**
+     * The path of those requests. Null: `/kmip`.
+     */
+    const char *https_path;
+    /**
+     * How long to wait for a server to speak, in milliseconds. 0: the
+     * default; negative: for ever.
+     */
+    int64_t timeout_ms;
+    /**
+     * The largest message accepted, in bytes. 0: the default.
+     */
+    size_t max_message_size;
+    /**
+     * The deepest nesting accepted. 0: the default.
+     */
+    size_t max_depth;
+} kmip_listener_options;
+
+/** A `kmip_listener_options` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_LISTENER_OPTIONS_INIT { sizeof(kmip_listener_options) }
+#else
+#define KMIP_LISTENER_OPTIONS_INIT { .size = sizeof(kmip_listener_options) }
+#endif
+
+/**
+ * Starts listening.
+ */
+kmip_status kmip_listener_bind(
+    const kmip_listener_options *options,
+    kmip_listener **listener,
+    kmip_error **error);
+
+/**
+ * The port it listens at (useful when the address asked for port 0); 0 if
+ * it cannot be known.
+ */
+uint16_t kmip_listener_port(const kmip_listener *listener_pointer);
+
+/**
+ * Waits for a server to connect and does the TLS handshake with it.
+ * `connection` receives it, to free with `kmip_connection_free`.
+ */
+kmip_status kmip_listener_accept(
+    const kmip_listener *listener_pointer,
+    kmip_connection **connection,
+    kmip_error **error);
+
+/**
+ * Stops listening. Null is accepted.
+ */
+void kmip_listener_free(kmip_listener *listener);
+
+/**
+ * The address of the server (`"192.0.2.1:40312"`), for the caller to free
+ * with `kmip_string_free`; null if it cannot be known.
+ */
+char *kmip_connection_peer(kmip_connection *connection_pointer);
+
+/**
+ * The certificate the server presented, in DER, to tell servers apart;
+ * `out` (to free with `kmip_buffer_free`) is left empty if it gave none.
+ */
+void kmip_connection_peer_certificate(kmip_connection *connection_pointer, kmip_buffer *out);
+
+/**
+ * Answers what the server sends until it closes the connection or gives
+ * the roles back; `how` (may be null) receives which, a `KMIP_SERVE_END_*`.
+ */
+kmip_status kmip_connection_serve(
+    kmip_connection *connection_pointer,
+    const kmip_handler *handler_pointer,
+    uint32_t *how,
+    kmip_error **error);
+
+/**
+ * Closes the connection. Null is accepted.
+ */
+void kmip_connection_free(kmip_connection *connection);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* KMIPKIT_H */

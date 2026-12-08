@@ -1,0 +1,511 @@
+//! The other direction: a server that sends requests to the client (*Put*,
+//! *Notify*, *Query*), over a connection it opens to a listener of the
+//! client or over the client's own after exchanging roles.
+
+use std::ffi::{CString, c_char, c_void};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use kmipkit::Version;
+use kmipkit::protocol::message::RequestMessage;
+use kmipkit::protocol::operations::{NotifyRequest, PutRequest, QueryRequest, QueryResponse};
+use kmipkit::s2c::{self, End, Handler, Refusal};
+use kmipkit::spec::{EndpointRole, Enumeration, ResultReason};
+use kmipkit::transport::Responder;
+use kmipkit::transport::listener::{Connection, Listener, ListenerConfig};
+use kmipkit::ttlv::{self, Limits};
+
+use crate::client::{self, kmip_client};
+use crate::convert::Context;
+use crate::generated::notify::kmip_notify_request;
+use crate::generated::put::kmip_put_request;
+use crate::generated::query::{kmip_query_request, kmip_query_response};
+use crate::item;
+use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_owner};
+use crate::operations::Structure;
+use crate::status::{Failure, guard, kmip_error, kmip_status};
+
+/// Where a function of the handler says why it refuses a request.
+#[derive(Debug, Default)]
+pub struct kmip_refusal {
+    message: Option<String>,
+}
+
+/// Sets the *Result Message* of a refusal.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_refusal_set_message(
+    refusal: *mut kmip_refusal,
+    message: *const c_char,
+) {
+    // SAFETY: the refusal given to the function of the handler; C text.
+    if let (Some(refusal), Ok(message)) = (unsafe { refusal.as_mut() }, unsafe {
+        memory::text(message)
+    }) {
+        refusal.message = message;
+    }
+}
+
+/// What to do with what a server sends. Each function returns 0 to accept
+/// the request or the *Result Reason* (`KMIP_RESULT_REASON_*`) it is refused
+/// with; what the structures point to lives only during the call.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_handler {
+    /// Given to the functions as their first argument.
+    pub user: *mut c_void,
+    /// A *Put*: the server gives an object. Null: refused as not supported.
+    pub on_put: Option<
+        unsafe extern "C" fn(*mut c_void, *const kmip_put_request, *mut kmip_refusal) -> u32,
+    >,
+    /// A *Notify*: the server tells of a change. Null: refused.
+    pub on_notify: Option<
+        unsafe extern "C" fn(*mut c_void, *const kmip_notify_request, *mut kmip_refusal) -> u32,
+    >,
+    /// A *Query*: the server asks what the client supports. The response
+    /// arrives filled with the library's answer; the function changes what
+    /// it wants (what it sets must live until it returns). Null: the
+    /// library's answer.
+    pub on_query: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            *const kmip_query_request,
+            u32,
+            *mut kmip_query_response,
+            *mut kmip_refusal,
+        ) -> u32,
+    >,
+}
+
+struct Foreign {
+    handler: kmip_handler,
+    /// The version of the request being answered.
+    version: Version,
+}
+
+fn refused(reason: u32, refusal: kmip_refusal) -> Result<(), Refusal> {
+    if reason == 0 {
+        return Ok(());
+    }
+    let reason = ResultReason::from_value(reason).unwrap_or(ResultReason::GeneralFailure);
+    Err(Refusal::new(reason, refusal.message.unwrap_or_default()))
+}
+
+fn unsupported() -> Refusal {
+    Refusal::new(
+        ResultReason::OperationNotSupported,
+        "the client does not handle this operation",
+    )
+}
+
+/// What the library cannot hand to C is not the server's fault.
+fn unwritable(failure: Failure) -> Refusal {
+    Refusal::new(ResultReason::GeneralFailure, format!("{failure:?}"))
+}
+
+impl Foreign {
+    fn context(&self) -> Context {
+        Context {
+            version: self.version,
+        }
+    }
+
+    /// The C structure of `request`, with the owner of what it points to.
+    fn given<S: Structure>(&self, request: &S::Rust) -> Result<(S, kmip_owner), Refusal> {
+        let mut owner = kmip_owner::default();
+        let mut structure = S::empty();
+        let written = structure.write(request, &mut owner, self.context());
+        written.map_err(unwritable)?;
+        Ok((structure, owner))
+    }
+}
+
+impl Handler for Foreign {
+    fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
+        let function = self.handler.on_put.ok_or_else(unsupported)?;
+        let (structure, _owner) = self.given::<kmip_put_request>(&put)?;
+        let mut refusal = kmip_refusal::default();
+        // SAFETY: the function the caller gave, with the user it gave.
+        let reason = unsafe { function(self.handler.user, &structure, &mut refusal) };
+        refused(reason, refusal)
+    }
+
+    fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal> {
+        let function = self.handler.on_notify.ok_or_else(unsupported)?;
+        let (structure, _owner) = self.given::<kmip_notify_request>(&notification)?;
+        let mut refusal = kmip_refusal::default();
+        // SAFETY: the function the caller gave, with the user it gave.
+        let reason = unsafe { function(self.handler.user, &structure, &mut refusal) };
+        refused(reason, refusal)
+    }
+
+    fn on_query(
+        &mut self,
+        query: QueryRequest,
+        version: Version,
+    ) -> Result<QueryResponse, Refusal> {
+        self.version = version;
+        let default = s2c::default_query(&query, version);
+        let Some(function) = self.handler.on_query else {
+            return Ok(default);
+        };
+        let (request, _request_owner) = self.given::<kmip_query_request>(&query)?;
+        let (mut response, _response_owner) = self.given::<kmip_query_response>(&default)?;
+        let mut refusal = kmip_refusal::default();
+        // SAFETY: the function the caller gave, with the user it gave.
+        let reason = unsafe {
+            function(
+                self.handler.user,
+                &request,
+                client::version_number(version),
+                &mut response,
+                &mut refusal,
+            )
+        };
+        refused(reason, refusal)?;
+        response.read(self.context()).map_err(unwritable)
+    }
+}
+
+fn handler(handler: *const kmip_handler, version: Version) -> Result<Foreign, Failure> {
+    // SAFETY: null or a `kmip_handler` of the caller (kmipkit.h).
+    let handler =
+        unsafe { handler.as_ref() }.ok_or_else(|| Failure::argument("handler is required"))?;
+    Ok(Foreign {
+        handler: *handler,
+        version,
+    })
+}
+
+fn now() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+    elapsed.map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+/// The version a request message says it is in, if it can be read (if it
+/// cannot, the library answers with an error and no function is called).
+fn version_of(request: &[u8]) -> Option<Version> {
+    let message = ttlv::decode(request).ok()?;
+    Some(RequestMessage::decode(&message).ok()?.header.version)
+}
+
+fn answer(handler: &mut Foreign, request: &[u8]) -> s2c::Reply {
+    if let Some(version) = version_of(request) {
+        handler.version = version;
+    }
+    s2c::respond(handler, request, now())
+}
+
+/// The server closed the connection.
+pub const KMIP_SERVE_END_CLOSED: u32 = 1;
+/// The server gave the roles back: the connection is the client's again.
+pub const KMIP_SERVE_END_ROLES_RESTORED: u32 = 2;
+
+fn end(out: *mut u32, end: End) {
+    if !out.is_null() {
+        let number = match end {
+            End::Closed => KMIP_SERVE_END_CLOSED,
+            End::RolesRestored => KMIP_SERVE_END_ROLES_RESTORED,
+        };
+        // SAFETY: the caller gave a place for one number.
+        unsafe { out.write(number) };
+    }
+}
+
+/// Exchanges roles with the server (*Set Endpoint Role*) and answers what
+/// it sends over this same connection until it closes it or gives the
+/// roles back; `how` (may be null) receives which, a `KMIP_SERVE_END_*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_client_serve(
+    client: *mut kmip_client,
+    handler_pointer: *const kmip_handler,
+    how: *mut u32,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        let mut handler = handler(handler_pointer, client.version())?;
+        end(how, client.serve(&mut handler)?);
+        Ok(())
+    })
+}
+
+/// The answer to one request message of a server, for whoever carries the
+/// messages on its own: `request` is the message in TTLV, `reply` receives
+/// the response (to free with `kmip_buffer_free`) and `role` (may be null)
+/// the role the client has after it, a `KMIP_ENDPOINT_ROLE_*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_respond(
+    handler_pointer: *const kmip_handler,
+    request: kmip_bytes,
+    reply: *mut kmip_buffer,
+    role: *mut u32,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let mut handler = handler(handler_pointer, Version::LATEST)?;
+        // SAFETY: bytes of the caller (kmipkit.h).
+        let request =
+            unsafe { request.read() }.ok_or_else(|| Failure::argument("request is required"))?;
+        if reply.is_null() {
+            return Err(Failure::argument("reply is required"));
+        }
+        let answered = answer(&mut handler, &request);
+        // SAFETY: the caller gave a place for a buffer, and maybe a number.
+        unsafe {
+            reply.write(kmip_buffer::new(answered.message));
+            if !role.is_null() {
+                role.write(answered.role.value());
+            }
+        }
+        Ok(())
+    })
+}
+
+// --- A listener -------------------------------------------------------------------
+
+/// Where servers connect to: what `kmip_listener_bind` needs to know.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_listener_options {
+    /// sizeof the structure.
+    pub size: usize,
+    /// The address to listen at: `"0.0.0.0:5697"`, `"127.0.0.1:0"`...
+    pub address: *const c_char,
+    /// The listener's certificate (and its chain), a PEM file.
+    pub certificate_file: *const c_char,
+    /// Its private key, a PEM file.
+    pub key_file: *const c_char,
+    /// The certificate, in memory.
+    pub certificate_pem: kmip_bytes,
+    /// The private key, in memory.
+    pub key_pem: kmip_bytes,
+    /// Certificate and key as a PKCS #12 archive.
+    pub pkcs12: kmip_bytes,
+    /// The password of the archive.
+    pub pkcs12_password: *const c_char,
+    /// A file with the CAs whose servers are accepted, in PEM.
+    pub ca_file: *const c_char,
+    /// The same, in memory.
+    pub ca_pem: kmip_bytes,
+    /// Accept whoever connects, with or without a certificate. For tests.
+    pub insecure_accept_anyone: bool,
+    /// `KMIP_ENCODING_*`. 0: TTLV.
+    pub encoding: u32,
+    /// Expect the messages in HTTPS POST requests.
+    pub https: bool,
+    /// The path of those requests. Null: `/kmip`.
+    pub https_path: *const c_char,
+    /// How long to wait for a server to speak, in milliseconds. 0: the
+    /// default; negative: for ever.
+    pub timeout_ms: i64,
+    /// The largest message accepted, in bytes. 0: the default.
+    pub max_message_size: usize,
+    /// The deepest nesting accepted. 0: the default.
+    pub max_depth: usize,
+}
+
+/// A port servers connect to. Can be used by several threads at once.
+pub struct kmip_listener(Listener);
+
+/// A server that connected. Used by one thread at a time.
+pub struct kmip_connection(Connection);
+
+/// Starts listening.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_listener_bind(
+    options: *const kmip_listener_options,
+    listener: *mut *mut kmip_listener,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let options: kmip_listener_options = unsafe { memory::sized(options) }?;
+        // SAFETY: every text of the options is null or C text.
+        let text = |pointer| unsafe { memory::text(pointer) };
+        // SAFETY: every bytes of the options is null or that many bytes.
+        let bytes = |bytes: kmip_bytes| unsafe { bytes.read() };
+        let address =
+            text(options.address)?.ok_or_else(|| Failure::argument("address is required"))?;
+        let mut config = ListenerConfig::new();
+        if let (Some(certificate), Some(key)) =
+            (text(options.certificate_file)?, text(options.key_file)?)
+        {
+            config = config.identity_files(certificate, key);
+        }
+        if let (Some(certificate), Some(key)) =
+            (bytes(options.certificate_pem), bytes(options.key_pem))
+        {
+            config = config.identity_pem(certificate, key);
+        }
+        if let Some(archive) = bytes(options.pkcs12) {
+            let password = text(options.pkcs12_password)?.unwrap_or_default();
+            config = config.identity_pkcs12(archive, password);
+        }
+        if let Some(path) = text(options.ca_file)? {
+            config = config.ca_file(path);
+        }
+        if let Some(pem) = bytes(options.ca_pem) {
+            config = config.ca_pem(pem);
+        }
+        if options.insecure_accept_anyone {
+            config = config.insecure_accept_anyone();
+        }
+        config = config.encoding(item::encoding(options.encoding)?);
+        if options.https {
+            config = config.https();
+        }
+        if let Some(path) = text(options.https_path)? {
+            config = config.https_path(path);
+        }
+        config = match options.timeout_ms {
+            0 => config,
+            negative if negative < 0 => config.timeout(None),
+            positive => config.timeout(Some(std::time::Duration::from_millis(positive as u64))),
+        };
+        if options.max_message_size != 0 || options.max_depth != 0 {
+            let mut limits = Limits::default();
+            if options.max_message_size != 0 {
+                limits.max_message_size = options.max_message_size;
+            }
+            if options.max_depth != 0 {
+                limits.max_depth = options.max_depth;
+            }
+            config = config.limits(limits);
+        }
+        let bound = Listener::bind(address.as_str(), &config)?;
+        if listener.is_null() {
+            return Err(Failure::argument("listener is required"));
+        }
+        // SAFETY: the caller gave a place for one pointer.
+        unsafe { listener.write(Box::into_raw(Box::new(kmip_listener(bound)))) };
+        Ok(())
+    })
+}
+
+fn listener<'a>(listener: *const kmip_listener) -> Result<&'a Listener, Failure> {
+    // SAFETY: null or a listener this library returned (kmipkit.h).
+    match unsafe { listener.as_ref() } {
+        Some(listener) => Ok(&listener.0),
+        None => Err(Failure::argument("listener is required")),
+    }
+}
+
+/// The port it listens at (useful when the address asked for port 0); 0 if
+/// it cannot be known.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_listener_port(listener_pointer: *const kmip_listener) -> u16 {
+    listener(listener_pointer)
+        .ok()
+        .and_then(|listener| listener.local_addr().ok())
+        .map_or(0, |address| address.port())
+}
+
+/// Waits for a server to connect and does the TLS handshake with it.
+/// `connection` receives it, to free with `kmip_connection_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_listener_accept(
+    listener_pointer: *const kmip_listener,
+    connection: *mut *mut kmip_connection,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let accepted = listener(listener_pointer)?.accept()?;
+        if connection.is_null() {
+            return Err(Failure::argument("connection is required"));
+        }
+        // SAFETY: the caller gave a place for one pointer.
+        unsafe { connection.write(Box::into_raw(Box::new(kmip_connection(accepted)))) };
+        Ok(())
+    })
+}
+
+/// Stops listening. Null is accepted.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_listener_free(listener: *mut kmip_listener) {
+    if !listener.is_null() {
+        // SAFETY: a listener this library returned, freed once (kmipkit.h).
+        drop(unsafe { Box::from_raw(listener) });
+    }
+}
+
+fn connection<'a>(connection: *mut kmip_connection) -> Result<&'a mut Connection, Failure> {
+    // SAFETY: null or a connection this library returned (kmipkit.h).
+    match unsafe { connection.as_mut() } {
+        Some(connection) => Ok(&mut connection.0),
+        None => Err(Failure::argument("connection is required")),
+    }
+}
+
+/// The address of the server (`"192.0.2.1:40312"`), for the caller to free
+/// with `kmip_string_free`; null if it cannot be known.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_connection_peer(
+    connection_pointer: *mut kmip_connection,
+) -> *mut c_char {
+    connection(connection_pointer)
+        .ok()
+        .and_then(|connection| connection.peer_addr().ok())
+        .and_then(|address| CString::new(address.to_string()).ok())
+        .map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+/// The certificate the server presented, in DER, to tell servers apart;
+/// `out` (to free with `kmip_buffer_free`) is left empty if it gave none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_connection_peer_certificate(
+    connection_pointer: *mut kmip_connection,
+    out: *mut kmip_buffer,
+) {
+    if out.is_null() {
+        return;
+    }
+    let certificate = connection(connection_pointer)
+        .ok()
+        .and_then(|connection| connection.peer_certificate());
+    let buffer = match certificate {
+        Some(certificate) => kmip_buffer::new(certificate),
+        None => kmip_buffer {
+            data: std::ptr::null_mut(),
+            len: 0,
+        },
+    };
+    // SAFETY: the caller gave a place for a buffer.
+    unsafe { out.write(buffer) };
+}
+
+/// Answers what the server sends until it closes the connection or gives
+/// the roles back; `how` (may be null) receives which, a `KMIP_SERVE_END_*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_connection_serve(
+    connection_pointer: *mut kmip_connection,
+    handler_pointer: *const kmip_handler,
+    how: *mut u32,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let connection = connection(connection_pointer)?;
+        let mut handler = handler(handler_pointer, Version::LATEST)?;
+        // As `kmipkit::s2c::serve`, noting the version of each request so
+        // that what the functions receive is written in it.
+        while let Some(request) = connection.receive()? {
+            let request = zeroize::Zeroizing::new(request);
+            let reply = answer(&mut handler, &request);
+            connection.reply(&reply.message)?;
+            if reply.role == EndpointRole::Client {
+                end(how, End::RolesRestored);
+                return Ok(());
+            }
+        }
+        end(how, End::Closed);
+        Ok(())
+    })
+}
+
+/// Closes the connection. Null is accepted.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_connection_free(connection: *mut kmip_connection) {
+    if !connection.is_null() {
+        // SAFETY: a connection this library returned, freed once.
+        drop(unsafe { Box::from_raw(connection) });
+    }
+}

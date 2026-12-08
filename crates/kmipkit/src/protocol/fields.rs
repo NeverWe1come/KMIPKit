@@ -14,11 +14,14 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 /// A value that is written as one item, under a tag chosen by its user (the
 /// same structure can appear under several tags).
-pub(crate) trait Item: Sized {
+///
+/// Every structure of the protocol implements it, so that one can be written
+/// or read on its own, outside a message: it is how the C ABI passes them.
+pub trait Item: Sized {
     /// Writes the value as an item with tag `tag`.
-    fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv>;
+    fn encode(&self, tag: Tag, version: Version) -> std::result::Result<Ttlv, Error>;
     /// Reads the value from `item`, whose tag must be `tag`.
-    fn decode(item: &Ttlv, tag: Tag, version: Version) -> Result<Self>;
+    fn decode(item: &Ttlv, tag: Tag, version: Version) -> std::result::Result<Self, Error>;
 }
 
 /// Takes the fields of a structure one by one; [`Reader::finish`] fails if any

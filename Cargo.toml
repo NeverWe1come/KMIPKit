@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/kmipkit", "crates/xtask", "verifications/rust"]
+members = ["crates/kmipkit", "crates/kmipkit-ffi", "crates/xtask", "verifications/rust"]
 resolver = "3"
 # The fuzzers need a nightly compiler and are built on their own (docs/testing.md).
 exclude = ["fuzz"]

@@ -22,6 +22,8 @@ mod csv;
 mod doc_examples;
 mod docx;
 mod extract;
+mod ffi;
+mod ffi_header;
 mod fuzzed;
 mod hardcoded_tags;
 mod ident;
@@ -43,6 +45,10 @@ fn main() -> ExitCode {
             }
         },
         Some("codegen") => report(codegen::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
+        Some("ffi") => report(ffi::run(
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
@@ -69,6 +75,7 @@ fn print_help() {
          check                    run repository rules (no hand-written KMIP tags, every payload fuzzed)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
+         ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          help                     show this message"
     );

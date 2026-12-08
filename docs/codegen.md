@@ -22,6 +22,7 @@ crates/kmipkit/src/spec/generated/{tags,enumerations,masks}.rs   committed; neve
 | `cargo xtask extract-spec <docs-dir>` | When the specification documents change. Needs the OASIS `.docx` files laid out as `<docs-dir>/<version>/kmip-spec-v<version>.docx`. They are not part of this repository. |
 | `cargo xtask codegen` | After changing anything in `spec/` or in the generator. |
 | `cargo xtask codegen --check` | Run by CI: fails if the committed generated code is out of date. |
+| `cargo xtask ffi` | Generates the C ABI of the operations and the C headers, constants included, from the Rust source and these tables ([c-abi.md](c-abi.md#how-it-is-made)). `--check` is run by CI. |
 
 ## Step 1: extraction
 

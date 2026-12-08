@@ -24,6 +24,7 @@ supersedes the old one and both stay.
 | [0016](0016-verification-is-its-own-project.md) | Verifying a server is a project of its own, for any server | Accepted |
 | [0017](0017-client-decisions-are-settings.md) | What the client decides has a default and a setting | Accepted |
 | [0018](0018-errors-have-a-kind-with-a-number.md) | An error has a kind, and the kind has a number | Accepted |
+| [0019](0019-the-c-abi.md) | The C ABI: a function per operation, generated from the Rust source | Accepted |
 
 To add a record, copy the structure of an existing one, take the next number,
 and add it to this table.

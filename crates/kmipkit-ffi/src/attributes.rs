@@ -1,0 +1,272 @@
+//! `kmip_attributes`: a list of attributes, the one structure of KMIP that
+//! almost every request and response carries.
+//!
+//! An attribute is an item whose tag says which one it is, so the list is
+//! built with the tag and the value. The library checks each against the
+//! specification (type, and version of the protocol in use) when the list
+//! is sent, as the Rust API does when it is written.
+
+use std::ffi::c_char;
+use std::ptr;
+
+use kmipkit::Version;
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::spec::{Enumeration, NameType, Tag};
+use kmipkit::ttlv::{TagId, Ttlv, Value};
+
+use crate::item::{self, kmip_item};
+use crate::memory::{self, kmip_bytes};
+use crate::status::{Failure, guard_pointer};
+
+/// A list of attributes. C only sees pointers to it.
+#[derive(Debug, Default, Clone)]
+pub struct kmip_attributes {
+    pub(crate) items: Vec<Ttlv>,
+}
+
+impl kmip_attributes {
+    /// What the Rust API calls the list, in `version`.
+    pub(crate) fn read(&self, version: Version) -> Result<Vec<Attribute>, Failure> {
+        let attributes = self.items.iter();
+        Ok(attributes
+            .map(|item| Attribute::decode(item, version))
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// The list of what the Rust API returned, in `version`.
+    pub(crate) fn of(attributes: &[Attribute], version: Version) -> Result<Self, Failure> {
+        let attributes = attributes.iter();
+        Ok(kmip_attributes {
+            items: attributes
+                .map(|attribute| attribute.encode(version))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+fn list<'a>(attributes: *const kmip_attributes) -> Option<&'a kmip_attributes> {
+    // SAFETY: null, or a list of this library that is alive (kmipkit.h).
+    unsafe { attributes.as_ref() }
+}
+
+fn add(attributes: *mut kmip_attributes, tag: u32, value: Value) -> bool {
+    // SAFETY: null, or a list the caller owns (kmipkit.h).
+    let (Some(attributes), Ok(tag)) = (unsafe { attributes.as_mut() }, TagId::new(tag)) else {
+        return false;
+    };
+    attributes.items.push(Ttlv::new(tag, value));
+    true
+}
+
+/// An empty list, for the caller to free with `kmip_attributes_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_new() -> *mut kmip_attributes {
+    guard_pointer(|| Some(Box::into_raw(Box::default())))
+}
+
+/// Frees a list the caller owns. Null is accepted.
+///
+/// # Safety
+/// `attributes` is null or a list `kmip_attributes_new` returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_free(attributes: *mut kmip_attributes) {
+    if !attributes.is_null() {
+        // SAFETY: the caller's promise.
+        drop(unsafe { Box::from_raw(attributes) });
+    }
+}
+
+/// Adds an attribute whose value is an Integer (or a bit mask: *Cryptographic
+/// Usage Mask*, *Cryptographic Length*...). Like every `kmip_attributes_add_*`,
+/// returns false only if the list is null or `tag` is not a tag.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_integer(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    value: i32,
+) -> bool {
+    add(attributes, tag, Value::Integer(value))
+}
+
+/// Adds an attribute whose value is a Long Integer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_long_integer(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    value: i64,
+) -> bool {
+    add(attributes, tag, Value::LongInteger(value))
+}
+
+/// Adds an attribute whose value is an Enumeration (*Cryptographic
+/// Algorithm*, *Object Type*, *State*...).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_enumeration(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    value: u32,
+) -> bool {
+    add(attributes, tag, Value::Enumeration(value))
+}
+
+/// Adds an attribute whose value is a Boolean (*Sensitive*, *Extractable*...).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_boolean(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    value: bool,
+) -> bool {
+    add(attributes, tag, Value::Boolean(value))
+}
+
+/// Adds an attribute whose value is a Text String (*Object Group*,
+/// *Contact Information*...).
+///
+/// # Safety
+/// `text` is C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_text(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    text: *const c_char,
+) -> bool {
+    // SAFETY: the caller's promise.
+    match unsafe { memory::text(text) } {
+        Ok(Some(text)) => add(attributes, tag, Value::TextString(text)),
+        _ => false,
+    }
+}
+
+/// Adds an attribute whose value is a Byte String.
+///
+/// # Safety
+/// `data` points to `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_bytes(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    data: *const u8,
+    len: usize,
+) -> bool {
+    // SAFETY: the caller's promise.
+    match unsafe { (kmip_bytes { data, len }).read() } {
+        Some(bytes) => add(attributes, tag, Value::ByteString(bytes)),
+        None => false,
+    }
+}
+
+/// Adds an attribute whose value is a Date Time, in seconds since
+/// 1970-01-01 UTC (*Activation Date*, *Process Start Date*...).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_date_time(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    seconds: i64,
+) -> bool {
+    add(attributes, tag, Value::DateTime(seconds))
+}
+
+/// Adds an attribute whose value is an Interval, in seconds.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_interval(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    seconds: u32,
+) -> bool {
+    add(attributes, tag, Value::Interval(seconds))
+}
+
+/// Adds the attribute *Name*: the text and its type (*Uninterpreted Text
+/// String* if `name_type` is 0).
+///
+/// # Safety
+/// `name` is C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_name(
+    attributes: *mut kmip_attributes,
+    name: *const c_char,
+    name_type: u32,
+) -> bool {
+    // SAFETY: the caller's promise.
+    let Ok(Some(name)) = (unsafe { memory::text(name) }) else {
+        return false;
+    };
+    let name_type = match name_type {
+        0 => NameType::UninterpretedTextString.value(),
+        given => given,
+    };
+    let fields = vec![
+        Ttlv::new(Tag::NameValue, Value::TextString(name)),
+        Ttlv::new(Tag::NameType, Value::Enumeration(name_type)),
+    ];
+    add(attributes, Tag::Name.value(), Value::Structure(fields))
+}
+
+/// Adds an attribute that is any item: a structure (*Cryptographic
+/// Parameters*, *Link*, a vendor's attribute...) or a value built with
+/// `kmip_item_*`. The list becomes the owner of `item`, which is not to be
+/// used or freed afterwards, whatever the result.
+///
+/// # Safety
+/// `item` is null or an item the caller owns and gives away.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_item(
+    attributes: *mut kmip_attributes,
+    item: *mut kmip_item,
+) -> bool {
+    if item.is_null() {
+        return false;
+    }
+    // SAFETY: the caller owns `item` and gives it.
+    let item = unsafe { Box::from_raw(item) };
+    // SAFETY: null, or a list the caller owns.
+    match unsafe { attributes.as_mut() } {
+        Some(attributes) => {
+            attributes.items.push(*item);
+            true
+        }
+        None => false,
+    }
+}
+
+/// How many attributes the list has.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_count(attributes: *const kmip_attributes) -> usize {
+    list(attributes).map_or(0, |attributes| attributes.items.len())
+}
+
+/// The attribute at `index`, or null: an item that belongs to the list,
+/// read with the `kmip_item_*` functions.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_at(
+    attributes: *const kmip_attributes,
+    index: usize,
+) -> *const kmip_item {
+    list(attributes)
+        .and_then(|attributes| attributes.items.get(index))
+        .map_or(ptr::null(), |item| item)
+}
+
+/// The first attribute with tag `tag`, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_get(
+    attributes: *const kmip_attributes,
+    tag: u32,
+) -> *const kmip_item {
+    list(attributes)
+        .and_then(|attributes| attributes.items.iter().find(|item| item.tag.raw() == tag))
+        .map_or(ptr::null(), |item| item)
+}
+
+/// The text of the first attribute *Name*, for the caller to free with
+/// `kmip_string_free`; null if the list has none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_copy_name(
+    attributes: *const kmip_attributes,
+) -> *mut c_char {
+    let name = list(attributes)
+        .and_then(|attributes| attributes.items.iter().find(|item| item.tag == Tag::Name))
+        .and_then(|name| name.child(Tag::NameValue));
+    // SAFETY: null, or an item of the list, which is alive.
+    unsafe { item::kmip_item_copy_text(name.map_or(ptr::null(), |name| name)) }
+}

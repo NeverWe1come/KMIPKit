@@ -1,0 +1,334 @@
+//! Sending an operation: the one function behind the `kmip_<operation>`
+//! functions of the header, which only add the types.
+
+use std::ffi::c_void;
+
+use kmipkit::protocol::operations::{Operation, Response};
+use kmipkit::{Client, Error};
+
+use crate::client::kmip_client;
+use crate::convert::Context;
+use crate::generated;
+use crate::memory::{self, kmip_owner};
+use crate::status::{Failure, guard, kmip_error, kmip_status};
+
+/// A C structure that mirrors a payload.
+///
+/// # Safety
+/// The structure is `repr(C)` and valid when all its bytes are zero.
+pub(crate) unsafe trait Structure: Copy + 'static {
+    /// The payload of `kmipkit`.
+    type Rust: Send + Sync + 'static;
+
+    /// The payload the structure describes.
+    fn read(&self, context: Context) -> Result<Self::Rust, Failure>;
+
+    /// Fills the structure with a payload; what it points to is kept by
+    /// `owner`.
+    fn write(
+        &mut self,
+        rust: &Self::Rust,
+        owner: &mut kmip_owner,
+        context: Context,
+    ) -> Result<(), Failure>;
+
+    /// The structure with nothing set.
+    fn empty() -> Self {
+        // SAFETY: the promise of the trait.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+/// Something to do with the structures of one operation, whichever it is
+/// ([`generated::dispatch`] finds them from the number of the operation).
+pub(crate) trait Visitor {
+    /// What doing it gives.
+    type Output;
+
+    /// Does it for the operation whose structures are `Rq` and `Rs`.
+    fn visit<Rq, Rs>(self) -> Self::Output
+    where
+        Rq: Structure,
+        Rs: Structure,
+        Rq::Rust: Operation<Response = Rs::Rust>,
+        Rs::Rust: Response;
+}
+
+/// The operation a number names, done with `visitor`.
+pub(crate) fn dispatch<V: Visitor>(operation: u32, visitor: V) -> Result<V::Output, Failure> {
+    generated::dispatch(operation, visitor)
+        .ok_or_else(|| Failure::argument("the operation is not one the library has"))
+}
+
+/// Reads the request structure `request` points to.
+///
+/// # Safety
+/// `request` is null or points to a `Rq` the caller initialised.
+pub(crate) unsafe fn request<Rq: Structure>(
+    request: *const c_void,
+    context: Context,
+) -> Result<Rq::Rust, Failure> {
+    // SAFETY: the caller's promise; every request starts with its size.
+    let structure: Rq = unsafe { memory::sized(request.cast()) }?;
+    structure.read(context)
+}
+
+/// Fills the structure `response` points to with `rust`, and gives it the
+/// owner of what it points to as its first field.
+///
+/// # Safety
+/// `response` is null or points to a `Rs`, whose first field is the owner.
+pub(crate) unsafe fn give<Rs: Structure>(
+    response: *mut c_void,
+    rust: &Rs::Rust,
+    context: Context,
+) -> Result<(), Failure> {
+    if response.is_null() {
+        return Err(Failure::argument("response is required"));
+    }
+    let mut owner = Box::new(kmip_owner::default());
+    let mut structure = Rs::empty();
+    // What cannot be written here is what a server sent.
+    let written = structure.write(rust, &mut owner, context);
+    written.map_err(|failure| match failure {
+        Failure::Library(Error::InvalidRequest(error)) => {
+            Failure::Library(Error::InvalidResponse(error))
+        }
+        other => other,
+    })?;
+    // SAFETY: the caller's promise.
+    unsafe {
+        response.cast::<Rs>().write(structure);
+        response
+            .cast::<*mut kmip_owner>()
+            .write(Box::into_raw(owner));
+    }
+    Ok(())
+}
+
+struct Sending<'a> {
+    client: &'a mut Client,
+    request: *const c_void,
+    response: *mut c_void,
+}
+
+impl Visitor for Sending<'_> {
+    type Output = Result<(), Failure>;
+
+    fn visit<Rq, Rs>(self) -> Self::Output
+    where
+        Rq: Structure,
+        Rs: Structure,
+        Rq::Rust: Operation<Response = Rs::Rust>,
+        Rs::Rust: Response,
+    {
+        let context = Context {
+            version: self.client.version(),
+        };
+        // SAFETY: the structures are those of the operation (kmipkit.h).
+        let request = unsafe { request::<Rq>(self.request, context) }?;
+        let response = self.client.send(&request)?;
+        // SAFETY: as above.
+        unsafe { give::<Rs>(self.response, &response, context) }
+    }
+}
+
+/// Sends the operation `operation` (`KMIP_OPERATION_*`) with the request
+/// structure `request` and fills the response structure `response`, both
+/// those of that operation. The typed `kmip_<operation>` functions of the
+/// header call this; a binding for another language can call it directly.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_send(
+    client: *mut kmip_client,
+    operation: u32,
+    request: *const c_void,
+    response: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: null or a client of the caller (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        dispatch(
+            operation,
+            Sending {
+                client,
+                request,
+                response,
+            },
+        )?
+    })
+}
+
+/// Frees what a response structure points to and clears its `owner`. The
+/// other fields are left as they were and must not be used afterwards.
+/// `response` is a pointer to any `kmip_*_response`; null, and a structure
+/// never filled whose `owner` is null, are accepted.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_response_free(response: *mut c_void) {
+    let owner = response.cast::<*mut kmip_owner>();
+    if owner.is_null() {
+        return;
+    }
+    // SAFETY: the first field of every response is its owner (kmipkit.h).
+    unsafe {
+        if !(*owner).is_null() {
+            drop(Box::from_raw(*owner));
+            owner.write(std::ptr::null_mut());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kmipkit::Version;
+    use kmipkit::protocol::Identifier;
+    use kmipkit::protocol::attributes::{Attribute, Name};
+    use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+    use kmipkit::protocol::operations::{
+        LocateRequest, LocateResponse, QueryResponse, RegisterRequest, ServerInformation,
+    };
+    use kmipkit::spec::{
+        CryptographicAlgorithm, ObjectType, Operation as OperationName, StorageStatusMask,
+    };
+
+    use super::*;
+    use crate::generated::locate::{kmip_locate_request, kmip_locate_response};
+    use crate::generated::query::kmip_query_response;
+    use crate::generated::register::kmip_register_request;
+    use crate::status::{KMIP_STATUS_INTERNAL, KMIP_STATUS_INVALID_ARGUMENT};
+
+    fn nothing_asked() -> LocateRequest {
+        LocateRequest {
+            maximum_items: None,
+            offset_items: None,
+            storage_status_mask: None,
+            object_group_member: None,
+            object_class_mask: None,
+            attributes: Vec::new(),
+        }
+    }
+
+    /// What a payload becomes in C, and back.
+    fn there_and_back<S: Structure>(rust: &S::Rust, version: Version) -> S::Rust {
+        let context = Context { version };
+        let mut owner = kmip_owner::default();
+        let mut structure = S::empty();
+        structure.write(rust, &mut owner, context).unwrap();
+        structure.read(context).unwrap()
+    }
+
+    #[test]
+    fn a_payload_is_the_same_after_crossing_to_c_and_back() {
+        for version in Version::ALL {
+            // Numbers, a mask, an enumeration and attributes.
+            let locate = LocateRequest {
+                maximum_items: Some(10),
+                storage_status_mask: Some(StorageStatusMask::ON_LINE_STORAGE),
+                attributes: vec![
+                    Attribute::Name(Name::new("a key")),
+                    Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Aes.into()),
+                    Attribute::CryptographicLength(256),
+                ],
+                ..nothing_asked()
+            };
+            assert_eq!(
+                there_and_back::<kmip_locate_request>(&locate, version),
+                locate
+            );
+
+            // A list of identifiers.
+            let located = LocateResponse {
+                located_items: Some(2),
+                unique_identifiers: vec![Identifier::from("one"), Identifier::from("two")],
+                ..LocateResponse::default()
+            };
+            let back = there_and_back::<kmip_locate_response>(&located, version);
+            assert_eq!(back.unique_identifiers, located.unique_identifiers);
+            assert_eq!(back.located_items, Some(2));
+
+            // Lists of enumerations and of text, and a structure.
+            let query = QueryResponse {
+                operations: vec![OperationName::Create.into(), OperationName::Get.into()],
+                object_types: vec![ObjectType::SymmetricKey.into()],
+                vendor_identification: Some("a vendor".into()),
+                server_information: Some(ServerInformation {
+                    server_name: Some("a server".into()),
+                    ..ServerInformation::default()
+                }),
+                ..QueryResponse::default()
+            };
+            let back = there_and_back::<kmip_query_response>(&query, version);
+            assert_eq!(back.operations, query.operations);
+            assert_eq!(back.vendor_identification, query.vendor_identification);
+            assert_eq!(back.server_information, query.server_information);
+
+            // An object, in a payload written by hand.
+            let key = KeyBlock::raw([7u8; 16], CryptographicAlgorithm::Aes, 128);
+            let register = RegisterRequest {
+                object_type: ObjectType::SymmetricKey.into(),
+                attributes: vec![Attribute::Sensitive(true)],
+                object: ManagedObject::SymmetricKey(key),
+                protection_storage_masks: None,
+            };
+            assert_eq!(
+                there_and_back::<kmip_register_request>(&register, version),
+                register
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_from_an_older_header_reads_its_missing_fields_as_absent() {
+        let context = Context {
+            version: Version::V2_1,
+        };
+        let mut owner = kmip_owner::default();
+        let mut full = kmip_locate_request::empty();
+        let request = LocateRequest {
+            maximum_items: Some(3),
+            ..nothing_asked()
+        };
+        full.write(&request, &mut owner, context).unwrap();
+        let read = |structure: &kmip_locate_request| {
+            let pointer: *const kmip_locate_request = structure;
+            // SAFETY: a request structure, whose first field is its size.
+            unsafe { super::request::<kmip_locate_request>(pointer.cast(), context) }
+        };
+        // The caller's structure ends after `maximum_items`.
+        full.size = std::mem::offset_of!(kmip_locate_request, offset_items);
+        assert_eq!(read(&full).unwrap().maximum_items, Some(3));
+
+        // A structure whose size was never set is refused, not read.
+        full.size = 0;
+        let refused = read(&full);
+        assert!(matches!(refused, Err(Failure::Argument(message)) if message.contains("_INIT")));
+    }
+
+    #[test]
+    fn neither_a_failure_nor_a_panic_leaves_a_function_of_the_abi() {
+        let mut error: *mut kmip_error = std::ptr::null_mut();
+        let status = guard(&mut error, || Err(Failure::argument("wrong")));
+        assert_eq!(status, KMIP_STATUS_INVALID_ARGUMENT);
+        assert!(!error.is_null());
+        // SAFETY: an error `guard` just made.
+        unsafe { crate::status::kmip_error_free(error) };
+
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let status = guard(std::ptr::null_mut(), || panic!("a defect"));
+        std::panic::set_hook(hook);
+        assert_eq!(status, KMIP_STATUS_INTERNAL);
+
+        // SAFETY: nulls, which every function accepts or refuses.
+        let status = unsafe {
+            kmip_send(
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(status, KMIP_STATUS_INVALID_ARGUMENT);
+    }
+}

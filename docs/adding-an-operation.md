@@ -86,7 +86,11 @@ structures; `register.rs` shows a payload written by hand.
    method of `Client` that takes what the operation always needs, and methods
    of `Call<'_, XxxRequest>` for what is asked most often. Every other field
    is reachable with `Call::with`. They only fill the request.
-8. **Test it:**
+8. **Regenerate the C ABI**: `cargo xtask ffi`. The operation gets its C
+   structures and its `kmip_<operation>` functions from the payloads just
+   written ([c-abi.md](c-abi.md#how-it-is-made)); if a field has a type the
+   ABI has no C form for, the command says so.
+9. **Test it:**
    - add the operation to the `implemented!` table of
      `crates/kmipkit/tests/oasis_operations.rs`: every payload of the
      operation in the vectors must then round-trip;
