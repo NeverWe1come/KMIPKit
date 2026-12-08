@@ -39,7 +39,9 @@ pub enum Way {
     /// With the options it has to adapt to a server turned on: enumerations
     /// in hexadecimal in JSON and XML, the attributes of a response that
     /// cannot be read kept instead of failing, and the items of the product
-    /// `--vendor` names, by name.
+    /// `--vendor` names, by name. A check may also follow, this way, a rule
+    /// the standard lets a server have (see `by_the_rule_of_the_server` in
+    /// the checks of the attributes).
     Flexible,
 }
 
@@ -418,6 +420,11 @@ impl Session {
 
     pub fn version(&self) -> Version {
         self.config.version
+    }
+
+    /// Whether the check is running the flexible way ([`Way::Flexible`]).
+    pub fn flexible(&self) -> bool {
+        self.way == Way::Flexible
     }
 
     /// Whether `--vendor` says the server is this product (`"cosmian"`):

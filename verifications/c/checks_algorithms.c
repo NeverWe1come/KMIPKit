@@ -121,7 +121,9 @@ static const generated_key GENERATED_KEYS[] = {
     {"HMAC-SHA512", KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA512, 512, MAC_USAGE},
     {"HMAC-SHA3-256", KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA3_256, 256, MAC_USAGE},
     {"HMAC-SHA3-512", KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA3_512, 512, MAC_USAGE},
-    {"3DES-192", KMIP_CRYPTOGRAPHIC_ALGORITHM_3DES, 192, CIPHER_USAGE},
+    /* The length the test cases of the standard give a three-key 3DES key
+     * (SKFF-M-4-21 and the others of the kind). */
+    {"3DES-168", KMIP_CRYPTOGRAPHIC_ALGORITHM_3DES, 168, CIPHER_USAGE},
     {"Camellia-256", KMIP_CRYPTOGRAPHIC_ALGORITHM_CAMELLIA, 256, CIPHER_USAGE},
     {"ARIA-256", KMIP_CRYPTOGRAPHIC_ALGORITHM_ARIA, 256, CIPHER_USAGE},
     {"SM4-128", KMIP_CRYPTOGRAPHIC_ALGORITHM_SM4, 128, CIPHER_USAGE},
@@ -147,9 +149,13 @@ static bool create_and_get(session *s, const void *argument)
     const char *id = created.unique_identifier.text;
     track(s, id);
 
+    /* A 3DES key has a parity bit in every byte, which its Cryptographic
+     * Length does not count. */
+    size_t bytes = (size_t)wanted->bits /
+                   (wanted->algorithm == KMIP_CRYPTOGRAPHIC_ALGORITHM_3DES ? 7 : 8);
     kmip_bytes key;
     if (!kit_get_bytes(s, id, &key) ||
-        !ensure(s, key.len * 8 == (size_t)wanted->bits, "the key has %zu bits", key.len * 8)) {
+        !ensure(s, key.len == bytes, "the key has %zu bits", key.len * 8)) {
         return false;
     }
     static const uint32_t TAGS[] = {KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,

@@ -70,7 +70,9 @@ fn key_generation(s: &mut Session) {
         ("HMAC-SHA512", A::HmacSha512, 512, mac_usage()),
         ("HMAC-SHA3-256", A::HmacSha3_256, 256, mac_usage()),
         ("HMAC-SHA3-512", A::HmacSha3_512, 512, mac_usage()),
-        ("3DES-192", A::TripleDes, 192, cipher_usage()),
+        // The length the test cases of the standard give a three-key 3DES key
+        // (SKFF-M-4-21 and the others of the kind).
+        ("3DES-168", A::TripleDes, 168, cipher_usage()),
         ("Camellia-256", A::Camellia, 256, cipher_usage()),
         ("ARIA-256", A::Aria, 256, cipher_usage()),
         ("SM4-128", A::Sm4, 128, cipher_usage()),
@@ -92,7 +94,13 @@ fn key_generation(s: &mut Session) {
                     .unique_identifier;
                 s.track(&id);
                 let key = kit::get_bytes(s, &id)?;
-                ensure(key.len() * 8 == bits as usize, || {
+                // A 3DES key has a parity bit in every byte, which its
+                // Cryptographic Length does not count.
+                let bytes = match algorithm {
+                    A::TripleDes => bits as usize / 7,
+                    _ => bits as usize / 8,
+                };
+                ensure(key.len() == bytes, || {
                     format!("the key has {} bits", key.len() * 8)
                 })?;
                 let found = kit::attributes(s, &id, &[Tag::CryptographicAlgorithm, Tag::CryptographicLength])?;

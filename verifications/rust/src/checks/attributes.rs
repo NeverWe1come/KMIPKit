@@ -2,6 +2,7 @@
 //! can set it, read it back and find objects by it, or, for the ones only
 //! the server sets, whether the server sets it.
 
+use kmipkit::Version;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{
     AlternativeName, ApplicationSpecificInformation, Attribute, CryptographicDomainParameters,
@@ -105,8 +106,41 @@ fn expect_attribute(s: &mut Session, id: &Identifier, expected: &Attribute) -> C
 enum Settable {
     /// When the object is created and later.
     Always,
-    /// Only when the object is created.
+    /// Only when the object is created: its rules say "Modifiable by
+    /// client: No", and a server may count an Add Attribute as a change of
+    /// the value it set itself ("The server policy MAY further restrict
+    /// these attribute characteristics", Spec 2.1, Attributes).
     AtCreation,
+}
+
+/// The value of an attribute for which the server has a rule of its own,
+/// in the flexible way; `None` the standard way and for the others.
+///
+// INTEROP
+// Date:     2026-12-08
+// Server:   Cosmian KMS 5.30.0 (and its develop branch of that date)
+// Change:   the flexible way, a Rotate Name is set with Add Attribute and
+//           is the Unique Identifier of its object, instead of a name of
+//           the suite's.
+// Reason:   the server refuses any other Rotate Name: "rotate_name must
+//           equal the key's UID".
+// Standard: "The key management system MAY specify rules by which the
+//           client creates valid rotate names. Clients are informed of such
+//           rules by a mechanism that is not specified by this standard."
+//           (Spec 2.1, Rotate Name). The standard way stays the first one
+//           tried.
+fn by_the_rule_of_the_server(
+    s: &mut Session,
+    attribute: &Attribute,
+    id: &Identifier,
+) -> Option<Attribute> {
+    match attribute {
+        Attribute::RotateName(_) if s.flexible() => {
+            s.note("the Rotate Name is the Unique Identifier of the object: a rule of the server");
+            Some(Attribute::RotateName(RotateName::new(id.to_string())))
+        }
+        _ => None,
+    }
 }
 
 fn set_by_the_client(s: &mut Session) {
@@ -182,7 +216,7 @@ fn set_by_the_client(s: &mut Session) {
         (
             "NIST Key Type",
             Attribute::NistKeyType(NistKeyType::SymmetricDataEncryptionKey.into()),
-            Always,
+            AtCreation,
         ),
         (
             "Object Group",
@@ -222,7 +256,11 @@ fn set_by_the_client(s: &mut Session) {
             AtCreation,
         ),
         ("Quantum Safe", Attribute::QuantumSafe(true), Always),
-        ("Rotate Automatic", Attribute::RotateAutomatic(true), Always),
+        (
+            "Rotate Automatic",
+            Attribute::RotateAutomatic(true),
+            AtCreation,
+        ),
         ("Rotate Interval", Attribute::RotateInterval(86_400), Always),
         (
             "Rotate Name",
@@ -272,6 +310,8 @@ fn set_by_the_client(s: &mut Session) {
                 &format!("Create (AES-256); Add Attribute ({attribute:?}); Get Attributes (the attribute)"),
                 |s| {
                     let id = kit::create_aes(s, 256, cipher_usage())?;
+                    let attribute = by_the_rule_of_the_server(s, &attribute, &id)
+                        .unwrap_or_else(|| attribute.clone());
                     s.go("Add Attribute", |c| c.add_attribute(&id, attribute.clone()))?;
                     expect_attribute(s, &id, &attribute)
                 },
@@ -283,7 +323,17 @@ fn set_by_the_client(s: &mut Session) {
             &format!("by {row}"),
             &format!("Create (AES-256, the attribute {attribute:?}); Create another without it; Locate (the attribute)"),
             |s| {
-                let with = create_with(s, &attribute)?;
+                let mut attribute = attribute.clone();
+                let with = if matches!(attribute, Attribute::RotateName(_)) && s.flexible() {
+                    let with = kit::create_aes(s, 256, cipher_usage())?;
+                    if let Some(ruled) = by_the_rule_of_the_server(s, &attribute, &with) {
+                        attribute = ruled;
+                    }
+                    s.go("Add Attribute", |c| c.add_attribute(&with, attribute.clone()))?;
+                    with
+                } else {
+                    create_with(s, &attribute)?
+                };
                 let without = kit::create_aes(s, 256, cipher_usage())?;
                 let found = s
                     .go("Locate", |c| c.locate().attribute(attribute.clone()))?
@@ -692,6 +742,12 @@ fn set_by_the_server(s: &mut Session) {
                 let id = fixture.make(s)?;
                 let found = read(s, &id, tag.into())?;
                 let Some(attribute) = found.iter().find(|attribute| attribute.tag() == tag) else {
+                    // Lease Time need not have a value ("SHALL always have
+                    // a value: No"): a server that gives no leases has
+                    // none, and what it answers to Obtain Lease says so.
+                    if tag == Tag::LeaseTime {
+                        s.go("Obtain Lease", |c| c.obtain_lease(&id))?;
+                    }
                     return Err(Fail::wrong("Get Attributes does not return the attribute"));
                 };
                 s.note(format!("the server's value: {attribute:?}"));
@@ -719,6 +775,12 @@ fn special_cases(s: &mut Session) {
         "written as a Text String, as KMIP 3.0 writes it",
         "Create (AES-256, Rotate Name as a Text String); Get Attributes (Rotate Name), read by hand",
         |s| {
+            if s.version() < Version::V2_1 {
+                return Err(Fail(Outcome::NotInVersion(format!(
+                    "Rotate Name does not exist in KMIP {}",
+                    s.version()
+                ))));
+            }
             let value = "kmipkit-interop-rotated";
             let attribute = Attribute::Other(Ttlv::new(Tag::RotateName, Value::TextString(value.into())));
             let id = create_with(s, &attribute)?;

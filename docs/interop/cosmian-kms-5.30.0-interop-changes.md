@@ -27,10 +27,12 @@ as changes of the default:
 The suite now tries every check the standard way and, if that does not pass,
 the flexible way (the three options on); the results report marks which one
 passed. Measured: over JSON, 218 (KMIP 2.0) and 224 (2.1) checks pass the
-standard way and 394 and 400 counting the flexible way; over TTLV, 395 and
-401, and 397 and 403.
+standard way and 394 and 400 counting the flexible way; over TTLV, 396 and
+402, and 398 and 404.
 
-Not done: D3 options A and C, and none of the issues has been filed.
+Not done: D3 options A and C. The issues were filed as
+<https://github.com/Cosmian/kms/issues/1674>; what Cosmian answered is in
+[the discrepancies](cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered).
 
 Conventions used in every entry:
 
@@ -39,8 +41,8 @@ Conventions used in every entry:
   change is opt-in.
 - Any change adopted for this server carries an `INTEROP` block in the code
   (date, server, change, reason, standard), as `docs/interop.md` requires.
-- Draft issues are written for <https://github.com/Cosmian/kms/issues>; none
-  has been filed.
+- The draft issues below were filed together as
+  <https://github.com/Cosmian/kms/issues/1674>.
 
 ## Overview
 

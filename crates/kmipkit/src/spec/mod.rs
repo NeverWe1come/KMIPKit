@@ -203,8 +203,7 @@ pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
         //           normalized one is also accepted if exactly one value
         //           has a name that differs from it only in underscores.
         //           Writing always uses the normalized name.
-        // Reason:   the server writes "SHA256" and "Invalid_Message", and
-        //           reads the normalized names without complaint.
+        // Reason:   the server writes "SHA256" and "Invalid_Message".
         // Standard: the normalized names are "SHA_256" and
         //           "InvalidMessage" (KMIP Profiles 2.1 §5.4.1.1 for XML
         //           and §5.5.1.1 for JSON, Normalizing Names).

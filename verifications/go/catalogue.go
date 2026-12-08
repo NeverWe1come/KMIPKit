@@ -176,7 +176,7 @@ var keyGenerationRows = []string{
 	"HMAC-SHA512",
 	"HMAC-SHA3-256",
 	"HMAC-SHA3-512",
-	"3DES-192",
+	"3DES-168",
 	"Camellia-256",
 	"ARIA-256",
 	"SM4-128",

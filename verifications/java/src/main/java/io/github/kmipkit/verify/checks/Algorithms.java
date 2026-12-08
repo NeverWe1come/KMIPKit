@@ -146,7 +146,9 @@ public final class Algorithms {
         new GeneratedKey("HMAC-SHA512", CryptographicAlgorithm.HMAC_SHA512, 512, Kit.MAC_USAGE),
         new GeneratedKey("HMAC-SHA3-256", CryptographicAlgorithm.HMAC_SHA3_256, 256, Kit.MAC_USAGE),
         new GeneratedKey("HMAC-SHA3-512", CryptographicAlgorithm.HMAC_SHA3_512, 512, Kit.MAC_USAGE),
-        new GeneratedKey("3DES-192", CryptographicAlgorithm._3DES, 192, Kit.CIPHER_USAGE),
+        // The length the test cases of the standard give a three-key 3DES
+        // key (SKFF-M-4-21 and the others of the kind).
+        new GeneratedKey("3DES-168", CryptographicAlgorithm._3DES, 168, Kit.CIPHER_USAGE),
         new GeneratedKey("Camellia-256", CryptographicAlgorithm.CAMELLIA, 256, Kit.CIPHER_USAGE),
         new GeneratedKey("ARIA-256", CryptographicAlgorithm.ARIA, 256, Kit.CIPHER_USAGE),
         new GeneratedKey("SM4-128", CryptographicAlgorithm.SM4, 128, Kit.CIPHER_USAGE),
@@ -163,7 +165,10 @@ public final class Algorithms {
         s.track(id);
 
         byte[] key = Kit.getBytes(s, id);
-        Session.ensure(key.length * 8 == wanted.bits(), () -> "the key has " + key.length * 8 + " bits");
+        // A 3DES key has a parity bit in every byte, which its Cryptographic
+        // Length does not count.
+        int bytes = wanted.bits() / (wanted.algorithm() == CryptographicAlgorithm._3DES ? 7 : 8);
+        Session.ensure(key.length == bytes, () -> "the key has " + key.length * 8 + " bits");
         List<Item> found = Kit.attributes(s, id, Tag.CRYPTOGRAPHIC_ALGORITHM, Tag.CRYPTOGRAPHIC_LENGTH);
         Item algorithm = Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, wanted.algorithm());
         Item length = Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, wanted.bits());

@@ -90,7 +90,7 @@ The documents of a verified server are kept in `docs/interop/`:
 - [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
   what the library could change for this server, and what to report instead.
 
-To generate the first again (about a minute; 538 checks in each of six
+To generate the first again (about a minute; 536 checks in each of six
 configurations):
 
 ```bash
@@ -105,7 +105,7 @@ cargo run -p kmipkit-verify -- --host localhost \
 The same verification in C, [`verifications/c`](../verifications/c/README.md),
 is how the C ABI is checked against a real server: `kmipkit-verify-c` takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
-both give the same numbers in each of the six configurations (2034 of 3228
+both give the same numbers in each of the six configurations (2038 of 3216
 checks pass, 360 of them only the flexible way); the reports differ only in
 how some notes print a value and in three messages the C ABI words as an
 unreadable response where Rust says transport error.
@@ -190,7 +190,17 @@ Rules:
 ### Cosmian KMS 5.30.0
 
 The server supports KMIP 1.0 to 2.1, not 3.0. What it does differently from
-the specification, and what the library does about it:
+the specification, and what the library does about it is in the table below.
+
+The differences were reported to Cosmian
+(<https://github.com/Cosmian/kms/issues/1674>), which accepted most of them as
+defects of the server and asked nothing of the client:
+[what Cosmian answered](interop/cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered)
+has the issue that tracks each. No release has the fixes yet (2026-12-08).
+When one does, the suite is run against it and each `INTEROP` note that is no
+longer needed gets a second `Date` line with the version that made it so; the
+code stays for as long as 5.30.0 is in use. Two differences of this table are
+not in that report: masks as numbers in JSON, and the answer to KMIP 3.0.
 
 | Difference | Handling | `INTEROP` note |
 |---|---|---|

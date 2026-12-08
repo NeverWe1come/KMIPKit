@@ -80,6 +80,10 @@ is tried again **the flexible way**, with the options the library has to
 adapt to a server. Passing either way counts as compatible, and the report
 says which.
 
+The flexible way, a check may also follow a rule the standard lets a server
+have and gives no way to learn. There is one: a *Rotate Name* is then the
+*Unique Identifier* of its object, set with *Add Attribute*.
+
 A check never stops the run. The objects it creates have a name that starts
 with `kmipkit-interop-` and are destroyed when it ends; the report lists any
 that could not be. **Run it against a test server**: the checks create,

@@ -127,7 +127,9 @@ var generatedKeys = []generatedKey{
 	{"HMAC-SHA512", kmipkit.CryptographicAlgorithmHMACSHA512, 512, macUsage},
 	{"HMAC-SHA3-256", kmipkit.CryptographicAlgorithmHMACSHA3_256, 256, macUsage},
 	{"HMAC-SHA3-512", kmipkit.CryptographicAlgorithmHMACSHA3_512, 512, macUsage},
-	{"3DES-192", kmipkit.CryptographicAlgorithmTripleDES, 192, cipherUsage},
+	// The length the test cases of the standard give a three-key 3DES key
+	// (SKFF-M-4-21 and the others of the kind).
+	{"3DES-168", kmipkit.CryptographicAlgorithmTripleDES, 168, cipherUsage},
 	{"Camellia-256", kmipkit.CryptographicAlgorithmCamellia, 256, cipherUsage},
 	{"ARIA-256", kmipkit.CryptographicAlgorithmARIA, 256, cipherUsage},
 	{"SM4-128", kmipkit.CryptographicAlgorithmSM4, 128, cipherUsage},
@@ -150,8 +152,14 @@ func createAndGet(wanted generatedKey) checkBody {
 		id := created.UniqueIdentifier.Text
 		s.track(id)
 
+		// A 3DES key has a parity bit in every byte, which its
+		// Cryptographic Length does not count.
+		bytes := int(wanted.bits) / 8
+		if wanted.algorithm == kmipkit.CryptographicAlgorithmTripleDES {
+			bytes = int(wanted.bits) / 7
+		}
 		key, ok := s.getBytes(id)
-		if !ok || !s.ensure(len(key)*8 == int(wanted.bits), "the key has %d bits", len(key)*8) {
+		if !ok || !s.ensure(len(key) == bytes, "the key has %d bits", len(key)*8) {
 			return false
 		}
 		found, ok := s.attributes(id, kmipkit.TagCryptographicAlgorithm, kmipkit.TagCryptographicLength)

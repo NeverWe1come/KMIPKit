@@ -35,7 +35,7 @@ message or from Cosmian's sources and not isolated by a check of its own.
 
 ## Headline
 
-538 checks in each of six configurations (3228 in total). Every check is tried
+536 checks in each of six configurations (3216 in total). Every check is tried
 **the standard way** (KMIPKit as it is by default, strictly what KMIP says)
 and, if that does not pass, **the flexible way**: with the library's options
 to adapt to a server turned on (`EnumerationNames::Hexadecimal`,
@@ -46,10 +46,10 @@ ways fail. Checks that pass, from the run that generated the results report
 
 | | TTLV/TLS | TTLV/HTTPS | JSON/HTTPS |
 |---|---:|---:|---:|
-| KMIP 2.0 | 397 (2) | 397 (2) | 394 (176) |
-| KMIP 2.1 | 403 (2) | 403 (2) | 400 (176) |
+| KMIP 2.0 | 398 (2) | 398 (2) | 394 (176) |
+| KMIP 2.1 | 404 (2) | 404 (2) | 400 (176) |
 
-A check that does not pass is not necessarily a defect: of the 135 that do not
+A check that does not pass is not necessarily a defect: of the 132 that do not
 pass in KMIP 2.1 over TTLV, most are features Cosmian documents as missing
 (clean refusals), 4 are things KMIP 2.1 does not define, and the rest are the
 discrepancies below. After the run, a *Locate* with no attributes shows no
@@ -87,14 +87,14 @@ object of the suite left on the server.
 | D5 | JSON requests: Cosmian's extension structure for *Certify* not recognised by its hexadecimal tag | JSON | **Cosmian KMS** (determined on 2026-12-08, see D5) |
 | D6 | *Short Unique Identifier* returned as a Text String | all | **Cosmian KMS** |
 | D7 | *Protection Period*, *Rotate Interval*, *Rotate Offset* returned as Long Integer | all | **Cosmian KMS** |
-| D8 | *Rotate Name* must be a Text String, and equal to the key's identifier | all | **Cosmian KMS** |
+| D8 | *Rotate Name* must be a Text String, and equal to the key's identifier | all | **Cosmian KMS** (the Text String) / **Ambiguous** (the rule on its value, which the standard lets a server have) |
 | D9 | KMIP 2.1 attributes in KMIP 2.0 responses (*Rotate Generation* and others) | all | **Cosmian KMS** |
 | D10 | *Sign* with *Padding Method* PKCS1 v1.5 returns an RSASSA-PSS signature | all | **Cosmian KMS** |
 | D11 | ECDSA *Sign* ignores the *Hashing Algorithm* | all | **Cosmian KMS** |
 | D12 | *Locate* ignores most attributes and returns objects that do not match | all | **Cosmian KMS** |
 | D13 | *Certify* does not read the standard certificate attributes | all | **Cosmian KMS** |
 | D14 | Certificate attributes the server must set are missing | all | **Cosmian KMS** and **Cosmian README** |
-| D15 | *Lease Time*, *Opaque Data Type*, *Key Value Present*, *Key Value Location* not returned | all | **Cosmian KMS** (first two) / **Cosmian README** |
+| D15 | *Lease Time*, *Opaque Data Type*, *Key Value Present*, *Key Value Location* not returned | all | **Cosmian KMS** (*Opaque Data Type*) / **Cosmian README** |
 | D16 | *Asynchronous Indicator* Mandatory is answered synchronously | all | **Cosmian KMS** |
 | D17 | *Get* of a Deactivated key is denied | all | **Ambiguous** (documented server policy) |
 | D18 | Split keys: only XOR, parts cannot be read, *Register* refused | all | **Cosmian README** |
@@ -102,9 +102,54 @@ object of the suite left on the server.
 | D20 | "RSA-OAEP with AES-128-GCM" through *Encrypt* fails | all | **Cosmian README** |
 | D21 | *Create Key Pair* EC, length 256, no curve: returns an X25519 key | all | **Ambiguous** |
 | D22 | Post-quantum algorithms need KMIP 3.0 values inside 2.x messages | all | **Cosmian KMS** (extension) |
-| D23 | *NIST Key Type* and *Rotate Automatic* cannot be added to an existing object | all | **Ambiguous** |
+| D23 | *NIST Key Type* and *Rotate Automatic* cannot be added to an existing object | all | **Ambiguous** (a restriction the standard permits; no longer checked) |
 | D24 | Smaller differences with the documentation (ChaCha20 nonce, 3DES, X.509 public keys, Certificate Request, *Ping*, *Log*) | all | **Cosmian README** |
 | K1-K3 | Deviations known before this work | | **Cosmian KMS** (already handled) |
+
+## What Cosmian answered
+
+The discrepancies were reported in
+<https://github.com/Cosmian/kms/issues/1674>. Cosmian's answer, read on
+2026-12-08: nothing in it says the client is wrong; most points are accepted
+as defects of the server and tracked in issues of their own, and a few are
+said to be intended. No release has the fixes yet: 5.30.0 is still the latest,
+and the only fix merged (D8, the structure) is on the `develop` branch.
+
+| # | Cosmian's answer | Tracked in |
+|---|---|---|
+| D1, D2, D4, D5 | Defects; reading the standard names and the hexadecimal tag will be added | [#1681](https://github.com/Cosmian/kms/issues/1681) |
+| D3 | Defect; the responses change one release after the requests | [#1687](https://github.com/Cosmian/kms/issues/1687) |
+| D6, D7 | Defects | [#1650](https://github.com/Cosmian/kms/issues/1650) |
+| D8 | The Text String: a defect, fixed on `develop` ([#1645](https://github.com/Cosmian/kms/issues/1645), [PR #1654](https://github.com/Cosmian/kms/pull/1654)). The value equal to the *Unique Identifier*: intended | none for the rule |
+| D9, D16 | Defects; *Asynchronous Indicator* Mandatory will be refused | [#1683](https://github.com/Cosmian/kms/issues/1683) |
+| D10, D11 | Defects, cause found | [#1679](https://github.com/Cosmian/kms/issues/1679) |
+| D12 | Defect; *Locate* will first refuse what it cannot filter by, then filter | [#1680](https://github.com/Cosmian/kms/issues/1680) |
+| D13, D14 | Defects | [#1682](https://github.com/Cosmian/kms/issues/1682), [#1650](https://github.com/Cosmian/kms/issues/1650) |
+| D15 | *Lease Time*: intended, the documentation will say it is not supported. The others: with D14 | [#1677](https://github.com/Cosmian/kms/issues/1677), [#1682](https://github.com/Cosmian/kms/issues/1682) |
+| D17 | Intended and documented | none |
+| D18 | Polynomial split keys are being implemented; a share that cannot be read and the refusal of *Register* are intended | [PR #1594](https://github.com/Cosmian/kms/pull/1594) |
+| D19, D22 | Intended; the documentation will be corrected | [#1677](https://github.com/Cosmian/kms/issues/1677) |
+| D20 | The documentation is out of date; the error will change | [#1677](https://github.com/Cosmian/kms/issues/1677), [#1686](https://github.com/Cosmian/kms/issues/1686) |
+| D21 | Defect; the NIST curve will be inferred from the length | [#1685](https://github.com/Cosmian/kms/issues/1685) |
+| D23 | *Rotate Automatic*: intended. *NIST Key Type*: under review | [#1677](https://github.com/Cosmian/kms/issues/1677), [#1686](https://github.com/Cosmian/kms/issues/1686) |
+| D24 | ChaCha20 nonce: defect ([#1685](https://github.com/Cosmian/kms/issues/1685)). X.509 public key, DSA public key, the public key of a PKCS#12: defects ([#1684](https://github.com/Cosmian/kms/issues/1684)). *Signature Verify* with a certificate, MAC/sign wrapping: defects ([#1686](https://github.com/Cosmian/kms/issues/1686)). 3DES lengths, Certificate Request, *Ping* and *Log*: intended or documentation ([#1677](https://github.com/Cosmian/kms/issues/1677)) | as said |
+
+Reading the answer against the standard changed this document and the suite
+in four places, where the report had asked for more than the standard does:
+
+- **D8, the value of *Rotate Name*.** The standard lets a server have rules
+  for it. The suite still tries a name of its own first and, the flexible way,
+  sets the *Unique Identifier* of the object as its *Rotate Name* with *Add
+  Attribute*. Against the `develop` image of 2026-12-08 that passes over TTLV
+  and JSON; *Create* cannot follow the rule, since the identifier is the
+  server's to choose.
+- **D15, *Lease Time*.** The rules table says "SHALL always have a value: No";
+  this document and the issue said otherwise. A server without *Obtain Lease*
+  now gets "server refuses Obtain Lease" in that row, not "wrong result".
+- **D23.** The suite no longer tries *Add Attribute* with *NIST Key Type* or
+  *Rotate Automatic*.
+- **D24, 3DES.** The suite asks for 168 bits, the length of the test cases of
+  the standard, and the server creates the key.
 
 ---
 
@@ -362,10 +407,20 @@ time`.
 
 **Standard.** Spec 2.1 §4.53 "Rotate Name", Table 135: a Structure with *Rotate
 Name Value* (Text String) and *Rotate Name Type* (Enumeration). The standard
-does not tie it to the *Unique Identifier*.
+does not tie it to the *Unique Identifier*, and it lets a server have rules:
+"The key management system MAY specify rules by which the client creates valid
+rotate names. Clients are informed of such rules by a mechanism that is not
+specified by this standard."
 
-**Verdict: Cosmian KMS.** The README lists the attribute as supported; in
-practice a compliant KMIP 2.1 client cannot set it.
+**Verdict.** Two things:
+
+- *The Text String:* **Cosmian KMS**. A compliant KMIP 2.1 client cannot set
+  the attribute. Fixed on Cosmian's `develop` branch (verified against its
+  image on 2026-12-08, over TTLV and JSON); not in a release yet.
+- *The value equal to the Unique Identifier:* **Ambiguous**, a rule the
+  standard permits. With it the attribute can only be set with *Add
+  Attribute*, since at *Create* the identifier is not known. The suite follows
+  the rule the flexible way.
 
 ### D9. KMIP 2.1 attributes in KMIP 2.0 responses
 
@@ -518,7 +573,7 @@ them as supported.
 
 | Attribute | Standard | Verdict |
 |---|---|---|
-| *Lease Time* | Spec 2.1 §4.30 (2.0 §4.30): "A server SHALL store in this attribute the maximum Lease Time it is able to serve"; its rules table has "SHALL always have a value". *Obtain Lease* is not implemented either. | **Cosmian KMS**, and **Cosmian README** (marked supported) |
+| *Lease Time* | Spec 2.1 §4.30 (2.0 §4.30): "A server SHALL store in this attribute the maximum Lease Time it is able to serve"; its rules table (Table 89; 2.0, Table 87) has "SHALL always have a value: No". The server gives no leases (*Obtain Lease* is not supported), so it has none to store. An earlier version of this document, and the issue filed with it, quoted the table wrongly. | **Cosmian README** (marked supported) |
 | *Opaque Data Type* | Spec 2.1 §4.37 (2.0 §4.37): it is the type given at *Register* and SHALL be set by the server. The value registered is returned inside the object by *Get*, not as an attribute. | **Cosmian KMS** |
 | *Key Value Present* | Spec 2.1 §4.28: "SHALL be created by the server if the Key Value is absent from the Key Block in a Register request." Not required on a key the server generated. | As *Key Value Location* |
 | *Key Value Location* | Spec 2.1 §4.27: "MAY be specified by the client when the Key Value is omitted from the Key Block in a Register request." Not expected on a key the server generated. | **Cosmian README** (marked supported; registering a key without its value was not tried, so the claim is not disproved: **Undetermined** for that case) |
@@ -653,11 +708,16 @@ the name and right to let a caller send a number.
 object answers `Read Only Attribute: DENIED: this attribute is server-managed
 and cannot be added by the user`.
 
-**Standard.** Spec 2.1 §4.34 "NIST Key Type": the client MAY set it. Spec 2.1
-§4.48 "Rotate Automatic": the rules table has "Modifiable by client: No" once
-set. The standard lets a server refuse a change.
+**Standard.** The rules tables of both (Spec 2.1, Table 98 and Table 126) have
+"Modifiable by client: No"; that of *Rotate Automatic* has "Initially set by:
+Client or Server". Spec 2.1 §4: "The server policy MAY further restrict these
+attribute characteristics." *Add Attribute*: "Read-Only attributes SHALL NOT
+be added using the Add Attribute operation." A server that sets the attribute
+itself when the object is created may so count a later *Add Attribute* as a
+change.
 
-**Verdict: Ambiguous.** The *Result Reason* is the right one.
+**Verdict: Ambiguous**, a restriction the standard permits; the *Result
+Reason* is the right one. The suite no longer tries it.
 
 ### D24. Smaller differences with the documentation
 
@@ -666,7 +726,7 @@ All **Cosmian README**; none breaks the protocol.
 | What | Measured | Documentation |
 |---|---|---|
 | ChaCha20 (no Poly1305) | Only an 8-byte nonce is accepted (`expected 8 bytes for Chacha20, got 12`); the RFC 8439 form has 12. | Listed with no remark. |
-| 3DES | *Create* accepts lengths 112 and 168 only (not 192); *Encrypt* with 3DES is refused. | 3DES key creation listed. |
+| 3DES | *Create* accepts lengths 112 and 168 only (not 192); *Encrypt* with 3DES is refused. 168 is the length of the test cases of the standard (SKFF-M-4-21 and the others of the kind), and what the suite now asks for; Spec 2.1 only says "typically from 112 to 192 bits". | 3DES key creation listed. |
 | Public key in format X.509 | *Register* works; *Get* asking for X.509 answers *Key Format Type Not Supported*. | Format marked supported for public keys. |
 | Certificate Request | *Register* answers "not yet supported". | Object marked supported (it is, as an input of *Certify*). |
 | *Signature Verify* with a Certificate's identifier | `Invalid Object Type`. | Not mentioned. |

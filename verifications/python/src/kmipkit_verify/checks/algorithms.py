@@ -177,7 +177,9 @@ GENERATED_KEYS = (
     GeneratedKey("HMAC-SHA512", CryptographicAlgorithm.HMAC_SHA512, 512, MAC_USAGE),
     GeneratedKey("HMAC-SHA3-256", CryptographicAlgorithm.HMAC_SHA3_256, 256, MAC_USAGE),
     GeneratedKey("HMAC-SHA3-512", CryptographicAlgorithm.HMAC_SHA3_512, 512, MAC_USAGE),
-    GeneratedKey("3DES-192", CryptographicAlgorithm.TRIPLE_DES, 192, CIPHER_USAGE),
+    # The length the test cases of the standard give a three-key 3DES key
+    # (SKFF-M-4-21 and the others of the kind).
+    GeneratedKey("3DES-168", CryptographicAlgorithm.TRIPLE_DES, 168, CIPHER_USAGE),
     GeneratedKey("Camellia-256", CryptographicAlgorithm.CAMELLIA, 256, CIPHER_USAGE),
     GeneratedKey("ARIA-256", CryptographicAlgorithm.ARIA, 256, CIPHER_USAGE),
     GeneratedKey("SM4-128", CryptographicAlgorithm.SM4, 128, CIPHER_USAGE),
@@ -201,8 +203,13 @@ def create_and_get(s: Session, wanted: GeneratedKey) -> bool:
     identifier = str(created.unique_identifier)
     s.track(identifier)
 
+    # A 3DES key has a parity bit in every byte, which its Cryptographic
+    # Length does not count.
+    per_byte = 7 if wanted.algorithm == CryptographicAlgorithm.TRIPLE_DES else 8
     key = kit.get_bytes(s, identifier)
-    if key is None or not s.ensure(len(key) * 8 == wanted.bits, f"the key has {len(key) * 8} bits"):
+    if key is None or not s.ensure(
+        len(key) == wanted.bits // per_byte, f"the key has {len(key) * 8} bits"
+    ):
         return False
     found = kit.attributes(s, identifier, [Tag.CRYPTOGRAPHIC_ALGORITHM, Tag.CRYPTOGRAPHIC_LENGTH])
     if found is None:

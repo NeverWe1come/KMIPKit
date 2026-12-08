@@ -169,8 +169,12 @@ typedef enum value_kind {
 
 /* When a client may set an attribute. */
 typedef enum settable {
-    ALWAYS,     /* when the object is created and later */
-    AT_CREATION /* only when the object is created */
+    ALWAYS, /* when the object is created and later */
+    /* Only when the object is created. Its rules say "Modifiable by client:
+     * No", and a server may count an Add Attribute as a change of the value
+     * it set itself ("The server policy MAY further restrict these attribute
+     * characteristics", Spec 2.1, Attributes). */
+    AT_CREATION
 } settable;
 
 typedef struct client_attribute {
@@ -228,18 +232,23 @@ static kmip_item *build_name(session *s)
     return make_name("kmipkit-interop-named");
 }
 
-static kmip_item *build_rotate_name(session *s)
+static kmip_item *rotate_name(session *s, const char *value)
 {
     /* A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
      * made it a Text String. */
     if (session_version(s) == KMIP_VERSION_3_0) {
-        return kmip_item_text(KMIP_TAG_ROTATE_NAME, "kmipkit-interop-rotated");
+        return kmip_item_text(KMIP_TAG_ROTATE_NAME, value);
     }
     kmip_item *name = kmip_item_structure(KMIP_TAG_ROTATE_NAME);
-    kmip_item_add(name, kmip_item_text(KMIP_TAG_ROTATE_NAME_VALUE, "kmipkit-interop-rotated"));
+    kmip_item_add(name, kmip_item_text(KMIP_TAG_ROTATE_NAME_VALUE, value));
     kmip_item_add(name, kmip_item_enumeration(KMIP_TAG_ROTATE_NAME_TYPE,
                                               KMIP_ROTATE_NAME_TYPE_UNINTERPRETED_TEXT_STRING));
     return name;
+}
+
+static kmip_item *build_rotate_name(session *s)
+{
+    return rotate_name(s, "kmipkit-interop-rotated");
 }
 
 /* Usage Limits of `total` objects, with no count: the server keeps it. */
@@ -359,7 +368,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .tag = KMIP_TAG_NIST_KEY_TYPE,
      .kind = VALUE_ENUMERATION,
      .number = KMIP_NIST_KEY_TYPE_SYMMETRIC_DATA_ENCRYPTION_KEY,
-     .settable = ALWAYS},
+     .settable = AT_CREATION},
     {.row = "Object Group",
      .printed = "ObjectGroup(\"kmipkit-interop-group\")",
      .tag = KMIP_TAG_OBJECT_GROUP,
@@ -413,7 +422,7 @@ static const client_attribute CLIENT_ATTRIBUTES[] = {
      .tag = KMIP_TAG_ROTATE_AUTOMATIC,
      .kind = VALUE_BOOLEAN,
      .number = 1,
-     .settable = ALWAYS},
+     .settable = AT_CREATION},
     {.row = "Rotate Interval",
      .printed = "RotateInterval(86400)",
      .tag = KMIP_TAG_ROTATE_INTERVAL,
@@ -491,12 +500,51 @@ static bool set_with_create(session *s, const void *argument)
     return create_with(s, attribute, &id) && expect_attribute(s, id, attribute);
 }
 
+/* The value of an attribute for which the server has a rule of its own, in
+ * the flexible way; NULL the standard way and for the others.
+ *
+ * INTEROP
+ * Date:     2026-12-08
+ * Server:   Cosmian KMS 5.30.0 (and its develop branch of that date)
+ * Change:   the flexible way, a Rotate Name is set with Add Attribute and
+ *           is the Unique Identifier of its object, instead of a name of
+ *           the suite's.
+ * Reason:   the server refuses any other Rotate Name: "rotate_name must
+ *           equal the key's UID".
+ * Standard: "The key management system MAY specify rules by which the
+ *           client creates valid rotate names. Clients are informed of such
+ *           rules by a mechanism that is not specified by this standard."
+ *           (Spec 2.1, Rotate Name). The standard way stays the first one
+ *           tried. */
+static const kmip_item *by_the_rule_of_the_server(session *s, const client_attribute *wanted,
+                                                  const char *id)
+{
+    if (wanted->tag != KMIP_TAG_ROTATE_NAME || !session_flexible(s)) {
+        return NULL;
+    }
+    note(s, "the Rotate Name is the Unique Identifier of the object: a rule of the server");
+    return keep_item(s, rotate_name(s, id));
+}
+
+static bool add_attribute(session *s, const char *id, const kmip_item *attribute)
+{
+    kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.new_attribute = attribute;
+    kmip_add_attribute_response added = {0};
+    return GO(s, "Add Attribute", kmip_add_attribute, &request, &added);
+}
+
 static bool set_on_an_existing_object(session *s, const void *argument)
 {
     const kmip_item *attribute = attribute_of(s, argument);
     const char *id = NULL;
     if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
         return false;
+    }
+    const kmip_item *ruled = by_the_rule_of_the_server(s, argument, id);
+    if (ruled != NULL) {
+        attribute = ruled;
     }
     kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
     request.unique_identifier.text = id;
@@ -511,8 +559,23 @@ static bool set_on_an_existing_object(session *s, const void *argument)
 static bool locate_by(session *s, const void *argument)
 {
     const kmip_item *attribute = attribute_of(s, argument);
+    const client_attribute *wanted_attribute = argument;
     const char *with = NULL, *without = NULL;
-    if (!create_with(s, attribute, &with) || !kit_create_aes(s, 256, CIPHER_USAGE, &without)) {
+    if (wanted_attribute->tag == KMIP_TAG_ROTATE_NAME && session_flexible(s)) {
+        if (!kit_create_aes(s, 256, CIPHER_USAGE, &with)) {
+            return false;
+        }
+        const kmip_item *ruled = by_the_rule_of_the_server(s, wanted_attribute, with);
+        if (ruled != NULL) {
+            attribute = ruled;
+        }
+        if (!add_attribute(s, with, attribute)) {
+            return false;
+        }
+    } else if (!create_with(s, attribute, &with)) {
+        return false;
+    }
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &without)) {
         return false;
     }
     kmip_attributes *wanted = keep_attributes(s);
@@ -893,6 +956,17 @@ static bool set_by_the_server_body(session *s, const void *argument)
     }
     const kmip_item *attribute = items_get(found, wanted->tag);
     if (attribute == NULL) {
+        /* Lease Time need not have a value ("SHALL always have a value:
+         * No"): a server that gives no leases has none, and what it answers
+         * to Obtain Lease says so. */
+        if (wanted->tag == KMIP_TAG_LEASE_TIME) {
+            kmip_obtain_lease_request request = KMIP_OBTAIN_LEASE_REQUEST_INIT;
+            request.unique_identifier.text = id;
+            kmip_obtain_lease_response answer = {0};
+            if (!GO(s, "Obtain Lease", kmip_obtain_lease, &request, &answer)) {
+                return false;
+            }
+        }
         return fail_wrong(s, "Get Attributes does not return the attribute");
     }
     note(s, "the server's value: %s", item_line(s, attribute));
@@ -935,6 +1009,9 @@ static bool rotate_name_as_text(session *s, const void *argument)
 {
     (void)argument;
     const char *value = "kmipkit-interop-rotated";
+    if (session_version(s) == KMIP_VERSION_2_0) {
+        return fail_not_in_version(s, "Rotate Name does not exist in KMIP 2.0");
+    }
     kmip_attributes *attributes = keep_attributes(s);
     kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
                                     KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);

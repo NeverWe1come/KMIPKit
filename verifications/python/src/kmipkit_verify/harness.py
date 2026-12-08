@@ -426,6 +426,12 @@ class Session:
         self._set_failure(_wrong(what))
         return False
 
+    def fail_not_in_version(self, what: str) -> bool:
+        """Fails the check: what it sends does not exist in the KMIP version
+        of the session. Always returns False."""
+        self._set_failure(Outcome(Kind.NOT_IN_VERSION, f"not in this version: {what}"))
+        return False
+
     def ensure(self, condition: bool, what: str) -> bool:
         """Fails the check with fail_wrong() unless `condition` holds; returns
         `condition`."""

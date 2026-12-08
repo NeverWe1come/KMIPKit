@@ -339,6 +339,11 @@ bool fail_refused(session *s, const char *step, uint32_t reason, const char *mes
 /* Fails the check: everything was exchanged and the result is not what it
  * must be. Always returns false. */
 bool fail_wrong(session *s, const char *format, ...) PRINTF_LIKE(2, 3);
+/* Fails the check: what it sends does not exist in the KMIP version of the
+ * session. Always returns false. */
+bool fail_not_in_version(session *s, const char *what);
+/* Whether the check is running the flexible way (WAY_FLEXIBLE). */
+bool session_flexible(const session *s);
 /* Fails the check with fail_wrong() unless `condition` holds; returns
  * `condition`. */
 bool ensure(session *s, bool condition, const char *format, ...) PRINTF_LIKE(3, 4);

@@ -49,13 +49,14 @@ from kmipkit.operations import (
     GetAttributesRequest,
     GetRequest,
     LocateRequest,
+    ObtainLeaseRequest,
     ReKeyRequest,
     RevokeRequest,
 )
 
 from .. import kit, local
 from ..catalogue import Area
-from ..harness import Session
+from ..harness import Session, Way
 from ..kit import CIPHER_USAGE
 from .operations import self_signed
 
@@ -186,7 +187,11 @@ class Settable(Enum):
     """When a client may set an attribute."""
 
     ALWAYS = 0  # when the object is created and later
-    AT_CREATION = 1  # only when the object is created
+    # Only when the object is created. Its rules say "Modifiable by client:
+    # No", and a server may count an Add Attribute as a change of the value
+    # it set itself ("The server policy MAY further restrict these attribute
+    # characteristics", Spec 2.1, Attributes).
+    AT_CREATION = 1
 
 
 @dataclass(frozen=True)
@@ -237,15 +242,41 @@ def _build_name(s: Session) -> Item:
 
 
 def _build_rotate_name(s: Session) -> Item:
+    return _rotate_name(s, "kmipkit-interop-rotated")
+
+
+def _rotate_name(s: Session, value: str) -> Item:
     # A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
     # made it a Text String.
     if s.version == Version.V3_0:
-        return Item.text(Tag.ROTATE_NAME, "kmipkit-interop-rotated")
+        return Item.text(Tag.ROTATE_NAME, value)
     return Item.structure(
         Tag.ROTATE_NAME,
-        Item.text(Tag.ROTATE_NAME_VALUE, "kmipkit-interop-rotated"),
+        Item.text(Tag.ROTATE_NAME_VALUE, value),
         Item.enumeration(Tag.ROTATE_NAME_TYPE, RotateNameType.UNINTERPRETED_TEXT_STRING),
     )
+
+
+def _by_the_rule_of_the_server(s: Session, wanted: Any, identifier: str) -> Item | None:
+    """The value of an attribute for which the server has a rule of its own,
+    in the flexible way; None the standard way and for the others."""
+    # INTEROP
+    # Date:     2026-12-08
+    # Server:   Cosmian KMS 5.30.0 (and its develop branch of that date)
+    # Change:   the flexible way, a Rotate Name is set with Add Attribute and
+    #           is the Unique Identifier of its object, instead of a name of
+    #           the suite's.
+    # Reason:   the server refuses any other Rotate Name: "rotate_name must
+    #           equal the key's UID".
+    # Standard: "The key management system MAY specify rules by which the
+    #           client creates valid rotate names. Clients are informed of such
+    #           rules by a mechanism that is not specified by this standard."
+    #           (Spec 2.1, Rotate Name). The standard way stays the first one
+    #           tried.
+    if wanted.tag != Tag.ROTATE_NAME or s.way is not Way.FLEXIBLE:
+        return None
+    s.note("the Rotate Name is the Unique Identifier of the object: a rule of the server")
+    return _rotate_name(s, identifier)
 
 
 def _make_usage_limits(total: int) -> Item:
@@ -386,7 +417,7 @@ CLIENT_ATTRIBUTES = (
         tag=Tag.NIST_KEY_TYPE,
         kind=ValueKind.ENUMERATION,
         number=NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY,
-        settable=Settable.ALWAYS,
+        settable=Settable.AT_CREATION,
     ),
     ClientAttribute(
         row="Object Group",
@@ -458,7 +489,7 @@ CLIENT_ATTRIBUTES = (
         tag=Tag.ROTATE_AUTOMATIC,
         kind=ValueKind.BOOLEAN,
         number=1,
-        settable=Settable.ALWAYS,
+        settable=Settable.AT_CREATION,
     ),
     ClientAttribute(
         row="Rotate Interval",
@@ -542,6 +573,7 @@ def _set_on_an_existing_object(s: Session, argument: Any) -> bool:
     identifier = kit.create_aes(s, 256, CIPHER_USAGE)
     if identifier is None:
         return False
+    attribute = _by_the_rule_of_the_server(s, argument, identifier) or attribute
     added = s.go(
         "Add Attribute",
         AddAttributeRequest(unique_identifier=identifier, new_attribute=attribute),
@@ -553,7 +585,19 @@ def _set_on_an_existing_object(s: Session, argument: Any) -> bool:
 
 def _locate_by(s: Session, argument: Any) -> bool:
     attribute = _attribute_of(s, argument)
-    with_it = _create_with(s, attribute)
+    if argument.tag == Tag.ROTATE_NAME and s.way is Way.FLEXIBLE:
+        with_it = kit.create_aes(s, 256, CIPHER_USAGE)
+        if with_it is None:
+            return False
+        attribute = _by_the_rule_of_the_server(s, argument, with_it) or attribute
+        added = s.go(
+            "Add Attribute",
+            AddAttributeRequest(unique_identifier=with_it, new_attribute=attribute),
+        )
+        if added is None:
+            return False
+    else:
+        with_it = _create_with(s, attribute)
     if with_it is None:
         return False
     without = kit.create_aes(s, 256, CIPHER_USAGE)
@@ -947,6 +991,14 @@ def _set_by_the_server_body(s: Session, argument: Any) -> bool:
         return False
     attribute = kit.items_get(found, wanted.tag)
     if attribute is None:
+        # Lease Time need not have a value ("SHALL always have a value: No"):
+        # a server that gives no leases has none, and what it answers to
+        # Obtain Lease says so.
+        if (
+            wanted.tag == Tag.LEASE_TIME
+            and s.go("Obtain Lease", ObtainLeaseRequest(unique_identifier=identifier)) is None
+        ):
+            return False
         return s.fail_wrong("Get Attributes does not return the attribute")
     s.note(f"the server's value: {kit.item_line(attribute)}")
     if wanted.tag == Tag.UNIQUE_IDENTIFIER:
@@ -984,6 +1036,8 @@ def _rotate_name_as_text(s: Session, argument: Any) -> bool:
     Rotate Name written as KMIP 3.0 writes it, a Text String, in a message of
     a version where it is a structure or does not exist."""
     value = "kmipkit-interop-rotated"
+    if s.version == Version.V2_0:
+        return s.fail_not_in_version("Rotate Name does not exist in KMIP 2.0")
     attributes = (
         Attributes()
         .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)

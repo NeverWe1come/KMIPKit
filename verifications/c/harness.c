@@ -607,6 +607,18 @@ bool session_settle(session *s, const char *step, kmip_status status, void *resp
     return fail_step(s, step, status, error);
 }
 
+bool fail_not_in_version(session *s, const char *what)
+{
+    outcome o = {OUTCOME_NOT_IN_VERSION, NULL, NULL, format_text("not in this version: %s", what)};
+    set_failure(s, o);
+    return false;
+}
+
+bool session_flexible(const session *s)
+{
+    return s->way == WAY_FLEXIBLE;
+}
+
 bool fail_wrong(session *s, const char *format, ...)
 {
     va_list arguments;

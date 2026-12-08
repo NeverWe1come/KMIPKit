@@ -15,6 +15,7 @@ import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.LocateRequest;
 import io.github.kmipkit.LocateResponse;
+import io.github.kmipkit.ObtainLeaseRequest;
 import io.github.kmipkit.ReKeyRequest;
 import io.github.kmipkit.RevokeRequest;
 import io.github.kmipkit.spec.AlternativeNameType;
@@ -40,7 +41,9 @@ import io.github.kmipkit.verify.Area;
 import io.github.kmipkit.verify.Fail;
 import io.github.kmipkit.verify.Kit;
 import io.github.kmipkit.verify.Local;
+import io.github.kmipkit.verify.Outcome;
 import io.github.kmipkit.verify.Session;
+import io.github.kmipkit.verify.Way;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -176,7 +179,12 @@ public final class Attributes {
     private enum Settable {
         /** When the object is created and later. */
         ALWAYS,
-        /** Only when the object is created. */
+        /**
+         * Only when the object is created. Its rules say "Modifiable by
+         * client: No", and a server may count an Add Attribute as a change of
+         * the value it set itself ("The server policy MAY further restrict
+         * these attribute characteristics", Spec 2.1, Attributes).
+         */
         AT_CREATION
     }
 
@@ -193,11 +201,46 @@ public final class Attributes {
 
     /** A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0 made it a Text String. */
     private static Item rotateName(Session s) {
+        return rotateName(s, "kmipkit-interop-rotated");
+    }
+
+    private static Item rotateName(Session s, String value) {
         if (s.version() == KmipVersion.V3_0) {
-            return Item.text(Tag.ROTATE_NAME, "kmipkit-interop-rotated");
+            return Item.text(Tag.ROTATE_NAME, value);
         }
-        return Item.structure(Tag.ROTATE_NAME, Item.text(Tag.ROTATE_NAME_VALUE, "kmipkit-interop-rotated"),
+        return Item.structure(Tag.ROTATE_NAME, Item.text(Tag.ROTATE_NAME_VALUE, value),
             Item.enumeration(Tag.ROTATE_NAME_TYPE, RotateNameType.UNINTERPRETED_TEXT_STRING));
+    }
+
+    /** Whether the flexible way follows a rule of the server for this attribute. */
+    private static boolean ruled(Session s, ClientAttribute attribute) {
+        return attribute.row().equals("Rotate Name") && s.way() == Way.FLEXIBLE;
+    }
+
+    /**
+     * The value of an attribute for which the server has a rule of its own,
+     * in the flexible way; the item as it is the standard way and for the
+     * others.
+     */
+    // INTEROP
+    // Date:     2026-12-08
+    // Server:   Cosmian KMS 5.30.0 (and its develop branch of that date)
+    // Change:   the flexible way, a Rotate Name is set with Add Attribute and
+    //           is the Unique Identifier of its object, instead of a name of
+    //           the suite's.
+    // Reason:   the server refuses any other Rotate Name: "rotate_name must
+    //           equal the key's UID".
+    // Standard: "The key management system MAY specify rules by which the
+    //           client creates valid rotate names. Clients are informed of such
+    //           rules by a mechanism that is not specified by this standard."
+    //           (Spec 2.1, Rotate Name). The standard way stays the first one
+    //           tried.
+    private static Item byTheRuleOfTheServer(Session s, ClientAttribute attribute, Item item, String id) {
+        if (!ruled(s, attribute)) {
+            return item;
+        }
+        s.note("the Rotate Name is the Unique Identifier of the object: a rule of the server");
+        return rotateName(s, id);
     }
 
     /** Usage Limits of {@code total} objects, with no count: the server keeps it. */
@@ -254,7 +297,7 @@ public final class Attributes {
             "Name(Name { value: \"kmipkit-interop-named\", name_type: Known(UninterpretedTextString) })",
             Kit.makeName("kmipkit-interop-named"), always));
         all.add(fixed("NIST Key Type", "NistKeyType(Known(SymmetricDataEncryptionKey))",
-            Item.enumeration(Tag.NIST_KEY_TYPE, NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY), always));
+            Item.enumeration(Tag.NIST_KEY_TYPE, NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY), atCreation));
         all.add(fixed("Object Group", "ObjectGroup(\"kmipkit-interop-group\")",
             Item.text(Tag.OBJECT_GROUP, "kmipkit-interop-group"), always));
         all.add(fixed("PKCS#12 Friendly Name", "Pkcs12FriendlyName(\"kmipkit-interop-friendly\")",
@@ -271,7 +314,8 @@ public final class Attributes {
             Item.mask(Tag.PROTECTION_STORAGE_MASK, ProtectionStorageMask.SOFTWARE | ProtectionStorageMask.ON_SYSTEM),
             atCreation));
         all.add(fixed("Quantum Safe", "QuantumSafe(true)", Item.bool(Tag.QUANTUM_SAFE, true), always));
-        all.add(fixed("Rotate Automatic", "RotateAutomatic(true)", Item.bool(Tag.ROTATE_AUTOMATIC, true), always));
+        all.add(fixed("Rotate Automatic", "RotateAutomatic(true)", Item.bool(Tag.ROTATE_AUTOMATIC, true),
+            atCreation));
         all.add(fixed("Rotate Interval", "RotateInterval(86400)", Item.interval(Tag.ROTATE_INTERVAL, 86_400), always));
         all.add(new ClientAttribute("Rotate Name",
             "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: Known(UninterpretedTextString) })",
@@ -302,8 +346,8 @@ public final class Attributes {
                 s.check(AREA, attribute.row(), "set on an existing object and read back",
                     "Create (AES-256); Add Attribute (" + attribute.printed() + "); Get Attributes (the attribute)",
                     x -> {
-                        Item item = attribute.build().apply(x);
                         String id = Kit.createAes(x, 256, Kit.CIPHER_USAGE);
+                        Item item = byTheRuleOfTheServer(x, attribute, attribute.build().apply(x), id);
                         x.go("Add Attribute", new AddAttributeRequest().uniqueIdentifier(id).newAttribute(item));
                         expectAttribute(x, id, item);
                     });
@@ -311,12 +355,20 @@ public final class Attributes {
             s.check(Area.OPERATION, "Locate", "by " + attribute.row(),
                 "Create (AES-256, the attribute " + attribute.printed()
                     + "); Create another without it; Locate (the attribute)",
-                x -> locateBy(x, attribute.build().apply(x)));
+                x -> locateBy(x, attribute));
         }
     }
 
-    private static void locateBy(Session s, Item attribute) throws Fail {
-        String with = createWith(s, attribute);
+    private static void locateBy(Session s, ClientAttribute wanted) throws Fail {
+        Item attribute = wanted.build().apply(s);
+        String with;
+        if (ruled(s, wanted)) {
+            with = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+            attribute = byTheRuleOfTheServer(s, wanted, attribute, with);
+            s.go("Add Attribute", new AddAttributeRequest().uniqueIdentifier(with).newAttribute(attribute));
+        } else {
+            with = createWith(s, attribute);
+        }
         String without = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
         LocateResponse located = s.go("Locate",
             new LocateRequest().attributes(new io.github.kmipkit.Attributes().addItem(attribute)));
@@ -568,6 +620,12 @@ public final class Attributes {
         List<Item> found = readAttribute(s, id, Kit.makeReference(wanted.tag()));
         Item attribute = Kit.itemsGet(found, wanted.tag());
         if (attribute == null) {
+            // Lease Time need not have a value ("SHALL always have a value:
+            // No"): a server that gives no leases has none, and what it
+            // answers to Obtain Lease says so.
+            if (wanted.tag() == Tag.LEASE_TIME) {
+                s.go("Obtain Lease", new ObtainLeaseRequest().uniqueIdentifier(id));
+            }
             throw Fail.wrong("Get Attributes does not return the attribute");
         }
         s.note("the server's value: " + Kit.itemLine(attribute));
@@ -588,6 +646,9 @@ public final class Attributes {
      */
     private static void rotateNameAsText(Session s) throws Fail {
         String value = "kmipkit-interop-rotated";
+        if (s.version() == KmipVersion.V2_0) {
+            throw new Fail(Outcome.notInVersion("Rotate Name does not exist in KMIP 2.0"));
+        }
         io.github.kmipkit.Attributes attributes = new io.github.kmipkit.Attributes()
             .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
             .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)

@@ -159,8 +159,13 @@ const (
 type settable int
 
 const (
-	settableAlways     settable = iota // when the object is created and later
-	settableAtCreation                 // only when the object is created
+	settableAlways settable = iota // when the object is created and later
+	// settableAtCreation: only when the object is created. Its rules say
+	// "Modifiable by client: No", and a server may count an Add Attribute
+	// as a change of the value it set itself ("The server policy MAY
+	// further restrict these attribute characteristics", Spec 2.1,
+	// Attributes).
+	settableAtCreation
 )
 
 type clientAttribute struct {
@@ -205,14 +210,48 @@ func buildName(*session) *kmipkit.Item {
 }
 
 func buildRotateName(s *session) *kmipkit.Item {
+	return rotateName(s, "kmipkit-interop-rotated")
+}
+
+func rotateName(s *session, value string) *kmipkit.Item {
 	// A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
 	// made it a Text String.
 	if s.version() == kmipkit.Version30 {
-		return kmipkit.TextString(kmipkit.TagRotateName, "kmipkit-interop-rotated")
+		return kmipkit.TextString(kmipkit.TagRotateName, value)
 	}
 	return kmipkit.Structure(kmipkit.TagRotateName,
-		kmipkit.TextString(kmipkit.TagRotateNameValue, "kmipkit-interop-rotated"),
+		kmipkit.TextString(kmipkit.TagRotateNameValue, value),
 		kmipkit.Enumeration(kmipkit.TagRotateNameType, kmipkit.RotateNameTypeUninterpretedTextString))
+}
+
+// byTheRuleOfTheServer is the value of an attribute for which the server
+// has a rule of its own, in the flexible way; nil the standard way and for
+// the others.
+//
+// INTEROP
+// Date:     2026-12-08
+// Server:   Cosmian KMS 5.30.0 (and its develop branch of that date)
+// Change:   the flexible way, a Rotate Name is set with Add Attribute and
+//
+//	is the Unique Identifier of its object, instead of a name of
+//	the suite's.
+//
+// Reason:   the server refuses any other Rotate Name: "rotate_name must
+//
+//	equal the key's UID".
+//
+// Standard: "The key management system MAY specify rules by which the
+//
+//	client creates valid rotate names. Clients are informed of such
+//	rules by a mechanism that is not specified by this standard."
+//	(Spec 2.1, Rotate Name). The standard way stays the first one
+//	tried.
+func byTheRuleOfTheServer(s *session, a *clientAttribute, id string) *kmipkit.Item {
+	if a.tag != kmipkit.TagRotateName || s.way != wayFlexible {
+		return nil
+	}
+	s.note("the Rotate Name is the Unique Identifier of the object: a rule of the server")
+	return rotateName(s, id)
 }
 
 // makeUsageLimits is Usage Limits of total objects, with no count: the
@@ -324,7 +363,7 @@ var clientAttributes = []clientAttribute{
 		tag:      kmipkit.TagNISTKeyType,
 		kind:     valueEnumeration,
 		number:   int64(kmipkit.NISTKeyTypeSymmetricDataEncryptionKey),
-		settable: settableAlways},
+		settable: settableAtCreation},
 	{row: "Object Group",
 		printed:  "ObjectGroup(\"kmipkit-interop-group\")",
 		tag:      kmipkit.TagObjectGroup,
@@ -378,7 +417,7 @@ var clientAttributes = []clientAttribute{
 		tag:      kmipkit.TagRotateAutomatic,
 		kind:     valueBoolean,
 		number:   1,
-		settable: settableAlways},
+		settable: settableAtCreation},
 	{row: "Rotate Interval",
 		printed:  "RotateInterval(86400)",
 		tag:      kmipkit.TagRotateInterval,
@@ -453,6 +492,9 @@ func setOnAnExistingObject(a *clientAttribute) checkBody {
 		if !ok {
 			return false
 		}
+		if ruled := byTheRuleOfTheServer(s, a, id); ruled != nil {
+			attribute = ruled
+		}
 		if !s.send("Add Attribute", &kmipkit.AddAttributeRequest{
 			UniqueIdentifier: kmipkit.TextID(id),
 			NewAttribute:     attribute,
@@ -466,7 +508,22 @@ func setOnAnExistingObject(a *clientAttribute) checkBody {
 func locateBy(a *clientAttribute) checkBody {
 	return func(s *session) bool {
 		attribute := a.item(s)
-		with, ok := s.createWith(attribute)
+		var with string
+		var ok bool
+		if a.tag == kmipkit.TagRotateName && s.way == wayFlexible {
+			if with, ok = s.createAES(256, cipherUsage); !ok {
+				return false
+			}
+			if ruled := byTheRuleOfTheServer(s, a, with); ruled != nil {
+				attribute = ruled
+			}
+			ok = s.send("Add Attribute", &kmipkit.AddAttributeRequest{
+				UniqueIdentifier: kmipkit.TextID(with),
+				NewAttribute:     attribute,
+			}, &kmipkit.AddAttributeResponse{})
+		} else {
+			with, ok = s.createWith(attribute)
+		}
 		if !ok {
 			return false
 		}
@@ -783,6 +840,14 @@ func setByTheServerBody(wanted *serverAttribute) checkBody {
 		}
 		attribute := itemsGet(found, wanted.tag)
 		if attribute == nil {
+			// Lease Time need not have a value ("SHALL always have a
+			// value: No"): a server that gives no leases has none, and
+			// what it answers to Obtain Lease says so.
+			if wanted.tag == kmipkit.TagLeaseTime &&
+				!s.send("Obtain Lease", &kmipkit.ObtainLeaseRequest{UniqueIdentifier: kmipkit.TextID(id)},
+					&kmipkit.ObtainLeaseResponse{}) {
+				return false
+			}
 			return s.failWrong("Get Attributes does not return the attribute")
 		}
 		s.note("the server's value: %s", itemLine(attribute))
@@ -819,6 +884,11 @@ func setByTheServer(s *session) {
 // not exist.
 func rotateNameAsText(s *session) bool {
 	const value = "kmipkit-interop-rotated"
+	if s.version() == kmipkit.Version20 {
+		s.setFailure(outcome{kind: outcomeNotInVersion,
+			text: "not in this version: Rotate Name does not exist in KMIP 2.0"})
+		return false
+	}
 	created := &kmipkit.CreateResponse{}
 	if !s.send("Create", &kmipkit.CreateRequest{
 		ObjectType: kmipkit.ObjectTypeSymmetricKey,
