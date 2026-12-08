@@ -1,0 +1,117 @@
+# kmipkit-verify-go
+
+The verification battery of KMIPKit, written in Go with the Go package
+(`bindings/go`). It is the counterpart of `verifications/rust` and
+`verifications/c`: the same command line, the same claims files
+(`verifications/claims`), the same catalogue of checks and the same report,
+so that the reports of one server can be compared line by line. What the
+battery is and how to read its report is in [`../README.md`](../README.md).
+
+Its second purpose is to prove the Go package: every check the Rust battery
+makes with the Rust API is made here with the package's types and methods.
+
+## Building
+
+It is a module of its own, which uses the package of this repository
+(`replace ... => ../../bindings/go` in `go.mod`), so the package is found
+as `bindings/go` finds the C library: with the `kmipkit.pc` that `make` in
+`bindings/go` writes ([`docs/go.md`](../../docs/go.md#building-and-linking)).
+
+```sh
+make -C bindings/go                                   # the library and .pkgconfig/kmipkit.pc
+export PKG_CONFIG_PATH=$PWD/bindings/go/.pkgconfig
+cd verifications/go && go build -o kmipkit-verify-go .
+```
+
+On macOS, with OpenSSL 3 from Homebrew, its `.pc` files are added:
+
+```sh
+export PKG_CONFIG_PATH=$PWD/bindings/go/.pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig
+```
+
+It needs Go 1.24 or later, a C compiler (cgo), the KMIPKit library and its
+header, and OpenSSL 3 (`libcrypto` and its headers, found with pkg-config).
+Linux and macOS are the targets; Windows, where the C battery does not build
+either, has not been tried.
+
+### Why OpenSSL, and not Go's crypto
+
+The battery computes on its own side, to compare with what the server
+answers: a signature the server makes is verified here, a key the server
+wraps is unwrapped here, a key pair the server generates is checked to be
+one. Go's standard library covers part of that and not the rest: it has no
+Ed448 or X448, no secp256k1, no finite-field Diffie-Hellman (and its DSA is
+deprecated), no
+CCM, XTS or plain ChaCha20, no AES Key Wrap (RFC 3394 and 5649), no CMAC, no
+RIPEMD-160, and does not write PKCS #12. A module outside the standard
+library for each would be several dependencies, each computing its own way.
+OpenSSL does all of it, is what the Rust battery (the `openssl` crate) and
+the C battery compute with, and is already linked by the library under
+test, so the three batteries compute the same thing the same way and their
+reports can be compared line for line. `local.c` holds the OpenSSL code;
+`local.go` the Go side of it. The KMIP client itself is only the Go package.
+
+## Running
+
+```sh
+C=/path/to/certs
+verifications/go/kmipkit-verify-go \
+    --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian \
+    --claims verifications/claims/cosmian-kms-5.30.0.claims \
+    --name cosmian-kms-5.30.0 --output reports
+```
+
+`--help` lists every option; they are those of the Rust battery, and each one
+can also come from the environment (`KMIPKIT_INTEROP_<OPTION>`). The report is
+written to `<output>/<name>-results.md`. The program ends with 0 when the
+battery ran, whatever the server answered, and with an error when it could not
+run (wrong options, no connection). It removes every object it creates.
+
+## The sources
+
+| File | What it holds | In Rust |
+|---|---|---|
+| `main.go` | The run: configurations, identification of the server, the report file | `main.rs` |
+| `options.go` | The command line and its environment variables | `options.rs` |
+| `claims.go` | The claims file of a server | `claims.rs` |
+| `catalogue.go` | The tables of the report and their rows | `catalogue.rs` |
+| `harness.go` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `kit.go` | Steps many checks share: create, register, read, compare | `kit.rs` |
+| `local.go`, `local.c`, `local.h` | Cryptography on this side, with OpenSSL | `local.rs` |
+| `report.go` | The report | `report.rs` |
+| `checks_operations.go` | One check or more for every operation | `checks/operations.rs` |
+| `checks_messages.go` | Batches and the Asynchronous Indicator | `checks/messages.rs` |
+| `checks_objects.go` | Object types, key formats, transparent keys | `checks/objects.rs` |
+| `checks_algorithms.go` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
+| `checks_attributes.go` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+
+A check is a function `func(s *session) bool` given to `s.check`. A step
+that fails records why and returns false, and the check returns false in
+turn. `s.send(step, request, response)` sends with the way of the attempt
+(standard or flexible) and records a refusal; objects the check creates are
+tracked by the session and destroyed when the attempt ends. The program
+runs on one OS thread (`runtime.LockOSThread`), because OpenSSL keeps its
+errors per thread.
+
+## Where it differs from the Rust battery
+
+The catalogue is the same, check for check, and so are the outcomes: against
+Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1 over TTLV/TLS, TTLV/HTTPS and
+JSON/HTTPS, the report has the numbers of the Rust and C reports in every
+configuration. Its text is that of the C battery's report, line for line,
+but for the dates and random bytes the server returns; with the Rust one it
+differs where the C battery's does, because both are on the C ABI:
+
+- **A message that is not KMIP** (an enumeration name the library does not
+  know, over JSON) is reported as a library error; the Rust battery calls it
+  a transport error.
+- **Notes that print a value** show it as the library describes it
+  (`State: Active`), not as Rust's `Debug` does (`State(Known(Active))`).
+- **A request of a later version** names the field the library refuses
+  (`Constraint does not exist in KMIP 2.0`), where Rust names the structure
+  (`Constraints`).
+- **A batch.** Adding a request to a batch cannot fail in Go (a batch is Go
+  values until it is sent), so a request the library cannot write is
+  refused when the batch is sent; the step and the outcome are the same.

@@ -1,0 +1,16 @@
+# The servers the Python tests run against: the fake KMIP server of the Rust
+# tests (crates/kmipkit/tests), on the loopback interface. Not a member of the
+# workspace: it is built by the tests themselves (tests/conftest.py), into
+# bindings/python/target.
+[package]
+name = "kmipkit-python-test-server"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kmipkit = { path = "../../../../crates/kmipkit" }
+openssl = "0.10"
+
+# Its own workspace, so that the repository's does not claim it.
+[workspace]

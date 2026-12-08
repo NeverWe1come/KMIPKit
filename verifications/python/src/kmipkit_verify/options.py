@@ -1,0 +1,140 @@
+"""The options of a run: flags on the command line, or the same names in the
+environment (`--tls-port` is `KMIPKIT_INTEROP_TLS_PORT`). A flag wins.
+
+The counterpart of verifications/c/options.c and verifications/rust/src/options.rs.
+"""
+
+from __future__ import annotations
+
+import os
+
+PROGRAM = "kmipkit-verify-python"
+
+# Every option, in the order --help lists them: its flag, the placeholder of
+# its value (empty for a switch) and what it is for.
+FLAGS: tuple[tuple[str, str, str], ...] = (
+    ("host", "HOST", "The server. The only option that is required."),
+    (
+        "transports",
+        "LIST",
+        "How to talk to it, separated by commas: ttlv-tls, ttlv-https, json-https, xml-https. "
+        "Every check runs once over each. Default: ttlv-tls.",
+    ),
+    (
+        "versions",
+        "LIST",
+        "The KMIP versions to verify, separated by commas: 2.0, 2.1, 3.0. Default: those of "
+        "them the server lists in Discover Versions.",
+    ),
+    ("tls-port", "PORT", "The port of KMIP over TLS. Default: 5696."),
+    ("https-port", "PORT", "The port of KMIP over HTTPS. Default: 9998."),
+    ("https-path", "PATH", "The path of KMIP over HTTPS. Default: /kmip."),
+    ("ca", "FILE", "The CA certificates the server is verified with (PEM)."),
+    ("cert", "FILE", "The client certificate (PEM), with --key."),
+    ("key", "FILE", "The client private key (PEM), with --cert."),
+    ("pkcs12", "FILE", "The client certificate and key as a PKCS#12 archive."),
+    ("pkcs12-password", "TEXT", "The password of the PKCS#12 archive."),
+    ("server-name", "NAME", "The name the server certificate is checked against."),
+    ("cipher-list", "LIST", "The TLS 1.2 cipher suites, as OpenSSL names them."),
+    ("insecure", "", "Do not verify the server certificate."),
+    (
+        "timeout",
+        "SECONDS",
+        "How long to wait for the server in each read and write. Default: 30.",
+    ),
+    ("username", "TEXT", "A Username and Password credential for every request."),
+    ("password", "TEXT", "Its password. Better in the environment than as a flag."),
+    (
+        "vendor",
+        "NAME",
+        "The product, if KMIPKit knows what it adds to KMIP (cosmian). Its own items are "
+        "written by name in the flexible way, and the checks of its extensions run.",
+    ),
+    (
+        "claims",
+        "FILE",
+        "What the server's documentation says it supports, to compare with what is measured "
+        "(see verifications/claims for the format).",
+    ),
+    (
+        "name",
+        "NAME",
+        "The name of the report file. Default: the server's name and version from Query.",
+    ),
+    ("output", "DIR", "Where the report is written. Default: the current directory."),
+    ("only", "TEXT", "Run only the rows whose name contains this. No report is written."),
+    ("verbose", "", "Print the checks that pass too."),
+    ("help", "", "Print this."),
+)
+
+_SWITCHES = {name for name, value, _ in FLAGS if not value}
+_NAMES = {name for name, _, _ in FLAGS}
+
+# The values given on the command line.
+_given: dict[str, str] = {}
+
+
+class OptionError(Exception):
+    """What is wrong in the command line or the options."""
+
+
+def parse(arguments: list[str]) -> None:
+    """Reads the command line (without the program name)."""
+    _given.clear()
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        index += 1
+        if not argument.startswith("--"):
+            raise OptionError(f"{argument}: options start with --")
+        body = argument[2:]
+        name, equals, rest = body.partition("=")
+        if name not in _NAMES:
+            raise OptionError(f"--{name}: no such option")
+        if name in _SWITCHES:
+            value = "yes"
+        elif equals:
+            value = rest
+        elif index < len(arguments):
+            value = arguments[index]
+            index += 1
+        else:
+            raise OptionError(f"--{name} needs a value")
+        _given[name] = value
+
+
+def option(name: str) -> str | None:
+    """The value of an option, from its flag or from the environment. None if
+    it is not set or is empty."""
+    if name not in _NAMES:
+        return None
+    value = _given.get(name)
+    if value is None:
+        value = os.environ.get("KMIPKIT_INTEROP_" + name.upper().replace("-", "_"))
+    return value or None
+
+
+def option_list(name: str) -> list[str] | None:
+    """The items of an option that is a list separated by commas; None if the
+    option is not set."""
+    value = option(name)
+    if value is None:
+        return None
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def usage() -> str:
+    """The text of --help."""
+    lines = [
+        f"{PROGRAM}: tries everything KMIP defines against a server and writes what it "
+        "found as a report.\n\n"
+        f"Usage: {PROGRAM} --host HOST [options]\n\n"
+        "Every option can also be given in the environment: --tls-port is "
+        "KMIPKIT_INTEROP_TLS_PORT.\n\n"
+    ]
+    for name, value, help_text in FLAGS:
+        if value:
+            lines.append(f"  --{name} {value}\n      {help_text}\n")
+        else:
+            lines.append(f"  --{name}\n      {help_text}\n")
+    return "".join(lines)

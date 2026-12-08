@@ -1,0 +1,411 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+
+import java.lang.foreign.MemorySegment;
+import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/**
+ * A connection to a KMIP server ({@code kmip_client} in C), or one lent by a
+ * {@link Pool}.
+ *
+ * <pre>{@code
+ * try (Client client = Client.connect(options)) {
+ *     CreateResponse created = client.create(new CreateRequest()
+ *         .objectType(ObjectType.SYMMETRIC_KEY)
+ *         .attributes(attributes));
+ *     System.out.println("created " + created.uniqueIdentifier());
+ * }
+ * }</pre>
+ *
+ * <p>Every operation of KMIP is a method ({@link Operations}), which is
+ * {@link #send(Request)} with the request of that operation. A failure is a
+ * {@link KmipException} that says what kind it was.
+ *
+ * <p>A client is for one thread at a time; used by several, each call waits
+ * for the one before to end. For several threads, a {@link Pool}. Closing it
+ * closes the connection, or gives it back to its pool; a client lost without
+ * being closed is closed by the garbage collector, some time later.
+ */
+public final class Client implements Operations, AutoCloseable {
+    private final Handle handle;
+    private final ReentrantLock lock = new ReentrantLock();
+    /** The number the trace function is registered with, or NULL. */
+    private MemorySegment traceUser;
+    private final Pool pool;
+
+    private Client(MemorySegment pointer, MemorySegment traceUser, Pool pool) {
+        this.traceUser = traceUser;
+        this.pool = pool;
+        // What the cleaner runs must not refer to this client; it keeps the
+        // pool, which must outlive the clients it lent.
+        Holder holder = new Holder(traceUser);
+        this.handle = new Handle(this, pointer, freed -> {
+            Native.kmip_client_free(freed);
+            holder.release();
+        }, pool);
+        this.holder = holder;
+    }
+
+    /** The trace registration the cleaner releases, which may change. */
+    private static final class Holder {
+        private volatile MemorySegment traceUser;
+
+        Holder(MemorySegment traceUser) {
+            this.traceUser = traceUser;
+        }
+
+        void release() {
+            if (!traceUser.equals(MemorySegment.NULL)) {
+                Upcalls.unregister(traceUser);
+            }
+        }
+    }
+
+    private final Holder holder;
+
+    /**
+     * Connects to a server: TLS, and unless the options name one version,
+     * the agreement on the version of KMIP.
+     *
+     * @param options where and how
+     * @return the connection
+     * @throws KmipException if it cannot connect
+     */
+    public static Client connect(ClientOptions options) {
+        Consumer<Event> trace = options.trace();
+        MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            int status = Native.kmip_connect(options.write(marshal, user), out, error);
+            KmipException.check(status, error);
+            return new Client(out.get(ADDRESS, 0), user, null);
+        } catch (RuntimeException failure) {
+            if (!user.equals(MemorySegment.NULL)) {
+                Upcalls.unregister(user);
+            }
+            throw failure;
+        }
+    }
+
+    /**
+     * A client over a transport of the caller instead of TLS: a tunnel, a test
+     * double.
+     *
+     * @param transport what carries the messages
+     * @param version the version of KMIP to speak, or null to ask the server
+     * @return the client, which closes the transport when it is closed
+     * @throws KmipException if the version cannot be agreed
+     */
+    public static Client over(Transport transport, KmipVersion version) {
+        Objects.requireNonNull(transport, "transport");
+        MemorySegment user = Upcalls.register(transport);
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment structure = marshal.allocate(Structs.KMIP_TRANSPORT);
+            structure.set(ADDRESS, Layouts.offset(Structs.KMIP_TRANSPORT, "user"), user);
+            structure.set(ADDRESS, Layouts.offset(Structs.KMIP_TRANSPORT, "exchange"),
+                Upcalls.Transports.EXCHANGE);
+            structure.set(ADDRESS, Layouts.offset(Structs.KMIP_TRANSPORT, "close"), Upcalls.Transports.CLOSE);
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            int status = Native.kmip_client_over(structure, version == null ? 0 : version.number(), out, error);
+            KmipException.check(status, error);
+            return new Client(out.get(ADDRESS, 0), MemorySegment.NULL, null);
+        } catch (RuntimeException failure) {
+            Upcalls.unregister(user);
+            throw failure;
+        }
+    }
+
+    /** A client a pool lent. */
+    static Client lent(MemorySegment pointer, Pool pool) {
+        return new Client(pointer, MemorySegment.NULL, pool);
+    }
+
+    /** Runs {@code body} with the pointer, one thread at a time. */
+    <T> T with(Supplier<T> body) {
+        lock.lock();
+        try {
+            handle.get("client");
+            return body.get();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    MemorySegment pointer() {
+        return handle.get("client");
+    }
+
+    @Override
+    public <R extends Response> R send(Request<R> request) {
+        return send(request, null);
+    }
+
+    /**
+     * Sends a request with what {@code call} adds to it (the <em>Asynchronous
+     * Indicator</em>, fields of a vendor, values sent as given) and waits for
+     * the answer.
+     *
+     * @param <R> the response of the operation
+     * @param request the request
+     * @param call what it is sent with, or null for nothing more
+     * @return the response
+     * @throws KmipException if it could not be sent, or the server refused it
+     */
+    public <R extends Response> R send(Request<R> request, Call call) {
+        return with(() -> Sending.send(pointer(), request, call));
+    }
+
+    /**
+     * Sends a request and gives the payload of the response as the server sent
+     * it, without reading it: a <em>Response Payload</em> item with its fields.
+     * For a response the library would refuse to read
+     * ({@link ErrorKind#INVALID_RESPONSE}), to see what a server that does not
+     * follow KMIP answered. The request is checked and sent as always, and a
+     * refusal of the server is an error as always.
+     *
+     * @param request the request
+     * @param call what it is sent with, or null
+     * @return the payload
+     * @throws KmipException if it could not be sent, or the server refused it
+     */
+    public Item sendRaw(Request<?> request, Call call) {
+        return with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment out = marshal.pointer();
+                MemorySegment error = marshal.pointer();
+                int status = Native.kmip_send_raw(pointer(), request.operation(), request.write(marshal),
+                    Call.write(marshal, call), out, error);
+                KmipException.check(status, error);
+                return Item.owned(out.get(ADDRESS, 0), "the payload");
+            }
+        });
+    }
+
+    /**
+     * {@link #validateRequest(Request, Call)} without a call.
+     *
+     * @param request the request
+     * @throws KmipException if it would be refused
+     */
+    public void validateRequest(Request<?> request) {
+        validateRequest(request, null);
+    }
+
+    /**
+     * Checks, without sending anything, everything about a request that needs
+     * no server: that it can be written in the version of the connection,
+     * that it uses nothing of a vendor the declared product does not have, and
+     * that it fits in a message. Sending makes the same checks: calling this
+     * first is never necessary.
+     *
+     * @param request the request
+     * @param call what it would be sent with, or null
+     * @throws KmipException if it would be refused
+     */
+    public void validateRequest(Request<?> request, Call call) {
+        with(() -> {
+            Sending.validate((marshal, error) -> Native.kmip_request_validate(
+                pointer(), request.operation(), request.write(marshal), Call.write(marshal, call), error));
+            return null;
+        });
+    }
+
+    /**
+     * {@link #previewRequest(Request, Call)} without a call.
+     *
+     * @param request the request
+     * @return the message as text
+     * @throws KmipException if it would be refused
+     */
+    public String previewRequest(Request<?> request) {
+        return previewRequest(request, null);
+    }
+
+    /**
+     * The whole message {@link #send(Request, Call)} would send, as readable
+     * text without the values that may be secret, after the checks of
+     * {@link #validateRequest}. Nothing is sent.
+     *
+     * @param request the request
+     * @param call what it would be sent with, or null
+     * @return the message as text
+     * @throws KmipException if it would be refused
+     */
+    public String previewRequest(Request<?> request, Call call) {
+        return with(() -> Sending.preview((marshal, text, error) -> Native.kmip_request_preview(
+            pointer(), request.operation(), request.write(marshal), Call.write(marshal, call), text, error)));
+    }
+
+    /**
+     * The version of KMIP the client speaks.
+     *
+     * @return the version
+     */
+    public KmipVersion version() {
+        return with(() -> KmipVersion.of(Native.kmip_client_version(pointer())));
+    }
+
+    /**
+     * Adds a credential sent with every request from now on: a
+     * <em>Credential</em> structure (the options cover user and password; this
+     * covers the rest: device, attestation, ticket...).
+     *
+     * @param credential the <em>Credential</em> item
+     * @throws KmipException if it is not one
+     */
+    public void addCredential(Item credential) {
+        with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_add_credential(
+                    pointer(), marshal.cItem(credential), error), error);
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Tells the client one more product the server is.
+     *
+     * @param vendor the product
+     * @throws KmipException if the library does not know it
+     */
+    public void addVendor(Vendor vendor) {
+        with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_add_vendor(pointer(), vendor.write(marshal), error), error);
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Changes what the client does with attributes it cannot read.
+     *
+     * @param what what to do
+     */
+    public void setUnreadableAttributes(UnreadableAttributes what) {
+        with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_set_unreadable_attributes(
+                    pointer(), what.number(), error), error);
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Sets the function told what the client does from now on.
+     *
+     * @param trace the function, or null for none
+     */
+    public void setTrace(Consumer<Event> trace) {
+        with(() -> {
+            MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_set_trace(pointer(),
+                    trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, user, error), error);
+            } catch (RuntimeException failure) {
+                if (!user.equals(MemorySegment.NULL)) {
+                    Upcalls.unregister(user);
+                }
+                throw failure;
+            }
+            if (!traceUser.equals(MemorySegment.NULL)) {
+                Upcalls.unregister(traceUser);
+            }
+            traceUser = user;
+            holder.traceUser = user;
+            return null;
+        });
+    }
+
+    /**
+     * An empty batch for this client: several operations in one message.
+     *
+     * @return the batch, to close when done
+     */
+    public Batch batch() {
+        return with(() -> new Batch(Native.kmip_batch_new(pointer()), this, null));
+    }
+
+    /**
+     * Exchanges roles with the server (<em>Set Endpoint Role</em>) and answers
+     * what it sends over this same connection with {@code handler}, until it
+     * closes the connection or gives the roles back.
+     *
+     * @param handler what to answer
+     * @return how it ended
+     * @throws KmipException if it could not serve
+     */
+    public ServeEnd serve(Handler handler) {
+        return with(() -> handler.serve((structure, how, error) ->
+            Native.kmip_client_serve(pointer(), structure, how, error)));
+    }
+
+    /**
+     * The key (or secret) of an object of a response as bytes: what is inside
+     * the <em>Key Material</em> of a Symmetric Key, a Secret Data, a key in
+     * PKCS #8... as long as it is not wrapped.
+     *
+     * @param object the object ({@link GetResponse#object()})
+     * @return a copy of the bytes
+     * @throws KmipException if the object has no such bytes
+     */
+    public byte[] keyBytes(Item object) {
+        return Kmip.objectKeyBytes(object, version());
+    }
+
+    /**
+     * The identifier of an object inside a structure built by hand, in the
+     * type the version of this client gives it
+     * ({@link Item#uniqueIdentifier(int, String, KmipVersion)}).
+     *
+     * @param tag its tag
+     * @param text the identifier
+     * @return the item
+     */
+    public Item uniqueIdentifier(int tag, String text) {
+        return Item.uniqueIdentifier(tag, text, version());
+    }
+
+    /**
+     * Whether it is closed.
+     *
+     * @return whether it is closed
+     */
+    public boolean isClosed() {
+        return handle.isClosed();
+    }
+
+    /**
+     * Closes the connection, or gives it back to its pool. Waits for a call
+     * another thread is making with it. Closing twice does nothing.
+     */
+    @Override
+    public void close() {
+        lock.lock();
+        try {
+            handle.close();
+        } finally {
+            lock.unlock();
+        }
+        if (pool != null) {
+            pool.returned(this);
+        }
+    }
+
+    @Override
+    public String toString() {
+        return handle.isClosed() ? "Client[closed]" : "Client[" + version() + "]";
+    }
+}

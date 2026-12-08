@@ -1,0 +1,111 @@
+# kmipkit-verify-java
+
+The verification battery of KMIPKit, written in Java on the Java binding
+(`bindings/java`). It is the counterpart of `verifications/rust` and
+`verifications/c`: the same command line, the same claims files
+(`verifications/claims`), the same catalogue of checks and the same report, so
+that the reports of one server can be compared line by line. What the battery
+is and how to read its report is in [`../README.md`](../README.md).
+
+Its second purpose is to prove the Java binding: every check the Rust battery
+makes with the Rust API is made here with the binding.
+
+## Building
+
+```sh
+cargo build -p kmipkit-ffi                                   # the library, in target/debug
+mvn -B -f bindings/java/pom.xml install -DskipTests          # the binding, into the local Maven repository
+mvn -B -f verifications/java/pom.xml package                 # target/kmipkit-verify.jar
+```
+
+Java 22 or later. The jar has the binding inside (maven-shade-plugin), so it
+runs from anywhere with nothing next to it but the C library; its manifest
+allows native access.
+
+## Running
+
+```sh
+C=/path/to/certs
+java -Dkmipkit.library.path=target/debug/libkmipkit_c.so \
+    -jar verifications/java/target/kmipkit-verify.jar \
+    --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian \
+    --claims verifications/claims/cosmian-kms-5.30.0.claims \
+    --name cosmian-kms-5.30.0 --output reports
+```
+
+`--help` lists every option; they are those of the Rust battery, and each one
+can also come from the environment (`KMIPKIT_INTEROP_<OPTION>`). The report is
+written to `<output>/<name>-results.md`. The program ends with 0 when the
+battery ran, whatever the server answered, and with 1 when it could not run
+(wrong options, no connection) or left objects on the server.
+
+## The sources
+
+In `src/main/java/io/github/kmipkit/verify`:
+
+| File | What it holds | In Rust |
+|---|---|---|
+| `Main.java` | The run: configurations, identification of the server, the report file | `main.rs` |
+| `Options.java` | The command line and its environment variables | `options.rs` |
+| `Claims.java` | The claims file of a server | `claims.rs` |
+| `Catalogue.java` | The tables of the report and their rows | `catalogue.rs` |
+| `Session.java`, `Outcome.java`, `Fail.java`, `Record.java`, `Transport.java`, `Config.java`, `Way.java`, `Area.java` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `Kit.java` | Steps many checks share: create, register, read, compare | `kit.rs` |
+| `Local.java`, `Ec.java`, `Der.java` | Cryptography on this side | `local.rs` |
+| `Report.java` | The report | `report.rs` |
+| `checks/Operations.java` | One check or more for every operation | `checks/operations.rs` |
+| `checks/Messages.java` | Batches and the Asynchronous Indicator | `checks/messages.rs` |
+| `checks/Objects.java` | Object types, key formats, transparent keys | `checks/objects.rs` |
+| `checks/Algorithms.java` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
+| `checks/Attributes.java` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+
+A check is a `Session.Body` given to `session.check(area, row, variant,
+sent, body)`; the first `Fail` it throws is its outcome. The objects it
+creates are tracked by the session and revoked and destroyed when it ends.
+
+## Cryptography on this side
+
+The battery computes on its own side what it compares with the server's
+answers (a signature the server makes is verified here, a key it wraps is
+unwrapped here). The Rust battery uses OpenSSL; this one uses the JDK (JCA)
+for everything it has: hashes, HMAC, AES in GCM, CBC, ECB, CTR, CFB and OFB,
+ChaCha20 and ChaCha20-Poly1305, 3DES, AES key wrap (RFC 3394 and 5649), RSA
+(PKCS #1 v1.5, OAEP, PSS signing), DSA, EdDSA, X25519, PKCS #12.
+
+What the JDK lacks is written here, small and checked against the test
+vectors of its standard, rather than adding a dependency:
+
+- AES-CMAC, AES-XTS and AES-CCM: the JDK has none of them.
+- PBKDF2 over any bytes (the JDK takes the password as characters) and HKDF
+  (the JDK's key derivation API is newer than Java 22).
+- RSA-PSS verification with any salt length, as OpenSSL's "auto" does (the
+  JDK checks one salt length given in advance), and the primes of an RSA key
+  from n, e and d.
+- Elliptic curves P-256, P-384, P-521 and secp256k1 (`Ec.java`): the JDK
+  dropped secp256k1, and one implementation keeps the handling of EC keys
+  the same for all four. It is not constant-time: it computes only with
+  public keys and the battery's own throwaway keys.
+- DER, X.509 certificates and PKCS #10 requests (`Der.java`): the JDK reads
+  certificates but cannot build them.
+
+## Where it differs from the Rust battery
+
+The catalogue is the same, check for check, and so are the outcomes: against
+Cosmian KMS 5.30.0 the three reports have the same numbers in every
+configuration. Like the C battery, it says a few things differently from the
+Rust one, because the C ABI under the binding gives them differently:
+
+- **A message that is not KMIP** (an enumeration name the library does not
+  know, over JSON) is reported as a library error; the Rust battery calls it a
+  transport error.
+- **Notes that print a value** show it as the ABI describes it
+  (`State: Active`), not as Rust's `Debug` does (`State(Known(Active))`).
+- **The name of a tag in a "not in this version" note** is the one the C
+  ABI's check gives (`Constraint does not exist in KMIP 2.0`; Rust:
+  `Constraints`).
+
+Against the C battery's report, the Java one differs only in the values the
+server makes anew each run (dates, random bytes) and the line that names the
+program.

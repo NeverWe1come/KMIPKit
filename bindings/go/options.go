@@ -1,0 +1,350 @@
+package kmipkit
+
+/*
+#include "kmipkit.h"
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"runtime/cgo"
+	"strconv"
+	"time"
+)
+
+// Version is a version of KMIP.
+type Version uint32
+
+// The versions of KMIP the library speaks.
+const (
+	// Version20 is KMIP 2.0.
+	Version20 Version = C.KMIP_VERSION_2_0
+	// Version21 is KMIP 2.1.
+	Version21 Version = C.KMIP_VERSION_2_1
+	// Version30 is KMIP 3.0.
+	Version30 Version = C.KMIP_VERSION_3_0
+)
+
+// String is "2.1".
+func (v Version) String() string {
+	return strconv.Itoa(int(v>>8)) + "." + strconv.Itoa(int(v&0xFF))
+}
+
+// TLSVersion is the oldest version of TLS accepted.
+type TLSVersion uint32
+
+// The versions of TLS.
+const (
+	// TLS12 is TLS 1.2 (the default).
+	TLS12 TLSVersion = C.KMIP_TLS_1_2
+	// TLS13 is TLS 1.3.
+	TLS13 TLSVersion = C.KMIP_TLS_1_3
+)
+
+// ExtensionNames says how a vendor's tags and values are written in JSON
+// and XML.
+type ExtensionNames uint32
+
+// How a vendor's items are written. 0 is the default, ExtensionNamesHexadecimal.
+const (
+	// ExtensionNamesByName writes them by name.
+	ExtensionNamesByName ExtensionNames = C.KMIP_EXTENSION_NAMES_BY_NAME
+	// ExtensionNamesHexadecimal writes them as numbers, as the profiles say.
+	ExtensionNamesHexadecimal ExtensionNames = C.KMIP_EXTENSION_NAMES_HEXADECIMAL
+)
+
+// EnumerationNames says how enumeration values are written in JSON and XML.
+type EnumerationNames uint32
+
+// How enumeration values are written. 0 is the default, EnumerationNamesByName.
+const (
+	// EnumerationNamesByName writes them by name.
+	EnumerationNamesByName EnumerationNames = C.KMIP_ENUMERATION_NAMES_BY_NAME
+	// EnumerationNamesHexadecimal writes them as numbers.
+	EnumerationNamesHexadecimal EnumerationNames = C.KMIP_ENUMERATION_NAMES_HEXADECIMAL
+)
+
+// UnreadableAttributes says what the client does with an attribute of a
+// response it cannot read.
+type UnreadableAttributes uint32
+
+// What to do with an attribute that cannot be read. 0 is the default,
+// UnreadableAttributesFail.
+const (
+	// UnreadableAttributesFail makes the response an error.
+	UnreadableAttributesFail UnreadableAttributes = C.KMIP_UNREADABLE_ATTRIBUTES_FAIL
+	// UnreadableAttributesKeep sets them apart in UnreadAttributes and reads
+	// the rest.
+	UnreadableAttributesKeep UnreadableAttributes = C.KMIP_UNREADABLE_ATTRIBUTES_KEEP
+)
+
+// ConnectionMode says whether a connection is kept between requests.
+type ConnectionMode uint32
+
+// The ways to connect. 0 is the default, ConnectionPersistent.
+const (
+	// ConnectionPersistent keeps one connection open between requests.
+	ConnectionPersistent ConnectionMode = C.KMIP_CONNECTION_PERSISTENT
+	// ConnectionPerRequest opens a new connection for each request.
+	ConnectionPerRequest ConnectionMode = C.KMIP_CONNECTION_PER_REQUEST
+)
+
+// Retry says when a request is sent again after the connection failed.
+type Retry struct {
+	// Attempts is how many times more, at most. 0: never.
+	Attempts uint32
+	// Delay is how long to wait before the first.
+	Delay time.Duration
+	// Backoff is by how much the wait is multiplied each time. 0: 2.
+	Backoff uint32
+	// MaxDelay is the longest wait. 0: 30 s.
+	MaxDelay time.Duration
+	// Also are operations to repeat besides the ones that only read.
+	Also []Operation
+}
+
+// Vendor is a product of a vendor the server is, so that its extensions
+// have names.
+type Vendor struct {
+	// Product is the product: "Cosmian KMS", or its first word.
+	Product string
+	// Versioned says whether the version below is given.
+	Versioned bool
+	// Major, Minor and Patch are the version of the product.
+	Major, Minor, Patch uint16
+}
+
+// EventKind is what a client did.
+type EventKind uint32
+
+// What a client does.
+const (
+	// EventRequest: the client sent a request.
+	EventRequest EventKind = C.KMIP_EVENT_REQUEST
+	// EventResponse: the client received a response.
+	EventResponse EventKind = C.KMIP_EVENT_RESPONSE
+	// EventReconnecting: the client connects again.
+	EventReconnecting EventKind = C.KMIP_EVENT_RECONNECTING
+	// EventRetrying: the client sends a request again.
+	EventRetrying EventKind = C.KMIP_EVENT_RETRYING
+	// EventFailed: an operation failed.
+	EventFailed EventKind = C.KMIP_EVENT_FAILED
+)
+
+// Event is what a client does, told to the trace function.
+type Event struct {
+	// Kind is what happened.
+	Kind EventKind
+	// Text is the event in one line, for a log.
+	Text string
+	// Message is the message sent or received, as text for a person, with
+	// the secrets masked (EventRequest, EventResponse).
+	Message string
+	// Elapsed is how long the server took (EventResponse).
+	Elapsed time.Duration
+	// Host and Port are where it connects again (EventReconnecting).
+	Host string
+	Port uint16
+	// Attempt is which attempt this is and Attempts how many there may be
+	// (EventRetrying).
+	Attempt, Attempts uint32
+	// Error is the error (EventRetrying, EventFailed).
+	Error string
+	// Hint says what may fix it (EventFailed).
+	Hint string
+}
+
+// Options is everything that can be said of a connection. Only Host is
+// required: what is zero is the default of the library
+// (docs/configuration.md).
+type Options struct {
+	// Host is the server.
+	Host string
+	// Port is its port. 0: 5696.
+	Port uint16
+	// CAFile is a file with the CA certificates to trust, in PEM.
+	CAFile string
+	// CAPEM is the same, in memory.
+	CAPEM []byte
+	// CertificateFile is the client's certificate (and its chain), a PEM file.
+	CertificateFile string
+	// KeyFile is the client's private key, a PEM file.
+	KeyFile string
+	// CertificatePEM is the client's certificate, in memory.
+	CertificatePEM []byte
+	// KeyPEM is the client's private key, in memory.
+	KeyPEM Secret
+	// PKCS12 is the client's certificate and key as a PKCS #12 archive.
+	PKCS12 Secret
+	// PKCS12Password is the password of the archive.
+	PKCS12Password string
+	// ServerName is the name the server's certificate must have, if not Host.
+	ServerName string
+	// InsecureSkipVerification does not verify the server's certificate.
+	// For tests only.
+	InsecureSkipVerification bool
+	// CipherList are the TLS 1.2 ciphers, in OpenSSL's syntax.
+	CipherList string
+	// CipherSuites are the TLS 1.3 cipher suites, in OpenSSL's syntax.
+	CipherSuites string
+	// MinimumTLSVersion is the oldest TLS accepted. 0: TLS 1.2.
+	MinimumTLSVersion TLSVersion
+	// HTTPS sends the messages in HTTPS POST requests instead of over TLS.
+	HTTPS bool
+	// HTTPSPath is the path of those requests. "": /kmip.
+	HTTPSPath string
+	// Encoding is TTLV, JSON or XML. 0: TTLV.
+	Encoding Encoding
+	// Versions are the versions of KMIP to accept. One: that one, without
+	// asking the server. None: the newest both have.
+	Versions []Version
+	// Timeout is how long to wait for an answer. 0: the default; negative:
+	// for ever.
+	Timeout time.Duration
+	// ConnectTimeout is how long to wait for the connection. 0: the
+	// default; negative: for ever.
+	ConnectTimeout time.Duration
+	// MaxMessageSize is the largest message accepted, in bytes. 0: the
+	// default.
+	MaxMessageSize int
+	// MaxDepth is the deepest nesting accepted. 0: the default.
+	MaxDepth int
+	// PoolWait is how long a pool makes a caller wait for a connection. 0:
+	// the default; negative: for ever.
+	PoolWait time.Duration
+	// Username is the Username of a credential sent with every request.
+	Username string
+	// Password is its Password.
+	Password string
+	// Vendors are the products the server is.
+	Vendors []Vendor
+	// ExtensionNames says how a vendor's items are written in JSON and XML.
+	ExtensionNames ExtensionNames
+	// EnumerationNames says how enumeration values are written.
+	EnumerationNames EnumerationNames
+	// UnreadableAttributes says what to do with an attribute that cannot
+	// be read.
+	UnreadableAttributes UnreadableAttributes
+	// Retry says when to send again. Nil: once, the operations that only
+	// read.
+	Retry *Retry
+	// Connection says whether a connection is kept between requests.
+	Connection ConnectionMode
+	// Trace is told what the client does, on the goroutine that uses the
+	// client (for a pool, the one that uses the connection; for an
+	// asynchronous pool, the thread of the pool). It must not use the
+	// client.
+	Trace func(Event)
+}
+
+// milliseconds is a duration as the library takes it: 0 the default,
+// negative for ever, and anything else at least one millisecond.
+func milliseconds(d time.Duration) C.int64_t {
+	switch {
+	case d < 0:
+		return -1
+	case d == 0:
+		return 0
+	case d < time.Millisecond:
+		return 1
+	}
+	return C.int64_t(d.Milliseconds())
+}
+
+func (a *arena) vendor(vendor Vendor) C.kmip_vendor {
+	return C.kmip_vendor{
+		product:   a.cText(vendor.Product),
+		versioned: C.bool(vendor.Versioned),
+		major:     C.uint16_t(vendor.Major),
+		minor:     C.uint16_t(vendor.Minor),
+		patch:     C.uint16_t(vendor.Patch),
+	}
+}
+
+// options writes the options into C memory. trace is the handle of the
+// trace function, made here if there is one: the caller keeps it as long as
+// what is made with the options lives, and deletes it then.
+func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
+	c := (*C.kmip_options)(a.alloc(C.sizeof_kmip_options))
+	c.size = C.sizeof_kmip_options
+	if options == nil {
+		a.fail(argumentError("no options"))
+		return c, 0
+	}
+	c.host = a.cTextOrNil(options.Host)
+	c.port = C.uint16_t(options.Port)
+	c.ca_file = a.cTextOrNil(options.CAFile)
+	c.ca_pem = a.bytes(options.CAPEM)
+	c.certificate_file = a.cTextOrNil(options.CertificateFile)
+	c.key_file = a.cTextOrNil(options.KeyFile)
+	c.certificate_pem = a.bytes(options.CertificatePEM)
+	c.key_pem = a.bytes(options.KeyPEM)
+	c.pkcs12 = a.bytes(options.PKCS12)
+	c.pkcs12_password = a.cTextOrNil(options.PKCS12Password)
+	c.server_name = a.cTextOrNil(options.ServerName)
+	c.insecure_skip_verification = C.bool(options.InsecureSkipVerification)
+	c.cipher_list = a.cTextOrNil(options.CipherList)
+	c.cipher_suites = a.cTextOrNil(options.CipherSuites)
+	c.minimum_tls_version = C.uint32_t(options.MinimumTLSVersion)
+	c.https = C.bool(options.HTTPS)
+	c.https_path = a.cTextOrNil(options.HTTPSPath)
+	c.encoding = C.uint32_t(options.Encoding)
+	c.versions = u32List(a, options.Versions)
+	c.timeout_ms = milliseconds(options.Timeout)
+	c.connect_timeout_ms = milliseconds(options.ConnectTimeout)
+	c.max_message_size = C.size_t(options.MaxMessageSize)
+	c.max_depth = C.size_t(options.MaxDepth)
+	c.pool_wait_ms = milliseconds(options.PoolWait)
+	c.username = a.cTextOrNil(options.Username)
+	c.password = a.cTextOrNil(options.Password)
+	if options.Vendors != nil {
+		first, vendors := cArray[C.kmip_vendor](a, len(options.Vendors))
+		for n, vendor := range options.Vendors {
+			vendors[n] = a.vendor(vendor)
+		}
+		c.vendors = C.kmip_vendor_list{items: first, count: C.size_t(len(vendors))}
+	}
+	c.extension_names = C.uint32_t(options.ExtensionNames)
+	c.enumeration_names = C.uint32_t(options.EnumerationNames)
+	c.unreadable_attributes = C.uint32_t(options.UnreadableAttributes)
+	if retry := options.Retry; retry != nil {
+		r := (*C.kmip_retry)(a.alloc(C.sizeof_kmip_retry))
+		r.attempts = C.uint32_t(retry.Attempts)
+		r.delay_ms = C.uint64_t(max(retry.Delay.Milliseconds(), 0))
+		r.backoff = C.uint32_t(retry.Backoff)
+		r.max_delay_ms = C.uint64_t(max(retry.MaxDelay.Milliseconds(), 0))
+		r.also = u32List(a, retry.Also)
+		c.retry = r
+	}
+	c.connection = C.uint32_t(options.Connection)
+	var trace cgo.Handle
+	if options.Trace != nil {
+		trace = cgo.NewHandle(options.Trace)
+		c.trace = C.kmip_trace_function(C.kmipkit_go_trace)
+		c.trace_user = C.kmipkit_go_user(C.uintptr_t(trace))
+	}
+	return c, trace
+}
+
+// getEvent copies an event the library lends.
+func getEvent(event *C.kmip_event) Event {
+	return Event{
+		Kind:     EventKind(event.kind),
+		Text:     goText(event.text),
+		Message:  goText(event.message),
+		Elapsed:  time.Duration(event.elapsed_us) * time.Microsecond,
+		Host:     goText(event.host),
+		Port:     uint16(event.port),
+		Attempt:  uint32(event.attempt),
+		Attempts: uint32(event.attempts),
+		Error:    goText(event.error),
+		Hint:     goText(event.hint),
+	}
+}
+
+// deleteHandle deletes a handle that may be zero (none was made).
+func deleteHandle(handle cgo.Handle) {
+	if handle != 0 {
+		handle.Delete()
+	}
+}

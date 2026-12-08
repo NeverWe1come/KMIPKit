@@ -1,0 +1,118 @@
+name: Java
+
+# The Java binding (bindings/java) and the battery written with it
+# (verifications/java). docs/java.md says how they are made and tested.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays: a new JDK, Rust or OpenSSL on the runners can break what no
+    # commit touched.
+    - cron: '47 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: generated code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The generated classes are up to date
+        run: cargo xtask java --check
+
+  test:
+    name: test / ${{ matrix.os }} / Java ${{ matrix.java }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The oldest Java with the Foreign Function & Memory API, and the
+        # current long-term one.
+        java: ['22', '25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      # Windows looks for the DLLs a library needs where the program (java,
+      # the test server) is and in PATH, not next to the library.
+      - name: Put OpenSSL in PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'C:\Program Files\OpenSSL\bin' >> "$GITHUB_PATH"
+      # The tests start the fake servers of the Rust tests with a small
+      # Rust program (bindings/java/test-server), which they build with
+      # cargo; the pom passes the library of target/debug to them.
+      - name: Lint, test, package
+        run: mvn -B -ntp -f bindings/java/pom.xml install
+
+  verifier:
+    name: battery / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      - name: Build the binding and the battery
+        run: |
+          mvn -B -ntp -f bindings/java/pom.xml install -DskipTests
+          mvn -B -ntp -f verifications/java/pom.xml package
+      # There is no KMIP server here: the battery's command line and claims
+      # file are read, and it fails as it must when the server cannot be
+      # reached.
+      - name: Start the battery
+        run: |
+          run() {
+            java --enable-native-access=ALL-UNNAMED \
+              -Dkmipkit.library.path="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so" \
+              -jar verifications/java/target/kmipkit-verify.jar "$@"
+          }
+          run --help
+          if run --host 127.0.0.1 --tls-port 1 --claims verifications/claims/cosmian-kms-5.30.0.claims; then
+            echo "the battery says it ran without a server" >&2
+            exit 1
+          fi

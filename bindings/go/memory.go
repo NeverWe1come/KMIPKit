@@ -1,0 +1,526 @@
+package kmipkit
+
+/*
+#include <stdlib.h>
+#include <string.h>
+#include "kmipkit.h"
+*/
+import "C"
+
+import (
+	"fmt"
+	"strconv"
+	"unsafe"
+)
+
+// An arena holds the C memory of one call: the structures a request is
+// written into, their texts and bytes, the items and lists of attributes.
+// The library only reads them during the call (rule 3 of kmipkit.h), so
+// everything is erased and freed when the call returns. No Go pointer is
+// ever given to C: what C reads is in C memory.
+type arena struct {
+	blocks []block
+	freed  []*C.kmip_item
+	lists  []*C.kmip_attributes
+	// err is the first thing that could not be written: the request is
+	// not sent.
+	err error
+}
+
+type block struct {
+	pointer unsafe.Pointer
+	size    C.size_t
+}
+
+func newArena() *arena { return &arena{} }
+
+// fail keeps the first failure of the conversion.
+func (a *arena) fail(err error) {
+	if a.err == nil {
+		a.err = err
+	}
+}
+
+// alloc is size bytes of zeros, never nil.
+func (a *arena) alloc(size C.size_t) unsafe.Pointer {
+	if size == 0 {
+		size = 1
+	}
+	pointer := C.calloc(1, size)
+	if pointer == nil {
+		panic("kmipkit: out of C memory")
+	}
+	a.blocks = append(a.blocks, block{pointer, size})
+	return pointer
+}
+
+// free erases and frees everything. The memory may hold a key or a
+// password: it is overwritten before it is given back.
+func (a *arena) free() {
+	for _, item := range a.freed {
+		C.kmip_item_free(item)
+	}
+	for _, list := range a.lists {
+		C.kmip_attributes_free(list)
+	}
+	for _, b := range a.blocks {
+		C.memset(b.pointer, 0, b.size)
+		C.free(b.pointer)
+	}
+	*a = arena{}
+}
+
+// cText is a C copy of text, with its zero byte.
+func (a *arena) cText(text string) *C.char {
+	pointer := a.alloc(C.size_t(len(text) + 1))
+	copy(unsafe.Slice((*byte)(pointer), len(text)), text)
+	return (*C.char)(pointer)
+}
+
+// cTextOrNil is nil for "", which the library takes as "not given".
+func (a *arena) cTextOrNil(text string) *C.char {
+	if text == "" {
+		return nil
+	}
+	return a.cText(text)
+}
+
+func (a *arena) text(text string) *C.char { return a.cText(text) }
+
+func (a *arena) optionalText(text *string) *C.char {
+	if text == nil {
+		return nil
+	}
+	return a.cText(*text)
+}
+
+func (a *arena) texts(texts []string) C.kmip_text_list {
+	if texts == nil {
+		return C.kmip_text_list{}
+	}
+	first, array := cArray[*C.char](a, len(texts))
+	for i, text := range texts {
+		array[i] = a.cText(text)
+	}
+	return C.kmip_text_list{items: first, count: C.size_t(len(texts))}
+}
+
+// bytes is nil for nil (absent) and a valid pointer for empty bytes.
+func (a *arena) bytes(data []byte) C.kmip_bytes {
+	if data == nil {
+		return C.kmip_bytes{}
+	}
+	pointer := a.alloc(C.size_t(len(data)))
+	copy(unsafe.Slice((*byte)(pointer), len(data)), data)
+	return C.kmip_bytes{data: (*C.uint8_t)(pointer), len: C.size_t(len(data))}
+}
+
+func (a *arena) bytesList(list [][]byte) C.kmip_bytes_list {
+	if list == nil {
+		return C.kmip_bytes_list{}
+	}
+	first, array := cArray[C.kmip_bytes](a, len(list))
+	for i, data := range list {
+		array[i] = a.bytes(nonNil(data))
+	}
+	return C.kmip_bytes_list{items: first, count: C.size_t(len(list))}
+}
+
+func (a *arena) secrets(list []Secret) C.kmip_bytes_list {
+	if list == nil {
+		return C.kmip_bytes_list{}
+	}
+	plain := make([][]byte, len(list))
+	for i, secret := range list {
+		plain[i] = secret
+	}
+	return a.bytesList(plain)
+}
+
+func (a *arena) id(id ID) C.kmip_id {
+	out := C.kmip_id{kind: C.uint32_t(id.Kind), number: C.int32_t(id.Number)}
+	if id.Kind != IDText || id.Text != "" {
+		out.text = a.cText(id.Text)
+	}
+	return out
+}
+
+func (a *arena) ids(ids []ID) C.kmip_id_list {
+	if ids == nil {
+		return C.kmip_id_list{}
+	}
+	first, array := cArray[C.kmip_id](a, len(ids))
+	for i, id := range ids {
+		array[i] = a.id(id)
+	}
+	return C.kmip_id_list{items: first, count: C.size_t(len(ids))}
+}
+
+func (a *arena) data(data OperationData) C.kmip_data {
+	bytes := a.bytes(data.Bytes)
+	return C.kmip_data{
+		data:   bytes.data,
+		len:    bytes.len,
+		kind:   C.uint32_t(data.Kind),
+		number: C.int32_t(data.Number),
+	}
+}
+
+func (a *arena) optionalBool(value *bool) *C.bool {
+	if value == nil {
+		return nil
+	}
+	pointer := (*C.bool)(a.alloc(C.size_t(unsafe.Sizeof(C.bool(false)))))
+	*pointer = C.bool(*value)
+	return pointer
+}
+
+func (a *arena) optionalInt32(value *int32) *C.int32_t {
+	if value == nil {
+		return nil
+	}
+	pointer := (*C.int32_t)(a.alloc(4))
+	*pointer = C.int32_t(*value)
+	return pointer
+}
+
+func (a *arena) optionalInt64(value *int64) *C.int64_t {
+	if value == nil {
+		return nil
+	}
+	pointer := (*C.int64_t)(a.alloc(8))
+	*pointer = C.int64_t(*value)
+	return pointer
+}
+
+func (a *arena) optionalUint32(value *uint32) *C.uint32_t {
+	if value == nil {
+		return nil
+	}
+	pointer := (*C.uint32_t)(a.alloc(4))
+	*pointer = C.uint32_t(*value)
+	return pointer
+}
+
+// optionalMask is a mask given as a pointer: nil if absent.
+func optionalMask[T ~uint32](a *arena, value *T) *C.uint32_t {
+	if value == nil {
+		return nil
+	}
+	pointer := (*C.uint32_t)(a.alloc(4))
+	*pointer = C.uint32_t(*value)
+	return pointer
+}
+
+// u32List is a list of enumeration values or masks.
+func u32List[T ~uint32](a *arena, values []T) C.kmip_u32_list {
+	if values == nil {
+		return C.kmip_u32_list{}
+	}
+	first, array := cArray[C.uint32_t](a, len(values))
+	for i, value := range values {
+		array[i] = C.uint32_t(value)
+	}
+	return C.kmip_u32_list{items: first, count: C.size_t(len(values))}
+}
+
+// cArray is count zeroed values of a C type in C memory: a pointer to the
+// first (never nil, even for none) and the values as a slice.
+func cArray[T any](a *arena, count int) (*T, []T) {
+	var zero T
+	first := (*T)(a.alloc(C.size_t(count) * C.size_t(unsafe.Sizeof(zero))))
+	return first, unsafe.Slice(first, count)
+}
+
+// ---------------------------------------------------------------------------
+// Reading what the library wrote (into Go memory: nothing is kept)
+// ---------------------------------------------------------------------------
+
+func getBytes(bytes C.kmip_bytes) []byte {
+	if bytes.data == nil {
+		return nil
+	}
+	if bytes.len == 0 {
+		return []byte{}
+	}
+	return C.GoBytes(unsafe.Pointer(bytes.data), C.int(bytes.len))
+}
+
+func getBytesList(list C.kmip_bytes_list) [][]byte {
+	if list.items == nil {
+		return nil
+	}
+	out := make([][]byte, 0, int(list.count))
+	for _, bytes := range unsafe.Slice(list.items, int(list.count)) {
+		out = append(out, getBytes(bytes))
+	}
+	return out
+}
+
+func getSecrets(list C.kmip_bytes_list) []Secret {
+	if list.items == nil {
+		return nil
+	}
+	out := make([]Secret, 0, int(list.count))
+	for _, bytes := range unsafe.Slice(list.items, int(list.count)) {
+		out = append(out, Secret(getBytes(bytes)))
+	}
+	return out
+}
+
+func getText(text *C.char) string { return goText(text) }
+
+func getOptionalText(text *C.char) *string {
+	if text == nil {
+		return nil
+	}
+	value := C.GoString(text)
+	return &value
+}
+
+func getTexts(list C.kmip_text_list) []string {
+	if list.items == nil {
+		return nil
+	}
+	out := make([]string, 0, int(list.count))
+	for _, text := range unsafe.Slice(list.items, int(list.count)) {
+		out = append(out, goText(text))
+	}
+	return out
+}
+
+func getID(id C.kmip_id) ID {
+	return ID{Text: goText(id.text), Kind: IDKind(id.kind), Number: int32(id.number)}
+}
+
+func getIDs(list C.kmip_id_list) []ID {
+	if list.items == nil {
+		return nil
+	}
+	out := make([]ID, 0, int(list.count))
+	for _, id := range unsafe.Slice(list.items, int(list.count)) {
+		out = append(out, getID(id))
+	}
+	return out
+}
+
+func getData(data C.kmip_data) OperationData {
+	return OperationData{
+		Bytes:  Secret(getBytes(C.kmip_bytes{data: data.data, len: data.len})),
+		Kind:   DataKind(data.kind),
+		Number: int32(data.number),
+	}
+}
+
+func getOptionalBool(value *C.bool) *bool {
+	if value == nil {
+		return nil
+	}
+	out := bool(*value)
+	return &out
+}
+
+func getOptionalInt32(value *C.int32_t) *int32 {
+	if value == nil {
+		return nil
+	}
+	out := int32(*value)
+	return &out
+}
+
+func getOptionalInt64(value *C.int64_t) *int64 {
+	if value == nil {
+		return nil
+	}
+	out := int64(*value)
+	return &out
+}
+
+func getOptionalUint32(value *C.uint32_t) *uint32 {
+	if value == nil {
+		return nil
+	}
+	out := uint32(*value)
+	return &out
+}
+
+func getOptionalMask[T ~uint32](value *C.uint32_t) *T {
+	if value == nil {
+		return nil
+	}
+	out := T(*value)
+	return &out
+}
+
+func getU32List[T ~uint32](list C.kmip_u32_list) []T {
+	if list.items == nil {
+		return nil
+	}
+	out := make([]T, 0, int(list.count))
+	for _, value := range unsafe.Slice(list.items, int(list.count)) {
+		out = append(out, T(value))
+	}
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// Values of the fields
+// ---------------------------------------------------------------------------
+
+// Secret is bytes that may be a key, a password or data to protect. It
+// prints as <redacted> whatever the verb, and Wipe overwrites it with zeros.
+// It is a []byte: it is read, sliced and given as one.
+type Secret []byte
+
+// String is "<redacted>": a secret is not printed.
+func (s Secret) String() string { return "<redacted>" }
+
+// GoString is "<redacted>" too, for %#v.
+func (s Secret) GoString() string { return "<redacted>" }
+
+// Format writes "<redacted>" whatever the verb (%x and %d included).
+func (s Secret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("<redacted>")) }
+
+// Wipe overwrites the bytes with zeros.
+func (s Secret) Wipe() { clear(s) }
+
+// IDKind is the form of an identifier.
+type IDKind uint32
+
+// The forms of an identifier.
+const (
+	// IDText is an identifier a server returned: Text.
+	IDText IDKind = C.KMIP_ID_TEXT
+	// IDReference is a Reference (KMIP 3.0): Text.
+	IDReference IDKind = C.KMIP_ID_REFERENCE
+	// IDName is a Name Reference (KMIP 3.0): the Name of the object, Text.
+	IDName IDKind = C.KMIP_ID_NAME
+	// IDPlaceholder is a value of the Unique Identifier enumeration
+	// (ID Placeholder...): Number.
+	IDPlaceholder IDKind = C.KMIP_ID_PLACEHOLDER
+	// IDIndex is the nth identifier of the batch: Number.
+	IDIndex IDKind = C.KMIP_ID_INDEX
+)
+
+// ID is a Unique Identifier: almost always the text a server returned. The
+// zero ID is no identifier at all.
+type ID struct {
+	// Text is the identifier, for the kinds that have one.
+	Text string
+	// Kind is its form.
+	Kind IDKind
+	// Number is the value of the Unique Identifier enumeration
+	// (IDPlaceholder) or the index (IDIndex).
+	Number int32
+}
+
+// TextID is the identifier a server returned.
+func TextID(text string) ID { return ID{Text: text} }
+
+// ReferenceID is a Reference (KMIP 3.0).
+func ReferenceID(text string) ID { return ID{Text: text, Kind: IDReference} }
+
+// NameID is a Name Reference (KMIP 3.0): the object with this Name.
+func NameID(name string) ID { return ID{Text: name, Kind: IDName} }
+
+// PlaceholderID is a value of the Unique Identifier enumeration, as
+// UniqueIdentifierIDPlaceholder: in a batch, the object of an earlier
+// operation.
+func PlaceholderID(value UniqueIdentifier) ID {
+	return ID{Kind: IDPlaceholder, Number: int32(value)}
+}
+
+// IndexID is the nth identifier of the batch.
+func IndexID(index int32) ID { return ID{Kind: IDIndex, Number: index} }
+
+// IsZero reports whether there is no identifier.
+func (id ID) IsZero() bool { return id == ID{} }
+
+// String is the text of the identifier, or its form.
+func (id ID) String() string {
+	switch id.Kind {
+	case IDText, IDReference, IDName:
+		return id.Text
+	case IDPlaceholder:
+		return UniqueIdentifier(uint32(id.Number)).String()
+	case IDIndex:
+		return "index " + strconv.FormatInt(int64(id.Number), 10)
+	}
+	return id.Text
+}
+
+// DataKind is the form of the Data of a cryptographic operation.
+type DataKind uint32
+
+// The forms of Data.
+const (
+	// DataKindBytes is the bytes.
+	DataKindBytes DataKind = C.KMIP_DATA_BYTES
+	// DataKindOutputOf is the output of an earlier operation of the batch:
+	// Number is a value of the Data enumeration.
+	DataKindOutputOf DataKind = C.KMIP_DATA_OUTPUT_OF
+	// DataKindIndex is the nth data of the batch: Number.
+	DataKindIndex DataKind = C.KMIP_DATA_INDEX
+)
+
+// OperationData is the Data of a cryptographic operation: the bytes or, in
+// a batch, data an earlier item of it produced. The zero value is no data.
+type OperationData struct {
+	// Bytes is the data (DataKindBytes); nil is no data.
+	Bytes Secret
+	// Kind is its form.
+	Kind DataKind
+	// Number is the value of the Data enumeration (DataKindOutputOf) or the
+	// index (DataKindIndex).
+	Number int32
+}
+
+// DataBytes is data given as bytes.
+func DataBytes(data []byte) OperationData { return OperationData{Bytes: data} }
+
+// DataOutputOf is the output of an earlier operation of the batch.
+func DataOutputOf(value Data) OperationData {
+	return OperationData{Kind: DataKindOutputOf, Number: int32(value)}
+}
+
+// DataIndex is the nth data of the batch.
+func DataIndex(index int32) OperationData {
+	return OperationData{Kind: DataKindIndex, Number: index}
+}
+
+// Wipe overwrites the bytes with zeros.
+func (d *OperationData) Wipe() { d.Bytes.Wipe() }
+
+// ResponseInfo is what every response has besides its fields.
+type ResponseInfo struct {
+	// RawTTLV is the response message as it arrived, if it was TTLV.
+	RawTTLV Secret
+	// RawJSON is the response message as it arrived, if it was JSON.
+	RawJSON Secret
+	// RawXML is the response message as it arrived, if it was XML.
+	RawXML Secret
+	// Extensions are the fields with a vendor's tag.
+	Extensions []*Item
+	// UnreadAttributes are the attributes the library could not read
+	// (Options.UnreadableAttributes).
+	UnreadAttributes []*Item
+}
+
+// Wipe overwrites the messages and the items with zeros.
+func (r *ResponseInfo) Wipe() {
+	r.RawTTLV.Wipe()
+	r.RawJSON.Wipe()
+	r.RawXML.Wipe()
+	wipeItems(r.Extensions)
+	wipeItems(r.UnreadAttributes)
+}
+
+func getResponseInfo(ttlv, json, xml C.kmip_bytes, extensions, unread C.kmip_item_list) ResponseInfo {
+	return ResponseInfo{
+		RawTTLV:          Secret(getBytes(ttlv)),
+		RawJSON:          Secret(getBytes(json)),
+		RawXML:           Secret(getBytes(xml)),
+		Extensions:       getItems(extensions),
+		UnreadAttributes: getItems(unread),
+	}
+}

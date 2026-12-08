@@ -1,0 +1,252 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.foreign.ValueLayout.ADDRESS;
+
+import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * What the library knows without a connection: the names the specification
+ * gives to tags and values, the vendors it has the extensions of, and the
+ * answer to a server's message for whoever carries the messages.
+ */
+@SuppressWarnings("restricted")
+public final class Kmip {
+    private Kmip() {}
+
+    /**
+     * The version of the library ({@code "0.1.0"}).
+     *
+     * @return the version
+     */
+    public static String libraryVersion() {
+        return Read.cText(Native.kmip_library_version());
+    }
+
+    /**
+     * The name of a status of the library ({@code "KMIP_STATUS_SERVER_ERROR"}).
+     *
+     * @param status the number ({@link ErrorKind#number()})
+     * @return the name
+     */
+    public static String statusName(int status) {
+        return Read.cText(Native.kmip_status_name(status));
+    }
+
+    /**
+     * The name of a tag in the specification ({@code "Unique Identifier"}).
+     *
+     * @param tag the tag ({@link io.github.kmipkit.spec.Tag})
+     * @return the name, or null if the standard does not define it
+     */
+    public static String tagName(int tag) {
+        return Read.cText(Native.kmip_tag_name(tag));
+    }
+
+    /**
+     * The name the specification gives to a value of the enumeration the tag
+     * holds ({@code "Symmetric Key"} for {@code Tag.OBJECT_TYPE} and
+     * {@code ObjectType.SYMMETRIC_KEY}), or to one bit of the mask it holds.
+     *
+     * @param tag the tag that says which enumeration: that of an operation is
+     *     {@code Tag.OPERATION}
+     * @param value the value
+     * @return the name, or null if the tag holds neither or the standard does
+     *     not define the value
+     */
+    public static String valueName(int tag, int value) {
+        return Read.cText(Native.kmip_value_name(tag, value));
+    }
+
+    /**
+     * The bits of a mask by the names the specification gives them, joined
+     * with {@code " | "} ({@code "Encrypt | Decrypt"}); a bit the standard
+     * does not define is written as its number, and no bit at all as
+     * {@code "0"}.
+     *
+     * @param tag which mask ({@code Tag.CRYPTOGRAPHIC_USAGE_MASK}...)
+     * @param bits the mask
+     * @return the text, or null if the tag does not hold a mask
+     */
+    public static String maskDescribe(int tag, int bits) {
+        return Read.ownedText(Native.kmip_mask_describe(tag, bits));
+    }
+
+    /**
+     * Whether the specification of {@code version} defines the tag.
+     *
+     * @param tag the tag
+     * @param version the version
+     * @return whether it does
+     */
+    public static boolean tagInVersion(int tag, KmipVersion version) {
+        return Native.kmip_tag_in_version(tag, version.number());
+    }
+
+    /**
+     * The full name of a product the library has the extensions of
+     * ({@code "Cosmian KMS"} for {@code "cosmian"}).
+     *
+     * @param name a name of the product
+     * @return the full name, or null if it knows none called so
+     */
+    public static String vendorProduct(String name) {
+        try (Marshal marshal = new Marshal()) {
+            return Read.cText(Native.kmip_vendor_product(marshal.cText(Objects.requireNonNull(name, "name"))));
+        }
+    }
+
+    /**
+     * The full names of the products the library has the extensions of.
+     *
+     * @return the names
+     */
+    public static List<String> vendorProducts() {
+        long count = Native.kmip_vendor_product_count();
+        List<String> names = new ArrayList<>();
+        for (long index = 0; index < count; index++) {
+            names.add(Read.cText(Native.kmip_vendor_product_at(index)));
+        }
+        return List.copyOf(names);
+    }
+
+    /**
+     * The number of a tag of a vendor from the name the vendor writes it
+     * with in JSON and XML ({@code vendorTag("Cosmian KMS",
+     * "CertificateAttributes")}). The generated classes of
+     * {@code io.github.kmipkit.vendors} have the same numbers as constants.
+     *
+     * @param product the product
+     * @param name the name of the tag
+     * @return the tag, or 0 if the product or the name is not known
+     */
+    public static int vendorTag(String product, String name) {
+        try (Marshal marshal = new Marshal()) {
+            return Native.kmip_vendor_tag(marshal.cText(product), marshal.cText(name));
+        }
+    }
+
+    /**
+     * The number of a value a vendor adds to the enumeration of the standard
+     * tag {@code tag}, from its name.
+     *
+     * @param product the product
+     * @param tag the tag of the enumeration
+     * @param name the name of the value
+     * @return the value, or 0 if it is not known
+     */
+    public static int vendorValue(String product, int tag, String name) {
+        try (Marshal marshal = new Marshal()) {
+            return Native.kmip_vendor_value(marshal.cText(product), tag, marshal.cText(name));
+        }
+    }
+
+    /**
+     * The key (or secret) of an object as bytes: what is inside the
+     * <em>Key Material</em> of a Symmetric Key, a Secret Data, a key in
+     * PKCS #8... as long as it is not wrapped.
+     *
+     * @param object the object of a response ({@link GetResponse#object()})
+     * @param version the version of the client that got it
+     * @return a copy of the bytes
+     * @throws KmipException if the object has no such bytes
+     */
+    public static byte[] objectKeyBytes(Item object, KmipVersion version) {
+        Objects.requireNonNull(object, "object");
+        MemorySegment pointer = object.toNative();
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment buffer = marshal.allocate(Structs.KMIP_BUFFER);
+            MemorySegment error = marshal.pointer();
+            int status = Native.kmip_object_key_bytes(pointer, version.number(), buffer, error);
+            try {
+                KmipException.check(status, error);
+                return Read.bytes(buffer, 0);
+            } finally {
+                // The key's bytes do not stay in memory the library gave.
+                MemorySegment data = buffer.get(ADDRESS, 0);
+                long length = buffer.get(JAVA_LONG, ADDRESS.byteSize());
+                if (!data.equals(MemorySegment.NULL)) {
+                    data.reinterpret(length).fill((byte) 0);
+                }
+                Native.kmip_buffer_free(buffer);
+            }
+        } finally {
+            Native.kmip_item_free(pointer);
+        }
+    }
+
+    /**
+     * The answer of a client to one message of a server: the response and
+     * the role the client has after it.
+     *
+     * @param reply the response message, in TTLV
+     * @param role the role ({@link io.github.kmipkit.spec.EndpointRole})
+     */
+    public record Reply(byte[] reply, int role) {
+        /**
+         * A reply.
+         *
+         * @param reply the response message, in TTLV
+         * @param role the role
+         */
+        public Reply {
+            reply = Show.copy(reply);
+        }
+
+        /**
+         * The response message.
+         *
+         * @return a copy of it
+         */
+        @Override
+        public byte[] reply() {
+            return reply.clone();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Reply that && java.util.Arrays.equals(reply, that.reply) && role == that.role;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * java.util.Arrays.hashCode(reply) + role;
+        }
+
+        @Override
+        public String toString() {
+            return "Reply[reply=" + Show.value(reply) + ", role=" + role + "]";
+        }
+    }
+
+    /**
+     * The answer to one request message of a server with {@code handler},
+     * for whoever carries the messages on its own.
+     *
+     * @param handler what to answer
+     * @param request the message, in TTLV
+     * @return the response and the role after it
+     * @throws KmipException if it cannot answer
+     */
+    public static Reply respond(Handler handler, byte[] request) {
+        Objects.requireNonNull(request, "request");
+        return handler.with((marshal, structure) -> {
+            MemorySegment message = marshal.allocate(Structs.KMIP_BYTES);
+            marshal.bytes(message, 0, request);
+            MemorySegment reply = marshal.allocate(Structs.KMIP_BUFFER);
+            MemorySegment role = marshal.allocate(JAVA_INT);
+            MemorySegment error = marshal.pointer();
+            int status = Native.kmip_respond(structure, message, reply, role, error);
+            try {
+                KmipException.check(status, error);
+                return new Reply(Read.bytes(reply, 0), role.get(JAVA_INT, 0));
+            } finally {
+                Native.kmip_buffer_free(reply);
+            }
+        });
+    }
+}

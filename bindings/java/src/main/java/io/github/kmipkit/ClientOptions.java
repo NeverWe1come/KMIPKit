@@ -1,0 +1,580 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.foreign.ValueLayout.JAVA_SHORT;
+
+import java.lang.foreign.MemorySegment;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+/**
+ * Everything that can be said of a connection ({@code kmip_options} in C,
+ * docs/configuration.md). Only {@link #host} is required: what is not set is
+ * the default of the library.
+ *
+ * <pre>{@code
+ * ClientOptions options = new ClientOptions()
+ *     .host("kms.example.com")
+ *     .caFile(Path.of("ca.pem"))
+ *     .certificateFile(Path.of("client.pem"))
+ *     .keyFile(Path.of("client.key"));
+ * }</pre>
+ *
+ * <p>The options are read when a client or pool is made; changing them
+ * afterwards changes nothing that exists. {@link #toString()} does not show
+ * the password, the private key or the PKCS #12 archive.
+ */
+public final class ClientOptions {
+    private static final long SIZE = offset("size");
+    private static final long HOST = offset("host");
+    private static final long PORT = offset("port");
+    private static final long CA_FILE = offset("ca_file");
+    private static final long CA_PEM = offset("ca_pem");
+    private static final long CERTIFICATE_FILE = offset("certificate_file");
+    private static final long KEY_FILE = offset("key_file");
+    private static final long CERTIFICATE_PEM = offset("certificate_pem");
+    private static final long KEY_PEM = offset("key_pem");
+    private static final long PKCS12 = offset("pkcs12");
+    private static final long PKCS12_PASSWORD = offset("pkcs12_password");
+    private static final long SERVER_NAME = offset("server_name");
+    private static final long INSECURE = offset("insecure_skip_verification");
+    private static final long CIPHER_LIST = offset("cipher_list");
+    private static final long CIPHER_SUITES = offset("cipher_suites");
+    private static final long MINIMUM_TLS = offset("minimum_tls_version");
+    private static final long HTTPS = offset("https");
+    private static final long HTTPS_PATH = offset("https_path");
+    private static final long ENCODING = offset("encoding");
+    private static final long VERSIONS = offset("versions");
+    private static final long TIMEOUT = offset("timeout_ms");
+    private static final long CONNECT_TIMEOUT = offset("connect_timeout_ms");
+    private static final long MAX_MESSAGE_SIZE = offset("max_message_size");
+    private static final long MAX_DEPTH = offset("max_depth");
+    private static final long POOL_WAIT = offset("pool_wait_ms");
+    private static final long USERNAME = offset("username");
+    private static final long PASSWORD = offset("password");
+    private static final long VENDORS = offset("vendors");
+    private static final long EXTENSION_NAMES = offset("extension_names");
+    private static final long ENUMERATION_NAMES = offset("enumeration_names");
+    private static final long UNREADABLE = offset("unreadable_attributes");
+    private static final long RETRY = offset("retry");
+    private static final long CONNECTION = offset("connection");
+    private static final long TRACE = offset("trace");
+    private static final long TRACE_USER = offset("trace_user");
+
+    private static long offset(String name) {
+        return Layouts.offset(Structs.KMIP_OPTIONS, name);
+    }
+
+    private String host;
+    private int port;
+    private Path caFile;
+    private byte[] caPem;
+    private Path certificateFile;
+    private Path keyFile;
+    private byte[] certificatePem;
+    private byte[] keyPem;
+    private byte[] pkcs12;
+    private String pkcs12Password;
+    private String serverName;
+    private boolean insecureSkipVerification;
+    private String cipherList;
+    private String cipherSuites;
+    private TlsVersion minimumTlsVersion;
+    private boolean https;
+    private String httpsPath;
+    private Encoding encoding;
+    private List<KmipVersion> versions = List.of();
+    private Duration timeout;
+    private Duration connectTimeout;
+    private long maxMessageSize;
+    private long maxDepth;
+    private Duration poolWait;
+    private String username;
+    private String password;
+    private final List<Vendor> vendors = new ArrayList<>();
+    private ExtensionNames extensionNames;
+    private EnumerationNames enumerationNames;
+    private UnreadableAttributes unreadableAttributes;
+    private Retry retry;
+    private ConnectionMode connection;
+    private Consumer<Event> trace;
+
+    /** Options with nothing set: {@link #host} is still to be given. */
+    public ClientOptions() {}
+
+    /**
+     * The server. Required.
+     *
+     * @param host a host name or an address
+     * @return these options
+     */
+    public ClientOptions host(String host) {
+        this.host = host;
+        return this;
+    }
+
+    /**
+     * Its port. Default: 5696.
+     *
+     * @param port the port
+     * @return these options
+     */
+    public ClientOptions port(int port) {
+        if (port < 0 || port > 65535) {
+            throw new IllegalArgumentException("not a port: " + port);
+        }
+        this.port = port;
+        return this;
+    }
+
+    /**
+     * A file with the CA certificates to trust, in PEM. Default: the system's.
+     *
+     * @param file the file
+     * @return these options
+     */
+    public ClientOptions caFile(Path file) {
+        this.caFile = file;
+        return this;
+    }
+
+    /**
+     * The CA certificates to trust, in PEM, in memory.
+     *
+     * @param pem the certificates
+     * @return these options
+     */
+    public ClientOptions caPem(byte[] pem) {
+        this.caPem = pem == null ? null : pem.clone();
+        return this;
+    }
+
+    /**
+     * The client's certificate (and its chain), a PEM file.
+     *
+     * @param file the file
+     * @return these options
+     */
+    public ClientOptions certificateFile(Path file) {
+        this.certificateFile = file;
+        return this;
+    }
+
+    /**
+     * The client's private key, a PEM file.
+     *
+     * @param file the file
+     * @return these options
+     */
+    public ClientOptions keyFile(Path file) {
+        this.keyFile = file;
+        return this;
+    }
+
+    /**
+     * The client's certificate, in PEM, in memory.
+     *
+     * @param pem the certificate
+     * @return these options
+     */
+    public ClientOptions certificatePem(byte[] pem) {
+        this.certificatePem = pem == null ? null : pem.clone();
+        return this;
+    }
+
+    /**
+     * The client's private key, in PEM, in memory.
+     *
+     * @param pem the key
+     * @return these options
+     */
+    public ClientOptions keyPem(byte[] pem) {
+        this.keyPem = pem == null ? null : pem.clone();
+        return this;
+    }
+
+    /**
+     * The client's certificate and key as a PKCS #12 archive.
+     *
+     * @param archive the archive
+     * @param password its password, or null
+     * @return these options
+     */
+    public ClientOptions pkcs12(byte[] archive, String password) {
+        this.pkcs12 = archive == null ? null : archive.clone();
+        this.pkcs12Password = password;
+        return this;
+    }
+
+    /**
+     * The name the server's certificate must have, if not {@link #host}.
+     *
+     * @param name the name
+     * @return these options
+     */
+    public ClientOptions serverName(String name) {
+        this.serverName = name;
+        return this;
+    }
+
+    /**
+     * Does not verify the server's certificate. For tests only.
+     *
+     * @param insecure true to accept any server
+     * @return these options
+     */
+    public ClientOptions insecureSkipVerification(boolean insecure) {
+        this.insecureSkipVerification = insecure;
+        return this;
+    }
+
+    /**
+     * The TLS 1.2 ciphers, in OpenSSL's syntax.
+     *
+     * @param ciphers the list
+     * @return these options
+     */
+    public ClientOptions cipherList(String ciphers) {
+        this.cipherList = ciphers;
+        return this;
+    }
+
+    /**
+     * The TLS 1.3 cipher suites, in OpenSSL's syntax.
+     *
+     * @param suites the suites
+     * @return these options
+     */
+    public ClientOptions cipherSuites(String suites) {
+        this.cipherSuites = suites;
+        return this;
+    }
+
+    /**
+     * The oldest version of TLS accepted. Default: TLS 1.2.
+     *
+     * @param version the version
+     * @return these options
+     */
+    public ClientOptions minimumTlsVersion(TlsVersion version) {
+        this.minimumTlsVersion = version;
+        return this;
+    }
+
+    /**
+     * Sends the messages in HTTPS POST requests instead of straight over TLS.
+     *
+     * @param https true for HTTPS
+     * @return these options
+     */
+    public ClientOptions https(boolean https) {
+        this.https = https;
+        return this;
+    }
+
+    /**
+     * The path of the HTTPS requests. Default: {@code /kmip}.
+     *
+     * @param path the path
+     * @return these options
+     */
+    public ClientOptions httpsPath(String path) {
+        this.httpsPath = path;
+        return this;
+    }
+
+    /**
+     * How the messages are written. Default: TTLV.
+     *
+     * @param encoding the encoding
+     * @return these options
+     */
+    public ClientOptions encoding(Encoding encoding) {
+        this.encoding = encoding;
+        return this;
+    }
+
+    /**
+     * The versions of KMIP to accept. One: that one, without asking the
+     * server. None (the default): the newest both have.
+     *
+     * @param versions the versions
+     * @return these options
+     */
+    public ClientOptions versions(KmipVersion... versions) {
+        this.versions = List.of(versions);
+        return this;
+    }
+
+    /**
+     * How long to wait for an answer. A negative duration waits for ever.
+     * Default: the library's (docs/configuration.md).
+     *
+     * @param timeout the time
+     * @return these options
+     */
+    public ClientOptions timeout(Duration timeout) {
+        this.timeout = timeout;
+        return this;
+    }
+
+    /**
+     * How long to wait for the connection. A negative duration waits for ever.
+     *
+     * @param timeout the time
+     * @return these options
+     */
+    public ClientOptions connectTimeout(Duration timeout) {
+        this.connectTimeout = timeout;
+        return this;
+    }
+
+    /**
+     * The largest message accepted, in bytes. 0: the default.
+     *
+     * @param bytes the size
+     * @return these options
+     */
+    public ClientOptions maxMessageSize(long bytes) {
+        this.maxMessageSize = bytes;
+        return this;
+    }
+
+    /**
+     * The deepest nesting accepted. 0: the default.
+     *
+     * @param depth the depth
+     * @return these options
+     */
+    public ClientOptions maxDepth(long depth) {
+        this.maxDepth = depth;
+        return this;
+    }
+
+    /**
+     * How long a pool makes a caller wait for a connection. A negative
+     * duration waits for ever.
+     *
+     * @param wait the time
+     * @return these options
+     */
+    public ClientOptions poolWait(Duration wait) {
+        this.poolWait = wait;
+        return this;
+    }
+
+    /**
+     * A <em>Username and Password</em> credential sent with every request.
+     *
+     * @param username the <em>Username</em>
+     * @param password the <em>Password</em>, or null
+     * @return these options
+     */
+    public ClientOptions credential(String username, String password) {
+        this.username = username;
+        this.password = password;
+        return this;
+    }
+
+    /**
+     * One more product the server is, so that its extensions have names.
+     *
+     * @param vendor the product
+     * @return these options
+     */
+    public ClientOptions vendor(Vendor vendor) {
+        this.vendors.add(Objects.requireNonNull(vendor, "vendor"));
+        return this;
+    }
+
+    /**
+     * How the items of a vendor are written in JSON and XML.
+     *
+     * @param names how
+     * @return these options
+     */
+    public ClientOptions extensionNames(ExtensionNames names) {
+        this.extensionNames = names;
+        return this;
+    }
+
+    /**
+     * How the values of enumerations are written in JSON and XML.
+     *
+     * @param names how
+     * @return these options
+     */
+    public ClientOptions enumerationNames(EnumerationNames names) {
+        this.enumerationNames = names;
+        return this;
+    }
+
+    /**
+     * What to do with an attribute of a response that cannot be read.
+     *
+     * @param what what to do
+     * @return these options
+     */
+    public ClientOptions unreadableAttributes(UnreadableAttributes what) {
+        this.unreadableAttributes = what;
+        return this;
+    }
+
+    /**
+     * When to send again after the connection failed.
+     *
+     * @param retry when, or null for the default
+     * @return these options
+     */
+    public ClientOptions retry(Retry retry) {
+        this.retry = retry;
+        return this;
+    }
+
+    /**
+     * When to connect.
+     *
+     * @param connection when
+     * @return these options
+     */
+    public ClientOptions connection(ConnectionMode connection) {
+        this.connection = connection;
+        return this;
+    }
+
+    /**
+     * A function told what the client does: every request and response, as
+     * text with the secrets masked, and every reconnection, retry and failure.
+     * It is called by the thread that uses the client (the pool's thread, for
+     * an asynchronous pool), and must not throw: what it throws is ignored.
+     *
+     * @param trace the function, or null
+     * @return these options
+     */
+    public ClientOptions trace(Consumer<Event> trace) {
+        this.trace = trace;
+        return this;
+    }
+
+    /**
+     * The host.
+     *
+     * @return the host, or null
+     */
+    public String host() {
+        return host;
+    }
+
+    /**
+     * The trace function.
+     *
+     * @return the function, or null
+     */
+    Consumer<Event> trace() {
+        return trace;
+    }
+
+    private static long millis(Duration duration) {
+        if (duration == null) {
+            return 0;
+        }
+        return duration.isNegative() ? -1 : Math.max(duration.toMillis(), 1);
+    }
+
+    private static String path(Path path) {
+        return path == null ? null : path.toString();
+    }
+
+    /**
+     * The C structure, in memory of {@code marshal}; the trace function is
+     * called with {@code traceUser} (NULL: no trace).
+     */
+    MemorySegment write(Marshal marshal, MemorySegment traceUser) {
+        if (host == null) {
+            throw new KmipException(ErrorKind.INVALID_ARGUMENT, "the options do not name the host");
+        }
+        MemorySegment o = marshal.allocate(Structs.KMIP_OPTIONS);
+        o.set(JAVA_LONG, SIZE, Structs.KMIP_OPTIONS.byteSize());
+        o.set(ADDRESS, HOST, marshal.cText(host));
+        o.set(JAVA_SHORT, PORT, (short) port);
+        o.set(ADDRESS, CA_FILE, marshal.cText(path(caFile)));
+        marshal.bytes(o, CA_PEM, caPem);
+        o.set(ADDRESS, CERTIFICATE_FILE, marshal.cText(path(certificateFile)));
+        o.set(ADDRESS, KEY_FILE, marshal.cText(path(keyFile)));
+        marshal.bytes(o, CERTIFICATE_PEM, certificatePem);
+        marshal.bytes(o, KEY_PEM, keyPem);
+        marshal.bytes(o, PKCS12, pkcs12);
+        o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password));
+        o.set(ADDRESS, SERVER_NAME, marshal.cText(serverName));
+        o.set(JAVA_BOOLEAN, INSECURE, insecureSkipVerification);
+        o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList));
+        o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites));
+        o.set(JAVA_INT, MINIMUM_TLS, minimumTlsVersion == null ? 0 : minimumTlsVersion.number());
+        o.set(JAVA_BOOLEAN, HTTPS, https);
+        o.set(ADDRESS, HTTPS_PATH, marshal.cText(httpsPath));
+        o.set(JAVA_INT, ENCODING, encoding == null ? 0 : encoding.number());
+        if (!versions.isEmpty()) {
+            marshal.integers(o, VERSIONS, versions.stream().map(KmipVersion::number).toList());
+        }
+        o.set(JAVA_LONG, TIMEOUT, millis(timeout));
+        o.set(JAVA_LONG, CONNECT_TIMEOUT, millis(connectTimeout));
+        o.set(JAVA_LONG, MAX_MESSAGE_SIZE, maxMessageSize);
+        o.set(JAVA_LONG, MAX_DEPTH, maxDepth);
+        o.set(JAVA_LONG, POOL_WAIT, millis(poolWait));
+        o.set(ADDRESS, USERNAME, marshal.cText(username));
+        o.set(ADDRESS, PASSWORD, marshal.cText(password));
+        if (!vendors.isEmpty()) {
+            MemorySegment array = marshal.allocate(
+                java.lang.foreign.MemoryLayout.sequenceLayout(vendors.size(), Structs.KMIP_VENDOR));
+            for (int index = 0; index < vendors.size(); index++) {
+                vendors.get(index).write(marshal, array, index * Structs.KMIP_VENDOR.byteSize());
+            }
+            o.set(ADDRESS, VENDORS + Marshal.LIST_ITEMS, array);
+            o.set(JAVA_LONG, VENDORS + Marshal.LIST_COUNT, vendors.size());
+        }
+        o.set(JAVA_INT, EXTENSION_NAMES, extensionNames == null ? 0 : extensionNames.number());
+        o.set(JAVA_INT, ENUMERATION_NAMES, enumerationNames == null ? 0 : enumerationNames.number());
+        o.set(JAVA_INT, UNREADABLE, unreadableAttributes == null ? 0 : unreadableAttributes.number());
+        o.set(ADDRESS, RETRY, retry == null ? MemorySegment.NULL : retry.write(marshal));
+        o.set(JAVA_INT, CONNECTION, connection == null ? 0 : connection.number());
+        if (trace != null && !traceUser.equals(MemorySegment.NULL)) {
+            o.set(ADDRESS, TRACE, Upcalls.Trace.FUNCTION);
+            o.set(ADDRESS, TRACE_USER, traceUser);
+        }
+        return o;
+    }
+
+    /** The options, without the secrets: the password and the keys are only said to be set. */
+    @Override
+    public String toString() {
+        return Show.structure("ClientOptions",
+            "host", host,
+            "port", port == 0 ? null : port,
+            "caFile", caFile,
+            "caPem", caPem,
+            "certificateFile", certificateFile,
+            "keyFile", keyFile,
+            "certificatePem", certificatePem,
+            "keyPem", keyPem == null ? null : "<set>",
+            "pkcs12", pkcs12 == null ? null : "<set>",
+            "serverName", serverName,
+            "insecureSkipVerification", insecureSkipVerification ? true : null,
+            "https", https ? true : null,
+            "httpsPath", httpsPath,
+            "encoding", encoding,
+            "versions", versions.isEmpty() ? null : versions,
+            "timeout", timeout,
+            "username", username,
+            "password", password == null ? null : "<set>",
+            "vendors", vendors.isEmpty() ? null : vendors,
+            "retry", retry,
+            "connection", connection);
+    }
+}

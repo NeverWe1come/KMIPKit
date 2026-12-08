@@ -1,0 +1,793 @@
+package kmipkit_test
+
+// What tests/c/abi.c checks of the C ABI, checked of the binding: names,
+// items, attributes, a key's life, KMIP 3.0, batches, a pool from several
+// goroutines, errors, a transport and a handler, a listener, and the
+// asynchronous pool.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+var ctx = context.Background()
+
+func TestNamesAndStatuses(t *testing.T) {
+	expect(t, kmipkit.StatusOK.String() == "OK", "status OK")
+	expect(t, kmipkit.StatusTimeout.String() == "TIMEOUT", "status TIMEOUT")
+	expect(t, kmipkit.StatusInvalidArgument.String() == "INVALID_ARGUMENT", "status INVALID_ARGUMENT")
+	expect(t, kmipkit.TagUniqueIdentifier.String() == "Unique Identifier", "tag name")
+	expect(t, kmipkit.Tag(0x123456).String() == "0x123456", "unknown tag")
+	expect(t, kmipkit.ObjectTypeSymmetricKey.String() == "Symmetric Key", "value name")
+	expect(t, kmipkit.OperationReKey.String() == "Re-key", "operation name")
+	name, ok := kmipkit.ValueName(kmipkit.TagObjectType, uint32(kmipkit.ObjectTypeSymmetricKey))
+	expect(t, ok && name == "Symmetric Key", "ValueName")
+	_, ok = kmipkit.ValueName(kmipkit.TagObjectType, 0x7777)
+	expect(t, !ok, "ValueName of nothing")
+	name, ok = kmipkit.ValueName(kmipkit.TagCryptographicUsageMask, uint32(kmipkit.CryptographicUsageMaskEncrypt))
+	expect(t, ok && name == "Encrypt", "ValueName of a bit")
+	expect(t, kmipkit.TagUniqueIdentifier.InVersion(kmipkit.Version20), "in 2.0")
+	expect(t, kmipkit.TagRotateName.InVersion(kmipkit.Version21), "Rotate Name in 2.1")
+	expect(t, !kmipkit.TagRotateName.InVersion(kmipkit.Version20), "Rotate Name not in 2.0")
+	expect(t, len(kmipkit.LibraryVersion()) >= 5, "library version")
+	expect(t, kmipkit.Version21.String() == "2.1", "version")
+	product, ok := kmipkit.VendorProduct("cosmian")
+	expect(t, ok && product == "Cosmian KMS", "vendor product")
+	_, ok = kmipkit.VendorProduct("no such product")
+	expect(t, !ok, "no vendor product")
+	expect(t, len(kmipkit.VendorProducts()) >= 1 && kmipkit.VendorProducts()[0] == "Cosmian KMS", "products")
+	tag, ok := kmipkit.VendorTag("Cosmian KMS", "CertificateAttributes")
+	expect(t, ok && tag == kmipkit.CosmianTagCertificateAttributes, "vendor tag")
+	expect(t, tag >= kmipkit.TagExtensionFirst && tag <= kmipkit.TagExtensionLast, "vendor range")
+	expect(t, uint32(kmipkit.CosmianBlockCipherModeGCMSIV) >= kmipkit.EnumerationExtensionFirst, "vendor value")
+	value, ok := kmipkit.VendorValue("Cosmian KMS", kmipkit.TagBlockCipherMode, "GCMSIV")
+	expect(t, ok && value == uint32(kmipkit.CosmianBlockCipherModeGCMSIV), "vendor value by name")
+
+	mask, ok := kmipkit.DescribeMask(kmipkit.TagCryptographicUsageMask,
+		uint32(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
+	expect(t, ok && mask == "Encrypt | Decrypt", "DescribeMask")
+	expect(t, (kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt).String() == "Encrypt | Decrypt", "mask String")
+	expect(t, kmipkit.CryptographicUsageMask(0).String() == "0", "empty mask")
+	_, ok = kmipkit.DescribeMask(kmipkit.TagObjectType, 1)
+	expect(t, !ok, "no mask")
+}
+
+func TestItems(t *testing.T) {
+	parameters := kmipkit.Structure(kmipkit.TagCryptographicParameters,
+		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
+		kmipkit.Integer(kmipkit.TagTagLength, 16),
+		kmipkit.TextString(kmipkit.TagNameValue, "héllo"))
+
+	before, err := kmipkit.UniqueIdentifierItem(kmipkit.TagUniqueIdentifier, "a-key", kmipkit.Version21)
+	expect(t, err == nil && before.Type == kmipkit.ItemTypeTextString, "identifier in 2.1")
+	since, err := kmipkit.UniqueIdentifierItem(kmipkit.TagUniqueIdentifier, "a-key", kmipkit.Version30)
+	expect(t, err == nil && since.Type == kmipkit.ItemTypeIdentifier, "identifier in 3.0")
+	_, err = kmipkit.UniqueIdentifierItem(kmipkit.TagUniqueIdentifier, "a-key", 7)
+	expect(t, err != nil, "identifier in no version")
+
+	mask := kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+		kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)
+	bits, ok := mask.AsInteger()
+	expect(t, ok && bits == 12 && mask.Type == kmipkit.ItemTypeInteger, "mask")
+
+	mode, ok := parameters.Child(kmipkit.TagBlockCipherMode).AsEnumeration()
+	expect(t, ok && kmipkit.BlockCipherMode(mode) == kmipkit.BlockCipherModeGCM, "child")
+	_, ok = parameters.Items[0].AsInteger()
+	expect(t, !ok, "not an integer")
+	text, ok := parameters.Find(kmipkit.TagNameValue).AsText()
+	expect(t, ok && text == "héllo", "find")
+
+	for _, encoding := range []kmipkit.Encoding{kmipkit.EncodingTTLV, kmipkit.EncodingJSON, kmipkit.EncodingXML} {
+		encoded, err := kmipkit.Encode(parameters, encoding)
+		if err != nil {
+			t.Fatalf("encode %v: %v", encoding, err)
+		}
+		decoded, err := kmipkit.Decode(encoding, encoded)
+		if err != nil {
+			t.Fatalf("decode %v: %v", encoding, err)
+		}
+		expect(t, len(decoded.Items) == 3, "decoded "+encoding.String())
+		text, _ := decoded.Find(kmipkit.TagNameValue).AsText()
+		expect(t, text == "héllo", "text decoded "+encoding.String())
+	}
+	expect(t, strings.Contains(parameters.String(), "GCM"), "describe")
+
+	// Every type, there and back through the library.
+	when := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	every := kmipkit.Structure(kmipkit.TagAttributes,
+		kmipkit.Integer(kmipkit.TagCryptographicLength, -5),
+		kmipkit.LongInteger(kmipkit.TagUsageLimitsTotal, 1<<40),
+		kmipkit.BigInteger(kmipkit.TagModulus, []byte{0x01, 0x00, 0x01, 0x00, 0, 0, 0, 0}),
+		kmipkit.Boolean(kmipkit.TagSensitive, true),
+		kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte{1, 2, 3}),
+		kmipkit.DateTime(kmipkit.TagActivationDate, when),
+		kmipkit.Interval(kmipkit.TagLeaseTime, 3600),
+		kmipkit.DateTimeExtended(kmipkit.TagActivationDate, when.Add(time.Microsecond)),
+		kmipkit.Identifier(kmipkit.TagUniqueIdentifier, "id"),
+		kmipkit.Reference(kmipkit.TagUniqueIdentifier, "ref"),
+		kmipkit.NameReference(kmipkit.TagUniqueIdentifier, "name"))
+	encoded, err := kmipkit.Encode(every, kmipkit.EncodingTTLV)
+	if err != nil {
+		t.Fatalf("encode every type: %v", err)
+	}
+	back, err := kmipkit.Decode(kmipkit.EncodingTTLV, encoded)
+	if err != nil {
+		t.Fatalf("decode every type: %v", err)
+	}
+	if fmt.Sprint(back.Items) != fmt.Sprint(every.Items) {
+		t.Errorf("every type: %v != %v", back.Items, every.Items)
+	}
+	for n := range every.Items {
+		a, b := *every.Items[n], *back.Items[n]
+		if a.Tag != b.Tag || a.Type != b.Type || a.Number != b.Number || a.Bool != b.Bool ||
+			a.Text != b.Text || !bytes.Equal(a.Bytes, b.Bytes) {
+			t.Errorf("item %d: %+v != %+v", n, a, b)
+		}
+	}
+	got, _ := back.Items[5].AsDateTime()
+	expect(t, got.Equal(when), "date time")
+
+	// The names of a vendor in JSON and XML.
+	theirs := kmipkit.Structure(kmipkit.CosmianTagCertificateAttributes,
+		kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey))
+	names := &kmipkit.Naming{Vendors: []string{"cosmian"}, VendorNames: true, HexadecimalEnumerations: true}
+	for _, encoding := range []kmipkit.Encoding{kmipkit.EncodingJSON, kmipkit.EncodingXML} {
+		plain, err := kmipkit.Encode(theirs, encoding)
+		expect(t, err == nil && !strings.Contains(string(plain), "CertificateAttributes") &&
+			strings.Contains(string(plain), "SymmetricKey"), "plain "+encoding.String())
+		named, err := kmipkit.EncodeNaming(theirs, encoding, names)
+		expect(t, err == nil && strings.Contains(string(named), "CertificateAttributes") &&
+			strings.Contains(string(named), "0x00000002"), "named "+encoding.String())
+		back, err := kmipkit.DecodeNaming(encoding, named, names)
+		expect(t, err == nil && back.Tag == kmipkit.CosmianTagCertificateAttributes, "decoded named")
+		_, err = kmipkit.Decode(encoding, named)
+		expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "unknown vendor name")
+	}
+	_, err = kmipkit.EncodeNaming(theirs, kmipkit.EncodingJSON, &kmipkit.Naming{Vendors: []string{"no such product"}})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "unknown product")
+
+	// What is not KMIP is an error with a message, not a crash.
+	_, err = kmipkit.Decode(kmipkit.EncodingTTLV, []byte{1, 2, 3})
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument && failure.Message != "", "garbage")
+
+	// An item the library cannot make is an error, not a crash.
+	_, err = kmipkit.Encode(kmipkit.Structure(0x12), kmipkit.EncodingTTLV)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "not a tag")
+	_, err = kmipkit.Encode(kmipkit.Structure(kmipkit.TagAttributes, nil), kmipkit.EncodingTTLV)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "nil child")
+
+	clone := parameters.Clone()
+	clone.Items[0].Number = 1
+	expect(t, parameters.Items[0].Number == int64(kmipkit.BlockCipherModeGCM), "clone is deep")
+}
+
+func TestAttributes(t *testing.T) {
+	attributes := kmipkit.NewAttributes().
+		AddName("a key", 0).
+		AddBoolean(kmipkit.TagSensitive, true).
+		AddDateTime(kmipkit.TagActivationDate, time.Unix(978307200, 0)).
+		Add(kmipkit.TextString(kmipkit.TagObjectGroup, "group"))
+	expect(t, attributes.Len() == 4, "count")
+	sensitive, ok := attributes.Get(kmipkit.TagSensitive).AsBoolean()
+	expect(t, ok && sensitive, "get")
+	expect(t, attributes.Get(kmipkit.TagState) == nil, "absent")
+	expect(t, attributes.At(2).Tag == kmipkit.TagActivationDate, "at")
+	name, ok := attributes.Name()
+	expect(t, ok && name == "a key", "name")
+}
+
+// trace counts what the trace function is told.
+type trace struct {
+	mu                                    sync.Mutex
+	requests, responses, failed           int
+	asynchronous, vendorFields            int
+	requestWithoutMessage, eventsWithText int
+}
+
+func (tr *trace) on(event kmipkit.Event) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if event.Text != "" {
+		tr.eventsWithText++
+	}
+	switch event.Kind {
+	case kmipkit.EventRequest:
+		tr.requests++
+		if !strings.Contains(event.Message, "RequestMessage") {
+			tr.requestWithoutMessage++
+		}
+		if strings.Contains(event.Message, "AsynchronousIndicator") {
+			tr.asynchronous++
+		}
+		if strings.Contains(event.Message, "a vendor's field") {
+			tr.vendorFields++
+		}
+	case kmipkit.EventResponse:
+		tr.responses++
+	case kmipkit.EventFailed:
+		tr.failed++
+	}
+}
+
+func (tr *trace) marks() int {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return tr.asynchronous + tr.vendorFields
+}
+
+// aesKey is the request of an AES key of 256 bits called name.
+func aesKey(name string) *kmipkit.CreateRequest {
+	return &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)).
+			AddName(name, 0),
+	}
+}
+
+func createKey(t *testing.T, client *kmipkit.Client, name string) string {
+	t.Helper()
+	created, err := client.Create(ctx, aesKey(name))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	expect(t, created.ObjectType == kmipkit.ObjectTypeSymmetricKey, "created a symmetric key")
+	expect(t, created.UniqueIdentifier.Kind == kmipkit.IDText && created.UniqueIdentifier.Text != "", "identifier")
+	expect(t, len(created.RawTTLV) > 8 || len(created.RawJSON) > 8, "the response as it arrived")
+	// Only the encoding the response arrived in is there; the others are nil.
+	expect(t, (created.RawTTLV == nil) != (created.RawJSON == nil) && created.RawXML == nil, "one encoding")
+	return created.UniqueIdentifier.Text
+}
+
+func destroy(t *testing.T, client *kmipkit.Client, id string) {
+	t.Helper()
+	destroyed, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	if err != nil {
+		t.Fatalf("destroy: %v", err)
+	}
+	expect(t, destroyed.UniqueIdentifier.Text == id, "destroyed that one")
+}
+
+func TestKeyLifecycle(t *testing.T) {
+	s := needServer(t)
+	tr := &trace{}
+	options := s.options()
+	options.Trace = tr.on
+	client := s.connect(t, options)
+	expect(t, client.Version() == kmipkit.Version21, "version")
+
+	id := createKey(t, client, "go-test-key")
+	get := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)}
+	got, err := client.Get(ctx, get)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	expect(t, got.ObjectType == kmipkit.ObjectTypeSymmetricKey && got.UniqueIdentifier.Text == id, "got")
+	expect(t, got.Object.Tag == kmipkit.TagSymmetricKey, "object")
+	material, _ := got.Object.Find(kmipkit.TagKeyMaterial).AsBytes()
+	expect(t, len(material) == 32, "key material")
+	key, err := kmipkit.ObjectKeyBytes(got.Object, client.Version())
+	expect(t, err == nil && bytes.Equal(key, material), "key bytes")
+	expect(t, fmt.Sprintf("%v %x %s", key, key, key) == "<redacted> <redacted> <redacted>", "a secret does not print")
+	got.Wipe()
+	for _, b := range material {
+		if b != 0 {
+			t.Errorf("Wipe left the key material")
+			break
+		}
+	}
+
+	// A request the caller got wrong never leaves: nothing was sent.
+	_, err = client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.ID{Kind: 77}})
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument &&
+		strings.Contains(failure.Message, "unique_identifier") && failure.NothingWasSent, "wrong request")
+
+	// What the server refuses comes back with its reason.
+	missing := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("no-such-object")}
+	_, err = client.Get(ctx, missing)
+	expect(t, errors.Is(err, kmipkit.StatusServer), "refused")
+	expect(t, errors.As(err, &failure) && failure.ResultStatus == kmipkit.ResultStatusOperationFailed &&
+		(failure.ResultReason == kmipkit.ResultReasonItemNotFound || failure.ResultReason == kmipkit.ResultReasonObjectNotFound) &&
+		!failure.NothingWasSent && !failure.ConnectionFailure, "the reason")
+
+	// A request can be checked and read before it is sent.
+	expect(t, client.ValidateRequest(get, nil) == nil, "validate")
+	preview, err := client.PreviewRequest(get, nil)
+	expect(t, err == nil && strings.Contains(preview, "Get") && strings.Contains(preview, id), "preview")
+	byName := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.NameID("a-name")}
+	err = client.ValidateRequest(byName, nil)
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidRequest &&
+		failure.NothingWasSent && failure.NotInVersion && failure.Hint != "", "not in 2.1")
+	_, err = client.PreviewRequest(byName, nil)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidRequest), "no preview")
+
+	// A request is sent with more than its fields.
+	call := &kmipkit.CallOptions{
+		Asynchronous: kmipkit.AsynchronousIndicatorProhibited,
+		Extensions:   []*kmipkit.Item{kmipkit.TextString(kmipkit.TagExtensionFirst+2, "a vendor's field")},
+	}
+	before := tr.marks()
+	err = client.SendWith(ctx, get, &kmipkit.GetResponse{}, call)
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusServer &&
+		strings.Contains(failure.ResultMessage, "0x540002") && !failure.NotInVersion, "vendor field")
+	expect(t, tr.marks() == before+2, "traced with both")
+	call.Extensions = nil
+	response := &kmipkit.GetResponse{}
+	expect(t, client.SendWith(ctx, get, response, call) == nil && response.ObjectType == kmipkit.ObjectTypeSymmetricKey, "asynchronous indicator")
+	expect(t, tr.marks() == before+3, "traced with one")
+	call.Asynchronous = 77
+	err = client.SendWith(ctx, get, response, call)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "no such indicator")
+	err = client.Send(ctx, get, &kmipkit.DestroyResponse{})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "response of another operation")
+
+	// An attribute of a later version is refused, unless it is raw.
+	later := &kmipkit.CreateRequest{ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().Add(kmipkit.TextString(kmipkit.TagRotateName, "next"))}
+	expect(t, errors.Is(client.ValidateRequest(later, nil), kmipkit.StatusInvalidRequest), "checked attribute")
+	later.Attributes = kmipkit.NewAttributes().AddRaw(kmipkit.TextString(kmipkit.TagRotateName, "next"))
+	expect(t, client.ValidateRequest(later, nil) == nil, "raw attribute")
+
+	// A value of a later version, unless the values are sent as given.
+	newer := &kmipkit.CreateRequest{ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmMLKEM768))}
+	err = client.ValidateRequest(newer, &kmipkit.CallOptions{})
+	expect(t, errors.As(err, &failure) && failure.NotInVersion, "value of 3.0")
+	asGiven := &kmipkit.CallOptions{ValuesAsGiven: true}
+	expect(t, client.ValidateRequest(newer, asGiven) == nil, "as given")
+	asGiven.Asynchronous = kmipkit.AsynchronousIndicatorOptional
+	preview, err = client.PreviewRequest(newer, asGiven)
+	expect(t, err == nil && strings.Contains(preview, "AsynchronousIndicator"), "preview with indicator")
+
+	// The payload of a response as it arrived.
+	payload, err := client.SendRaw(ctx, get, nil)
+	expect(t, err == nil && payload.Tag == kmipkit.TagResponsePayload, "raw payload")
+	objectType, _ := payload.Child(kmipkit.TagObjectType).AsEnumeration()
+	expect(t, kmipkit.ObjectType(objectType) == kmipkit.ObjectTypeSymmetricKey && payload.Child(kmipkit.TagSymmetricKey) != nil, "raw fields")
+	_, err = client.SendRaw(ctx, missing, nil)
+	expect(t, errors.Is(err, kmipkit.StatusServer), "raw refused")
+
+	// An operation the server does not have.
+	_, err = client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonOperationNotSupported && failure.Hint != "", "not supported")
+
+	// A context that is done stops the call before it is sent.
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = client.Get(done, get)
+	expect(t, errors.Is(err, context.Canceled), "cancelled")
+
+	destroy(t, client, id)
+	tr.mu.Lock()
+	expect(t, tr.requests >= 5 && tr.responses >= 5 && tr.failed >= 2 && tr.requestWithoutMessage == 0, "traced")
+	tr.mu.Unlock()
+
+	// A client that is closed says so.
+	client.Close()
+	_, err = client.Get(ctx, get)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "closed")
+	expect(t, client.Close() == nil, "closed twice")
+}
+
+func TestKMIP30(t *testing.T) {
+	s := needServer(t)
+	options := s.options()
+	options.Port = s.httpsPort
+	options.HTTPS = true
+	options.Encoding = kmipkit.EncodingJSON
+	client := s.connect(t, options)
+	expect(t, client.Version() == kmipkit.Version30, "3.0")
+	id := createKey(t, client, "go-3-0-key")
+	get := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)}
+	got, err := client.Get(ctx, get)
+	expect(t, err == nil && got.UniqueIdentifier == kmipkit.TextID(id) && len(got.RawJSON) > 0, "get in 3.0")
+	byName := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.NameID("go-3-0-key")}
+	expect(t, client.ValidateRequest(byName, nil) == nil, "by name in 3.0")
+	preview, err := client.PreviewRequest(byName, nil)
+	expect(t, err == nil && strings.Contains(preview, "go-3-0-key"), "preview by name")
+	payload, err := client.SendRaw(ctx, get, nil)
+	expect(t, err == nil && payload.Child(kmipkit.TagUniqueIdentifier).Type == kmipkit.ItemTypeIdentifier, "identifier of 3.0")
+	destroy(t, client, id)
+}
+
+func TestBatch(t *testing.T) {
+	s := needServer(t)
+	client := s.connect(t, s.options())
+	id := createKey(t, client, "go-batch-key")
+
+	batch := kmipkit.NewBatch()
+	batch.ErrorContinuation = kmipkit.BatchErrorContinuationOptionContinue
+	var got kmipkit.GetResponse
+	var destroyed kmipkit.DestroyResponse
+	first := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)}, &got)
+	second := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("no-such-object")}, nil)
+	third := batch.Add(&kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)}, &destroyed)
+	expect(t, first == 0 && second == 1 && third == 2 && batch.Len() == 3, "receipts")
+
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		t.Fatalf("batch: %v", err)
+	}
+	expect(t, results.Len() == 3, "count")
+	expect(t, results.Raw(kmipkit.EncodingTTLV) != nil && results.Raw(kmipkit.EncodingJSON) == nil, "raw")
+	expect(t, results.Err(first) == nil && got.Object != nil, "first")
+	expect(t, errors.Is(results.Err(second), kmipkit.StatusServer), "second")
+	expect(t, results.Err(third) == nil && destroyed.UniqueIdentifier.Text == id, "third")
+	expect(t, results.Err(7) != nil, "no such receipt")
+
+	// A response of another operation is refused before anything is sent.
+	wrong := kmipkit.NewBatch()
+	wrong.Add(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)}, &kmipkit.DestroyResponse{})
+	_, err = client.SendBatch(ctx, wrong)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "wrong response")
+	_, err = client.SendBatch(ctx, kmipkit.NewBatch())
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "empty batch")
+}
+
+func TestPool(t *testing.T) {
+	s := needServer(t)
+	options := s.options()
+	options.PoolWait = 10 * time.Second
+	pool, err := kmipkit.NewPool(options, 2)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+	expect(t, pool.Size() == 2, "size")
+	var group sync.WaitGroup
+	for range 4 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for range 3 {
+				client, err := pool.Acquire(ctx)
+				if err != nil {
+					t.Errorf("acquire: %v", err)
+					return
+				}
+				id := createKey(t, client, "go-pool-key")
+				destroy(t, client, id)
+				client.Close()
+			}
+		}()
+	}
+	group.Wait()
+	expect(t, pool.Idle() >= 1 && pool.Idle() <= 2, "idle")
+
+	// The methods of a pool lend a connection for the call.
+	created, err := pool.Create(ctx, aesKey("go-pool-key"))
+	expect(t, err == nil, "pool.Create")
+	if err == nil {
+		_, err = pool.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: created.UniqueIdentifier})
+		expect(t, err == nil, "pool.Destroy")
+	}
+
+	one, err1 := pool.TryAcquire()
+	two, err2 := pool.TryAcquire()
+	three, err3 := pool.TryAcquire()
+	expect(t, err1 == nil && err2 == nil && err3 == nil && one != nil && two != nil && three == nil, "try")
+	one.Close()
+	// Closing the pool while a client is lent: the C pool goes when it is
+	// given back.
+	pool.Close()
+	_, err = pool.Acquire(ctx)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "closed pool")
+	two.Close()
+}
+
+func TestConnectionErrors(t *testing.T) {
+	_, err := kmipkit.Connect(&kmipkit.Options{})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "no host")
+	_, err = kmipkit.Connect(nil)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "no options")
+
+	s := needServer(t)
+	untrusting := s.options()
+	untrusting.CAFile = ""
+	_, err = kmipkit.Connect(untrusting)
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusTLS && failure.NothingWasSent && failure.Hint != "", "untrusted")
+
+	closed := s.options()
+	closed.Port = 1
+	_, err = kmipkit.Connect(closed)
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusConnection && failure.ConnectionFailure, "closed port")
+
+	// Every setting crosses: these are accepted by the library.
+	full := s.options()
+	full.Versions = []kmipkit.Version{kmipkit.Version21}
+	full.Vendors = []kmipkit.Vendor{{Product: "Cosmian KMS", Versioned: true, Major: 5, Minor: 30}}
+	full.Retry = &kmipkit.Retry{Attempts: 2, Delay: 10 * time.Millisecond, Also: []kmipkit.Operation{kmipkit.OperationCreate}}
+	full.ConnectTimeout = 5 * time.Second
+	full.MaxMessageSize = 1 << 20
+	full.MaxDepth = 32
+	full.Username, full.Password = "user", "password"
+	full.UnreadableAttributes = kmipkit.UnreadableAttributesKeep
+	full.ExtensionNames = kmipkit.ExtensionNamesByName
+	full.EnumerationNames = kmipkit.EnumerationNamesByName
+	full.Connection = kmipkit.ConnectionPerRequest
+	full.MinimumTLSVersion = kmipkit.TLS12
+	client := s.connect(t, full)
+	expect(t, client.Version() == kmipkit.Version21, "every setting")
+	expect(t, client.SetUnreadableAttributes(kmipkit.UnreadableAttributesFail) == nil, "unreadable")
+	expect(t, client.AddVendor(kmipkit.Vendor{Product: "Cosmian KMS"}) == nil, "vendor")
+	tr := &trace{}
+	expect(t, client.SetTrace(tr.on) == nil, "trace")
+	credential := kmipkit.Structure(kmipkit.TagCredential,
+		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeUsernameAndPassword),
+		kmipkit.Structure(kmipkit.TagCredentialValue,
+			kmipkit.TextString(kmipkit.TagUsername, "other"),
+			kmipkit.TextString(kmipkit.TagPassword, "secret")))
+	expect(t, client.AddCredential(credential) == nil, "credential")
+	id := createKey(t, client, "go-settings-key")
+	destroy(t, client, id)
+	tr.mu.Lock()
+	expect(t, tr.requests == 2, "traced after SetTrace")
+	tr.mu.Unlock()
+	expect(t, client.SetTrace(nil) == nil, "no trace")
+}
+
+// received is what the handler of the tests was told.
+type received struct {
+	mu                      sync.Mutex
+	puts, notifies, queries int
+	putID                   string
+	putTag                  kmipkit.Tag
+	putFunction             kmipkit.PutFunction
+	notifyID                string
+	notifyAttributes        int
+	queryVersion            kmipkit.Version
+	queryFunctions          int
+}
+
+func (r *received) handler() *kmipkit.Handler {
+	return &kmipkit.Handler{
+		OnPut: func(put *kmipkit.PutRequest) *kmipkit.Refusal {
+			if put.UniqueIdentifier.Text == "refuse-me" {
+				return &kmipkit.Refusal{Reason: kmipkit.ResultReasonPermissionDenied, Message: "not this one"}
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.puts++
+			r.putID = put.UniqueIdentifier.Text
+			r.putTag = put.Object.Tag
+			r.putFunction = put.PutFunction
+			return nil
+		},
+		OnNotify: func(notify *kmipkit.NotifyRequest) *kmipkit.Refusal {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.notifies++
+			r.notifyID = notify.UniqueIdentifier.Text
+			r.notifyAttributes = notify.Attributes.Len()
+			return nil
+		},
+		OnQuery: func(query *kmipkit.QueryRequest, version kmipkit.Version, response *kmipkit.QueryResponse) *kmipkit.Refusal {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.queries++
+			r.queryVersion = version
+			r.queryFunctions = len(query.QueryFunctions)
+			vendor := "kmipkit_test.go"
+			response.VendorIdentification = &vendor
+			return nil
+		},
+	}
+}
+
+func symmetricKey() *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagSymmetricKey,
+		kmipkit.Structure(kmipkit.TagKeyBlock,
+			kmipkit.Enumeration(kmipkit.TagKeyFormatType, kmipkit.KeyFormatTypeRaw),
+			kmipkit.Structure(kmipkit.TagKeyValue,
+				kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})),
+			kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
+			kmipkit.Integer(kmipkit.TagCryptographicLength, 128)))
+}
+
+// sendAsServer does what the server of these tests does over a client:
+// Put, Notify, Query.
+func sendAsServer(t *testing.T, server *kmipkit.Client, r *received) {
+	t.Helper()
+	put := &kmipkit.PutRequest{UniqueIdentifier: kmipkit.TextID("pushed-key"), PutFunction: kmipkit.PutFunctionNew, Object: symmetricKey()}
+	_, err := server.Put(ctx, put)
+	expect(t, err == nil, fmt.Sprint("put: ", err))
+	r.mu.Lock()
+	expect(t, r.puts == 1 && r.putID == "pushed-key" && r.putTag == kmipkit.TagSymmetricKey && r.putFunction == kmipkit.PutFunctionNew, "put received")
+	r.mu.Unlock()
+
+	put.UniqueIdentifier = kmipkit.TextID("refuse-me")
+	_, err = server.Put(ctx, put)
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonPermissionDenied && failure.ResultMessage == "not this one", "refused put")
+
+	_, err = server.Notify(ctx, &kmipkit.NotifyRequest{UniqueIdentifier: kmipkit.TextID("changed-key"),
+		Attributes: kmipkit.NewAttributes().Add(kmipkit.Enumeration(kmipkit.TagState, kmipkit.StateActive))})
+	expect(t, err == nil, fmt.Sprint("notify: ", err))
+	answer, err := server.Query(ctx, &kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryServerInformation}})
+	expect(t, err == nil && answer.VendorIdentification != nil && *answer.VendorIdentification == "kmipkit_test.go", fmt.Sprint("query: ", err))
+	r.mu.Lock()
+	expect(t, r.notifies == 1 && r.notifyID == "changed-key" && r.notifyAttributes == 1, "notified")
+	expect(t, r.queries == 1 && r.queryVersion == kmipkit.Version21 && r.queryFunctions == 1, "queried")
+	r.mu.Unlock()
+}
+
+// loopBack is a transport of the caller that hands every message to a
+// handler, and counts how many times it is closed.
+type loopBack struct {
+	handler *kmipkit.Handler
+	closed  int
+}
+
+func (l *loopBack) Exchange(request []byte) ([]byte, error) {
+	reply, _, err := kmipkit.Respond(l.handler, request)
+	return reply, err
+}
+
+func (l *loopBack) Close() error {
+	l.closed++
+	return nil
+}
+
+func TestTransportAndHandler(t *testing.T) {
+	r := &received{}
+	transport := &loopBack{handler: r.handler()}
+	server, err := kmipkit.ClientOver(transport, kmipkit.Version21)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	sendAsServer(t, server, r)
+	server.Close()
+	expect(t, transport.closed == 1, "closed once")
+
+	// A transport that fails says why; one that panics does not crash.
+	failing, err := kmipkit.ClientOver(failingTransport{}, kmipkit.Version21)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	_, err = failing.Query(ctx, &kmipkit.QueryRequest{})
+	expect(t, err != nil && strings.Contains(err.Error(), "no wire"), fmt.Sprint("failing transport: ", err))
+	failing.Close()
+	panicking, err := kmipkit.ClientOver(panickingTransport{}, kmipkit.Version21)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	_, err = panicking.Query(ctx, &kmipkit.QueryRequest{})
+	expect(t, err != nil && strings.Contains(err.Error(), "panicked"), fmt.Sprint("panicking transport: ", err))
+	panicking.Close()
+
+	// A handler that panics refuses, it does not crash.
+	broken := &kmipkit.Handler{OnPut: func(*kmipkit.PutRequest) *kmipkit.Refusal { panic("oops") }}
+	server, err = kmipkit.ClientOver(&loopBack{handler: broken}, kmipkit.Version21)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	_, err = server.Put(ctx, &kmipkit.PutRequest{UniqueIdentifier: kmipkit.TextID("x"), PutFunction: kmipkit.PutFunctionNew, Object: symmetricKey()})
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonGeneralFailure && strings.Contains(failure.ResultMessage, "oops"), fmt.Sprint("panicking handler: ", err))
+	server.Close()
+}
+
+type failingTransport struct{}
+
+func (failingTransport) Exchange([]byte) ([]byte, error) { return nil, errors.New("no wire") }
+
+type panickingTransport struct{}
+
+func (panickingTransport) Exchange([]byte) ([]byte, error) { panic("no wire at all") }
+
+func TestListener(t *testing.T) {
+	s := needServer(t)
+	listener, err := kmipkit.Listen(&kmipkit.ListenerOptions{
+		Address:         "127.0.0.1:0",
+		CertificateFile: s.file("server.pem"),
+		KeyFile:         s.file("server.key"),
+		CAFile:          s.file("ca.pem"),
+		Timeout:         10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	port := listener.Port()
+	expect(t, port != 0, "port")
+	r := &received{}
+	type served struct {
+		how         kmipkit.ServeEnd
+		err         error
+		peer        string
+		certificate []byte
+	}
+	result := make(chan served, 1)
+	go func() {
+		connection, err := listener.Accept()
+		if err != nil {
+			result <- served{err: err}
+			return
+		}
+		defer connection.Close()
+		peer, certificate := connection.Peer(), connection.PeerCertificate()
+		how, err := connection.Serve(r.handler())
+		result <- served{how, err, peer, certificate}
+	}()
+	options := s.options()
+	options.Port = port
+	options.Versions = []kmipkit.Version{kmipkit.Version21}
+	server, err := kmipkit.Connect(options)
+	if err != nil {
+		t.Fatalf("connect to the listener: %v", err)
+	}
+	sendAsServer(t, server, r)
+	server.Close()
+	end := <-result
+	expect(t, end.err == nil && end.how == kmipkit.ServeEndClosed, fmt.Sprint("served: ", end.err))
+	expect(t, strings.HasPrefix(end.peer, "127.0.0.1:") && len(end.certificate) > 100, "peer")
+}
+
+// Every operation has a response, and every request type crosses to C and
+// is read by the library (a preview needs no server: a transport that is
+// never used).
+func TestEveryOperationCrosses(t *testing.T) {
+	client, err := kmipkit.ClientOver(failingTransport{}, kmipkit.Version30)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	defer client.Close()
+	requests := []kmipkit.Request{
+		&kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID("x")},
+		&kmipkit.EncryptRequest{UniqueIdentifier: kmipkit.TextID("x"), Data: kmipkit.DataBytes([]byte("secret data")),
+			CryptographicParameters: kmipkit.Structure(kmipkit.TagCryptographicParameters,
+				kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM)),
+			InitIndicator: ptr(true), IvCounterNonce: []byte{1, 2, 3}},
+		&kmipkit.LocateRequest{MaximumItems: ptr(int32(3)), Attributes: kmipkit.NewAttributes().AddName("n", 0)},
+		&kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryOperations}},
+		&kmipkit.DiscoverVersionsRequest{},
+	}
+	for _, request := range requests {
+		preview, err := client.PreviewRequest(request, nil)
+		expect(t, err == nil && strings.Contains(preview, "RequestMessage"), fmt.Sprintf("%T: %v", request, err))
+		if strings.Contains(preview, "secret data") {
+			t.Errorf("a preview shows the data: %s", preview)
+		}
+	}
+	for operation := kmipkit.Operation(1); operation < 0x50; operation++ {
+		if response := kmipkit.NewResponse(operation); response != nil && response.Op() != operation {
+			t.Errorf("the response of %v is of %v", operation, response.Op())
+		}
+	}
+}
+
+// The safety net: a client that is not closed is freed by the collector.
+func TestForgottenClientsAreFreed(t *testing.T) {
+	for range 100 {
+		_, err := kmipkit.ClientOver(&loopBack{handler: &kmipkit.Handler{}}, kmipkit.Version21)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.GC()
+	runtime.GC()
+}
+
+func ptr[T any](value T) *T { return &value }
+
+func expect(t *testing.T, condition bool, what string) {
+	t.Helper()
+	if !condition {
+		t.Errorf("failed: %s", what)
+	}
+}

@@ -1,0 +1,93 @@
+package kmipkit
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// noWrapper are the functions of kmipkit.h the binding does not call, each
+// with the reason it needs no wrapper. Every other function of the header
+// must be called by the binding: TestEveryABIFunctionIsUsed fails when the
+// header gains one that is in neither place.
+var noWrapper = map[string]string{
+	// One function behind all: the binding sends with the _with forms, and
+	// a nil CallOptions is what the plain ones do.
+	"kmip_send":       "kmip_send_with with a null call is the same",
+	"kmip_async_send": "kmip_async_send_with with a null call is the same",
+
+	// Attributes are Go values until a request is sent, then given to C
+	// whole, item by item: the typed adders are kmip_attributes_add_item
+	// with an item of that type, which is what Attributes.AddInteger and
+	// the others build in Go.
+	"kmip_attributes_add_boolean":      "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_bytes":        "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_date_time":    "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_enumeration":  "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_integer":      "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_interval":     "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_long_integer": "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_mask":         "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_add_text":         "built in Go, given with kmip_attributes_add_item",
+	"kmip_attributes_get":              "attributes are copied into Go (kmip_attributes_at); Attributes.Get searches the copy",
+	"kmip_attributes_copy_name":        "attributes are copied into Go; Attributes.Name reads the copy",
+	"kmip_item_child":                  "items are copied into Go trees; Item.Child searches the copy",
+	"kmip_item_find":                   "items are copied into Go trees; Item.Find searches the copy",
+	"kmip_item_clone":                  "items are Go values; Item.Clone copies the tree",
+	"kmip_item_copy_text":              "items are copied into Go; the text is read with kmip_item_get_text",
+	"kmip_item_mask":                   "a mask is an Integer item: Mask builds it in Go, kmip_item_integer writes it",
+	"kmip_item_encode":                 "kmip_item_encode_naming with a null naming is the same",
+	"kmip_item_decode":                 "kmip_item_decode_naming with a null naming is the same",
+	"kmip_error_clone":                 "an error is copied into an *Error at once and the C error freed",
+	"kmip_batch_results_count":         "the binding knows how many requests it added: one receipt each",
+}
+
+// TestEveryABIFunctionIsUsed reads kmipkit.h and checks that each function
+// it declares is called by the binding or listed in noWrapper.
+func TestEveryABIFunctionIsUsed(t *testing.T) {
+	header, err := os.ReadFile(filepath.Join("..", "..", "crates", "kmipkit-ffi", "include", "kmipkit.h"))
+	if err != nil {
+		t.Skipf("the header is not here: %v", err)
+	}
+	var source strings.Builder
+	files, _ := filepath.Glob("*.go")
+	files = append(files, "shim.c")
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.Write(data)
+	}
+	used := source.String()
+	declared := regexp.MustCompile(`(?m)^[A-Za-z_][A-Za-z0-9_ *]*\b(kmip_[a-z0-9_]+)\(`)
+	seen := map[string]bool{}
+	for _, match := range declared.FindAllStringSubmatch(string(header), -1) {
+		name := match[1]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		called := regexp.MustCompile(`\b` + name + `\b`).MatchString(used)
+		_, listed := noWrapper[name]
+		switch {
+		case called && listed:
+			t.Errorf("%s is called, and listed as needing no wrapper", name)
+		case !called && !listed:
+			t.Errorf("%s is neither called nor listed in noWrapper", name)
+		}
+	}
+	for name := range noWrapper {
+		if !seen[name] {
+			t.Errorf("%s is listed in noWrapper and the header does not declare it", name)
+		}
+	}
+	if len(seen) < 100 {
+		t.Fatalf("only %d functions read from the header: the pattern is wrong", len(seen))
+	}
+}

@@ -1,0 +1,480 @@
+package kmipkit
+
+/*
+#include <stdlib.h>
+#include "kmipkit.h"
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"context"
+	"runtime"
+	"runtime/cgo"
+	"sync"
+	"unsafe"
+)
+
+// Request is the request of an operation: a *CreateRequest, a
+// *GetRequest... (the types of operations_gen.go).
+type Request interface {
+	// Op is the operation the request is of.
+	Op() Operation
+	toC(a *arena) unsafe.Pointer
+	fromC(p unsafe.Pointer)
+}
+
+// Response is the response of an operation: a *CreateResponse, a
+// *GetResponse...
+type Response interface {
+	// Op is the operation the response is of.
+	Op() Operation
+	newC(a *arena) unsafe.Pointer
+	toC(a *arena) unsafe.Pointer
+	fromC(p unsafe.Pointer)
+}
+
+// CallOptions is what a request is sent with besides its own fields.
+type CallOptions struct {
+	// Asynchronous says whether the server may perform the request
+	// asynchronously: Optional lets it, Mandatory requires it, Prohibited
+	// forbids it. 0: nothing is said, which a server takes as Prohibited.
+	// A server that takes the request without performing it yet answers
+	// StatusPending, with the value to give to Poll or Cancel in the
+	// CorrelationValue of the error.
+	Asynchronous AsynchronousIndicator
+	// Extensions are fields of a vendor to send after those of the
+	// request: items built from a tag of the vendor (VendorTag). For a
+	// vendor's attribute, Attributes.Add instead.
+	Extensions []*Item
+	// ValuesAsGiven sends the values of enumerations as the numbers given,
+	// without checking that the version of KMIP in use defines them,
+	// wherever they are in the request. For what a server accepts and KMIP
+	// does not say, and for testing servers.
+	ValuesAsGiven bool
+}
+
+func (a *arena) call(options *CallOptions) *C.kmip_call {
+	if options == nil {
+		return nil
+	}
+	c := (*C.kmip_call)(a.alloc(C.sizeof_kmip_call))
+	c.size = C.sizeof_kmip_call
+	c.asynchronous = C.uint32_t(options.Asynchronous)
+	c.extensions = a.items(options.Extensions)
+	c.values_as_given = C.bool(options.ValuesAsGiven)
+	return c
+}
+
+// operations has a method per operation (Create, Get, Encrypt...), which
+// Client, Pool and AsyncPool share: each sends with its own send.
+type operations struct {
+	send func(ctx context.Context, request Request, response Response, options *CallOptions) error
+}
+
+// Client is a connection to a server, or one lent by a Pool. Its methods
+// may be called from several goroutines: they take turns, as a connection
+// carries one request at a time. Close closes it (or gives it back to its
+// pool).
+//
+// The context of a call is looked at before the request is sent: a call
+// whose context is done fails at once with its error. A request being sent
+// is not interrupted (the library has no way to stop it half-way without
+// losing the connection); Options.Timeout bounds how long it waits.
+type Client struct {
+	operations
+	mu       sync.Mutex
+	held     *clientHeld
+	cleanup  runtime.Cleanup
+	version  Version
+	borrowed bool
+}
+
+// clientHeld is what a client holds outside Go: freed by Close, or by the
+// garbage collector if Close is forgotten.
+type clientHeld struct {
+	client    *C.kmip_client
+	trace     cgo.Handle
+	transport cgo.Handle
+	pool      *poolHeld
+}
+
+func (h *clientHeld) free() {
+	C.kmip_client_free(h.client)
+	deleteHandle(h.trace)
+	// The transport's handle is deleted by its close function, which
+	// kmip_client_free calls.
+	if h.pool != nil {
+		h.pool.returned()
+	}
+}
+
+func newClient(held *clientHeld) *Client {
+	c := &Client{held: held, version: Version(C.kmip_client_version(held.client))}
+	c.operations.send = c.SendWith
+	c.cleanup = runtime.AddCleanup(c, (*clientHeld).free, held)
+	return c
+}
+
+// Connect connects to a server: TLS (or HTTPS), and unless the options name
+// one version, the agreement on the version of KMIP.
+func Connect(options *Options) (*Client, error) {
+	a := newArena()
+	defer a.free()
+	c, trace := a.options(options)
+	if a.err != nil {
+		deleteHandle(trace)
+		return nil, a.err
+	}
+	var client *C.kmip_client
+	var failure *C.kmip_error
+	if status := C.kmip_connect(c, &client, &failure); status != C.KMIP_STATUS_OK {
+		deleteHandle(trace)
+		return nil, newError(status, failure)
+	}
+	return newClient(&clientHeld{client: client, trace: trace}), nil
+}
+
+// Transport is a way of the caller's own to carry messages: a tunnel, a test
+// double. Exchange is given one request message in TTLV and returns the
+// whole response message in TTLV. If the value is also an io.Closer, Close
+// is called once when the client is closed.
+type Transport interface {
+	Exchange(request []byte) ([]byte, error)
+}
+
+// ClientOver is a client whose messages go through a transport of the
+// caller instead of TLS. version is the version of KMIP to speak, or 0 to
+// ask the server which.
+func ClientOver(transport Transport, version Version) (*Client, error) {
+	if transport == nil {
+		return nil, argumentError("no transport")
+	}
+	handle := cgo.NewHandle(transport)
+	c := C.kmip_transport{
+		user:     C.kmipkit_go_user(C.uintptr_t(handle)),
+		exchange: (*[0]byte)(C.kmipkit_go_exchange),
+		close:    (*[0]byte)(C.kmipkit_go_close),
+	}
+	var client *C.kmip_client
+	var failure *C.kmip_error
+	if status := C.kmip_client_over(&c, C.uint32_t(version), &client, &failure); status != C.KMIP_STATUS_OK {
+		// The library has called close, which deleted the handle: it does so
+		// as soon as it has read the transport, whether the client is made
+		// or not.
+		return nil, newError(status, failure)
+	}
+	return newClient(&clientHeld{client: client, transport: handle}), nil
+}
+
+// Close closes the connection, or gives it back to its pool. Closing twice
+// does nothing.
+func (c *Client) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.held == nil {
+		return nil
+	}
+	c.cleanup.Stop()
+	c.held.free()
+	c.held = nil
+	return nil
+}
+
+// Version is the version of KMIP the client speaks.
+func (c *Client) Version() Version { return c.version }
+
+// with runs f with the C client, one goroutine at a time.
+func (c *Client) with(f func(client *C.kmip_client) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.held == nil {
+		return errClosed("client")
+	}
+	return f(c.held.client)
+}
+
+// Send sends a request and fills its response, which must be of the same
+// operation: Send(ctx, &GetRequest{...}, &GetResponse{}). The methods
+// named after the operations (Get, Create...) do the same.
+func (c *Client) Send(ctx context.Context, request Request, response Response) error {
+	return c.SendWith(ctx, request, response, nil)
+}
+
+// SendWith is Send with what a request is sent with besides its own fields;
+// options nil is Send.
+func (c *Client) SendWith(ctx context.Context, request Request, response Response, options *CallOptions) error {
+	if err := check(ctx, request, response); err != nil {
+		return err
+	}
+	return c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		out := response.newC(a)
+		var failure *C.kmip_error
+		status := C.kmip_send_with(client, C.uint32_t(request.Op()), r, call, out, &failure)
+		if status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		defer C.kmip_response_free(out)
+		response.fromC(out)
+		return nil
+	})
+}
+
+// check looks at what every sending function is given before it sends.
+func check(ctx context.Context, request Request, response Response) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	if request == nil {
+		return argumentError("no request")
+	}
+	if response != nil && response.Op() != request.Op() {
+		return argumentError("a response of %v for a request of %v", response.Op(), request.Op())
+	}
+	return nil
+}
+
+// SendRaw sends a request and gives the payload of the response as the
+// server sent it, without reading it: a Response Payload item with its
+// fields. For a response the library would refuse to read
+// (StatusInvalidResponse), to see what a server that does not follow KMIP
+// answered. The request is checked and sent as always, and a refusal of the
+// server is an error as always. options may be nil.
+func (c *Client) SendRaw(ctx context.Context, request Request, options *CallOptions) (*Item, error) {
+	if err := check(ctx, request, nil); err != nil {
+		return nil, err
+	}
+	var payload *Item
+	err := c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		var out *C.kmip_item
+		var failure *C.kmip_error
+		status := C.kmip_send_raw(client, C.uint32_t(request.Op()), r, call, &out, &failure)
+		if status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		defer C.kmip_item_free(out)
+		payload = getItem(out)
+		return nil
+	})
+	return payload, err
+}
+
+// ValidateRequest checks, without sending anything, everything about a request
+// that needs no server: that it can be written in the version of the
+// connection, that it uses nothing of a vendor the declared product does
+// not have, and that it fits in a message. Sending makes the same checks:
+// calling this first is never necessary. options may be nil.
+func (c *Client) ValidateRequest(request Request, options *CallOptions) error {
+	if err := check(nil, request, nil); err != nil {
+		return err
+	}
+	return c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		var failure *C.kmip_error
+		if status := C.kmip_request_validate(client, C.uint32_t(request.Op()), r, call, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		return nil
+	})
+}
+
+// PreviewRequest is the whole message sending the request would send, as text for
+// a person without the values that may be secret, after the checks of
+// ValidateRequest. Nothing is sent. options may be nil.
+func (c *Client) PreviewRequest(request Request, options *CallOptions) (string, error) {
+	if err := check(nil, request, nil); err != nil {
+		return "", err
+	}
+	var text string
+	err := c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		var out *C.char
+		var failure *C.kmip_error
+		if status := C.kmip_request_preview(client, C.uint32_t(request.Op()), r, call, &out, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		text = takeText(out)
+		return nil
+	})
+	return text, err
+}
+
+// AddCredential adds a credential sent with every request from now on: a
+// Credential structure built with items (Options cover user and password;
+// this covers the rest: device, attestation, ticket...).
+func (c *Client) AddCredential(credential *Item) error {
+	return c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		item := a.item(credential)
+		if a.err != nil {
+			return a.err
+		}
+		var failure *C.kmip_error
+		if status := C.kmip_client_add_credential(client, item, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		return nil
+	})
+}
+
+// AddVendor tells the client one more product the server is.
+func (c *Client) AddVendor(vendor Vendor) error {
+	return c.with(func(client *C.kmip_client) error {
+		a := newArena()
+		defer a.free()
+		v := a.vendor(vendor)
+		var failure *C.kmip_error
+		if status := C.kmip_client_add_vendor(client, &v, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		return nil
+	})
+}
+
+// SetUnreadableAttributes changes what the client does with attributes it
+// cannot read.
+func (c *Client) SetUnreadableAttributes(what UnreadableAttributes) error {
+	return c.with(func(client *C.kmip_client) error {
+		var failure *C.kmip_error
+		if status := C.kmip_client_set_unreadable_attributes(client, C.uint32_t(what), &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		return nil
+	})
+}
+
+// SetTrace sets the function told what the client does from now on; nil
+// stops tracing.
+func (c *Client) SetTrace(trace func(Event)) error {
+	return c.with(func(client *C.kmip_client) error {
+		var handle cgo.Handle
+		var function C.kmip_trace_function
+		var user unsafe.Pointer
+		if trace != nil {
+			handle = cgo.NewHandle(trace)
+			function = C.kmip_trace_function(C.kmipkit_go_trace)
+			user = C.kmipkit_go_user(C.uintptr_t(handle))
+		}
+		var failure *C.kmip_error
+		if status := C.kmip_client_set_trace(client, function, user, &failure); status != C.KMIP_STATUS_OK {
+			deleteHandle(handle)
+			return newError(status, failure)
+		}
+		deleteHandle(c.held.trace)
+		c.held.trace = handle
+		return nil
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Names
+// ---------------------------------------------------------------------------
+
+// String is the name the specification gives the tag ("Unique
+// Identifier"), or its number in hexadecimal if it defines none.
+func (t Tag) String() string {
+	if name := C.kmip_tag_name(C.uint32_t(t)); name != nil {
+		return C.GoString(name)
+	}
+	return hexadecimal(uint32(t))
+}
+
+// InVersion reports whether the specification of the version defines the
+// tag.
+func (t Tag) InVersion(version Version) bool {
+	return bool(C.kmip_tag_in_version(C.uint32_t(t), C.uint32_t(version)))
+}
+
+// ValueName is the name the specification gives to a value of the
+// enumeration the tag holds ("Symmetric Key" for TagObjectType and
+// ObjectTypeSymmetricKey), or to one bit of the mask it holds; false if the
+// tag holds neither or the standard does not define the value.
+func ValueName(tag Tag, value uint32) (string, bool) {
+	name := C.kmip_value_name(C.uint32_t(tag), C.uint32_t(value))
+	if name == nil {
+		return "", false
+	}
+	return C.GoString(name), true
+}
+
+// DescribeMask names the bits of the mask the tag holds as the
+// specification does, joined with " | " ("Encrypt | Decrypt"); false if
+// the tag holds no mask.
+func DescribeMask(tag Tag, bits uint32) (string, bool) {
+	text := C.kmip_mask_describe(C.uint32_t(tag), C.uint32_t(bits))
+	if text == nil {
+		return "", false
+	}
+	return takeText(text), true
+}
+
+// VendorProduct is the full name of a product the library has the
+// extensions of ("Cosmian KMS" for "cosmian"): what Vendor.Product accepts.
+func VendorProduct(name string) (string, bool) {
+	a := newArena()
+	defer a.free()
+	product := C.kmip_vendor_product(a.cText(name))
+	if product == nil {
+		return "", false
+	}
+	return C.GoString(product), true
+}
+
+// VendorProducts are the full names of the products the library has the
+// extensions of.
+func VendorProducts() []string {
+	count := int(C.kmip_vendor_product_count())
+	out := make([]string, 0, count)
+	for n := range count {
+		out = append(out, goText(C.kmip_vendor_product_at(C.size_t(n))))
+	}
+	return out
+}
+
+// VendorTag is the tag of a vendor from the name of its product and the
+// name the vendor writes it with in JSON and XML (VendorTag("Cosmian KMS",
+// "CertificateAttributes")); false if either is not known.
+func VendorTag(product, name string) (Tag, bool) {
+	a := newArena()
+	defer a.free()
+	tag := C.kmip_vendor_tag(a.cText(product), a.cText(name))
+	return Tag(tag), tag != 0
+}
+
+// VendorValue is a value a vendor adds to the enumeration of the standard
+// tag, from its name; false if it is not known.
+func VendorValue(product string, tag Tag, name string) (uint32, bool) {
+	a := newArena()
+	defer a.free()
+	value := C.kmip_vendor_value(a.cText(product), C.uint32_t(tag), a.cText(name))
+	return uint32(value), value != 0
+}

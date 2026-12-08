@@ -1,0 +1,328 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+
+import java.lang.foreign.MemorySegment;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * Connections to one server for requests that do not block
+ * ({@code kmip_async_pool} in C): {@link #send(Request)} returns at once with a
+ * {@link CompletableFuture} of the response. All the requests in flight
+ * advance on one thread the library owns: a hundred requests are one thread,
+ * not a hundred.
+ *
+ * <pre>{@code
+ * try (AsyncPool pool = AsyncPool.open(options, 4)) {
+ *     List<CompletableFuture<CreateResponse>> created = new ArrayList<>();
+ *     for (int i = 0; i < 100; i++) {
+ *         created.add(pool.create(request));
+ *     }
+ *     CompletableFuture.allOf(created.toArray(CompletableFuture[]::new)).join();
+ * }
+ * }</pre>
+ *
+ * <p>The response is read on the library's thread, and the future is completed
+ * on an executor (by default {@link ForkJoinPool#commonPool()}), so that what
+ * the caller chains to it never holds up the other answers. Closing the pool
+ * waits for every answer. It can be used by several threads at once.
+ */
+@SuppressWarnings("restricted")
+public final class AsyncPool implements AsyncOperations, AutoCloseable {
+    private final Handle handle;
+    private final Executor executor;
+    /** Sending shares the pool; closing it does not. */
+    private final ReadWriteLock lock = new ReentrantReadWriteLock();
+
+    private AsyncPool(MemorySegment pointer, MemorySegment traceUser, Executor executor) {
+        this.executor = executor;
+        this.handle = new Handle(this, pointer, freed -> {
+            Native.kmip_async_pool_free(freed);
+            if (!traceUser.equals(MemorySegment.NULL)) {
+                Upcalls.unregister(traceUser);
+            }
+        }, null);
+    }
+
+    /**
+     * An asynchronous pool of at most {@code size} connections, whose futures
+     * complete on the common pool. The first connection is opened now, to
+     * agree on the version of KMIP: if the server cannot be reached, this is
+     * what fails.
+     *
+     * @param options where and how to connect
+     * @param size the most connections at once
+     * @return the pool
+     * @throws KmipException if it cannot connect
+     */
+    public static AsyncPool open(ClientOptions options, int size) {
+        return open(options, size, ForkJoinPool.commonPool());
+    }
+
+    /**
+     * The same, with the futures completed on {@code executor}. An executor
+     * that runs what it is given at once ({@code Runnable::run}) completes them
+     * on the library's thread: what is chained to them then must not block,
+     * and must not close the pool.
+     *
+     * @param options where and how to connect
+     * @param size the most connections at once
+     * @param executor where the futures are completed
+     * @return the pool
+     * @throws KmipException if it cannot connect
+     */
+    public static AsyncPool open(ClientOptions options, int size, Executor executor) {
+        Objects.requireNonNull(executor, "executor");
+        Consumer<Event> trace = options.trace();
+        MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            KmipException.check(Native.kmip_async_pool_new(options.write(marshal, user), size, out, error), error);
+            return new AsyncPool(out.get(ADDRESS, 0), user, executor);
+        } catch (RuntimeException failure) {
+            if (!user.equals(MemorySegment.NULL)) {
+                Upcalls.unregister(user);
+            }
+            throw failure;
+        }
+    }
+
+    private <T> T shared(Function<MemorySegment, T> body) {
+        lock.readLock().lock();
+        try {
+            return body.apply(handle.get("asynchronous pool"));
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /** Completes {@code future} on the executor, or here if it refuses. */
+    private <T> void deliver(CompletableFuture<T> future, T value, Throwable failure) {
+        Runnable complete = () -> {
+            if (failure != null) {
+                future.completeExceptionally(failure);
+            } else {
+                future.complete(value);
+            }
+        };
+        try {
+            executor.execute(complete);
+        } catch (RejectedExecutionException refused) {
+            complete.run();
+        }
+    }
+
+    @Override
+    public <R extends Response> CompletableFuture<R> send(Request<R> request) {
+        return send(request, null);
+    }
+
+    /**
+     * Sends a request with what {@code call} adds to it, without waiting.
+     *
+     * @param <R> the response of the operation
+     * @param request the request; it is copied, and can be changed afterwards
+     * @param call what it is sent with, or null
+     * @return the response, when it arrives; a future that failed with a
+     *     {@link KmipException} if the request could not be sent or the server
+     *     refused it
+     */
+    public <R extends Response> CompletableFuture<R> send(Request<R> request, Call call) {
+        CompletableFuture<R> future = new CompletableFuture<>();
+        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+            // The response lives only during this call: read now, deliver later.
+            R value = null;
+            Throwable failure = null;
+            try {
+                if (status == 0) {
+                    value = request.read(response.reinterpret(request.responseLayout().byteSize()));
+                } else {
+                    failure = KmipException.lent(status, error);
+                }
+            } catch (Throwable unread) {
+                failure = unread;
+            }
+            deliver(future, value, failure);
+        });
+        try {
+            shared(pool -> {
+                try (Marshal marshal = new Marshal()) {
+                    MemorySegment error = marshal.pointer();
+                    int status = Native.kmip_async_send_with(pool, request.operation(), request.write(marshal),
+                        Call.write(marshal, call), Upcalls.Completions.FUNCTION, user, error);
+                    // If the call itself fails, the function is never called.
+                    KmipException.check(status, error);
+                }
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            Upcalls.unregister(user);
+            future.completeExceptionally(failure);
+        }
+        return future;
+    }
+
+    CompletableFuture<BatchResults> sendBatch(MemorySegment batch, List<Receipt<?>> receipts) {
+        CompletableFuture<BatchResults> future = new CompletableFuture<>();
+        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, results, error) -> {
+            BatchResults value = null;
+            Throwable failure = null;
+            try {
+                if (status == 0) {
+                    value = BatchResults.read(results, receipts);
+                } else {
+                    failure = KmipException.lent(status, error);
+                }
+            } catch (Throwable unread) {
+                failure = unread;
+            }
+            deliver(future, value, failure);
+        });
+        try {
+            shared(pool -> {
+                try (Marshal marshal = new Marshal()) {
+                    MemorySegment error = marshal.pointer();
+                    KmipException.check(Native.kmip_async_batch_send(
+                        pool, batch, Upcalls.Completions.BATCH, user, error), error);
+                }
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            Upcalls.unregister(user);
+            future.completeExceptionally(failure);
+        }
+        return future;
+    }
+
+    /**
+     * {@link #validateRequest(Request, Call)} without a call.
+     *
+     * @param request the request
+     * @throws KmipException if it would be refused
+     */
+    public void validateRequest(Request<?> request) {
+        validateRequest(request, null);
+    }
+
+    /**
+     * {@link Client#validateRequest} for a request that would go through the pool.
+     * It waits for a connection of the pool, without sending anything on it.
+     *
+     * @param request the request
+     * @param call what it would be sent with, or null
+     * @throws KmipException if it would be refused
+     */
+    public void validateRequest(Request<?> request, Call call) {
+        shared(pool -> {
+            Sending.validate((marshal, error) -> Native.kmip_async_request_validate(
+                pool, request.operation(), request.write(marshal), Call.write(marshal, call), error));
+            return null;
+        });
+    }
+
+    /**
+     * {@link #previewRequest(Request, Call)} without a call.
+     *
+     * @param request the request
+     * @return the message as text
+     * @throws KmipException if it would be refused
+     */
+    public String previewRequest(Request<?> request) {
+        return previewRequest(request, null);
+    }
+
+    /**
+     * {@link Client#previewRequest} for a request that would go through the pool,
+     * with the same condition as {@link #validateRequest}.
+     *
+     * @param request the request
+     * @param call what it would be sent with, or null
+     * @return the message as text
+     * @throws KmipException if it would be refused
+     */
+    public String previewRequest(Request<?> request, Call call) {
+        return shared(pool -> Sending.preview((marshal, text, error) -> Native.kmip_async_request_preview(
+            pool, request.operation(), request.write(marshal), Call.write(marshal, call), text, error)));
+    }
+
+    /**
+     * An empty batch to send through the pool with {@link Batch#sendAsync()}.
+     *
+     * @return the batch, to close when done
+     */
+    public Batch batch() {
+        return shared(pool -> new Batch(Native.kmip_async_batch_new(pool), null, this));
+    }
+
+    /**
+     * The version of KMIP the pool speaks.
+     *
+     * @return the version
+     */
+    public KmipVersion version() {
+        return shared(pool -> KmipVersion.of(Native.kmip_async_pool_version(pool)));
+    }
+
+    /**
+     * How many requests are waiting for their answer.
+     *
+     * @return how many
+     */
+    public int inFlight() {
+        return shared(pool -> (int) Native.kmip_async_pool_in_flight(pool));
+    }
+
+    /**
+     * How many connections the pool may have open at once.
+     *
+     * @return the size
+     */
+    public int size() {
+        return shared(pool -> (int) Native.kmip_async_pool_size(pool));
+    }
+
+    /**
+     * How many connections are open and waiting to be used.
+     *
+     * @return how many
+     */
+    public int idle() {
+        return shared(pool -> (int) Native.kmip_async_pool_idle(pool));
+    }
+
+    /**
+     * Waits until every request given has been answered, closes the
+     * connections and stops the library's thread. Closing twice does nothing.
+     *
+     * @throws IllegalStateException if called on the library's thread (from a
+     *     future completed there), where it would wait for itself
+     */
+    @Override
+    public void close() {
+        if (Upcalls.inside()) {
+            throw new IllegalStateException("an asynchronous pool cannot be closed from its own thread");
+        }
+        lock.writeLock().lock();
+        try {
+            handle.close();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public String toString() {
+        return handle.isClosed() ? "AsyncPool[closed]"
+            : "AsyncPool[" + version() + ", size=" + size() + ", in flight=" + inFlight() + "]";
+    }
+}

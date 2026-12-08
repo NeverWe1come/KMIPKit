@@ -1,0 +1,1246 @@
+"""Attributes: for each one the server says it supports, whether a client can
+set it, read it back and find objects by it, or, for the ones only the server
+sets, whether the server sets it.
+
+The counterpart of verifications/c/checks_attributes.c and
+verifications/rust/src/checks/attributes.rs.
+
+An attribute is an item here (a tag, a type and a value or other items
+inside), where the Rust library has a type for each: the tables below say how
+to build each item, and two attributes are the same if their items are.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+from kmipkit import Attributes, Item, tag_name
+from kmipkit.constants import (
+    AlternativeNameType,
+    BlockCipherMode,
+    CertificateType,
+    CryptographicAlgorithm,
+    CryptographicUsageMask,
+    ItemType,
+    KeyFormatType,
+    LinkType,
+    NistKeyType,
+    ObjectType,
+    PaddingMethod,
+    ProtectionLevel,
+    ProtectionStorageMask,
+    RecommendedCurve,
+    RevocationReasonCode,
+    RotateNameType,
+    State,
+    Tag,
+    UsageLimitsUnit,
+    Version,
+)
+from kmipkit.operations import (
+    AddAttributeRequest,
+    ArchiveRequest,
+    CreateRequest,
+    DestroyRequest,
+    EncryptRequest,
+    GetAttributesRequest,
+    GetRequest,
+    LocateRequest,
+    ReKeyRequest,
+    RevokeRequest,
+)
+
+from .. import kit, local
+from ..catalogue import Area
+from ..harness import Session
+from ..kit import CIPHER_USAGE
+from .operations import self_signed
+
+AREA = Area.ATTRIBUTE
+
+# A date far in the future: 1 January 2100.
+LATER = 4102444800
+# A date in the past: 14 November 2023.
+EARLIER = 1700000000
+
+CERTIFICATE_NAME = "kmipkit-interop-attributes"
+
+# An extension value: the standard defines no Opaque Data Type.
+OPAQUE_DATA_TYPE = 0x80000001
+
+# ---- Reading attributes -----------------------------------------------------
+
+
+def _reference_to(attribute: Item) -> Item:
+    """How to ask for an attribute: by its tag, or, for a vendor attribute,
+    by the vendor and the name."""
+    if attribute.tag != Tag.ATTRIBUTE:
+        return kit.make_reference(attribute.tag)
+    reference = Item.structure(Tag.ATTRIBUTE_REFERENCE)
+    for tag in (Tag.VENDOR_IDENTIFICATION, Tag.ATTRIBUTE_NAME):
+        child = attribute.child(tag)
+        if child is not None:
+            reference.add(child.clone())
+    return reference
+
+
+def _request_for(identifier: str, reference: Item) -> GetAttributesRequest:
+    """The request of Get Attributes for one attribute."""
+    return GetAttributesRequest(unique_identifier=identifier, attribute_references=[reference])
+
+
+def _read_attribute(s: Session, identifier: str, reference: Item) -> list[Item] | None:
+    """Get Attributes: what the server returns for one reference."""
+    answer = s.go("Get Attributes", _request_for(identifier, reference))
+    if answer is None:
+        return None
+    return list(answer.attributes)
+
+
+def _has(found: Sequence[Item], expected: Item) -> bool:
+    """Whether the object has the attribute with the value the client gave
+    it. The server may add what it computes (the count of Usage Limits)."""
+    if expected.tag != Tag.USAGE_LIMITS:
+        return kit.items_contain(found, expected)
+    for limits in found:
+        if (
+            limits.tag == Tag.USAGE_LIMITS
+            and kit.item_equal(
+                limits.child(Tag.USAGE_LIMITS_TOTAL), expected.child(Tag.USAGE_LIMITS_TOTAL)
+            )
+            and kit.item_equal(
+                limits.child(Tag.USAGE_LIMITS_UNIT), expected.child(Tag.USAGE_LIMITS_UNIT)
+            )
+        ):
+            return True
+    return False
+
+
+def _expect_attribute(s: Session, identifier: str, expected: Item) -> bool:
+    reference = _reference_to(expected)
+    found = _read_attribute(s, identifier, reference)
+    if found is None:
+        if s.was_library_error():
+            # The library cannot read the response: say whether the value is
+            # there, for the report, and keep the failure (the first failure
+            # of an attempt is the one that counts, so reading again does not
+            # change it).
+            payload = kit.send_tolerant(s, "Get Attributes", _request_for(identifier, reference))
+            if payload is not None:
+                attributes = payload.child(Tag.ATTRIBUTES)
+                by_hand = list(attributes) if attributes is not None else []
+                value = "the one that was set" if _has(by_hand, expected) else "another"
+                s.note(f"read by hand, accepting the server's encoding, the value is {value}")
+        return False
+    if not found:
+        return s.fail_wrong("Get Attributes does not return the attribute")
+    return s.ensure(_has(found, expected), f"Get Attributes returns {kit.items_line(found)}")
+
+
+def _create_with(s: Session, attribute: Item) -> str | None:
+    """Create: an AES-256 key with this attribute."""
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_item(attribute.clone())
+    )
+    # A key has one Cryptographic Usage Mask: the one being tried, if that is
+    # the attribute.
+    if attribute.tag != Tag.CRYPTOGRAPHIC_USAGE_MASK:
+        attributes.add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return None
+    s.track(created.unique_identifier)
+    return str(created.unique_identifier)
+
+
+def _optional_line(attribute: Item | None) -> str:
+    """ "None" or "Some(...)": how the Rust verifier prints an attribute that
+    may not be there."""
+    return "None" if attribute is None else f"Some({kit.item_line(attribute)})"
+
+
+# ---- Attributes a client sets -------------------------------------------------
+
+
+class ValueKind(Enum):
+    """What kind of value an attribute of the table has."""
+
+    DATE = 0  # `number`: seconds since 1970
+    TEXT = 1  # `text`
+    BOOLEAN = 2  # `number`: 0 or 1
+    ENUMERATION = 3  # `number`
+    INTERVAL = 4  # `number`: seconds
+    MASK = 5  # `number`: the bits
+    BUILT = 6  # a structure: `build` makes it
+
+
+class Settable(Enum):
+    """When a client may set an attribute."""
+
+    ALWAYS = 0  # when the object is created and later
+    AT_CREATION = 1  # only when the object is created
+
+
+@dataclass(frozen=True)
+class ClientAttribute:
+    row: str
+    # The attribute as the Rust verifier prints it: the report lists what was
+    # sent with it, and both reports are to say the same.
+    printed: str
+    tag: int
+    kind: ValueKind
+    settable: Settable
+    number: int = 0
+    text: str = ""
+    # Makes the item (ValueKind.BUILT).
+    build: Callable[[Session], Item] | None = None
+
+
+def _build_alternative_name(s: Session) -> Item:
+    return Item.structure(
+        Tag.ALTERNATIVE_NAME,
+        Item.text(Tag.ALTERNATIVE_NAME_VALUE, "kmipkit-interop-alternative"),
+        Item.enumeration(Tag.ALTERNATIVE_NAME_TYPE, AlternativeNameType.UNINTERPRETED_TEXT_STRING),
+    )
+
+
+def _build_application_information(s: Session) -> Item:
+    return Item.structure(
+        Tag.APPLICATION_SPECIFIC_INFORMATION,
+        Item.text(Tag.APPLICATION_NAMESPACE, "kmipkit-interop"),
+        Item.text(Tag.APPLICATION_DATA, "application data"),
+    )
+
+
+def _build_parameters(s: Session) -> Item:
+    return kit.make_parameters(
+        kit.CryptoParameters(
+            block_cipher_mode=BlockCipherMode.CBC, padding_method=PaddingMethod.PKCS5
+        )
+    )
+
+
+def _build_link(s: Session) -> Item:
+    return kit.make_link(s, LinkType.PARENT_LINK, "kmipkit-interop-parent")
+
+
+def _build_name(s: Session) -> Item:
+    return kit.make_name("kmipkit-interop-named")
+
+
+def _build_rotate_name(s: Session) -> Item:
+    # A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
+    # made it a Text String.
+    if s.version == Version.V3_0:
+        return Item.text(Tag.ROTATE_NAME, "kmipkit-interop-rotated")
+    return Item.structure(
+        Tag.ROTATE_NAME,
+        Item.text(Tag.ROTATE_NAME_VALUE, "kmipkit-interop-rotated"),
+        Item.enumeration(Tag.ROTATE_NAME_TYPE, RotateNameType.UNINTERPRETED_TEXT_STRING),
+    )
+
+
+def _make_usage_limits(total: int) -> Item:
+    """Usage Limits of `total` objects, with no count: the server keeps it."""
+    return Item.structure(
+        Tag.USAGE_LIMITS,
+        Item.long_integer(Tag.USAGE_LIMITS_TOTAL, total),
+        Item.enumeration(Tag.USAGE_LIMITS_UNIT, UsageLimitsUnit.OBJECT),
+    )
+
+
+def _build_usage_limits(s: Session) -> Item:
+    return _make_usage_limits(1000)
+
+
+def _build_vendor_attribute(s: Session) -> Item:
+    return Item.structure(
+        Tag.ATTRIBUTE,
+        Item.text(Tag.VENDOR_IDENTIFICATION, "kmipkit"),
+        Item.text(Tag.ATTRIBUTE_NAME, "interop"),
+        Item.text(Tag.ATTRIBUTE_VALUE, "a vendor value"),
+    )
+
+
+CLIENT_ATTRIBUTES = (
+    ClientAttribute(
+        row="Activation Date",
+        printed="ActivationDate(4102444800)",
+        tag=Tag.ACTIVATION_DATE,
+        kind=ValueKind.DATE,
+        number=LATER,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Alternative Name",
+        printed='AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", '
+        "name_type: Known(UninterpretedTextString) })",
+        tag=Tag.ALTERNATIVE_NAME,
+        kind=ValueKind.BUILT,
+        build=_build_alternative_name,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Application Specific Information",
+        printed="ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "
+        '"kmipkit-interop", data: Some("application data") })',
+        tag=Tag.APPLICATION_SPECIFIC_INFORMATION,
+        kind=ValueKind.BUILT,
+        build=_build_application_information,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Comment",
+        printed='Comment("a comment by kmipkit-interop")',
+        tag=Tag.COMMENT,
+        kind=ValueKind.TEXT,
+        text="a comment by kmipkit-interop",
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Contact Information",
+        printed='ContactInformation("kmipkit-interop@example.com")',
+        tag=Tag.CONTACT_INFORMATION,
+        kind=ValueKind.TEXT,
+        text="kmipkit-interop@example.com",
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Cryptographic Parameters",
+        printed="CryptographicParameters(CryptographicParameters { block_cipher_mode: "
+        "Some(Known(Cbc)), "
+        "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+        "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
+        "iv_length: None, tag_length: None, fixed_field_length: None, "
+        "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
+        "salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, "
+        "p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, "
+        "context_string: None, input_key_material: None, internal: None, external_mu: None, "
+        "random: None })",
+        tag=Tag.CRYPTOGRAPHIC_PARAMETERS,
+        kind=ValueKind.BUILT,
+        build=_build_parameters,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Cryptographic Usage Mask",
+        printed="CryptographicUsageMask(CryptographicUsageMask(20))",
+        tag=Tag.CRYPTOGRAPHIC_USAGE_MASK,
+        kind=ValueKind.MASK,
+        number=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.WRAP_KEY,
+        settable=Settable.AT_CREATION,
+    ),
+    ClientAttribute(
+        row="Deactivation Date",
+        printed="DeactivationDate(4102531200)",
+        tag=Tag.DEACTIVATION_DATE,
+        kind=ValueKind.DATE,
+        number=LATER + 86400,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Description",
+        printed='Description("a description by kmipkit-interop")',
+        tag=Tag.DESCRIPTION,
+        kind=ValueKind.TEXT,
+        text="a description by kmipkit-interop",
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Extractable",
+        printed="Extractable(false)",
+        tag=Tag.EXTRACTABLE,
+        kind=ValueKind.BOOLEAN,
+        number=0,
+        settable=Settable.AT_CREATION,
+    ),
+    ClientAttribute(
+        row="Link",
+        printed="Link(Link { link_type: Known(ParentLink), linked_object: "
+        'Id("kmipkit-interop-parent") })',
+        tag=Tag.LINK,
+        kind=ValueKind.BUILT,
+        build=_build_link,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Name",
+        printed='Name(Name { value: "kmipkit-interop-named", name_type: '
+        "Known(UninterpretedTextString) })",
+        tag=Tag.NAME,
+        kind=ValueKind.BUILT,
+        build=_build_name,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="NIST Key Type",
+        printed="NistKeyType(Known(SymmetricDataEncryptionKey))",
+        tag=Tag.NIST_KEY_TYPE,
+        kind=ValueKind.ENUMERATION,
+        number=NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Object Group",
+        printed='ObjectGroup("kmipkit-interop-group")',
+        tag=Tag.OBJECT_GROUP,
+        kind=ValueKind.TEXT,
+        text="kmipkit-interop-group",
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="PKCS#12 Friendly Name",
+        printed='Pkcs12FriendlyName("kmipkit-interop-friendly")',
+        tag=Tag.PKCS_12_FRIENDLY_NAME,
+        kind=ValueKind.TEXT,
+        text="kmipkit-interop-friendly",
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Process Start Date",
+        printed="ProcessStartDate(4102448400)",
+        tag=Tag.PROCESS_START_DATE,
+        kind=ValueKind.DATE,
+        number=LATER + 3600,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Protect Stop Date",
+        printed="ProtectStopDate(4102452000)",
+        tag=Tag.PROTECT_STOP_DATE,
+        kind=ValueKind.DATE,
+        number=LATER + 7200,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Protection Level",
+        printed="ProtectionLevel(Known(High))",
+        tag=Tag.PROTECTION_LEVEL,
+        kind=ValueKind.ENUMERATION,
+        number=ProtectionLevel.HIGH,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Protection Period",
+        printed="ProtectionPeriod(86400)",
+        tag=Tag.PROTECTION_PERIOD,
+        kind=ValueKind.INTERVAL,
+        number=86400,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Protection Storage Mask",
+        printed="ProtectionStorageMask(ProtectionStorageMask(9))",
+        tag=Tag.PROTECTION_STORAGE_MASK,
+        kind=ValueKind.MASK,
+        number=ProtectionStorageMask.SOFTWARE | ProtectionStorageMask.ON_SYSTEM,
+        settable=Settable.AT_CREATION,
+    ),
+    ClientAttribute(
+        row="Quantum Safe",
+        printed="QuantumSafe(true)",
+        tag=Tag.QUANTUM_SAFE,
+        kind=ValueKind.BOOLEAN,
+        number=1,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Rotate Automatic",
+        printed="RotateAutomatic(true)",
+        tag=Tag.ROTATE_AUTOMATIC,
+        kind=ValueKind.BOOLEAN,
+        number=1,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Rotate Interval",
+        printed="RotateInterval(86400)",
+        tag=Tag.ROTATE_INTERVAL,
+        kind=ValueKind.INTERVAL,
+        number=86400,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Rotate Name",
+        printed='RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: '
+        "Known(UninterpretedTextString) })",
+        tag=Tag.ROTATE_NAME,
+        kind=ValueKind.BUILT,
+        build=_build_rotate_name,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Rotate Offset",
+        printed="RotateOffset(3600)",
+        tag=Tag.ROTATE_OFFSET,
+        kind=ValueKind.INTERVAL,
+        number=3600,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Sensitive",
+        printed="Sensitive(true)",
+        tag=Tag.SENSITIVE,
+        kind=ValueKind.BOOLEAN,
+        number=1,
+        settable=Settable.ALWAYS,
+    ),
+    ClientAttribute(
+        row="Usage Limits",
+        printed="UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+        tag=Tag.USAGE_LIMITS,
+        kind=ValueKind.BUILT,
+        build=_build_usage_limits,
+        settable=Settable.AT_CREATION,
+    ),
+    ClientAttribute(
+        row="Vendor Attribute",
+        printed='Vendor(VendorAttribute { vendor_identification: "kmipkit", attribute_name: '
+        '"interop", attribute_value: Some(TextString("a vendor value")) })',
+        tag=Tag.ATTRIBUTE,
+        kind=ValueKind.BUILT,
+        build=_build_vendor_attribute,
+        settable=Settable.ALWAYS,
+    ),
+)
+
+
+def _attribute_of(s: Session, attribute: ClientAttribute) -> Item:
+    """The item of an attribute of the table."""
+    if attribute.kind is ValueKind.DATE:
+        return Item.date_time(attribute.tag, attribute.number)
+    if attribute.kind is ValueKind.TEXT:
+        return Item.text(attribute.tag, attribute.text)
+    if attribute.kind is ValueKind.BOOLEAN:
+        return Item.boolean(attribute.tag, attribute.number != 0)
+    if attribute.kind is ValueKind.ENUMERATION:
+        return Item.enumeration(attribute.tag, attribute.number)
+    if attribute.kind is ValueKind.INTERVAL:
+        return Item.interval(attribute.tag, attribute.number)
+    if attribute.kind is ValueKind.MASK:
+        return Item.mask(attribute.tag, attribute.number)
+    assert attribute.build is not None
+    return attribute.build(s)
+
+
+def _set_with_create(s: Session, argument: Any) -> bool:
+    attribute = _attribute_of(s, argument)
+    identifier = _create_with(s, attribute)
+    return identifier is not None and _expect_attribute(s, identifier, attribute)
+
+
+def _set_on_an_existing_object(s: Session, argument: Any) -> bool:
+    attribute = _attribute_of(s, argument)
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    added = s.go(
+        "Add Attribute",
+        AddAttributeRequest(unique_identifier=identifier, new_attribute=attribute),
+    )
+    if added is None:
+        return False
+    return _expect_attribute(s, identifier, attribute)
+
+
+def _locate_by(s: Session, argument: Any) -> bool:
+    attribute = _attribute_of(s, argument)
+    with_it = _create_with(s, attribute)
+    if with_it is None:
+        return False
+    without = kit.create_aes(s, 256, CIPHER_USAGE)
+    if without is None:
+        return False
+    located = s.go("Locate", LocateRequest(attributes=Attributes().add_item(attribute.clone())))
+    if located is None:
+        return False
+    identifiers = located.unique_identifiers or ()
+    finds_with = any(found == with_it for found in identifiers)
+    finds_without = any(found == without for found in identifiers)
+    if not s.ensure(
+        finds_with, f"Locate does not find the object ({len(identifiers)} others found)"
+    ):
+        return False
+    return s.ensure(
+        not finds_without, "Locate also finds the object that does not have the attribute"
+    )
+
+
+def _set_by_the_client(s: Session) -> None:
+    for attribute in CLIENT_ATTRIBUTES:
+        sent = (
+            f"Create (AES-256, the attribute {attribute.printed}); Get Attributes (the attribute)"
+        )
+        s.check(
+            AREA, attribute.row, "set with Create and read back", sent, _set_with_create, attribute
+        )
+
+        if attribute.settable is Settable.ALWAYS:
+            sent = (
+                f"Create (AES-256); Add Attribute ({attribute.printed}); "
+                "Get Attributes (the attribute)"
+            )
+            s.check(
+                AREA,
+                attribute.row,
+                "set on an existing object and read back",
+                sent,
+                _set_on_an_existing_object,
+                attribute,
+            )
+
+        sent = (
+            f"Create (AES-256, the attribute {attribute.printed}); Create another without it; "
+            "Locate (the attribute)"
+        )
+        s.check(Area.OPERATION, "Locate", f"by {attribute.row}", sent, _locate_by, attribute)
+
+
+# ---- Attributes the server sets -------------------------------------------------
+
+
+class Fixture(Enum):
+    """The object on which an attribute the server sets is read, and what is
+    sent to make it."""
+
+    # a key just created
+    NEW_KEY = "Create (AES-256)"
+    # a key created and activated
+    ACTIVE_KEY = "Create (AES-256); Activate"
+    # a key revoked as compromised, with a Compromise Occurrence Date
+    COMPROMISED_KEY = (
+        "Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)"
+    )
+    # a key revoked and destroyed
+    DESTROYED_KEY = "Create (AES-256); Activate; Revoke; Destroy"
+    # the key that replaced another in Re-key
+    REPLACEMENT_KEY = "Create (AES-256); Activate; Re-key"
+    # the private key of an EC P-256 pair the server generated
+    EC_PRIVATE_KEY = "Create Key Pair (EC, P-256)"
+    # a registered X.509 certificate
+    CERTIFICATE = "Register (Certificate, X.509, self-signed here)"
+    # a certificate the server issued with Certify
+    ISSUED_CERTIFICATE = "Create Key Pair (RSA-2048); Certify (self-signed)"
+    # a registered opaque object
+    OPAQUE_OBJECT = "Register (Opaque Object)"
+
+
+def _revoke_as_compromised(s: Session, identifier: str) -> bool:
+    """Revoke: the key was compromised, at a date the server is told."""
+    reason = Item.structure(
+        Tag.REVOCATION_REASON,
+        Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.KEY_COMPROMISE),
+        Item.text(Tag.REVOCATION_MESSAGE, "kmipkit interoperability test"),
+    )
+    revoked = s.go(
+        "Revoke",
+        RevokeRequest(
+            unique_identifier=identifier,
+            revocation_reason=reason,
+            compromise_occurrence_date=EARLIER,
+        ),
+    )
+    return revoked is not None
+
+
+def _fixture_make(s: Session, fixture: Fixture) -> str | None:
+    """Makes the object of a fixture on the server."""
+    if fixture is Fixture.NEW_KEY:
+        return kit.create_aes(s, 256, CIPHER_USAGE)
+    if fixture is Fixture.ACTIVE_KEY:
+        return kit.active_aes(s, 256, CIPHER_USAGE)
+    if fixture is Fixture.COMPROMISED_KEY:
+        identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+        if identifier is None or not _revoke_as_compromised(s, identifier):
+            return None
+        return identifier
+    if fixture is Fixture.DESTROYED_KEY:
+        identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+        if identifier is None or not kit.revoke(
+            s, identifier, RevocationReasonCode.CESSATION_OF_OPERATION
+        ):
+            return None
+        if s.go("Destroy", DestroyRequest(unique_identifier=identifier)) is None:
+            return None
+        return identifier
+    if fixture is Fixture.REPLACEMENT_KEY:
+        old = kit.active_aes(s, 256, CIPHER_USAGE)
+        if old is None:
+            return None
+        replaced = s.go("Re-key", ReKeyRequest(unique_identifier=old))
+        if replaced is None:
+            return None
+        s.track(replaced.unique_identifier)
+        return str(replaced.unique_identifier)
+    if fixture is Fixture.EC_PRIVATE_KEY:
+        pair = kit.create_key_pair(
+            s,
+            CryptographicAlgorithm.EC,
+            256,
+            RecommendedCurve.P_256,
+            CryptographicUsageMask.SIGN,
+            CryptographicUsageMask.VERIFY,
+        )
+        return pair[0] if pair is not None else None
+    if fixture is Fixture.CERTIFICATE:
+        der = local.ok(s, local.certificate(local.rsa_key(), CERTIFICATE_NAME))
+        if der is None:
+            return None
+        certificate = Item.structure(
+            Tag.CERTIFICATE,
+            Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
+            Item.byte_string(Tag.CERTIFICATE_VALUE, der),
+        )
+        return kit.register(s, certificate)
+    if fixture is Fixture.ISSUED_CERTIFICATE:
+        made = self_signed(s, CERTIFICATE_NAME)
+        return made[0] if made is not None else None
+    data = kit.kit_bytes(95, 64)
+    opaque = Item.structure(
+        Tag.OPAQUE_OBJECT,
+        Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),
+        Item.byte_string(Tag.OPAQUE_DATA_VALUE, data),
+    )
+    return kit.register(s, opaque)
+
+
+# Whether the value the server set is the one it must be. Each function is
+# given an attribute that already has the tag asked for.
+Expectation = Callable[[Item | None], bool]
+
+
+def _is_boolean(attribute: Item | None, expected: bool) -> bool:
+    return attribute is not None and attribute.get_boolean() is expected
+
+
+def _is_enumeration(attribute: Item | None, expected: int) -> bool:
+    if attribute is None:
+        return False
+    value = attribute.get_enumeration()
+    return value is not None and value == expected
+
+
+def _is_true(attribute: Item | None) -> bool:
+    return _is_boolean(attribute, True)
+
+
+def _is_false(attribute: Item | None) -> bool:
+    return _is_boolean(attribute, False)
+
+
+def _is_the_certificate_name(attribute: Item | None) -> bool:
+    return (
+        attribute is not None
+        and attribute.type == ItemType.TEXT_STRING
+        and attribute.get_text() == CERTIFICATE_NAME
+    )
+
+
+def _is_over_500(attribute: Item | None) -> bool:
+    """A certificate of an RSA-2048 key is longer than this."""
+    length = attribute.get_integer() if attribute is not None else None
+    return length is not None and length > 500
+
+
+def _is_x509(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, CertificateType.X_509)
+
+
+def _is_the_date_given(attribute: Item | None) -> bool:
+    date = attribute.get_date_time() if attribute is not None else None
+    return date is not None and date == EARLIER
+
+
+def _is_aes(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, CryptographicAlgorithm.AES)
+
+
+def _is_on_p256(attribute: Item | None) -> bool:
+    return kit.child_enumeration(attribute, Tag.RECOMMENDED_CURVE) == RecommendedCurve.P_256
+
+
+def _is_256(attribute: Item | None) -> bool:
+    length = attribute.get_integer() if attribute is not None else None
+    return length is not None and length == 256
+
+
+def _has_a_digest_value(attribute: Item | None) -> bool:
+    return len(kit.child_bytes(attribute, Tag.DIGEST_VALUE) or b"") > 0
+
+
+def _is_a_symmetric_key_format(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, KeyFormatType.RAW) or _is_enumeration(
+        attribute, KeyFormatType.TRANSPARENT_SYMMETRIC_KEY
+    )
+
+
+def _is_a_public_key_link(attribute: Item | None) -> bool:
+    return kit.child_enumeration(attribute, Tag.LINK_TYPE) == LinkType.PUBLIC_KEY_LINK
+
+
+def _is_symmetric_key(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, ObjectType.SYMMETRIC_KEY)
+
+
+def _is_the_opaque_data_type(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, OPAQUE_DATA_TYPE)
+
+
+def _is_key_compromise(attribute: Item | None) -> bool:
+    return (
+        kit.child_enumeration(attribute, Tag.REVOCATION_REASON_CODE)
+        == RevocationReasonCode.KEY_COMPROMISE
+    )
+
+
+def _is_at_least_one(attribute: Item | None) -> bool:
+    generation = attribute.get_integer() if attribute is not None else None
+    return generation is not None and generation >= 1
+
+
+def _is_active(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, State.ACTIVE)
+
+
+def _is_destroyed(attribute: Item | None) -> bool:
+    return _is_enumeration(attribute, State.DESTROYED)
+
+
+@dataclass(frozen=True)
+class ServerAttribute:
+    row: str
+    tag: int
+    fixture: Fixture
+    # None when any value will do.
+    expected: Expectation | None
+
+
+SERVER_ATTRIBUTES = (
+    ServerAttribute("Activation Date", Tag.ACTIVATION_DATE, Fixture.ACTIVE_KEY, None),
+    ServerAttribute("Always Sensitive", Tag.ALWAYS_SENSITIVE, Fixture.NEW_KEY, _is_false),
+    ServerAttribute(
+        "Certificate Attributes",
+        Tag.CERTIFICATE_SUBJECT_CN,
+        Fixture.CERTIFICATE,
+        _is_the_certificate_name,
+    ),
+    ServerAttribute(
+        "Certificate Attributes",
+        Tag.CERTIFICATE_ISSUER_CN,
+        Fixture.CERTIFICATE,
+        _is_the_certificate_name,
+    ),
+    ServerAttribute(
+        "Certificate Attributes",
+        Tag.CERTIFICATE_SUBJECT_CN,
+        Fixture.ISSUED_CERTIFICATE,
+        _is_the_certificate_name,
+    ),
+    ServerAttribute(
+        "Certificate Length", Tag.CERTIFICATE_LENGTH, Fixture.CERTIFICATE, _is_over_500
+    ),
+    ServerAttribute("Certificate Length", Tag.CERTIFICATE_LENGTH, Fixture.ISSUED_CERTIFICATE, None),
+    ServerAttribute("Certificate Type", Tag.CERTIFICATE_TYPE, Fixture.ISSUED_CERTIFICATE, _is_x509),
+    ServerAttribute(
+        "Digital Signature Algorithm",
+        Tag.DIGITAL_SIGNATURE_ALGORITHM,
+        Fixture.ISSUED_CERTIFICATE,
+        None,
+    ),
+    ServerAttribute(
+        "X.509 Certificate Identifier",
+        Tag.X_509_CERTIFICATE_IDENTIFIER,
+        Fixture.ISSUED_CERTIFICATE,
+        None,
+    ),
+    ServerAttribute(
+        "X.509 Certificate Issuer", Tag.X_509_CERTIFICATE_ISSUER, Fixture.ISSUED_CERTIFICATE, None
+    ),
+    ServerAttribute(
+        "X.509 Certificate Subject",
+        Tag.X_509_CERTIFICATE_SUBJECT,
+        Fixture.ISSUED_CERTIFICATE,
+        None,
+    ),
+    ServerAttribute("Link", Tag.LINK, Fixture.ISSUED_CERTIFICATE, None),
+    ServerAttribute("Certificate Type", Tag.CERTIFICATE_TYPE, Fixture.CERTIFICATE, _is_x509),
+    ServerAttribute("Compromise Date", Tag.COMPROMISE_DATE, Fixture.COMPROMISED_KEY, None),
+    ServerAttribute(
+        "Compromise Occurrence Date",
+        Tag.COMPROMISE_OCCURRENCE_DATE,
+        Fixture.COMPROMISED_KEY,
+        _is_the_date_given,
+    ),
+    ServerAttribute(
+        "Cryptographic Algorithm", Tag.CRYPTOGRAPHIC_ALGORITHM, Fixture.NEW_KEY, _is_aes
+    ),
+    ServerAttribute(
+        "Cryptographic Domain Parameters",
+        Tag.CRYPTOGRAPHIC_DOMAIN_PARAMETERS,
+        Fixture.EC_PRIVATE_KEY,
+        _is_on_p256,
+    ),
+    ServerAttribute("Cryptographic Length", Tag.CRYPTOGRAPHIC_LENGTH, Fixture.NEW_KEY, _is_256),
+    ServerAttribute("Deactivation Date", Tag.DEACTIVATION_DATE, Fixture.DESTROYED_KEY, None),
+    ServerAttribute("Destroy Date", Tag.DESTROY_DATE, Fixture.DESTROYED_KEY, None),
+    ServerAttribute("Digest", Tag.DIGEST, Fixture.NEW_KEY, _has_a_digest_value),
+    ServerAttribute(
+        "Digital Signature Algorithm", Tag.DIGITAL_SIGNATURE_ALGORITHM, Fixture.CERTIFICATE, None
+    ),
+    ServerAttribute("Extractable", Tag.EXTRACTABLE, Fixture.NEW_KEY, _is_true),
+    ServerAttribute("Fresh", Tag.FRESH, Fixture.NEW_KEY, _is_true),
+    ServerAttribute("Initial Date", Tag.INITIAL_DATE, Fixture.NEW_KEY, None),
+    ServerAttribute(
+        "Key Format Type", Tag.KEY_FORMAT_TYPE, Fixture.NEW_KEY, _is_a_symmetric_key_format
+    ),
+    ServerAttribute("Key Value Location", Tag.KEY_VALUE_LOCATION, Fixture.NEW_KEY, None),
+    ServerAttribute("Key Value Present", Tag.KEY_VALUE_PRESENT, Fixture.NEW_KEY, _is_true),
+    ServerAttribute("Last Change Date", Tag.LAST_CHANGE_DATE, Fixture.NEW_KEY, None),
+    ServerAttribute("Lease Time", Tag.LEASE_TIME, Fixture.NEW_KEY, None),
+    ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY, _is_a_public_key_link),
+    ServerAttribute("Never Extractable", Tag.NEVER_EXTRACTABLE, Fixture.NEW_KEY, _is_false),
+    ServerAttribute("Object Type", Tag.OBJECT_TYPE, Fixture.NEW_KEY, _is_symmetric_key),
+    ServerAttribute(
+        "Opaque Data Type", Tag.OPAQUE_DATA_TYPE, Fixture.OPAQUE_OBJECT, _is_the_opaque_data_type
+    ),
+    ServerAttribute("Original Creation Date", Tag.ORIGINAL_CREATION_DATE, Fixture.NEW_KEY, None),
+    ServerAttribute("Random Number Generator", Tag.RANDOM_NUMBER_GENERATOR, Fixture.NEW_KEY, None),
+    ServerAttribute(
+        "Revocation Reason", Tag.REVOCATION_REASON, Fixture.COMPROMISED_KEY, _is_key_compromise
+    ),
+    ServerAttribute("Rotate Date", Tag.ROTATE_DATE, Fixture.REPLACEMENT_KEY, None),
+    ServerAttribute(
+        "Rotate Generation", Tag.ROTATE_GENERATION, Fixture.REPLACEMENT_KEY, _is_at_least_one
+    ),
+    ServerAttribute("Rotate Latest", Tag.ROTATE_LATEST, Fixture.REPLACEMENT_KEY, _is_true),
+    ServerAttribute("Sensitive", Tag.SENSITIVE, Fixture.NEW_KEY, _is_false),
+    ServerAttribute("State", Tag.STATE, Fixture.ACTIVE_KEY, _is_active),
+    ServerAttribute("State", Tag.STATE, Fixture.DESTROYED_KEY, _is_destroyed),
+    ServerAttribute("Unique Identifier", Tag.UNIQUE_IDENTIFIER, Fixture.NEW_KEY, None),
+    ServerAttribute(
+        "X.509 Certificate Identifier", Tag.X_509_CERTIFICATE_IDENTIFIER, Fixture.CERTIFICATE, None
+    ),
+    ServerAttribute(
+        "X.509 Certificate Issuer", Tag.X_509_CERTIFICATE_ISSUER, Fixture.CERTIFICATE, None
+    ),
+    ServerAttribute(
+        "X.509 Certificate Subject", Tag.X_509_CERTIFICATE_SUBJECT, Fixture.CERTIFICATE, None
+    ),
+)
+
+
+def _set_by_the_server_body(s: Session, argument: Any) -> bool:
+    wanted: ServerAttribute = argument
+    identifier = _fixture_make(s, wanted.fixture)
+    if identifier is None:
+        return False
+    found = _read_attribute(s, identifier, kit.make_reference(wanted.tag))
+    if found is None:
+        return False
+    attribute = kit.items_get(found, wanted.tag)
+    if attribute is None:
+        return s.fail_wrong("Get Attributes does not return the attribute")
+    s.note(f"the server's value: {kit.item_line(attribute)}")
+    if wanted.tag == Tag.UNIQUE_IDENTIFIER:
+        text = kit.item_text(attribute)
+        if not s.ensure(
+            text is not None and text == identifier,
+            f"the attribute is {kit.item_line(attribute)}",
+        ):
+            return False
+    if wanted.expected is None:
+        return True
+    return s.ensure(wanted.expected(attribute), f"the attribute is {kit.item_line(attribute)}")
+
+
+def _set_by_the_server(s: Session) -> None:
+    for attribute in SERVER_ATTRIBUTES:
+        # The name of a standard tag is always known.
+        name = tag_name(attribute.tag)
+        made = attribute.fixture.value
+        s.check(
+            AREA,
+            attribute.row,
+            f"set by the server: {name} after {made}",
+            f"{made}; Get Attributes ({name})",
+            _set_by_the_server_body,
+            attribute,
+        )
+
+
+# ---- Special cases ------------------------------------------------------------
+
+
+def _rotate_name_as_text(s: Session, argument: Any) -> bool:
+    """The attribute goes as an item the library does not check (add_raw): a
+    Rotate Name written as KMIP 3.0 writes it, a Text String, in a message of
+    a version where it is a structure or does not exist."""
+    value = "kmipkit-interop-rotated"
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_raw(Item.text(Tag.ROTATE_NAME, value))
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+    )
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return False
+    s.track(created.unique_identifier)
+    identifier = str(created.unique_identifier)
+    # Read by hand: the library would refuse the answer for the same reason.
+    payload = kit.send_tolerant(
+        s, "Get Attributes", _request_for(identifier, kit.make_reference(Tag.ROTATE_NAME))
+    )
+    if payload is None:
+        return False
+    found = False
+    for child in payload:
+        name = child.child(Tag.ROTATE_NAME)
+        if name is not None and name.type == ItemType.TEXT_STRING and name.get_text() == value:
+            found = True
+    return s.ensure(found, f"Get Attributes returns {kit.item_line(payload)}")
+
+
+def _archive_date(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    if s.go("Archive", ArchiveRequest(unique_identifier=identifier)) is None:
+        return False
+    found = kit.attribute(s, identifier, Tag.ARCHIVE_DATE)
+    if isinstance(found, kit.Failed):
+        return False
+    return s.ensure(found is not None, "Get Attributes does not return the attribute")
+
+
+def _short_identifier_as_read(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    found = kit.attribute(s, identifier, Tag.SHORT_UNIQUE_IDENTIFIER)
+    if isinstance(found, kit.Failed):
+        return False
+    return s.ensure(
+        found is not None
+        and found.type == ItemType.BYTE_STRING
+        and len(found.get_bytes() or b"") > 0,
+        f"Get Attributes returns {_optional_line(found)}",
+    )
+
+
+def _quoted(data: bytes) -> str:
+    """Bytes as text between quotes, for a note; what is not printable ASCII
+    is written as \\xNN."""
+    out = ['"']
+    for byte in data:
+        if byte in (0x22, 0x5C):
+            out.append("\\" + chr(byte))
+        elif 0x20 <= byte < 0x7F:
+            out.append(chr(byte))
+        else:
+            out.append(f"\\x{byte:02x}")
+    out.append('"')
+    return "".join(out)
+
+
+def _short_identifier_by_hand(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    payload = kit.send_tolerant(
+        s,
+        "Get Attributes",
+        _request_for(identifier, kit.make_reference(Tag.SHORT_UNIQUE_IDENTIFIER)),
+    )
+    if payload is None:
+        return False
+    attributes = payload.child(Tag.ATTRIBUTES)
+    first = attributes[0] if attributes is not None and len(attributes) > 0 else None
+    if (
+        first is None
+        or first.tag != Tag.SHORT_UNIQUE_IDENTIFIER
+        or first.type != ItemType.BYTE_STRING
+    ):
+        return s.fail_wrong(f"Get Attributes returns {kit.item_line(attributes)}")
+    short = first.get_bytes() or b""
+    s.note(f"{len(short)} bytes: {_quoted(short)}")
+    return s.ensure(len(short) > 0, "the Short Unique Identifier is empty")
+
+
+def _refused_in_the_clear(s: Session, identifier: str) -> bool:
+    """Get must not return the key value in the clear."""
+    got = s.go("Get", GetRequest(unique_identifier=identifier))
+    if got is not None:
+        return s.fail_wrong(f"Get returns {kit.describe(s, got.object)}")
+    if not s.was_refused():
+        return False
+    s.note(f"Get is refused with {s.refusal_reason()}")
+    s.forgive()
+    return True
+
+
+@dataclass(frozen=True)
+class ProtectedKey:
+    """Create with one Boolean attribute; then either Get must be refused
+    (`then_read` 0) or the attribute `then_read` must be true."""
+
+    created_with: int
+    value: bool
+    then_read: int
+
+
+def _protected_key_body(s: Session, argument: Any) -> bool:
+    key: ProtectedKey = argument
+    identifier = _create_with(s, Item.boolean(key.created_with, key.value))
+    if identifier is None:
+        return False
+    if key.then_read == 0:
+        return _refused_in_the_clear(s, identifier)
+    found = kit.attribute(s, identifier, key.then_read)
+    if isinstance(found, kit.Failed):
+        return False
+    return s.ensure(_is_true(found), f"Get Attributes returns {_optional_line(found)}")
+
+
+def _fresh_after_get(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None or kit.get(s, identifier) is None:
+        return False
+    found = kit.attribute(s, identifier, Tag.FRESH)
+    if isinstance(found, kit.Failed):
+        return False
+    return s.ensure(_is_false(found), f"Get Attributes returns {_optional_line(found)}")
+
+
+def _usage_limits_count(s: Session, argument: Any) -> bool:
+    identifier = _create_with(s, _make_usage_limits(2))
+    if identifier is None or not kit.activate(s, identifier):
+        return False
+    # Whether the last of three uses failed, whatever the reason.
+    refused = False
+    for _ in range(3):
+        data = kit.kit_bytes(96, 16)
+        refused = s.go("Encrypt", EncryptRequest(unique_identifier=identifier, data=data)) is None
+        # That failure is what the check looks for, not its own.
+        s.forgive()
+    found = kit.attribute(s, identifier, Tag.USAGE_LIMITS)
+    if isinstance(found, kit.Failed):
+        return False
+    s.note(f"after three uses: {_optional_line(found)}")
+    return s.ensure(refused, "a key limited to two uses encrypted three times")
+
+
+def _activation_date_in_the_past(s: Session, argument: Any) -> bool:
+    identifier = _create_with(s, Item.date_time(Tag.ACTIVATION_DATE, EARLIER))
+    return identifier is not None and kit.expect_state(s, identifier, State.ACTIVE)
+
+
+def _special_cases(s: Session) -> None:
+    s.check(
+        AREA,
+        "Rotate Name",
+        "written as a Text String, as KMIP 3.0 writes it",
+        "Create (AES-256, Rotate Name as a Text String); Get Attributes (Rotate Name), read "
+        "by hand",
+        _rotate_name_as_text,
+    )
+
+    s.check(
+        AREA,
+        "Archive Date",
+        "set by the server: Archive Date after Archive",
+        "Create (AES-256); Archive; Get Attributes (Archive Date)",
+        _archive_date,
+    )
+
+    s.check(
+        AREA,
+        "Short Unique Identifier",
+        "set by the server, as the library reads it",
+        "Create (AES-256); Get Attributes (Short Unique Identifier)",
+        _short_identifier_as_read,
+    )
+    s.check(
+        AREA,
+        "Short Unique Identifier",
+        "set by the server, accepting a Text String where the standard has a Byte String",
+        "Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand",
+        _short_identifier_by_hand,
+    )
+
+    sensitive = ProtectedKey(Tag.SENSITIVE, True, 0)
+    always_sensitive = ProtectedKey(Tag.SENSITIVE, True, Tag.ALWAYS_SENSITIVE)
+    not_extractable = ProtectedKey(Tag.EXTRACTABLE, False, 0)
+    never_extractable = ProtectedKey(Tag.EXTRACTABLE, False, Tag.NEVER_EXTRACTABLE)
+    s.check(
+        AREA,
+        "Sensitive",
+        "a sensitive key is not returned in the clear",
+        "Create (AES-256, Sensitive true); Get",
+        _protected_key_body,
+        sensitive,
+    )
+    s.check(
+        AREA,
+        "Always Sensitive",
+        "true for a key created sensitive",
+        "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
+        _protected_key_body,
+        always_sensitive,
+    )
+    s.check(
+        AREA,
+        "Extractable",
+        "a key that is not extractable is not returned",
+        "Create (AES-256, Extractable false); Get",
+        _protected_key_body,
+        not_extractable,
+    )
+    s.check(
+        AREA,
+        "Never Extractable",
+        "true for a key created not extractable",
+        "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
+        _protected_key_body,
+        never_extractable,
+    )
+
+    s.check(
+        AREA,
+        "Fresh",
+        "false once the key has been returned",
+        "Create (AES-256); Get; Get Attributes (Fresh)",
+        _fresh_after_get,
+    )
+    s.check(
+        AREA,
+        "Usage Limits",
+        "the count goes down with use",
+        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get "
+        "Attributes (Usage Limits)",
+        _usage_limits_count,
+    )
+    s.check(
+        AREA,
+        "Activation Date",
+        "a date in the past at Create makes the key Active",
+        "Create (AES-256, Activation Date in the past); Get Attributes (State)",
+        _activation_date_in_the_past,
+    )
+
+
+def run(s: Session) -> None:
+    _set_by_the_client(s)
+    _set_by_the_server(s)
+    _special_cases(s)

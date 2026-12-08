@@ -1,0 +1,442 @@
+package io.github.kmipkit.verify.checks;
+
+import io.github.kmipkit.ActivateRequest;
+import io.github.kmipkit.Attributes;
+import io.github.kmipkit.Batch;
+import io.github.kmipkit.BatchResults;
+import io.github.kmipkit.Call;
+import io.github.kmipkit.CreateRequest;
+import io.github.kmipkit.CreateResponse;
+import io.github.kmipkit.Encoding;
+import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.GetRequest;
+import io.github.kmipkit.GetResponse;
+import io.github.kmipkit.Id;
+import io.github.kmipkit.Item;
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.LocateRequest;
+import io.github.kmipkit.LocateResponse;
+import io.github.kmipkit.QueryRequest;
+import io.github.kmipkit.QueryResponse;
+import io.github.kmipkit.Receipt;
+import io.github.kmipkit.Request;
+import io.github.kmipkit.Response;
+import io.github.kmipkit.spec.AsynchronousIndicator;
+import io.github.kmipkit.spec.BatchErrorContinuationOption;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.QueryFunction;
+import io.github.kmipkit.spec.ResultStatus;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.spec.UniqueIdentifier;
+import io.github.kmipkit.verify.Area;
+import io.github.kmipkit.verify.Fail;
+import io.github.kmipkit.verify.Kit;
+import io.github.kmipkit.verify.Session;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * What a message can ask for beyond one operation: batches, the ID
+ * Placeholder, what to do when a request of a batch fails, and the
+ * Asynchronous Indicator.
+ *
+ * <p>The counterpart of verifications/rust/src/checks/messages.rs (and of
+ * verifications/c/checks_messages.c, whose report text this one matches).
+ *
+ * <p>These checks talk to the batch of the binding themselves, so they do not
+ * use {@link Session#go}: each request of a batch has its own answer, and a
+ * check often wants to look at an answer that is a failure without failing.
+ */
+public final class Messages {
+    private Messages() {}
+
+    private static final Area AREA = Area.MESSAGE;
+
+    /** An identifier no object has. */
+    private static final String NO_SUCH_OBJECT = "kmipkit-interop-no-such-object";
+
+    public static void run(Session s) {
+        batches(s);
+        asynchronous(s);
+    }
+
+    // ---- The answer to one request of a batch
+
+    /** How one request of a batch ended: a response, or the error (never both). */
+    private record Answer(Response response, KmipException error) {
+        boolean answered() {
+            return error == null;
+        }
+
+        /** Whether the server answered the request with a failure of its own. */
+        boolean refused() {
+            return error != null && error.kind() == ErrorKind.SERVER;
+        }
+
+        <R extends Response> R as(Class<R> type) {
+            return type.cast(response);
+        }
+    }
+
+    private static Answer answerOf(BatchResults results, Receipt<?> receipt) {
+        try {
+            return new Answer(results.get(receipt), null);
+        } catch (KmipException e) {
+            return new Answer(null, e);
+        }
+    }
+
+    /** Fails the check with what the answer to {@code step} means, classified as the harness does. */
+    private static Fail failAnswer(String step, Answer a) {
+        return Session.fail(step, a.error());
+    }
+
+    /** An answer in a few words, for notes and messages. */
+    private static String describe(Answer a) {
+        if (a.answered()) {
+            return "Success";
+        }
+        KmipException e = a.error();
+        switch (e.kind()) {
+            case SERVER: {
+                StringBuilder line = new StringBuilder(Kit.enumName(Tag.RESULT_STATUS, e.resultStatus()));
+                if (e.resultReason() != 0) {
+                    line.append(", ").append(Kit.enumName(Tag.RESULT_REASON, e.resultReason()));
+                }
+                if (e.resultMessage() != null) {
+                    line.append(": ").append(e.resultMessage());
+                }
+                return line.toString();
+            }
+            case NOT_PERFORMED:
+                return "no answer (not performed)";
+            case PENDING:
+                return "Operation Pending";
+            default:
+                return e.getMessage() != null ? e.getMessage() : "no details";
+        }
+    }
+
+    // ---- Building and sending a batch
+
+    /** Adds a request; a request the library refuses fails the check at "Batch". */
+    private static <R extends Response> Receipt<R> add(Batch batch, Request<R> request) throws Fail {
+        try {
+            return batch.add(request);
+        } catch (KmipException e) {
+            throw Session.fail("Batch", e);
+        }
+    }
+
+    /** Create of an AES key with a Name and, if {@code usage} is not 0, a Cryptographic Usage Mask. */
+    private static CreateRequest create(int bits, String name, int usage) {
+        Attributes attributes = new Attributes().addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, bits).addName(name);
+        if (usage != 0) {
+            attributes.addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage);
+        }
+        return new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes);
+    }
+
+    /** Says what the server does with the rest of the batch when a request fails. */
+    private static void onError(Batch batch, int option) throws Fail {
+        try {
+            batch.onError(option);
+        } catch (KmipException e) {
+            throw Session.fail("Batch", e);
+        }
+    }
+
+    /** Sends the batch. {@code step} names the exchange if it fails. */
+    private static BatchResults send(Session s, String step, Batch batch) throws Fail {
+        try {
+            return batch.send();
+        } catch (KmipException e) {
+            if (e.isConnectionFailure()) {
+                s.reconnect();
+            }
+            throw Session.fail(step, e);
+        }
+    }
+
+    /** Whether the object exists, by asking for its attributes. */
+    private static boolean exists(Session s, String id) {
+        try {
+            Kit.attributes(s, id);
+            return true;
+        } catch (Fail standard) {
+            // The library may not be able to read them: by hand, then.
+            // Neither failure is the check's.
+        }
+        try {
+            Kit.allAttributes(s, id);
+            return true;
+        } catch (Fail tolerant) {
+            return false;
+        }
+    }
+
+    // ---- Batches
+
+    private static void severalOperations(Session s) throws Fail {
+        String firstName = s.name();
+        String secondName = s.name();
+        try (Batch batch = s.client().batch()) {
+            Receipt<CreateResponse> firstReceipt = add(batch, create(256, firstName, Kit.CIPHER_USAGE));
+            Receipt<CreateResponse> secondReceipt = add(batch, create(128, secondName, Kit.CIPHER_USAGE));
+            Receipt<QueryResponse> queryReceipt =
+                add(batch, new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));
+            BatchResults results = send(s, "Batch", batch);
+            int count = results.size();
+            Session.ensure(count == 3, () -> count + " answers for 3 requests");
+            Answer first = answerOf(results, firstReceipt);
+            if (!first.answered()) {
+                throw failAnswer("Create (1st)", first);
+            }
+            Answer second = answerOf(results, secondReceipt);
+            if (!second.answered()) {
+                throw failAnswer("Create (2nd)", second);
+            }
+            Answer queried = answerOf(results, queryReceipt);
+            if (!queried.answered()) {
+                throw failAnswer("Query", queried);
+            }
+            String firstId = Kit.text(first.as(CreateResponse.class).uniqueIdentifier());
+            String secondId = Kit.text(second.as(CreateResponse.class).uniqueIdentifier());
+            s.track(firstId);
+            s.track(secondId);
+            List<Integer> operations = queried.as(QueryResponse.class).operations();
+            Session.ensure(operations != null && !operations.isEmpty(), "Query returned no operations");
+            byte[] key = Kit.getBytes(s, firstId);
+            Session.ensure(key.length == 32, () -> "the first key has " + key.length + " bytes");
+            byte[] other = Kit.getBytes(s, secondId);
+            Session.ensure(other.length == 16, () -> "the second key has " + other.length + " bytes");
+        }
+    }
+
+    /** The whole response message of a batch as JSON; null if it cannot be had. */
+    private static String responseAsJson(BatchResults results) {
+        byte[] json = results.rawJson();
+        if (json != null && json.length > 0) {
+            return new String(json, StandardCharsets.UTF_8);
+        }
+        byte[] ttlv = results.rawTtlv();
+        if (ttlv == null) {
+            return null;
+        }
+        try {
+            return new String(Item.decode(Encoding.TTLV, ttlv).encode(Encoding.JSON), StandardCharsets.UTF_8);
+        } catch (KmipException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Create, then Activate and Get on the ID Placeholder: written as the
+     * enumeration value, or ({@code omitted}) by leaving the Unique Identifier
+     * out.
+     */
+    private static void idPlaceholder(Session s, boolean omitted) throws Fail {
+        String name = s.name();
+        try (Batch batch = s.client().batch()) {
+            Id placeholder = omitted ? null : Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER);
+            Receipt<CreateResponse> createdReceipt = add(batch, create(256, name, Kit.CIPHER_USAGE));
+            Receipt<?> activatedReceipt = add(batch, new ActivateRequest().uniqueIdentifier(placeholder));
+            Receipt<GetResponse> gotReceipt = add(batch, new GetRequest().uniqueIdentifier(placeholder));
+            BatchResults results = send(s, "Batch", batch);
+            Answer created = answerOf(results, createdReceipt);
+            if (!created.answered()) {
+                throw failAnswer("Create", created);
+            }
+            String id = Kit.text(created.as(CreateResponse.class).uniqueIdentifier());
+            s.track(id);
+
+            Answer activated = answerOf(results, activatedReceipt);
+            if (!activated.answered()) {
+                String message = responseAsJson(results);
+                if (message != null) {
+                    s.note("the response message: `" + message + "`");
+                }
+                throw failAnswer("Activate", activated);
+            }
+
+            Answer got = answerOf(results, gotReceipt);
+            if (!got.answered()) {
+                throw failAnswer("Get", got);
+            }
+            GetResponse key = got.as(GetResponse.class);
+            String returned = key.uniqueIdentifier() != null && key.uniqueIdentifier().text() != null
+                ? key.uniqueIdentifier().text() : "";
+            Session.ensure(returned.equals(id), () -> "Get returned " + returned + " after creating " + id);
+            byte[] bytes = Kit.keyBytes(s, key.object());
+            Session.ensure(bytes != null && bytes.length == 32, () -> "Get returned " + Kit.describe(key.object()));
+        }
+    }
+
+    /**
+     * The three requests of the checks of the Batch Error Continuation
+     * Option: Create, Get of an object that does not exist, and Create.
+     */
+    private record WithAFailure(Answer first, Answer failed, Answer last) {
+        String firstId() {
+            return Kit.text(first.as(CreateResponse.class).uniqueIdentifier());
+        }
+
+        String lastId() {
+            return Kit.text(last.as(CreateResponse.class).uniqueIdentifier());
+        }
+    }
+
+    /** Sends them, with {@code option} (0: none) in the header. */
+    private static WithAFailure sendWithAFailure(Session s, int option) throws Fail {
+        String firstName = s.name();
+        String secondName = s.name();
+        try (Batch batch = s.client().batch()) {
+            if (option != 0) {
+                onError(batch, option);
+            }
+            Receipt<CreateResponse> firstReceipt = add(batch, create(256, firstName, 0));
+            Receipt<GetResponse> missingReceipt = add(batch, new GetRequest().uniqueIdentifier(NO_SUCH_OBJECT));
+            Receipt<CreateResponse> lastReceipt = add(batch, create(256, secondName, 0));
+            BatchResults results = send(s, "Batch", batch);
+            return new WithAFailure(answerOf(results, firstReceipt), answerOf(results, missingReceipt),
+                answerOf(results, lastReceipt));
+        }
+    }
+
+    /** {@code option}: the Batch Error Continuation Option (0 for none, which means Stop too). */
+    private static void stop(Session s, int option) throws Fail {
+        WithAFailure sent = sendWithAFailure(s, option);
+        if (!sent.first().answered()) {
+            throw failAnswer("Create (1st)", sent.first());
+        }
+        s.track(sent.firstId());
+        if (sent.last().answered()) {
+            s.track(sent.lastId());
+        }
+        Session.ensure(sent.failed().refused(),
+            () -> "Get of an object that does not exist: " + describe(sent.failed()));
+        s.note("the request after the failure: " + describe(sent.last()));
+        Session.ensure(!sent.last().answered(), "the server performed the request after the one that failed");
+        Session.ensure(exists(s, sent.firstId()), "the object created before the failure does not exist");
+    }
+
+    private static void continueAfterAFailure(Session s) throws Fail {
+        WithAFailure sent = sendWithAFailure(s, BatchErrorContinuationOption.CONTINUE);
+        if (sent.first().answered()) {
+            s.track(sent.firstId());
+        }
+        if (sent.last().answered()) {
+            s.track(sent.lastId());
+        }
+        Session.ensure(sent.failed().refused(),
+            () -> "Get of an object that does not exist: " + describe(sent.failed()));
+        if (!sent.first().answered()) {
+            throw failAnswer("Create (1st)", sent.first());
+        }
+        if (!sent.last().answered()) {
+            throw failAnswer("Create (after the failure)", sent.last());
+        }
+        Session.ensure(exists(s, sent.lastId()), "the object created after the failure does not exist");
+    }
+
+    private static void undo(Session s) throws Fail {
+        String name = s.name();
+        Answer created;
+        Answer failed;
+        try (Batch batch = s.client().batch()) {
+            onError(batch, BatchErrorContinuationOption.UNDO);
+            Receipt<CreateResponse> createdReceipt = add(batch, create(256, name, 0));
+            Receipt<GetResponse> missingReceipt = add(batch, new GetRequest().uniqueIdentifier(NO_SUCH_OBJECT));
+            BatchResults results = send(s, "Batch", batch);
+            created = answerOf(results, createdReceipt);
+            failed = answerOf(results, missingReceipt);
+        }
+        if (created.answered()) {
+            s.track(created.as(CreateResponse.class).uniqueIdentifier());
+        }
+        s.note("the Create that was undone: " + describe(created));
+        Session.ensure(failed.refused(), () -> "Get of an object that does not exist: " + describe(failed));
+        boolean undone = created.refused() && created.error().resultStatus() == ResultStatus.OPERATION_UNDONE;
+        Session.ensure(undone, () -> "the Create before the failure is answered with " + describe(created));
+        LocateResponse found = s.go("Locate", new LocateRequest().attributes(new Attributes().addName(name)));
+        Session.ensure(found.uniqueIdentifiers() == null || found.uniqueIdentifiers().isEmpty(),
+            "the object of the undone Create still exists");
+    }
+
+    private static void batches(Session s) {
+        s.check(AREA, "Batch: several operations in one message", "Create, Create and Query",
+            "One message with Create (AES-256), Create (AES-128) and Query (Query Operations); "
+                + "then Get of each key",
+            Messages::severalOperations);
+
+        s.check(AREA, "Batch: ID Placeholder", "written as the Unique Identifier Enumeration value ID Placeholder",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            x -> idPlaceholder(x, false));
+        s.check(AREA, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            x -> idPlaceholder(x, true));
+
+        s.check(AREA, "Batch Error Continuation Option: Stop (and the default)", "no Batch Error Continuation Option",
+            "One message with Create, Get of an object that does not exist, and Create", x -> stop(x, 0));
+        s.check(AREA, "Batch Error Continuation Option: Stop (and the default)", "Stop",
+            "One message with Create, Get of an object that does not exist, and Create",
+            x -> stop(x, BatchErrorContinuationOption.STOP));
+
+        s.check(AREA, "Batch Error Continuation Option: Continue", "a failure in the middle",
+            "One message (Continue) with Create, Get of an object that does not exist, and Create",
+            Messages::continueAfterAFailure);
+
+        s.check(AREA, "Batch Error Continuation Option: Undo", "a failure after a Create",
+            "One message (Undo) with Create and Get of an object that does not exist; then Locate "
+                + "(the Name of the key)",
+            Messages::undo);
+    }
+
+    // ---- The Asynchronous Indicator
+
+    /** Create with {@code indicator} as the Asynchronous Indicator. */
+    private static void asynchronousCreate(Session s, int indicator) throws Fail {
+        CreateRequest request = create(256, s.name(), Kit.CIPHER_USAGE);
+        // Whatever goes wrong here is the answer to the Create, which the check
+        // looks at itself: it does not go through go().
+        Answer answer;
+        try {
+            answer = new Answer(s.client().send(request, new Call().asynchronous(indicator)), null);
+        } catch (KmipException e) {
+            if (e.isConnectionFailure()) {
+                s.reconnect();
+            }
+            answer = new Answer(null, e);
+        }
+        if (answer.answered()) {
+            s.track(answer.as(CreateResponse.class).uniqueIdentifier());
+        }
+        s.note("the server's answer: " + describe(answer));
+        if (answer.answered()) {
+            if (indicator == AsynchronousIndicator.MANDATORY) {
+                throw Fail.wrong(
+                    "the server performed the request synchronously, with no Asynchronous Correlation Value");
+            }
+            return;
+        }
+        if (answer.error().kind() == ErrorKind.PENDING) {
+            if (indicator == AsynchronousIndicator.PROHIBITED) {
+                throw Fail.wrong("the server answered Operation Pending to a request that prohibits it");
+            }
+            return;
+        }
+        throw failAnswer("Create", answer);
+    }
+
+    private static void asynchronous(Session s) {
+        record Indicator(String row, int indicator) {}
+        for (Indicator i : List.of(new Indicator("Asynchronous Indicator: Prohibited", AsynchronousIndicator.PROHIBITED),
+                new Indicator("Asynchronous Indicator: Optional", AsynchronousIndicator.OPTIONAL),
+                new Indicator("Asynchronous Indicator: Mandatory", AsynchronousIndicator.MANDATORY))) {
+            s.check(AREA, i.row(), "on a Create", "Create (AES-256) with the Asynchronous Indicator in the header",
+                x -> asynchronousCreate(x, i.indicator()));
+        }
+    }
+}

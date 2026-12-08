@@ -1,0 +1,184 @@
+name: Go
+
+# The Go package (bindings/go), its examples, and the battery written with
+# it (verifications/go). docs/go.md says how they are made and tested.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays: a new Go, Rust or OpenSSL on the runners can break what no
+    # commit touched.
+    - cron: '47 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: generated code, gofmt, vet, test server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: The generated files are up to date
+        run: cargo xtask go --check
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l bindings/go verifications/go)"
+          if [ -n "$unformatted" ]; then
+            echo "not formatted with gofmt:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+      - name: go vet (the package, its examples and the battery)
+        run: |
+          make -C bindings/go
+          export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
+          (cd verifications/go && go vet ./...)
+      # The library without the asynchronous pool, and the package with the
+      # tag that leaves it out.
+      - name: go vet without the asynchronous pool
+        run: |
+          cargo build -p kmipkit-ffi --locked --no-default-features
+          export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
+          (cd bindings/go && go vet -tags kmipkit_no_async ./... && go build -tags kmipkit_no_async ./...)
+      # The program the tests start the fake servers with is a Cargo
+      # project of its own, outside the workspace (like fuzz/): it gets the
+      # checks the workspace gets.
+      - name: Test server (rustfmt, clippy)
+        working-directory: bindings/go/testserver
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          manifest-path: bindings/go/testserver/Cargo.toml
+          arguments: --all-features --locked
+
+  test:
+    name: test / ${{ matrix.os }} / Go ${{ matrix.go }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The oldest Go the module accepts (go.mod) and the newest.
+        go: ['1.24', stable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install pkg-config
+        if: runner.os == 'macOS'
+        run: command -v pkg-config || brew install pkgconf
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
+      # Linux and macOS: the library, a kmipkit.pc for it, and the tests
+      # (which build and start the fake servers with cargo).
+      - name: Test
+        if: runner.os != 'Windows'
+        run: make -C bindings/go test
+      - name: Test with the race detector, and build the examples
+        if: runner.os == 'Linux'
+        run: |
+          export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
+          (cd bindings/go && go test -race ./...)
+          make -C bindings/go examples
+      # Windows has no pkg-config: the tag kmipkit_manual, and the header
+      # and the DLL named in CGO_CFLAGS and CGO_LDFLAGS. cgo needs the GCC
+      # of MinGW-w64, which links the DLL that cargo builds with Microsoft's
+      # toolchain; the DLL and OpenSSL's are found in PATH at run time.
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          gcc --version
+          cargo build -p kmipkit-ffi --locked
+          root="$(cygpath -m "$GITHUB_WORKSPACE")"
+          export CGO_CFLAGS="-I$root/crates/kmipkit-ffi/include"
+          export CGO_LDFLAGS="$root/target/debug/kmipkit_c.dll"
+          export PATH="$GITHUB_WORKSPACE/target/debug:/c/Program Files/OpenSSL/bin:$PATH"
+          cd bindings/go
+          go vet -tags kmipkit_manual ./...
+          go test -tags kmipkit_manual ./...
+
+  verifier:
+    name: battery / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install pkg-config
+        if: runner.os == 'macOS'
+        run: command -v pkg-config || brew install pkgconf
+      # The battery computes with OpenSSL on its own side (libcrypto, found
+      # with pkg-config); on macOS it is Homebrew's.
+      - name: Build the battery
+        run: |
+          make -C bindings/go
+          PKG_CONFIG_PATH="$GITHUB_WORKSPACE/bindings/go/.pkgconfig"
+          if [ "$RUNNER_OS" = macOS ]; then
+            PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$(brew --prefix openssl@3)/lib/pkgconfig"
+          fi
+          export PKG_CONFIG_PATH
+          cd verifications/go
+          go build -o kmipkit-verify-go .
+      # There is no KMIP server here: the battery starts, reads its command
+      # line and its claims file, and fails as it must when the server
+      # cannot be reached.
+      - name: Start the battery
+        working-directory: verifications/go
+        run: |
+          ./kmipkit-verify-go --help
+          if ./kmipkit-verify-go --host 127.0.0.1 --tls-port 1 \
+              --claims ../claims/cosmian-kms-5.30.0.claims --output "$RUNNER_TEMP"; then
+            echo "the battery says it ran without a server" >&2
+            exit 1
+          fi

@@ -1,0 +1,245 @@
+"""What needs no server: names, items, attributes, codecs, the generated
+modules, and that every function of the C library is used."""
+
+from __future__ import annotations
+
+import dataclasses
+import gc
+import re
+from pathlib import Path
+
+import pytest
+
+import kmipkit
+from kmipkit import Attributes, Id, Item, Naming, Options, _ffi, _library, operations
+from kmipkit.constants import (
+    BlockCipherMode,
+    CryptographicAlgorithm,
+    CryptographicUsageMask,
+    Encoding,
+    ItemType,
+    ObjectType,
+    Operation,
+    State,
+    Status,
+    Tag,
+    Version,
+)
+from kmipkit.vendors import Cosmian
+
+SOURCE = Path(kmipkit.__file__).parent
+
+# Functions of the ABI the binding has no use for, and why.
+NOT_WRAPPED = {
+    # kmip_send_with with no call is the same, and the binding always passes one.
+    "kmip_send": "kmip_send_with with a null call",
+    "kmip_async_send": "kmip_async_send_with with a null call",
+    # An error is copied into the exception at once: nothing is lent to keep.
+    "kmip_error_clone": "errors are copied into a KmipError",
+    # kmip_item_get_text gives the same text without a copy to free.
+    "kmip_item_copy_text": "Item.get_text reads it without a copy",
+}
+
+
+def test_every_function_of_the_library_is_used() -> None:
+    runtime = "".join(
+        path.read_text()
+        for path in SOURCE.glob("*.py")
+        if path.name not in ("_ffi.py", "operations.py", "constants.py", "vendors.py")
+    )
+    unused = [
+        name
+        for name in _ffi.FUNCTIONS
+        if name not in NOT_WRAPPED and not re.search(rf"\b{name}\b", runtime)
+    ]
+    assert unused == []
+
+
+def test_the_library_is_loaded_with_every_function() -> None:
+    assert _library.has_async()
+    assert kmipkit.library_version() == "0.1.0"
+    assert _library.library_path() is not None
+    with pytest.raises(RuntimeError):
+        kmipkit.load_library("/nowhere/libkmipkit_c.so")
+
+
+def test_names_and_statuses() -> None:
+    assert kmipkit.tag_name(Tag.UNIQUE_IDENTIFIER) == "Unique Identifier"
+    assert kmipkit.tag_name(0x54FFFF) is None
+    assert kmipkit.value_name(Tag.STATE, State.ACTIVE) == "Active"
+    assert kmipkit.value_name(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY) == "Symmetric Key"
+    assert kmipkit.value_name(Tag.STATE, 0x7777) is None
+    assert kmipkit.status_name(Status.TIMEOUT) == "TIMEOUT"
+    assert kmipkit.status_name(9999) is None
+    usage = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
+    assert kmipkit.mask_describe(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage) == "Encrypt | Decrypt"
+    assert kmipkit.mask_describe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 0) == "0"
+    assert kmipkit.mask_describe(Tag.STATE, 1) is None
+    assert kmipkit.tag_in_version(Tag.CERTIFICATE_LINK, Version.V3_0)
+    assert not kmipkit.tag_in_version(Tag.CERTIFICATE_LINK, Version.V2_0)
+
+
+def test_vendors() -> None:
+    assert kmipkit.vendor_products() == ["Cosmian KMS"]
+    assert kmipkit.vendor_product("cosmian") == Cosmian.PRODUCT
+    assert kmipkit.vendor_product("nobody") is None
+    tag = kmipkit.vendor_tag(Cosmian.PRODUCT, "CertificateAttributes")
+    assert tag == Cosmian.Tag.CERTIFICATE_ATTRIBUTES
+    value = kmipkit.vendor_value(Cosmian.PRODUCT, Tag.BLOCK_CIPHER_MODE, "GCMSIV")
+    assert value in (0, Cosmian.BlockCipherMode.GCM_SIV)
+
+
+def test_items_are_built_and_read() -> None:
+    parameters = Item.structure(
+        Tag.CRYPTOGRAPHIC_PARAMETERS,
+        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
+        Item.integer(Tag.TAG_LENGTH, 16),
+    )
+    assert parameters.tag == Tag.CRYPTOGRAPHIC_PARAMETERS
+    assert parameters.type == ItemType.STRUCTURE
+    assert len(parameters) == 2
+    mode = parameters.child(Tag.BLOCK_CIPHER_MODE)
+    assert mode is not None and mode.get_enumeration() == BlockCipherMode.GCM
+    assert mode.get_integer() is None
+    assert parameters[-1].value == 16
+    # Not a container to test for emptiness: an item is always true.
+    assert Item.integer(Tag.TAG_LENGTH, 0) and Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS)
+    assert parameters.find(Tag.TAG_LENGTH) == Item.integer(Tag.TAG_LENGTH, 16)
+    assert "TagLength: 16" in parameters.describe()
+    assert "16" not in repr(parameters)
+
+    # A child belongs to its parent: it keeps it alive and cannot change it.
+    child = parameters[0]
+    with pytest.raises(TypeError):
+        child.add(Item.integer(Tag.TAG_LENGTH, 1))
+    del parameters
+    gc.collect()
+    assert child.get_enumeration() == BlockCipherMode.GCM
+
+    # Adding copies: what was added can still be used.
+    length = Item.integer(Tag.TAG_LENGTH, 12)
+    clone = child.clone().tag
+    structure = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS, length, length)
+    assert len(structure) == 2 and length.value == 12 and clone == Tag.BLOCK_CIPHER_MODE
+    with pytest.raises(ValueError):
+        length.add(Item.integer(Tag.TAG_LENGTH, 1))
+
+
+def test_every_type_of_item() -> None:
+    assert Item.long_integer(Tag.USAGE_LIMITS_TOTAL, 1 << 40).get_long_integer() == 1 << 40
+    assert Item.big_integer(Tag.MODULUS, 65537).get_bytes() == b"\x01\x00\x01"
+    assert Item.big_integer(Tag.MODULUS, -1).get_bytes() == b"\xff"
+    assert Item.boolean(Tag.SENSITIVE, True).get_boolean() is True
+    assert Item.text(Tag.OBJECT_GROUP, "group").get_text() == "group"
+    assert Item.byte_string(Tag.KEY_MATERIAL, b"\x00\x01").get_bytes() == b"\x00\x01"
+    assert Item.date_time(Tag.ACTIVATION_DATE, 1798761600).get_date_time() == 1798761600
+    assert Item.interval(Tag.LEASE_TIME, 60).get_interval() == 60
+    extended = Item.date_time_extended(Tag.ACTIVATION_DATE, 5)
+    assert extended.type == ItemType.DATE_TIME_EXTENDED and extended.value == 5
+    assert Item.identifier(Tag.UNIQUE_IDENTIFIER, "k").type == ItemType.IDENTIFIER
+    assert Item.reference(Tag.UNIQUE_IDENTIFIER, "k").get_text() == "k"
+    assert Item.name_reference(Tag.UNIQUE_IDENTIFIER, "n").get_text() == "n"
+    in_2 = Item.unique_identifier(Tag.UNIQUE_IDENTIFIER, "k", Version.V2_1)
+    in_3 = Item.unique_identifier(Tag.UNIQUE_IDENTIFIER, "k", Version.V3_0)
+    assert (in_2.type, in_3.type) == (ItemType.TEXT_STRING, ItemType.IDENTIFIER)
+    mask = Item.mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN)
+    assert mask.value == CryptographicUsageMask.SIGN
+    with pytest.raises(ValueError):
+        Item.structure(0x12345678)
+    with pytest.raises(ValueError):
+        Item.text(Tag.OBJECT_GROUP, "zero\0byte")
+    with pytest.raises(TypeError):
+        Item()
+
+
+@pytest.mark.parametrize("encoding", [Encoding.TTLV, Encoding.JSON, Encoding.XML])
+def test_items_are_encoded_and_decoded(encoding: Encoding) -> None:
+    item = Item.structure(
+        Tag.CRYPTOGRAPHIC_PARAMETERS,
+        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
+        Item.integer(Tag.TAG_LENGTH, 16),
+    )
+    encoded = item.encode(encoding)
+    assert Item.decode(encoded, encoding) == item
+
+
+def test_vendor_names_in_json() -> None:
+    item = Item.structure(Cosmian.Tag.CERTIFICATE_ATTRIBUTES)
+    assert b"0x540001" in item.encode(Encoding.JSON)
+    naming = Naming(vendors=[Cosmian.PRODUCT], vendor_names=True)
+    named = item.encode(Encoding.JSON, naming)
+    assert b"CertificateAttributes" in named
+    assert Item.decode(named, Encoding.JSON, naming) == item
+    with pytest.raises(kmipkit.KmipError):
+        Item.decode(named, Encoding.JSON)
+    numbers = Naming(hexadecimal_enumerations=True)
+    gcm = Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM)
+    assert b"GCM" not in gcm.encode(Encoding.JSON, numbers)
+
+
+def test_attributes() -> None:
+    attributes = (
+        Attributes()
+        .add_name("a-key")
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT)
+        .add_long_integer(Tag.USAGE_LIMITS_TOTAL, 5)
+        .add_boolean(Tag.SENSITIVE, True)
+        .add_text(Tag.OBJECT_GROUP, "group")
+        .add_bytes(Tag.DIGEST, b"\x01")
+        .add_date_time(Tag.ACTIVATION_DATE, 1798761600)
+        .add_interval(Tag.LEASE_TIME, 60)
+        .add_item(Item.text(Tag.CONTACT_INFORMATION, "ops"))
+        .add_raw(Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 7))
+    )
+    assert len(attributes) == 12
+    assert attributes.name == "a-key"
+    length = attributes.get(Tag.CRYPTOGRAPHIC_LENGTH)
+    assert length is not None and length.value == 256
+    assert [a.value for a in attributes.get_all(Tag.CRYPTOGRAPHIC_LENGTH)] == [256, 7]
+    assert Tag.SENSITIVE in attributes and Tag.STATE not in attributes
+    assert attributes[-1].value == 7
+    assert Attributes().name is None
+    with pytest.raises(ValueError):
+        Attributes().add_integer(0x12345678, 1)
+
+
+def test_the_generated_operations_cover_the_abi() -> None:
+    requests = {name for name in dir(_ffi) if name.endswith("_request")}
+    assert len(operations.REQUESTS) == len(requests)
+    for number, request in operations.REQUESTS.items():
+        assert number == request.OPERATION
+        assert Operation(number).name
+        # Every field of the C structure, and nothing else.
+        c_fields = [name for name, _ in request._C._fields_ if name != "size"]
+        assert c_fields == [name for name, _ in request._FIELDS]
+        response = request._RESPONSE
+        common = {"owner", "raw_ttlv", "raw_json", "raw_xml", "extensions", "unread_attributes"}
+        c_fields = [name for name, _ in response._C._fields_ if name not in common]
+        assert c_fields == [name for name, _ in response._FIELDS]
+        assert {f.name for f in dataclasses.fields(response)} >= set(c_fields)
+
+
+def test_secrets_are_not_printed() -> None:
+    options = Options(host="h", password="hunter2", key_pem=b"KEY", pkcs12_password="p12")
+    assert "hunter2" not in repr(options) and "KEY" not in repr(options)
+    request = operations.EncryptRequest(unique_identifier="k", data=b"plaintext!")
+    assert "plaintext!" not in repr(request)
+    seed = operations.RngSeedRequest(data=b"seed-bytes")
+    assert "seed-bytes" not in repr(seed)
+
+
+def test_identifiers() -> None:
+    placeholder = Id.placeholder()
+    assert placeholder.number != 0
+    assert Id.index(2).number == 2
+    assert Id.name("n").text == "n"
+    assert Id.reference("r").text == "r"
+
+
+def test_errors_carry_their_kind() -> None:
+    with pytest.raises(kmipkit.ConfigurationError) as configuration:
+        kmipkit.Client(Options(host="localhost", ca_file="/nowhere/ca.pem"))
+    assert configuration.value.kind == Status.CONFIGURATION
+    assert "CONFIGURATION" in str(configuration.value)

@@ -12,6 +12,10 @@
 //!   into a test file, so that they compile (see `docs/testing.md`).
 //! - `codegen [--check]`: generates Rust from `spec/` and `vendors/` (see
 //!   `docs/codegen.md` and `docs/vendors.md`).
+//! - `python [--check]`: generates the Python binding's ctypes declarations,
+//!   constants and operations from the C ABI (see `docs/python.md`).
+//! - `go [--check]`: generates the typed layer of the Go binding (see
+//!   `docs/go.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -25,8 +29,12 @@ mod extract;
 mod ffi;
 mod ffi_header;
 mod fuzzed;
+mod go;
 mod hardcoded_tags;
 mod ident;
+mod java;
+mod python;
+mod python_c;
 mod vendors;
 
 /// The KMIP versions whose specifications are extracted, oldest first. Must
@@ -49,6 +57,18 @@ fn main() -> ExitCode {
             args.get(1).map(String::as_str) == Some("--check"),
         )),
         Some("ffi") => report(ffi::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
+        Some("go") => report(go::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
+        Some("java") => report(java::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
+        Some("python") => report(python::run(
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
@@ -76,6 +96,9 @@ fn print_help() {
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
          ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
+         go [--check]             generate the typed layer of the Go binding (--check: fail if out of date)\n  \
+         java [--check]           generate the generated part of the Java binding (--check: fail if out of date)\n  \
+         python [--check]         generate the Python binding's ctypes, constants and operations (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          help                     show this message"
     );

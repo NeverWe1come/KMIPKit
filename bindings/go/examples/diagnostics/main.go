@@ -1,0 +1,99 @@
+// Find out why something does not work: see the messages, check a request
+// before sending it, and read what an error suggests.
+//
+//	go run ./examples/diagnostics
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+)
+
+// trace is 1. A trace: every message, as it is exchanged. The text has no
+// secrets in it (keys, data and passwords are shown as their size), so it
+// can go to a log. The function is called by the goroutine that uses the
+// client.
+func trace(event kmipkit.Event) {
+	fmt.Fprintf(os.Stderr, "%s\n\n", event.Text)
+}
+
+func example(ctx context.Context, client *kmipkit.Client) error {
+	create := &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddName(common.UniqueName("diagnostics"), kmipkit.NameTypeUninterpretedTextString).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskEncrypt)),
+	}
+
+	// 2. A request can be seen and checked before it is sent. The preview
+	//    is the message as it would travel; validating says whether it can
+	//    be written in the KMIP version of the connection.
+	preview, err := client.PreviewRequest(create, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("--- what would be sent ---\n%s\n", preview)
+	if err := client.ValidateRequest(create, nil); err != nil {
+		return err
+	}
+	created, err := client.Create(ctx, create)
+	if err != nil {
+		return err
+	}
+	key := created.UniqueIdentifier.Text
+	defer common.Retire(ctx, client, key)
+
+	// Something this version of KMIP does not have is found without the
+	// server: before KMIP 3.0 an object cannot be fetched by its name.
+	byName := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.NameID("backups")}
+	if err := client.ValidateRequest(byName, nil); err != nil {
+		fmt.Printf("--- not valid in KMIP %s ---\n%v\n\n", client.Version(), err)
+	}
+
+	// 3. An error says what happened; its hint, when there is one, what to
+	//    try. The trace has printed both already.
+	_, err = client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("there is no such object")})
+	// Errors are data, too: a program can tell them apart.
+	var refusal *kmipkit.Error
+	if errors.As(err, &refusal) {
+		fmt.Printf("--- an error ---\n%s\n", refusal.Message)
+		if refusal.Hint != "" {
+			fmt.Printf("hint: %s\n", refusal.Hint)
+		}
+		fmt.Printf("kind: %s\n", refusal.Kind)
+		// errors.Is compares the kind.
+		if errors.Is(err, kmipkit.StatusServer) {
+			fmt.Printf("result reason: %s\n", refusal.ResultReason)
+		}
+		fmt.Printf("connection failure: %t\n", refusal.ConnectionFailure)
+	}
+
+	// 4. A response keeps the message it was read from, exactly as it
+	//    arrived, for when even the trace is not enough. It holds the key:
+	//    erase it once it is not needed.
+	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(key)})
+	if err != nil {
+		return err
+	}
+	defer got.Wipe()
+	fmt.Printf("\n--- the raw response: %d bytes of TTLV ---\n", len(got.RawTTLV))
+	return nil
+}
+
+func main() {
+	options := common.Options()
+	options.Trace = trace
+	client, err := kmipkit.Connect(options)
+	if err == nil {
+		err = example(context.Background(), client)
+		client.Close()
+	}
+	common.Exit(err)
+}

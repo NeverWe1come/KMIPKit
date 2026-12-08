@@ -1,0 +1,176 @@
+package kmipkit
+
+/*
+#include "kmipkit.h"
+*/
+import "C"
+
+import (
+	"context"
+	"runtime"
+	"runtime/cgo"
+	"sync"
+)
+
+// Pool is connections to one server shared by goroutines. A client of the
+// pool is a client like any other, and Close gives it back. What a pool
+// does when a connection breaks, and what is sent again, is in
+// docs/connections.md.
+//
+// A Client can already be shared by goroutines, which then take turns; a
+// pool lets them send at the same time, each on a connection of its own.
+type Pool struct {
+	operations
+	held    *poolHeld
+	cleanup runtime.Cleanup
+}
+
+// poolHeld is what a pool holds outside Go. The C pool is freed when the
+// pool is closed and every client it lent has been given back, in
+// whichever order the two happen (Close, or the garbage collector).
+type poolHeld struct {
+	mu     sync.Mutex
+	pool   *C.kmip_pool
+	trace  cgo.Handle
+	lent   int
+	closed bool
+}
+
+func (h *poolHeld) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	h.freeIfDone()
+}
+
+// returned is called when a lent client is freed.
+func (h *poolHeld) returned() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lent--
+	h.freeIfDone()
+}
+
+func (h *poolHeld) freeIfDone() {
+	if h.closed && h.lent == 0 && h.pool != nil {
+		C.kmip_pool_free(h.pool)
+		h.pool = nil
+		deleteHandle(h.trace)
+	}
+}
+
+// NewPool is a pool of at most size connections, opened as they are needed.
+func NewPool(options *Options, size int) (*Pool, error) {
+	a := newArena()
+	defer a.free()
+	c, trace := a.options(options)
+	if a.err != nil {
+		deleteHandle(trace)
+		return nil, a.err
+	}
+	var pool *C.kmip_pool
+	var failure *C.kmip_error
+	if status := C.kmip_pool_new(c, C.size_t(size), &pool, &failure); status != C.KMIP_STATUS_OK {
+		deleteHandle(trace)
+		return nil, newError(status, failure)
+	}
+	held := &poolHeld{pool: pool, trace: trace}
+	p := &Pool{held: held}
+	p.operations.send = p.SendWith
+	p.cleanup = runtime.AddCleanup(p, (*poolHeld).close, held)
+	return p, nil
+}
+
+// Acquire takes a connection of the pool, waiting for one if all are in use
+// as long as Options.PoolWait says (StatusPoolTimeout then). The context is
+// looked at before waiting, not during. Close gives the client back.
+func (p *Pool) Acquire(ctx context.Context) (*Client, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return p.take(true)
+}
+
+// TryAcquire is Acquire without waiting: nil, and no error, if every
+// connection is in use.
+func (p *Pool) TryAcquire() (*Client, error) { return p.take(false) }
+
+func (p *Pool) take(wait bool) (*Client, error) {
+	h := p.held
+	h.mu.Lock()
+	if h.closed || h.pool == nil {
+		h.mu.Unlock()
+		return nil, errClosed("pool")
+	}
+	pool := h.pool
+	// Counted before the wait, so that the pool is not freed under it.
+	h.lent++
+	h.mu.Unlock()
+	var client *C.kmip_client
+	var failure *C.kmip_error
+	var status C.kmip_status
+	if wait {
+		status = C.kmip_pool_get(pool, &client, &failure)
+	} else {
+		status = C.kmip_pool_try_get(pool, &client, &failure)
+	}
+	runtime.KeepAlive(p)
+	if status != C.KMIP_STATUS_OK || client == nil {
+		h.returned()
+		if status != C.KMIP_STATUS_OK {
+			return nil, newError(status, failure)
+		}
+		return nil, nil
+	}
+	c := newClient(&clientHeld{client: client, pool: h})
+	c.borrowed = true
+	return c, nil
+}
+
+// Size is how many connections the pool may have.
+func (p *Pool) Size() int {
+	return p.count(func(pool *C.kmip_pool) C.size_t { return C.kmip_pool_size(pool) })
+}
+
+// Idle is how many connections are open and not in use.
+func (p *Pool) Idle() int {
+	return p.count(func(pool *C.kmip_pool) C.size_t { return C.kmip_pool_idle(pool) })
+}
+
+func (p *Pool) count(f func(*C.kmip_pool) C.size_t) int {
+	h := p.held
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pool == nil {
+		return 0
+	}
+	return int(f(h.pool))
+}
+
+// Send takes a connection, sends the request on it and gives it back.
+func (p *Pool) Send(ctx context.Context, request Request, response Response) error {
+	return p.SendWith(ctx, request, response, nil)
+}
+
+// SendWith is Send with what a request is sent with besides its fields.
+func (p *Pool) SendWith(ctx context.Context, request Request, response Response, options *CallOptions) error {
+	if err := check(ctx, request, response); err != nil {
+		return err
+	}
+	client, err := p.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	return client.SendWith(ctx, request, response, options)
+}
+
+// Close closes the pool. The C pool goes once every client it lent has been
+// given back. Closing twice does nothing.
+func (p *Pool) Close() error {
+	p.cleanup.Stop()
+	p.held.close()
+	return nil
+}

@@ -1,0 +1,83 @@
+# kmipkit-verify-python
+
+The verification battery of KMIPKit, written in Python on the package
+`kmipkit` ([`bindings/python`](../../bindings/python)). It is the counterpart
+of [`verifications/rust`](../rust) and [`verifications/c`](../c): the same
+command line, the same claims files ([`verifications/claims`](../claims)), the
+same catalogue of checks and the same report, so that the reports of one
+server can be compared line by line. What the battery is and how to read its
+report is in [`../README.md`](../README.md).
+
+Its second purpose is to prove the Python package: every check the Rust
+battery makes with the Rust API is made here with the Python one.
+
+## Installing
+
+```sh
+cargo build -p kmipkit-ffi                    # the library, in target/debug
+cd verifications/python
+uv venv && uv pip install -e . -e ../../bindings/python
+export KMIPKIT_LIBRARY=$PWD/../../target/debug/libkmipkit_c.so
+```
+
+It needs Python 3.10 or later, the KMIPKit package and library, and the
+package `cryptography`, which is what the battery computes with on its own
+side, to compare with what the server answers (a signature the server makes
+is verified here, a key the server wraps is unwrapped here); the Rust battery
+uses the `openssl` crate and the C battery OpenSSL for the same. The KMIP
+client itself is only `kmipkit`, which needs nothing.
+
+## Running
+
+```sh
+C=/path/to/certs
+.venv/bin/kmipkit-verify-python \
+    --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian \
+    --claims ../claims/cosmian-kms-5.30.0.claims \
+    --name cosmian-kms-5.30.0 --output reports
+```
+
+`python -m kmipkit_verify` is the same program. `--help` lists every option;
+they are those of the Rust battery, and each one can also come from the
+environment (`KMIPKIT_INTEROP_<OPTION>`). The report is written to
+`<output>/<name>-results.md`. The program ends with 0 when the battery ran,
+whatever the server answered, and with 1 when it could not run (wrong
+options, no connection) or left objects on the server.
+
+## The sources
+
+| File | What it holds | In C | In Rust |
+|---|---|---|---|
+| `main.py` | The run: configurations, identification of the server, the report file | `main.c` | `main.rs` |
+| `options.py` | The command line and its environment variables | `options.c` | `options.rs` |
+| `claims.py` | The claims file of a server | `claims.c` | `claims.rs` |
+| `catalogue.py` | The tables of the report and their rows | `catalogue.c` | `catalogue.rs` |
+| `harness.py` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.c` | `harness.rs` |
+| `kit.py` | Steps many checks share: create, register, read, compare | `kit.c` | `kit.rs` |
+| `local.py` | Cryptography on this side, with `cryptography` | `local.c` | `local.rs` |
+| `report.py` | The report | `report.c` | `report.rs` |
+| `checks/operations.py` | One check or more for every operation | `checks_operations.c` | `checks/operations.rs` |
+| `checks/messages.py` | Batches and the Asynchronous Indicator | `checks_messages.c` | `checks/messages.rs` |
+| `checks/objects.py` | Object types, key formats, transparent keys | `checks_objects.c` | `checks/objects.rs` |
+| `checks/algorithms.py` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks_algorithms.c` | `checks/algorithms.rs` |
+| `checks/attributes.py` | Every attribute, set by the client and by the server | `checks_attributes.c` | `checks/attributes.rs` |
+
+A check is a function `body(s: Session, argument) -> bool` given to
+`Session.check()`. Every step that can fail returns a false value (`False`,
+or `None` where it gives something) after recording why in the session; the
+first failure is the one that counts. Code adapted to one server carries an
+`INTEROP` block, as in the other batteries.
+
+## Checking the code
+
+```sh
+.venv/bin/ruff check src && .venv/bin/ruff format --check src && .venv/bin/mypy
+```
+
+## Tested against
+
+| Date | Server | Result |
+|---|---|---|
+| 2026-12-08 | Cosmian KMS 5.30.0; KMIP 2.0 and 2.1 over TTLV/TLS, TTLV/HTTPS and JSON/HTTPS | The counts of every configuration are those of the Rust and C batteries (3228 checks: 2034 pass, 360 pass only the flexible way, 468 refused, 30 library errors, 249 wrong results, 87 not in the version, 0 transport errors). The report differs from the C one only in the lines naming the program, the dates and random values the server returned, and one note: `cryptography` cannot read an SLH-DSA public key, which OpenSSL 3.5 can. |

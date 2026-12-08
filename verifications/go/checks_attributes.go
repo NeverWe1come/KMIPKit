@@ -1,0 +1,1040 @@
+package main
+
+// Attributes: for each one the server says it supports, whether a client
+// can set it, read it back and find objects by it, or, for the ones only
+// the server sets, whether the server sets it.
+//
+// The counterpart of verifications/c/checks_attributes.c and
+// verifications/rust/src/checks/attributes.rs.
+//
+// An attribute is an item here (a tag, a type and a value or other items
+// inside), where the Rust library has a type for each: the tables below say
+// how to build each item, and two attributes are the same if their items
+// are.
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+const (
+	// attributeLater is a date far in the future: 1 January 2100.
+	attributeLater int64 = 4102444800
+	// attributeEarlier is a date in the past: 14 November 2023.
+	attributeEarlier int64 = 1700000000
+
+	attributeCertificateName = "kmipkit-interop-attributes"
+
+	// attributeOpaqueDataType is an extension value: the standard defines
+	// no Opaque Data Type.
+	attributeOpaqueDataType uint32 = 0x80000001
+)
+
+// ---- Reading attributes ----------------------------------------------------
+
+// referenceTo is how to ask for an attribute: by its tag, or, for a vendor
+// attribute, by the vendor and the name.
+func referenceTo(attribute *kmipkit.Item) *kmipkit.Item {
+	if attribute.Tag != kmipkit.TagAttribute {
+		return makeReference(attribute.Tag)
+	}
+	return kmipkit.Structure(kmipkit.TagAttributeReference,
+		attribute.Child(kmipkit.TagVendorIdentification).Clone(),
+		attribute.Child(kmipkit.TagAttributeName).Clone())
+}
+
+// requestFor is the request of Get Attributes for one attribute.
+func requestFor(id string, reference *kmipkit.Item) *kmipkit.GetAttributesRequest {
+	return &kmipkit.GetAttributesRequest{
+		UniqueIdentifier:    kmipkit.TextID(id),
+		AttributeReferences: []*kmipkit.Item{reference},
+	}
+}
+
+// readAttribute is Get Attributes: what the server returns for one reference.
+func (s *session) readAttribute(id string, reference *kmipkit.Item) ([]*kmipkit.Item, bool) {
+	answer := &kmipkit.GetAttributesResponse{}
+	if !s.send("Get Attributes", requestFor(id, reference), answer) {
+		return nil, false
+	}
+	return attributeArray(answer.Attributes), true
+}
+
+// hasAttribute reports whether the object has the attribute with the value
+// the client gave it. The server may add what it computes (the count of
+// Usage Limits).
+func hasAttribute(found []*kmipkit.Item, expected *kmipkit.Item) bool {
+	if expected.Tag != kmipkit.TagUsageLimits {
+		return itemsContain(found, expected)
+	}
+	for _, limits := range found {
+		if limits.Tag == kmipkit.TagUsageLimits &&
+			itemEqual(limits.Child(kmipkit.TagUsageLimitsTotal), expected.Child(kmipkit.TagUsageLimitsTotal)) &&
+			itemEqual(limits.Child(kmipkit.TagUsageLimitsUnit), expected.Child(kmipkit.TagUsageLimitsUnit)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *session) expectAttribute(id string, expected *kmipkit.Item) bool {
+	reference := referenceTo(expected)
+	found, ok := s.readAttribute(id, reference)
+	if !ok {
+		if s.wasLibraryError() {
+			// The library cannot read the response: say whether the value
+			// is there, for the report, and keep the failure (the first
+			// failure of an attempt is the one that counts, so reading
+			// again does not change it).
+			if payload, ok := s.sendTolerant("Get Attributes", requestFor(id, reference)); ok {
+				var byHand []*kmipkit.Item
+				if attributes := payload.Child(kmipkit.TagAttributes); attributes != nil {
+					byHand = attributes.Items
+				}
+				value := "another"
+				if hasAttribute(byHand, expected) {
+					value = "the one that was set"
+				}
+				s.note("read by hand, accepting the server's encoding, the value is %s", value)
+			}
+		}
+		return false
+	}
+	if len(found) == 0 {
+		return s.failWrong("Get Attributes does not return the attribute")
+	}
+	return s.ensure(hasAttribute(found, expected), "Get Attributes returns %s", itemsLine(found))
+}
+
+// createWith is Create: an AES-256 key with this attribute.
+func (s *session) createWith(attribute *kmipkit.Item) (string, bool) {
+	attributes := kmipkit.NewAttributes().
+		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+		AddInteger(kmipkit.TagCryptographicLength, 256).
+		Add(attribute.Clone())
+	// A key has one Cryptographic Usage Mask: the one being tried, if that
+	// is the attribute.
+	if attribute.Tag != kmipkit.TagCryptographicUsageMask {
+		attributes.Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, cipherUsage))
+	}
+	created := &kmipkit.CreateResponse{}
+	if !s.send("Create", &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: attributes,
+	}, created) {
+		return "", false
+	}
+	s.track(created.UniqueIdentifier.Text)
+	return created.UniqueIdentifier.Text, true
+}
+
+// optionalLine is "None" or "Some(...)": how the Rust verifier prints an
+// attribute that may not be there.
+func optionalLine(attribute *kmipkit.Item) string {
+	if attribute == nil {
+		return "None"
+	}
+	return fmt.Sprintf("Some(%s)", itemLine(attribute))
+}
+
+// ---- Attributes a client sets ------------------------------------------------
+
+// valueKind is what kind of value an attribute of the table has.
+type valueKind int
+
+const (
+	valueDate        valueKind = iota // number: seconds since 1970
+	valueText                         // text
+	valueBoolean                      // number: 0 or 1
+	valueEnumeration                  // number
+	valueInterval                     // number: seconds
+	valueMask                         // number: the bits
+	valueBuilt                        // a structure: build makes it
+)
+
+// settable is when a client may set an attribute.
+type settable int
+
+const (
+	settableAlways     settable = iota // when the object is created and later
+	settableAtCreation                 // only when the object is created
+)
+
+type clientAttribute struct {
+	row string
+	// printed is the attribute as the Rust verifier prints it: the report
+	// lists what was sent with it, and both reports are to say the same.
+	printed  string
+	tag      kmipkit.Tag
+	kind     valueKind
+	number   int64
+	text     string
+	build    func(s *session) *kmipkit.Item
+	settable settable
+}
+
+func buildAlternativeName(*session) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagAlternativeName,
+		kmipkit.TextString(kmipkit.TagAlternativeNameValue, "kmipkit-interop-alternative"),
+		kmipkit.Enumeration(kmipkit.TagAlternativeNameType,
+			kmipkit.AlternativeNameTypeUninterpretedTextString))
+}
+
+func buildApplicationInformation(*session) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagApplicationSpecificInformation,
+		kmipkit.TextString(kmipkit.TagApplicationNamespace, "kmipkit-interop"),
+		kmipkit.TextString(kmipkit.TagApplicationData, "application data"))
+}
+
+func buildParameters(*session) *kmipkit.Item {
+	return makeParameters(&cryptoParameters{
+		BlockCipherMode: kmipkit.BlockCipherModeCBC,
+		PaddingMethod:   kmipkit.PaddingMethodPKCS5,
+	})
+}
+
+func buildLink(s *session) *kmipkit.Item {
+	return s.makeLink(kmipkit.LinkTypeParentLink, "kmipkit-interop-parent")
+}
+
+func buildName(*session) *kmipkit.Item {
+	return makeName("kmipkit-interop-named")
+}
+
+func buildRotateName(s *session) *kmipkit.Item {
+	// A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
+	// made it a Text String.
+	if s.version() == kmipkit.Version30 {
+		return kmipkit.TextString(kmipkit.TagRotateName, "kmipkit-interop-rotated")
+	}
+	return kmipkit.Structure(kmipkit.TagRotateName,
+		kmipkit.TextString(kmipkit.TagRotateNameValue, "kmipkit-interop-rotated"),
+		kmipkit.Enumeration(kmipkit.TagRotateNameType, kmipkit.RotateNameTypeUninterpretedTextString))
+}
+
+// makeUsageLimits is Usage Limits of total objects, with no count: the
+// server keeps it.
+func makeUsageLimits(total int64) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagUsageLimits,
+		kmipkit.LongInteger(kmipkit.TagUsageLimitsTotal, total),
+		kmipkit.Enumeration(kmipkit.TagUsageLimitsUnit, kmipkit.UsageLimitsUnitObject))
+}
+
+func buildUsageLimits(*session) *kmipkit.Item {
+	return makeUsageLimits(1000)
+}
+
+func buildVendorAttribute(*session) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagAttribute,
+		kmipkit.TextString(kmipkit.TagVendorIdentification, "kmipkit"),
+		kmipkit.TextString(kmipkit.TagAttributeName, "interop"),
+		kmipkit.TextString(kmipkit.TagAttributeValue, "a vendor value"))
+}
+
+var clientAttributes = []clientAttribute{
+	{row: "Activation Date",
+		printed:  "ActivationDate(4102444800)",
+		tag:      kmipkit.TagActivationDate,
+		kind:     valueDate,
+		number:   attributeLater,
+		settable: settableAlways},
+	{row: "Alternative Name",
+		printed: "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", " +
+			"name_type: Known(UninterpretedTextString) })",
+		tag:      kmipkit.TagAlternativeName,
+		kind:     valueBuilt,
+		build:    buildAlternativeName,
+		settable: settableAlways},
+	{row: "Application Specific Information",
+		printed: "ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: " +
+			"\"kmipkit-interop\", data: Some(\"application data\") })",
+		tag:      kmipkit.TagApplicationSpecificInformation,
+		kind:     valueBuilt,
+		build:    buildApplicationInformation,
+		settable: settableAlways},
+	{row: "Comment",
+		printed:  "Comment(\"a comment by kmipkit-interop\")",
+		tag:      kmipkit.TagComment,
+		kind:     valueText,
+		text:     "a comment by kmipkit-interop",
+		settable: settableAlways},
+	{row: "Contact Information",
+		printed:  "ContactInformation(\"kmipkit-interop@example.com\")",
+		tag:      kmipkit.TagContactInformation,
+		kind:     valueText,
+		text:     "kmipkit-interop@example.com",
+		settable: settableAlways},
+	{row: "Cryptographic Parameters",
+		printed: "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), " +
+			"padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, " +
+			"digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, " +
+			"iv_length: None, tag_length: None, fixed_field_length: None, " +
+			"invocation_field_length: None, counter_length: None, initial_counter_value: None, " +
+			"salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, " +
+			"p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, " +
+			"context_string: None, input_key_material: None, internal: None, external_mu: None, " +
+			"random: None })",
+		tag:      kmipkit.TagCryptographicParameters,
+		kind:     valueBuilt,
+		build:    buildParameters,
+		settable: settableAlways},
+	{row: "Cryptographic Usage Mask",
+		printed:  "CryptographicUsageMask(CryptographicUsageMask(20))",
+		tag:      kmipkit.TagCryptographicUsageMask,
+		kind:     valueMask,
+		number:   int64(kmipkit.CryptographicUsageMaskEncrypt | kmipkit.CryptographicUsageMaskWrapKey),
+		settable: settableAtCreation},
+	{row: "Deactivation Date",
+		printed:  "DeactivationDate(4102531200)",
+		tag:      kmipkit.TagDeactivationDate,
+		kind:     valueDate,
+		number:   attributeLater + 86400,
+		settable: settableAlways},
+	{row: "Description",
+		printed:  "Description(\"a description by kmipkit-interop\")",
+		tag:      kmipkit.TagDescription,
+		kind:     valueText,
+		text:     "a description by kmipkit-interop",
+		settable: settableAlways},
+	{row: "Extractable",
+		printed:  "Extractable(false)",
+		tag:      kmipkit.TagExtractable,
+		kind:     valueBoolean,
+		number:   0,
+		settable: settableAtCreation},
+	{row: "Link",
+		printed: "Link(Link { link_type: Known(ParentLink), linked_object: " +
+			"Id(\"kmipkit-interop-parent\") })",
+		tag:      kmipkit.TagLink,
+		kind:     valueBuilt,
+		build:    buildLink,
+		settable: settableAlways},
+	{row: "Name",
+		printed: "Name(Name { value: \"kmipkit-interop-named\", name_type: " +
+			"Known(UninterpretedTextString) })",
+		tag:      kmipkit.TagName,
+		kind:     valueBuilt,
+		build:    buildName,
+		settable: settableAlways},
+	{row: "NIST Key Type",
+		printed:  "NistKeyType(Known(SymmetricDataEncryptionKey))",
+		tag:      kmipkit.TagNISTKeyType,
+		kind:     valueEnumeration,
+		number:   int64(kmipkit.NISTKeyTypeSymmetricDataEncryptionKey),
+		settable: settableAlways},
+	{row: "Object Group",
+		printed:  "ObjectGroup(\"kmipkit-interop-group\")",
+		tag:      kmipkit.TagObjectGroup,
+		kind:     valueText,
+		text:     "kmipkit-interop-group",
+		settable: settableAlways},
+	{row: "PKCS#12 Friendly Name",
+		printed:  "Pkcs12FriendlyName(\"kmipkit-interop-friendly\")",
+		tag:      kmipkit.TagPKCS12FriendlyName,
+		kind:     valueText,
+		text:     "kmipkit-interop-friendly",
+		settable: settableAlways},
+	{row: "Process Start Date",
+		printed:  "ProcessStartDate(4102448400)",
+		tag:      kmipkit.TagProcessStartDate,
+		kind:     valueDate,
+		number:   attributeLater + 3600,
+		settable: settableAlways},
+	{row: "Protect Stop Date",
+		printed:  "ProtectStopDate(4102452000)",
+		tag:      kmipkit.TagProtectStopDate,
+		kind:     valueDate,
+		number:   attributeLater + 7200,
+		settable: settableAlways},
+	{row: "Protection Level",
+		printed:  "ProtectionLevel(Known(High))",
+		tag:      kmipkit.TagProtectionLevel,
+		kind:     valueEnumeration,
+		number:   int64(kmipkit.ProtectionLevelHigh),
+		settable: settableAlways},
+	{row: "Protection Period",
+		printed:  "ProtectionPeriod(86400)",
+		tag:      kmipkit.TagProtectionPeriod,
+		kind:     valueInterval,
+		number:   86400,
+		settable: settableAlways},
+	{row: "Protection Storage Mask",
+		printed:  "ProtectionStorageMask(ProtectionStorageMask(9))",
+		tag:      kmipkit.TagProtectionStorageMask,
+		kind:     valueMask,
+		number:   int64(kmipkit.ProtectionStorageMaskSoftware | kmipkit.ProtectionStorageMaskOnSystem),
+		settable: settableAtCreation},
+	{row: "Quantum Safe",
+		printed:  "QuantumSafe(true)",
+		tag:      kmipkit.TagQuantumSafe,
+		kind:     valueBoolean,
+		number:   1,
+		settable: settableAlways},
+	{row: "Rotate Automatic",
+		printed:  "RotateAutomatic(true)",
+		tag:      kmipkit.TagRotateAutomatic,
+		kind:     valueBoolean,
+		number:   1,
+		settable: settableAlways},
+	{row: "Rotate Interval",
+		printed:  "RotateInterval(86400)",
+		tag:      kmipkit.TagRotateInterval,
+		kind:     valueInterval,
+		number:   86400,
+		settable: settableAlways},
+	{row: "Rotate Name",
+		printed: "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: " +
+			"Known(UninterpretedTextString) })",
+		tag:      kmipkit.TagRotateName,
+		kind:     valueBuilt,
+		build:    buildRotateName,
+		settable: settableAlways},
+	{row: "Rotate Offset",
+		printed:  "RotateOffset(3600)",
+		tag:      kmipkit.TagRotateOffset,
+		kind:     valueInterval,
+		number:   3600,
+		settable: settableAlways},
+	{row: "Sensitive",
+		printed:  "Sensitive(true)",
+		tag:      kmipkit.TagSensitive,
+		kind:     valueBoolean,
+		number:   1,
+		settable: settableAlways},
+	{row: "Usage Limits",
+		printed:  "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+		tag:      kmipkit.TagUsageLimits,
+		kind:     valueBuilt,
+		build:    buildUsageLimits,
+		settable: settableAtCreation},
+	{row: "Vendor Attribute",
+		printed: "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: " +
+			"\"interop\", attribute_value: Some(TextString(\"a vendor value\")) })",
+		tag:      kmipkit.TagAttribute,
+		kind:     valueBuilt,
+		build:    buildVendorAttribute,
+		settable: settableAlways},
+}
+
+// item is the item of an attribute of the table.
+func (a *clientAttribute) item(s *session) *kmipkit.Item {
+	switch a.kind {
+	case valueDate:
+		return kmipkit.DateTime(a.tag, time.Unix(a.number, 0))
+	case valueText:
+		return kmipkit.TextString(a.tag, a.text)
+	case valueBoolean:
+		return kmipkit.Boolean(a.tag, a.number != 0)
+	case valueEnumeration:
+		return kmipkit.Enumeration(a.tag, uint32(a.number))
+	case valueInterval:
+		return kmipkit.Interval(a.tag, uint32(a.number))
+	case valueMask:
+		return kmipkit.Mask(a.tag, uint32(a.number))
+	}
+	return a.build(s)
+}
+
+func setWithCreate(a *clientAttribute) checkBody {
+	return func(s *session) bool {
+		attribute := a.item(s)
+		id, ok := s.createWith(attribute)
+		return ok && s.expectAttribute(id, attribute)
+	}
+}
+
+func setOnAnExistingObject(a *clientAttribute) checkBody {
+	return func(s *session) bool {
+		attribute := a.item(s)
+		id, ok := s.createAES(256, cipherUsage)
+		if !ok {
+			return false
+		}
+		if !s.send("Add Attribute", &kmipkit.AddAttributeRequest{
+			UniqueIdentifier: kmipkit.TextID(id),
+			NewAttribute:     attribute,
+		}, &kmipkit.AddAttributeResponse{}) {
+			return false
+		}
+		return s.expectAttribute(id, attribute)
+	}
+}
+
+func locateBy(a *clientAttribute) checkBody {
+	return func(s *session) bool {
+		attribute := a.item(s)
+		with, ok := s.createWith(attribute)
+		if !ok {
+			return false
+		}
+		without, ok := s.createAES(256, cipherUsage)
+		if !ok {
+			return false
+		}
+		located := &kmipkit.LocateResponse{}
+		if !s.send("Locate", &kmipkit.LocateRequest{
+			Attributes: kmipkit.NewAttributes().Add(attribute.Clone()),
+		}, located) {
+			return false
+		}
+		findsWith, findsWithout := false, false
+		for _, found := range located.UniqueIdentifiers {
+			if found.Text != "" && found.Text == with {
+				findsWith = true
+			}
+			if found.Text != "" && found.Text == without {
+				findsWithout = true
+			}
+		}
+		if !s.ensure(findsWith, "Locate does not find the object (%d others found)",
+			len(located.UniqueIdentifiers)) {
+			return false
+		}
+		return s.ensure(!findsWithout, "Locate also finds the object that does not have the attribute")
+	}
+}
+
+func setByTheClient(s *session) {
+	for i := range clientAttributes {
+		attribute := &clientAttributes[i]
+		sent := fmt.Sprintf("Create (AES-256, the attribute %s); Get Attributes (the attribute)",
+			attribute.printed)
+		s.check(areaAttribute, attribute.row, "set with Create and read back", sent,
+			setWithCreate(attribute))
+
+		if attribute.settable == settableAlways {
+			sent = fmt.Sprintf("Create (AES-256); Add Attribute (%s); Get Attributes (the attribute)",
+				attribute.printed)
+			s.check(areaAttribute, attribute.row, "set on an existing object and read back", sent,
+				setOnAnExistingObject(attribute))
+		}
+
+		variant := fmt.Sprintf("by %s", attribute.row)
+		sent = fmt.Sprintf("Create (AES-256, the attribute %s); Create another without it; "+
+			"Locate (the attribute)", attribute.printed)
+		s.check(areaOperation, "Locate", variant, sent, locateBy(attribute))
+	}
+}
+
+// ---- Attributes the server sets ----------------------------------------------
+
+// fixture is the object on which an attribute the server sets is read.
+type fixture int
+
+const (
+	fixtureNewKey            fixture = iota // a key just created
+	fixtureActiveKey                        // a key created and activated
+	fixtureCompromisedKey                   // a key revoked as compromised, with a Compromise Occurrence Date
+	fixtureDestroyedKey                     // a key revoked and destroyed
+	fixtureReplacementKey                   // the key that replaced another in Re-key
+	fixtureECPrivateKey                     // the private key of an EC P-256 pair the server generated
+	fixtureCertificate                      // a registered X.509 certificate
+	fixtureIssuedCertificate                // a certificate the server issued with Certify
+	fixtureOpaqueObject                     // a registered opaque object
+)
+
+func (f fixture) sent() string {
+	switch f {
+	case fixtureNewKey:
+		return "Create (AES-256)"
+	case fixtureActiveKey:
+		return "Create (AES-256); Activate"
+	case fixtureCompromisedKey:
+		return "Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)"
+	case fixtureDestroyedKey:
+		return "Create (AES-256); Activate; Revoke; Destroy"
+	case fixtureReplacementKey:
+		return "Create (AES-256); Activate; Re-key"
+	case fixtureECPrivateKey:
+		return "Create Key Pair (EC, P-256)"
+	case fixtureCertificate:
+		return "Register (Certificate, X.509, self-signed here)"
+	case fixtureIssuedCertificate:
+		return "Create Key Pair (RSA-2048); Certify (self-signed)"
+	case fixtureOpaqueObject:
+		return "Register (Opaque Object)"
+	}
+	return ""
+}
+
+// revokeAsCompromised is Revoke: the key was compromised, at a date the
+// server is told.
+func (s *session) revokeAsCompromised(id string) bool {
+	compromisedAt := attributeEarlier
+	return s.send("Revoke", &kmipkit.RevokeRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		RevocationReason: kmipkit.Structure(kmipkit.TagRevocationReason,
+			kmipkit.Enumeration(kmipkit.TagRevocationReasonCode, kmipkit.RevocationReasonCodeKeyCompromise),
+			kmipkit.TextString(kmipkit.TagRevocationMessage, "kmipkit interoperability test")),
+		CompromiseOccurrenceDate: &compromisedAt,
+	}, &kmipkit.RevokeResponse{})
+}
+
+// make makes the object of a fixture on the server.
+func (f fixture) make(s *session) (string, bool) {
+	switch f {
+	case fixtureNewKey:
+		return s.createAES(256, cipherUsage)
+	case fixtureActiveKey:
+		return s.activeAES(256, cipherUsage)
+	case fixtureCompromisedKey:
+		id, ok := s.activeAES(256, cipherUsage)
+		return id, ok && s.revokeAsCompromised(id)
+	case fixtureDestroyedKey:
+		id, ok := s.activeAES(256, cipherUsage)
+		if !ok || !s.revoke(id, kmipkit.RevocationReasonCodeCessationOfOperation) {
+			return "", false
+		}
+		return id, s.send("Destroy", &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)},
+			&kmipkit.DestroyResponse{})
+	case fixtureReplacementKey:
+		old, ok := s.activeAES(256, cipherUsage)
+		if !ok {
+			return "", false
+		}
+		replaced := &kmipkit.ReKeyResponse{}
+		if !s.send("Re-key", &kmipkit.ReKeyRequest{UniqueIdentifier: kmipkit.TextID(old)}, replaced) {
+			return "", false
+		}
+		s.track(replaced.UniqueIdentifier.Text)
+		return replaced.UniqueIdentifier.Text, true
+	case fixtureECPrivateKey:
+		private, _, ok := s.createKeyPair(kmipkit.CryptographicAlgorithmEC, 256, kmipkit.RecommendedCurveP256,
+			kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
+		return private, ok
+	case fixtureCertificate:
+		der, ok := localCertificate(localRSA(), attributeCertificateName)
+		if !s.localOK(ok) {
+			return "", false
+		}
+		return s.register(kmipkit.Structure(kmipkit.TagCertificate,
+			kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
+			kmipkit.ByteString(kmipkit.TagCertificateValue, der)), nil)
+	case fixtureIssuedCertificate:
+		certificate, _, _, ok := s.selfSigned(attributeCertificateName)
+		return certificate, ok
+	case fixtureOpaqueObject:
+		return s.register(kmipkit.Structure(kmipkit.TagOpaqueObject,
+			kmipkit.Enumeration(kmipkit.TagOpaqueDataType, attributeOpaqueDataType),
+			kmipkit.ByteString(kmipkit.TagOpaqueDataValue, kitBytes(95, 64))), nil)
+	}
+	return "", false
+}
+
+// expectation says whether the value the server set is the one it must be.
+// Each function is given an attribute that already has the tag asked for.
+type expectation func(attribute *kmipkit.Item) bool
+
+func isBoolean(attribute *kmipkit.Item, expected bool) bool {
+	value, ok := attribute.AsBoolean()
+	return ok && value == expected
+}
+
+func isEnumeration(attribute *kmipkit.Item, expected uint32) bool {
+	value, ok := attribute.AsEnumeration()
+	return ok && value == expected
+}
+
+func isTrue(attribute *kmipkit.Item) bool  { return isBoolean(attribute, true) }
+func isFalse(attribute *kmipkit.Item) bool { return isBoolean(attribute, false) }
+
+func isTheCertificateName(attribute *kmipkit.Item) bool {
+	return attribute.Type == kmipkit.ItemTypeTextString && attribute.Text == attributeCertificateName
+}
+
+// isOver500: a certificate of an RSA-2048 key is longer than this.
+func isOver500(attribute *kmipkit.Item) bool {
+	length, ok := attribute.AsInteger()
+	return ok && length > 500
+}
+
+func isX509(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, uint32(kmipkit.CertificateTypeX509))
+}
+
+func isTheDateGiven(attribute *kmipkit.Item) bool {
+	date, ok := attribute.AsDateTime()
+	return ok && date.Unix() == attributeEarlier
+}
+
+func isAES(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, uint32(kmipkit.CryptographicAlgorithmAES))
+}
+
+func isOnP256(attribute *kmipkit.Item) bool {
+	return childEnumeration(attribute, kmipkit.TagRecommendedCurve) == uint32(kmipkit.RecommendedCurveP256)
+}
+
+func is256(attribute *kmipkit.Item) bool {
+	length, ok := attribute.AsInteger()
+	return ok && length == 256
+}
+
+func hasADigestValue(attribute *kmipkit.Item) bool {
+	return len(childBytes(attribute, kmipkit.TagDigestValue)) > 0
+}
+
+func isASymmetricKeyFormat(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, uint32(kmipkit.KeyFormatTypeRaw)) ||
+		isEnumeration(attribute, uint32(kmipkit.KeyFormatTypeTransparentSymmetricKey))
+}
+
+func isAPublicKeyLink(attribute *kmipkit.Item) bool {
+	return childEnumeration(attribute, kmipkit.TagLinkType) == uint32(kmipkit.LinkTypePublicKeyLink)
+}
+
+func isSymmetricKey(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, uint32(kmipkit.ObjectTypeSymmetricKey))
+}
+
+func isTheOpaqueDataType(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, attributeOpaqueDataType)
+}
+
+func isKeyCompromise(attribute *kmipkit.Item) bool {
+	return childEnumeration(attribute, kmipkit.TagRevocationReasonCode) ==
+		uint32(kmipkit.RevocationReasonCodeKeyCompromise)
+}
+
+func isAtLeastOne(attribute *kmipkit.Item) bool {
+	generation, ok := attribute.AsInteger()
+	return ok && generation >= 1
+}
+
+func isActive(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, uint32(kmipkit.StateActive))
+}
+
+func isDestroyed(attribute *kmipkit.Item) bool {
+	return isEnumeration(attribute, uint32(kmipkit.StateDestroyed))
+}
+
+type serverAttribute struct {
+	row     string
+	tag     kmipkit.Tag
+	fixture fixture
+	// expected is nil when any value will do.
+	expected expectation
+}
+
+var serverAttributes = []serverAttribute{
+	{"Activation Date", kmipkit.TagActivationDate, fixtureActiveKey, nil},
+	{"Always Sensitive", kmipkit.TagAlwaysSensitive, fixtureNewKey, isFalse},
+	{"Certificate Attributes", kmipkit.TagCertificateSubjectCN, fixtureCertificate, isTheCertificateName},
+	{"Certificate Attributes", kmipkit.TagCertificateIssuerCN, fixtureCertificate, isTheCertificateName},
+	{"Certificate Attributes", kmipkit.TagCertificateSubjectCN, fixtureIssuedCertificate, isTheCertificateName},
+	{"Certificate Length", kmipkit.TagCertificateLength, fixtureCertificate, isOver500},
+	{"Certificate Length", kmipkit.TagCertificateLength, fixtureIssuedCertificate, nil},
+	{"Certificate Type", kmipkit.TagCertificateType, fixtureIssuedCertificate, isX509},
+	{"Digital Signature Algorithm", kmipkit.TagDigitalSignatureAlgorithm, fixtureIssuedCertificate, nil},
+	{"X.509 Certificate Identifier", kmipkit.TagX509CertificateIdentifier, fixtureIssuedCertificate, nil},
+	{"X.509 Certificate Issuer", kmipkit.TagX509CertificateIssuer, fixtureIssuedCertificate, nil},
+	{"X.509 Certificate Subject", kmipkit.TagX509CertificateSubject, fixtureIssuedCertificate, nil},
+	{"Link", kmipkit.TagLink, fixtureIssuedCertificate, nil},
+	{"Certificate Type", kmipkit.TagCertificateType, fixtureCertificate, isX509},
+	{"Compromise Date", kmipkit.TagCompromiseDate, fixtureCompromisedKey, nil},
+	{"Compromise Occurrence Date", kmipkit.TagCompromiseOccurrenceDate, fixtureCompromisedKey, isTheDateGiven},
+	{"Cryptographic Algorithm", kmipkit.TagCryptographicAlgorithm, fixtureNewKey, isAES},
+	{"Cryptographic Domain Parameters", kmipkit.TagCryptographicDomainParameters, fixtureECPrivateKey, isOnP256},
+	{"Cryptographic Length", kmipkit.TagCryptographicLength, fixtureNewKey, is256},
+	{"Deactivation Date", kmipkit.TagDeactivationDate, fixtureDestroyedKey, nil},
+	{"Destroy Date", kmipkit.TagDestroyDate, fixtureDestroyedKey, nil},
+	{"Digest", kmipkit.TagDigest, fixtureNewKey, hasADigestValue},
+	{"Digital Signature Algorithm", kmipkit.TagDigitalSignatureAlgorithm, fixtureCertificate, nil},
+	{"Extractable", kmipkit.TagExtractable, fixtureNewKey, isTrue},
+	{"Fresh", kmipkit.TagFresh, fixtureNewKey, isTrue},
+	{"Initial Date", kmipkit.TagInitialDate, fixtureNewKey, nil},
+	{"Key Format Type", kmipkit.TagKeyFormatType, fixtureNewKey, isASymmetricKeyFormat},
+	{"Key Value Location", kmipkit.TagKeyValueLocation, fixtureNewKey, nil},
+	{"Key Value Present", kmipkit.TagKeyValuePresent, fixtureNewKey, isTrue},
+	{"Last Change Date", kmipkit.TagLastChangeDate, fixtureNewKey, nil},
+	{"Lease Time", kmipkit.TagLeaseTime, fixtureNewKey, nil},
+	{"Link", kmipkit.TagLink, fixtureECPrivateKey, isAPublicKeyLink},
+	{"Never Extractable", kmipkit.TagNeverExtractable, fixtureNewKey, isFalse},
+	{"Object Type", kmipkit.TagObjectType, fixtureNewKey, isSymmetricKey},
+	{"Opaque Data Type", kmipkit.TagOpaqueDataType, fixtureOpaqueObject, isTheOpaqueDataType},
+	{"Original Creation Date", kmipkit.TagOriginalCreationDate, fixtureNewKey, nil},
+	{"Random Number Generator", kmipkit.TagRandomNumberGenerator, fixtureNewKey, nil},
+	{"Revocation Reason", kmipkit.TagRevocationReason, fixtureCompromisedKey, isKeyCompromise},
+	{"Rotate Date", kmipkit.TagRotateDate, fixtureReplacementKey, nil},
+	{"Rotate Generation", kmipkit.TagRotateGeneration, fixtureReplacementKey, isAtLeastOne},
+	{"Rotate Latest", kmipkit.TagRotateLatest, fixtureReplacementKey, isTrue},
+	{"Sensitive", kmipkit.TagSensitive, fixtureNewKey, isFalse},
+	{"State", kmipkit.TagState, fixtureActiveKey, isActive},
+	{"State", kmipkit.TagState, fixtureDestroyedKey, isDestroyed},
+	{"Unique Identifier", kmipkit.TagUniqueIdentifier, fixtureNewKey, nil},
+	{"X.509 Certificate Identifier", kmipkit.TagX509CertificateIdentifier, fixtureCertificate, nil},
+	{"X.509 Certificate Issuer", kmipkit.TagX509CertificateIssuer, fixtureCertificate, nil},
+	{"X.509 Certificate Subject", kmipkit.TagX509CertificateSubject, fixtureCertificate, nil},
+}
+
+func setByTheServerBody(wanted *serverAttribute) checkBody {
+	return func(s *session) bool {
+		id, ok := wanted.fixture.make(s)
+		if !ok {
+			return false
+		}
+		found, ok := s.readAttribute(id, makeReference(wanted.tag))
+		if !ok {
+			return false
+		}
+		attribute := itemsGet(found, wanted.tag)
+		if attribute == nil {
+			return s.failWrong("Get Attributes does not return the attribute")
+		}
+		s.note("the server's value: %s", itemLine(attribute))
+		if wanted.tag == kmipkit.TagUniqueIdentifier {
+			text, ok := itemText(attribute)
+			if !s.ensure(ok && text == id, "the attribute is %s", itemLine(attribute)) {
+				return false
+			}
+		}
+		if wanted.expected == nil {
+			return true
+		}
+		return s.ensure(wanted.expected(attribute), "the attribute is %s", itemLine(attribute))
+	}
+}
+
+func setByTheServer(s *session) {
+	for i := range serverAttributes {
+		attribute := &serverAttributes[i]
+		// The name of a standard tag is always known.
+		name := attribute.tag.String()
+		made := attribute.fixture.sent()
+		variant := fmt.Sprintf("set by the server: %s after %s", name, made)
+		sent := fmt.Sprintf("%s; Get Attributes (%s)", made, name)
+		s.check(areaAttribute, attribute.row, variant, sent, setByTheServerBody(attribute))
+	}
+}
+
+// ---- Special cases -------------------------------------------------------------
+
+// rotateNameAsText: the attribute goes as an item the library does not
+// check (Attributes.AddRaw): a Rotate Name written as KMIP 3.0 writes it,
+// a Text String, in a message of a version where it is a structure or does
+// not exist.
+func rotateNameAsText(s *session) bool {
+	const value = "kmipkit-interop-rotated"
+	created := &kmipkit.CreateResponse{}
+	if !s.send("Create", &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddRaw(kmipkit.TextString(kmipkit.TagRotateName, value)).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, cipherUsage)),
+	}, created) {
+		return false
+	}
+	s.track(created.UniqueIdentifier.Text)
+	id := created.UniqueIdentifier.Text
+	// Read by hand: the library would refuse the answer for the same reason.
+	payload, ok := s.sendTolerant("Get Attributes", requestFor(id, makeReference(kmipkit.TagRotateName)))
+	if !ok {
+		return false
+	}
+	found := false
+	for _, field := range payload.Items {
+		name := field.Child(kmipkit.TagRotateName)
+		if name != nil && name.Type == kmipkit.ItemTypeTextString && name.Text == value {
+			found = true
+		}
+	}
+	return s.ensure(found, "Get Attributes returns %s", itemLine(payload))
+}
+
+func archiveDate(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	if !s.send("Archive", &kmipkit.ArchiveRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.ArchiveResponse{}) {
+		return false
+	}
+	found, ok := s.attribute(id, kmipkit.TagArchiveDate)
+	if !ok {
+		return false
+	}
+	return s.ensure(found != nil, "Get Attributes does not return the attribute")
+}
+
+func shortIdentifierAsRead(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	found, ok := s.attribute(id, kmipkit.TagShortUniqueIdentifier)
+	if !ok {
+		return false
+	}
+	return s.ensure(found != nil && found.Type == kmipkit.ItemTypeByteString && len(found.Bytes) > 0,
+		"Get Attributes returns %s", optionalLine(found))
+}
+
+// quoted is bytes as text between quotes, for a note; what is not printable
+// ASCII is written as \xNN.
+func quoted(bytes []byte) string {
+	var out strings.Builder
+	out.WriteString("\"")
+	for _, b := range bytes {
+		switch {
+		case b == '"' || b == '\\':
+			out.WriteByte('\\')
+			out.WriteByte(b)
+		case b >= 0x20 && b < 0x7F:
+			out.WriteByte(b)
+		default:
+			fmt.Fprintf(&out, "\\x%02x", b)
+		}
+	}
+	out.WriteString("\"")
+	return out.String()
+}
+
+func shortIdentifierByHand(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	payload, ok := s.sendTolerant("Get Attributes",
+		requestFor(id, makeReference(kmipkit.TagShortUniqueIdentifier)))
+	if !ok {
+		return false
+	}
+	attributes := payload.Child(kmipkit.TagAttributes)
+	var first *kmipkit.Item
+	if attributes != nil && len(attributes.Items) > 0 {
+		first = attributes.Items[0]
+	}
+	if first == nil || first.Tag != kmipkit.TagShortUniqueIdentifier || first.Type != kmipkit.ItemTypeByteString {
+		return s.failWrong("Get Attributes returns %s", itemLine(attributes))
+	}
+	identifier := first.Bytes
+	s.note("%d bytes: %s", len(identifier), quoted(identifier))
+	return s.ensure(len(identifier) > 0, "the Short Unique Identifier is empty")
+}
+
+// refusedInTheClear: Get must not return the key value in the clear.
+func (s *session) refusedInTheClear(id string) bool {
+	if object, ok := s.get(id); ok {
+		return s.failWrong("Get returns %s", describe(object))
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("Get is refused with %s", s.refusalReason())
+	s.forgive()
+	return true
+}
+
+// protectedKey is Create with one Boolean attribute; then either Get must
+// be refused (thenRead 0) or the attribute thenRead must be true.
+func protectedKey(createdWith kmipkit.Tag, value bool, thenRead kmipkit.Tag) checkBody {
+	return func(s *session) bool {
+		id, ok := s.createWith(kmipkit.Boolean(createdWith, value))
+		if !ok {
+			return false
+		}
+		if thenRead == 0 {
+			return s.refusedInTheClear(id)
+		}
+		found, ok := s.attribute(id, thenRead)
+		if !ok {
+			return false
+		}
+		return s.ensure(found != nil && isTrue(found), "Get Attributes returns %s", optionalLine(found))
+	}
+}
+
+func freshAfterGet(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	if _, ok := s.get(id); !ok {
+		return false
+	}
+	found, ok := s.attribute(id, kmipkit.TagFresh)
+	if !ok {
+		return false
+	}
+	return s.ensure(found != nil && isFalse(found), "Get Attributes returns %s", optionalLine(found))
+}
+
+func usageLimitsCount(s *session) bool {
+	id, ok := s.createWith(makeUsageLimits(2))
+	if !ok || !s.activate(id) {
+		return false
+	}
+	// Whether the last of three uses failed, whatever the reason.
+	refused := false
+	for use := 0; use < 3; use++ {
+		refused = !s.send("Encrypt", &kmipkit.EncryptRequest{
+			UniqueIdentifier: kmipkit.TextID(id),
+			Data:             kmipkit.OperationData{Bytes: kitBytes(96, 16)},
+		}, &kmipkit.EncryptResponse{})
+		// That failure is what the check looks for, not its own.
+		s.forgive()
+	}
+	found, ok := s.attribute(id, kmipkit.TagUsageLimits)
+	if !ok {
+		return false
+	}
+	s.note("after three uses: %s", optionalLine(found))
+	return s.ensure(refused, "a key limited to two uses encrypted three times")
+}
+
+func activationDateInThePast(s *session) bool {
+	id, ok := s.createWith(kmipkit.DateTime(kmipkit.TagActivationDate, time.Unix(attributeEarlier, 0)))
+	return ok && s.expectState(id, kmipkit.StateActive)
+}
+
+func specialCases(s *session) {
+	s.check(areaAttribute, "Rotate Name", "written as a Text String, as KMIP 3.0 writes it",
+		"Create (AES-256, Rotate Name as a Text String); Get Attributes (Rotate Name), read "+
+			"by hand",
+		rotateNameAsText)
+
+	s.check(areaAttribute, "Archive Date", "set by the server: Archive Date after Archive",
+		"Create (AES-256); Archive; Get Attributes (Archive Date)", archiveDate)
+
+	s.check(areaAttribute, "Short Unique Identifier", "set by the server, as the library reads it",
+		"Create (AES-256); Get Attributes (Short Unique Identifier)", shortIdentifierAsRead)
+	s.check(areaAttribute, "Short Unique Identifier",
+		"set by the server, accepting a Text String where the standard has a Byte String",
+		"Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by "+
+			"hand",
+		shortIdentifierByHand)
+
+	s.check(areaAttribute, "Sensitive", "a sensitive key is not returned in the clear",
+		"Create (AES-256, Sensitive true); Get", protectedKey(kmipkit.TagSensitive, true, 0))
+	s.check(areaAttribute, "Always Sensitive", "true for a key created sensitive",
+		"Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
+		protectedKey(kmipkit.TagSensitive, true, kmipkit.TagAlwaysSensitive))
+	s.check(areaAttribute, "Extractable", "a key that is not extractable is not returned",
+		"Create (AES-256, Extractable false); Get", protectedKey(kmipkit.TagExtractable, false, 0))
+	s.check(areaAttribute, "Never Extractable", "true for a key created not extractable",
+		"Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
+		protectedKey(kmipkit.TagExtractable, false, kmipkit.TagNeverExtractable))
+
+	s.check(areaAttribute, "Fresh", "false once the key has been returned",
+		"Create (AES-256); Get; Get Attributes (Fresh)", freshAfterGet)
+	s.check(areaAttribute, "Usage Limits", "the count goes down with use",
+		"Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get "+
+			"Attributes (Usage Limits)",
+		usageLimitsCount)
+	s.check(areaAttribute, "Activation Date", "a date in the past at Create makes the key Active",
+		"Create (AES-256, Activation Date in the past); Get Attributes (State)",
+		activationDateInThePast)
+}
+
+func checksAttributes(s *session) {
+	setByTheClient(s)
+	setByTheServer(s)
+	specialCases(s)
+}

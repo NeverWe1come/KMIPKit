@@ -1,0 +1,148 @@
+package io.github.kmipkit.verify;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The options of a run: flags on the command line, or the same names in the
+ * environment ({@code --tls-port} is {@code KMIPKIT_INTEROP_TLS_PORT}). A
+ * flag wins.
+ */
+public final class Options {
+    private Options() {}
+
+    /** The name the program gives itself in messages. */
+    public static final String PROGRAM = "kmipkit-verify-java";
+
+    /** One option: its flag, the placeholder of its value (empty for a switch) and what it is for. */
+    private record Flag(String name, String value, String help) {}
+
+    /** Every option, in the order --help lists them. */
+    private static final List<Flag> FLAGS = List.of(
+        new Flag("host", "HOST", "The server. The only option that is required."),
+        new Flag("transports", "LIST",
+            "How to talk to it, separated by commas: ttlv-tls, ttlv-https, json-https, xml-https. "
+                + "Every check runs once over each. Default: ttlv-tls."),
+        new Flag("versions", "LIST",
+            "The KMIP versions to verify, separated by commas: 2.0, 2.1, 3.0. Default: those of "
+                + "them the server lists in Discover Versions."),
+        new Flag("tls-port", "PORT", "The port of KMIP over TLS. Default: 5696."),
+        new Flag("https-port", "PORT", "The port of KMIP over HTTPS. Default: 9998."),
+        new Flag("https-path", "PATH", "The path of KMIP over HTTPS. Default: /kmip."),
+        new Flag("ca", "FILE", "The CA certificates the server is verified with (PEM)."),
+        new Flag("cert", "FILE", "The client certificate (PEM), with --key."),
+        new Flag("key", "FILE", "The client private key (PEM), with --cert."),
+        new Flag("pkcs12", "FILE", "The client certificate and key as a PKCS#12 archive."),
+        new Flag("pkcs12-password", "TEXT", "The password of the PKCS#12 archive."),
+        new Flag("server-name", "NAME", "The name the server certificate is checked against."),
+        new Flag("cipher-list", "LIST", "The TLS 1.2 cipher suites, as OpenSSL names them."),
+        new Flag("insecure", "", "Do not verify the server certificate."),
+        new Flag("timeout", "SECONDS",
+            "How long to wait for the server in each read and write. Default: 30."),
+        new Flag("username", "TEXT", "A Username and Password credential for every request."),
+        new Flag("password", "TEXT", "Its password. Better in the environment than as a flag."),
+        new Flag("vendor", "NAME",
+            "The product, if KMIPKit knows what it adds to KMIP (cosmian). Its own items are "
+                + "written by name in the flexible way, and the checks of its extensions run."),
+        new Flag("claims", "FILE",
+            "What the server's documentation says it supports, to compare with what is measured "
+                + "(see verifications/claims for the format)."),
+        new Flag("name", "NAME",
+            "The name of the report file. Default: the server's name and version from Query."),
+        new Flag("output", "DIR", "Where the report is written. Default: the current directory."),
+        new Flag("only", "TEXT", "Run only the rows whose name contains this. No report is written."),
+        new Flag("verbose", "", "Print the checks that pass too."),
+        new Flag("help", "", "Print this."));
+
+    /** The value each flag was given on the command line. */
+    private static final Map<String, String> GIVEN = new HashMap<>();
+
+    private static Flag flag(String name) {
+        for (Flag flag : FLAGS) {
+            if (flag.name.equals(name)) {
+                return flag;
+            }
+        }
+        return null;
+    }
+
+    /** Reads the command line. Returns null, or what is wrong in it. */
+    public static String parse(String[] arguments) {
+        for (int i = 0; i < arguments.length; i++) {
+            String argument = arguments[i];
+            if (!argument.startsWith("--")) {
+                return argument + ": options start with --";
+            }
+            String body = argument.substring(2);
+            int equals = body.indexOf('=');
+            String name = equals >= 0 ? body.substring(0, equals) : body;
+            Flag flag = flag(name);
+            if (flag == null) {
+                return "--" + name + ": no such option";
+            }
+            String value;
+            if (flag.value.isEmpty()) {
+                value = "yes";
+            } else if (equals >= 0) {
+                value = body.substring(equals + 1);
+            } else if (i + 1 < arguments.length) {
+                value = arguments[++i];
+            } else {
+                return "--" + flag.name + " needs a value";
+            }
+            GIVEN.put(flag.name, value);
+        }
+        return null;
+    }
+
+    /**
+     * The value of an option, from its flag or from the environment. Null if
+     * it is not set or is empty.
+     */
+    public static String option(String name) {
+        if (flag(name) == null) {
+            return null;
+        }
+        String value = GIVEN.get(name);
+        if (value == null) {
+            value = System.getenv("KMIPKIT_INTEROP_" + name.replace('-', '_').toUpperCase(Locale.ROOT));
+        }
+        return value != null && !value.isEmpty() ? value : null;
+    }
+
+    /** The items of an option that is a list separated by commas; null if it is not set. */
+    public static List<String> optionList(String name) {
+        String value = option(name);
+        if (value == null) {
+            return null;
+        }
+        List<String> items = new ArrayList<>();
+        for (String item : value.split(",", -1)) {
+            if (!item.isBlank()) {
+                items.add(item.strip());
+            }
+        }
+        return items;
+    }
+
+    /** The text of --help. */
+    public static String usage() {
+        StringBuilder usage = new StringBuilder();
+        usage.append(PROGRAM).append(": tries everything KMIP defines against a server and writes what it ")
+            .append("found as a report.\n\nUsage: ").append(PROGRAM).append(" --host HOST [options]\n\n")
+            .append("Every option can also be given in the environment: --tls-port is ")
+            .append("KMIPKIT_INTEROP_TLS_PORT.\n\n");
+        for (Flag flag : FLAGS) {
+            if (flag.value.isEmpty()) {
+                usage.append("  --").append(flag.name).append("\n      ").append(flag.help).append('\n');
+            } else {
+                usage.append("  --").append(flag.name).append(' ').append(flag.value).append("\n      ")
+                    .append(flag.help).append('\n');
+            }
+        }
+        return usage.toString();
+    }
+}

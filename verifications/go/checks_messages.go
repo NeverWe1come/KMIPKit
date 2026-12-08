@@ -1,0 +1,419 @@
+package main
+
+// What a message can ask for beyond one operation: batches, the ID
+// Placeholder, what to do when a request of a batch fails, and the
+// Asynchronous Indicator.
+//
+// The counterpart of verifications/c/checks_messages.c and
+// verifications/rust/src/checks/messages.rs.
+//
+// These checks talk to the batch functions of the binding themselves, so
+// they do not use s.send: each request of a batch has its own answer, and a
+// check often wants to look at an answer that is a failure without failing.
+
+import (
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// noSuchObject is an identifier no object has.
+const noSuchObject = "kmipkit-interop-no-such-object"
+
+// ---- The answer to one request of a batch ------------------------------------
+
+// An answer to one request of a batch is the error of its receipt: nil if
+// the server performed it and its response was filled.
+
+// describeAnswer is an answer in a few words, for notes and messages.
+func describeAnswer(answer error) string {
+	if answer == nil {
+		return "Success"
+	}
+	f := failure(answer)
+	switch f.Kind {
+	case kmipkit.StatusServer:
+		line := enumName(kmipkit.TagResultStatus, uint32(f.ResultStatus))
+		if f.ResultReason != 0 {
+			line += ", " + enumName(kmipkit.TagResultReason, uint32(f.ResultReason))
+		}
+		if f.ResultMessage != "" {
+			line += ": " + f.ResultMessage
+		}
+		return line
+	case kmipkit.StatusNotPerformed:
+		return "no answer (not performed)"
+	case kmipkit.StatusPending:
+		return "Operation Pending"
+	}
+	if f.Message != "" {
+		return f.Message
+	}
+	return "no details"
+}
+
+// answerRefused reports whether the server answered the request with a failure
+// of its own.
+func answerRefused(answer error) bool {
+	return answer != nil && failure(answer).Kind == kmipkit.StatusServer
+}
+
+// ---- Building and sending a batch ----------------------------------------------
+
+// batchCreate is Create of an AES key with a Name and, if usage is not 0,
+// a Cryptographic Usage Mask.
+func batchCreate(bits int32, name string, usage kmipkit.CryptographicUsageMask) *kmipkit.CreateRequest {
+	attributes := kmipkit.NewAttributes().
+		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+		AddInteger(kmipkit.TagCryptographicLength, bits).
+		AddName(name, 0)
+	if usage != 0 {
+		attributes.Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, usage))
+	}
+	return &kmipkit.CreateRequest{ObjectType: kmipkit.ObjectTypeSymmetricKey, Attributes: attributes}
+}
+
+// sendBatch sends the batch. step names the exchange if it fails.
+func (s *session) sendBatch(step string, batch *kmipkit.Batch) (*kmipkit.BatchResults, bool) {
+	client := s.connection()
+	if client == nil {
+		return nil, false
+	}
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		if failure(err).ConnectionFailure {
+			s.reconnect()
+		}
+		return nil, s.failStep(step, err)
+	}
+	return results, true
+}
+
+// objectExists reports whether the object exists, by asking for its attributes.
+func (s *session) objectExists(id string) bool {
+	if _, ok := s.attributes(id); ok {
+		return true
+	}
+	// The library may not be able to read them: by hand, then. Neither
+	// failure is the check's.
+	s.forgive()
+	if _, ok := s.allAttributes(id); ok {
+		return true
+	}
+	s.forgive()
+	return false
+}
+
+// ---- Batches ---------------------------------------------------------------------
+
+func batchSeveralOperations(s *session) bool {
+	firstName := s.newName()
+	secondName := s.newName()
+	batch := kmipkit.NewBatch()
+	first := &kmipkit.CreateResponse{}
+	second := &kmipkit.CreateResponse{}
+	queried := &kmipkit.QueryResponse{}
+	firstReceipt := batch.Add(batchCreate(256, firstName, cipherUsage), first)
+	secondReceipt := batch.Add(batchCreate(128, secondName, cipherUsage), second)
+	queryReceipt := batch.Add(&kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryOperations},
+	}, queried)
+	results, ok := s.sendBatch("Batch", batch)
+	if !ok {
+		return false
+	}
+	count := results.Len()
+	if !s.ensure(count == 3, "%d answers for 3 requests", count) {
+		return false
+	}
+	if answer := results.Err(firstReceipt); answer != nil {
+		return s.failStep("Create (1st)", answer)
+	}
+	if answer := results.Err(secondReceipt); answer != nil {
+		return s.failStep("Create (2nd)", answer)
+	}
+	if answer := results.Err(queryReceipt); answer != nil {
+		return s.failStep("Query", answer)
+	}
+	s.track(first.UniqueIdentifier.Text)
+	s.track(second.UniqueIdentifier.Text)
+	if !s.ensure(len(queried.Operations) > 0, "Query returned no operations") {
+		return false
+	}
+	key, ok := s.getBytes(first.UniqueIdentifier.Text)
+	if !ok || !s.ensure(len(key) == 32, "the first key has %d bytes", len(key)) {
+		return false
+	}
+	key, ok = s.getBytes(second.UniqueIdentifier.Text)
+	return ok && s.ensure(len(key) == 16, "the second key has %d bytes", len(key))
+}
+
+// batchResponseAsJSON is the whole response message of a batch as JSON; false
+// if it cannot be had.
+func batchResponseAsJSON(results *kmipkit.BatchResults) (string, bool) {
+	if json := results.Raw(kmipkit.EncodingJSON); len(json) > 0 {
+		return string(json), true
+	}
+	ttlv := results.Raw(kmipkit.EncodingTTLV)
+	if ttlv == nil {
+		return "", false
+	}
+	message, err := kmipkit.Decode(kmipkit.EncodingTTLV, ttlv)
+	if err != nil {
+		return "", false
+	}
+	written, err := kmipkit.Encode(message, kmipkit.EncodingJSON)
+	if err != nil {
+		return "", false
+	}
+	return string(written), true
+}
+
+// batchIDPlaceholder: omitted says whether the ID Placeholder is meant by
+// leaving the Unique Identifier out, or written as the enumeration value.
+func batchIDPlaceholder(omitted bool) checkBody {
+	return func(s *session) bool {
+		name := s.newName()
+		batch := kmipkit.NewBatch()
+		placeholder := kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)
+		if omitted {
+			placeholder = kmipkit.ID{}
+		}
+		created := &kmipkit.CreateResponse{}
+		activated := &kmipkit.ActivateResponse{}
+		key := &kmipkit.GetResponse{}
+		createdReceipt := batch.Add(batchCreate(256, name, cipherUsage), created)
+		activatedReceipt := batch.Add(&kmipkit.ActivateRequest{UniqueIdentifier: placeholder}, activated)
+		gotReceipt := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: placeholder}, key)
+		results, ok := s.sendBatch("Batch", batch)
+		if !ok {
+			return false
+		}
+		if answer := results.Err(createdReceipt); answer != nil {
+			return s.failStep("Create", answer)
+		}
+		id := created.UniqueIdentifier.Text
+		s.track(id)
+
+		if answer := results.Err(activatedReceipt); answer != nil {
+			if message, ok := batchResponseAsJSON(results); ok {
+				s.note("the response message: `%s`", message)
+			}
+			return s.failStep("Activate", answer)
+		}
+
+		if answer := results.Err(gotReceipt); answer != nil {
+			return s.failStep("Get", answer)
+		}
+		returned := key.UniqueIdentifier.Text
+		if !s.ensure(returned == id, "Get returned %s after creating %s", returned, id) {
+			return false
+		}
+		bytes, ok := s.keyBytes(key.Object)
+		return s.ensure(ok && len(bytes) == 32, "Get returned %s", describe(key.Object))
+	}
+}
+
+// batchWithAFailure are the three requests of the checks of the Batch Error
+// Continuation Option: Create, Get of an object that does not exist, and
+// Create.
+type batchWithAFailure struct {
+	first, failed, last       error
+	firstCreated, lastCreated *kmipkit.CreateResponse
+}
+
+// sendBatchWithAFailure sends them, with option (0: none) in the header.
+func (s *session) sendBatchWithAFailure(option kmipkit.BatchErrorContinuationOption) (batchWithAFailure, bool) {
+	firstName := s.newName()
+	secondName := s.newName()
+	batch := kmipkit.NewBatch()
+	batch.ErrorContinuation = option
+	out := batchWithAFailure{firstCreated: &kmipkit.CreateResponse{}, lastCreated: &kmipkit.CreateResponse{}}
+	firstReceipt := batch.Add(batchCreate(256, firstName, 0), out.firstCreated)
+	missingReceipt := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(noSuchObject)},
+		&kmipkit.GetResponse{})
+	lastReceipt := batch.Add(batchCreate(256, secondName, 0), out.lastCreated)
+	results, ok := s.sendBatch("Batch", batch)
+	if !ok {
+		return out, false
+	}
+	out.first = results.Err(firstReceipt)
+	out.failed = results.Err(missingReceipt)
+	out.last = results.Err(lastReceipt)
+	return out, true
+}
+
+// batchStop: option is the Batch Error Continuation Option (0 for none, which
+// means Stop too).
+func batchStop(option kmipkit.BatchErrorContinuationOption) checkBody {
+	return func(s *session) bool {
+		sent, ok := s.sendBatchWithAFailure(option)
+		if !ok {
+			return false
+		}
+		if sent.first != nil {
+			return s.failStep("Create (1st)", sent.first)
+		}
+		s.track(sent.firstCreated.UniqueIdentifier.Text)
+		if sent.last == nil {
+			s.track(sent.lastCreated.UniqueIdentifier.Text)
+		}
+		if !s.ensure(answerRefused(sent.failed), "Get of an object that does not exist: %s",
+			describeAnswer(sent.failed)) {
+			return false
+		}
+		s.note("the request after the failure: %s", describeAnswer(sent.last))
+		if !s.ensure(sent.last != nil, "the server performed the request after the one that failed") {
+			return false
+		}
+		return s.ensure(s.objectExists(sent.firstCreated.UniqueIdentifier.Text),
+			"the object created before the failure does not exist")
+	}
+}
+
+func batchContinue(s *session) bool {
+	sent, ok := s.sendBatchWithAFailure(kmipkit.BatchErrorContinuationOptionContinue)
+	if !ok {
+		return false
+	}
+	if sent.first == nil {
+		s.track(sent.firstCreated.UniqueIdentifier.Text)
+	}
+	if sent.last == nil {
+		s.track(sent.lastCreated.UniqueIdentifier.Text)
+	}
+	if !s.ensure(answerRefused(sent.failed), "Get of an object that does not exist: %s",
+		describeAnswer(sent.failed)) {
+		return false
+	}
+	if sent.first != nil {
+		return s.failStep("Create (1st)", sent.first)
+	}
+	if sent.last != nil {
+		return s.failStep("Create (after the failure)", sent.last)
+	}
+	return s.ensure(s.objectExists(sent.lastCreated.UniqueIdentifier.Text),
+		"the object created after the failure does not exist")
+}
+
+func batchUndo(s *session) bool {
+	name := s.newName()
+	batch := kmipkit.NewBatch()
+	batch.ErrorContinuation = kmipkit.BatchErrorContinuationOptionUndo
+	created := &kmipkit.CreateResponse{}
+	createdReceipt := batch.Add(batchCreate(256, name, 0), created)
+	missingReceipt := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(noSuchObject)},
+		&kmipkit.GetResponse{})
+	results, ok := s.sendBatch("Batch", batch)
+	if !ok {
+		return false
+	}
+	createdAnswer := results.Err(createdReceipt)
+	if createdAnswer == nil {
+		s.track(created.UniqueIdentifier.Text)
+	}
+	s.note("the Create that was undone: %s", describeAnswer(createdAnswer))
+	failed := results.Err(missingReceipt)
+	if !s.ensure(answerRefused(failed), "Get of an object that does not exist: %s", describeAnswer(failed)) {
+		return false
+	}
+	undone := answerRefused(createdAnswer) &&
+		failure(createdAnswer).ResultStatus == kmipkit.ResultStatusOperationUndone
+	if !s.ensure(undone, "the Create before the failure is answered with %s", describeAnswer(createdAnswer)) {
+		return false
+	}
+	found := &kmipkit.LocateResponse{}
+	if !s.send("Locate", &kmipkit.LocateRequest{Attributes: kmipkit.NewAttributes().AddName(name, 0)}, found) {
+		return false
+	}
+	return s.ensure(len(found.UniqueIdentifiers) == 0, "the object of the undone Create still exists")
+}
+
+func messageBatches(s *session) {
+	s.check(areaMessage, "Batch: several operations in one message", "Create, Create and Query",
+		"One message with Create (AES-256), Create (AES-128) and Query (Query Operations); "+
+			"then Get of each key",
+		batchSeveralOperations)
+
+	s.check(areaMessage, "Batch: ID Placeholder",
+		"written as the Unique Identifier Enumeration value ID Placeholder",
+		"One message with Create (AES-256), Activate and Get, the last two on the ID "+
+			"Placeholder",
+		batchIDPlaceholder(false))
+	s.check(areaMessage, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
+		"One message with Create (AES-256), Activate and Get, the last two on the ID "+
+			"Placeholder",
+		batchIDPlaceholder(true))
+
+	s.check(areaMessage, "Batch Error Continuation Option: Stop (and the default)",
+		"no Batch Error Continuation Option",
+		"One message with Create, Get of an object that does not exist, and Create", batchStop(0))
+	s.check(areaMessage, "Batch Error Continuation Option: Stop (and the default)", "Stop",
+		"One message with Create, Get of an object that does not exist, and Create",
+		batchStop(kmipkit.BatchErrorContinuationOptionStop))
+
+	s.check(areaMessage, "Batch Error Continuation Option: Continue", "a failure in the middle",
+		"One message (Continue) with Create, Get of an object that does not exist, and Create",
+		batchContinue)
+
+	s.check(areaMessage, "Batch Error Continuation Option: Undo", "a failure after a Create",
+		"One message (Undo) with Create and Get of an object that does not exist; then Locate "+
+			"(the Name of the key)",
+		batchUndo)
+}
+
+// ---- The Asynchronous Indicator --------------------------------------------------
+
+func asynchronousCreate(indicator kmipkit.AsynchronousIndicator) checkBody {
+	return func(s *session) bool {
+		client := s.connection()
+		if client == nil {
+			return false
+		}
+		request := batchCreate(256, s.newName(), cipherUsage)
+		// Whatever goes wrong here is the answer to the Create, which the
+		// check looks at itself: it does not go through s.send.
+		created := &kmipkit.CreateResponse{}
+		answer := client.SendWith(ctx, request, created, &kmipkit.CallOptions{Asynchronous: indicator})
+		if answer != nil && failure(answer).ConnectionFailure {
+			s.reconnect()
+		}
+		if answer == nil {
+			s.track(created.UniqueIdentifier.Text)
+		}
+		s.note("the server's answer: %s", describeAnswer(answer))
+		if answer == nil {
+			if indicator == kmipkit.AsynchronousIndicatorMandatory {
+				return s.failWrong("the server performed the request synchronously, with no " +
+					"Asynchronous Correlation Value")
+			}
+			return true
+		}
+		if failure(answer).Kind == kmipkit.StatusPending {
+			if indicator == kmipkit.AsynchronousIndicatorProhibited {
+				return s.failWrong("the server answered Operation Pending to a request that prohibits it")
+			}
+			return true
+		}
+		return s.failStep("Create", answer)
+	}
+}
+
+func messageAsynchronous(s *session) {
+	indicators := []struct {
+		row       string
+		indicator kmipkit.AsynchronousIndicator
+	}{
+		{"Asynchronous Indicator: Prohibited", kmipkit.AsynchronousIndicatorProhibited},
+		{"Asynchronous Indicator: Optional", kmipkit.AsynchronousIndicatorOptional},
+		{"Asynchronous Indicator: Mandatory", kmipkit.AsynchronousIndicatorMandatory},
+	}
+	for _, each := range indicators {
+		s.check(areaMessage, each.row, "on a Create",
+			"Create (AES-256) with the Asynchronous Indicator in the header",
+			asynchronousCreate(each.indicator))
+	}
+}
+
+func checksMessages(s *session) {
+	messageBatches(s)
+	messageAsynchronous(s)
+}

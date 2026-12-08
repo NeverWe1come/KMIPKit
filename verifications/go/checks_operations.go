@@ -1,0 +1,2395 @@
+package main
+
+// One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
+// server says it does not support included.
+//
+// The counterpart of verifications/c/checks_operations.c and
+// verifications/rust/src/checks/operations.rs: the same checks, in the same
+// order, with the same rows, variants and texts.
+
+/*
+#cgo pkg-config: libcrypto
+#include <openssl/x509.h>
+
+// X509_verify as it is: 1 if the signature is the key's, 0 if it is not,
+// less if it could not be checked (local.c's lc_x509_verify gives only
+// whether it is 1).
+static int ops_x509_verify(X509 *certificate, EVP_PKEY *key)
+{
+    return X509_verify(certificate, key);
+}
+*/
+import "C"
+
+import (
+	"fmt"
+	"strings"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// ---- What the checks of this file share ------------------------------------
+
+// quotedList is a list of texts as Rust prints one for debugging: ["a", "b"].
+func quotedList(list []string) string {
+	var line strings.Builder
+	line.WriteString("[")
+	for i, each := range list {
+		if i > 0 {
+			line.WriteString(", ")
+		}
+		fmt.Fprintf(&line, "\"%s\"", each)
+	}
+	line.WriteString("]")
+	return line.String()
+}
+
+// idsLine is the identifiers of a response as the Rust verifier prints
+// them: [Id("a"), Id("b")].
+func idsLine(ids []kmipkit.ID) string {
+	var line strings.Builder
+	line.WriteString("[")
+	for i, id := range ids {
+		if i > 0 {
+			line.WriteString(", ")
+		}
+		fmt.Fprintf(&line, "Id(\"%s\")", id.Text)
+	}
+	line.WriteString("]")
+	return line.String()
+}
+
+// onlyID reports whether the identifiers are this one and no other.
+func onlyID(ids []kmipkit.ID, id string) bool {
+	return len(ids) == 1 && ids[0].Text != "" && ids[0].Text == id
+}
+
+// maybeLine is an item that may be absent, as Rust prints an Option:
+// Some(...) or None.
+func maybeLine(item *kmipkit.Item) string {
+	if item == nil {
+		return "None"
+	}
+	return fmt.Sprintf("Some(%s)", itemLine(item))
+}
+
+// maybeEnum is an enumeration value that may be absent (0), the same way.
+func maybeEnum(tag kmipkit.Tag, value uint32) string {
+	if value == 0 {
+		return "None"
+	}
+	return fmt.Sprintf("Some(%s)", enumName(tag, value))
+}
+
+// onlyItem reports whether the items are this one and no other.
+func onlyItem(items []*kmipkit.Item, item *kmipkit.Item) bool {
+	return len(items) == 1 && itemEqual(items[0], item)
+}
+
+// gcm is the parameters of AES in GCM.
+func gcm() *kmipkit.Item {
+	return kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0)
+}
+
+// createAESNamed is Create: an AES key that Encrypts and Decrypts, with name
+// ("": none) and one more attribute (nil: none). The attributes go in the
+// order the Rust verifier sends them.
+func (s *session) createAESNamed(bits int32, name string, extra *kmipkit.Item) (string, bool) {
+	attributes := kmipkit.NewAttributes().
+		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+		AddInteger(kmipkit.TagCryptographicLength, bits)
+	if name != "" {
+		attributes.AddName(name, 0)
+	}
+	attributes.Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, cipherUsage))
+	if extra != nil {
+		attributes.Add(extra)
+	}
+	created := &kmipkit.CreateResponse{}
+	if !s.send("Create", &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: attributes,
+	}, created) {
+		return "", false
+	}
+	s.track(created.UniqueIdentifier.Text)
+	return created.UniqueIdentifier.Text, true
+}
+
+// query is Query with these functions.
+func (s *session) query(step string, functions ...kmipkit.QueryFunction) (*kmipkit.QueryResponse, bool) {
+	answer := &kmipkit.QueryResponse{}
+	return answer, s.send(step, &kmipkit.QueryRequest{QueryFunctions: functions}, answer)
+}
+
+// ---- Discover Versions, Query, Ping, Log ----------------------------------------
+
+// protocolVersionNumbers are the major and minor of a Protocol Version
+// structure (0 if absent).
+func protocolVersionNumbers(version *kmipkit.Item) (int32, int32) {
+	major, _ := version.Child(kmipkit.TagProtocolVersionMajor).AsInteger()
+	minor, _ := version.Child(kmipkit.TagProtocolVersionMinor).AsInteger()
+	return major, minor
+}
+
+// protocolVersionLabel is "2.1" for a Protocol Version structure.
+func protocolVersionLabel(version *kmipkit.Item) string {
+	major, minor := protocolVersionNumbers(version)
+	return fmt.Sprintf("%d.%d", major, minor)
+}
+
+func discoverWithoutList(s *session) bool {
+	answer := &kmipkit.DiscoverVersionsResponse{}
+	if !s.send("Discover Versions", &kmipkit.DiscoverVersionsRequest{}, answer) {
+		return false
+	}
+	version := versionLabel(s.version())
+	var listed []string
+	among := false
+	for _, each := range answer.ProtocolVersions {
+		label := protocolVersionLabel(each)
+		listed = append(listed, label)
+		among = among || label == version
+	}
+	s.note("versions: %s", strings.Join(listed, ", "))
+	return s.ensure(among, "%s is not among %s", version, quotedList(listed))
+}
+
+func discoverWithList(s *session) bool {
+	// Every version the library speaks, the newest first.
+	versions := make([]*kmipkit.Item, len(allVersions))
+	for i := range allVersions {
+		var major, minor int32
+		_, _ = fmt.Sscanf(versionLabel(allVersions[len(allVersions)-1-i]), "%d.%d", &major, &minor)
+		versions[i] = kmipkit.Structure(kmipkit.TagProtocolVersion,
+			kmipkit.Integer(kmipkit.TagProtocolVersionMajor, major),
+			kmipkit.Integer(kmipkit.TagProtocolVersionMinor, minor))
+	}
+	answer := &kmipkit.DiscoverVersionsResponse{}
+	if !s.send("Discover Versions", &kmipkit.DiscoverVersionsRequest{ProtocolVersions: versions}, answer) {
+		return false
+	}
+	// As Rust prints a list of pairs: [(2, 1), (2, 0)].
+	var listed strings.Builder
+	listed.WriteString("[")
+	for i, version := range answer.ProtocolVersions {
+		major, minor := protocolVersionNumbers(version)
+		if i > 0 {
+			listed.WriteString(", ")
+		}
+		fmt.Fprintf(&listed, "(%d, %d)", major, minor)
+	}
+	listed.WriteString("]")
+	return s.ensure(listed.String() == "[(2, 1), (2, 0)]",
+		"the server answered %s, expected the versions shared: 2.1, 2.0", listed.String())
+}
+
+func queryMain(s *session) bool {
+	answer, ok := s.query("Query", kmipkit.QueryFunctionQueryOperations, kmipkit.QueryFunctionQueryObjects,
+		kmipkit.QueryFunctionQueryServerInformation)
+	if !ok {
+		return false
+	}
+	var names []string
+	for _, operation := range answer.Operations {
+		names = append(names, enumName(kmipkit.TagOperation, uint32(operation)))
+	}
+	s.note("operations: %s", strings.Join(names, ", "))
+	names = nil
+	for _, objectType := range answer.ObjectTypes {
+		names = append(names, enumName(kmipkit.TagObjectType, uint32(objectType)))
+	}
+	s.note("object types: %s", strings.Join(names, ", "))
+	if answer.VendorIdentification != nil {
+		s.note("vendor: Some(\"%s\")", *answer.VendorIdentification)
+	} else {
+		s.note("vendor: None")
+	}
+	return s.ensure(len(answer.Operations) > 0, "no operations") &&
+		s.ensure(len(answer.ObjectTypes) > 0, "no object types") &&
+		s.ensure(answer.ServerInformation != nil, "no Server Information")
+}
+
+// queryFunction is one of the other things Query can be asked, and the base
+// object its answer carries ("": none of the catalogue).
+type queryFunction struct {
+	function   kmipkit.QueryFunction
+	label      string
+	baseObject string
+}
+
+var otherQueries = []queryFunction{
+	{kmipkit.QueryFunctionQueryApplicationNamespaces, "Query Application Namespaces", ""},
+	{kmipkit.QueryFunctionQueryExtensionList, "Query Extension List", "Extension Information"},
+	{kmipkit.QueryFunctionQueryExtensionMap, "Query Extension Map", "Extension Information"},
+	{kmipkit.QueryFunctionQueryAttestationTypes, "Query Attestation Types", ""},
+	{kmipkit.QueryFunctionQueryRNGs, "Query RNGs", "RNG Parameters"},
+	{kmipkit.QueryFunctionQueryValidations, "Query Validations", "Validation Information"},
+	{kmipkit.QueryFunctionQueryProfiles, "Query Profiles", "Profile Information"},
+	{kmipkit.QueryFunctionQueryCapabilities, "Query Capabilities", "Capability Information"},
+	{kmipkit.QueryFunctionQueryClientRegistrationMethods, "Query Client Registration Methods", ""},
+	{kmipkit.QueryFunctionQueryDefaultsInformation, "Query Defaults Information", ""},
+	{kmipkit.QueryFunctionQueryStorageProtectionMasks, "Query Storage Protection Masks", ""},
+}
+
+func queryOther(asked queryFunction) checkBody {
+	return func(s *session) bool {
+		_, ok := s.query("Query", asked.function)
+		return ok
+	}
+}
+
+func queryBaseObject(asked queryFunction) checkBody {
+	return func(s *session) bool {
+		answer, ok := s.query("Query", asked.function)
+		if !ok {
+			return false
+		}
+		var count int
+		switch asked.function {
+		case kmipkit.QueryFunctionQueryExtensionList, kmipkit.QueryFunctionQueryExtensionMap:
+			count = len(answer.ExtensionInformation)
+		case kmipkit.QueryFunctionQueryRNGs:
+			count = len(answer.RngParameters)
+		case kmipkit.QueryFunctionQueryValidations:
+			count = len(answer.ValidationInformation)
+		case kmipkit.QueryFunctionQueryProfiles:
+			count = len(answer.ProfileInformation)
+		default:
+			count = len(answer.CapabilityInformation)
+		}
+		return s.ensure(count > 0, "the response has no %s", asked.baseObject)
+	}
+}
+
+func pingPlain(s *session) bool {
+	return s.send("Ping", &kmipkit.PingRequest{}, &kmipkit.PingResponse{})
+}
+
+func logMessage(s *session) bool {
+	return s.send("Log", &kmipkit.LogRequest{LogMessage: "kmipkit-interop: a line for the server's log"},
+		&kmipkit.LogResponse{})
+}
+
+func discovery(s *session) {
+	s.check(areaOperation, "Discover Versions", "without a list",
+		"Discover Versions with no Protocol Version", discoverWithoutList)
+	s.check(areaOperation, "Discover Versions", "with the client's list",
+		"Discover Versions with Protocol Version 3.0, 2.1, 2.0", discoverWithList)
+
+	s.check(areaOperation, "Query", "operations, objects, server information",
+		"Query with Query Operations, Query Objects, Query Server Information", queryMain)
+	s.also(areaBaseObject, "Server Information")
+
+	for _, asked := range otherQueries {
+		sent := fmt.Sprintf("Query with %s", asked.label)
+		// The operation works when the server answers; the base object
+		// counts as supported only if the answer carries it.
+		s.check(areaOperation, "Query", asked.label, sent, queryOther(asked))
+		if asked.baseObject != "" {
+			s.check(areaBaseObject, asked.baseObject, fmt.Sprintf("returned by %s", asked.label), sent,
+				queryBaseObject(asked))
+		}
+	}
+
+	s.check(areaOperation, "Ping", "plain", "Ping", pingPlain)
+	s.check(areaOperation, "Log", "a message", "Log with a Log Message", logMessage)
+}
+
+// ---- Create, Activate, Revoke, Destroy, Locate, Check ----------------------------
+
+func createAES256(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	key, ok := s.getBytes(id)
+	if !ok {
+		return false
+	}
+	if !s.ensure(len(key) == 32, "the key has %d bytes", len(key)) {
+		return false
+	}
+	return s.expectState(id, kmipkit.StatePreActive)
+}
+
+// getRevoked is Get of a key that was revoked with reason, which leaves it
+// in state.
+func getRevoked(reason kmipkit.RevocationReasonCode, state kmipkit.State) checkBody {
+	return func(s *session) bool {
+		id, ok := s.activeAES(256, cipherUsage)
+		if !ok || !s.revoke(id, reason) || !s.expectState(id, state) {
+			return false
+		}
+		key, ok := s.getBytes(id)
+		if !ok {
+			return false
+		}
+		return s.ensure(len(key) == 32, "the key has %d bytes", len(key))
+	}
+}
+
+func activatePreActive(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	return ok && s.activate(id) && s.expectState(id, kmipkit.StateActive)
+}
+
+func revokeCessation(s *session) bool {
+	id, ok := s.activeAES(256, cipherUsage)
+	return ok && s.revoke(id, kmipkit.RevocationReasonCodeCessationOfOperation) &&
+		s.expectState(id, kmipkit.StateDeactivated)
+}
+
+func revokeCompromiseDate(s *session) bool {
+	id, ok := s.activeAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	// The reason alone, with no message.
+	reason := kmipkit.Structure(kmipkit.TagRevocationReason,
+		kmipkit.Enumeration(kmipkit.TagRevocationReasonCode, kmipkit.RevocationReasonCodeKeyCompromise))
+	if !s.send("Revoke", &kmipkit.RevokeRequest{
+		UniqueIdentifier:         kmipkit.TextID(id),
+		RevocationReason:         reason,
+		CompromiseOccurrenceDate: ptr[int64](1700000000),
+	}, &kmipkit.RevokeResponse{}) {
+		return false
+	}
+	return s.expectState(id, kmipkit.StateCompromised)
+}
+
+// destroy is Destroy.
+func (s *session) destroy(id string) bool {
+	return s.send("Destroy", &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.DestroyResponse{})
+}
+
+func destroyPreActive(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok || !s.destroy(id) {
+		return false
+	}
+	if _, ok := s.get(id); ok {
+		return s.failWrong("Get returns the key after Destroy")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("Get after Destroy: %s", s.refusalReason())
+	s.forgive()
+
+	if state, ok := s.state(id); ok {
+		return s.ensure(state == kmipkit.StateDestroyed, "the State after Destroy is %s",
+			enumName(kmipkit.TagState, uint32(state)))
+	}
+	// A server may forget a destroyed object altogether.
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("Get Attributes after Destroy: %s", s.refusalReason())
+	s.forgive()
+	return true
+}
+
+func destroyActive(s *session) bool {
+	id, ok := s.activeAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	if s.destroy(id) {
+		return s.failWrong("an Active key was destroyed")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("refused with %s", s.refusalReason())
+	s.forgive()
+	return true
+}
+
+// locate is Locate: the objects that have these attributes.
+func (s *session) locate(attributes *kmipkit.Attributes, maximumItems, offsetItems *int32) (*kmipkit.LocateResponse, bool) {
+	found := &kmipkit.LocateResponse{}
+	return found, s.send("Locate", &kmipkit.LocateRequest{
+		MaximumItems: maximumItems,
+		OffsetItems:  offsetItems,
+		Attributes:   attributes,
+	}, found)
+}
+
+// named is a list of attributes that starts with this Name.
+func named(name string) *kmipkit.Attributes {
+	return kmipkit.NewAttributes().AddName(name, 0)
+}
+
+func locateByName(s *session) bool {
+	name := s.newName()
+	id, ok := s.createAESNamed(128, name, nil)
+	if !ok {
+		return false
+	}
+	found, ok := s.locate(named(name), nil, nil)
+	if !ok {
+		return false
+	}
+	return s.ensure(onlyID(found.UniqueIdentifiers, id), "Locate found %s, expected [%s]",
+		idsLine(found.UniqueIdentifiers), id)
+}
+
+func locateBySeveral(s *session) bool {
+	name := s.newName()
+	id, ok := s.createAESNamed(192, name, nil)
+	if !ok {
+		return false
+	}
+	all := named(name).
+		AddEnumeration(kmipkit.TagObjectType, uint32(kmipkit.ObjectTypeSymmetricKey)).
+		AddEnumeration(kmipkit.TagCryptographicAlgorithm, uint32(kmipkit.CryptographicAlgorithmAES)).
+		AddInteger(kmipkit.TagCryptographicLength, 192)
+	found, ok := s.locate(all, nil, nil)
+	if !ok {
+		return false
+	}
+	if !s.ensure(onlyID(found.UniqueIdentifiers, id), "Locate found %s, expected [%s]",
+		idsLine(found.UniqueIdentifiers), id) {
+		return false
+	}
+	otherLength := named(name).AddInteger(kmipkit.TagCryptographicLength, 256)
+	none, ok := s.locate(otherLength, nil, nil)
+	if !ok {
+		return false
+	}
+	return s.ensure(len(none.UniqueIdentifiers) == 0,
+		"Locate with another Cryptographic Length still found %s", idsLine(none.UniqueIdentifiers))
+}
+
+func locatePages(s *session) bool {
+	group := s.newName()
+	for range 3 {
+		if _, ok := s.createAESNamed(128, "", kmipkit.TextString(kmipkit.TagObjectGroup, group)); !ok {
+			return false
+		}
+	}
+	byGroup := kmipkit.NewAttributes().AddText(kmipkit.TagObjectGroup, group)
+
+	all, ok := s.locate(byGroup, nil, nil)
+	if !ok {
+		return false
+	}
+	if !s.ensure(len(all.UniqueIdentifiers) == 3, "Locate (Object Group) found %d of 3",
+		len(all.UniqueIdentifiers)) {
+		return false
+	}
+	first, ok := s.locate(byGroup, ptr[int32](2), nil)
+	if !ok {
+		return false
+	}
+	if !s.ensure(len(first.UniqueIdentifiers) == 2, "Maximum Items 2 returned %d", len(first.UniqueIdentifiers)) {
+		return false
+	}
+	if first.LocatedItems != nil {
+		s.note("Located Items: Some(%d)", *first.LocatedItems)
+	} else {
+		s.note("Located Items: None")
+	}
+	rest, ok := s.locate(byGroup, ptr[int32](2), ptr[int32](2))
+	if !ok {
+		return false
+	}
+	if !s.ensure(len(rest.UniqueIdentifiers) == 1, "Offset Items 2 returned %d", len(rest.UniqueIdentifiers)) {
+		return false
+	}
+	repeated := false
+	for _, one := range first.UniqueIdentifiers {
+		last := rest.UniqueIdentifiers[0].Text
+		repeated = repeated || (one.Text != "" && last != "" && one.Text == last)
+	}
+	return s.ensure(!repeated, "Offset Items returned an identifier of the first page")
+}
+
+func locateByState(s *session) bool {
+	name := s.newName()
+	id, ok := s.createAESNamed(128, name, nil)
+	if !ok || !s.activate(id) {
+		return false
+	}
+	inActive := named(name).AddEnumeration(kmipkit.TagState, uint32(kmipkit.StateActive))
+	active, ok := s.locate(inActive, nil, nil)
+	if !ok {
+		return false
+	}
+	if !s.ensure(onlyID(active.UniqueIdentifiers, id), "Locate (Active) found %s",
+		idsLine(active.UniqueIdentifiers)) {
+		return false
+	}
+	inPreActive := named(name).AddEnumeration(kmipkit.TagState, uint32(kmipkit.StatePreActive))
+	pre, ok := s.locate(inPreActive, nil, nil)
+	if !ok {
+		return false
+	}
+	return s.ensure(len(pre.UniqueIdentifiers) == 0, "Locate (Pre-Active) found %s",
+		idsLine(pre.UniqueIdentifiers))
+}
+
+func checkUsageMask(s *session) bool {
+	id, ok := s.activeAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	request := &kmipkit.CheckRequest{
+		UniqueIdentifier:       kmipkit.TextID(id),
+		CryptographicUsageMask: ptr(kmipkit.CryptographicUsageMaskEncrypt),
+	}
+	allowed := &kmipkit.CheckResponse{}
+	if !s.send("Check", request, allowed) {
+		return false
+	}
+	answered := allowed.UniqueIdentifier.Text
+	if !s.ensure(answered != "" && answered == id, "Check answered for %s", answered) {
+		return false
+	}
+	// KMIP: if the check fails, the response carries the value that would
+	// pass (2.1 §6.1.8).
+	request.CryptographicUsageMask = ptr(kmipkit.CryptographicUsageMaskSign)
+	answer := &kmipkit.CheckResponse{}
+	if s.send("Check", request, answer) {
+		if answer.CryptographicUsageMask != nil {
+			s.note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask Some(%s)",
+				answer.CryptographicUsageMask.String())
+		} else {
+			s.note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None")
+		}
+		return s.ensure(answer.CryptographicUsageMask != nil,
+			"Check (Sign) passed on a key that cannot sign, returning no mask")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("Check (Sign) refused with %s", s.refusalReason())
+	s.forgive()
+	return true
+}
+
+func lifeCycle(s *session) {
+	s.check(areaOperation, "Create", "AES-256 symmetric key",
+		"Create (Symmetric Key, AES, 256, Encrypt|Decrypt, Name); Get; Get Attributes (State)",
+		createAES256)
+
+	s.check(areaOperation, "Get", "a Deactivated key",
+		"Create; Activate; Revoke (Cessation of Operation); Get",
+		getRevoked(kmipkit.RevocationReasonCodeCessationOfOperation, kmipkit.StateDeactivated))
+	s.check(areaOperation, "Get", "a Compromised key", "Create; Activate; Revoke (Key Compromise); Get",
+		getRevoked(kmipkit.RevocationReasonCodeKeyCompromise, kmipkit.StateCompromised))
+
+	s.check(areaOperation, "Activate", "a Pre-Active key", "Create; Activate; Get Attributes (State)",
+		activatePreActive)
+
+	s.check(areaOperation, "Revoke", "Cessation of Operation",
+		"Create; Activate; Revoke (Cessation of Operation); Get Attributes (State)", revokeCessation)
+	s.check(areaOperation, "Revoke", "Key Compromise with a Compromise Occurrence Date",
+		"Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes "+
+			"(State)",
+		revokeCompromiseDate)
+
+	s.check(areaOperation, "Destroy", "a Pre-Active key",
+		"Create; Destroy; Get (must fail); Get Attributes (State)", destroyPreActive)
+	s.check(areaOperation, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
+		destroyActive)
+
+	s.check(areaOperation, "Locate", "by Name", "Create with a Name; Locate (Name)", locateByName)
+	s.check(areaOperation, "Locate", "by several attributes",
+		"Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+		locateBySeveral)
+	s.check(areaOperation, "Locate", "Maximum Items and Offset Items",
+		"Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "+
+			"then Offset Items 2",
+		locatePages)
+	s.check(areaOperation, "Locate", "by State",
+		"Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)", locateByState)
+
+	s.check(areaOperation, "Check", "Cryptographic Usage Mask",
+		"Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return "+
+			"the allowed mask)",
+		checkUsageMask)
+}
+
+// ---- Register, Get, Export, Import ------------------------------------------------
+
+func registerAES256(s *session) bool {
+	material := kitBytes(1, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	got, ok := s.getBytes(id)
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(got, material), "Get returned other key material")
+}
+
+// Whether a response is read tolerantly.
+const (
+	asTheLibraryReads = false
+	tolerant          = true
+)
+
+// exportSymmetric is Export of a symmetric key with its attributes, the
+// response read tolerantly or not.
+func exportSymmetric(tolerantly bool) checkBody {
+	return func(s *session) bool {
+		material := kitBytes(2, 32)
+		id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+		if !ok {
+			return false
+		}
+		request := &kmipkit.ExportRequest{UniqueIdentifier: kmipkit.TextID(id)}
+		var object *kmipkit.Item
+		var attributes []*kmipkit.Item
+		if tolerantly {
+			out, ok := s.export(request)
+			if !ok {
+				return false
+			}
+			object = out.object
+			attributes = out.attributes
+		} else {
+			answer := &kmipkit.ExportResponse{}
+			if !s.send("Export", request, answer) {
+				return false
+			}
+			object = answer.Object
+			attributes = attributeArray(answer.Attributes)
+		}
+		key, ok := s.keyBytes(object)
+		if !s.ensure(ok && bytesEqual(key, material), "Export returned %s", describe(object)) {
+			return false
+		}
+		expected := []kmipkit.Tag{
+			kmipkit.TagState,
+			kmipkit.TagCryptographicAlgorithm,
+			kmipkit.TagCryptographicLength,
+			kmipkit.TagCryptographicUsageMask,
+			kmipkit.TagName,
+		}
+		var missing []string
+		for _, tag := range expected {
+			if itemsGet(attributes, tag) == nil {
+				missing = append(missing, tagLabel(tag))
+			}
+		}
+		return s.ensure(len(missing) == 0, "the exported attributes lack %s", strings.Join(missing, ", "))
+	}
+}
+
+// importObject is Import: stores object under the identifier id.
+func (s *session) importObject(step, id string, object *kmipkit.Item, attributes *kmipkit.Attributes,
+	replaceExisting *bool) (string, bool) {
+	imported := &kmipkit.ImportResponse{}
+	if !s.send(step, &kmipkit.ImportRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		ObjectType:       kitObjectType(object),
+		ReplaceExisting:  replaceExisting,
+		Attributes:       attributes,
+		Object:           object,
+	}, imported) {
+		return "", false
+	}
+	return imported.UniqueIdentifier.Text, true
+}
+
+func importExported(s *session) bool {
+	material := kitBytes(3, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	out, ok := s.export(&kmipkit.ExportRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	if !ok {
+		return false
+	}
+	newID := s.newName()
+	// The attributes that describe the object, not the ones that identify
+	// the original.
+	attributes := kmipkit.NewAttributes()
+	for _, attribute := range out.attributes {
+		switch attribute.Tag {
+		case kmipkit.TagCryptographicAlgorithm, kmipkit.TagCryptographicLength,
+			kmipkit.TagCryptographicUsageMask, kmipkit.TagState, kmipkit.TagActivationDate:
+			attributes.Add(attribute.Clone())
+		}
+	}
+	stored, ok := s.importObject("Import", newID, out.object, attributes, nil)
+	if !ok {
+		return false
+	}
+	s.track(stored)
+	if !s.ensure(stored != "" && stored == newID, "Import stored the object as %s instead of %s", stored,
+		newID) {
+		return false
+	}
+	got, ok := s.getBytes(stored)
+	if !ok {
+		return false
+	}
+	if !s.ensure(bytesEqual(got, material), "Get returned other key material") {
+		return false
+	}
+	return s.expectState(stored, kmipkit.StateActive)
+}
+
+// seededKey is an AES-256 key whose bytes come from seed.
+func seededKey(seed byte) *kmipkit.Item {
+	return kitSymmetricKey(kitBytes(seed, 32), kmipkit.CryptographicAlgorithmAES, 256)
+}
+
+// aes256Attributes are the attributes to import or make an AES-256 key with.
+func aes256Attributes() *kmipkit.Attributes {
+	return kitKeyAttributes(kmipkit.CryptographicAlgorithmAES, 256, cipherUsage)
+}
+
+func importReplaceExisting(s *session) bool {
+	newID := s.newName()
+	first, ok := s.importObject("Import", newID, seededKey(4), aes256Attributes(), nil)
+	if !ok {
+		return false
+	}
+	s.track(first)
+	if _, ok := s.importObject("Import again without Replace Existing", newID, seededKey(5),
+		aes256Attributes(), nil); ok {
+		return s.failWrong("Import over an existing identifier without Replace Existing succeeded")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("a second Import without Replace Existing: %s", s.refusalReason())
+	s.forgive()
+
+	if _, ok := s.importObject("Import with Replace Existing", newID, seededKey(5), aes256Attributes(),
+		ptr(true)); !ok {
+		return false
+	}
+	got, ok := s.getBytes(first)
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(got, kitBytes(5, 32)), "Get returned the material of the first Import")
+}
+
+func storing(s *session) {
+	s.check(areaOperation, "Register", "AES-256 symmetric key",
+		"Register (Symmetric Key, Raw key block); Get", registerAES256)
+	s.also(areaOperation, "Get")
+	s.also(areaBaseObject, "Key Block")
+	s.also(areaBaseObject, "Key Value")
+
+	// Cosmian KMS sends Short Unique Identifier as a Text String, which the
+	// library rejects; the second variant reads the response accepting it,
+	// to check the rest.
+	s.check(areaOperation, "Export", "a symmetric key with its attributes, as the library reads it",
+		"Register (AES-256); Activate; Export", exportSymmetric(asTheLibraryReads))
+	s.check(areaOperation, "Export",
+		"a symmetric key with its attributes, accepting a Text String as Short Unique "+
+			"Identifier",
+		"Register (AES-256); Activate; Export", exportSymmetric(tolerant))
+
+	s.check(areaOperation, "Import", "what Export returned, under a new identifier",
+		"Register; Export (read accepting a Text String as Short Unique Identifier); Import "+
+			"(new Unique Identifier, the exported object and attributes); Get; Get Attributes",
+		importExported)
+	s.check(areaOperation, "Import", "Replace Existing",
+		"Import (new identifier); Import again with Replace Existing and other material; Get",
+		importReplaceExisting)
+}
+
+// ---- Attribute operations -----------------------------------------------------------
+
+func getNamedAttributes(s *session) bool {
+	name := s.newName()
+	id, ok := s.createAESNamed(256, name, nil)
+	if !ok {
+		return false
+	}
+	wanted := []kmipkit.Tag{
+		kmipkit.TagState,
+		kmipkit.TagCryptographicAlgorithm,
+		kmipkit.TagCryptographicLength,
+		kmipkit.TagCryptographicUsageMask,
+		kmipkit.TagName,
+		kmipkit.TagObjectType,
+	}
+	found, ok := s.attributes(id, wanted...)
+	if !ok {
+		return false
+	}
+	expected := []*kmipkit.Item{
+		kmipkit.Enumeration(kmipkit.TagState, kmipkit.StatePreActive),
+		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
+		kmipkit.Integer(kmipkit.TagCryptographicLength, 256),
+		kmipkit.Mask(kmipkit.TagCryptographicUsageMask, cipherUsage),
+		makeName(name),
+		kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey),
+	}
+	for _, each := range expected {
+		if !s.ensure(itemsContain(found, each), "%s is not among %s", itemLine(each), itemsLine(found)) {
+			return false
+		}
+	}
+	return s.ensure(len(found) == len(wanted), "asked for %d attributes, received %d: %s", len(wanted),
+		len(found), itemsLine(found))
+}
+
+// getAllAttributes is Get Attributes of every attribute, the response read
+// tolerantly or not.
+func getAllAttributes(tolerantly bool) checkBody {
+	return func(s *session) bool {
+		id, ok := s.createAES(256, cipherUsage)
+		if !ok {
+			return false
+		}
+		var found []*kmipkit.Item
+		if tolerantly {
+			found, ok = s.allAttributes(id)
+		} else {
+			found, ok = s.attributes(id)
+		}
+		if !ok {
+			return false
+		}
+		// What is not an attribute of KMIP is, here, what has no name in the
+		// specification: the binding gives every attribute as an item, the
+		// ones the Rust library keeps as Attribute::Other included.
+		var names, others []string
+		for _, attribute := range found {
+			names = append(names, tagLabel(attribute.Tag))
+			if !tagDefined(attribute.Tag) {
+				others = append(others, tagLabel(attribute.Tag))
+			}
+		}
+		s.note("attributes: %s", strings.Join(names, ", "))
+		if len(others) > 0 {
+			s.note("not KMIP attributes: %s", strings.Join(others, ", "))
+		}
+		return s.ensure(itemsGet(found, kmipkit.TagState) != nil, "no State among %s", quotedList(names))
+	}
+}
+
+func getAttributeList(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	list := &kmipkit.GetAttributeListResponse{}
+	if !s.send("Get Attribute List", &kmipkit.GetAttributeListRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		list) {
+		return false
+	}
+	// An Attribute Reference is the tag of a standard attribute, or a
+	// structure naming a vendor's.
+	var names []string
+	for _, reference := range list.AttributeReferences {
+		if tag, ok := reference.AsEnumeration(); ok {
+			names = append(names, tagLabel(kmipkit.Tag(tag)))
+		} else {
+			vendor, _ := childText(reference, kmipkit.TagVendorIdentification)
+			attribute, _ := childText(reference, kmipkit.TagAttributeName)
+			names = append(names, fmt.Sprintf("%s:%s", vendor, attribute))
+		}
+	}
+	s.note("attributes: %s", strings.Join(names, ", "))
+	debug := quotedList(names)
+	expected := []kmipkit.Tag{kmipkit.TagState, kmipkit.TagCryptographicAlgorithm, kmipkit.TagName}
+	for _, wanted := range expected {
+		listed := false
+		for _, reference := range list.AttributeReferences {
+			tag, ok := reference.AsEnumeration()
+			listed = listed || (ok && kmipkit.Tag(tag) == wanted)
+		}
+		if !s.ensure(listed, "%s is not in the list %s", tagLabel(wanted), debug) {
+			return false
+		}
+	}
+	return true
+}
+
+// addAttribute is Add Attribute.
+func (s *session) addAttribute(id string, attribute *kmipkit.Item) bool {
+	return s.send("Add Attribute", &kmipkit.AddAttributeRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		NewAttribute:     attribute,
+	}, &kmipkit.AddAttributeResponse{})
+}
+
+// setAttribute is Set Attribute.
+func (s *session) setAttribute(id string, attribute *kmipkit.Item) bool {
+	return s.send("Set Attribute", &kmipkit.SetAttributeRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		NewAttribute:     attribute,
+	}, &kmipkit.SetAttributeResponse{})
+}
+
+// modifyAttribute is Modify Attribute; current is nil when the attribute
+// has one value.
+func (s *session) modifyAttribute(id string, current, newValue *kmipkit.Item) bool {
+	return s.send("Modify Attribute", &kmipkit.ModifyAttributeRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		CurrentAttribute: current,
+		NewAttribute:     newValue,
+	}, &kmipkit.ModifyAttributeResponse{})
+}
+
+// deleteAttribute is Delete Attribute, by one of the two ways of naming it.
+func (s *session) deleteAttribute(id string, current, reference *kmipkit.Item) bool {
+	return s.send("Delete Attribute", &kmipkit.DeleteAttributeRequest{
+		UniqueIdentifier:   kmipkit.TextID(id),
+		CurrentAttribute:   current,
+		AttributeReference: reference,
+	}, &kmipkit.DeleteAttributeResponse{})
+}
+
+func addSingleValued(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	comment := kmipkit.TextString(kmipkit.TagComment, "added by kmipkit")
+	if !s.addAttribute(id, comment) {
+		return false
+	}
+	found, ok := s.attribute(id, kmipkit.TagComment)
+	if !ok {
+		return false
+	}
+	return s.ensure(itemEqual(found, comment), "Get Attributes returned %s", maybeLine(found))
+}
+
+func addMultiValued(s *session) bool {
+	first := s.newName()
+	id, ok := s.createAESNamed(256, first, nil)
+	if !ok {
+		return false
+	}
+	second := s.newName()
+	if !s.addAttribute(id, makeName(second)) {
+		return false
+	}
+	names, ok := s.attributes(id, kmipkit.TagName)
+	if !ok {
+		return false
+	}
+	for _, each := range []string{first, second} {
+		if !s.ensure(itemsContain(names, makeName(each)), "the Name %s is not among %s", each,
+			itemsLine(names)) {
+			return false
+		}
+	}
+	return true
+}
+
+func setAttributeTwice(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok || !s.setAttribute(id, kmipkit.TextString(kmipkit.TagDescription, "first")) {
+		return false
+	}
+	second := kmipkit.TextString(kmipkit.TagDescription, "second")
+	if !s.setAttribute(id, second) {
+		return false
+	}
+	found, ok := s.attributes(id, kmipkit.TagDescription)
+	if !ok {
+		return false
+	}
+	return s.ensure(onlyItem(found, second), "Get Attributes returned %s", itemsLine(found))
+}
+
+func modifySingleValued(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok || !s.addAttribute(id, kmipkit.TextString(kmipkit.TagComment, "before")) {
+		return false
+	}
+	after := kmipkit.TextString(kmipkit.TagComment, "after")
+	if !s.modifyAttribute(id, nil, after) {
+		return false
+	}
+	found, ok := s.attributes(id, kmipkit.TagComment)
+	if !ok {
+		return false
+	}
+	return s.ensure(onlyItem(found, after), "Get Attributes returned %s", itemsLine(found))
+}
+
+func modifyMultiValued(s *session) bool {
+	first := s.newName()
+	id, ok := s.createAESNamed(256, first, nil)
+	if !ok {
+		return false
+	}
+	second := makeName(s.newName())
+	if !s.modifyAttribute(id, makeName(first), second) {
+		return false
+	}
+	found, ok := s.attributes(id, kmipkit.TagName)
+	if !ok {
+		return false
+	}
+	return s.ensure(onlyItem(found, second), "Get Attributes returned %s", itemsLine(found))
+}
+
+func deleteByReference(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok || !s.addAttribute(id, kmipkit.TextString(kmipkit.TagComment, "to delete")) {
+		return false
+	}
+	if !s.deleteAttribute(id, nil, makeReference(kmipkit.TagComment)) {
+		return false
+	}
+	found, ok := s.attribute(id, kmipkit.TagComment)
+	if !ok {
+		return false
+	}
+	return s.ensure(found == nil, "the Comment is still there: %s", maybeLine(found))
+}
+
+func deleteByCurrent(s *session) bool {
+	first := s.newName()
+	id, ok := s.createAESNamed(256, first, nil)
+	if !ok {
+		return false
+	}
+	second := makeName(s.newName())
+	if !s.addAttribute(id, second) || !s.deleteAttribute(id, second, nil) {
+		return false
+	}
+	found, ok := s.attributes(id, kmipkit.TagName)
+	if !ok {
+		return false
+	}
+	return s.ensure(onlyItem(found, makeName(first)), "Get Attributes returned %s", itemsLine(found))
+}
+
+func adjustInterval(s *session) bool {
+	id, ok := s.createAESNamed(256, "", kmipkit.Interval(kmipkit.TagProtectionPeriod, 100))
+	if !ok {
+		return false
+	}
+	if !s.send("Adjust Attribute", &kmipkit.AdjustAttributeRequest{
+		UniqueIdentifier:   kmipkit.TextID(id),
+		AttributeReference: makeReference(kmipkit.TagProtectionPeriod),
+		AdjustmentType:     kmipkit.AdjustmentTypeIncrement,
+		AdjustmentValue:    kmipkit.Interval(kmipkit.TagAdjustmentValue, 5),
+	}, &kmipkit.AdjustAttributeResponse{}) {
+		return false
+	}
+	found, ok := s.attribute(id, kmipkit.TagProtectionPeriod)
+	if !ok {
+		return false
+	}
+	expected := kmipkit.Interval(kmipkit.TagProtectionPeriod, 105)
+	return s.ensure(itemEqual(found, expected), "Get Attributes returned %s", maybeLine(found))
+}
+
+func attributeOperations(s *session) {
+	s.check(areaOperation, "Get Attributes", "named attributes",
+		"Create; Get Attributes (State, Cryptographic Algorithm, Cryptographic Length, "+
+			"Cryptographic Usage Mask, Name, Object Type)",
+		getNamedAttributes)
+	s.check(areaOperation, "Get Attributes", "all attributes, as the library reads them",
+		"Create; Get Attributes with no Attribute Reference", getAllAttributes(asTheLibraryReads))
+	s.check(areaOperation, "Get Attributes",
+		"all attributes, accepting a Text String as Short Unique Identifier",
+		"Create; Get Attributes with no Attribute Reference", getAllAttributes(tolerant))
+
+	s.check(areaOperation, "Get Attribute List", "a symmetric key", "Create; Get Attribute List",
+		getAttributeList)
+
+	s.check(areaOperation, "Add Attribute", "a single-valued attribute not yet set",
+		"Create; Add Attribute (Comment); Get Attributes (Comment)", addSingleValued)
+	s.check(areaOperation, "Add Attribute", "another instance of a multi-valued attribute",
+		"Create with a Name; Add Attribute (a second Name); Get Attributes (Name)", addMultiValued)
+
+	s.check(areaOperation, "Set Attribute", "replace the value of an attribute",
+		"Create; Set Attribute (Description) twice; Get Attributes (Description)", setAttributeTwice)
+
+	s.check(areaOperation, "Modify Attribute", "a single-valued attribute",
+		"Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get "+
+			"Attributes",
+		modifySingleValued)
+	s.check(areaOperation, "Modify Attribute", "one instance of a multi-valued attribute",
+		"Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: "+
+			"another Name); Get Attributes",
+		modifyMultiValued)
+
+	s.check(areaOperation, "Delete Attribute", "by Attribute Reference",
+		"Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get "+
+			"Attributes",
+		deleteByReference)
+	s.check(areaOperation, "Delete Attribute", "by Current Attribute",
+		"Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+		deleteByCurrent)
+
+	s.check(areaOperation, "Adjust Attribute", "increment an Interval",
+		"Create (Protection Period 100); Adjust Attribute (Protection Period, Increment, 5); "+
+			"Get Attributes",
+		adjustInterval)
+}
+
+// ---- Encrypt, Decrypt, Sign, Signature Verify, MAC, MAC Verify, Hash, RNG --------
+
+func encryptGCM(s *session) bool {
+	material := kitBytes(6, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	plaintext := []byte("interoperability with Cosmian KMS")
+	encrypted := &kmipkit.EncryptResponse{}
+	if !s.send("Encrypt", &kmipkit.EncryptRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		CryptographicParameters: gcm(),
+		Data:                    kmipkit.DataBytes(plaintext),
+	}, encrypted) {
+		return false
+	}
+	if encrypted.Data == nil {
+		return s.failWrong("no Data")
+	}
+	if encrypted.IvCounterNonce == nil {
+		return s.failWrong("no IV/Counter/Nonce in the response")
+	}
+	if encrypted.AuthenticatedEncryptionTag == nil {
+		return s.failWrong("no Authenticated Encryption Tag in the response")
+	}
+	opened, ok := localOpen(localAESGCM(material), material, encrypted.IvCounterNonce, []byte{},
+		encrypted.Data, encrypted.AuthenticatedEncryptionTag)
+	return s.ensure(ok && bytesEqual(opened, plaintext), "OpenSSL cannot decrypt what the server encrypted")
+}
+
+func decryptGCM(s *session) bool {
+	material := kitBytes(7, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	plaintext := []byte("interoperability with Cosmian KMS")
+	iv := kitBytes(8, 12)
+	ciphertext, tag, ok := localSeal(localAESGCM(material), material, iv, []byte{}, plaintext)
+	if !s.localOK(ok) {
+		return false
+	}
+	decrypted := &kmipkit.DecryptResponse{}
+	if !s.send("Decrypt", &kmipkit.DecryptRequest{
+		UniqueIdentifier:           kmipkit.TextID(id),
+		CryptographicParameters:    gcm(),
+		Data:                       kmipkit.DataBytes(ciphertext),
+		IvCounterNonce:             iv,
+		AuthenticatedEncryptionTag: tag,
+	}, decrypted) {
+		return false
+	}
+	return s.ensure(decrypted.Data != nil && bytesEqual(decrypted.Data, plaintext), "Decrypt returned other data")
+}
+
+// pssSHA256 is the parameters of RSASSA-PSS with SHA-256.
+func pssSHA256() *kmipkit.Item {
+	return kitPadded(kmipkit.CryptographicAlgorithmRSA, kmipkit.PaddingMethodPSS, kmipkit.HashingAlgorithmSHA256)
+}
+
+func signPSS(s *session) bool {
+	privateID, publicID, ok := s.keyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0,
+		kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
+	if !ok {
+		return false
+	}
+	data := []byte("signed by the server")
+	signed := &kmipkit.SignResponse{}
+	if !s.send("Sign", &kmipkit.SignRequest{
+		UniqueIdentifier:        kmipkit.TextID(privateID),
+		CryptographicParameters: pssSHA256(),
+		Data:                    kmipkit.DataBytes(data),
+	}, signed) {
+		return false
+	}
+	if signed.SignatureData == nil {
+		return s.failWrong("no Signature Data")
+	}
+	block, ok := s.getBlock(publicID, kmipkit.KeyFormatTypePKCS8)
+	if !ok {
+		return false
+	}
+	spki, ok := s.blockBytes(block)
+	if !ok {
+		return false
+	}
+	key := s.localPublicKeyFromDER(spki)
+	if !s.localOK(key != nil) {
+		return false
+	}
+	valid, ok := localVerify(key, kmipkit.HashingAlgorithmSHA256, rsaPSS, data, signed.SignatureData)
+	if !s.localOK(ok) {
+		return false
+	}
+	return s.ensure(valid, "OpenSSL does not accept the server's signature")
+}
+
+// expectInvalid settles a verification that must not say Valid: the server
+// may answer Invalid or refuse. answered is whether the request succeeded,
+// and indicator the Validity Indicator of its response (0: none).
+func (s *session) expectInvalid(what string, answered bool, indicator kmipkit.ValidityIndicator) bool {
+	if answered {
+		return s.ensure(indicator == kmipkit.ValidityIndicatorInvalid, "%s gives %s, expected Invalid", what,
+			maybeEnum(kmipkit.TagValidityIndicator, uint32(indicator)))
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("%s: refused with %s instead of answering Invalid", what, s.refusalReason())
+	s.forgive()
+	return true
+}
+
+func signatureVerifyPSS(s *session) bool {
+	key := localRSA()
+	spki, ok := localPublicKeyToDER(key)
+	if !s.localOK(ok) {
+		return false
+	}
+	object := makeKey(kmipkit.TagPublicKey,
+		makeKeyBlock(kmipkit.KeyFormatTypePKCS8, spki, kmipkit.CryptographicAlgorithmRSA, 2048))
+	publicID, ok := s.register(object,
+		kitKeyAttributes(kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.CryptographicUsageMaskVerify))
+	if !ok || !s.activate(publicID) {
+		return false
+	}
+	data := []byte("signed by the client")
+	signature, ok := localSign(key, kmipkit.HashingAlgorithmSHA256, rsaPSS, data)
+	if !s.localOK(ok) {
+		return false
+	}
+	request := &kmipkit.SignatureVerifyRequest{
+		UniqueIdentifier:        kmipkit.TextID(publicID),
+		CryptographicParameters: pssSHA256(),
+		Data:                    kmipkit.DataBytes(data),
+		SignatureData:           signature,
+	}
+	verified := &kmipkit.SignatureVerifyResponse{}
+	if !s.send("Signature Verify", request, verified) {
+		return false
+	}
+	if !s.ensure(verified.ValidityIndicator == kmipkit.ValidityIndicatorValid, "a valid signature gives %s",
+		maybeEnum(kmipkit.TagValidityIndicator, uint32(verified.ValidityIndicator))) {
+		return false
+	}
+	request.CryptographicParameters = pssSHA256()
+	request.Data = kmipkit.DataBytes([]byte("signed by someone else"))
+	altered := &kmipkit.SignatureVerifyResponse{}
+	answered := s.send("Signature Verify of altered data", request, altered)
+	return s.expectInvalid("Signature Verify of altered data", answered, altered.ValidityIndicator)
+}
+
+// hmacSHA256 is the parameters that name HMAC-SHA256 and nothing else.
+func hmacSHA256() *kmipkit.Item {
+	return kitPadded(kmipkit.CryptographicAlgorithmHMACSHA256, 0, 0)
+}
+
+func macHMAC(s *session) bool {
+	material := kitBytes(9, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmHMACSHA256, material, macUsage)
+	if !ok {
+		return false
+	}
+	data := []byte("authenticated by the server")
+	mac := &kmipkit.MacResponse{}
+	if !s.send("MAC", &kmipkit.MacRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		CryptographicParameters: hmacSHA256(),
+		Data:                    kmipkit.DataBytes(data),
+	}, mac) {
+		return false
+	}
+	// Absent on one side and present on the other is different too.
+	expected, ok := localHMAC(kmipkit.HashingAlgorithmSHA256, material, data)
+	if !ok {
+		expected = nil
+	}
+	return s.ensure(bytesEqual(mac.MacData, expected), "MAC Data is %s, OpenSSL computes %s",
+		kitHex(mac.MacData), kitHex(expected))
+}
+
+func macVerifyHMAC(s *session) bool {
+	material := kitBytes(10, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmHMACSHA256, material, macUsage)
+	if !ok {
+		return false
+	}
+	data := []byte("authenticated by the client")
+	mac, ok := localHMAC(kmipkit.HashingAlgorithmSHA256, material, data)
+	if !s.localOK(ok) {
+		return false
+	}
+	request := &kmipkit.MacVerifyRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		CryptographicParameters: hmacSHA256(),
+		Data:                    kmipkit.DataBytes(data),
+		MacData:                 mac,
+	}
+	verified := &kmipkit.MacVerifyResponse{}
+	if !s.send("MAC Verify", request, verified) {
+		return false
+	}
+	if !s.ensure(verified.ValidityIndicator == kmipkit.ValidityIndicatorValid, "a valid MAC gives %s",
+		maybeEnum(kmipkit.TagValidityIndicator, uint32(verified.ValidityIndicator))) {
+		return false
+	}
+	request.CryptographicParameters = hmacSHA256()
+	request.Data = kmipkit.DataBytes([]byte("something else"))
+	altered := &kmipkit.MacVerifyResponse{}
+	answered := s.send("MAC Verify of altered data", request, altered)
+	return s.expectInvalid("MAC Verify of altered data", answered, altered.ValidityIndicator)
+}
+
+func hashSHA256(s *session) bool {
+	data := []byte("abc")
+	hashed := &kmipkit.HashResponse{}
+	if !s.send("Hash", &kmipkit.HashRequest{
+		CryptographicParameters: makeParameters(&cryptoParameters{HashingAlgorithm: kmipkit.HashingAlgorithmSHA256}),
+		Data:                    kmipkit.DataBytes(data),
+	}, hashed) {
+		return false
+	}
+	expected, ok := localHashed(kmipkit.HashingAlgorithmSHA256, data)
+	if !s.localOK(ok) {
+		return false
+	}
+	return s.ensure(hashed.Data != nil && bytesEqual(hashed.Data, expected), "the digest is not SHA-256 of the data")
+}
+
+func rngRetrieveTwice(s *session) bool {
+	request := &kmipkit.RngRetrieveRequest{DataLength: 32}
+	first, second := &kmipkit.RngRetrieveResponse{}, &kmipkit.RngRetrieveResponse{}
+	if !s.send("RNG Retrieve", request, first) || !s.send("RNG Retrieve", request, second) {
+		return false
+	}
+	if !s.ensure(len(first.Data) == 32 && len(second.Data) == 32, "the server returned %d and %d bytes",
+		len(first.Data), len(second.Data)) {
+		return false
+	}
+	return s.ensure(!bytesEqual(first.Data, second.Data), "two requests returned the same bytes")
+}
+
+func rngSeed32(s *session) bool {
+	seeded := &kmipkit.RngSeedResponse{}
+	if !s.send("RNG Seed", &kmipkit.RngSeedRequest{Data: kitBytes(11, 32)}, seeded) {
+		return false
+	}
+	s.note("Data Length in the response: %d", seeded.DataLength)
+	return s.ensure(seeded.DataLength >= 0 && seeded.DataLength <= 32, "the server says it used %d of 32 bytes",
+		seeded.DataLength)
+}
+
+func cryptography(s *session) {
+	s.check(areaOperation, "Encrypt", "AES-256-GCM, IV from the server",
+		"Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL", encryptGCM)
+	s.also(areaBaseObject, "Data")
+	s.also(areaBaseObject, "Authenticated Encryption Tag")
+	s.check(areaOperation, "Decrypt", "AES-256-GCM, encrypted here",
+		"Register; Activate; encrypt here with OpenSSL; Decrypt (AES, GCM, IV, tag)", decryptGCM)
+
+	s.check(areaOperation, "Sign", "RSA-2048, RSASSA-PSS with SHA-256",
+		"Create Key Pair (RSA 2048); Activate; Sign (RSA, PSS, SHA-256); Get the public key; "+
+			"verify here with OpenSSL",
+		signPSS)
+	s.also(areaBaseObject, "Signature Data")
+	s.check(areaOperation, "Signature Verify", "RSA-2048, RSASSA-PSS with SHA-256, signed here",
+		"Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature "+
+			"Verify (valid, then altered data)",
+		signatureVerifyPSS)
+
+	s.check(areaOperation, "MAC", "HMAC-SHA256",
+		"Register (HMAC-SHA256 key); Activate; MAC; compare with OpenSSL", macHMAC)
+	s.also(areaBaseObject, "MAC Data")
+	s.check(areaOperation, "MAC Verify", "HMAC-SHA256, computed here",
+		"Register (HMAC-SHA256 key); Activate; MAC Verify (valid, then altered data)", macVerifyHMAC)
+
+	s.check(areaOperation, "Hash", "SHA-256", "Hash (SHA-256); compare with OpenSSL", hashSHA256)
+
+	s.check(areaOperation, "RNG Retrieve", "32 bytes", "RNG Retrieve (Data Length 32), twice",
+		rngRetrieveTwice)
+	s.also(areaBaseObject, "Data Length")
+	s.check(areaOperation, "RNG Seed", "32 bytes", "RNG Seed (Data: 32 bytes)", rngSeed32)
+}
+
+// ---- Derive Key, Re-key, Re-key Key Pair, Create Key Pair -------------------------
+
+func createKeyPairRSA(s *session) bool {
+	privateID, publicID, ok := s.createKeyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0,
+		kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
+	if !ok {
+		return false
+	}
+	privateObject, ok := s.get(privateID)
+	if !ok {
+		return false
+	}
+	if !s.ensure(kitObjectType(privateObject) == kmipkit.ObjectTypePrivateKey, "the private key is a %s",
+		describe(privateObject)) {
+		return false
+	}
+	publicObject, ok := s.get(publicID)
+	if !ok {
+		return false
+	}
+	if !s.ensure(kitObjectType(publicObject) == kmipkit.ObjectTypePublicKey, "the public key is a %s",
+		describe(publicObject)) {
+		return false
+	}
+	return s.expectLink(privateID, kmipkit.LinkTypePublicKeyLink, publicID) &&
+		s.expectLink(publicID, kmipkit.LinkTypePrivateKeyLink, privateID)
+}
+
+func deriveKeyPBKDF2(s *session) bool {
+	password := []byte("correct horse battery staple")
+	base, ok := s.registerPassword(password)
+	if !ok {
+		return false
+	}
+	salt := kitBytes(12, 16)
+	parameters := kmipkit.Structure(kmipkit.TagDerivationParameters,
+		makeParameters(&cryptoParameters{HashingAlgorithm: kmipkit.HashingAlgorithmSHA256}),
+		kmipkit.ByteString(kmipkit.TagSalt, salt),
+		kmipkit.Integer(kmipkit.TagIterationCount, 1000))
+
+	derived := &kmipkit.DeriveKeyResponse{}
+	if !s.send("Derive Key", &kmipkit.DeriveKeyRequest{
+		ObjectType:           kmipkit.ObjectTypeSymmetricKey,
+		UniqueIdentifiers:    []kmipkit.ID{kmipkit.TextID(base)},
+		DerivationMethod:     kmipkit.DerivationMethodPBKDF2,
+		DerivationParameters: parameters,
+		Attributes:           aes256Attributes(),
+	}, derived) {
+		return false
+	}
+	s.track(derived.UniqueIdentifier.Text)
+	key, ok := s.getBytes(derived.UniqueIdentifier.Text)
+	if !ok {
+		return false
+	}
+	expected, ok := localPBKDF2(kmipkit.HashingAlgorithmSHA256, password, salt, 1000, 32)
+	same := ok && bytesEqual(key, expected)
+	return s.ensure(same, "the derived key is not PBKDF2-HMAC-SHA256 of the password")
+}
+
+// reKey is Re-key, with an Offset or without (nil).
+func (s *session) reKey(old string, offset *uint32) (string, bool) {
+	answer := &kmipkit.ReKeyResponse{}
+	if !s.send("Re-key", &kmipkit.ReKeyRequest{UniqueIdentifier: kmipkit.TextID(old), Offset: offset}, answer) {
+		return "", false
+	}
+	s.track(answer.UniqueIdentifier.Text)
+	return answer.UniqueIdentifier.Text, true
+}
+
+func reKeyActive(s *session) bool {
+	old, ok := s.activeAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	newID, ok := s.reKey(old, nil)
+	if !ok {
+		return false
+	}
+	if !s.ensure(newID != old, "Re-key returned the same Unique Identifier") {
+		return false
+	}
+	got := &kmipkit.GetResponse{}
+	if !s.send("Get the new key", &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(newID)}, got) {
+		return false
+	}
+	newKey, ok := s.keyBytes(got.Object)
+	if !ok {
+		newKey = nil
+	}
+	// Cosmian KMS deactivates the old key, and does not let Get read a
+	// Deactivated key: see "Get / a Deactivated key".
+	out, ok := s.export(&kmipkit.ExportRequest{UniqueIdentifier: kmipkit.TextID(old)})
+	if !ok {
+		return false
+	}
+	oldKey, ok := s.keyBytes(out.object)
+	if !ok {
+		oldKey = nil
+	}
+	state, ok := s.state(old)
+	if !ok {
+		return false
+	}
+	s.note("State of the old key: %s", enumName(kmipkit.TagState, uint32(state)))
+	different := len(newKey) != len(oldKey) || (len(newKey) > 0 && !bytesEqual(newKey, oldKey))
+	if !s.ensure(len(newKey) == 32 && different, "the new key is not a different 256-bit key") {
+		return false
+	}
+	return s.expectLink(newID, kmipkit.LinkTypeReplacedObjectLink, old) &&
+		s.expectLink(old, kmipkit.LinkTypeReplacementObjectLink, newID)
+}
+
+func reKeyWithOffset(s *session) bool {
+	old, ok := s.activeAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	newID, ok := s.reKey(old, ptr[uint32](3600))
+	if !ok {
+		return false
+	}
+	if !s.ensure(newID != old, "Re-key returned the same Unique Identifier") {
+		return false
+	}
+	state, ok := s.state(newID)
+	if !ok {
+		return false
+	}
+	stateName := enumName(kmipkit.TagState, uint32(state))
+	s.note("State of the new key: %s", stateName)
+	// Activation Date = Initial Date + Offset, so the key is not active yet
+	// (2.1 §6.1.40).
+	return s.ensure(state == kmipkit.StatePreActive,
+		"the new key is %s; with an Offset in the future it must be Pre-Active", stateName)
+}
+
+func reKeyKeyPairRSA(s *session) bool {
+	privateID, _, ok := s.keyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0,
+		kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
+	if !ok {
+		return false
+	}
+	answer := &kmipkit.ReKeyKeyPairResponse{}
+	if !s.send("Re-key Key Pair", &kmipkit.ReKeyKeyPairRequest{
+		PrivateKeyUniqueIdentifier: kmipkit.TextID(privateID),
+	}, answer) {
+		return false
+	}
+	newPrivate := answer.PrivateKeyUniqueIdentifier.Text
+	newPublic := answer.PublicKeyUniqueIdentifier.Text
+	s.track(newPublic)
+	s.track(newPrivate)
+	if !s.ensure(newPrivate != privateID, "Re-key Key Pair returned the same private key") {
+		return false
+	}
+	return s.expectLink(newPrivate, kmipkit.LinkTypePublicKeyLink, newPublic) &&
+		s.expectLink(newPrivate, kmipkit.LinkTypeReplacedObjectLink, privateID) &&
+		s.expectLink(privateID, kmipkit.LinkTypeReplacementObjectLink, newPrivate)
+}
+
+func keyDerivationAndRotation(s *session) {
+	s.check(areaOperation, "Create Key Pair", "RSA-2048",
+		"Create Key Pair (RSA, 2048, Sign / Verify); Get both; Get Attributes (Link)", createKeyPairRSA)
+
+	s.check(areaOperation, "Derive Key", "PBKDF2 with HMAC-SHA256",
+		"Register (Secret Data, Password, Derive Key); Activate; Derive Key (PBKDF2, SHA-256, "+
+			"salt, 1000 iterations, AES-256); Get; compare with OpenSSL",
+		deriveKeyPBKDF2)
+
+	s.check(areaOperation, "Re-key", "an Active AES key",
+		"Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) "+
+			"of both",
+		reKeyActive)
+	s.check(areaOperation, "Re-key", "with an Offset",
+		"Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)", reKeyWithOffset)
+
+	s.check(areaOperation, "Re-key Key Pair", "an Active RSA-2048 pair",
+		"Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old "+
+			"private keys",
+		reKeyKeyPairRSA)
+}
+
+// registerPassword is Register and Activate: a password as Secret Data,
+// usable to derive keys.
+func (s *session) registerPassword(password []byte) (string, bool) {
+	// A Raw key block with its length and no algorithm.
+	bits := int32(len(password) * 8)
+	secret := kmipkit.Structure(kmipkit.TagSecretData,
+		kmipkit.Enumeration(kmipkit.TagSecretDataType, kmipkit.SecretDataTypePassword),
+		makeKeyBlock(kmipkit.KeyFormatTypeRaw, password, 0, bits))
+	attributes := kmipkit.NewAttributes().
+		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskDeriveKey))
+	id, ok := s.register(secret, attributes)
+	return id, ok && s.activate(id)
+}
+
+// expectLink fails unless the object from has a Link of linkType to the
+// object to.
+func (s *session) expectLink(from string, linkType kmipkit.LinkType, to string) bool {
+	links, ok := s.attributes(from, kmipkit.TagLink)
+	if !ok {
+		return false
+	}
+	wanted := s.makeLink(linkType, to)
+	return s.ensure(itemsContain(links, wanted), "%s has no %s to %s; its links: %s", from,
+		enumName(kmipkit.TagLinkType, uint32(linkType)), to, itemsLine(links))
+}
+
+// ---- Certify, Re-certify, Validate --------------------------------------------------
+
+// addSubjectAttributes adds the attributes of a certificate subject, as
+// KMIP 2.x defines them: one attribute each.
+func addSubjectAttributes(attributes *kmipkit.Attributes, commonName string) {
+	attributes.AddText(kmipkit.TagCertificateSubjectCN, commonName)
+	attributes.AddText(kmipkit.TagCertificateSubjectO, "KMIPKit interoperability")
+	attributes.AddText(kmipkit.TagCertificateSubjectC, "ES")
+}
+
+// cosmianSubject is the same subject inside the structure Cosmian KMS
+// reads: Certificate Attributes, with the first extension tag after the
+// reserved one. nil if the library does not know the tag.
+func cosmianSubject(commonName string) *kmipkit.Item {
+	// Cosmian KMS 5.30.0, `crate/kmip/src/kmip_2_1/kmip_types.rs`: its own
+	// tag for the structure, the second of the extension range.
+	tag, ok := kmipkit.VendorTag("Cosmian KMS", "CertificateAttributes")
+	if !ok {
+		return nil
+	}
+	subject := kmipkit.Structure(tag,
+		kmipkit.TextString(kmipkit.TagCertificateSubjectCN, commonName),
+		kmipkit.TextString(kmipkit.TagCertificateSubjectO, "KMIPKit interoperability"),
+		kmipkit.TextString(kmipkit.TagCertificateSubjectOU, ""),
+		kmipkit.TextString(kmipkit.TagCertificateSubjectEmail, ""),
+		kmipkit.TextString(kmipkit.TagCertificateSubjectC, "ES"))
+	empty := []kmipkit.Tag{
+		kmipkit.TagCertificateSubjectST,
+		kmipkit.TagCertificateSubjectL,
+		kmipkit.TagCertificateSubjectUID,
+		kmipkit.TagCertificateSubjectSerialNumber,
+		kmipkit.TagCertificateSubjectTitle,
+		kmipkit.TagCertificateSubjectDC,
+		kmipkit.TagCertificateSubjectDNQualifier,
+		kmipkit.TagCertificateIssuerCN,
+		kmipkit.TagCertificateIssuerO,
+		kmipkit.TagCertificateIssuerOU,
+		kmipkit.TagCertificateIssuerEmail,
+		kmipkit.TagCertificateIssuerC,
+		kmipkit.TagCertificateIssuerST,
+		kmipkit.TagCertificateIssuerL,
+		kmipkit.TagCertificateIssuerUID,
+		kmipkit.TagCertificateIssuerSerialNumber,
+		kmipkit.TagCertificateIssuerTitle,
+		kmipkit.TagCertificateIssuerDC,
+		kmipkit.TagCertificateIssuerDNQualifier,
+	}
+	for _, each := range empty {
+		subject.Add(kmipkit.TextString(each, ""))
+	}
+	return subject
+}
+
+// certifyingPair is an RSA-2048 pair that can sign certificates, both keys
+// Active.
+func (s *session) certifyingPair() (string, string, bool) {
+	return s.keyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0,
+		kmipkit.CryptographicUsageMaskSign|kmipkit.CryptographicUsageMaskCertificateSign,
+		kmipkit.CryptographicUsageMaskVerify)
+}
+
+// certify is Certify of the public key publicID ("": the request says
+// which) with these attributes: the certificate.
+func (s *session) certify(step, publicID string, requestType kmipkit.CertificateRequestType,
+	certificateRequest []byte, attributes *kmipkit.Attributes) (string, bool) {
+	certified := &kmipkit.CertifyResponse{}
+	if !s.send(step, &kmipkit.CertifyRequest{
+		UniqueIdentifier:        kmipkit.TextID(publicID),
+		CertificateRequestType:  requestType,
+		CertificateRequestValue: certificateRequest,
+		Attributes:              attributes,
+	}, certified) {
+		return "", false
+	}
+	s.track(certified.UniqueIdentifier.Text)
+	return certified.UniqueIdentifier.Text, true
+}
+
+// selfSigned certifies a new RSA public key, self-signed, with the subject
+// in the form Cosmian KMS reads when --vendor cosmian.
+func (s *session) selfSigned(commonName string) (certificate, privateID, publicID string, ok bool) {
+	privateID, publicID, ok = s.certifyingPair()
+	if !ok {
+		return "", privateID, publicID, false
+	}
+	attributes := kmipkit.NewAttributes().
+		AddEnumeration(kmipkit.TagCertificateType, uint32(kmipkit.CertificateTypeX509))
+	if s.serverIs("cosmian") {
+		subject := cosmianSubject(commonName)
+		if subject == nil {
+			return "", privateID, publicID,
+				s.failWrong("the library has no tag for Cosmian's Certificate Attributes")
+		}
+		attributes.Add(subject)
+	} else {
+		addSubjectAttributes(attributes, commonName)
+	}
+	certificate, ok = s.certify("Certify", publicID, 0, nil, attributes)
+	return certificate, privateID, publicID, ok
+}
+
+// getCertificate is Get: the certificate id, and its parse (nil if the
+// object is not a certificate).
+func (s *session) getCertificate(id string) (*kmipkit.Item, x509, bool) {
+	object, ok := s.get(id)
+	if !ok {
+		return nil, nil, false
+	}
+	if object.Tag != kmipkit.TagCertificate {
+		return object, nil, true
+	}
+	parsed := s.localX509FromDER(childBytes(object, kmipkit.TagCertificateValue))
+	return object, parsed, s.localOK(parsed != nil)
+}
+
+func (s *session) expectCertificate(id, commonName string) bool {
+	object, parsed, ok := s.getCertificate(id)
+	if !ok {
+		return false
+	}
+	if parsed == nil {
+		return s.failWrong("Get returned a %s", describe(object))
+	}
+	subject := localSubject(parsed)
+	s.note("subject: %s", subject)
+	return s.ensure(strings.Contains(subject, commonName), "the subject %s does not have the common name %s",
+		subject, commonName)
+}
+
+func certifyKMIPSubject(s *session) bool {
+	_, publicID, ok := s.certifyingPair()
+	if !ok {
+		return false
+	}
+	commonName := s.newName()
+	attributes := kmipkit.NewAttributes().
+		AddEnumeration(kmipkit.TagCertificateType, uint32(kmipkit.CertificateTypeX509))
+	addSubjectAttributes(attributes, commonName)
+	certificate, ok := s.certify("Certify", publicID, 0, nil, attributes)
+	if !ok {
+		return false
+	}
+	return s.expectCertificate(certificate, commonName) &&
+		s.expectLink(certificate, kmipkit.LinkTypePublicKeyLink, publicID) &&
+		s.expectLink(publicID, kmipkit.LinkTypeCertificateLink, certificate)
+}
+
+func certifyCosmianSubject(s *session) bool {
+	commonName := s.newName()
+	certificate, _, publicID, ok := s.selfSigned(commonName)
+	if !ok {
+		return false
+	}
+	return s.expectCertificate(certificate, commonName) &&
+		s.expectLink(certificate, kmipkit.LinkTypePublicKeyLink, publicID) &&
+		s.expectLink(publicID, kmipkit.LinkTypeCertificateLink, certificate)
+}
+
+func certifyRequest(s *session) bool {
+	issuerName := s.newName()
+	issuerCertificate, issuerPrivate, _, ok := s.selfSigned(issuerName)
+	if !ok {
+		return false
+	}
+	commonName := s.newName()
+	request, ok := localCertificateRequest(localRSA(), commonName)
+	if !s.localOK(ok) {
+		return false
+	}
+	attributes := kmipkit.NewAttributes().Add(s.makeLink(kmipkit.LinkTypePrivateKeyLink, issuerPrivate))
+	certificate, ok := s.certify("Certify a certificate request", "", kmipkit.CertificateRequestTypePKCS10,
+		request, attributes)
+	if !ok {
+		return false
+	}
+	if !s.expectCertificate(certificate, commonName) {
+		return false
+	}
+	_, issued, ok := s.getCertificate(certificate)
+	if !ok {
+		return false
+	}
+	_, issuer, ok := s.getCertificate(issuerCertificate)
+	if !ok {
+		return false
+	}
+	if issued == nil || issuer == nil {
+		return s.failWrong("Get did not return certificates")
+	}
+	issuerKey := s.localX509PublicKey(issuer)
+	if !s.localOK(issuerKey != nil) {
+		return false
+	}
+	// 1: the signature is the issuer's; 0: it is not; less: it could not be
+	// checked.
+	verified := C.ops_x509_verify(issued, issuerKey)
+	if !s.localOK(verified >= 0) {
+		return false
+	}
+	return s.ensure(verified == 1, "the certificate is not signed by the issuer")
+}
+
+func reCertifySelfSigned(s *session) bool {
+	commonName := s.newName()
+	certificate, _, _, ok := s.selfSigned(commonName)
+	if !ok {
+		return false
+	}
+	// Whether the server activates certificates or not does not matter.
+	if !s.activate(certificate) {
+		s.forgive()
+	}
+	answer := &kmipkit.ReCertifyResponse{}
+	if !s.send("Re-certify", &kmipkit.ReCertifyRequest{UniqueIdentifier: kmipkit.TextID(certificate)}, answer) {
+		return false
+	}
+	renewed := answer.UniqueIdentifier.Text
+	s.track(renewed)
+	if !s.ensure(renewed != certificate, "Re-certify returned the same Unique Identifier") {
+		return false
+	}
+	return s.expectCertificate(renewed, commonName) &&
+		s.expectLink(renewed, kmipkit.LinkTypeReplacedObjectLink, certificate) &&
+		s.expectLink(certificate, kmipkit.LinkTypeReplacementObjectLink, renewed)
+}
+
+// validate is Validate, and what the server must say of a valid
+// self-signed certificate.
+func (s *session) validate(request *kmipkit.ValidateRequest) bool {
+	answer := &kmipkit.ValidateResponse{}
+	if !s.send("Validate", request, answer) {
+		return false
+	}
+	indicator := enumName(kmipkit.TagValidityIndicator, uint32(answer.ValidityIndicator))
+	s.note("Validity Indicator: %s", indicator)
+	return s.ensure(answer.ValidityIndicator == kmipkit.ValidityIndicatorValid,
+		"a valid self-signed certificate is %s", indicator)
+}
+
+func validateInRequest(s *session) bool {
+	der, ok := localCertificate(localEC("prime256v1"), "kmipkit-interop-validate")
+	if !s.localOK(ok) {
+		return false
+	}
+	certificate := kmipkit.Structure(kmipkit.TagCertificate,
+		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
+		kmipkit.ByteString(kmipkit.TagCertificateValue, der))
+	return s.validate(&kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}})
+}
+
+func validateOnServer(s *session) bool {
+	commonName := s.newName()
+	certificate, _, _, ok := s.selfSigned(commonName)
+	if !ok {
+		return false
+	}
+	return s.validate(&kmipkit.ValidateRequest{UniqueIdentifiers: []kmipkit.ID{kmipkit.TextID(certificate)}})
+}
+
+func certificates(s *session) {
+	s.check(areaOperation, "Certify", "a public key, subject as KMIP attributes",
+		"Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate "+
+			"Subject CN, O, C); Get; parse the certificate",
+		certifyKMIPSubject)
+	// What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`).
+	if s.serverIs("cosmian") {
+		s.check(areaOperation, "Certify",
+			"a public key, subject in Cosmian's Certificate Attributes structure",
+			"Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with "+
+				"Cosmian's extension tag); Get; parse the certificate",
+			certifyCosmianSubject)
+	}
+	s.check(areaOperation, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
+		"Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate "+
+			"Request Value; Link to the issuer's private key); Get; verify the signature with the "+
+			"issuer's certificate",
+		certifyRequest)
+
+	s.check(areaOperation, "Re-certify", "a self-signed certificate",
+		"Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)", reCertifySelfSigned)
+
+	s.check(areaOperation, "Validate", "a certificate in the request",
+		"Validate (Certificate: self-signed, made here)", validateInRequest)
+	s.check(areaOperation, "Validate", "a certificate on the server",
+		"Certify (self-signed); Validate (Unique Identifier)", validateOnServer)
+}
+
+// ---- Create Split Key, Join Split Key ------------------------------------------------
+
+// splitMethod is a way of splitting a key, and into how many parts the
+// checks split.
+type splitMethod struct {
+	method    kmipkit.SplitKeyMethod
+	label     string
+	parts     int32
+	threshold int32
+}
+
+// XOR needs every part.
+var splitMethods = []splitMethod{
+	{kmipkit.SplitKeyMethodXOR, "XOR", 3, 3},
+	{kmipkit.SplitKeyMethodPolynomialSharingGF2_8, "Polynomial Sharing GF(2^8)", 5, 3},
+	{kmipkit.SplitKeyMethodPolynomialSharingGF2_16, "Polynomial Sharing GF(2^16)", 5, 3},
+	{kmipkit.SplitKeyMethodPolynomialSharingPrimeField, "Polynomial Sharing Prime Field", 5, 3},
+}
+
+// createSplitKey is Create Split Key: AES-256 parts of a new key, or of the
+// key of ("": a new one).
+func (s *session) createSplitKey(how splitMethod, of string) ([]kmipkit.ID, bool) {
+	attributes := aes256Attributes().AddName(s.newName(), 0)
+	created := &kmipkit.CreateSplitKeyResponse{}
+	if !s.send("Create Split Key", &kmipkit.CreateSplitKeyRequest{
+		ObjectType:        kmipkit.ObjectTypeSplitKey,
+		UniqueIdentifier:  kmipkit.TextID(of),
+		SplitKeyParts:     how.parts,
+		SplitKeyThreshold: how.threshold,
+		SplitKeyMethod:    how.method,
+		Attributes:        attributes,
+	}, created) {
+		return nil, false
+	}
+	for _, id := range created.UniqueIdentifiers {
+		s.track(id.Text)
+	}
+	return created.UniqueIdentifiers, true
+}
+
+func createSplitKeyNew(how splitMethod) checkBody {
+	return func(s *session) bool {
+		ids, ok := s.createSplitKey(how, "")
+		if !ok {
+			return false
+		}
+		if !s.ensure(len(ids) == int(how.parts), "the server returned %d identifiers for %d parts", len(ids),
+			how.parts) {
+			return false
+		}
+		splitKey := kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSplitKey)
+		for i, id := range ids {
+			found, ok := s.attribute(id.Text, kmipkit.TagObjectType)
+			if !ok {
+				return false
+			}
+			if !s.ensure(itemEqual(found, splitKey), "the Object Type of part %d is %s", i+1, maybeLine(found)) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func getSplitKeyParts(how splitMethod) checkBody {
+	return func(s *session) bool {
+		ids, ok := s.createSplitKey(how, "")
+		if !ok {
+			return false
+		}
+		for i, id := range ids {
+			object, ok := s.get(id.Text)
+			if !ok {
+				return false
+			}
+			if object.Tag != kmipkit.TagSplitKey {
+				return s.failWrong("part %d is a %s", i+1, describe(object))
+			}
+			parts, _ := object.Child(kmipkit.TagSplitKeyParts).AsInteger()
+			threshold, _ := object.Child(kmipkit.TagSplitKeyThreshold).AsInteger()
+			if !s.ensure(parts == how.parts && threshold == how.threshold, "part %d says %d parts, threshold %d",
+				i+1, parts, threshold) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+func joinSplitKey(how splitMethod) checkBody {
+	return func(s *session) bool {
+		material := kitBytes(13, 32)
+		original, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+		if !ok {
+			return false
+		}
+		ids, ok := s.createSplitKey(how, original)
+		if !ok {
+			return false
+		}
+		// The last parts, the last one first: as many as the threshold.
+		count := min(int(how.threshold), len(ids))
+		chosen := make([]kmipkit.ID, count)
+		for i := range chosen {
+			chosen[i] = ids[len(ids)-1-i]
+		}
+		joined := &kmipkit.JoinSplitKeyResponse{}
+		if !s.send("Join Split Key", &kmipkit.JoinSplitKeyRequest{
+			ObjectType:        kmipkit.ObjectTypeSymmetricKey,
+			UniqueIdentifiers: chosen,
+			Attributes:        aes256Attributes(),
+		}, joined) {
+			return false
+		}
+		s.track(joined.UniqueIdentifier.Text)
+		key, ok := s.getBytes(joined.UniqueIdentifier.Text)
+		if !ok {
+			return false
+		}
+		return s.ensure(bytesEqual(key, material), "the joined key is not the key that was split")
+	}
+}
+
+func splitKeys(s *session) {
+	for _, how := range splitMethods {
+		s.check(areaOperation, "Create Split Key", fmt.Sprintf("a new key, %s", how.label),
+			fmt.Sprintf("Create Split Key (%d parts, threshold %d, %s, AES-256); Get "+
+				"Attributes (Object Type) of each part", how.parts, how.threshold, how.label),
+			createSplitKeyNew(how))
+		if how.method == kmipkit.SplitKeyMethodXOR {
+			s.check(areaObjectType, "Split Key", "Get a part that Create Split Key made",
+				"Create Split Key (3 parts, XOR, AES-256); Get each part", getSplitKeyParts(how))
+		}
+		s.check(areaOperation, "Join Split Key",
+			fmt.Sprintf("the threshold of the parts of an existing key, %s", how.label),
+			fmt.Sprintf("Register (AES-256); Create Split Key (of that key, %d parts, "+
+				"threshold %d, %s); Join Split Key (%d parts); Get; compare",
+				how.parts, how.threshold, how.label, how.threshold),
+			joinSplitKey(how))
+	}
+}
+
+// ---- Login, Logout, constraints, defaults -------------------------------------------
+
+// ticketCredential is the Credential that is a Ticket.
+func ticketCredential(ticket *kmipkit.Item) *kmipkit.Item {
+	value := kmipkit.Structure(kmipkit.TagCredentialValue)
+	if ticket != nil {
+		value.Add(ticket.Clone())
+	}
+	return kmipkit.Structure(kmipkit.TagCredential,
+		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeTicket),
+		value)
+}
+
+// queryWithTicket is Query (Query Server Information), under the step name
+// the Rust verifier gives it once the ticket is the credential.
+func (s *session) queryWithTicket() bool {
+	_, ok := s.query("Query with the ticket", kmipkit.QueryFunctionQueryServerInformation)
+	return ok
+}
+
+// logout is Logout.
+func (s *session) logout(ticket *kmipkit.Item) bool {
+	return s.send("Logout", &kmipkit.LogoutRequest{Ticket: ticket}, &kmipkit.LogoutResponse{})
+}
+
+func loginTicket(s *session) bool {
+	answer := &kmipkit.LoginResponse{}
+	if !s.send("Login", &kmipkit.LoginRequest{
+		LeaseTime:    kmipkit.Interval(kmipkit.TagLeaseTime, 60),
+		RequestCount: ptr[int32](5),
+	}, answer) {
+		return false
+	}
+	// A copy: the ticket outlives the connection it came on.
+	ticket := answer.Ticket.Clone()
+	s.note("ticket of %d bytes", len(childBytes(ticket, kmipkit.TagTicketValue)))
+	if !s.withCredential(ticketCredential(ticket)) {
+		return false
+	}
+	worked := s.queryWithTicket()
+	s.reconnect()
+	// Whether Logout works is another check's business.
+	if !s.logout(ticket) && worked {
+		s.forgive()
+	}
+	return worked
+}
+
+func logoutTicket(s *session) bool {
+	answer := &kmipkit.LoginResponse{}
+	if !s.send("Login", &kmipkit.LoginRequest{}, answer) {
+		return false
+	}
+	ticket := answer.Ticket.Clone()
+	if !s.logout(ticket) || !s.withCredential(ticketCredential(ticket)) {
+		return false
+	}
+	worked := s.queryWithTicket()
+	s.reconnect()
+	if worked {
+		return s.failWrong("the ticket still works after Logout")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("after Logout the ticket is refused with %s", s.refusalReason())
+	s.forgive()
+	return true
+}
+
+func delegatedLogin(s *session) bool {
+	// Rights: one Right, over the operation Get.
+	rights := kmipkit.Structure(kmipkit.TagRights,
+		kmipkit.Structure(kmipkit.TagRight,
+			kmipkit.Structure(kmipkit.TagOperations,
+				kmipkit.Enumeration(kmipkit.TagOperation, kmipkit.OperationGet))))
+	return s.send("Delegated Login", &kmipkit.DelegatedLoginRequest{Rights: rights},
+		&kmipkit.DelegatedLoginResponse{})
+}
+
+// setConstraints is Set Constraints; nil clears them.
+func (s *session) setConstraints(step string, constraints *kmipkit.Item) bool {
+	return s.send(step, &kmipkit.SetConstraintsRequest{Constraints: constraints},
+		&kmipkit.SetConstraintsResponse{})
+}
+
+// getConstraints is Get Constraints.
+func (s *session) getConstraints() (*kmipkit.Item, bool) {
+	answer := &kmipkit.GetConstraintsResponse{}
+	if !s.send("Get Constraints", &kmipkit.GetConstraintsRequest{}, answer) {
+		return nil, false
+	}
+	return answer.Constraints, true
+}
+
+// noConstraints reports whether a server with these Constraints has none.
+func noConstraints(constraints *kmipkit.Item) bool {
+	return constraints == nil || len(constraints.Items) == 0
+}
+
+func setConstraintsAndClear(s *session) bool {
+	objectTypes := []kmipkit.ObjectType{
+		kmipkit.ObjectTypeCertificate, kmipkit.ObjectTypeSymmetricKey,
+		kmipkit.ObjectTypePublicKey, kmipkit.ObjectTypePrivateKey,
+		kmipkit.ObjectTypeSplitKey, kmipkit.ObjectTypeSecretData,
+		kmipkit.ObjectTypeOpaqueObject, kmipkit.ObjectTypePGPKey,
+		kmipkit.ObjectTypeCertificateRequest,
+	}
+	types := kmipkit.Structure(kmipkit.TagObjectTypes)
+	for _, objectType := range objectTypes {
+		types.Add(kmipkit.Enumeration(kmipkit.TagObjectType, objectType))
+	}
+	constraints := kmipkit.Structure(kmipkit.TagConstraints, kmipkit.Structure(kmipkit.TagConstraint, types))
+
+	if !s.setConstraints("Set Constraints", constraints) {
+		return false
+	}
+	set, got := s.getConstraints()
+	// Whatever happened, the server must not keep the constraints.
+	cleared := s.setConstraints("Set Constraints (none)", nil)
+	if !got || !cleared {
+		// The first of the two failures is the one the session recorded.
+		return false
+	}
+	if !s.ensure(itemEqual(set, constraints), "Get Constraints returned %s", maybeLine(set)) {
+		return false
+	}
+	none, ok := s.getConstraints()
+	if !ok {
+		return false
+	}
+	return s.ensure(noConstraints(none), "after clearing, Get Constraints returned %s", maybeLine(none))
+}
+
+func getNoConstraints(s *session) bool {
+	none, ok := s.getConstraints()
+	if !ok {
+		return false
+	}
+	return s.ensure(noConstraints(none), "Get Constraints returned %s", maybeLine(none))
+}
+
+// setDefaults is Set Defaults; nil returns the server to its own.
+func (s *session) setDefaults(step string, defaults *kmipkit.Item) bool {
+	return s.send(step, &kmipkit.SetDefaultsRequest{DefaultsInformation: defaults},
+		&kmipkit.SetDefaultsResponse{})
+}
+
+func setDefaultLength(s *session) bool {
+	defaults := kmipkit.Structure(kmipkit.TagDefaultsInformation,
+		kmipkit.Structure(kmipkit.TagObjectDefaults,
+			kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey),
+			kmipkit.Structure(kmipkit.TagAttributes, kmipkit.Integer(kmipkit.TagCryptographicLength, 256))))
+
+	if !s.setDefaults("Set Defaults", defaults) {
+		return false
+	}
+	// Back to the server's own; if it cannot, the check still passed.
+	if !s.setDefaults("Set Defaults (none)", nil) {
+		s.forgive()
+	}
+	return true
+}
+
+func sessions(s *session) {
+	s.check(areaOperation, "Login", "a ticket that authenticates later requests",
+		"Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential", loginTicket)
+	s.also(areaBaseObject, "Credential")
+	s.check(areaOperation, "Logout", "the ticket stops working",
+		"Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)", logoutTicket)
+	s.check(areaOperation, "Delegated Login", "rights over one operation",
+		"Delegated Login (Rights: Operations [Get])", delegatedLogin)
+
+	s.check(areaOperation, "Set Constraints", "a constraint every object of this suite satisfies, then none",
+		"Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "+
+			"Get Constraints",
+		setConstraintsAndClear)
+	s.check(areaOperation, "Get Constraints", "with no constraints set", "Get Constraints", getNoConstraints)
+
+	s.check(areaOperation, "Set Defaults", "a default Cryptographic Length for symmetric keys",
+		"Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults "+
+			"(none)",
+		setDefaultLength)
+}
+
+// ---- Operations the server is expected to refuse --------------------------------------
+
+func archiveActive(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	return s.send("Archive", &kmipkit.ArchiveRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.ArchiveResponse{})
+}
+
+func recoverKey(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	return s.send("Recover", &kmipkit.RecoverRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.RecoverResponse{})
+}
+
+func obtainLease(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	return s.send("Obtain Lease", &kmipkit.ObtainLeaseRequest{UniqueIdentifier: kmipkit.TextID(id)},
+		&kmipkit.ObtainLeaseResponse{})
+}
+
+func getUsageAllocation(s *session) bool {
+	// Usage Limits: 1000 objects in total, no count.
+	limits := kmipkit.Structure(kmipkit.TagUsageLimits,
+		kmipkit.LongInteger(kmipkit.TagUsageLimitsTotal, 1000),
+		kmipkit.Enumeration(kmipkit.TagUsageLimitsUnit, kmipkit.UsageLimitsUnitObject))
+	id, ok := s.createAESNamed(256, "", limits)
+	if !ok {
+		return false
+	}
+	return s.send("Get Usage Allocation", &kmipkit.GetUsageAllocationRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		UsageLimitsCount: 10,
+	}, &kmipkit.GetUsageAllocationResponse{})
+}
+
+func cancelUnknown(s *session) bool {
+	return s.send("Cancel", &kmipkit.CancelRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
+		&kmipkit.CancelResponse{})
+}
+
+func pollUnknown(s *session) bool {
+	return s.send("Poll", &kmipkit.PollRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
+		&kmipkit.PollResponse{})
+}
+
+func processUnknown(s *session) bool {
+	return s.send("Process", &kmipkit.ProcessRequest{AsynchronousCorrelationValue: kitBytes(14, 8)},
+		&kmipkit.ProcessResponse{})
+}
+
+func queryAsynchronousRequests(s *session) bool {
+	return s.send("Query Asynchronous Requests", &kmipkit.QueryAsynchronousRequestsRequest{},
+		&kmipkit.QueryAsynchronousRequestsResponse{})
+}
+
+func notifyFromClient(s *session) bool {
+	return s.send("Notify", &kmipkit.NotifyRequest{
+		UniqueIdentifier: kmipkit.TextID("kmipkit-interop-notify"),
+		Attributes:       kmipkit.NewAttributes().AddEnumeration(kmipkit.TagState, uint32(kmipkit.StateActive)),
+	}, &kmipkit.NotifyResponse{})
+}
+
+func putFromClient(s *session) bool {
+	return s.send("Put", &kmipkit.PutRequest{
+		UniqueIdentifier: kmipkit.TextID("kmipkit-interop-put"),
+		PutFunction:      kmipkit.PutFunctionNew,
+		Object:           kitSymmetricKey(kitBytes(15, 16), kmipkit.CryptographicAlgorithmAES, 128),
+	}, &kmipkit.PutResponse{})
+}
+
+func setEndpointRole(s *session) bool {
+	agreed := s.send("Set Endpoint Role", &kmipkit.SetEndpointRoleRequest{EndpointRole: kmipkit.EndpointRoleServer},
+		&kmipkit.SetEndpointRoleResponse{})
+	// If the server agreed, the connection is now the other way round.
+	s.reconnect()
+	return agreed
+}
+
+func pkcs11Initialize(s *session) bool {
+	// The number the PKCS#11 profile gives C_Initialize: not a value of
+	// KMIP, so the binding has no constant for it.
+	const cInitialize = 1
+	return s.send("PKCS#11", &kmipkit.Pkcs11Request{Function: cInitialize}, &kmipkit.Pkcs11Response{})
+}
+
+func interopBegin(s *session) bool {
+	return s.send("Interop", &kmipkit.InteropRequest{
+		InteropFunction:   kmipkit.InteropFunctionBegin,
+		InteropIdentifier: "kmipkit-interop",
+	}, &kmipkit.InteropResponse{})
+}
+
+func reProvision(s *session) bool {
+	der, ok := localCertificateRequest(localRSA(), "kmipkit-interop-client")
+	if !s.localOK(ok) {
+		return false
+	}
+	certificateRequest := kmipkit.Structure(kmipkit.TagCertificateRequest,
+		kmipkit.Enumeration(kmipkit.TagCertificateRequestType, kmipkit.CertificateRequestTypePKCS10),
+		kmipkit.ByteString(kmipkit.TagCertificateRequestValue, der))
+	return s.send("Re-Provision", &kmipkit.ReProvisionRequest{CertificateRequest: certificateRequest},
+		&kmipkit.ReProvisionResponse{})
+}
+
+func unsupported(s *session) {
+	s.check(areaOperation, "Archive", "an Active key", "Create; Archive", archiveActive)
+	s.check(areaOperation, "Recover", "a key", "Create; Recover", recoverKey)
+	s.check(areaOperation, "Obtain Lease", "a key", "Create; Obtain Lease", obtainLease)
+	s.check(areaOperation, "Get Usage Allocation", "a key with Usage Limits",
+		"Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", getUsageAllocation)
+	s.check(areaOperation, "Cancel", "an unknown Asynchronous Correlation Value",
+		"Cancel (Asynchronous Correlation Value: 8 bytes)", cancelUnknown)
+	s.check(areaOperation, "Poll", "an unknown Asynchronous Correlation Value",
+		"Poll (Asynchronous Correlation Value: 8 bytes)", pollUnknown)
+	s.check(areaOperation, "Process", "an unknown Asynchronous Correlation Value",
+		"Process (Asynchronous Correlation Value: 8 bytes)", processUnknown)
+	s.check(areaOperation, "Query Asynchronous Requests", "all requests",
+		"Query Asynchronous Requests with no filter", queryAsynchronousRequests)
+	s.check(areaOperation, "Notify", "sent by the client",
+		"Notify (Unique Identifier, Attributes: State) as a client request", notifyFromClient)
+	s.check(areaOperation, "Put", "sent by the client",
+		"Put (Unique Identifier, Put Function New, a Symmetric Key) as a client request", putFromClient)
+	s.check(areaOperation, "Set Endpoint Role", "the client asks to be the server",
+		"Set Endpoint Role (Server)", setEndpointRole)
+	s.check(areaOperation, "PKCS#11", "C_Initialize", "PKCS#11 (Function 1, C_Initialize)", pkcs11Initialize)
+	s.check(areaOperation, "Interop", "Begin", "Interop (Begin, an identifier)", interopBegin)
+	s.check(areaOperation, "Re-Provision", "with a certificate request",
+		"Re-Provision (Certificate Request: PKCS#10)", reProvision)
+}
+
+// checksOperations runs the checks of every operation.
+func checksOperations(s *session) {
+	discovery(s)
+	lifeCycle(s)
+	storing(s)
+	attributeOperations(s)
+	cryptography(s)
+	keyDerivationAndRotation(s)
+	certificates(s)
+	splitKeys(s)
+	sessions(s)
+	unsupported(s)
+}

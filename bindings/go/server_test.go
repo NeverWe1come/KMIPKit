@@ -1,0 +1,152 @@
+package kmipkit_test
+
+// The tests start the fake servers of the Rust tests (testserver/, the
+// ones the C ABI is tested against) on the loopback interface. They need
+// cargo to build it, or KMIPKIT_TEST_SERVER naming a built one; without
+// either, the tests that need a server are skipped and the others run.
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// testServer is the running fake server.
+type testServer struct {
+	tlsPort, httpsPort uint16
+	dir                string
+	mu                 sync.Mutex
+	in                 io.WriteCloser
+	out                *bufio.Reader
+	cmd                *exec.Cmd
+}
+
+var (
+	server     *testServer
+	serverWhy  string
+	serverOnce sync.Once
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if server != nil {
+		if stored := server.stored(); stored != 0 && code == 0 {
+			fmt.Fprintf(os.Stderr, "the tests left %d object(s) on the fake server\n", stored)
+			code = 1
+		}
+		server.in.Close()
+		_ = server.cmd.Wait()
+		os.RemoveAll(server.dir)
+	}
+	os.Exit(code)
+}
+
+// needServer starts the server the first time it is needed, or skips the
+// test if it cannot be.
+func needServer(t *testing.T) *testServer {
+	t.Helper()
+	serverOnce.Do(func() { server, serverWhy = startServer() })
+	if server == nil {
+		t.Skip("no fake server: " + serverWhy)
+	}
+	return server
+}
+
+func startServer() (*testServer, string) {
+	dir, err := os.MkdirTemp("", "kmipkit-go-test")
+	if err != nil {
+		return nil, err.Error()
+	}
+	var cmd *exec.Cmd
+	if built := os.Getenv("KMIPKIT_TEST_SERVER"); built != "" {
+		cmd = exec.Command(built, dir)
+	} else {
+		cargo, err := exec.LookPath("cargo")
+		if err != nil {
+			return nil, "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+		}
+		cmd = exec.Command(cargo, "run", "--quiet", "--locked", "--manifest-path",
+			filepath.Join("testserver", "Cargo.toml"), "--", dir)
+	}
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err.Error()
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err.Error()
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err.Error()
+	}
+	out := bufio.NewReader(stdout)
+	line, err := out.ReadString('\n')
+	fields := strings.Fields(line)
+	if err != nil || len(fields) != 3 || fields[0] != "ready" {
+		_ = cmd.Process.Kill()
+		return nil, fmt.Sprintf("the fake server did not start: %q %v", line, err)
+	}
+	tlsPort, _ := strconv.Atoi(fields[1])
+	httpsPort, _ := strconv.Atoi(fields[2])
+	return &testServer{
+		tlsPort:   uint16(tlsPort),
+		httpsPort: uint16(httpsPort),
+		dir:       dir,
+		in:        in,
+		out:       out,
+		cmd:       cmd,
+	}, ""
+}
+
+// stored is how many objects the TLS server holds.
+func (s *testServer) stored() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := io.WriteString(s.in, "stored?\n"); err != nil {
+		return -1
+	}
+	line, err := s.out.ReadString('\n')
+	if err != nil {
+		return -1
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "stored ")))
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+func (s *testServer) file(name string) string { return filepath.Join(s.dir, name) }
+
+// options are those of the TLS server, KMIP 2.1.
+func (s *testServer) options() *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:            "localhost",
+		Port:            s.tlsPort,
+		CAFile:          s.file("ca.pem"),
+		CertificateFile: s.file("client.pem"),
+		KeyFile:         s.file("client.key"),
+		Timeout:         10 * time.Second,
+	}
+}
+
+func (s *testServer) connect(t *testing.T, options *kmipkit.Options) *kmipkit.Client {
+	t.Helper()
+	client, err := kmipkit.Connect(options)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { client.Close() })
+	return client
+}

@@ -1,0 +1,207 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+
+import io.github.kmipkit.spec.ResultReason;
+import java.lang.foreign.MemorySegment;
+import java.util.function.Consumer;
+
+/**
+ * What a client answers when the server sends it requests
+ * ({@code kmip_handler} in C): after {@link Client#serve}, on a
+ * {@link Connection} a server opened, or message by message with
+ * {@link Kmip#respond}.
+ *
+ * <pre>{@code
+ * Handler handler = new Handler()
+ *     .onPut(put -> store(put.uniqueIdentifier(), put.object()))
+ *     .onNotify(notify -> System.out.println(notify.uniqueIdentifier()));
+ * }</pre>
+ *
+ * <p>A function that returns accepts the request; one that throws a
+ * {@link KmipRefusal} refuses it with its reason, and one that throws anything
+ * else refuses it as a General Failure. What is not set is answered as the
+ * library does without a handler: a Put or a Notify is refused as not
+ * supported, a Query receives the library's answer. Set the functions before
+ * serving; then the handler can serve several connections at once, with the
+ * functions called from each.
+ */
+@SuppressWarnings("restricted")
+public final class Handler {
+    private static final long USER = Layouts.offset(Structs.KMIP_HANDLER, "user");
+    private static final long ON_PUT = Layouts.offset(Structs.KMIP_HANDLER, "on_put");
+    private static final long ON_NOTIFY = Layouts.offset(Structs.KMIP_HANDLER, "on_notify");
+    private static final long ON_QUERY = Layouts.offset(Structs.KMIP_HANDLER, "on_query");
+
+    /** What answers a Query. */
+    @FunctionalInterface
+    public interface OnQuery {
+        /**
+         * The answer to a Query.
+         *
+         * @param request what the server asks
+         * @param version the version of KMIP of the message
+         * @param answer what the library would answer
+         * @return the answer: {@code answer}, or another
+         */
+        QueryResponse query(QueryRequest request, KmipVersion version, QueryResponse answer);
+    }
+
+    private volatile Consumer<PutRequest> onPut;
+    private volatile Consumer<NotifyRequest> onNotify;
+    private volatile OnQuery onQuery;
+
+    /** A handler that sets nothing: the library's answers. */
+    public Handler() {}
+
+    /**
+     * What to do with a <em>Put</em>: the server gives an object.
+     *
+     * @param onPut the function
+     * @return this handler
+     */
+    public Handler onPut(Consumer<PutRequest> onPut) {
+        this.onPut = onPut;
+        return this;
+    }
+
+    /**
+     * What to do with a <em>Notify</em>: the server tells of a change.
+     *
+     * @param onNotify the function
+     * @return this handler
+     */
+    public Handler onNotify(Consumer<NotifyRequest> onNotify) {
+        this.onNotify = onNotify;
+        return this;
+    }
+
+    /**
+     * What to answer to a <em>Query</em>: the server asks what the client
+     * supports.
+     *
+     * @param onQuery the function
+     * @return this handler
+     */
+    public Handler onQuery(OnQuery onQuery) {
+        this.onQuery = onQuery;
+        return this;
+    }
+
+    /** A call of the library that serves with a {@code kmip_handler}: its status. */
+    interface Serving {
+        int call(MemorySegment handler, MemorySegment how, MemorySegment error);
+    }
+
+    /** Serves with this handler through {@code serving}: how it ended. */
+    ServeEnd serve(Serving serving) {
+        return with((marshal, handler) -> {
+            MemorySegment how = marshal.allocate(JAVA_INT);
+            MemorySegment error = marshal.pointer();
+            KmipException.check(serving.call(handler, how, error), error);
+            return ServeEnd.of(how.get(JAVA_INT, 0));
+        });
+    }
+
+    /** Something done with this handler as a C structure. */
+    interface Use<T> {
+        T run(Marshal marshal, MemorySegment handler);
+    }
+
+    /**
+     * Runs {@code use} with the {@code kmip_handler} of this handler, valid
+     * until it returns.
+     */
+    <T> T with(Use<T> use) {
+        Session session = new Session(this);
+        MemorySegment user = Upcalls.register(session);
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment handler = marshal.allocate(Structs.KMIP_HANDLER);
+            handler.set(ADDRESS, USER, user);
+            handler.set(ADDRESS, ON_PUT, onPut == null ? MemorySegment.NULL : Upcalls.Handlers.PUT);
+            handler.set(ADDRESS, ON_NOTIFY, onNotify == null ? MemorySegment.NULL : Upcalls.Handlers.NOTIFY);
+            handler.set(ADDRESS, ON_QUERY, onQuery == null ? MemorySegment.NULL : Upcalls.Handlers.QUERY);
+            return use.run(marshal, handler);
+        } finally {
+            Upcalls.unregister(user);
+            session.release();
+        }
+    }
+
+    /**
+     * One use of the handler (a connection served, a message answered): what
+     * the library calls, and the memory of the last answer to a Query, which
+     * the library reads after the function returns.
+     */
+    static final class Session {
+        private final Handler handler;
+        private Marshal answered;
+
+        Session(Handler handler) {
+            this.handler = handler;
+        }
+
+        int put(MemorySegment request, MemorySegment refusal) {
+            Consumer<PutRequest> function = handler.onPut;
+            return answer(refusal, () ->
+                function.accept(PutRequest.fromNative(request.reinterpret(PutRequest.LAYOUT.byteSize()))));
+        }
+
+        int notify(MemorySegment request, MemorySegment refusal) {
+            Consumer<NotifyRequest> function = handler.onNotify;
+            return answer(refusal, () ->
+                function.accept(NotifyRequest.fromNative(request.reinterpret(NotifyRequest.LAYOUT.byteSize()))));
+        }
+
+        int query(MemorySegment request, int version, MemorySegment response, MemorySegment refusal) {
+            OnQuery function = handler.onQuery;
+            // The library has read the previous answer before asking again.
+            release();
+            return answer(refusal, () -> {
+                MemorySegment structure = response.reinterpret(QueryResponse.LAYOUT.byteSize());
+                QueryResponse library = QueryResponse.read(structure);
+                QueryResponse given = function.query(
+                    QueryRequest.fromNative(request.reinterpret(QueryRequest.LAYOUT.byteSize())),
+                    KmipVersion.of(version), library);
+                if (given != null && !given.equals(library)) {
+                    answered = new Marshal();
+                    given.write(answered, structure);
+                }
+            });
+        }
+
+        void release() {
+            if (answered != null) {
+                answered.close();
+                answered = null;
+            }
+        }
+    }
+
+    /** A request handled: 0, or the reason it was refused for. */
+    private static int answer(MemorySegment refusal, Runnable body) {
+        try {
+            body.run();
+            return 0;
+        } catch (KmipRefusal refused) {
+            setMessage(refusal, refused.getMessage());
+            return refused.resultReason();
+        } catch (Throwable failure) {
+            // Nothing may escape into C: the server learns that it failed.
+            setMessage(refusal, failure.toString());
+            return ResultReason.GENERAL_FAILURE;
+        }
+    }
+
+    private static void setMessage(MemorySegment refusal, String message) {
+        if (message == null) {
+            return;
+        }
+        try (Marshal marshal = new Marshal()) {
+            Native.kmip_refusal_set_message(refusal, marshal.cText(message));
+        } catch (Throwable ignored) {
+            // The refusal goes without its message.
+        }
+    }
+}

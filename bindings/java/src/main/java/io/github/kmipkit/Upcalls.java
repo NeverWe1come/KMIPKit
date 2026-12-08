@@ -1,0 +1,186 @@
+package io.github.kmipkit;
+
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * The functions of Java the library calls: one C function of each kind for
+ * the whole program, made once, and the Java object each call is for, found
+ * by the number the library passes back as its {@code user} argument.
+ *
+ * <p>Nothing thrown may cross back into C (it would end the program), so
+ * every one of them catches everything.
+ */
+@SuppressWarnings("restricted")
+final class Upcalls {
+    private static final AtomicLong NEXT = new AtomicLong(1);
+    private static final Map<Long, Object> TARGETS = new ConcurrentHashMap<>();
+
+    /** Whether the running thread is in a function the library called. */
+    private static final ThreadLocal<Boolean> INSIDE = ThreadLocal.withInitial(() -> false);
+
+    private Upcalls() {}
+
+    /** Gives {@code target} a number to pass to the library as {@code user}. */
+    static MemorySegment register(Object target) {
+        long id = NEXT.getAndIncrement();
+        TARGETS.put(id, target);
+        return MemorySegment.ofAddress(id);
+    }
+
+    static void unregister(MemorySegment user) {
+        TARGETS.remove(user.address());
+    }
+
+    static Object target(MemorySegment user) {
+        return TARGETS.get(user.address());
+    }
+
+    static boolean inside() {
+        return INSIDE.get();
+    }
+
+    /** Runs a function the library called, with nothing escaping it. */
+    static void guarded(Runnable body) {
+        boolean was = INSIDE.get();
+        INSIDE.set(true);
+        try {
+            body.run();
+        } catch (Throwable ignored) {
+            // Nowhere to report it: C cannot receive a Java exception. The
+            // functions that need to say something (a handler) catch theirs
+            // before this.
+        } finally {
+            INSIDE.set(was);
+        }
+    }
+
+    /**
+     * The same for a function that returns a reason: a handler's, which
+     * catches what its caller's code throws; what is left is a failure.
+     */
+    static int reason(java.util.function.IntSupplier body) {
+        boolean was = INSIDE.get();
+        INSIDE.set(true);
+        try {
+            return body.getAsInt();
+        } catch (Throwable failure) {
+            return io.github.kmipkit.spec.ResultReason.GENERAL_FAILURE;
+        } finally {
+            INSIDE.set(was);
+        }
+    }
+
+    private static MemorySegment stub(String name, FunctionDescriptor descriptor, Class<?> owner) {
+        try {
+            MethodHandle target = MethodHandles.lookup()
+                .findStatic(owner, name, descriptor.toMethodType());
+            return Library.upcall(target, descriptor);
+        } catch (ReflectiveOperationException missing) {
+            throw new IllegalStateException(missing);
+        }
+    }
+
+    /** The trace function: {@link Event}s to a {@code Consumer<Event>}. */
+    static final class Trace {
+        static final MemorySegment FUNCTION = stub("call", Native.KMIP_TRACE_FUNCTION, Trace.class);
+
+        private Trace() {}
+
+        @SuppressWarnings("unchecked")
+        static void call(MemorySegment user, MemorySegment event) {
+            guarded(() -> {
+                Object target = target(user);
+                if (target instanceof java.util.function.Consumer<?> trace) {
+                    ((java.util.function.Consumer<Event>) trace).accept(Event.read(event));
+                }
+            });
+        }
+    }
+
+    /** What the asynchronous pool calls when an answer arrives. */
+    interface Completion {
+        void complete(int status, MemorySegment response, MemorySegment error);
+    }
+
+    static final class Completions {
+        static final MemorySegment FUNCTION = stub("call", Native.KMIP_COMPLETION, Completions.class);
+        static final MemorySegment BATCH = stub("call", Native.KMIP_BATCH_COMPLETION, Completions.class);
+
+        private Completions() {}
+
+        static void call(MemorySegment user, int status, MemorySegment response, MemorySegment error) {
+            guarded(() -> {
+                Object target = TARGETS.remove(user.address());
+                if (target instanceof Completion completion) {
+                    completion.complete(status, response, error);
+                }
+            });
+        }
+    }
+
+    /** A transport of the caller ({@link Transport}). */
+    static final class Transports {
+        static final MemorySegment EXCHANGE =
+            stub("exchange", Native.KMIP_TRANSPORT_EXCHANGE, Transports.class);
+        static final MemorySegment CLOSE = stub("close", Native.KMIP_TRANSPORT_CLOSE, Transports.class);
+
+        private Transports() {}
+
+        static void exchange(MemorySegment user, MemorySegment request, long length, MemorySegment reply) {
+            guarded(() -> {
+                Transport transport = (Transport) target(user);
+                byte[] answer;
+                try {
+                    answer = transport.exchange(request.reinterpret(length).toArray(
+                        java.lang.foreign.ValueLayout.JAVA_BYTE));
+                } catch (Exception failure) {
+                    try (Marshal marshal = new Marshal()) {
+                        String message = failure.getMessage() != null ? failure.getMessage() : failure.toString();
+                        Native.kmip_reply_fail(reply, marshal.cText(message));
+                    }
+                    return;
+                }
+                try (Marshal marshal = new Marshal()) {
+                    Native.kmip_reply_set(reply, marshal.cBytes(answer), answer.length);
+                }
+            });
+        }
+
+        static void close(MemorySegment user) {
+            guarded(() -> {
+                Object target = TARGETS.remove(user.address());
+                if (target instanceof Transport transport) {
+                    transport.close();
+                }
+            });
+        }
+    }
+
+    /** The functions of a {@link Handler}. */
+    static final class Handlers {
+        static final MemorySegment PUT = stub("put", Native.KMIP_HANDLER_ON_PUT, Handlers.class);
+        static final MemorySegment NOTIFY = stub("notify", Native.KMIP_HANDLER_ON_NOTIFY, Handlers.class);
+        static final MemorySegment QUERY = stub("query", Native.KMIP_HANDLER_ON_QUERY, Handlers.class);
+
+        private Handlers() {}
+
+        static int put(MemorySegment user, MemorySegment request, MemorySegment refusal) {
+            return reason(() -> ((Handler.Session) target(user)).put(request, refusal));
+        }
+
+        static int notify(MemorySegment user, MemorySegment request, MemorySegment refusal) {
+            return reason(() -> ((Handler.Session) target(user)).notify(request, refusal));
+        }
+
+        static int query(MemorySegment user, MemorySegment request, int version, MemorySegment response,
+                         MemorySegment refusal) {
+            return reason(() -> ((Handler.Session) target(user)).query(request, version, response, refusal));
+        }
+    }
+}

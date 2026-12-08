@@ -1,0 +1,387 @@
+//go:build !kmipkit_no_async
+
+package kmipkit
+
+/*
+#include "kmipkit.h"
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"context"
+	"runtime"
+	"runtime/cgo"
+	"sync"
+	"unsafe"
+)
+
+// AsyncPool is connections to one server for requests that do not block a
+// thread each: they are given to the library, which advances all of them on
+// one thread of its own (a hundred requests in flight are one thread, not a
+// hundred), and each answer is handed back when it arrives.
+//
+// In Go, a goroutine that waits is cheap, so the pool is used as any other
+// sender: Send (and the methods named after the operations) waits for the
+// answer, and its context is honoured while it waits. Go starts a request
+// and returns at once, as net/rpc's Client.Go does: the Pending it returns
+// is sent on a channel when the answer arrives.
+//
+// A request is never taken back once given: a Send whose context ends
+// returns the context's error, and the request goes on; its answer is
+// dropped and its response left as it was.
+type AsyncPool struct {
+	operations
+	mu      sync.RWMutex
+	pool    *C.kmip_async_pool
+	trace   cgo.Handle
+	version Version
+	cleanup runtime.Cleanup
+}
+
+type asyncHeld struct {
+	pool  *C.kmip_async_pool
+	trace cgo.Handle
+}
+
+func (h asyncHeld) free() {
+	C.kmip_async_pool_free(h.pool)
+	deleteHandle(h.trace)
+}
+
+// NewAsyncPool is an asynchronous pool of at most size connections, with
+// its thread. The first connection is opened now, to agree with the server
+// on the version of KMIP: if the server cannot be reached, this fails.
+func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
+	a := newArena()
+	defer a.free()
+	c, trace := a.options(options)
+	if a.err != nil {
+		deleteHandle(trace)
+		return nil, a.err
+	}
+	var pool *C.kmip_async_pool
+	var failure *C.kmip_error
+	if status := C.kmip_async_pool_new(c, C.size_t(size), &pool, &failure); status != C.KMIP_STATUS_OK {
+		deleteHandle(trace)
+		return nil, newError(status, failure)
+	}
+	p := &AsyncPool{pool: pool, trace: trace, version: Version(C.kmip_async_pool_version(pool))}
+	p.operations.send = p.SendWith
+	p.cleanup = runtime.AddCleanup(p, asyncHeld.free, asyncHeld{pool, trace})
+	return p, nil
+}
+
+// Close waits until every request given has been answered and its Pending
+// delivered, closes the connections and stops the thread of the pool.
+// Closing twice does nothing.
+func (p *AsyncPool) Close() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pool == nil {
+		return nil
+	}
+	p.cleanup.Stop()
+	asyncHeld{p.pool, p.trace}.free()
+	p.pool = nil
+	return nil
+}
+
+// Version is the version of KMIP the pool speaks.
+func (p *AsyncPool) Version() Version { return p.version }
+
+// InFlight is how many requests are waiting for their answer.
+func (p *AsyncPool) InFlight() int {
+	return p.count(func(pool *C.kmip_async_pool) C.size_t { return C.kmip_async_pool_in_flight(pool) })
+}
+
+// Size is how many connections the pool may have open at once.
+func (p *AsyncPool) Size() int {
+	return p.count(func(pool *C.kmip_async_pool) C.size_t { return C.kmip_async_pool_size(pool) })
+}
+
+// Idle is how many connections are open and waiting to be used.
+func (p *AsyncPool) Idle() int {
+	return p.count(func(pool *C.kmip_async_pool) C.size_t { return C.kmip_async_pool_idle(pool) })
+}
+
+func (p *AsyncPool) count(f func(*C.kmip_async_pool) C.size_t) int {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.pool == nil {
+		return 0
+	}
+	return int(f(p.pool))
+}
+
+// with runs f with the C pool, which Close does not free meanwhile.
+func (p *AsyncPool) with(f func(pool *C.kmip_async_pool) error) error {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.pool == nil {
+		return errClosed("asynchronous pool")
+	}
+	return f(p.pool)
+}
+
+// Pending is a request given to an AsyncPool. When its answer arrives the
+// response is filled, Err is set, and the Pending is sent on Done.
+type Pending struct {
+	// Request is the request, or nil for a batch.
+	Request Request
+	// Response is the response to fill.
+	Response Response
+	// Results are the results of a batch.
+	Results *BatchResults
+	// Err is nil if the request succeeded.
+	Err error
+	// Done receives the Pending when it is answered.
+	Done chan *Pending
+
+	batch *sentBatch
+	// mu makes the answer and the abandonment of a Send whose context
+	// ended exclusive: an abandoned Pending's response is not written.
+	mu        sync.Mutex
+	abandoned bool
+}
+
+// complete writes the answer, unless the Pending was abandoned, and
+// delivers it.
+func (p *Pending) complete(write func()) {
+	p.mu.Lock()
+	if !p.abandoned {
+		func() {
+			defer func() {
+				if failure := recover(); failure != nil {
+					p.Err = argumentError("the answer could not be read: %v", failure)
+				}
+			}()
+			write()
+		}()
+	}
+	p.mu.Unlock()
+	// Done is buffered (Go asks for it): this does not block the thread of
+	// the pool.
+	select {
+	case p.Done <- p:
+	default:
+	}
+}
+
+func (p *Pending) abandon() {
+	p.mu.Lock()
+	p.abandoned = true
+	p.mu.Unlock()
+}
+
+func pendingChannel(done chan *Pending) chan *Pending {
+	if done == nil {
+		return make(chan *Pending, 1)
+	}
+	if cap(done) == 0 {
+		panic("kmipkit: the done channel of an asynchronous request is unbuffered")
+	}
+	return done
+}
+
+// Go sends the request without waiting and returns at once: when the
+// answer arrives, response is filled and the Pending is sent on done. done
+// must be buffered, with room for every request that shares it; nil gives
+// a new channel of one. The error is that of a request the library cannot
+// read, for which nothing is sent and done receives nothing.
+func (p *AsyncPool) Go(request Request, response Response, options *CallOptions, done chan *Pending) (*Pending, error) {
+	if err := check(nil, request, response); err != nil {
+		return nil, err
+	}
+	if response == nil {
+		response = NewResponse(request.Op())
+	}
+	pending := &Pending{Request: request, Response: response, Done: pendingChannel(done)}
+	err := p.with(func(pool *C.kmip_async_pool) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		handle := cgo.NewHandle(pending)
+		var failure *C.kmip_error
+		status := C.kmip_async_send_with(pool, C.uint32_t(request.Op()), r, call,
+			C.kmip_completion(C.kmipkit_go_completion), C.kmipkit_go_user(C.uintptr_t(handle)), &failure)
+		if status != C.KMIP_STATUS_OK {
+			// The completion function is never called then.
+			handle.Delete()
+			return newError(status, failure)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pending, nil
+}
+
+// wait waits for the Pending, or for the end of the context.
+func wait(ctx context.Context, pending *Pending) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-pending.Done:
+		return pending.Err
+	case <-ctx.Done():
+		pending.abandon()
+		return ctx.Err()
+	}
+}
+
+// Send sends the request through the pool and waits for the answer, or
+// for the end of the context (then the request goes on and its answer is
+// dropped).
+func (p *AsyncPool) Send(ctx context.Context, request Request, response Response) error {
+	return p.SendWith(ctx, request, response, nil)
+}
+
+// SendWith is Send with what a request is sent with besides its fields.
+func (p *AsyncPool) SendWith(ctx context.Context, request Request, response Response, options *CallOptions) error {
+	if err := check(ctx, request, response); err != nil {
+		return err
+	}
+	pending, err := p.Go(request, response, options, nil)
+	if err != nil {
+		return err
+	}
+	return wait(ctx, pending)
+}
+
+// GoBatch sends a batch without waiting; the Pending, with its Results, is
+// sent on done when the answer arrives, as for Go.
+func (p *AsyncPool) GoBatch(batch *Batch, done chan *Pending) (*Pending, error) {
+	if batch == nil {
+		return nil, argumentError("no batch")
+	}
+	pending := &Pending{Done: pendingChannel(done)}
+	err := p.with(func(pool *C.kmip_async_pool) error {
+		cBatch := C.kmip_async_batch_new(pool)
+		defer C.kmip_batch_free(cBatch)
+		a := newArena()
+		defer a.free()
+		sent, err := batch.fill(a, cBatch)
+		if err != nil {
+			return err
+		}
+		pending.batch = sent
+		handle := cgo.NewHandle(pending)
+		var failure *C.kmip_error
+		status := C.kmip_async_batch_send(pool, cBatch,
+			C.kmip_batch_completion(C.kmipkit_go_batch_completion), C.kmipkit_go_user(C.uintptr_t(handle)), &failure)
+		if status != C.KMIP_STATUS_OK {
+			handle.Delete()
+			return newError(status, failure)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pending, nil
+}
+
+// SendBatch sends a batch through the pool and waits for its results, or
+// for the end of the context.
+func (p *AsyncPool) SendBatch(ctx context.Context, batch *Batch) (*BatchResults, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	pending, err := p.GoBatch(batch, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := wait(ctx, pending); err != nil {
+		return nil, err
+	}
+	return pending.Results, nil
+}
+
+// ValidateRequest is Client.ValidateRequest for a request that would go
+// through the pool. It waits for a connection of the pool, without sending
+// anything on it.
+func (p *AsyncPool) ValidateRequest(request Request, options *CallOptions) error {
+	if err := check(nil, request, nil); err != nil {
+		return err
+	}
+	return p.with(func(pool *C.kmip_async_pool) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		var failure *C.kmip_error
+		if status := C.kmip_async_request_validate(pool, C.uint32_t(request.Op()), r, call, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		return nil
+	})
+}
+
+// PreviewRequest is Client.PreviewRequest for a request that would go through the pool,
+// with the same condition as ValidateRequest.
+func (p *AsyncPool) PreviewRequest(request Request, options *CallOptions) (string, error) {
+	if err := check(nil, request, nil); err != nil {
+		return "", err
+	}
+	var text string
+	err := p.with(func(pool *C.kmip_async_pool) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		var out *C.char
+		var failure *C.kmip_error
+		if status := C.kmip_async_request_preview(pool, C.uint32_t(request.Op()), r, call, &out, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		text = takeText(out)
+		return nil
+	})
+	return text, err
+}
+
+// The functions the thread of the pool calls (through shim.c) when an
+// answer arrives. What the library lends is read before they return.
+
+//export goCompletion
+func goCompletion(user C.uintptr_t, status C.kmip_status, response unsafe.Pointer, failure *C.kmip_error) {
+	handle := cgo.Handle(user)
+	pending := handle.Value().(*Pending)
+	handle.Delete()
+	pending.complete(func() {
+		if status != C.KMIP_STATUS_OK {
+			pending.Err = readError(status, failure)
+		} else if pending.Response != nil {
+			pending.Response.fromC(response)
+		}
+	})
+}
+
+//export goBatchCompletion
+func goBatchCompletion(user C.uintptr_t, status C.kmip_status, results *C.kmip_batch_results, failure *C.kmip_error) {
+	handle := cgo.Handle(user)
+	pending := handle.Value().(*Pending)
+	handle.Delete()
+	pending.complete(func() {
+		if status != C.KMIP_STATUS_OK {
+			pending.Err = readError(status, failure)
+			return
+		}
+		pending.Results = pending.batch.read(results)
+	})
+}

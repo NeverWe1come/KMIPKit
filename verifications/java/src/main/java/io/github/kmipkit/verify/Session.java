@@ -1,0 +1,346 @@
+package io.github.kmipkit.verify;
+
+import io.github.kmipkit.Call;
+import io.github.kmipkit.Client;
+import io.github.kmipkit.DestroyRequest;
+import io.github.kmipkit.ErrorKind;
+import io.github.kmipkit.Id;
+import io.github.kmipkit.Item;
+import io.github.kmipkit.KmipException;
+import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.Request;
+import io.github.kmipkit.Response;
+import io.github.kmipkit.RevokeRequest;
+import io.github.kmipkit.spec.RevocationReasonCode;
+import io.github.kmipkit.spec.Tag;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The machinery of the suite: a connection in one configuration, running one
+ * check without letting it stop the run, recording what happened, and
+ * cleaning up.
+ *
+ * <p>A check is a {@link Body} given to {@link #check}. Every step that can
+ * fail throws {@link Fail} with its outcome; the first one thrown out of the
+ * body is the one that counts. Whatever the body created and handed to
+ * {@link #track} is revoked and destroyed when the check ends.
+ */
+public final class Session {
+    /** The body of a check: returns if it passes, throws {@link Fail} if not. */
+    @FunctionalInterface
+    public interface Body {
+        void run(Session s) throws Fail;
+    }
+
+    private final Config config;
+    /** How the library behaves in the running attempt. */
+    private Way way = Way.STANDARD;
+    /** Null until a step needs it. */
+    private Client client;
+    private final List<Record> records = new ArrayList<>();
+    /** Objects to destroy when the check ends. */
+    private List<String> created = new ArrayList<>();
+    /** Of the running check. */
+    private List<String> notes = new ArrayList<>();
+    /** For names. */
+    private int counter;
+    /** Whether the last check ran (--only skips some). */
+    private boolean ran;
+    /** Objects that could not be destroyed. */
+    private final List<String> leftBehind = new ArrayList<>();
+
+    public Session(Config config) {
+        this.config = config;
+    }
+
+    public Config config() {
+        return config;
+    }
+
+    /** The KMIP version of the session. */
+    public KmipVersion version() {
+        return config.version();
+    }
+
+    /** How the library behaves in the running attempt. */
+    public Way way() {
+        return way;
+    }
+
+    /** The records of the checks that ran. */
+    public List<Record> records() {
+        return records;
+    }
+
+    /** The objects that could not be destroyed. */
+    public List<String> leftBehind() {
+        return leftBehind;
+    }
+
+    /**
+     * Whether --vendor says the server is this product ("cosmian"): the
+     * checks of what a product adds to KMIP run only against it.
+     */
+    public boolean serverIs(String product) {
+        String vendor = Options.option("vendor");
+        return vendor != null && vendor.equalsIgnoreCase(product);
+    }
+
+    /** The client, connecting first if there is no connection. */
+    public Client client() throws Fail {
+        if (client == null) {
+            try {
+                client = config.connect(way);
+            } catch (KmipException e) {
+                throw new Fail(Outcome.transport("connect", e.getMessage() != null ? e.getMessage() : "no details"));
+            }
+        }
+        return client;
+    }
+
+    private void dropClient() {
+        if (client != null) {
+            client.close();
+            client = null;
+        }
+    }
+
+    /** Forgets the connection, so that the next request opens a clean one. */
+    public void reconnect() {
+        dropClient();
+    }
+
+    /**
+     * Sends every request from now on with {@code credential} (a Credential
+     * structure) too, on a new connection that the next check does not
+     * inherit.
+     */
+    public void withCredential(Item credential) throws Fail {
+        dropClient();
+        Client c = client();
+        try {
+            c.addCredential(credential);
+        } catch (KmipException e) {
+            throw fail("Credential", e);
+        }
+    }
+
+    /**
+     * Sends one request and settles its result: the response if the server
+     * did it; else a {@link Fail} with {@code step} naming the request.
+     */
+    public <R extends Response> R go(String step, Request<R> request) throws Fail {
+        return go(step, request, null);
+    }
+
+    /** The same, with what {@code call} adds to the request (may be null). */
+    public <R extends Response> R go(String step, Request<R> request, Call call) throws Fail {
+        Client c = client();
+        try {
+            return c.send(request, call);
+        } catch (KmipException e) {
+            throw settle(step, e);
+        }
+    }
+
+    /**
+     * Sends one request and gives the payload of the response as the server
+     * sent it, unread (Client.sendRaw).
+     */
+    public Item goRaw(String step, Request<?> request, Call call) throws Fail {
+        Client c = client();
+        try {
+            return c.sendRaw(request, call);
+        } catch (KmipException e) {
+            throw settle(step, e);
+        }
+    }
+
+    /** What a failed request means; a connection that may be unusable is dropped. */
+    private Fail settle(String step, KmipException e) {
+        if (Outcome.isTransportFailure(e.kind())) {
+            dropClient();
+        }
+        return fail(step, e);
+    }
+
+    /**
+     * What a failed call means, for the checks that talk to the client
+     * themselves (batches). It does not drop the connection: call
+     * {@link #reconnect()} if {@code e.isConnectionFailure()}.
+     */
+    public static Fail fail(String step, KmipException e) {
+        return new Fail(Outcome.of(step, e));
+    }
+
+    /** Fails the check with {@code what} unless {@code condition} holds. */
+    public static void ensure(boolean condition, String what) throws Fail {
+        if (!condition) {
+            throw Fail.wrong(what);
+        }
+    }
+
+    /** The same, building the message only when it is needed. */
+    public static void ensure(boolean condition, java.util.function.Supplier<String> what) throws Fail {
+        if (!condition) {
+            throw Fail.wrong(what.get());
+        }
+    }
+
+    /** A name no other object of this run has: kmipkit-interop-PID-21TTLVTLS-N. */
+    public String name() {
+        String label = config.label().replace(" ", "").replace("/", "").replace(".", "");
+        counter++;
+        return "kmipkit-interop-" + ProcessHandle.current().pid() + "-" + label + "-" + counter;
+    }
+
+    /** Remembers an object to destroy when the check ends. */
+    public void track(String id) {
+        if (id != null) {
+            created.add(id);
+        }
+    }
+
+    /** The same for an identifier of a response. */
+    public void track(Id id) {
+        if (id != null && id.text() != null) {
+            created.add(id.text());
+        }
+    }
+
+    /** Adds a fact to the record of the running check. */
+    public void note(String note) {
+        notes.add(note);
+    }
+
+    /** Destroys the objects of the check that just ended, whatever state they are in. */
+    private void cleanUp() {
+        List<String> objects = created;
+        created = new ArrayList<>();
+        if (objects.isEmpty()) {
+            return;
+        }
+        // A check may have left credentials on the connection, or broken it.
+        if (client == null) {
+            try {
+                client = config.connect(way);
+            } catch (KmipException e) {
+                client = null;
+                leftBehind.addAll(objects);
+                return;
+            }
+        }
+        Item reason = Item.structure(Tag.REVOCATION_REASON,
+            Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION));
+        for (int i = objects.size() - 1; i >= 0; i--) {
+            String id = objects.get(i);
+            // Only an active object needs revoking; the result does not matter.
+            try {
+                client.revoke(new RevokeRequest().uniqueIdentifier(id).revocationReason(reason));
+            } catch (KmipException e) {
+                // Not active, or gone already.
+            }
+            try {
+                client.destroy(new DestroyRequest().uniqueIdentifier(id));
+            } catch (KmipException e) {
+                if (e.kind() != ErrorKind.SERVER) {
+                    // A refusal means destroyed already, with its key pair or
+                    // by the check; anything else, that the object may still
+                    // be there.
+                    leftBehind.add(id);
+                    dropClient();
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Runs the body once and says how it went. */
+    private Outcome attempt(Body body) {
+        try {
+            body.run(this);
+            return Outcome.pass();
+        } catch (Fail f) {
+            return f.outcome();
+        } catch (KmipException e) {
+            // A call the body made outside go(): what it means, as for any other.
+            if (Outcome.isTransportFailure(e.kind())) {
+                dropClient();
+            }
+            return Outcome.of("a call of the check", e);
+        } catch (RuntimeException e) {
+            // A mistake in the suite, not in the server: said as plainly as possible.
+            return Outcome.wrong("the check stopped on " + e);
+        }
+    }
+
+    /**
+     * Runs one check and records its outcome; whatever it created is
+     * destroyed afterwards.
+     *
+     * <p>The check is tried the standard way. If it does not pass, it is
+     * tried again the flexible way, from the start and on a new connection:
+     * passing either way is passing (the record says which), and only failing
+     * both is failing.
+     *
+     * @param area the table
+     * @param row its row; --only skips the checks whose row does not contain it
+     * @param variant what is tried for that row
+     * @param sent the requests of the check, for the detail list
+     * @param body the check
+     */
+    public void check(Area area, String row, String variant, String sent, Body body) {
+        String only = Options.option("only");
+        ran = only == null || row.contains(only);
+        if (!ran) {
+            return;
+        }
+        notes = new ArrayList<>();
+        Outcome result = attempt(body);
+        // What the standard does not have in this version, no option adds.
+        if (!result.isPass() && result.kind() != Outcome.Kind.NOT_IN_VERSION) {
+            cleanUp();
+            List<String> standardNotes = notes;
+            notes = new ArrayList<>();
+            way = Way.FLEXIBLE;
+            dropClient();
+            Outcome flexible = attempt(body);
+            if (flexible.isPass()) {
+                result = Outcome.flexible(result);
+            } else {
+                notes = standardNotes;
+                if (!flexible.equals(result)) {
+                    note("the flexible way: " + flexible.text());
+                }
+            }
+            cleanUp();
+            way = Way.STANDARD;
+            dropClient();
+        }
+        if (Options.option("verbose") != null || !result.isPass()) {
+            System.out.println("[" + config.label() + "] " + row + " / " + variant + ": " + result.text());
+            System.out.flush();
+        }
+        records.add(new Record(area, row, variant, sent, config, result, notes));
+        notes = new ArrayList<>();
+        cleanUp();
+    }
+
+    /**
+     * Records, for another row, the outcome the last check had: one exchange
+     * can be the evidence for two tables.
+     */
+    public void also(Area area, String row) {
+        if (!ran || records.isEmpty()) {
+            return;
+        }
+        Record last = records.get(records.size() - 1);
+        records.add(new Record(area, row, last.variant(), last.sent(), last.config(), last.outcome(), last.notes()));
+    }
+
+    /** Closes the connection. */
+    public void close() {
+        dropClient();
+    }
+}

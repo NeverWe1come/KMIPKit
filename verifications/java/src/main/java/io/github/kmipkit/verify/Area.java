@@ -1,0 +1,20 @@
+package io.github.kmipkit.verify;
+
+/** The table of the report a check belongs to. */
+public enum Area {
+    OPERATION,
+    MESSAGE,
+    OBJECT_TYPE,
+    BASE_OBJECT,
+    TRANSPARENT_KEY,
+    KEY_FORMAT,
+    KEY_GENERATION,
+    KEY_PAIR,
+    ENCRYPTION,
+    SIGNATURE,
+    MAC,
+    HASH,
+    DERIVATION,
+    WRAPPING,
+    ATTRIBUTE
+}

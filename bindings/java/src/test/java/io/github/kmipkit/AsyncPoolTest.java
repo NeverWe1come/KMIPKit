@@ -1,0 +1,114 @@
+package io.github.kmipkit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.spec.UniqueIdentifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+
+/** Without waiting (tests/c/abi.c, test_async). */
+class AsyncPoolTest {
+    private static final int KEYS = 6;
+
+    @AfterAll
+    static void everythingCreatedWasDestroyed() {
+        assertEquals(0, TestServer.get().stored());
+    }
+
+    private static CreateRequest aesKey() {
+        return new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256));
+    }
+
+    @Test
+    void manyRequestsInFlight() throws Exception {
+        List<CompletableFuture<DestroyResponse>> destroyed = new ArrayList<>();
+        CompletableFuture<GetResponse> refused;
+        CompletableFuture<BatchResults> batched;
+        Receipt<CreateResponse> created;
+        Receipt<DestroyResponse> gone;
+        try (AsyncPool pool = AsyncPool.open(TestServer.get().options(), 3)) {
+            assertEquals(KmipVersion.V2_1, pool.version());
+            assertEquals(3, pool.size());
+            assertEquals(1, pool.idle());
+
+            // A request is checked and read before it goes through the pool, too.
+            GetRequest ask = new GetRequest().uniqueIdentifier("a-key");
+            pool.validateRequest(ask);
+            assertTrue(pool.previewRequest(ask).contains("a-key"));
+            KmipException notIn = assertThrows(KmipException.class,
+                () -> pool.validateRequest(new GetRequest().uniqueIdentifier(Id.name("a-key"))));
+            assertTrue(notIn.isNotInVersion());
+            assertEquals(1, pool.idle());
+
+            // A future may give the pool more to do.
+            for (int i = 0; i < KEYS; i++) {
+                destroyed.add(pool.create(aesKey()).thenCompose(response ->
+                    pool.destroy(new DestroyRequest().uniqueIdentifier(response.uniqueIdentifier()))));
+            }
+            refused = pool.get(new GetRequest().uniqueIdentifier("no-such-object"));
+
+            // A batch: create a key and destroy it, the second naming the first.
+            try (Batch batch = pool.batch()) {
+                created = batch.add(aesKey());
+                gone = batch.add(new DestroyRequest()
+                    .uniqueIdentifier(Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)));
+                batched = batch.sendAsync();
+            }
+            // The futures chained above complete before the pool is closed.
+            CompletableFuture.allOf(destroyed.toArray(CompletableFuture[]::new)).get(30, TimeUnit.SECONDS);
+        }
+        for (CompletableFuture<DestroyResponse> future : destroyed) {
+            assertTrue(future.isDone() && !future.isCompletedExceptionally());
+        }
+        // Closing the pool waited for every answer.
+        CompletionException failure = assertThrows(CompletionException.class, refused::join);
+        KmipException server = assertInstanceOf(KmipException.class, failure.getCause());
+        assertEquals(ErrorKind.SERVER, server.kind());
+        assertTrue(server.resultReason() != 0);
+        BatchResults results = batched.get(30, TimeUnit.SECONDS);
+        assertEquals(2, results.size());
+        assertEquals(results.get(created).uniqueIdentifier(), results.get(gone).uniqueIdentifier());
+    }
+
+    @Test
+    void aRequestTheLibraryCannotReadFailsTheFutureAtOnce() {
+        try (AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1)) {
+            CompletableFuture<GetResponse> wrong = pool.send(new GetRequest().uniqueIdentifier("x"),
+                new Call().asynchronous(77));
+            assertTrue(wrong.isCompletedExceptionally());
+            assertEquals(0, pool.inFlight());
+        }
+    }
+
+    @Test
+    void closingFromTheLibrarysThreadIsRefused() throws Exception {
+        AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1, Runnable::run);
+        try {
+            CompletableFuture<Throwable> closing = pool.get(new GetRequest().uniqueIdentifier("no-such-object"))
+                .handle((response, error) -> {
+                    try {
+                        pool.close();
+                        return null;
+                    } catch (IllegalStateException refused) {
+                        return refused;
+                    }
+                });
+            assertInstanceOf(IllegalStateException.class, closing.get(30, TimeUnit.SECONDS));
+        } finally {
+            pool.close();
+        }
+    }
+}

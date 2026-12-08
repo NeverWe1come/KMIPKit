@@ -1,0 +1,2038 @@
+package main
+
+// Managed objects, base objects, transparent key structures and key format
+// types. The counterpart of verifications/rust/src/checks/objects.rs and
+// verifications/c/checks_objects.c: the same checks, in the same order.
+
+/*
+#cgo pkg-config: libcrypto
+#include <stdlib.h>
+#include <openssl/core_names.h>
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
+// Why OpenSSL could not do the last thing asked of it. It is read in the
+// same call as the failure: the error queue belongs to a thread, and a
+// goroutine may run the next call on another one.
+static void ob_reason(char *reason, size_t size)
+{
+    unsigned long code = ERR_peek_last_error();
+    if (code != 0) {
+        ERR_error_string_n(code, reason, size);
+    }
+    ERR_clear_error();
+}
+
+// A private key in PKCS#8, PKCS#1 or ECPrivateKey: OpenSSL tells which.
+// NULL, with the reason, if OpenSSL cannot read it.
+static EVP_PKEY *ob_private_from_der(const unsigned char *der, size_t len, char *reason,
+                                     size_t size)
+{
+    const unsigned char *cursor = der;
+    EVP_PKEY *key = d2i_AutoPrivateKey(NULL, &cursor, (long)len);
+    if (key == NULL) {
+        ob_reason(reason, size);
+        return NULL;
+    }
+    ERR_clear_error();
+    return key;
+}
+
+// A public key in SubjectPublicKeyInfo or, if it is not, a PKCS#1
+// RSAPublicKey. NULL, with the reason, if OpenSSL cannot read it.
+static EVP_PKEY *ob_public_from_der(const unsigned char *der, size_t len, char *reason,
+                                    size_t size)
+{
+    const unsigned char *cursor = der;
+    EVP_PKEY *key = d2i_PUBKEY(NULL, &cursor, (long)len);
+    if (key == NULL) {
+        cursor = der;
+        key = d2i_PublicKey(EVP_PKEY_RSA, NULL, &cursor, (long)len);
+    }
+    if (key == NULL) {
+        ob_reason(reason, size);
+        return NULL;
+    }
+    ERR_clear_error();
+    return key;
+}
+
+// A new Diffie-Hellman key of the 2048-bit group with a 256-bit subgroup of
+// RFC 5114; NULL if OpenSSL cannot make it.
+static EVP_PKEY *ob_dh_key(void)
+{
+    EVP_PKEY *key = NULL;
+    char group[] = "dh_2048_256";
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group, 0),
+        OSSL_PARAM_construct_end(),
+    };
+    // "DHX" is the kind of key that keeps the Q of its group.
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "DHX", NULL);
+    if (ctx == NULL || EVP_PKEY_keygen_init(ctx) != 1 ||
+        EVP_PKEY_CTX_set_params(ctx, parameters) != 1 || EVP_PKEY_keygen(ctx, &key) != 1) {
+        key = NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    return key;
+}
+
+static void ob_clear_error(void)
+{
+    ERR_clear_error();
+}
+*/
+import "C"
+
+import (
+	"fmt"
+	"math/big"
+	"unsafe"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+const (
+	objSign   = kmipkit.CryptographicUsageMaskSign
+	objVerify = kmipkit.CryptographicUsageMaskVerify
+
+	// What a private key that is registered to be used may do, and its
+	// public key.
+	objPrivateUsage = objSign | kmipkit.CryptographicUsageMaskDecrypt | kmipkit.CryptographicUsageMaskUnwrapKey
+	objPublicUsage  = objVerify | kmipkit.CryptographicUsageMaskEncrypt | kmipkit.CryptographicUsageMaskWrapKey
+
+	// The curve of the EC keys these checks register.
+	objCurve = "prime256v1"
+)
+
+// For the optional booleans of a request, which are pointers.
+var objYes = true
+
+// ---- Small things -------------------------------------------------------------
+
+// objSignedNumber is a positive number as KMIP writes a Big Integer: two's
+// complement, so with a zero byte in front when its top bit is set.
+func objSignedNumber(number []byte) []byte {
+	if len(number) == 0 || number[0]&0x80 == 0 {
+		return number
+	}
+	return append([]byte{0}, number...)
+}
+
+// objNumberOf is the number in the Big Integer tag of a transparent key
+// structure; nil if the structure does not have it.
+func objNumberOf(material *kmipkit.Item, tag kmipkit.Tag) *big.Int {
+	bytes := childBytes(material, tag)
+	if bytes == nil {
+		return nil
+	}
+	return new(big.Int).SetBytes(bytes)
+}
+
+// objJoined is first followed by second.
+func objJoined(first, second []byte) []byte {
+	out := make([]byte, 0, len(first)+len(second))
+	out = append(out, first...)
+	return append(out, second...)
+}
+
+// objReasonText is the text C wrote into a reason buffer.
+func objReasonText(reason []C.char) string {
+	text := C.GoString(&reason[0])
+	if text == "" {
+		return "no error was recorded"
+	}
+	return text
+}
+
+// objExpectObject fails unless Get returned the kind of object tag is the
+// item of.
+func (s *session) objExpectObject(object *kmipkit.Item, tag kmipkit.Tag) bool {
+	return s.ensure(object != nil && object.Tag == tag, "Get returned a %s", describe(object))
+}
+
+func objFormatName(format kmipkit.KeyFormatType) string {
+	return enumName(kmipkit.TagKeyFormatType, uint32(format))
+}
+
+func objFormatOf(block *kmipkit.Item) kmipkit.KeyFormatType {
+	return kmipkit.KeyFormatType(childEnumeration(block, kmipkit.TagKeyFormatType))
+}
+
+func (s *session) objExpectFormat(block *kmipkit.Item, format kmipkit.KeyFormatType) bool {
+	return s.ensure(objFormatOf(block) == format, "the key came in the format %s, expected %s",
+		objFormatName(objFormatOf(block)), objFormatName(format))
+}
+
+// objCurveName is the OpenSSL curve of a Recommended Curve; false, failing
+// the check, for one this suite does not use.
+func (s *session) objCurveName(curve uint32) (string, bool) {
+	switch kmipkit.RecommendedCurve(curve) {
+	case kmipkit.RecommendedCurveP256:
+		return "prime256v1", true
+	case kmipkit.RecommendedCurveP384:
+		return "secp384r1", true
+	case kmipkit.RecommendedCurveP521:
+		return "secp521r1", true
+	case kmipkit.RecommendedCurveSECP256K1:
+		return "secp256k1", true
+	case kmipkit.RecommendedCurveP224:
+		return "secp224r1", true
+	case kmipkit.RecommendedCurveP192:
+		return "prime192v1", true
+	case kmipkit.RecommendedCurveBRAINPOOLP256R1:
+		return "brainpoolP256r1", true
+	}
+	return "", s.failWrong("the key is on the curve %s", enumName(kmipkit.TagRecommendedCurve, curve))
+}
+
+func objIsStructure(item *kmipkit.Item) bool {
+	return item != nil && item.Type == kmipkit.ItemTypeStructure
+}
+
+// ---- Keys out of key blocks ----------------------------------------------------
+
+// objRSAFields are the fields of a Transparent RSA Private Key and the names
+// OpenSSL gives them. The first three are enough to hold the key; the
+// others are the CRT values.
+var objRSAFields = []struct {
+	tag       kmipkit.Tag
+	parameter string
+}{
+	{kmipkit.TagModulus, C.OSSL_PKEY_PARAM_RSA_N},
+	{kmipkit.TagPublicExponent, C.OSSL_PKEY_PARAM_RSA_E},
+	{kmipkit.TagPrivateExponent, C.OSSL_PKEY_PARAM_RSA_D},
+	{kmipkit.TagP, C.OSSL_PKEY_PARAM_RSA_FACTOR1},
+	{kmipkit.TagQ, C.OSSL_PKEY_PARAM_RSA_FACTOR2},
+	{kmipkit.TagPrimeExponentP, C.OSSL_PKEY_PARAM_RSA_EXPONENT1},
+	{kmipkit.TagPrimeExponentQ, C.OSSL_PKEY_PARAM_RSA_EXPONENT2},
+	{kmipkit.TagCRTCoefficient, C.OSSL_PKEY_PARAM_RSA_COEFFICIENT1},
+}
+
+const objRSANeeded = 3
+
+// objRSAPrivate is the RSA private key in a Transparent RSA Private Key that
+// has, at least, the modulus and both exponents, kept by the session. nil if
+// OpenSSL cannot hold it.
+func (s *session) objRSAPrivate(material *kmipkit.Item) pkey {
+	present := 0
+	for _, field := range objRSAFields {
+		if childBytes(material, field.tag) != nil {
+			present++
+		}
+	}
+	// Without the CRT values OpenSSL can still hold the key.
+	given := objRSANeeded
+	if present == len(objRSAFields) {
+		given = len(objRSAFields)
+	}
+	parameters := make([]keyParameter, given)
+	for i := range parameters {
+		parameters[i] = keyParameter{name: objRSAFields[i].parameter, kind: 'n',
+			value: childBytes(material, objRSAFields[i].tag)}
+	}
+	return s.localFromData("RSA", true, parameters)
+}
+
+// objECPrivate is the EC private key with the secret number d on curve: the
+// public point is computed from it. nil if OpenSSL cannot make it.
+func (s *session) objECPrivate(curve string, d []byte) pkey {
+	point, ok := localECMultiply(curve, d)
+	if !ok {
+		return nil
+	}
+	return s.localFromData("EC", true, []keyParameter{
+		{name: C.OSSL_PKEY_PARAM_GROUP_NAME, kind: 't', value: []byte(curve)},
+		{name: C.OSSL_PKEY_PARAM_PRIV_KEY, kind: 'n', value: d},
+		{name: C.OSSL_PKEY_PARAM_PUB_KEY, kind: 'o', value: point},
+	})
+}
+
+// privateOf is the private key in a key block, kept by the session; nil,
+// with the failure recorded, if this suite cannot read it.
+func (s *session) privateOf(block *kmipkit.Item) pkey {
+	format := objFormatOf(block)
+	material := kitKeyMaterial(block)
+	if material != nil && material.Type == kmipkit.ItemTypeByteString {
+		// PKCS#8, PKCS#1 or ECPrivateKey: OpenSSL tells which.
+		der, _ := material.AsBytes()
+		var reason [256]C.char
+		key := C.ob_private_from_der((*C.uchar)(unsafe.Pointer(cptr(der))), clen(der), &reason[0],
+			C.size_t(len(reason)))
+		if key == nil {
+			s.failWrong("OpenSSL cannot read the %s private key: %s", objFormatName(format),
+				objReasonText(reason[:]))
+			return nil
+		}
+		return s.keepKey(key)
+	}
+	if objIsStructure(material) && format == kmipkit.KeyFormatTypeTransparentRSAPrivateKey &&
+		material.Child(kmipkit.TagModulus) != nil &&
+		material.Child(kmipkit.TagPrivateExponent) != nil &&
+		material.Child(kmipkit.TagPublicExponent) != nil {
+		key := s.objRSAPrivate(material)
+		if !s.localOK(key != nil) {
+			return nil
+		}
+		return key
+	}
+	if objIsStructure(material) && format == kmipkit.KeyFormatTypeTransparentECPrivateKey &&
+		material.Child(kmipkit.TagD) != nil {
+		curve, ok := s.objCurveName(childEnumeration(material, kmipkit.TagRecommendedCurve))
+		if !ok {
+			return nil
+		}
+		key := s.objECPrivate(curve, childBytes(material, kmipkit.TagD))
+		if !s.localOK(key != nil) {
+			return nil
+		}
+		return key
+	}
+	s.failWrong("the %s key block does not hold a private key this suite can read", objFormatName(format))
+	return nil
+}
+
+// publicOf is the public key in a key block, kept by the session; nil,
+// with the failure recorded, if this suite cannot read it.
+func (s *session) publicOf(block *kmipkit.Item) pkey {
+	format := objFormatOf(block)
+	material := kitKeyMaterial(block)
+	if material != nil && material.Type == kmipkit.ItemTypeByteString {
+		// SubjectPublicKeyInfo or, if it is not, a PKCS#1 RSAPublicKey.
+		der, _ := material.AsBytes()
+		var reason [256]C.char
+		key := C.ob_public_from_der((*C.uchar)(unsafe.Pointer(cptr(der))), clen(der), &reason[0],
+			C.size_t(len(reason)))
+		if key == nil {
+			s.failWrong("OpenSSL cannot read the %s public key: %s", objFormatName(format),
+				objReasonText(reason[:]))
+			return nil
+		}
+		return s.keepKey(key)
+	}
+	if objIsStructure(material) && format == kmipkit.KeyFormatTypeTransparentRSAPublicKey &&
+		material.Child(kmipkit.TagModulus) != nil &&
+		material.Child(kmipkit.TagPublicExponent) != nil {
+		key := s.localRSAPublic(childBytes(material, kmipkit.TagModulus),
+			childBytes(material, kmipkit.TagPublicExponent))
+		if !s.localOK(key != nil) {
+			return nil
+		}
+		return key
+	}
+	if objIsStructure(material) && format == kmipkit.KeyFormatTypeTransparentECPublicKey &&
+		material.Child(kmipkit.TagQString) != nil {
+		curve, ok := s.objCurveName(childEnumeration(material, kmipkit.TagRecommendedCurve))
+		if !ok {
+			return nil
+		}
+		key := s.localECPublic(curve, childBytes(material, kmipkit.TagQString))
+		if !s.localOK(key != nil) {
+			return nil
+		}
+		return key
+	}
+	s.failWrong("the %s key block does not hold a public key this suite can read", objFormatName(format))
+	return nil
+}
+
+// objSameKey fails unless both are the same key: their public parts are
+// compared, so one may be private and the other public. found nil is a key
+// that could not be read, whose failure is already recorded.
+func (s *session) objSameKey(found, expected pkey) bool {
+	if found == nil || expected == nil {
+		return false
+	}
+	return s.ensure(localKeysEqual(found, expected), "the key returned is not the key that was stored")
+}
+
+// objKeyOf is the key in a key block: the private one, or the public one.
+func (s *session) objKeyOf(block *kmipkit.Item, private bool) pkey {
+	if private {
+		return s.privateOf(block)
+	}
+	return s.publicOf(block)
+}
+
+// objGetIsKey is Get in the format asked (0: the server's choice), failing
+// unless the key block comes in the format expected (0: whichever) and
+// holds the key.
+func (s *session) objGetIsKey(id string, asked, expected kmipkit.KeyFormatType, private bool, key pkey) bool {
+	block, ok := s.getBlock(id, asked)
+	if !ok {
+		return false
+	}
+	if expected != 0 && !s.objExpectFormat(block, expected) {
+		return false
+	}
+	return s.objSameKey(s.objKeyOf(block, private), key)
+}
+
+// objRegisterPair registers a local key pair (PKCS#8 and
+// SubjectPublicKeyInfo) and activates both keys.
+func (s *session) objRegisterPair(key pkey, algorithm kmipkit.CryptographicAlgorithm,
+	bits int32) (string, string, bool) {
+	der, ok := localPrivateKeyToPKCS8(key)
+	if !s.localOK(ok) {
+		return "", "", false
+	}
+	object := makeKey(kmipkit.TagPrivateKey, makeKeyBlock(kmipkit.KeyFormatTypePKCS8, der, algorithm, bits))
+	privateID, ok := s.register(object, kitKeyAttributes(algorithm, bits, objPrivateUsage))
+	if !ok {
+		return "", "", false
+	}
+	der, ok = localPublicKeyToDER(key)
+	if !s.localOK(ok) {
+		return "", "", false
+	}
+	object = makeKey(kmipkit.TagPublicKey, makeKeyBlock(kmipkit.KeyFormatTypePKCS8, der, algorithm, bits))
+	publicID, ok := s.register(object, kitKeyAttributes(algorithm, bits, objPublicUsage))
+	if !ok {
+		return "", "", false
+	}
+	return privateID, publicID, s.activate(privateID) && s.activate(publicID)
+}
+
+// registerRSA registers the RSA key pair of the run and activates both keys.
+func (s *session) registerRSA() (privateID, publicID string, ok bool) {
+	return s.objRegisterPair(localRSA(), kmipkit.CryptographicAlgorithmRSA, 2048)
+}
+
+// objECBits is the KMIP length of a local EC key on curve.
+func objECBits(curve string) int32 {
+	switch curve {
+	case "secp384r1":
+		return 384
+	case "secp521r1":
+		return 521
+	}
+	return 256
+}
+
+// registerEC registers the EC key pair of the run on curve (OpenSSL's name)
+// and activates both keys.
+func (s *session) registerEC(curve string) (privateID, publicID string, ok bool) {
+	return s.objRegisterPair(localEC(curve), kmipkit.CryptographicAlgorithmEC, objECBits(curve))
+}
+
+// ---- Managed objects ------------------------------------------------------------
+
+func objSymmetricCreateAndGet(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	object, ok := s.get(id)
+	if !ok {
+		return false
+	}
+	return s.objExpectObject(object, kmipkit.TagSymmetricKey)
+}
+
+func objSymmetricRegisterAndGet(s *session) bool {
+	material := kitBytes(20, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	got, ok := s.getBytes(id)
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(got, material), "Get returned other key material")
+}
+
+// objPasswordObject is a Secret Data that is a password in a key block of
+// format, with neither algorithm nor length.
+func objPasswordObject(format kmipkit.KeyFormatType, secret []byte) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagSecretData,
+		kmipkit.Enumeration(kmipkit.TagSecretDataType, kmipkit.SecretDataTypePassword),
+		makeKeyBlock(format, secret, 0, 0))
+}
+
+func objSecretRegisterAndGet(s *session) bool {
+	secret := []byte("a secret that is not a key")
+	attributes := kmipkit.NewAttributes().
+		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskDeriveKey))
+	id, ok := s.register(objPasswordObject(kmipkit.KeyFormatTypeRaw, secret), attributes)
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagSecretData) {
+		return false
+	}
+	kind := childEnumeration(got, kmipkit.TagSecretDataType)
+	if !s.ensure(kmipkit.SecretDataType(kind) == kmipkit.SecretDataTypePassword, "the Secret Data Type is %s",
+		enumName(kmipkit.TagSecretDataType, kind)) {
+		return false
+	}
+	bytes, ok := s.blockBytes(got.Child(kmipkit.TagKeyBlock))
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(bytes, secret), "Get returned another secret")
+}
+
+func objSecretCreateAndGet(s *session) bool {
+	created := &kmipkit.CreateResponse{}
+	if !s.send("Create", &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSecretData,
+		Attributes: kmipkit.NewAttributes().
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskDeriveKey)).
+			AddName(s.newName(), 0),
+	}, created) {
+		return false
+	}
+	id := created.UniqueIdentifier.Text
+	s.track(id)
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagSecretData) {
+		return false
+	}
+	bytes, ok := s.blockBytes(got.Child(kmipkit.TagKeyBlock))
+	if !ok {
+		return false
+	}
+	return s.ensure(len(bytes) == 32, "the secret has %d bytes, expected 32", len(bytes))
+}
+
+func objPrivateCreateAndGet(s *session) bool {
+	privateID, publicID, ok := s.createKeyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0, objSign, objVerify)
+	if !ok {
+		return false
+	}
+	privateBlock, ok := s.getBlock(privateID, 0)
+	if !ok {
+		return false
+	}
+	privateKey := s.privateOf(privateBlock)
+	if privateKey == nil {
+		return false
+	}
+	publicBlock, ok := s.getBlock(publicID, 0)
+	if !ok {
+		return false
+	}
+	return s.objSameKey(privateKey, s.publicOf(publicBlock))
+}
+
+func objPrivateRegisterAndGet(s *session) bool {
+	privateID, _, ok := s.registerRSA()
+	if !ok {
+		return false
+	}
+	object, ok := s.get(privateID)
+	if !ok || !s.objExpectObject(object, kmipkit.TagPrivateKey) {
+		return false
+	}
+	return s.objSameKey(s.privateOf(kitKeyBlock(object)), localRSA())
+}
+
+func objPublicRegisterAndGet(s *session) bool {
+	_, publicID, ok := s.registerRSA()
+	if !ok {
+		return false
+	}
+	object, ok := s.get(publicID)
+	if !ok || !s.objExpectObject(object, kmipkit.TagPublicKey) {
+		return false
+	}
+	return s.objSameKey(s.publicOf(kitKeyBlock(object)), localRSA())
+}
+
+// objCertificateObject is a Certificate object with an X.509 certificate.
+func objCertificateObject(der []byte) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagCertificate,
+		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
+		kmipkit.ByteString(kmipkit.TagCertificateValue, der))
+}
+
+func objCertificateRegisterAndGet(s *session) bool {
+	der, ok := localCertificate(localRSA(), "kmipkit-interop-certificate")
+	if !s.localOK(ok) {
+		return false
+	}
+	id, ok := s.register(objCertificateObject(der), nil)
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagCertificate) {
+		return false
+	}
+	kind := childEnumeration(got, kmipkit.TagCertificateType)
+	if !s.ensure(kmipkit.CertificateType(kind) == kmipkit.CertificateTypeX509, "the Certificate Type is %s",
+		enumName(kmipkit.TagCertificateType, kind)) {
+		return false
+	}
+	return s.ensure(bytesEqual(childBytes(got, kmipkit.TagCertificateValue), der),
+		"Get returned another certificate")
+}
+
+func objRequestRegisterAndGet(s *session) bool {
+	der, ok := localCertificateRequest(localRSA(), "kmipkit-interop-request")
+	if !s.localOK(ok) {
+		return false
+	}
+	object := kmipkit.Structure(kmipkit.TagCertificateRequest,
+		kmipkit.Enumeration(kmipkit.TagCertificateRequestType, kmipkit.CertificateRequestTypePKCS10),
+		kmipkit.ByteString(kmipkit.TagCertificateRequestValue, der))
+	id, ok := s.register(object, nil)
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagCertificateRequest) {
+		return false
+	}
+	kind := childEnumeration(got, kmipkit.TagCertificateRequestType)
+	if !s.ensure(kmipkit.CertificateRequestType(kind) == kmipkit.CertificateRequestTypePKCS10,
+		"the Certificate Request Type is %s", enumName(kmipkit.TagCertificateRequestType, kind)) {
+		return false
+	}
+	return s.ensure(bytesEqual(childBytes(got, kmipkit.TagCertificateRequestValue), der),
+		"Get returned another certificate request")
+}
+
+// objVendorOpaqueDataType is an extension value: the standard defines no
+// Opaque Data Type. It is not a number of KMIP, so the library has no name
+// for it.
+const objVendorOpaqueDataType uint32 = 0x80000001
+
+func objOpaqueRegisterAndGet(s *session) bool {
+	value := kitBytes(21, 100)
+	object := kmipkit.Structure(kmipkit.TagOpaqueObject,
+		kmipkit.Enumeration(kmipkit.TagOpaqueDataType, objVendorOpaqueDataType),
+		kmipkit.ByteString(kmipkit.TagOpaqueDataValue, value))
+	id, ok := s.register(object, nil)
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagOpaqueObject) {
+		return false
+	}
+	if !s.ensure(bytesEqual(childBytes(got, kmipkit.TagOpaqueDataValue), value), "Get returned other data") {
+		return false
+	}
+	kind := childEnumeration(got, kmipkit.TagOpaqueDataType)
+	return s.ensure(kind == objVendorOpaqueDataType, "the Opaque Data Type is 0x%08X", kind)
+}
+
+// objChildInteger is the Integer tag directly inside parent; -1 if there is
+// none.
+func objChildInteger(parent *kmipkit.Item, tag kmipkit.Tag) int32 {
+	value, ok := parent.Child(tag).AsInteger()
+	if !ok {
+		return -1
+	}
+	return value
+}
+
+func objSplitRegisterAndGet(s *session) bool {
+	material := kitBytes(22, 32)
+	object := kmipkit.Structure(kmipkit.TagSplitKey,
+		kmipkit.Integer(kmipkit.TagSplitKeyParts, 3),
+		kmipkit.Integer(kmipkit.TagKeyPartIdentifier, 1),
+		kmipkit.Integer(kmipkit.TagSplitKeyThreshold, 3),
+		kmipkit.Enumeration(kmipkit.TagSplitKeyMethod, kmipkit.SplitKeyMethodXOR),
+		makeKeyBlock(kmipkit.KeyFormatTypeRaw, material, kmipkit.CryptographicAlgorithmAES, 256))
+	id, ok := s.register(object, kitKeyAttributes(kmipkit.CryptographicAlgorithmAES, 256, cipherUsage))
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagSplitKey) {
+		return false
+	}
+	parts := objChildInteger(got, kmipkit.TagSplitKeyParts)
+	part := objChildInteger(got, kmipkit.TagKeyPartIdentifier)
+	threshold := objChildInteger(got, kmipkit.TagSplitKeyThreshold)
+	method := childEnumeration(got, kmipkit.TagSplitKeyMethod)
+	// The Rust verifier prints the whole Split Key here, with its key
+	// material masked; the values compared say the same.
+	if !s.ensure(parts == 3 && part == 1 && threshold == 3 &&
+		kmipkit.SplitKeyMethod(method) == kmipkit.SplitKeyMethodXOR,
+		"the split key came back with other values: Split Key Parts %d, Key Part "+
+			"Identifier %d, Split Key Threshold %d, Split Key Method %s",
+		parts, part, threshold, enumName(kmipkit.TagSplitKeyMethod, method)) {
+		return false
+	}
+	bytes, ok := s.blockBytes(got.Child(kmipkit.TagKeyBlock))
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(bytes, material), "Get returned other key material")
+}
+
+func objPGPCreateGetRegister(s *session) bool {
+	created := &kmipkit.CreateResponse{}
+	if !s.send("Create", &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypePGPKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmRSA)).
+			AddInteger(kmipkit.TagCryptographicLength, 2048).
+			AddName(s.newName(), 0),
+	}, created) {
+		return false
+	}
+	id := created.UniqueIdentifier.Text
+	s.track(id)
+	key, ok := s.get(id)
+	if !ok || !s.objExpectObject(key, kmipkit.TagPGPKey) {
+		return false
+	}
+	version := objChildInteger(key, kmipkit.TagPGPKeyVersion)
+	s.note("PGP Key Version %d, key block format %s", version,
+		objFormatName(objFormatOf(key.Child(kmipkit.TagKeyBlock))))
+	copied, ok := s.register(key, nil)
+	if !ok {
+		return false
+	}
+	again, ok := s.get(copied)
+	if !ok || !s.objExpectObject(again, kmipkit.TagPGPKey) {
+		return false
+	}
+	copiedVersion := objChildInteger(again, kmipkit.TagPGPKeyVersion)
+	return s.ensure(copiedVersion == version, "the registered copy has PGP Key Version %d", copiedVersion)
+}
+
+func objPGPRegisterMadeHere(s *session) bool {
+	object := kmipkit.Structure(kmipkit.TagPGPKey,
+		kmipkit.Integer(kmipkit.TagPGPKeyVersion, 4),
+		makeKeyBlock(kmipkit.KeyFormatTypeRaw, kitBytes(23, 64), kmipkit.CryptographicAlgorithmRSA, 2048))
+	if _, ok := s.register(object, nil); ok {
+		return true
+	}
+	// The server parses the key and these bytes are not one; what matters
+	// is that the request was understood.
+	if s.wasRefused() {
+		reason := s.refusalReason()
+		if reason != "Operation Not Supported" && reason != "Invalid Message" {
+			s.note("refused as not an OpenPGP key: %s: %s", reason, s.refusalMessage())
+			s.forgive()
+			return true
+		}
+	}
+	return false
+}
+
+func objObjectTypes(s *session) {
+	const a = areaObjectType
+
+	s.check(a, "Symmetric Key", "Create and Get", "Create (Symmetric Key, AES-256); Get",
+		objSymmetricCreateAndGet)
+	s.check(a, "Symmetric Key", "Register and Get", "Register (Symmetric Key, Raw); Get",
+		objSymmetricRegisterAndGet)
+
+	s.check(a, "Secret Data", "Register and Get",
+		"Register (Secret Data, Password, Raw); Get", objSecretRegisterAndGet)
+	s.check(a, "Secret Data", "Create and Get",
+		"Create (Secret Data, Cryptographic Length 256); Get", objSecretCreateAndGet)
+	s.also(areaKeyGeneration, "Secret Data (Create)")
+
+	s.check(a, "Private Key", "Create Key Pair and Get",
+		"Create Key Pair (RSA 2048); Get the private key", objPrivateCreateAndGet)
+	s.also(a, "Public Key")
+	s.check(a, "Private Key", "Register and Get",
+		"Register (Private Key, RSA 2048, PKCS#8); Get", objPrivateRegisterAndGet)
+	s.check(a, "Public Key", "Register and Get",
+		"Register (Public Key, RSA 2048, SubjectPublicKeyInfo as PKCS#8); Get",
+		objPublicRegisterAndGet)
+
+	s.check(a, "Certificate", "Register and Get", "Register (Certificate, X.509 DER); Get",
+		objCertificateRegisterAndGet)
+	s.also(areaKeyFormat, "Certificate: X.509")
+
+	s.check(a, "Certificate Request", "Register and Get",
+		"Register (Certificate Request, PKCS#10 DER); Get", objRequestRegisterAndGet)
+	s.also(areaKeyFormat, "Certificate Request: PKCS#10")
+
+	s.check(a, "Opaque Object", "Register and Get",
+		"Register (Opaque Object, a vendor Opaque Data Type); Get", objOpaqueRegisterAndGet)
+
+	s.check(a, "Split Key", "Register and Get",
+		"Register (Split Key: part 1 of 3, threshold 3, XOR, Raw key block); Get",
+		objSplitRegisterAndGet)
+
+	s.check(a, "PGP Key", "Create, Get, and Register what Get returned",
+		"Create (PGP Key, RSA 2048); Get; Register (PGP Key, the same key block); Get",
+		objPGPCreateGetRegister)
+	s.check(a, "PGP Key", "Register a key block made here",
+		"Register (PGP Key, version 4, Raw key block with arbitrary bytes)",
+		objPGPRegisterMadeHere)
+}
+
+// ---- Base objects -----------------------------------------------------------------
+
+func objVendorAttribute(s *session) bool {
+	// A vendor attribute travels as an Attribute structure.
+	vendor := kmipkit.Structure(kmipkit.TagAttribute,
+		kmipkit.TextString(kmipkit.TagVendorIdentification, "kmipkit"),
+		kmipkit.TextString(kmipkit.TagAttributeName, "interop-note"),
+		kmipkit.TextString(kmipkit.TagAttributeValue, "set by the client"))
+
+	created := &kmipkit.CreateResponse{}
+	if !s.send("Create", &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, cipherUsage)).
+			Add(vendor.Clone()),
+	}, created) {
+		return false
+	}
+	id := created.UniqueIdentifier.Text
+	s.track(id)
+
+	reference := kmipkit.Structure(kmipkit.TagAttributeReference,
+		kmipkit.TextString(kmipkit.TagVendorIdentification, "kmipkit"),
+		kmipkit.TextString(kmipkit.TagAttributeName, "interop-note"))
+	answer := &kmipkit.GetAttributesResponse{}
+	if !s.send("Get Attributes", &kmipkit.GetAttributesRequest{
+		UniqueIdentifier:    kmipkit.TextID(id),
+		AttributeReferences: []*kmipkit.Item{reference},
+	}, answer) {
+		return false
+	}
+	found := attributeArray(answer.Attributes)
+	return s.ensure(itemsContain(found, vendor), "Get Attributes returned %s", itemsLine(found))
+}
+
+func objCredentialInHeader(s *session) bool {
+	credential := kmipkit.Structure(kmipkit.TagCredential,
+		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeUsernameAndPassword),
+		kmipkit.Structure(kmipkit.TagCredentialValue,
+			kmipkit.TextString(kmipkit.TagUsername, "kmipkit"),
+			kmipkit.TextString(kmipkit.TagPassword, "not checked by a server that trusts the certificate")))
+	if !s.withCredential(credential) {
+		return false
+	}
+	answered := s.send("Query", &kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryServerInformation},
+	}, &kmipkit.QueryResponse{})
+	// The next check does not inherit the credential.
+	s.reconnect()
+	return answered
+}
+
+func objNonceFromClient(s *session) bool {
+	material := kitBytes(24, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	plaintext := []byte("the nonce is the client's")
+	iv := kitBytes(25, 12)
+	encrypted := &kmipkit.EncryptResponse{}
+	if !s.send("Encrypt", &kmipkit.EncryptRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes(plaintext),
+		CryptographicParameters: kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0),
+		IvCounterNonce:          iv,
+	}, encrypted) {
+		return false
+	}
+	ciphertext, tag, ok := localSeal(localAESGCM(material), material, iv, []byte{}, plaintext)
+	if !s.localOK(ok) {
+		return false
+	}
+	if !s.ensure(bytesEqual(encrypted.Data, ciphertext),
+		"the ciphertext is not AES-GCM under the IV the client gave") {
+		return false
+	}
+	return s.ensure(bytesEqual(encrypted.AuthenticatedEncryptionTag, tag),
+		"the tag is not the one OpenSSL computes")
+}
+
+func objAdditionalData(s *session) bool {
+	material := kitBytes(26, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	plaintext := []byte("bound to its header")
+	aad := []byte("header")
+	encrypted := &kmipkit.EncryptResponse{}
+	if !s.send("Encrypt", &kmipkit.EncryptRequest{
+		UniqueIdentifier:                      kmipkit.TextID(id),
+		Data:                                  kmipkit.DataBytes(plaintext),
+		CryptographicParameters:               kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0),
+		AuthenticatedEncryptionAdditionalData: aad,
+	}, encrypted) {
+		return false
+	}
+	ciphertext := []byte(encrypted.Data)
+	iv := encrypted.IvCounterNonce
+	tag := encrypted.AuthenticatedEncryptionTag
+	if !s.ensure(ciphertext != nil, "no Data") ||
+		!s.ensure(iv != nil, "no IV/Counter/Nonce") ||
+		!s.ensure(tag != nil, "no Authenticated Encryption Tag") {
+		return false
+	}
+	opened, could := localOpen(localAESGCM(material), material, iv, aad, ciphertext, tag)
+	C.ob_clear_error()
+	if !s.ensure(could && bytesEqual(opened, plaintext),
+		"OpenSSL cannot open the ciphertext with the same additional data") {
+		return false
+	}
+	if s.send("Decrypt with other additional data", &kmipkit.DecryptRequest{
+		UniqueIdentifier:                      kmipkit.TextID(id),
+		Data:                                  kmipkit.DataBytes(ciphertext),
+		CryptographicParameters:               kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0),
+		IvCounterNonce:                        iv,
+		AuthenticatedEncryptionTag:            tag,
+		AuthenticatedEncryptionAdditionalData: []byte("another header"),
+	}, &kmipkit.DecryptResponse{}) {
+		return s.failWrong("Decrypt accepted other additional data")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("Decrypt with other additional data: %s", s.refusalReason())
+	s.forgive()
+	return true
+}
+
+func objHashInParts(s *session) bool {
+	parameters := makeParameters(&cryptoParameters{HashingAlgorithm: kmipkit.HashingAlgorithmSHA256})
+
+	first := &kmipkit.HashResponse{}
+	if !s.send("Hash (Init)", &kmipkit.HashRequest{
+		CryptographicParameters: parameters,
+		Data:                    kmipkit.DataBytes([]byte("a")),
+		InitIndicator:           &objYes,
+	}, first) {
+		return false
+	}
+	correlation := first.CorrelationValue
+	if !s.ensure(correlation != nil, "no Correlation Value after Init Indicator") {
+		return false
+	}
+	if !s.send("Hash (middle)", &kmipkit.HashRequest{
+		CryptographicParameters: parameters,
+		Data:                    kmipkit.DataBytes([]byte("b")),
+		CorrelationValue:        correlation,
+	}, &kmipkit.HashResponse{}) {
+		return false
+	}
+	last := &kmipkit.HashResponse{}
+	if !s.send("Hash (Final)", &kmipkit.HashRequest{
+		CryptographicParameters: parameters,
+		Data:                    kmipkit.DataBytes([]byte("c")),
+		CorrelationValue:        correlation,
+		FinalIndicator:          &objYes,
+	}, last) {
+		return false
+	}
+	expected, ok := localHashed(kmipkit.HashingAlgorithmSHA256, []byte("abc"))
+	if !s.localOK(ok) {
+		return false
+	}
+	return s.ensure(bytesEqual(last.Data, expected), "the digest of the parts is not SHA-256 of the whole")
+}
+
+func objMACInParts(s *session) bool {
+	material := kitBytes(27, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmHMACSHA256, material, macUsage)
+	if !ok {
+		return false
+	}
+	parameters := kitPadded(kmipkit.CryptographicAlgorithmHMACSHA256, 0, 0)
+
+	first := &kmipkit.MacResponse{}
+	if !s.send("MAC (Init)", &kmipkit.MacRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes([]byte("one ")),
+		CryptographicParameters: parameters,
+		InitIndicator:           &objYes,
+	}, first) {
+		return false
+	}
+	correlation := first.CorrelationValue
+	if !s.ensure(correlation != nil, "no Correlation Value after Init Indicator") {
+		return false
+	}
+	if !s.send("MAC (middle)", &kmipkit.MacRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes([]byte("two ")),
+		CryptographicParameters: parameters,
+		CorrelationValue:        correlation,
+	}, &kmipkit.MacResponse{}) {
+		return false
+	}
+	last := &kmipkit.MacResponse{}
+	if !s.send("MAC (Final)", &kmipkit.MacRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes([]byte("three")),
+		CryptographicParameters: parameters,
+		CorrelationValue:        correlation,
+		FinalIndicator:          &objYes,
+	}, last) {
+		return false
+	}
+	expected, ok := localHMAC(kmipkit.HashingAlgorithmSHA256, material, []byte("one two three"))
+	if !s.localOK(ok) {
+		return false
+	}
+	return s.ensure(bytesEqual(last.MacData, expected), "the MAC of the parts is not the MAC of the whole")
+}
+
+// objOrEmpty is what an absent Data of a response adds to the parts
+// joined: nothing.
+func objOrEmpty(data []byte) []byte {
+	if data != nil {
+		return data
+	}
+	return []byte{}
+}
+
+func objCipherInParts(s *session) bool {
+	material := kitBytes(28, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	iv := kitBytes(29, 16)
+	parameters := kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeCBC, kmipkit.PaddingMethodPKCS5)
+	head, tail := kitBytes(30, 32), kitBytes(31, 20)
+
+	first := &kmipkit.EncryptResponse{}
+	if !s.send("Encrypt (Init)", &kmipkit.EncryptRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes(head),
+		CryptographicParameters: parameters,
+		IvCounterNonce:          iv,
+		InitIndicator:           &objYes,
+	}, first) {
+		return false
+	}
+	if !s.ensure(first.CorrelationValue != nil, "no Correlation Value after Init Indicator") {
+		return false
+	}
+	last := &kmipkit.EncryptResponse{}
+	if !s.send("Encrypt (Final)", &kmipkit.EncryptRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes(tail),
+		CryptographicParameters: parameters,
+		CorrelationValue:        first.CorrelationValue,
+		FinalIndicator:          &objYes,
+	}, last) {
+		return false
+	}
+	ciphertext := objJoined(objOrEmpty(first.Data), objOrEmpty(last.Data))
+	whole := objJoined(head, tail)
+	expected, ok := localCrypt(localCipher("AES-256-CBC"), true, material, iv, whole, true)
+	if !s.localOK(ok) {
+		return false
+	}
+	if !s.ensure(bytesEqual(ciphertext, expected),
+		"the ciphertext of the parts is not the ciphertext of the whole") {
+		return false
+	}
+
+	// The ciphertext is the expected one: 64 bytes, split after two blocks.
+	encryptedHead := ciphertext[:32]
+	encryptedTail := ciphertext[32:]
+	firstPlain := &kmipkit.DecryptResponse{}
+	if !s.send("Decrypt (Init)", &kmipkit.DecryptRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes(encryptedHead),
+		CryptographicParameters: parameters,
+		IvCounterNonce:          iv,
+		InitIndicator:           &objYes,
+	}, firstPlain) {
+		return false
+	}
+	if !s.ensure(firstPlain.CorrelationValue != nil, "no Correlation Value after Init Indicator") {
+		return false
+	}
+	lastPlain := &kmipkit.DecryptResponse{}
+	if !s.send("Decrypt (Final)", &kmipkit.DecryptRequest{
+		UniqueIdentifier:        kmipkit.TextID(id),
+		Data:                    kmipkit.DataBytes(encryptedTail),
+		CryptographicParameters: parameters,
+		CorrelationValue:        firstPlain.CorrelationValue,
+		FinalIndicator:          &objYes,
+	}, lastPlain) {
+		return false
+	}
+	plaintext := objJoined(objOrEmpty(firstPlain.Data), objOrEmpty(lastPlain.Data))
+	return s.ensure(bytesEqual(plaintext, whole), "the plaintext of the parts is not the plaintext of the whole")
+}
+
+func objBaseObjects(s *session) {
+	const a = areaBaseObject
+
+	s.check(a, "Attribute", "a vendor attribute, set with Create and read back",
+		"Create with an Attribute structure (Vendor Identification, Attribute Name, Attribute "+
+			"Value: Text String); Get Attributes (Attribute Reference: vendor, name)",
+		objVendorAttribute)
+	s.also(areaAttribute, "Vendor Attribute")
+
+	s.check(a, "Credential", "Username and Password in the request header",
+		"Query with a Credential (Username and Password)", objCredentialInHeader)
+
+	s.check(a, "Nonce", "IV/Counter/Nonce given by the client",
+		"Register (AES-256); Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes); compare with "+
+			"OpenSSL",
+		objNonceFromClient)
+
+	s.check(a, "Authenticated Encryption Additional Data", "AES-GCM with additional data",
+		"Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt "+
+			"with other Additional Data (must fail)",
+		objAdditionalData)
+
+	s.check(a, "Correlation Value", "Hash in three parts",
+		"Hash (SHA-256, Init Indicator, \"a\"); Hash (Correlation Value, \"b\"); Hash "+
+			"(Correlation Value, Final Indicator, \"c\"); compare with SHA-256 of \"abc\"",
+		objHashInParts)
+	s.also(a, "Init Indicator")
+	s.also(a, "Final Indicator")
+
+	s.check(a, "Correlation Value", "MAC in three parts",
+		"Register (HMAC-SHA256 key); MAC (Init Indicator); MAC (Correlation Value); MAC "+
+			"(Correlation Value, Final Indicator); compare with OpenSSL",
+		objMACInParts)
+	s.also(a, "Init Indicator")
+	s.also(a, "Final Indicator")
+
+	s.check(a, "Correlation Value", "Encrypt and Decrypt in parts (AES-256-CBC)",
+		"Register (AES-256); Encrypt (CBC, PKCS5, IV, Init Indicator); Encrypt (Correlation "+
+			"Value, Final Indicator); the same with Decrypt; compare with OpenSSL",
+		objCipherInParts)
+	s.also(a, "Init Indicator")
+	s.also(a, "Final Indicator")
+}
+
+// ---- Transparent key structures ---------------------------------------------------
+
+// objNumberField is one number of a transparent key structure: its tag, and
+// the name OpenSSL gives it in a key.
+type objNumberField struct {
+	tag       kmipkit.Tag
+	parameter string
+	optional  bool // left out if the key does not have it
+}
+
+// objKeyNumbers is a Key Material structure with these numbers of key, as
+// Big Integers. nil, with the failure recorded, if the key does not have
+// one of them.
+func (s *session) objKeyNumbers(key pkey, fields []objNumberField) *kmipkit.Item {
+	material := kmipkit.Structure(kmipkit.TagKeyMaterial)
+	for _, field := range fields {
+		number, ok := localKeyNumber(key, field.parameter)
+		if !ok {
+			if field.optional {
+				C.ob_clear_error()
+				continue
+			}
+			s.localOK(false)
+			return nil
+		}
+		material.Add(kmipkit.BigInteger(field.tag, objSignedNumber(number)))
+	}
+	return material
+}
+
+// objRegisterTransparent registers a key that is a transparent structure:
+// material is its Key Material. tag is that of the object (TagPrivateKey...).
+func (s *session) objRegisterTransparent(tag kmipkit.Tag, format kmipkit.KeyFormatType, material *kmipkit.Item,
+	algorithm kmipkit.CryptographicAlgorithm, bits int32, usage kmipkit.CryptographicUsageMask) (string, bool) {
+	object := makeKey(tag, makeTransparentBlock(format, material, algorithm, bits))
+	return s.register(object, kitKeyAttributes(algorithm, bits, usage))
+}
+
+func objTransparentSymmetric(s *session) bool {
+	material := kitBytes(40, 32)
+	structure := kmipkit.Structure(kmipkit.TagKeyMaterial, kmipkit.ByteString(kmipkit.TagKey, material))
+	id, ok := s.objRegisterTransparent(kmipkit.TagSymmetricKey, kmipkit.KeyFormatTypeTransparentSymmetricKey,
+		structure, kmipkit.CryptographicAlgorithmAES, 256, cipherUsage)
+	if !ok {
+		return false
+	}
+	block, ok := s.getBlock(id, 0)
+	if !ok {
+		return false
+	}
+	bytes, ok := s.blockBytes(block)
+	if !ok || !s.ensure(bytesEqual(bytes, material), "Get returned other key material") {
+		return false
+	}
+	transparent, ok := s.getBlock(id, kmipkit.KeyFormatTypeTransparentSymmetricKey)
+	if !ok || !s.objExpectFormat(transparent, kmipkit.KeyFormatTypeTransparentSymmetricKey) {
+		return false
+	}
+	got := kitKeyMaterial(transparent)
+	return s.ensure(objIsStructure(got) && bytesEqual(childBytes(got, kmipkit.TagKey), material),
+		"the transparent structure holds other key material")
+}
+
+func objTransparentRSAPrivate(s *session) bool {
+	fields := []objNumberField{
+		{kmipkit.TagModulus, C.OSSL_PKEY_PARAM_RSA_N, false},
+		{kmipkit.TagPrivateExponent, C.OSSL_PKEY_PARAM_RSA_D, false},
+		{kmipkit.TagPublicExponent, C.OSSL_PKEY_PARAM_RSA_E, false},
+		{kmipkit.TagP, C.OSSL_PKEY_PARAM_RSA_FACTOR1, false},
+		{kmipkit.TagQ, C.OSSL_PKEY_PARAM_RSA_FACTOR2, false},
+		{kmipkit.TagPrimeExponentP, C.OSSL_PKEY_PARAM_RSA_EXPONENT1, false},
+		{kmipkit.TagPrimeExponentQ, C.OSSL_PKEY_PARAM_RSA_EXPONENT2, false},
+		{kmipkit.TagCRTCoefficient, C.OSSL_PKEY_PARAM_RSA_COEFFICIENT1, false},
+	}
+	material := s.objKeyNumbers(localRSA(), fields)
+	if material == nil {
+		return false
+	}
+	id, ok := s.objRegisterTransparent(kmipkit.TagPrivateKey, kmipkit.KeyFormatTypeTransparentRSAPrivateKey,
+		material, kmipkit.CryptographicAlgorithmRSA, 2048, objSign)
+	if !ok {
+		return false
+	}
+	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, true, localRSA()) &&
+		s.objGetIsKey(id, kmipkit.KeyFormatTypeTransparentRSAPrivateKey,
+			kmipkit.KeyFormatTypeTransparentRSAPrivateKey, true, localRSA())
+}
+
+// objGeneratedPair is a pair the server generates, each key got in its
+// transparent structure: both must be the same key.
+type objGeneratedPair struct {
+	algorithm     kmipkit.CryptographicAlgorithm
+	bits          int32
+	curve         kmipkit.RecommendedCurve
+	privateFormat kmipkit.KeyFormatType
+	publicFormat  kmipkit.KeyFormatType
+}
+
+func objTransparentGenerated(s *session, pair objGeneratedPair) bool {
+	privateID, publicID, ok := s.createKeyPair(pair.algorithm, pair.bits, pair.curve, objSign, objVerify)
+	if !ok {
+		return false
+	}
+	privateBlock, ok := s.getBlock(privateID, pair.privateFormat)
+	if !ok || !s.objExpectFormat(privateBlock, pair.privateFormat) {
+		return false
+	}
+	publicBlock, ok := s.getBlock(publicID, pair.publicFormat)
+	if !ok || !s.objExpectFormat(publicBlock, pair.publicFormat) {
+		return false
+	}
+	privateKey := s.privateOf(privateBlock)
+	if privateKey == nil {
+		return false
+	}
+	return s.objSameKey(privateKey, s.publicOf(publicBlock))
+}
+
+func objTransparentRSAPublic(s *session) bool {
+	fields := []objNumberField{
+		{kmipkit.TagModulus, C.OSSL_PKEY_PARAM_RSA_N, false},
+		{kmipkit.TagPublicExponent, C.OSSL_PKEY_PARAM_RSA_E, false},
+	}
+	material := s.objKeyNumbers(localRSA(), fields)
+	if material == nil {
+		return false
+	}
+	id, ok := s.objRegisterTransparent(kmipkit.TagPublicKey, kmipkit.KeyFormatTypeTransparentRSAPublicKey,
+		material, kmipkit.CryptographicAlgorithmRSA, 2048, objVerify)
+	if !ok {
+		return false
+	}
+	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, false, localRSA()) &&
+		s.objGetIsKey(id, kmipkit.KeyFormatTypeTransparentRSAPublicKey,
+			kmipkit.KeyFormatTypeTransparentRSAPublicKey, false, localRSA())
+}
+
+func objTransparentECPrivate(s *session) bool {
+	key := localEC(objCurve)
+	d, ok := localKeyNumber(key, C.OSSL_PKEY_PARAM_PRIV_KEY)
+	if !s.localOK(ok) {
+		return false
+	}
+	material := kmipkit.Structure(kmipkit.TagKeyMaterial,
+		kmipkit.Enumeration(kmipkit.TagRecommendedCurve, kmipkit.RecommendedCurveP256),
+		kmipkit.BigInteger(kmipkit.TagD, objSignedNumber(d)))
+	id, ok := s.objRegisterTransparent(kmipkit.TagPrivateKey, kmipkit.KeyFormatTypeTransparentECPrivateKey,
+		material, kmipkit.CryptographicAlgorithmEC, 256, objSign)
+	if !ok {
+		return false
+	}
+	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, true, key) &&
+		s.objGetIsKey(id, kmipkit.KeyFormatTypeTransparentECPrivateKey,
+			kmipkit.KeyFormatTypeTransparentECPrivateKey, true, key)
+}
+
+func objTransparentECPublic(s *session) bool {
+	key := localEC(objCurve)
+	point, ok := localECPoint(key)
+	if !s.localOK(ok) {
+		return false
+	}
+	material := kmipkit.Structure(kmipkit.TagKeyMaterial,
+		kmipkit.Enumeration(kmipkit.TagRecommendedCurve, kmipkit.RecommendedCurveP256),
+		kmipkit.ByteString(kmipkit.TagQString, point))
+	id, ok := s.objRegisterTransparent(kmipkit.TagPublicKey, kmipkit.KeyFormatTypeTransparentECPublicKey,
+		material, kmipkit.CryptographicAlgorithmEC, 256, objVerify)
+	if !ok {
+		return false
+	}
+	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, false, key) &&
+		s.objGetIsKey(id, kmipkit.KeyFormatTypeTransparentECPublicKey,
+			kmipkit.KeyFormatTypeTransparentECPublicKey, false, key)
+}
+
+// objNumbersCase is a key of four or five numbers registered in its
+// transparent structure (DSA and DH): what is registered and what Get must
+// return.
+type objNumbersCase struct {
+	dh        bool        // a new DH key of the RFC 5114 group; else the DSA key of the run
+	tag       kmipkit.Tag // of the object
+	format    kmipkit.KeyFormatType
+	algorithm kmipkit.CryptographicAlgorithm
+	usage     kmipkit.CryptographicUsageMask
+	compare   bool // whether the numbers Get returns are compared
+	fields    []objNumberField
+}
+
+// objSameNumbers reports whether two structures hold the same numbers in
+// these fields, whatever their leading zeros.
+func objSameNumbers(found, expected *kmipkit.Item, fields []objNumberField) bool {
+	if !objIsStructure(found) {
+		return false
+	}
+	same := true
+	for _, field := range fields {
+		a := objNumberOf(found, field.tag)
+		b := objNumberOf(expected, field.tag)
+		// A field neither has (the optional ones) is the same in both.
+		if (a == nil) != (b == nil) || (a != nil && a.Cmp(b) != 0) {
+			same = false
+		}
+	}
+	return same
+}
+
+// objDHKey is a new Diffie-Hellman key of the 2048-bit group with a 256-bit
+// subgroup of RFC 5114, kept by the session; nil if OpenSSL cannot make it.
+func (s *session) objDHKey() pkey {
+	return s.keepKey(C.ob_dh_key())
+}
+
+func objTransparentNumbers(s *session, c objNumbersCase) bool {
+	var key pkey
+	if c.dh {
+		key = s.objDHKey()
+	} else {
+		key = localDSA()
+	}
+	if !s.localOK(key != nil) {
+		return false
+	}
+	material := s.objKeyNumbers(key, c.fields)
+	if material == nil {
+		return false
+	}
+	// What Get returns is compared with a copy of what is registered.
+	expected := material.Clone()
+	id, ok := s.objRegisterTransparent(c.tag, c.format, material, c.algorithm, 2048, c.usage)
+	if !ok {
+		return false
+	}
+	got, ok := s.getBlock(id, 0)
+	if !ok || !s.objExpectFormat(got, c.format) {
+		return false
+	}
+	if !c.compare {
+		return true
+	}
+	return s.ensure(objSameNumbers(kitKeyMaterial(got), expected, c.fields), "Get returned another DSA key")
+}
+
+func objTransparentKeys(s *session) {
+	const a = areaTransparentKey
+
+	s.check(a, "Symmetric Key", "Register in this structure, Get in it and in Raw",
+		"Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type "+
+			"Transparent Symmetric Key)",
+		objTransparentSymmetric)
+	s.also(areaKeyFormat, "Symmetric Key: Transparent Symmetric Key")
+
+	s.check(a, "RSA Private Key", "Register in this structure and Get",
+		"Register (Private Key, Transparent RSA Private Key with every field); Get (PKCS#8); "+
+			"Get (Transparent RSA Private Key)",
+		objTransparentRSAPrivate)
+	s.also(areaKeyFormat, "RSA Private Key: Transparent RSA Private Key")
+	rsaPair := objGeneratedPair{kmipkit.CryptographicAlgorithmRSA, 2048, 0,
+		kmipkit.KeyFormatTypeTransparentRSAPrivateKey, kmipkit.KeyFormatTypeTransparentRSAPublicKey}
+	s.check(a, "RSA Private Key", "Get a key the server generated",
+		"Create Key Pair (RSA 2048); Get private (Transparent RSA Private Key); Get public "+
+			"(Transparent RSA Public Key); compare the moduli",
+		func(s *session) bool { return objTransparentGenerated(s, rsaPair) })
+	s.also(a, "RSA Public Key")
+
+	s.check(a, "RSA Public Key", "Register in this structure and Get",
+		"Register (Public Key, Transparent RSA Public Key); Get (PKCS#8); Get (Transparent RSA "+
+			"Public Key)",
+		objTransparentRSAPublic)
+	s.also(areaKeyFormat, "RSA Public Key: Transparent RSA Public Key")
+
+	s.check(a, "EC Private Key", "Register in this structure and Get",
+		"Register (Private Key, Transparent EC Private Key, P-256); Get (PKCS#8); Get "+
+			"(Transparent EC Private Key)",
+		objTransparentECPrivate)
+	s.also(areaKeyFormat, "EC Private Key: Transparent EC Private Key")
+	ecPair := objGeneratedPair{kmipkit.CryptographicAlgorithmEC, 256, kmipkit.RecommendedCurveP256,
+		kmipkit.KeyFormatTypeTransparentECPrivateKey, kmipkit.KeyFormatTypeTransparentECPublicKey}
+	s.check(a, "EC Private Key", "Get a key the server generated",
+		"Create Key Pair (EC, P-256); Get private (Transparent EC Private Key); Get public "+
+			"(Transparent EC Public Key); compare",
+		func(s *session) bool { return objTransparentGenerated(s, ecPair) })
+	s.also(a, "EC Public Key")
+
+	s.check(a, "EC Public Key", "Register in this structure and Get",
+		"Register (Public Key, Transparent EC Public Key, P-256, uncompressed point); Get "+
+			"(PKCS#8); Get (Transparent EC Public Key)",
+		objTransparentECPublic)
+	s.also(areaKeyFormat, "EC Public Key: Transparent EC Public Key")
+
+	dsaPrivate := objNumbersCase{
+		dh: false, tag: kmipkit.TagPrivateKey, format: kmipkit.KeyFormatTypeTransparentDSAPrivateKey,
+		algorithm: kmipkit.CryptographicAlgorithmDSA, usage: objSign, compare: true,
+		fields: []objNumberField{
+			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
+			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, false},
+			{kmipkit.TagG, C.OSSL_PKEY_PARAM_FFC_G, false},
+			{kmipkit.TagX, C.OSSL_PKEY_PARAM_PRIV_KEY, false},
+		},
+	}
+	s.check(a, "DSA Private Key", "Register in this structure and Get",
+		"Register (Private Key, Transparent DSA Private Key, 2048 bits); Get",
+		func(s *session) bool { return objTransparentNumbers(s, dsaPrivate) })
+	s.also(areaKeyFormat, "DSA Private Key: Transparent DSA Private Key")
+
+	dsaPublic := objNumbersCase{
+		dh: false, tag: kmipkit.TagPublicKey, format: kmipkit.KeyFormatTypeTransparentDSAPublicKey,
+		algorithm: kmipkit.CryptographicAlgorithmDSA, usage: objVerify, compare: true,
+		fields: []objNumberField{
+			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
+			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, false},
+			{kmipkit.TagG, C.OSSL_PKEY_PARAM_FFC_G, false},
+			{kmipkit.TagY, C.OSSL_PKEY_PARAM_PUB_KEY, false},
+		},
+	}
+	s.check(a, "DSA Public Key", "Register in this structure and Get",
+		"Register (Public Key, Transparent DSA Public Key, 2048 bits); Get",
+		func(s *session) bool { return objTransparentNumbers(s, dsaPublic) })
+	s.also(areaKeyFormat, "DSA Public Key: Transparent DSA Public Key")
+
+	// Of a DH key the format Get answers in is all that is looked at; J,
+	// which is optional, is not sent.
+	dhPrivate := objNumbersCase{
+		dh: true, tag: kmipkit.TagPrivateKey, format: kmipkit.KeyFormatTypeTransparentDHPrivateKey,
+		algorithm: kmipkit.CryptographicAlgorithmDH, usage: kmipkit.CryptographicUsageMaskKeyAgreement,
+		compare: false,
+		fields: []objNumberField{
+			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
+			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, true},
+			{kmipkit.TagG, C.OSSL_PKEY_PARAM_FFC_G, false},
+			{kmipkit.TagX, C.OSSL_PKEY_PARAM_PRIV_KEY, false},
+		},
+	}
+	s.check(a, "DH Private Key", "Register in this structure and Get",
+		"Register (Private Key, Transparent DH Private Key, RFC 5114 2048-bit group); Get",
+		func(s *session) bool { return objTransparentNumbers(s, dhPrivate) })
+	dhPublic := objNumbersCase{
+		dh: true, tag: kmipkit.TagPublicKey, format: kmipkit.KeyFormatTypeTransparentDHPublicKey,
+		algorithm: kmipkit.CryptographicAlgorithmDH, usage: kmipkit.CryptographicUsageMaskKeyAgreement,
+		compare: false,
+		fields: []objNumberField{
+			{kmipkit.TagP, C.OSSL_PKEY_PARAM_FFC_P, false},
+			{kmipkit.TagQ, C.OSSL_PKEY_PARAM_FFC_Q, true},
+			{kmipkit.TagG, C.OSSL_PKEY_PARAM_FFC_G, false},
+			{kmipkit.TagY, C.OSSL_PKEY_PARAM_PUB_KEY, false},
+		},
+	}
+	s.check(a, "DH Public Key", "Register in this structure and Get",
+		"Register (Public Key, Transparent DH Public Key, RFC 5114 2048-bit group); Get",
+		func(s *session) bool { return objTransparentNumbers(s, dhPublic) })
+}
+
+// ---- Key format types: symmetric keys and secrets --------------------------------
+
+func objRawByDefault(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	block, ok := s.getBlock(id, 0)
+	if !ok {
+		return false
+	}
+	return s.objExpectFormat(block, kmipkit.KeyFormatTypeRaw)
+}
+
+func objRawAskedFor(s *session) bool {
+	material := kitBytes(41, 32)
+	id, ok := s.registerSymmetric(kmipkit.CryptographicAlgorithmAES, material, cipherUsage)
+	if !ok {
+		return false
+	}
+	block, ok := s.getBlock(id, kmipkit.KeyFormatTypeRaw)
+	if !ok || !s.objExpectFormat(block, kmipkit.KeyFormatTypeRaw) {
+		return false
+	}
+	bytes, ok := s.blockBytes(block)
+	if !ok || !s.ensure(bytesEqual(bytes, material), "Get returned other key material") {
+		return false
+	}
+	out, ok := s.export(&kmipkit.ExportRequest{UniqueIdentifier: kmipkit.TextID(id),
+		KeyFormatType: kmipkit.KeyFormatTypeRaw})
+	if !ok {
+		return false
+	}
+	bytes, ok = s.keyBytes(out.object)
+	return s.ensure(ok && bytesEqual(bytes, material), "Export returned %s", describe(out.object))
+}
+
+func objTransparentSymmetricGenerated(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	raw, ok := s.getBytes(id)
+	if !ok {
+		return false
+	}
+	block, ok := s.getBlock(id, kmipkit.KeyFormatTypeTransparentSymmetricKey)
+	if !ok || !s.objExpectFormat(block, kmipkit.KeyFormatTypeTransparentSymmetricKey) {
+		return false
+	}
+	bytes, ok := s.blockBytes(block)
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(bytes, raw), "the transparent structure holds other key material")
+}
+
+func objOpaqueAskedFor(s *session) bool {
+	id, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	block, ok := s.getBlock(id, kmipkit.KeyFormatTypeOpaque)
+	if !ok {
+		return false
+	}
+	return s.objExpectFormat(block, kmipkit.KeyFormatTypeOpaque)
+}
+
+func objSecretRawByDefault(s *session) bool {
+	id, ok := s.registerPassword([]byte("a password"))
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagSecretData) {
+		return false
+	}
+	return s.objExpectFormat(got.Child(kmipkit.TagKeyBlock), kmipkit.KeyFormatTypeRaw)
+}
+
+func objSecretOpaque(s *session) bool {
+	secret := kitBytes(42, 24)
+	id, ok := s.register(objPasswordObject(kmipkit.KeyFormatTypeOpaque, secret), nil)
+	if !ok {
+		return false
+	}
+	got, ok := s.get(id)
+	if !ok || !s.objExpectObject(got, kmipkit.TagSecretData) {
+		return false
+	}
+	block := got.Child(kmipkit.TagKeyBlock)
+	s.note("returned as %s", objFormatName(objFormatOf(block)))
+	bytes, ok := s.blockBytes(block)
+	if !ok {
+		return false
+	}
+	return s.ensure(bytesEqual(bytes, secret), "Get returned another secret")
+}
+
+func objSymmetricFormats(s *session) {
+	const a = areaKeyFormat
+
+	s.check(a, "Symmetric Key: Raw", "the default format of Get",
+		"Create (AES-256); Get without Key Format Type", objRawByDefault)
+	s.check(a, "Symmetric Key: Raw", "Get and Export asking for the format",
+		"Register (AES-256, Raw); Get (Key Format Type Raw); Export (Key Format Type Raw)",
+		objRawAskedFor)
+	s.check(a, "Symmetric Key: Transparent Symmetric Key", "Get a key the server generated",
+		"Create (AES-256); Get; Get (Key Format Type Transparent Symmetric Key)",
+		objTransparentSymmetricGenerated)
+	s.also(areaTransparentKey, "Symmetric Key")
+	s.check(a, "Symmetric Key: Opaque", "Get asking for the format",
+		"Create (AES-256); Get (Key Format Type Opaque)", objOpaqueAskedFor)
+
+	s.check(a, "Secret Data: Raw", "the default format of Get",
+		"Register (Secret Data, Raw); Get without Key Format Type", objSecretRawByDefault)
+	s.check(a, "Secret Data: Opaque", "Register in the format and Get",
+		"Register (Secret Data, Opaque key block); Get", objSecretOpaque)
+}
+
+// ---- Key format types: RSA and EC keys --------------------------------------------
+
+// objFormatCase is one check of the formats of the RSA or the EC key pair
+// of the run.
+type objFormatCase struct {
+	row     string
+	ec      bool                  // the EC key pair; else the RSA one
+	private bool                  // the private key; else the public one
+	format  kmipkit.KeyFormatType // the Key Format Type the check is about
+	sent    string
+}
+
+func objLocalKey(c objFormatCase) pkey {
+	if c.ec {
+		return localEC(objCurve)
+	}
+	return localRSA()
+}
+
+// objRegisterCaseKey registers the key pair of the case and gives the key
+// it is about.
+func (s *session) objRegisterCaseKey(c objFormatCase) (string, bool) {
+	var privateID, publicID string
+	var ok bool
+	if c.ec {
+		privateID, publicID, ok = s.registerEC(objCurve)
+	} else {
+		privateID, publicID, ok = s.registerRSA()
+	}
+	if !ok {
+		return "", false
+	}
+	if c.private {
+		return privateID, true
+	}
+	return publicID, true
+}
+
+// objDefaultFormat is Get without Key Format Type: the format is the one of
+// the case.
+func objDefaultFormat(s *session, c objFormatCase) bool {
+	id, ok := s.objRegisterCaseKey(c)
+	return ok && s.objGetIsKey(id, 0, c.format, c.private, objLocalKey(c))
+}
+
+// objFetchInFormat is Get and Export of a key in the format of the case,
+// checking it is the local key.
+func objFetchInFormat(s *session, c objFormatCase) bool {
+	id, ok := s.objRegisterCaseKey(c)
+	if !ok || !s.objGetIsKey(id, c.format, c.format, c.private, objLocalKey(c)) {
+		return false
+	}
+	out, ok := s.export(&kmipkit.ExportRequest{UniqueIdentifier: kmipkit.TextID(id), KeyFormatType: c.format})
+	if !ok {
+		return false
+	}
+	block := kitKeyBlock(out.object)
+	if block == nil {
+		return s.failWrong("Export returned no key block")
+	}
+	return s.objExpectFormat(block, c.format) && s.objSameKey(s.objKeyOf(block, c.private), objLocalKey(c))
+}
+
+// objDERKind is the encoding a key is registered in.
+type objDERKind int
+
+const (
+	objDERTraditional objDERKind = iota // PKCS#1 RSAPrivateKey or SEC 1 ECPrivateKey
+	objDERPKCS8                         // PrivateKeyInfo
+	objDERPKCS1Public                   // PKCS#1 RSAPublicKey
+	objDERSPKI                          // SubjectPublicKeyInfo
+)
+
+type objRegisterCase struct {
+	key objFormatCase
+	der objDERKind
+}
+
+// objRegisterInFormat registers a key in the format of the case and Gets it
+// in the format every key can be returned in.
+func objRegisterInFormat(s *session, c objRegisterCase) bool {
+	key := objLocalKey(c.key)
+	var der []byte
+	encoded := false
+	switch c.der {
+	case objDERTraditional:
+		// The traditional encoding of a private key: PKCS#1 RSAPrivateKey
+		// for RSA, SEC 1 ECPrivateKey for EC.
+		der, encoded = localPrivateKeyDER(key)
+	case objDERPKCS8:
+		der, encoded = localPrivateKeyToPKCS8(key)
+	case objDERPKCS1Public:
+		// The PKCS#1 RSAPublicKey of an RSA key.
+		der, encoded = localPublicKeyDER(key)
+	case objDERSPKI:
+		der, encoded = localPublicKeyToDER(key)
+	}
+	if !s.localOK(encoded) {
+		return false
+	}
+	algorithm := kmipkit.CryptographicAlgorithmRSA
+	bits := int32(2048)
+	if c.key.ec {
+		algorithm = kmipkit.CryptographicAlgorithmEC
+		bits = 256
+	}
+	tag := kmipkit.TagPublicKey
+	usage := objVerify
+	if c.key.private {
+		tag = kmipkit.TagPrivateKey
+		usage = objSign
+	}
+	object := makeKey(tag, makeKeyBlock(c.key.format, der, algorithm, bits))
+	id, ok := s.register(object, kitKeyAttributes(algorithm, bits, usage))
+	if !ok {
+		return false
+	}
+	return s.objGetIsKey(id, kmipkit.KeyFormatTypePKCS8, 0, c.key.private, key)
+}
+
+// objFetchChecks runs the checks "Get and Export asking for the format" of a
+// table: what is sent names the format of each row. registered is what the
+// check registers first.
+func objFetchChecks(s *session, cases []objFormatCase, registered string) {
+	for _, c := range cases {
+		format, ok := kmipkit.ValueName(kmipkit.TagKeyFormatType, uint32(c.format))
+		if !ok {
+			format = "?"
+		}
+		sent := fmt.Sprintf("Register (%s); Get (Key Format Type %s); Export (the same)", registered, format)
+		s.check(areaKeyFormat, c.row, "Get and Export asking for the format", sent,
+			func(s *session) bool { return objFetchInFormat(s, c) })
+	}
+}
+
+func objRegisterChecks(s *session, cases []objRegisterCase) {
+	for _, c := range cases {
+		s.check(areaKeyFormat, c.key.row, "Register in the format and Get", c.key.sent,
+			func(s *session) bool { return objRegisterInFormat(s, c) })
+	}
+}
+
+func objRSAFormats(s *session) {
+	const a = areaKeyFormat
+
+	privateDefault := objFormatCase{"RSA Private Key: PKCS#1", false, true, kmipkit.KeyFormatTypePKCS1, ""}
+	s.check(a, privateDefault.row, "the default format of Get",
+		"Register (RSA private key, PKCS#8); Get without Key Format Type",
+		func(s *session) bool { return objDefaultFormat(s, privateDefault) })
+	publicDefault := objFormatCase{"RSA Public Key: PKCS#1", false, false, kmipkit.KeyFormatTypePKCS1, ""}
+	s.check(a, publicDefault.row, "the default format of Get",
+		"Register (RSA public key, SubjectPublicKeyInfo); Get without Key Format Type",
+		func(s *session) bool { return objDefaultFormat(s, publicDefault) })
+
+	objFetchChecks(s, []objFormatCase{
+		{"RSA Private Key: PKCS#1", false, true, kmipkit.KeyFormatTypePKCS1, ""},
+		{"RSA Private Key: PKCS#8", false, true, kmipkit.KeyFormatTypePKCS8, ""},
+		{"RSA Private Key: Transparent RSA Private Key", false, true,
+			kmipkit.KeyFormatTypeTransparentRSAPrivateKey, ""},
+	}, "RSA private key, PKCS#8")
+	objFetchChecks(s, []objFormatCase{
+		{"RSA Public Key: PKCS#1", false, false, kmipkit.KeyFormatTypePKCS1, ""},
+		{"RSA Public Key: PKCS#8", false, false, kmipkit.KeyFormatTypePKCS8, ""},
+		{"RSA Public Key: Transparent RSA Public Key", false, false,
+			kmipkit.KeyFormatTypeTransparentRSAPublicKey, ""},
+		{"RSA Public Key: X.509", false, false, kmipkit.KeyFormatTypeX509, ""},
+	}, "RSA public key, SubjectPublicKeyInfo")
+
+	objRegisterChecks(s, []objRegisterCase{
+		{objFormatCase{"RSA Private Key: PKCS#1", false, true, kmipkit.KeyFormatTypePKCS1,
+			"Register (RSA private key, PKCS#1 RSAPrivateKey); Get (PKCS#8)"},
+			objDERTraditional},
+		{objFormatCase{"RSA Private Key: PKCS#8", false, true, kmipkit.KeyFormatTypePKCS8,
+			"Register (RSA private key, PKCS#8 PrivateKeyInfo); Get (PKCS#8)"},
+			objDERPKCS8},
+		{objFormatCase{"RSA Public Key: PKCS#1", false, false, kmipkit.KeyFormatTypePKCS1,
+			"Register (RSA public key, PKCS#1 RSAPublicKey); Get (PKCS#8)"},
+			objDERPKCS1Public},
+		{objFormatCase{"RSA Public Key: PKCS#8", false, false, kmipkit.KeyFormatTypePKCS8,
+			"Register (RSA public key, SubjectPublicKeyInfo as PKCS#8); Get (PKCS#8)"},
+			objDERSPKI},
+		{objFormatCase{"RSA Public Key: X.509", false, false, kmipkit.KeyFormatTypeX509,
+			"Register (RSA public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)"},
+			objDERSPKI},
+	})
+}
+
+// objCompressionCase is Get of the EC public key as a Transparent EC Public
+// Key with a Key Compression Type: the point must be of the kind asked for.
+type objCompressionCase struct {
+	compression kmipkit.KeyCompressionType
+	pointLength int
+	firstBytes  [2]byte // what a point of that kind may start with
+	wrong       string
+}
+
+func objCompressedPoint(s *session, c objCompressionCase) bool {
+	_, publicID, ok := s.registerEC(objCurve)
+	if !ok {
+		return false
+	}
+	got := &kmipkit.GetResponse{}
+	if !s.send("Get", &kmipkit.GetRequest{
+		UniqueIdentifier:   kmipkit.TextID(publicID),
+		KeyFormatType:      kmipkit.KeyFormatTypeTransparentECPublicKey,
+		KeyCompressionType: c.compression,
+	}, got) {
+		return false
+	}
+	block := kitKeyBlock(got.Object)
+	if block == nil {
+		return s.failWrong("no key block")
+	}
+	material := kitKeyMaterial(block)
+	var point []byte
+	if objIsStructure(material) && objFormatOf(block) == kmipkit.KeyFormatTypeTransparentECPublicKey {
+		point = childBytes(material, kmipkit.TagQString)
+	}
+	return s.ensure(point != nil && len(point) == c.pointLength &&
+		(point[0] == c.firstBytes[0] || point[0] == c.firstBytes[1]),
+		"%s", c.wrong)
+}
+
+func objECFormats(s *session) {
+	const a = areaKeyFormat
+
+	privateDefault := objFormatCase{"EC Private Key: Transparent EC Private Key", true, true,
+		kmipkit.KeyFormatTypeTransparentECPrivateKey, ""}
+	s.check(a, privateDefault.row, "the default format of Get",
+		"Register (EC P-256 private key, PKCS#8); Get without Key Format Type",
+		func(s *session) bool { return objDefaultFormat(s, privateDefault) })
+	publicDefault := objFormatCase{"EC Public Key: Transparent EC Public Key", true, false,
+		kmipkit.KeyFormatTypeTransparentECPublicKey, ""}
+	s.check(a, publicDefault.row, "the default format of Get",
+		"Register (EC P-256 public key, SubjectPublicKeyInfo); Get without Key Format Type",
+		func(s *session) bool { return objDefaultFormat(s, publicDefault) })
+
+	objFetchChecks(s, []objFormatCase{
+		{"EC Private Key: Transparent EC Private Key", true, true,
+			kmipkit.KeyFormatTypeTransparentECPrivateKey, ""},
+		{"EC Private Key: PKCS#8", true, true, kmipkit.KeyFormatTypePKCS8, ""},
+		{"EC Private Key: ECPrivateKey", true, true, kmipkit.KeyFormatTypeECPrivateKey, ""},
+	}, "EC P-256 private key, PKCS#8")
+	objFetchChecks(s, []objFormatCase{
+		{"EC Public Key: Transparent EC Public Key", true, false,
+			kmipkit.KeyFormatTypeTransparentECPublicKey, ""},
+		{"EC Public Key: PKCS#8", true, false, kmipkit.KeyFormatTypePKCS8, ""},
+		{"EC Public Key: X.509", true, false, kmipkit.KeyFormatTypeX509, ""},
+	}, "EC P-256 public key, SubjectPublicKeyInfo")
+
+	objRegisterChecks(s, []objRegisterCase{
+		{objFormatCase{"EC Private Key: PKCS#8", true, true, kmipkit.KeyFormatTypePKCS8,
+			"Register (EC P-256 private key, PKCS#8); Get (PKCS#8)"},
+			objDERPKCS8},
+		{objFormatCase{"EC Private Key: ECPrivateKey", true, true, kmipkit.KeyFormatTypeECPrivateKey,
+			"Register (EC P-256 private key, SEC 1 ECPrivateKey); Get (PKCS#8)"},
+			objDERTraditional},
+		{objFormatCase{"EC Public Key: PKCS#8", true, false, kmipkit.KeyFormatTypePKCS8,
+			"Register (EC P-256 public key, SubjectPublicKeyInfo as PKCS#8); Get (PKCS#8)"},
+			objDERSPKI},
+		{objFormatCase{"EC Public Key: X.509", true, false, kmipkit.KeyFormatTypeX509,
+			"Register (EC P-256 public key, SubjectPublicKeyInfo as X.509); Get (PKCS#8)"},
+			objDERSPKI},
+	})
+
+	// An uncompressed point starts with 4; a compressed one with 2 or 3,
+	// which says the sign of the coordinate left out.
+	uncompressed := objCompressionCase{kmipkit.KeyCompressionTypeECPublicKeyTypeUncompressed, 65,
+		[2]byte{4, 4}, "the point is not an uncompressed P-256 point"}
+	s.check(a, "Key Compression Type: EC Public Key Type Uncompressed", "Get asking for it",
+		"Register (EC P-256 public key); Get (Key Format Type Transparent EC Public Key, Key "+
+			"Compression Type Uncompressed)",
+		func(s *session) bool { return objCompressedPoint(s, uncompressed) })
+	compressed := objCompressionCase{kmipkit.KeyCompressionTypeECPublicKeyTypeX9_62CompressedPrime, 33,
+		[2]byte{2, 3}, "the point is not a compressed P-256 point"}
+	s.check(a, "Key Compression Type: EC Public Key Type X9.62 Compressed Prime",
+		"Get asking for it",
+		"Register (EC P-256 public key); Get (Key Format Type Transparent EC Public Key, Key "+
+			"Compression Type X9.62 Compressed Prime)",
+		func(s *session) bool { return objCompressedPoint(s, compressed) })
+}
+
+// ---- Key format types: PKCS#12 and certificates -----------------------------------
+
+const objPKCS12Password = "kmipkit-interop-password"
+
+// objImportPKCS12 is Import: a PKCS#12 archive with the EC key of the run,
+// as a Private Key with a PKCS#12 Password Link to linked. Gives the
+// identifier asked for and the one the server answered.
+func (s *session) objImportPKCS12(archive []byte, linked string) (asked, imported string, ok bool) {
+	object := makeKey(kmipkit.TagPrivateKey, makeKeyBlock(kmipkit.KeyFormatTypePKCS12, archive,
+		kmipkit.CryptographicAlgorithmEC, 256))
+	attributes := kmipkit.NewAttributes().Add(s.makeLink(kmipkit.LinkTypePKCS12PasswordLink, linked))
+	asked = s.newName()
+	answer := &kmipkit.ImportResponse{}
+	if !s.send("Import", &kmipkit.ImportRequest{
+		UniqueIdentifier: kmipkit.TextID(asked),
+		ObjectType:       kmipkit.ObjectTypePrivateKey,
+		Attributes:       attributes,
+		Object:           object,
+	}, answer) {
+		return asked, "", false
+	}
+	imported = answer.UniqueIdentifier.Text
+	s.track(imported)
+	return asked, imported, true
+}
+
+// objLinkedObject is the object a Link attribute points to; false if the
+// item is not a Link.
+func objLinkedObject(link *kmipkit.Item) (string, bool) {
+	if link == nil || link.Tag != kmipkit.TagLink {
+		return "", false
+	}
+	return childText(link, kmipkit.TagLinkedObjectIdentifier)
+}
+
+func objPKCS12Import(s *session) bool {
+	archive, ok := localPKCS12(localEC(objCurve), objPKCS12Password)
+	if !s.localOK(ok) {
+		return false
+	}
+	secret, ok := s.registerPassword([]byte(objPKCS12Password))
+	if !ok {
+		return false
+	}
+	newID, imported, ok := s.objImportPKCS12(archive, secret)
+	if !ok {
+		return false
+	}
+	// Cosmian KMS also makes a public key, which no Link of the private key
+	// names: "<identifier>_pk".
+	if s.serverIs("cosmian") {
+		s.track(newID + "_pk")
+	}
+	if !s.objGetIsKey(imported, kmipkit.KeyFormatTypePKCS8, 0, true, localEC(objCurve)) {
+		return false
+	}
+	links, ok := s.attributes(imported, kmipkit.TagLink)
+	if !ok {
+		return false
+	}
+	s.note("links of the private key: %s", itemsLine(links))
+	toCertificate := false
+	for _, link := range links {
+		linked, ok := objLinkedObject(link)
+		if !ok {
+			continue
+		}
+		if linked != secret {
+			s.track(linked)
+		}
+		kind := kmipkit.LinkType(childEnumeration(link, kmipkit.TagLinkType))
+		if kind == kmipkit.LinkTypePKCS12CertificateLink || kind == kmipkit.LinkTypeCertificateLink {
+			toCertificate = true
+		}
+	}
+	return s.ensure(toCertificate, "the private key has no link to its certificate: %s", itemsLine(links))
+}
+
+func objPKCS12ImportCosmian(s *session) bool {
+	archive, ok := localPKCS12(localEC(objCurve), objPKCS12Password)
+	if !s.localOK(ok) {
+		return false
+	}
+	newID, imported, ok := s.objImportPKCS12(archive, objPKCS12Password)
+	if !ok {
+		return false
+	}
+	s.track(newID + "_pk")
+	links, ok := s.attributes(imported, kmipkit.TagLink)
+	if !ok {
+		return false
+	}
+	for _, link := range links {
+		if linked, ok := objLinkedObject(link); ok {
+			s.track(linked)
+		}
+	}
+	return s.objGetIsKey(imported, kmipkit.KeyFormatTypePKCS8, 0, true, localEC(objCurve))
+}
+
+func objVerifyWithCertificate(s *session) bool {
+	key := localRSA()
+	der, ok := localCertificate(key, "kmipkit-interop-verify")
+	if !s.localOK(ok) {
+		return false
+	}
+	id, ok := s.register(objCertificateObject(der), nil)
+	if !ok {
+		return false
+	}
+	// A server may or may not have certificates activated: either is fine.
+	if !s.activate(id) {
+		s.forgive()
+	}
+	data := []byte("verified with a certificate")
+	signature, ok := localSign(key, kmipkit.HashingAlgorithmSHA256, rsaPKCS1, data)
+	if !s.localOK(ok) {
+		return false
+	}
+	verified := &kmipkit.SignatureVerifyResponse{}
+	if !s.send("Signature Verify", &kmipkit.SignatureVerifyRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		Data:             kmipkit.DataBytes(data),
+		SignatureData:    signature,
+		CryptographicParameters: kitPadded(kmipkit.CryptographicAlgorithmRSA, kmipkit.PaddingMethodPKCS1V1_5,
+			kmipkit.HashingAlgorithmSHA256),
+	}, verified) {
+		return false
+	}
+	validity := verified.ValidityIndicator
+	// As the Rust verifier prints an optional enumeration.
+	found := "None"
+	if validity != 0 {
+		found = fmt.Sprintf("Some(Known(%s))", enumName(kmipkit.TagValidityIndicator, uint32(validity)))
+	}
+	return s.ensure(validity == kmipkit.ValidityIndicatorValid, "a valid signature gives %s", found)
+}
+
+func objOtherFormats(s *session) {
+	const a = areaKeyFormat
+
+	s.check(a, "Private Key: PKCS#12", "Import an archive with a key and its certificate",
+		"Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link "+
+			"PKCS#12 Password Link to the secret); Get; Get Attributes (Link)",
+		objPKCS12Import)
+	// The way Cosmian KMS documents: only against it (`--vendor cosmian`).
+	if s.serverIs("cosmian") {
+		s.check(a, "Private Key: PKCS#12",
+			"Import with the password in the link, as Cosmian documents",
+			"Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link whose Linked "+
+				"Object Identifier is the password itself); Get",
+			objPKCS12ImportCosmian)
+	}
+
+	// Verifying with the registered certificate shows the server reads the
+	// key inside an X.509 certificate.
+	s.check(a, "Certificate: X.509", "Signature Verify with a registered certificate",
+		"Register (Certificate, X.509, RSA); Activate; Signature Verify (PKCS#1 v1.5, SHA-256) "+
+			"with the certificate's identifier",
+		objVerifyWithCertificate)
+}
+
+// checksObjects runs the checks of managed objects, base objects,
+// transparent key structures and key format types.
+func checksObjects(s *session) {
+	objObjectTypes(s)
+	objBaseObjects(s)
+	objTransparentKeys(s)
+	objSymmetricFormats(s)
+	objRSAFormats(s)
+	objECFormats(s)
+	objOtherFormats(s)
+}

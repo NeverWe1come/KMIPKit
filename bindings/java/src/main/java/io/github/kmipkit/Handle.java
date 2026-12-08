@@ -1,0 +1,78 @@
+package io.github.kmipkit;
+
+import java.lang.foreign.MemorySegment;
+import java.lang.ref.Cleaner;
+import java.util.function.Consumer;
+
+/**
+ * An object of the library a Java object owns (a client, a pool, a batch):
+ * freed once, by {@code close()}, or by the garbage collector's cleaner if the
+ * Java object is lost without being closed.
+ *
+ * <p>The cleaner is the safety net, not the way: a connection left to it stays
+ * open until the collector runs, which may be never.
+ */
+final class Handle {
+    private static final Cleaner CLEANER = Cleaner.create();
+
+    /**
+     * What the cleaner runs. It must not refer to the owner, or the owner
+     * would never become unreachable; it may refer to what must outlive it
+     * (the pool a client was lent by).
+     */
+    private static final class State implements Runnable {
+        private final Consumer<MemorySegment> free;
+        @SuppressWarnings("unused")
+        private final Object keepAlive;
+        private MemorySegment pointer;
+
+        State(MemorySegment pointer, Consumer<MemorySegment> free, Object keepAlive) {
+            this.pointer = pointer;
+            this.free = free;
+            this.keepAlive = keepAlive;
+        }
+
+        @Override
+        public synchronized void run() {
+            MemorySegment freed = pointer;
+            pointer = null;
+            if (freed != null) {
+                free.accept(freed);
+            }
+        }
+
+        synchronized MemorySegment pointer() {
+            return pointer;
+        }
+    }
+
+    private final State state;
+    private final Cleaner.Cleanable cleanable;
+
+    /**
+     * {@code pointer}, which {@code free} frees, owned by {@code owner}.
+     * {@code keepAlive} (may be null) stays reachable until it is freed.
+     */
+    Handle(Object owner, MemorySegment pointer, Consumer<MemorySegment> free, Object keepAlive) {
+        this.state = new State(pointer, free, keepAlive);
+        this.cleanable = CLEANER.register(owner, state);
+    }
+
+    /** The pointer; fails if it was freed. */
+    MemorySegment get(String what) {
+        MemorySegment pointer = state.pointer();
+        if (pointer == null) {
+            throw new IllegalStateException("the " + what + " is closed");
+        }
+        return pointer;
+    }
+
+    boolean isClosed() {
+        return state.pointer() == null;
+    }
+
+    /** Frees it now, if it was not already. */
+    void close() {
+        cleanable.clean();
+    }
+}

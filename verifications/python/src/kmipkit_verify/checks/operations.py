@@ -1,0 +1,2809 @@
+"""One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
+server says it does not support included.
+
+The counterpart of verifications/c/checks_operations.c and
+verifications/rust/src/checks/operations.rs: the same checks, in the same
+order, with the same rows, variants and texts.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from kmipkit import Attributes, Id, Item, mask_describe, tag_name, vendor_tag
+from kmipkit.constants import (
+    AdjustmentType,
+    BlockCipherMode,
+    CertificateRequestType,
+    CertificateType,
+    CredentialType,
+    CryptographicAlgorithm,
+    CryptographicUsageMask,
+    DerivationMethod,
+    EndpointRole,
+    HashingAlgorithm,
+    InteropFunction,
+    KeyFormatType,
+    LinkType,
+    ObjectType,
+    Operation,
+    PaddingMethod,
+    PutFunction,
+    QueryFunction,
+    RevocationReasonCode,
+    SecretDataType,
+    SplitKeyMethod,
+    State,
+    Tag,
+    UsageLimitsUnit,
+    ValidityIndicator,
+)
+from kmipkit.operations import (
+    AddAttributeRequest,
+    AdjustAttributeRequest,
+    ArchiveRequest,
+    CancelRequest,
+    CertifyRequest,
+    CheckRequest,
+    CreateRequest,
+    CreateSplitKeyRequest,
+    DecryptRequest,
+    DelegatedLoginRequest,
+    DeleteAttributeRequest,
+    DeriveKeyRequest,
+    DestroyRequest,
+    DiscoverVersionsRequest,
+    EncryptRequest,
+    ExportRequest,
+    GetAttributeListRequest,
+    GetConstraintsRequest,
+    GetRequest,
+    GetUsageAllocationRequest,
+    HashRequest,
+    ImportRequest,
+    ImportResponse,
+    InteropRequest,
+    JoinSplitKeyRequest,
+    LocateRequest,
+    LocateResponse,
+    LoginRequest,
+    LogoutRequest,
+    LogRequest,
+    MacRequest,
+    MacVerifyRequest,
+    ModifyAttributeRequest,
+    NotifyRequest,
+    ObtainLeaseRequest,
+    PingRequest,
+    Pkcs11Request,
+    PollRequest,
+    ProcessRequest,
+    PutRequest,
+    QueryAsynchronousRequestsRequest,
+    QueryRequest,
+    QueryResponse,
+    ReCertifyRequest,
+    RecoverRequest,
+    ReKeyKeyPairRequest,
+    ReKeyRequest,
+    ReProvisionRequest,
+    RevokeRequest,
+    RngRetrieveRequest,
+    RngSeedRequest,
+    SetAttributeRequest,
+    SetConstraintsRequest,
+    SetDefaultsRequest,
+    SetEndpointRoleRequest,
+    SignatureVerifyRequest,
+    SignRequest,
+    ValidateRequest,
+)
+
+from .. import kit, local
+from ..catalogue import Area
+from ..harness import ALL_VERSIONS, Session, version_label
+from ..kit import CIPHER_USAGE, MAC_USAGE
+
+OP = Area.OPERATION
+
+# ---- What the checks of this file share ------------------------------------
+
+
+def _text(identifier: str | Id | None) -> str | None:
+    """The text of an identifier a server gave; None if it has none."""
+    if identifier is None or isinstance(identifier, str):
+        return identifier
+    return identifier.text
+
+
+def _texts(ids: Sequence[str | Id] | None) -> list[str | None]:
+    """The texts of the identifiers of a response."""
+    return [_text(one) for one in ids or ()]
+
+
+def _child_integer(parent: Item | None, tag: int) -> int:
+    """The value of the Integer `tag` directly inside `parent`; 0 if none."""
+    child = parent.child(tag) if parent is not None else None
+    value = child.get_integer() if child is not None else None
+    return value or 0
+
+
+def quoted(names: Sequence[str]) -> str:
+    """A list of texts as Rust prints one for debugging: ["a", "b"]."""
+    return "[" + ", ".join(f'"{name}"' for name in names) + "]"
+
+
+def ids_line(ids: Sequence[str | Id] | None) -> str:
+    """The identifiers of a response as the Rust verifier prints them:
+    [Id("a"), Id("b")]."""
+    return "[" + ", ".join(f'Id("{one or ""}")' for one in _texts(ids)) + "]"
+
+
+def only_id(ids: Sequence[str | Id] | None, identifier: str) -> bool:
+    """Whether the identifiers are this one and no other."""
+    texts = _texts(ids)
+    return len(texts) == 1 and texts[0] is not None and texts[0] == identifier
+
+
+def maybe_line(item: Item | None) -> str:
+    """An item that may be absent, as Rust prints an Option: Some(...) or None."""
+    return "None" if item is None else f"Some({kit.item_line(item)})"
+
+
+def maybe_enum(s: Session, tag: int, value: int) -> str:
+    """An enumeration value that may be absent (0), the same way."""
+    return "None" if value == 0 else f"Some({s.enum_name(tag, value)})"
+
+
+def only_item(items: Sequence[Item], item: Item) -> bool:
+    """Whether the items are this one and no other."""
+    return len(items) == 1 and kit.item_equal(items[0], item)
+
+
+def gcm() -> Item:
+    """The parameters of AES in GCM."""
+    return kit.mode(CryptographicAlgorithm.AES, BlockCipherMode.GCM, 0)
+
+
+def create_aes(s: Session, bits: int, name: str | None, extra: Item | None) -> str | None:
+    """Create: an AES key that Encrypts and Decrypts, with `name` (None: none)
+    and one more attribute (None: none). The attributes go in the order the
+    Rust verifier sends them."""
+    attributes = Attributes()
+    attributes.add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+    attributes.add_integer(Tag.CRYPTOGRAPHIC_LENGTH, bits)
+    if name is not None:
+        attributes.add_name(name, 0)
+    attributes.add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)
+    if extra is not None:
+        attributes.add_item(extra)
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return None
+    s.track(_text(created.unique_identifier))
+    return _text(created.unique_identifier)
+
+
+def query(s: Session, step: str, functions: Sequence[int]) -> QueryResponse | None:
+    """Query with these functions."""
+    return s.go(step, QueryRequest(query_functions=list(functions)))
+
+
+# ---- Discover Versions, Query, Ping, Log ----------------------------------------
+
+
+def protocol_version_label(version: Item) -> str:
+    """ "2.1" for a Protocol Version structure."""
+    major = _child_integer(version, Tag.PROTOCOL_VERSION_MAJOR)
+    minor = _child_integer(version, Tag.PROTOCOL_VERSION_MINOR)
+    return f"{major}.{minor}"
+
+
+def discover_without_list(s: Session, argument: Any) -> bool:
+    answer = s.go("Discover Versions", DiscoverVersionsRequest())
+    if answer is None:
+        return False
+    version = version_label(s.version)
+    listed = [protocol_version_label(one) for one in answer.protocol_versions or ()]
+    among = version in listed
+    s.note(f"versions: {', '.join(listed)}")
+    return s.ensure(among, f"{version} is not among {quoted(listed)}")
+
+
+def discover_with_list(s: Session, argument: Any) -> bool:
+    # Every version the library speaks, the newest first.
+    versions = []
+    for one in reversed(ALL_VERSIONS):
+        major, minor = (int(part) for part in version_label(one).split("."))
+        versions.append(
+            Item.structure(
+                Tag.PROTOCOL_VERSION,
+                Item.integer(Tag.PROTOCOL_VERSION_MAJOR, major),
+                Item.integer(Tag.PROTOCOL_VERSION_MINOR, minor),
+            )
+        )
+    answer = s.go("Discover Versions", DiscoverVersionsRequest(protocol_versions=versions))
+    if answer is None:
+        return False
+    # As Rust prints a list of pairs: [(2, 1), (2, 0)].
+    listed = (
+        "["
+        + ", ".join(
+            f"({_child_integer(one, Tag.PROTOCOL_VERSION_MAJOR)}, "
+            f"{_child_integer(one, Tag.PROTOCOL_VERSION_MINOR)})"
+            for one in answer.protocol_versions or ()
+        )
+        + "]"
+    )
+    return s.ensure(
+        listed == "[(2, 1), (2, 0)]",
+        f"the server answered {listed}, expected the versions shared: 2.1, 2.0",
+    )
+
+
+def query_main(s: Session, argument: Any) -> bool:
+    functions = (
+        QueryFunction.QUERY_OPERATIONS,
+        QueryFunction.QUERY_OBJECTS,
+        QueryFunction.QUERY_SERVER_INFORMATION,
+    )
+    answer = query(s, "Query", functions)
+    if answer is None:
+        return False
+    operations = answer.operations or ()
+    object_types = answer.object_types or ()
+    s.note(f"operations: {', '.join(s.enum_name(Tag.OPERATION, one) for one in operations)}")
+    s.note(f"object types: {', '.join(s.enum_name(Tag.OBJECT_TYPE, one) for one in object_types)}")
+    if answer.vendor_identification is not None:
+        s.note(f'vendor: Some("{answer.vendor_identification}")')
+    else:
+        s.note("vendor: None")
+    return (
+        s.ensure(len(operations) > 0, "no operations")
+        and s.ensure(len(object_types) > 0, "no object types")
+        and s.ensure(answer.server_information is not None, "no Server Information")
+    )
+
+
+@dataclass(frozen=True)
+class QueryFunctionAsked:
+    """One of the other things Query can be asked, and the base object its
+    answer carries (None: none of the catalogue)."""
+
+    function: int
+    label: str
+    base_object: str | None
+
+
+OTHER_QUERIES = (
+    QueryFunctionAsked(
+        QueryFunction.QUERY_APPLICATION_NAMESPACES, "Query Application Namespaces", None
+    ),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_EXTENSION_LIST, "Query Extension List", "Extension Information"
+    ),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_EXTENSION_MAP, "Query Extension Map", "Extension Information"
+    ),
+    QueryFunctionAsked(QueryFunction.QUERY_ATTESTATION_TYPES, "Query Attestation Types", None),
+    QueryFunctionAsked(QueryFunction.QUERY_RNGS, "Query RNGs", "RNG Parameters"),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_VALIDATIONS, "Query Validations", "Validation Information"
+    ),
+    QueryFunctionAsked(QueryFunction.QUERY_PROFILES, "Query Profiles", "Profile Information"),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_CAPABILITIES, "Query Capabilities", "Capability Information"
+    ),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_CLIENT_REGISTRATION_METHODS, "Query Client Registration Methods", None
+    ),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_DEFAULTS_INFORMATION, "Query Defaults Information", None
+    ),
+    QueryFunctionAsked(
+        QueryFunction.QUERY_STORAGE_PROTECTION_MASKS, "Query Storage Protection Masks", None
+    ),
+)
+
+
+def query_other(s: Session, asked: QueryFunctionAsked) -> bool:
+    return query(s, "Query", [asked.function]) is not None
+
+
+def query_base_object(s: Session, asked: QueryFunctionAsked) -> bool:
+    answer = query(s, "Query", [asked.function])
+    if answer is None:
+        return False
+    found: Sequence[Item] | None
+    if asked.function in (
+        QueryFunction.QUERY_EXTENSION_LIST,
+        QueryFunction.QUERY_EXTENSION_MAP,
+    ):
+        found = answer.extension_information
+    elif asked.function == QueryFunction.QUERY_RNGS:
+        found = answer.rng_parameters
+    elif asked.function == QueryFunction.QUERY_VALIDATIONS:
+        found = answer.validation_information
+    elif asked.function == QueryFunction.QUERY_PROFILES:
+        found = answer.profile_information
+    else:
+        found = answer.capability_information
+    return s.ensure(len(found or ()) > 0, f"the response has no {asked.base_object}")
+
+
+def ping_plain(s: Session, argument: Any) -> bool:
+    return s.go("Ping", PingRequest()) is not None
+
+
+def log_message(s: Session, argument: Any) -> bool:
+    request = LogRequest(log_message="kmipkit-interop: a line for the server's log")
+    return s.go("Log", request) is not None
+
+
+def discovery(s: Session) -> None:
+    s.check(
+        OP,
+        "Discover Versions",
+        "without a list",
+        "Discover Versions with no Protocol Version",
+        discover_without_list,
+    )
+    s.check(
+        OP,
+        "Discover Versions",
+        "with the client's list",
+        "Discover Versions with Protocol Version 3.0, 2.1, 2.0",
+        discover_with_list,
+    )
+
+    s.check(
+        OP,
+        "Query",
+        "operations, objects, server information",
+        "Query with Query Operations, Query Objects, Query Server Information",
+        query_main,
+    )
+    s.also(Area.BASE_OBJECT, "Server Information")
+
+    for asked in OTHER_QUERIES:
+        sent = f"Query with {asked.label}"
+        # The operation works when the server answers; the base object
+        # counts as supported only if the answer carries it.
+        s.check(OP, "Query", asked.label, sent, query_other, asked)
+        if asked.base_object is not None:
+            s.check(
+                Area.BASE_OBJECT,
+                asked.base_object,
+                f"returned by {asked.label}",
+                sent,
+                query_base_object,
+                asked,
+            )
+
+    s.check(OP, "Ping", "plain", "Ping", ping_plain)
+    s.check(OP, "Log", "a message", "Log with a Log Message", log_message)
+
+
+# ---- Create, Activate, Revoke, Destroy, Locate, Check ----------------------------
+
+
+def create_aes_256(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    key = kit.get_bytes(s, identifier)
+    if key is None:
+        return False
+    if not s.ensure(len(key) == 32, f"the key has {len(key)} bytes"):
+        return False
+    return kit.expect_state(s, identifier, State.PRE_ACTIVE)
+
+
+@dataclass(frozen=True)
+class RevokedGet:
+    """Get of a key that was revoked: with which reason, and the State it
+    leaves."""
+
+    reason: int
+    state: int
+
+
+GET_DEACTIVATED = RevokedGet(RevocationReasonCode.CESSATION_OF_OPERATION, State.DEACTIVATED)
+GET_COMPROMISED = RevokedGet(RevocationReasonCode.KEY_COMPROMISE, State.COMPROMISED)
+
+
+def get_revoked(s: Session, how: RevokedGet) -> bool:
+    identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+    if (
+        identifier is None
+        or not kit.revoke(s, identifier, how.reason)
+        or not kit.expect_state(s, identifier, how.state)
+    ):
+        return False
+    key = kit.get_bytes(s, identifier)
+    if key is None:
+        return False
+    return s.ensure(len(key) == 32, f"the key has {len(key)} bytes")
+
+
+def activate_pre_active(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    return (
+        identifier is not None
+        and kit.activate(s, identifier)
+        and kit.expect_state(s, identifier, State.ACTIVE)
+    )
+
+
+def revoke_cessation(s: Session, argument: Any) -> bool:
+    identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+    return (
+        identifier is not None
+        and kit.revoke(s, identifier, RevocationReasonCode.CESSATION_OF_OPERATION)
+        and kit.expect_state(s, identifier, State.DEACTIVATED)
+    )
+
+
+def revoke_compromise_date(s: Session, argument: Any) -> bool:
+    identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    # The reason alone, with no message.
+    reason = Item.structure(
+        Tag.REVOCATION_REASON,
+        Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.KEY_COMPROMISE),
+    )
+    request = RevokeRequest(
+        unique_identifier=identifier,
+        revocation_reason=reason,
+        compromise_occurrence_date=1700000000,
+    )
+    if s.go("Revoke", request) is None:
+        return False
+    return kit.expect_state(s, identifier, State.COMPROMISED)
+
+
+def destroy(s: Session, identifier: str) -> bool:
+    """Destroy."""
+    return s.go("Destroy", DestroyRequest(unique_identifier=identifier)) is not None
+
+
+def destroy_pre_active(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None or not destroy(s, identifier):
+        return False
+    if kit.get(s, identifier) is not None:
+        return s.fail_wrong("Get returns the key after Destroy")
+    if not s.was_refused():
+        return False
+    s.note(f"Get after Destroy: {s.refusal_reason()}")
+    s.forgive()
+
+    state = kit.state(s, identifier)
+    if state is not None:
+        return s.ensure(
+            state == State.DESTROYED,
+            f"the State after Destroy is {s.enum_name(Tag.STATE, state)}",
+        )
+    # A server may forget a destroyed object altogether.
+    if not s.was_refused():
+        return False
+    s.note(f"Get Attributes after Destroy: {s.refusal_reason()}")
+    s.forgive()
+    return True
+
+
+def destroy_active(s: Session, argument: Any) -> bool:
+    identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    if destroy(s, identifier):
+        return s.fail_wrong("an Active key was destroyed")
+    if not s.was_refused():
+        return False
+    s.note(f"refused with {s.refusal_reason()}")
+    s.forgive()
+    return True
+
+
+def locate(
+    s: Session,
+    attributes: Attributes,
+    maximum_items: int | None = None,
+    offset_items: int | None = None,
+) -> LocateResponse | None:
+    """Locate the objects that have these attributes."""
+    request = LocateRequest(
+        maximum_items=maximum_items, offset_items=offset_items, attributes=attributes
+    )
+    return s.go("Locate", request)
+
+
+def named(name: str) -> Attributes:
+    """A list of attributes that starts with this Name."""
+    return Attributes().add_name(name, 0)
+
+
+def locate_by_name(s: Session, argument: Any) -> bool:
+    name = s.new_name()
+    identifier = create_aes(s, 128, name, None)
+    if identifier is None:
+        return False
+    found = locate(s, named(name))
+    if found is None:
+        return False
+    return s.ensure(
+        only_id(found.unique_identifiers, identifier),
+        f"Locate found {ids_line(found.unique_identifiers)}, expected [{identifier}]",
+    )
+
+
+def locate_by_several(s: Session, argument: Any) -> bool:
+    name = s.new_name()
+    identifier = create_aes(s, 192, name, None)
+    if identifier is None:
+        return False
+    every = named(name)
+    every.add_enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY)
+    every.add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+    every.add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 192)
+    found = locate(s, every)
+    if found is None:
+        return False
+    if not s.ensure(
+        only_id(found.unique_identifiers, identifier),
+        f"Locate found {ids_line(found.unique_identifiers)}, expected [{identifier}]",
+    ):
+        return False
+    other_length = named(name)
+    other_length.add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+    none = locate(s, other_length)
+    if none is None:
+        return False
+    return s.ensure(
+        len(none.unique_identifiers or ()) == 0,
+        f"Locate with another Cryptographic Length still found {ids_line(none.unique_identifiers)}",
+    )
+
+
+def locate_pages(s: Session, argument: Any) -> bool:
+    group = s.new_name()
+    for _ in range(3):
+        if create_aes(s, 128, None, Item.text(Tag.OBJECT_GROUP, group)) is None:
+            return False
+
+    def by_group() -> Attributes:
+        return Attributes().add_text(Tag.OBJECT_GROUP, group)
+
+    every = locate(s, by_group())
+    if every is None:
+        return False
+    count = len(every.unique_identifiers or ())
+    if not s.ensure(count == 3, f"Locate (Object Group) found {count} of 3"):
+        return False
+    first = locate(s, by_group(), 2)
+    if first is None:
+        return False
+    first_ids = _texts(first.unique_identifiers)
+    if not s.ensure(len(first_ids) == 2, f"Maximum Items 2 returned {len(first_ids)}"):
+        return False
+    if first.located_items is not None:
+        s.note(f"Located Items: Some({first.located_items})")
+    else:
+        s.note("Located Items: None")
+    rest = locate(s, by_group(), 2, 2)
+    if rest is None:
+        return False
+    rest_ids = _texts(rest.unique_identifiers)
+    if not s.ensure(len(rest_ids) == 1, f"Offset Items 2 returned {len(rest_ids)}"):
+        return False
+    last = rest_ids[0]
+    repeated = any(one is not None and last is not None and one == last for one in first_ids)
+    return s.ensure(not repeated, "Offset Items returned an identifier of the first page")
+
+
+def locate_by_state(s: Session, argument: Any) -> bool:
+    name = s.new_name()
+    identifier = create_aes(s, 128, name, None)
+    if identifier is None or not kit.activate(s, identifier):
+        return False
+    in_active = named(name)
+    in_active.add_enumeration(Tag.STATE, State.ACTIVE)
+    active = locate(s, in_active)
+    if active is None:
+        return False
+    if not s.ensure(
+        only_id(active.unique_identifiers, identifier),
+        f"Locate (Active) found {ids_line(active.unique_identifiers)}",
+    ):
+        return False
+    in_pre_active = named(name)
+    in_pre_active.add_enumeration(Tag.STATE, State.PRE_ACTIVE)
+    pre = locate(s, in_pre_active)
+    if pre is None:
+        return False
+    return s.ensure(
+        len(pre.unique_identifiers or ()) == 0,
+        f"Locate (Pre-Active) found {ids_line(pre.unique_identifiers)}",
+    )
+
+
+def check_usage_mask(s: Session, argument: Any) -> bool:
+    identifier = kit.active_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    allowed = s.go(
+        "Check",
+        CheckRequest(
+            unique_identifier=identifier,
+            cryptographic_usage_mask=CryptographicUsageMask.ENCRYPT,
+        ),
+    )
+    if allowed is None:
+        return False
+    answered = _text(allowed.unique_identifier)
+    if not s.ensure(
+        answered is not None and answered == identifier,
+        f"Check answered for {answered if answered is not None else ''}",
+    ):
+        return False
+    # KMIP: if the check fails, the response carries the value that
+    # would pass (2.1 §6.1.8).
+    answer = s.go(
+        "Check",
+        CheckRequest(
+            unique_identifier=identifier,
+            cryptographic_usage_mask=CryptographicUsageMask.SIGN,
+        ),
+    )
+    if answer is not None:
+        if answer.cryptographic_usage_mask is not None:
+            bits = mask_describe(Tag.CRYPTOGRAPHIC_USAGE_MASK, answer.cryptographic_usage_mask)
+            s.note(
+                "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask "
+                f"Some({bits if bits is not None else ''})"
+            )
+        else:
+            s.note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None")
+        return s.ensure(
+            answer.cryptographic_usage_mask is not None,
+            "Check (Sign) passed on a key that cannot sign, returning no mask",
+        )
+    if not s.was_refused():
+        return False
+    s.note(f"Check (Sign) refused with {s.refusal_reason()}")
+    s.forgive()
+    return True
+
+
+def life_cycle(s: Session) -> None:
+    s.check(
+        OP,
+        "Create",
+        "AES-256 symmetric key",
+        "Create (Symmetric Key, AES, 256, Encrypt|Decrypt, Name); Get; Get Attributes (State)",
+        create_aes_256,
+    )
+
+    s.check(
+        OP,
+        "Get",
+        "a Deactivated key",
+        "Create; Activate; Revoke (Cessation of Operation); Get",
+        get_revoked,
+        GET_DEACTIVATED,
+    )
+    s.check(
+        OP,
+        "Get",
+        "a Compromised key",
+        "Create; Activate; Revoke (Key Compromise); Get",
+        get_revoked,
+        GET_COMPROMISED,
+    )
+
+    s.check(
+        OP,
+        "Activate",
+        "a Pre-Active key",
+        "Create; Activate; Get Attributes (State)",
+        activate_pre_active,
+    )
+
+    s.check(
+        OP,
+        "Revoke",
+        "Cessation of Operation",
+        "Create; Activate; Revoke (Cessation of Operation); Get Attributes (State)",
+        revoke_cessation,
+    )
+    s.check(
+        OP,
+        "Revoke",
+        "Key Compromise with a Compromise Occurrence Date",
+        "Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes "
+        "(State)",
+        revoke_compromise_date,
+    )
+
+    s.check(
+        OP,
+        "Destroy",
+        "a Pre-Active key",
+        "Create; Destroy; Get (must fail); Get Attributes (State)",
+        destroy_pre_active,
+    )
+    s.check(
+        OP,
+        "Destroy",
+        "an Active key is refused",
+        "Create; Activate; Destroy (must fail)",
+        destroy_active,
+    )
+
+    s.check(OP, "Locate", "by Name", "Create with a Name; Locate (Name)", locate_by_name)
+    s.check(
+        OP,
+        "Locate",
+        "by several attributes",
+        "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+        locate_by_several,
+    )
+    s.check(
+        OP,
+        "Locate",
+        "Maximum Items and Offset Items",
+        "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "
+        "then Offset Items 2",
+        locate_pages,
+    )
+    s.check(
+        OP,
+        "Locate",
+        "by State",
+        "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
+        locate_by_state,
+    )
+
+    s.check(
+        OP,
+        "Check",
+        "Cryptographic Usage Mask",
+        "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return "
+        "the allowed mask)",
+        check_usage_mask,
+    )
+
+
+# ---- Register, Get, Export, Import ------------------------------------------------
+
+
+def register_aes_256(s: Session, argument: Any) -> bool:
+    material = kit.kit_bytes(1, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.AES, material, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    got = kit.get_bytes(s, identifier)
+    if got is None:
+        return False
+    return s.ensure(got == material, "Get returned other key material")
+
+
+# Export of a symmetric key with its attributes: the argument says whether
+# the response is read tolerantly.
+AS_THE_LIBRARY_READS = False
+TOLERANT = True
+
+
+def export_symmetric(s: Session, tolerant: bool) -> bool:
+    material = kit.kit_bytes(2, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.AES, material, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    request = ExportRequest(unique_identifier=identifier)
+    if tolerant:
+        out = kit.export(s, request)
+        if out is None:
+            return False
+        exported_object = out.object
+        attributes: list[Item] = out.attributes
+    else:
+        answer = s.go("Export", request)
+        if answer is None:
+            return False
+        exported_object = answer.object
+        attributes = list(answer.attributes)
+    key = kit.key_bytes(s, exported_object)
+    if not s.ensure(
+        key is not None and key == material,
+        f"Export returned {kit.describe(s, exported_object)}",
+    ):
+        return False
+    expected = (
+        Tag.STATE,
+        Tag.CRYPTOGRAPHIC_ALGORITHM,
+        Tag.CRYPTOGRAPHIC_LENGTH,
+        Tag.CRYPTOGRAPHIC_USAGE_MASK,
+        Tag.NAME,
+    )
+    missing = [s.tag_label(tag) for tag in expected if kit.items_get(attributes, tag) is None]
+    return s.ensure(not missing, f"the exported attributes lack {', '.join(missing)}")
+
+
+def import_object(
+    s: Session,
+    step: str,
+    identifier: str,
+    item: Item,
+    attributes: Attributes,
+    replace_existing: bool | None,
+) -> ImportResponse | None:
+    """Import: stores `item` under the identifier `identifier`."""
+    request = ImportRequest(
+        unique_identifier=identifier,
+        object_type=kit.object_type(item),
+        replace_existing=replace_existing,
+        attributes=attributes,
+        object=item,
+    )
+    return s.go(step, request)
+
+
+def import_exported(s: Session, argument: Any) -> bool:
+    material = kit.kit_bytes(3, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.AES, material, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    out = kit.export(s, ExportRequest(unique_identifier=identifier))
+    if out is None:
+        return False
+    new_id = s.new_name()
+    # The attributes that describe the object, not the ones that
+    # identify the original.
+    attributes = Attributes()
+    for one in out.attributes:
+        if one.tag in (
+            Tag.CRYPTOGRAPHIC_ALGORITHM,
+            Tag.CRYPTOGRAPHIC_LENGTH,
+            Tag.CRYPTOGRAPHIC_USAGE_MASK,
+            Tag.STATE,
+            Tag.ACTIVATION_DATE,
+        ):
+            attributes.add_item(one.clone())
+    imported = import_object(s, "Import", new_id, out.object, attributes, None)
+    if imported is None:
+        return False
+    stored = _text(imported.unique_identifier)
+    s.track(stored)
+    if not s.ensure(
+        stored is not None and stored == new_id,
+        f"Import stored the object as {stored if stored is not None else ''} instead of {new_id}",
+    ):
+        return False
+    got = kit.get_bytes(s, new_id)
+    if got is None:
+        return False
+    if not s.ensure(got == material, "Get returned other key material"):
+        return False
+    return kit.expect_state(s, new_id, State.ACTIVE)
+
+
+def seeded_key(seed: int) -> Item:
+    """An AES-256 key whose bytes come from `seed`."""
+    return kit.symmetric_key(kit.kit_bytes(seed, 32), CryptographicAlgorithm.AES, 256)
+
+
+def aes_256_attributes() -> Attributes:
+    """The attributes to import an AES-256 key with."""
+    return kit.key_attributes(CryptographicAlgorithm.AES, 256, CIPHER_USAGE)
+
+
+def import_replace_existing(s: Session, argument: Any) -> bool:
+    new_id = s.new_name()
+    first = import_object(s, "Import", new_id, seeded_key(4), aes_256_attributes(), None)
+    if first is None:
+        return False
+    s.track(_text(first.unique_identifier))
+    again = import_object(
+        s,
+        "Import again without Replace Existing",
+        new_id,
+        seeded_key(5),
+        aes_256_attributes(),
+        None,
+    )
+    if again is not None:
+        return s.fail_wrong("Import over an existing identifier without Replace Existing succeeded")
+    if not s.was_refused():
+        return False
+    s.note(f"a second Import without Replace Existing: {s.refusal_reason()}")
+    s.forgive()
+
+    replaced = import_object(
+        s, "Import with Replace Existing", new_id, seeded_key(5), aes_256_attributes(), True
+    )
+    if replaced is None:
+        return False
+    got = kit.get_bytes(s, _text(first.unique_identifier) or "")
+    if got is None:
+        return False
+    return s.ensure(got == kit.kit_bytes(5, 32), "Get returned the material of the first Import")
+
+
+def storing(s: Session) -> None:
+    s.check(
+        OP,
+        "Register",
+        "AES-256 symmetric key",
+        "Register (Symmetric Key, Raw key block); Get",
+        register_aes_256,
+    )
+    s.also(OP, "Get")
+    s.also(Area.BASE_OBJECT, "Key Block")
+    s.also(Area.BASE_OBJECT, "Key Value")
+
+    # Cosmian KMS sends Short Unique Identifier as a Text String, which the
+    # library rejects; the second variant reads the response accepting it,
+    # to check the rest.
+    s.check(
+        OP,
+        "Export",
+        "a symmetric key with its attributes, as the library reads it",
+        "Register (AES-256); Activate; Export",
+        export_symmetric,
+        AS_THE_LIBRARY_READS,
+    )
+    s.check(
+        OP,
+        "Export",
+        "a symmetric key with its attributes, accepting a Text String as Short Unique Identifier",
+        "Register (AES-256); Activate; Export",
+        export_symmetric,
+        TOLERANT,
+    )
+
+    s.check(
+        OP,
+        "Import",
+        "what Export returned, under a new identifier",
+        "Register; Export (read accepting a Text String as Short Unique Identifier); Import "
+        "(new Unique Identifier, the exported object and attributes); Get; Get Attributes",
+        import_exported,
+    )
+    s.check(
+        OP,
+        "Import",
+        "Replace Existing",
+        "Import (new identifier); Import again with Replace Existing and other material; Get",
+        import_replace_existing,
+    )
+
+
+# ---- Attribute operations -----------------------------------------------------------
+
+
+def get_named_attributes(s: Session, argument: Any) -> bool:
+    name = s.new_name()
+    identifier = create_aes(s, 256, name, None)
+    if identifier is None:
+        return False
+    wanted = (
+        Tag.STATE,
+        Tag.CRYPTOGRAPHIC_ALGORITHM,
+        Tag.CRYPTOGRAPHIC_LENGTH,
+        Tag.CRYPTOGRAPHIC_USAGE_MASK,
+        Tag.NAME,
+        Tag.OBJECT_TYPE,
+    )
+    found = kit.attributes(s, identifier, wanted)
+    if found is None:
+        return False
+    expected = (
+        Item.enumeration(Tag.STATE, State.PRE_ACTIVE),
+        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
+        Item.mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE),
+        kit.make_name(name),
+        Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY),
+    )
+    for one in expected:
+        if not s.ensure(
+            kit.items_contain(found, one),
+            f"{kit.item_line(one)} is not among {kit.items_line(found)}",
+        ):
+            return False
+    return s.ensure(
+        len(found) == len(wanted),
+        f"asked for {len(wanted)} attributes, received {len(found)}: {kit.items_line(found)}",
+    )
+
+
+def get_all_attributes(s: Session, tolerant: bool) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    found = kit.all_attributes(s, identifier) if tolerant else kit.attributes(s, identifier)
+    if found is None:
+        return False
+    # What is not an attribute of KMIP is, here, what has no name in the
+    # specification: the ABI gives every attribute as an item, the ones the
+    # Rust library keeps as Attribute::Other included.
+    names = [s.tag_label(one.tag) for one in found]
+    others = [s.tag_label(one.tag) for one in found if tag_name(one.tag) is None]
+    s.note(f"attributes: {', '.join(names)}")
+    if others:
+        s.note(f"not KMIP attributes: {', '.join(others)}")
+    return s.ensure(kit.items_get(found, Tag.STATE) is not None, f"no State among {quoted(names)}")
+
+
+def get_attribute_list(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    listed = s.go("Get Attribute List", GetAttributeListRequest(unique_identifier=identifier))
+    if listed is None:
+        return False
+    references = listed.attribute_references or ()
+    # An Attribute Reference is the tag of a standard attribute, or a
+    # structure naming a vendor's.
+    names = []
+    for reference in references:
+        tag = reference.get_enumeration()
+        if tag is not None:
+            names.append(s.tag_label(tag))
+        else:
+            vendor = kit.child_text(reference, Tag.VENDOR_IDENTIFICATION)
+            attribute = kit.child_text(reference, Tag.ATTRIBUTE_NAME)
+            names.append(f"{vendor or ''}:{attribute or ''}")
+    s.note(f"attributes: {', '.join(names)}")
+    for expected in (Tag.STATE, Tag.CRYPTOGRAPHIC_ALGORITHM, Tag.NAME):
+        is_listed = any(reference.get_enumeration() == expected for reference in references)
+        if not s.ensure(is_listed, f"{s.tag_label(expected)} is not in the list {quoted(names)}"):
+            return False
+    return True
+
+
+def add_attribute(s: Session, identifier: str, attribute: Item) -> bool:
+    """Add Attribute."""
+    request = AddAttributeRequest(unique_identifier=identifier, new_attribute=attribute)
+    return s.go("Add Attribute", request) is not None
+
+
+def set_attribute(s: Session, identifier: str, attribute: Item) -> bool:
+    """Set Attribute."""
+    request = SetAttributeRequest(unique_identifier=identifier, new_attribute=attribute)
+    return s.go("Set Attribute", request) is not None
+
+
+def modify_attribute(s: Session, identifier: str, current: Item | None, new_value: Item) -> bool:
+    """Modify Attribute; `current` is None when the attribute has one value."""
+    request = ModifyAttributeRequest(
+        unique_identifier=identifier, current_attribute=current, new_attribute=new_value
+    )
+    return s.go("Modify Attribute", request) is not None
+
+
+def delete_attribute(
+    s: Session, identifier: str, current: Item | None, reference: Item | None
+) -> bool:
+    """Delete Attribute, by one of the two ways of naming it."""
+    request = DeleteAttributeRequest(
+        unique_identifier=identifier, current_attribute=current, attribute_reference=reference
+    )
+    return s.go("Delete Attribute", request) is not None
+
+
+def add_single_valued(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    comment = Item.text(Tag.COMMENT, "added by kmipkit")
+    if not add_attribute(s, identifier, comment):
+        return False
+    found = kit.attribute(s, identifier, Tag.COMMENT)
+    if isinstance(found, kit.Failed):
+        return False
+    return s.ensure(kit.item_equal(found, comment), f"Get Attributes returned {maybe_line(found)}")
+
+
+def add_multi_valued(s: Session, argument: Any) -> bool:
+    first = s.new_name()
+    identifier = create_aes(s, 256, first, None)
+    if identifier is None:
+        return False
+    second = s.new_name()
+    if not add_attribute(s, identifier, kit.make_name(second)):
+        return False
+    names = kit.attributes(s, identifier, [Tag.NAME])
+    if names is None:
+        return False
+    for one in (first, second):
+        if not s.ensure(
+            kit.items_contain(names, kit.make_name(one)),
+            f"the Name {one} is not among {kit.items_line(names)}",
+        ):
+            return False
+    return True
+
+
+def set_attribute_twice(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None or not set_attribute(s, identifier, Item.text(Tag.DESCRIPTION, "first")):
+        return False
+    second = Item.text(Tag.DESCRIPTION, "second")
+    if not set_attribute(s, identifier, second):
+        return False
+    found = kit.attributes(s, identifier, [Tag.DESCRIPTION])
+    if found is None:
+        return False
+    return s.ensure(only_item(found, second), f"Get Attributes returned {kit.items_line(found)}")
+
+
+def modify_single_valued(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None or not add_attribute(s, identifier, Item.text(Tag.COMMENT, "before")):
+        return False
+    after = Item.text(Tag.COMMENT, "after")
+    if not modify_attribute(s, identifier, None, after):
+        return False
+    found = kit.attributes(s, identifier, [Tag.COMMENT])
+    if found is None:
+        return False
+    return s.ensure(only_item(found, after), f"Get Attributes returned {kit.items_line(found)}")
+
+
+def modify_multi_valued(s: Session, argument: Any) -> bool:
+    first = s.new_name()
+    identifier = create_aes(s, 256, first, None)
+    if identifier is None:
+        return False
+    second = kit.make_name(s.new_name())
+    if not modify_attribute(s, identifier, kit.make_name(first), second):
+        return False
+    found = kit.attributes(s, identifier, [Tag.NAME])
+    if found is None:
+        return False
+    return s.ensure(only_item(found, second), f"Get Attributes returned {kit.items_line(found)}")
+
+
+def delete_by_reference(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None or not add_attribute(s, identifier, Item.text(Tag.COMMENT, "to delete")):
+        return False
+    if not delete_attribute(s, identifier, None, kit.make_reference(Tag.COMMENT)):
+        return False
+    found = kit.attribute(s, identifier, Tag.COMMENT)
+    if isinstance(found, kit.Failed):
+        return False
+    return s.ensure(found is None, f"the Comment is still there: {maybe_line(found)}")
+
+
+def delete_by_current(s: Session, argument: Any) -> bool:
+    first = s.new_name()
+    identifier = create_aes(s, 256, first, None)
+    if identifier is None:
+        return False
+    second = kit.make_name(s.new_name())
+    if not add_attribute(s, identifier, second) or not delete_attribute(
+        s, identifier, second, None
+    ):
+        return False
+    found = kit.attributes(s, identifier, [Tag.NAME])
+    if found is None:
+        return False
+    return s.ensure(
+        only_item(found, kit.make_name(first)),
+        f"Get Attributes returned {kit.items_line(found)}",
+    )
+
+
+def adjust_interval(s: Session, argument: Any) -> bool:
+    identifier = create_aes(s, 256, None, Item.interval(Tag.PROTECTION_PERIOD, 100))
+    if identifier is None:
+        return False
+    request = AdjustAttributeRequest(
+        unique_identifier=identifier,
+        attribute_reference=kit.make_reference(Tag.PROTECTION_PERIOD),
+        adjustment_type=AdjustmentType.INCREMENT,
+        adjustment_value=Item.interval(Tag.ADJUSTMENT_VALUE, 5),
+    )
+    if s.go("Adjust Attribute", request) is None:
+        return False
+    found = kit.attribute(s, identifier, Tag.PROTECTION_PERIOD)
+    if isinstance(found, kit.Failed):
+        return False
+    expected = Item.interval(Tag.PROTECTION_PERIOD, 105)
+    return s.ensure(kit.item_equal(found, expected), f"Get Attributes returned {maybe_line(found)}")
+
+
+def attributes(s: Session) -> None:
+    s.check(
+        OP,
+        "Get Attributes",
+        "named attributes",
+        "Create; Get Attributes (State, Cryptographic Algorithm, Cryptographic Length, "
+        "Cryptographic Usage Mask, Name, Object Type)",
+        get_named_attributes,
+    )
+    s.check(
+        OP,
+        "Get Attributes",
+        "all attributes, as the library reads them",
+        "Create; Get Attributes with no Attribute Reference",
+        get_all_attributes,
+        AS_THE_LIBRARY_READS,
+    )
+    s.check(
+        OP,
+        "Get Attributes",
+        "all attributes, accepting a Text String as Short Unique Identifier",
+        "Create; Get Attributes with no Attribute Reference",
+        get_all_attributes,
+        TOLERANT,
+    )
+
+    s.check(
+        OP,
+        "Get Attribute List",
+        "a symmetric key",
+        "Create; Get Attribute List",
+        get_attribute_list,
+    )
+
+    s.check(
+        OP,
+        "Add Attribute",
+        "a single-valued attribute not yet set",
+        "Create; Add Attribute (Comment); Get Attributes (Comment)",
+        add_single_valued,
+    )
+    s.check(
+        OP,
+        "Add Attribute",
+        "another instance of a multi-valued attribute",
+        "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)",
+        add_multi_valued,
+    )
+
+    s.check(
+        OP,
+        "Set Attribute",
+        "replace the value of an attribute",
+        "Create; Set Attribute (Description) twice; Get Attributes (Description)",
+        set_attribute_twice,
+    )
+
+    s.check(
+        OP,
+        "Modify Attribute",
+        "a single-valued attribute",
+        "Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get "
+        "Attributes",
+        modify_single_valued,
+    )
+    s.check(
+        OP,
+        "Modify Attribute",
+        "one instance of a multi-valued attribute",
+        "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: "
+        "another Name); Get Attributes",
+        modify_multi_valued,
+    )
+
+    s.check(
+        OP,
+        "Delete Attribute",
+        "by Attribute Reference",
+        "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get "
+        "Attributes",
+        delete_by_reference,
+    )
+    s.check(
+        OP,
+        "Delete Attribute",
+        "by Current Attribute",
+        "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+        delete_by_current,
+    )
+
+    s.check(
+        OP,
+        "Adjust Attribute",
+        "increment an Interval",
+        "Create (Protection Period 100); Adjust Attribute (Protection Period, Increment, 5); "
+        "Get Attributes",
+        adjust_interval,
+    )
+
+
+# ---- Encrypt, Decrypt, Sign, Signature Verify, MAC, MAC Verify, Hash, RNG --------
+
+
+def encrypt_gcm(s: Session, argument: Any) -> bool:
+    material = kit.kit_bytes(6, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.AES, material, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    plaintext = b"interoperability with Cosmian KMS"
+    request = EncryptRequest(
+        unique_identifier=identifier, cryptographic_parameters=gcm(), data=plaintext
+    )
+    encrypted = s.go("Encrypt", request)
+    if encrypted is None:
+        return False
+    if encrypted.data is None:
+        return s.fail_wrong("no Data")
+    if encrypted.iv_counter_nonce is None:
+        return s.fail_wrong("no IV/Counter/Nonce in the response")
+    if encrypted.authenticated_encryption_tag is None:
+        return s.fail_wrong("no Authenticated Encryption Tag in the response")
+    opened = local.open_aead(
+        local.aes_gcm(material),
+        material,
+        encrypted.iv_counter_nonce,
+        b"",
+        encrypted.data,
+        encrypted.authenticated_encryption_tag,
+    )
+    same = opened is not None and opened == plaintext
+    return s.ensure(same, "OpenSSL cannot decrypt what the server encrypted")
+
+
+def decrypt_gcm(s: Session, argument: Any) -> bool:
+    material = kit.kit_bytes(7, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.AES, material, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    plaintext = b"interoperability with Cosmian KMS"
+    iv = kit.kit_bytes(8, 12)
+    sealed = local.ok(s, local.seal(local.aes_gcm(material), material, iv, b"", plaintext))
+    if sealed is None:
+        return False
+    ciphertext, tag = sealed
+    request = DecryptRequest(
+        unique_identifier=identifier,
+        cryptographic_parameters=gcm(),
+        data=ciphertext,
+        iv_counter_nonce=iv,
+        authenticated_encryption_tag=tag,
+    )
+    decrypted = s.go("Decrypt", request)
+    if decrypted is None:
+        return False
+    return s.ensure(
+        decrypted.data is not None and decrypted.data == plaintext,
+        "Decrypt returned other data",
+    )
+
+
+def pss_sha256() -> Item:
+    """The parameters of RSASSA-PSS with SHA-256."""
+    return kit.padded(CryptographicAlgorithm.RSA, PaddingMethod.PSS, HashingAlgorithm.SHA_256)
+
+
+def sign_pss(s: Session, argument: Any) -> bool:
+    pair = kit.key_pair(
+        s,
+        CryptographicAlgorithm.RSA,
+        2048,
+        0,
+        CryptographicUsageMask.SIGN,
+        CryptographicUsageMask.VERIFY,
+    )
+    if pair is None:
+        return False
+    private_id, public_id = pair
+    data = b"signed by the server"
+    request = SignRequest(
+        unique_identifier=private_id, cryptographic_parameters=pss_sha256(), data=data
+    )
+    signed_data = s.go("Sign", request)
+    if signed_data is None:
+        return False
+    if signed_data.signature_data is None:
+        return s.fail_wrong("no Signature Data")
+    block = kit.get_block(s, public_id, KeyFormatType.PKCS_8)
+    if block is None:
+        return False
+    spki = kit.block_bytes(s, block)
+    if spki is None:
+        return False
+    key = local.ok(s, local.public_key_from_der(spki))
+    if key is None:
+        return False
+    valid = local.ok(
+        s,
+        local.verify(
+            key,
+            HashingAlgorithm.SHA_256,
+            local.RsaScheme.PSS,
+            data,
+            signed_data.signature_data,
+        ),
+    )
+    if valid is None:
+        return False
+    return s.ensure(valid, "OpenSSL does not accept the server's signature")
+
+
+def expect_invalid(s: Session, what: str, answered: bool, indicator: int) -> bool:
+    """Settles a verification that must not say Valid: the server may answer
+    Invalid or refuse. `answered` is whether the request succeeded, and
+    `indicator` the Validity Indicator of its response (0: none)."""
+    if answered:
+        return s.ensure(
+            indicator == ValidityIndicator.INVALID,
+            f"{what} gives {maybe_enum(s, Tag.VALIDITY_INDICATOR, indicator)}, expected Invalid",
+        )
+    if not s.was_refused():
+        return False
+    s.note(f"{what}: refused with {s.refusal_reason()} instead of answering Invalid")
+    s.forgive()
+    return True
+
+
+def signature_verify_pss(s: Session, argument: Any) -> bool:
+    key = local.rsa_key()
+    spki = local.ok(s, local.public_key_to_der(key))
+    if spki is None:
+        return False
+    item = kit.make_key(
+        Tag.PUBLIC_KEY,
+        kit.make_key_block(KeyFormatType.PKCS_8, spki, CryptographicAlgorithm.RSA, 2048),
+    )
+    public_id = kit.register(
+        s,
+        item,
+        kit.key_attributes(CryptographicAlgorithm.RSA, 2048, CryptographicUsageMask.VERIFY),
+    )
+    if public_id is None or not kit.activate(s, public_id):
+        return False
+    data = b"signed by the client"
+    signature = local.ok(s, local.sign(key, HashingAlgorithm.SHA_256, local.RsaScheme.PSS, data))
+    if signature is None:
+        return False
+    verified = s.go(
+        "Signature Verify",
+        SignatureVerifyRequest(
+            unique_identifier=public_id,
+            cryptographic_parameters=pss_sha256(),
+            data=data,
+            signature_data=signature,
+        ),
+    )
+    if verified is None:
+        return False
+    if not s.ensure(
+        verified.validity_indicator == ValidityIndicator.VALID,
+        f"a valid signature gives "
+        f"{maybe_enum(s, Tag.VALIDITY_INDICATOR, verified.validity_indicator)}",
+    ):
+        return False
+    altered = s.go(
+        "Signature Verify of altered data",
+        SignatureVerifyRequest(
+            unique_identifier=public_id,
+            cryptographic_parameters=pss_sha256(),
+            data=b"signed by someone else",
+            signature_data=signature,
+        ),
+    )
+    return expect_invalid(
+        s,
+        "Signature Verify of altered data",
+        altered is not None,
+        altered.validity_indicator if altered is not None else 0,
+    )
+
+
+def hmac_sha256() -> Item:
+    """The parameters that name HMAC-SHA256 and nothing else."""
+    return kit.padded(CryptographicAlgorithm.HMAC_SHA256, 0, 0)
+
+
+def mac_hmac(s: Session, argument: Any) -> bool:
+    material = kit.kit_bytes(9, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.HMAC_SHA256, material, MAC_USAGE)
+    if identifier is None:
+        return False
+    data = b"authenticated by the server"
+    request = MacRequest(
+        unique_identifier=identifier, cryptographic_parameters=hmac_sha256(), data=data
+    )
+    mac = s.go("MAC", request)
+    if mac is None:
+        return False
+    # Absent on one side and present on the other is different too.
+    expected = local.hmac(HashingAlgorithm.SHA_256, material, data)
+    return s.ensure(
+        mac.mac_data == expected,
+        f"MAC Data is {kit.hex_of(mac.mac_data or b'')}, "
+        f"OpenSSL computes {kit.hex_of(expected or b'')}",
+    )
+
+
+def mac_verify_hmac(s: Session, argument: Any) -> bool:
+    material = kit.kit_bytes(10, 32)
+    identifier = kit.register_symmetric(s, CryptographicAlgorithm.HMAC_SHA256, material, MAC_USAGE)
+    if identifier is None:
+        return False
+    data = b"authenticated by the client"
+    mac = local.ok(s, local.hmac(HashingAlgorithm.SHA_256, material, data))
+    if mac is None:
+        return False
+    verified = s.go(
+        "MAC Verify",
+        MacVerifyRequest(
+            unique_identifier=identifier,
+            cryptographic_parameters=hmac_sha256(),
+            data=data,
+            mac_data=mac,
+        ),
+    )
+    if verified is None:
+        return False
+    if not s.ensure(
+        verified.validity_indicator == ValidityIndicator.VALID,
+        f"a valid MAC gives {maybe_enum(s, Tag.VALIDITY_INDICATOR, verified.validity_indicator)}",
+    ):
+        return False
+    altered = s.go(
+        "MAC Verify of altered data",
+        MacVerifyRequest(
+            unique_identifier=identifier,
+            cryptographic_parameters=hmac_sha256(),
+            data=b"something else",
+            mac_data=mac,
+        ),
+    )
+    return expect_invalid(
+        s,
+        "MAC Verify of altered data",
+        altered is not None,
+        altered.validity_indicator if altered is not None else 0,
+    )
+
+
+def hash_sha256(s: Session, argument: Any) -> bool:
+    data = b"abc"
+    parameters = kit.make_parameters(
+        kit.CryptoParameters(hashing_algorithm=HashingAlgorithm.SHA_256)
+    )
+    hashed = s.go("Hash", HashRequest(cryptographic_parameters=parameters, data=data))
+    if hashed is None:
+        return False
+    expected = local.ok(s, local.hashed(HashingAlgorithm.SHA_256, data))
+    if expected is None:
+        return False
+    return s.ensure(
+        hashed.data is not None and hashed.data == expected,
+        "the digest is not SHA-256 of the data",
+    )
+
+
+def rng_retrieve_twice(s: Session, argument: Any) -> bool:
+    first = s.go("RNG Retrieve", RngRetrieveRequest(data_length=32))
+    if first is None:
+        return False
+    second = s.go("RNG Retrieve", RngRetrieveRequest(data_length=32))
+    if second is None:
+        return False
+    if not s.ensure(
+        len(first.data) == 32 and len(second.data) == 32,
+        f"the server returned {len(first.data)} and {len(second.data)} bytes",
+    ):
+        return False
+    return s.ensure(first.data != second.data, "two requests returned the same bytes")
+
+
+def rng_seed_32(s: Session, argument: Any) -> bool:
+    seeded = s.go("RNG Seed", RngSeedRequest(data=kit.kit_bytes(11, 32)))
+    if seeded is None:
+        return False
+    s.note(f"Data Length in the response: {seeded.data_length}")
+    return s.ensure(
+        0 <= seeded.data_length <= 32,
+        f"the server says it used {seeded.data_length} of 32 bytes",
+    )
+
+
+def cryptography(s: Session) -> None:
+    s.check(
+        OP,
+        "Encrypt",
+        "AES-256-GCM, IV from the server",
+        "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL",
+        encrypt_gcm,
+    )
+    s.also(Area.BASE_OBJECT, "Data")
+    s.also(Area.BASE_OBJECT, "Authenticated Encryption Tag")
+    s.check(
+        OP,
+        "Decrypt",
+        "AES-256-GCM, encrypted here",
+        "Register; Activate; encrypt here with OpenSSL; Decrypt (AES, GCM, IV, tag)",
+        decrypt_gcm,
+    )
+
+    s.check(
+        OP,
+        "Sign",
+        "RSA-2048, RSASSA-PSS with SHA-256",
+        "Create Key Pair (RSA 2048); Activate; Sign (RSA, PSS, SHA-256); Get the public key; "
+        "verify here with OpenSSL",
+        sign_pss,
+    )
+    s.also(Area.BASE_OBJECT, "Signature Data")
+    s.check(
+        OP,
+        "Signature Verify",
+        "RSA-2048, RSASSA-PSS with SHA-256, signed here",
+        "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature "
+        "Verify (valid, then altered data)",
+        signature_verify_pss,
+    )
+
+    s.check(
+        OP,
+        "MAC",
+        "HMAC-SHA256",
+        "Register (HMAC-SHA256 key); Activate; MAC; compare with OpenSSL",
+        mac_hmac,
+    )
+    s.also(Area.BASE_OBJECT, "MAC Data")
+    s.check(
+        OP,
+        "MAC Verify",
+        "HMAC-SHA256, computed here",
+        "Register (HMAC-SHA256 key); Activate; MAC Verify (valid, then altered data)",
+        mac_verify_hmac,
+    )
+
+    s.check(OP, "Hash", "SHA-256", "Hash (SHA-256); compare with OpenSSL", hash_sha256)
+
+    s.check(
+        OP,
+        "RNG Retrieve",
+        "32 bytes",
+        "RNG Retrieve (Data Length 32), twice",
+        rng_retrieve_twice,
+    )
+    s.also(Area.BASE_OBJECT, "Data Length")
+    s.check(OP, "RNG Seed", "32 bytes", "RNG Seed (Data: 32 bytes)", rng_seed_32)
+
+
+# ---- Derive Key, Re-key, Re-key Key Pair, Create Key Pair -------------------------
+
+
+def create_key_pair_rsa(s: Session, argument: Any) -> bool:
+    pair = kit.create_key_pair(
+        s,
+        CryptographicAlgorithm.RSA,
+        2048,
+        0,
+        CryptographicUsageMask.SIGN,
+        CryptographicUsageMask.VERIFY,
+    )
+    if pair is None:
+        return False
+    private_id, public_id = pair
+    private_object = kit.get(s, private_id)
+    if private_object is None:
+        return False
+    if not s.ensure(
+        kit.object_type(private_object) == ObjectType.PRIVATE_KEY,
+        f"the private key is a {kit.describe(s, private_object)}",
+    ):
+        return False
+    public_object = kit.get(s, public_id)
+    if public_object is None:
+        return False
+    if not s.ensure(
+        kit.object_type(public_object) == ObjectType.PUBLIC_KEY,
+        f"the public key is a {kit.describe(s, public_object)}",
+    ):
+        return False
+    return expect_link(s, private_id, LinkType.PUBLIC_KEY_LINK, public_id) and expect_link(
+        s, public_id, LinkType.PRIVATE_KEY_LINK, private_id
+    )
+
+
+def derive_key_pbkdf2(s: Session, argument: Any) -> bool:
+    password = b"correct horse battery staple"
+    base = register_password(s, password)
+    if base is None:
+        return False
+    salt = kit.kit_bytes(12, 16)
+    parameters = Item.structure(
+        Tag.DERIVATION_PARAMETERS,
+        kit.make_parameters(kit.CryptoParameters(hashing_algorithm=HashingAlgorithm.SHA_256)),
+        Item.byte_string(Tag.SALT, salt),
+        Item.integer(Tag.ITERATION_COUNT, 1000),
+    )
+    request = DeriveKeyRequest(
+        object_type=ObjectType.SYMMETRIC_KEY,
+        unique_identifiers=[base],
+        derivation_method=DerivationMethod.PBKDF2,
+        derivation_parameters=parameters,
+        attributes=aes_256_attributes(),
+    )
+    derived = s.go("Derive Key", request)
+    if derived is None:
+        return False
+    derived_id = _text(derived.unique_identifier)
+    s.track(derived_id)
+    key = kit.get_bytes(s, derived_id or "")
+    if key is None:
+        return False
+    expected = local.pbkdf2(HashingAlgorithm.SHA_256, password, salt, 1000, 32)
+    same = expected is not None and key == expected
+    return s.ensure(same, "the derived key is not PBKDF2-HMAC-SHA256 of the password")
+
+
+def re_key(s: Session, old: str, offset: int | None) -> str | None:
+    """Re-key, with an Offset or without (None)."""
+    answer = s.go("Re-key", ReKeyRequest(unique_identifier=old, offset=offset))
+    if answer is None:
+        return None
+    new_id = _text(answer.unique_identifier)
+    s.track(new_id)
+    return new_id or ""
+
+
+def re_key_active(s: Session, argument: Any) -> bool:
+    old = kit.active_aes(s, 256, CIPHER_USAGE)
+    if old is None:
+        return False
+    new_id = re_key(s, old, None)
+    if new_id is None:
+        return False
+    if not s.ensure(new_id != old, "Re-key returned the same Unique Identifier"):
+        return False
+    got = s.go("Get the new key", GetRequest(unique_identifier=new_id))
+    if got is None:
+        return False
+    new_key = kit.key_bytes(s, got.object) or b""
+    # Cosmian KMS deactivates the old key, and does not let Get
+    # read a Deactivated key: see "Get / a Deactivated key".
+    out = kit.export(s, ExportRequest(unique_identifier=old))
+    if out is None:
+        return False
+    old_key = kit.key_bytes(s, out.object) or b""
+    state = kit.state(s, old)
+    if state is None:
+        return False
+    s.note(f"State of the old key: {s.enum_name(Tag.STATE, state)}")
+    different = new_key != old_key
+    if not s.ensure(len(new_key) == 32 and different, "the new key is not a different 256-bit key"):
+        return False
+    return expect_link(s, new_id, LinkType.REPLACED_OBJECT_LINK, old) and expect_link(
+        s, old, LinkType.REPLACEMENT_OBJECT_LINK, new_id
+    )
+
+
+def re_key_with_offset(s: Session, argument: Any) -> bool:
+    old = kit.active_aes(s, 256, CIPHER_USAGE)
+    if old is None:
+        return False
+    new_id = re_key(s, old, 3600)
+    if new_id is None:
+        return False
+    if not s.ensure(new_id != old, "Re-key returned the same Unique Identifier"):
+        return False
+    state = kit.state(s, new_id)
+    if state is None:
+        return False
+    state_name = s.enum_name(Tag.STATE, state)
+    s.note(f"State of the new key: {state_name}")
+    # Activation Date = Initial Date + Offset, so the key is not
+    # active yet (2.1 §6.1.40).
+    return s.ensure(
+        state == State.PRE_ACTIVE,
+        f"the new key is {state_name}; with an Offset in the future it must be Pre-Active",
+    )
+
+
+def re_key_key_pair_rsa(s: Session, argument: Any) -> bool:
+    pair = kit.key_pair(
+        s,
+        CryptographicAlgorithm.RSA,
+        2048,
+        0,
+        CryptographicUsageMask.SIGN,
+        CryptographicUsageMask.VERIFY,
+    )
+    if pair is None:
+        return False
+    private_id, _public_id = pair
+    answer = s.go("Re-key Key Pair", ReKeyKeyPairRequest(private_key_unique_identifier=private_id))
+    if answer is None:
+        return False
+    new_private = _text(answer.private_key_unique_identifier) or ""
+    new_public = _text(answer.public_key_unique_identifier) or ""
+    s.track(new_public)
+    s.track(new_private)
+    if not s.ensure(new_private != private_id, "Re-key Key Pair returned the same private key"):
+        return False
+    return (
+        expect_link(s, new_private, LinkType.PUBLIC_KEY_LINK, new_public)
+        and expect_link(s, new_private, LinkType.REPLACED_OBJECT_LINK, private_id)
+        and expect_link(s, private_id, LinkType.REPLACEMENT_OBJECT_LINK, new_private)
+    )
+
+
+def key_derivation_and_rotation(s: Session) -> None:
+    s.check(
+        OP,
+        "Create Key Pair",
+        "RSA-2048",
+        "Create Key Pair (RSA, 2048, Sign / Verify); Get both; Get Attributes (Link)",
+        create_key_pair_rsa,
+    )
+
+    s.check(
+        OP,
+        "Derive Key",
+        "PBKDF2 with HMAC-SHA256",
+        "Register (Secret Data, Password, Derive Key); Activate; Derive Key (PBKDF2, SHA-256, "
+        "salt, 1000 iterations, AES-256); Get; compare with OpenSSL",
+        derive_key_pbkdf2,
+    )
+
+    s.check(
+        OP,
+        "Re-key",
+        "an Active AES key",
+        "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) "
+        "of both",
+        re_key_active,
+    )
+    s.check(
+        OP,
+        "Re-key",
+        "with an Offset",
+        "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+        re_key_with_offset,
+    )
+
+    s.check(
+        OP,
+        "Re-key Key Pair",
+        "an Active RSA-2048 pair",
+        "Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old "
+        "private keys",
+        re_key_key_pair_rsa,
+    )
+
+
+def register_password(s: Session, password: bytes) -> str | None:
+    """Registers and activates a password as Secret Data to derive keys from."""
+    # A Raw key block with its length and no algorithm.
+    bits = len(password) * 8
+    secret = Item.structure(
+        Tag.SECRET_DATA,
+        Item.enumeration(Tag.SECRET_DATA_TYPE, SecretDataType.PASSWORD),
+        kit.make_key_block(KeyFormatType.RAW, password, 0, bits),
+    )
+    attributes = Attributes().add_mask(
+        Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.DERIVE_KEY
+    )
+    identifier = kit.register(s, secret, attributes)
+    if identifier is None or not kit.activate(s, identifier):
+        return None
+    return identifier
+
+
+def expect_link(s: Session, source: str, link_type: int, target: str) -> bool:
+    """Fails unless `source` has a Link of `link_type` to `target`."""
+    links = kit.attributes(s, source, [Tag.LINK])
+    if links is None:
+        return False
+    wanted = kit.make_link(s, link_type, target)
+    return s.ensure(
+        kit.items_contain(links, wanted),
+        f"{source} has no {s.enum_name(Tag.LINK_TYPE, link_type)} to {target}; "
+        f"its links: {kit.items_line(links)}",
+    )
+
+
+# ---- Certify, Re-certify, Validate --------------------------------------------------
+
+
+def add_subject_attributes(attributes: Attributes, common_name: str) -> None:
+    """Adds the attributes of a certificate subject, as KMIP 2.x defines them:
+    one attribute each."""
+    attributes.add_text(Tag.CERTIFICATE_SUBJECT_CN, common_name)
+    attributes.add_text(Tag.CERTIFICATE_SUBJECT_O, "KMIPKit interoperability")
+    attributes.add_text(Tag.CERTIFICATE_SUBJECT_C, "ES")
+
+
+def cosmian_subject(common_name: str) -> Item | None:
+    """The same subject inside the structure Cosmian KMS reads: Certificate
+    Attributes, with the first extension tag after the reserved one. None if
+    the library does not know the tag."""
+    # Cosmian KMS 5.30.0, `crate/kmip/src/kmip_2_1/kmip_types.rs`: its own
+    # tag for the structure, the second of the extension range.
+    tag = vendor_tag("Cosmian KMS", "CertificateAttributes")
+    if tag == 0:
+        return None
+    subject = Item.structure(
+        tag,
+        Item.text(Tag.CERTIFICATE_SUBJECT_CN, common_name),
+        Item.text(Tag.CERTIFICATE_SUBJECT_O, "KMIPKit interoperability"),
+        Item.text(Tag.CERTIFICATE_SUBJECT_OU, ""),
+        Item.text(Tag.CERTIFICATE_SUBJECT_EMAIL, ""),
+        Item.text(Tag.CERTIFICATE_SUBJECT_C, "ES"),
+    )
+    empty = (
+        Tag.CERTIFICATE_SUBJECT_ST,
+        Tag.CERTIFICATE_SUBJECT_L,
+        Tag.CERTIFICATE_SUBJECT_UID,
+        Tag.CERTIFICATE_SUBJECT_SERIAL_NUMBER,
+        Tag.CERTIFICATE_SUBJECT_TITLE,
+        Tag.CERTIFICATE_SUBJECT_DC,
+        Tag.CERTIFICATE_SUBJECT_DN_QUALIFIER,
+        Tag.CERTIFICATE_ISSUER_CN,
+        Tag.CERTIFICATE_ISSUER_O,
+        Tag.CERTIFICATE_ISSUER_OU,
+        Tag.CERTIFICATE_ISSUER_EMAIL,
+        Tag.CERTIFICATE_ISSUER_C,
+        Tag.CERTIFICATE_ISSUER_ST,
+        Tag.CERTIFICATE_ISSUER_L,
+        Tag.CERTIFICATE_ISSUER_UID,
+        Tag.CERTIFICATE_ISSUER_SERIAL_NUMBER,
+        Tag.CERTIFICATE_ISSUER_TITLE,
+        Tag.CERTIFICATE_ISSUER_DC,
+        Tag.CERTIFICATE_ISSUER_DN_QUALIFIER,
+    )
+    for one in empty:
+        subject.add(Item.text(one, ""))
+    return subject
+
+
+def certifying_pair(s: Session) -> tuple[str, str] | None:
+    """An RSA-2048 pair that can sign certificates, both keys Active."""
+    return kit.key_pair(
+        s,
+        CryptographicAlgorithm.RSA,
+        2048,
+        0,
+        CryptographicUsageMask.SIGN | CryptographicUsageMask.CERTIFICATE_SIGN,
+        CryptographicUsageMask.VERIFY,
+    )
+
+
+def certify(
+    s: Session,
+    step: str,
+    public_id: str | None,
+    certificate_request_type: int,
+    certificate_request: bytes | None,
+    attributes: Attributes,
+) -> str | None:
+    """Certify the public key `public_id` (None: the request says which) with
+    these attributes."""
+    request = CertifyRequest(
+        unique_identifier=public_id,
+        certificate_request_type=certificate_request_type,
+        certificate_request_value=certificate_request,
+        attributes=attributes,
+    )
+    certified = s.go(step, request)
+    if certified is None:
+        return None
+    certificate = _text(certified.unique_identifier)
+    s.track(certificate)
+    return certificate or ""
+
+
+def self_signed(s: Session, common_name: str) -> tuple[str, str, str] | None:
+    """Certify a new RSA public key, self-signed: (certificate, private key,
+    public key)."""
+    pair = certifying_pair(s)
+    if pair is None:
+        return None
+    private_id, public_id = pair
+    attributes = Attributes().add_enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509)
+    if s.server_is("cosmian"):
+        subject = cosmian_subject(common_name)
+        if subject is None:
+            s.fail_wrong("the library has no tag for Cosmian's Certificate Attributes")
+            return None
+        attributes.add_item(subject)
+    else:
+        add_subject_attributes(attributes, common_name)
+    certificate = certify(s, "Certify", public_id, 0, None, attributes)
+    if certificate is None:
+        return None
+    return certificate, private_id, public_id
+
+
+def get_certificate(s: Session, identifier: str) -> tuple[Item, x509.Certificate | None] | None:
+    """Get: the certificate `identifier`, and parsed (None if the object is
+    not a certificate)."""
+    item = kit.get(s, identifier)
+    if item is None:
+        return None
+    if item.tag != Tag.CERTIFICATE:
+        return item, None
+    parsed = local.ok(s, local.x509_from_der(kit.child_bytes(item, Tag.CERTIFICATE_VALUE)))
+    if parsed is None:
+        return None
+    return item, parsed
+
+
+def expect_certificate(s: Session, identifier: str, common_name: str) -> bool:
+    got = get_certificate(s, identifier)
+    if got is None:
+        return False
+    item, parsed = got
+    if parsed is None:
+        return s.fail_wrong(f"Get returned a {kit.describe(s, item)}")
+    subject = local.subject_of(parsed)
+    s.note(f"subject: {subject}")
+    return s.ensure(
+        common_name in subject,
+        f"the subject {subject} does not have the common name {common_name}",
+    )
+
+
+def certify_kmip_subject(s: Session, argument: Any) -> bool:
+    pair = certifying_pair(s)
+    if pair is None:
+        return False
+    _private_id, public_id = pair
+    common_name = s.new_name()
+    attributes = Attributes().add_enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509)
+    add_subject_attributes(attributes, common_name)
+    certificate = certify(s, "Certify", public_id, 0, None, attributes)
+    if certificate is None:
+        return False
+    return (
+        expect_certificate(s, certificate, common_name)
+        and expect_link(s, certificate, LinkType.PUBLIC_KEY_LINK, public_id)
+        and expect_link(s, public_id, LinkType.CERTIFICATE_LINK, certificate)
+    )
+
+
+def certify_cosmian_subject(s: Session, argument: Any) -> bool:
+    common_name = s.new_name()
+    made = self_signed(s, common_name)
+    if made is None:
+        return False
+    certificate, _private_id, public_id = made
+    return (
+        expect_certificate(s, certificate, common_name)
+        and expect_link(s, certificate, LinkType.PUBLIC_KEY_LINK, public_id)
+        and expect_link(s, public_id, LinkType.CERTIFICATE_LINK, certificate)
+    )
+
+
+def _signed_by(issued: x509.Certificate, issuer: x509.Certificate) -> bool | None:
+    """What X509_verify says: True if the signature of `issued` is the
+    issuer's; False if it is not; None if it could not be checked."""
+    try:
+        key = issuer.public_key()
+        hash_algorithm = issued.signature_hash_algorithm
+        if isinstance(key, rsa.RSAPublicKey):
+            padding: Any = issued.signature_algorithm_parameters
+            if hash_algorithm is None:
+                return None
+            key.verify(issued.signature, issued.tbs_certificate_bytes, padding, hash_algorithm)
+        elif isinstance(key, ec.EllipticCurvePublicKey):
+            if hash_algorithm is None:
+                return None
+            key.verify(issued.signature, issued.tbs_certificate_bytes, ec.ECDSA(hash_algorithm))
+        else:
+            return None
+    except InvalidSignature:
+        return False
+    except (ValueError, TypeError):
+        return None
+    return True
+
+
+def certify_request(s: Session, argument: Any) -> bool:
+    issuer_name = s.new_name()
+    issuer_made = self_signed(s, issuer_name)
+    if issuer_made is None:
+        return False
+    issuer_certificate, issuer_private, _issuer_public = issuer_made
+    common_name = s.new_name()
+    request = local.ok(s, local.certificate_request(local.rsa_key(), common_name))
+    if request is None:
+        return False
+    attributes = Attributes().add_item(kit.make_link(s, LinkType.PRIVATE_KEY_LINK, issuer_private))
+    certificate = certify(
+        s,
+        "Certify a certificate request",
+        None,
+        CertificateRequestType.PKCS_10,
+        request,
+        attributes,
+    )
+    if certificate is None:
+        return False
+    if not expect_certificate(s, certificate, common_name):
+        return False
+    issued_got = get_certificate(s, certificate)
+    if issued_got is None:
+        return False
+    issuer_got = get_certificate(s, issuer_certificate)
+    if issuer_got is None:
+        return False
+    issued, issuer = issued_got[1], issuer_got[1]
+    if issued is None or issuer is None:
+        return s.fail_wrong("Get did not return certificates")
+    # True: the signature is the issuer's; False: it is not; None: it could
+    # not be checked.
+    verified = local.ok(s, _signed_by(issued, issuer))
+    if verified is None:
+        return False
+    return s.ensure(verified, "the certificate is not signed by the issuer")
+
+
+def re_certify_self_signed(s: Session, argument: Any) -> bool:
+    common_name = s.new_name()
+    made = self_signed(s, common_name)
+    if made is None:
+        return False
+    certificate = made[0]
+    # Whether the server activates certificates or not does not matter.
+    if not kit.activate(s, certificate):
+        s.forgive()
+    answer = s.go("Re-certify", ReCertifyRequest(unique_identifier=certificate))
+    if answer is None:
+        return False
+    renewed = _text(answer.unique_identifier) or ""
+    s.track(renewed)
+    if not s.ensure(renewed != certificate, "Re-certify returned the same Unique Identifier"):
+        return False
+    return (
+        expect_certificate(s, renewed, common_name)
+        and expect_link(s, renewed, LinkType.REPLACED_OBJECT_LINK, certificate)
+        and expect_link(s, certificate, LinkType.REPLACEMENT_OBJECT_LINK, renewed)
+    )
+
+
+def validate(s: Session, request: ValidateRequest) -> bool:
+    """Validate, and what the server must say of a valid self-signed certificate."""
+    answer = s.go("Validate", request)
+    if answer is None:
+        return False
+    indicator = s.enum_name(Tag.VALIDITY_INDICATOR, answer.validity_indicator)
+    s.note(f"Validity Indicator: {indicator}")
+    return s.ensure(
+        answer.validity_indicator == ValidityIndicator.VALID,
+        f"a valid self-signed certificate is {indicator}",
+    )
+
+
+def validate_in_request(s: Session, argument: Any) -> bool:
+    der = local.ok(s, local.certificate(local.ec_key(local.Curve.P256), "kmipkit-interop-validate"))
+    if der is None:
+        return False
+    certificate = Item.structure(
+        Tag.CERTIFICATE,
+        Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
+        Item.byte_string(Tag.CERTIFICATE_VALUE, der),
+    )
+    return validate(s, ValidateRequest(certificates=[certificate]))
+
+
+def validate_on_server(s: Session, argument: Any) -> bool:
+    common_name = s.new_name()
+    made = self_signed(s, common_name)
+    if made is None:
+        return False
+    return validate(s, ValidateRequest(unique_identifiers=[made[0]]))
+
+
+def certificates(s: Session) -> None:
+    s.check(
+        OP,
+        "Certify",
+        "a public key, subject as KMIP attributes",
+        "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate "
+        "Subject CN, O, C); Get; parse the certificate",
+        certify_kmip_subject,
+    )
+    # What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`).
+    if s.server_is("cosmian"):
+        s.check(
+            OP,
+            "Certify",
+            "a public key, subject in Cosmian's Certificate Attributes structure",
+            "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with "
+            "Cosmian's extension tag); Get; parse the certificate",
+            certify_cosmian_subject,
+        )
+    s.check(
+        OP,
+        "Certify",
+        "a PKCS#10 certificate request, signed by an issuer on the server",
+        "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate "
+        "Request Value; Link to the issuer's private key); Get; verify the signature with the "
+        "issuer's certificate",
+        certify_request,
+    )
+
+    s.check(
+        OP,
+        "Re-certify",
+        "a self-signed certificate",
+        "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)",
+        re_certify_self_signed,
+    )
+
+    s.check(
+        OP,
+        "Validate",
+        "a certificate in the request",
+        "Validate (Certificate: self-signed, made here)",
+        validate_in_request,
+    )
+    s.check(
+        OP,
+        "Validate",
+        "a certificate on the server",
+        "Certify (self-signed); Validate (Unique Identifier)",
+        validate_on_server,
+    )
+
+
+# ---- Create Split Key, Join Split Key ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SplitMethod:
+    """A way of splitting a key, and into how many parts the checks split."""
+
+    method: int
+    label: str
+    parts: int
+    threshold: int
+
+
+# XOR needs every part.
+SPLIT_METHODS = (
+    SplitMethod(SplitKeyMethod.XOR, "XOR", 3, 3),
+    SplitMethod(SplitKeyMethod.POLYNOMIAL_SHARING_GF_2_8, "Polynomial Sharing GF(2^8)", 5, 3),
+    SplitMethod(SplitKeyMethod.POLYNOMIAL_SHARING_GF_2_16, "Polynomial Sharing GF(2^16)", 5, 3),
+    SplitMethod(
+        SplitKeyMethod.POLYNOMIAL_SHARING_PRIME_FIELD, "Polynomial Sharing Prime Field", 5, 3
+    ),
+)
+
+
+def create_split_key(s: Session, how: SplitMethod, of: str | None) -> list[str] | None:
+    """Create Split Key: AES-256 parts of a new key, or of the key `of`."""
+    attributes = aes_256_attributes()
+    attributes.add_name(s.new_name(), 0)
+    request = CreateSplitKeyRequest(
+        object_type=ObjectType.SPLIT_KEY,
+        unique_identifier=of,
+        split_key_parts=how.parts,
+        split_key_threshold=how.threshold,
+        split_key_method=how.method,
+        attributes=attributes,
+    )
+    created = s.go("Create Split Key", request)
+    if created is None:
+        return None
+    ids = [one or "" for one in _texts(created.unique_identifiers)]
+    for one in ids:
+        s.track(one)
+    return ids
+
+
+def create_split_key_new(s: Session, how: SplitMethod) -> bool:
+    ids = create_split_key(s, how, None)
+    if ids is None:
+        return False
+    if not s.ensure(
+        len(ids) == how.parts,
+        f"the server returned {len(ids)} identifiers for {how.parts} parts",
+    ):
+        return False
+    split_key = Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SPLIT_KEY)
+    for i, one in enumerate(ids):
+        found = kit.attribute(s, one, Tag.OBJECT_TYPE)
+        if isinstance(found, kit.Failed):
+            return False
+        if not s.ensure(
+            kit.item_equal(found, split_key),
+            f"the Object Type of part {i + 1} is {maybe_line(found)}",
+        ):
+            return False
+    return True
+
+
+def get_split_key_parts(s: Session, how: SplitMethod) -> bool:
+    ids = create_split_key(s, how, None)
+    if ids is None:
+        return False
+    for i, one in enumerate(ids):
+        item = kit.get(s, one)
+        if item is None:
+            return False
+        if item.tag != Tag.SPLIT_KEY:
+            return s.fail_wrong(f"part {i + 1} is a {kit.describe(s, item)}")
+        parts = _child_integer(item, Tag.SPLIT_KEY_PARTS)
+        threshold = _child_integer(item, Tag.SPLIT_KEY_THRESHOLD)
+        if not s.ensure(
+            parts == how.parts and threshold == how.threshold,
+            f"part {i + 1} says {parts} parts, threshold {threshold}",
+        ):
+            return False
+    return True
+
+
+def join_split_key(s: Session, how: SplitMethod) -> bool:
+    material = kit.kit_bytes(13, 32)
+    original = kit.register_symmetric(s, CryptographicAlgorithm.AES, material, CIPHER_USAGE)
+    if original is None:
+        return False
+    ids = create_split_key(s, how, original)
+    if ids is None:
+        return False
+    # The last parts, the last one first: as many as the threshold.
+    count = min(how.threshold, len(ids))
+    chosen: list[str | Id] = [ids[len(ids) - 1 - i] for i in range(count)]
+    request = JoinSplitKeyRequest(
+        object_type=ObjectType.SYMMETRIC_KEY,
+        unique_identifiers=chosen,
+        attributes=aes_256_attributes(),
+    )
+    joined_key = s.go("Join Split Key", request)
+    if joined_key is None:
+        return False
+    joined_id = _text(joined_key.unique_identifier)
+    s.track(joined_id)
+    key = kit.get_bytes(s, joined_id or "")
+    if key is None:
+        return False
+    return s.ensure(key == material, "the joined key is not the key that was split")
+
+
+def split_keys(s: Session) -> None:
+    for how in SPLIT_METHODS:
+        s.check(
+            OP,
+            "Create Split Key",
+            f"a new key, {how.label}",
+            f"Create Split Key ({how.parts} parts, threshold {how.threshold}, {how.label}, "
+            "AES-256); Get Attributes (Object Type) of each part",
+            create_split_key_new,
+            how,
+        )
+        if how.method == SplitKeyMethod.XOR:
+            s.check(
+                Area.OBJECT_TYPE,
+                "Split Key",
+                "Get a part that Create Split Key made",
+                "Create Split Key (3 parts, XOR, AES-256); Get each part",
+                get_split_key_parts,
+                how,
+            )
+        s.check(
+            OP,
+            "Join Split Key",
+            f"the threshold of the parts of an existing key, {how.label}",
+            f"Register (AES-256); Create Split Key (of that key, {how.parts} parts, "
+            f"threshold {how.threshold}, {how.label}); Join Split Key ({how.threshold} parts); "
+            "Get; compare",
+            join_split_key,
+            how,
+        )
+
+
+# ---- Login, Logout, constraints, defaults -------------------------------------------
+
+
+def ticket_credential(ticket: Item) -> Item:
+    """The Credential that is a Ticket."""
+    return Item.structure(
+        Tag.CREDENTIAL,
+        Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.TICKET),
+        Item.structure(Tag.CREDENTIAL_VALUE, ticket.clone()),
+    )
+
+
+def query_with_ticket(s: Session) -> bool:
+    """Query (Query Server Information), under the step name the Rust verifier
+    gives it once the ticket is the credential."""
+    return query(s, "Query with the ticket", [QueryFunction.QUERY_SERVER_INFORMATION]) is not None
+
+
+def logout(s: Session, ticket: Item) -> bool:
+    """Logout."""
+    return s.go("Logout", LogoutRequest(ticket=ticket)) is not None
+
+
+def login_ticket(s: Session, argument: Any) -> bool:
+    request = LoginRequest(lease_time=Item.interval(Tag.LEASE_TIME, 60), request_count=5)
+    answer = s.go("Login", request)
+    if answer is None:
+        return False
+    # A copy: the ticket outlives the connection it came on.
+    ticket = answer.ticket.clone()
+    s.note(f"ticket of {len(kit.child_bytes(ticket, Tag.TICKET_VALUE) or b'')} bytes")
+    if not s.with_credential(ticket_credential(ticket)):
+        return False
+    worked = query_with_ticket(s)
+    s.reconnect()
+    # Whether Logout works is another check's business.
+    if not logout(s, ticket) and worked:
+        s.forgive()
+    return worked
+
+
+def logout_ticket(s: Session, argument: Any) -> bool:
+    answer = s.go("Login", LoginRequest())
+    if answer is None:
+        return False
+    ticket = answer.ticket.clone()
+    if not logout(s, ticket) or not s.with_credential(ticket_credential(ticket)):
+        return False
+    worked = query_with_ticket(s)
+    s.reconnect()
+    if worked:
+        return s.fail_wrong("the ticket still works after Logout")
+    if not s.was_refused():
+        return False
+    s.note(f"after Logout the ticket is refused with {s.refusal_reason()}")
+    s.forgive()
+    return True
+
+
+def delegated_login(s: Session, argument: Any) -> bool:
+    # Rights: one Right, over the operation Get.
+    rights = Item.structure(
+        Tag.RIGHTS,
+        Item.structure(
+            Tag.RIGHT,
+            Item.structure(Tag.OPERATIONS, Item.enumeration(Tag.OPERATION, Operation.GET)),
+        ),
+    )
+    return s.go("Delegated Login", DelegatedLoginRequest(rights=rights)) is not None
+
+
+def set_constraints(s: Session, step: str, constraints: Item | None) -> bool:
+    """Set Constraints; None clears them."""
+    return s.go(step, SetConstraintsRequest(constraints=constraints)) is not None
+
+
+class _Failed:
+    """What get_constraints() gives when the step failed."""
+
+
+_FAILED = _Failed()
+
+
+def get_constraints(s: Session) -> Item | _Failed | None:
+    """Get Constraints: the Constraints (None: none); _FAILED if it failed."""
+    answer = s.go("Get Constraints", GetConstraintsRequest())
+    if answer is None:
+        return _FAILED
+    return answer.constraints
+
+
+def no_constraints(constraints: Item | None) -> bool:
+    """Whether a server with these Constraints has none."""
+    return constraints is None or len(constraints) == 0
+
+
+def set_constraints_and_clear(s: Session, argument: Any) -> bool:
+    object_types = (
+        ObjectType.CERTIFICATE,
+        ObjectType.SYMMETRIC_KEY,
+        ObjectType.PUBLIC_KEY,
+        ObjectType.PRIVATE_KEY,
+        ObjectType.SPLIT_KEY,
+        ObjectType.SECRET_DATA,
+        ObjectType.OPAQUE_OBJECT,
+        ObjectType.PGP_KEY,
+        ObjectType.CERTIFICATE_REQUEST,
+    )
+    types = Item.structure(Tag.OBJECT_TYPES)
+    for one in object_types:
+        types.add(Item.enumeration(Tag.OBJECT_TYPE, one))
+    constraints = Item.structure(Tag.CONSTRAINTS, Item.structure(Tag.CONSTRAINT, types))
+
+    if not set_constraints(s, "Set Constraints", constraints):
+        return False
+    were_set = get_constraints(s)
+    # Whatever happened, the server must not keep the constraints.
+    cleared = set_constraints(s, "Set Constraints (none)", None)
+    if isinstance(were_set, _Failed) or not cleared:
+        # The first of the two failures is the one the session recorded.
+        return False
+    if not s.ensure(
+        kit.item_equal(were_set, constraints), f"Get Constraints returned {maybe_line(were_set)}"
+    ):
+        return False
+    none = get_constraints(s)
+    if isinstance(none, _Failed):
+        return False
+    return s.ensure(
+        no_constraints(none), f"after clearing, Get Constraints returned {maybe_line(none)}"
+    )
+
+
+def get_no_constraints(s: Session, argument: Any) -> bool:
+    none = get_constraints(s)
+    if isinstance(none, _Failed):
+        return False
+    return s.ensure(no_constraints(none), f"Get Constraints returned {maybe_line(none)}")
+
+
+def set_defaults(s: Session, step: str, defaults: Item | None) -> bool:
+    """Set Defaults; None returns the server to its own."""
+    return s.go(step, SetDefaultsRequest(defaults_information=defaults)) is not None
+
+
+def set_default_length(s: Session, argument: Any) -> bool:
+    defaults = Item.structure(
+        Tag.DEFAULTS_INFORMATION,
+        Item.structure(
+            Tag.OBJECT_DEFAULTS,
+            Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY),
+            Item.structure(Tag.ATTRIBUTES, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)),
+        ),
+    )
+    if not set_defaults(s, "Set Defaults", defaults):
+        return False
+    # Back to the server's own; if it cannot, the check still passed.
+    if not set_defaults(s, "Set Defaults (none)", None):
+        s.forgive()
+    return True
+
+
+def sessions(s: Session) -> None:
+    s.check(
+        OP,
+        "Login",
+        "a ticket that authenticates later requests",
+        "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential",
+        login_ticket,
+    )
+    s.also(Area.BASE_OBJECT, "Credential")
+    s.check(
+        OP,
+        "Logout",
+        "the ticket stops working",
+        "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)",
+        logout_ticket,
+    )
+    s.check(
+        OP,
+        "Delegated Login",
+        "rights over one operation",
+        "Delegated Login (Rights: Operations [Get])",
+        delegated_login,
+    )
+
+    s.check(
+        OP,
+        "Set Constraints",
+        "a constraint every object of this suite satisfies, then none",
+        "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "
+        "Get Constraints",
+        set_constraints_and_clear,
+    )
+    s.check(
+        OP,
+        "Get Constraints",
+        "with no constraints set",
+        "Get Constraints",
+        get_no_constraints,
+    )
+
+    s.check(
+        OP,
+        "Set Defaults",
+        "a default Cryptographic Length for symmetric keys",
+        "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults "
+        "(none)",
+        set_default_length,
+    )
+
+
+# ---- Operations the server is expected to refuse --------------------------------------
+
+
+def archive_active(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    return s.go("Archive", ArchiveRequest(unique_identifier=identifier)) is not None
+
+
+def recover_key(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    return s.go("Recover", RecoverRequest(unique_identifier=identifier)) is not None
+
+
+def obtain_lease(s: Session, argument: Any) -> bool:
+    identifier = kit.create_aes(s, 256, CIPHER_USAGE)
+    if identifier is None:
+        return False
+    return s.go("Obtain Lease", ObtainLeaseRequest(unique_identifier=identifier)) is not None
+
+
+def get_usage_allocation(s: Session, argument: Any) -> bool:
+    # Usage Limits: 1000 objects in total, no count.
+    limits = Item.structure(
+        Tag.USAGE_LIMITS,
+        Item.long_integer(Tag.USAGE_LIMITS_TOTAL, 1000),
+        Item.enumeration(Tag.USAGE_LIMITS_UNIT, UsageLimitsUnit.OBJECT),
+    )
+    identifier = create_aes(s, 256, None, limits)
+    if identifier is None:
+        return False
+    request = GetUsageAllocationRequest(unique_identifier=identifier, usage_limits_count=10)
+    return s.go("Get Usage Allocation", request) is not None
+
+
+def cancel_unknown(s: Session, argument: Any) -> bool:
+    request = CancelRequest(asynchronous_correlation_value=kit.kit_bytes(14, 8))
+    return s.go("Cancel", request) is not None
+
+
+def poll_unknown(s: Session, argument: Any) -> bool:
+    request = PollRequest(asynchronous_correlation_value=kit.kit_bytes(14, 8))
+    return s.go("Poll", request) is not None
+
+
+def process_unknown(s: Session, argument: Any) -> bool:
+    request = ProcessRequest(asynchronous_correlation_value=kit.kit_bytes(14, 8))
+    return s.go("Process", request) is not None
+
+
+def query_asynchronous_requests(s: Session, argument: Any) -> bool:
+    request = QueryAsynchronousRequestsRequest()
+    return s.go("Query Asynchronous Requests", request) is not None
+
+
+def notify_from_client(s: Session, argument: Any) -> bool:
+    attributes = Attributes().add_enumeration(Tag.STATE, State.ACTIVE)
+    request = NotifyRequest(unique_identifier="kmipkit-interop-notify", attributes=attributes)
+    return s.go("Notify", request) is not None
+
+
+def put_from_client(s: Session, argument: Any) -> bool:
+    request = PutRequest(
+        unique_identifier="kmipkit-interop-put",
+        put_function=PutFunction.NEW,
+        object=kit.symmetric_key(kit.kit_bytes(15, 16), CryptographicAlgorithm.AES, 128),
+    )
+    return s.go("Put", request) is not None
+
+
+def set_endpoint_role(s: Session, argument: Any) -> bool:
+    request = SetEndpointRoleRequest(endpoint_role=EndpointRole.SERVER)
+    agreed = s.go("Set Endpoint Role", request) is not None
+    # If the server agreed, the connection is now the other way
+    # round.
+    s.reconnect()
+    return agreed
+
+
+def pkcs11_initialize(s: Session, argument: Any) -> bool:
+    # The number the PKCS#11 profile gives C_Initialize: not a value of
+    # KMIP, so the library has no constant for it.
+    c_initialize = 1
+    return s.go("PKCS#11", Pkcs11Request(function=c_initialize)) is not None
+
+
+def interop_begin(s: Session, argument: Any) -> bool:
+    request = InteropRequest(
+        interop_function=InteropFunction.BEGIN, interop_identifier="kmipkit-interop"
+    )
+    return s.go("Interop", request) is not None
+
+
+def re_provision(s: Session, argument: Any) -> bool:
+    der = local.ok(s, local.certificate_request(local.rsa_key(), "kmipkit-interop-client"))
+    if der is None:
+        return False
+    certificate_request = Item.structure(
+        Tag.CERTIFICATE_REQUEST,
+        Item.enumeration(Tag.CERTIFICATE_REQUEST_TYPE, CertificateRequestType.PKCS_10),
+        Item.byte_string(Tag.CERTIFICATE_REQUEST_VALUE, der),
+    )
+    request = ReProvisionRequest(certificate_request=certificate_request)
+    return s.go("Re-Provision", request) is not None
+
+
+def unsupported(s: Session) -> None:
+    s.check(OP, "Archive", "an Active key", "Create; Archive", archive_active)
+    s.check(OP, "Recover", "a key", "Create; Recover", recover_key)
+    s.check(OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease)
+    s.check(
+        OP,
+        "Get Usage Allocation",
+        "a key with Usage Limits",
+        "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)",
+        get_usage_allocation,
+    )
+    s.check(
+        OP,
+        "Cancel",
+        "an unknown Asynchronous Correlation Value",
+        "Cancel (Asynchronous Correlation Value: 8 bytes)",
+        cancel_unknown,
+    )
+    s.check(
+        OP,
+        "Poll",
+        "an unknown Asynchronous Correlation Value",
+        "Poll (Asynchronous Correlation Value: 8 bytes)",
+        poll_unknown,
+    )
+    s.check(
+        OP,
+        "Process",
+        "an unknown Asynchronous Correlation Value",
+        "Process (Asynchronous Correlation Value: 8 bytes)",
+        process_unknown,
+    )
+    s.check(
+        OP,
+        "Query Asynchronous Requests",
+        "all requests",
+        "Query Asynchronous Requests with no filter",
+        query_asynchronous_requests,
+    )
+    s.check(
+        OP,
+        "Notify",
+        "sent by the client",
+        "Notify (Unique Identifier, Attributes: State) as a client request",
+        notify_from_client,
+    )
+    s.check(
+        OP,
+        "Put",
+        "sent by the client",
+        "Put (Unique Identifier, Put Function New, a Symmetric Key) as a client request",
+        put_from_client,
+    )
+    s.check(
+        OP,
+        "Set Endpoint Role",
+        "the client asks to be the server",
+        "Set Endpoint Role (Server)",
+        set_endpoint_role,
+    )
+    s.check(OP, "PKCS#11", "C_Initialize", "PKCS#11 (Function 1, C_Initialize)", pkcs11_initialize)
+    s.check(OP, "Interop", "Begin", "Interop (Begin, an identifier)", interop_begin)
+    s.check(
+        OP,
+        "Re-Provision",
+        "with a certificate request",
+        "Re-Provision (Certificate Request: PKCS#10)",
+        re_provision,
+    )
+
+
+def run(s: Session) -> None:
+    discovery(s)
+    life_cycle(s)
+    storing(s)
+    attributes(s)
+    cryptography(s)
+    key_derivation_and_rotation(s)
+    certificates(s)
+    split_keys(s)
+    sessions(s)
+    unsupported(s)

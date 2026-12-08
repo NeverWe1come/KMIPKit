@@ -1,0 +1,747 @@
+package io.github.kmipkit.verify.checks;
+
+import io.github.kmipkit.AddAttributeRequest;
+import io.github.kmipkit.ArchiveRequest;
+import io.github.kmipkit.CreateRequest;
+import io.github.kmipkit.DestroyRequest;
+import io.github.kmipkit.EncryptRequest;
+import io.github.kmipkit.GetAttributesRequest;
+import io.github.kmipkit.GetAttributesResponse;
+import io.github.kmipkit.GetRequest;
+import io.github.kmipkit.GetResponse;
+import io.github.kmipkit.Id;
+import io.github.kmipkit.Item;
+import io.github.kmipkit.Kmip;
+import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.LocateRequest;
+import io.github.kmipkit.LocateResponse;
+import io.github.kmipkit.ReKeyRequest;
+import io.github.kmipkit.RevokeRequest;
+import io.github.kmipkit.spec.AlternativeNameType;
+import io.github.kmipkit.spec.BlockCipherMode;
+import io.github.kmipkit.spec.CertificateType;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.CryptographicUsageMask;
+import io.github.kmipkit.spec.ItemType;
+import io.github.kmipkit.spec.KeyFormatType;
+import io.github.kmipkit.spec.LinkType;
+import io.github.kmipkit.spec.NistKeyType;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.PaddingMethod;
+import io.github.kmipkit.spec.ProtectionLevel;
+import io.github.kmipkit.spec.ProtectionStorageMask;
+import io.github.kmipkit.spec.RecommendedCurve;
+import io.github.kmipkit.spec.RevocationReasonCode;
+import io.github.kmipkit.spec.RotateNameType;
+import io.github.kmipkit.spec.State;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.spec.UsageLimitsUnit;
+import io.github.kmipkit.verify.Area;
+import io.github.kmipkit.verify.Fail;
+import io.github.kmipkit.verify.Kit;
+import io.github.kmipkit.verify.Local;
+import io.github.kmipkit.verify.Session;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * Attributes: for each one the server says it supports, whether a client can
+ * set it, read it back and find objects by it, or, for the ones only the
+ * server sets, whether the server sets it.
+ *
+ * <p>The counterpart of verifications/rust/src/checks/attributes.rs (and of
+ * verifications/c/checks_attributes.c, whose report text this one matches).
+ * An attribute is an item here (a tag, a type and a value or other items
+ * inside), where the Rust library has a type for each: the tables below say
+ * how to build each item, and two attributes are the same if their items are.
+ */
+public final class Attributes {
+    private Attributes() {}
+
+    private static final Area AREA = Area.ATTRIBUTE;
+
+    /** A date far in the future: 1 January 2100. */
+    private static final long LATER = 4_102_444_800L;
+    /** A date in the past: 14 November 2023. */
+    private static final long EARLIER = 1_700_000_000L;
+
+    private static final String CERTIFICATE_NAME = "kmipkit-interop-attributes";
+
+    /** An extension value: the standard defines no Opaque Data Type. */
+    private static final int OPAQUE_DATA_TYPE = 0x80000001;
+
+    public static void run(Session s) {
+        setByTheClient(s);
+        setByTheServer(s);
+        specialCases(s);
+    }
+
+    // ---- Reading attributes
+
+    /** How to ask for an attribute: by its tag, or, for a vendor attribute, by the vendor and the name. */
+    private static Item referenceTo(Item attribute) {
+        if (attribute.tag() != Tag.ATTRIBUTE) {
+            return Kit.makeReference(attribute.tag());
+        }
+        return Item.structure(Tag.ATTRIBUTE_REFERENCE, attribute.child(Tag.VENDOR_IDENTIFICATION),
+            attribute.child(Tag.ATTRIBUTE_NAME));
+    }
+
+    /** The request of Get Attributes for one attribute. */
+    private static GetAttributesRequest requestFor(String id, Item reference) {
+        return new GetAttributesRequest().uniqueIdentifier(id).attributeReferences(List.of(reference));
+    }
+
+    /** Get Attributes: what the server returns for one reference. */
+    private static List<Item> readAttribute(Session s, String id, Item reference) throws Fail {
+        GetAttributesResponse answer = s.go("Get Attributes", requestFor(id, reference));
+        return answer.attributes() != null ? answer.attributes().items() : List.of();
+    }
+
+    /**
+     * Whether the object has the attribute with the value the client gave it.
+     * The server may add what it computes (the count of Usage Limits).
+     */
+    private static boolean has(List<Item> found, Item expected) {
+        if (expected.tag() != Tag.USAGE_LIMITS) {
+            return Kit.itemsContain(found, expected);
+        }
+        for (Item limits : found) {
+            if (limits.tag() == Tag.USAGE_LIMITS
+                    && java.util.Objects.equals(limits.child(Tag.USAGE_LIMITS_TOTAL),
+                        expected.child(Tag.USAGE_LIMITS_TOTAL))
+                    && java.util.Objects.equals(limits.child(Tag.USAGE_LIMITS_UNIT),
+                        expected.child(Tag.USAGE_LIMITS_UNIT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void expectAttribute(Session s, String id, Item expected) throws Fail {
+        Item reference = referenceTo(expected);
+        List<Item> found;
+        try {
+            found = readAttribute(s, id, reference);
+        } catch (Fail failure) {
+            if (failure.wasLibraryError()) {
+                // The library cannot read the response: say whether the value
+                // is there, for the report, and keep the failure (the first
+                // failure of an attempt is the one that counts).
+                try {
+                    Item payload = Kit.sendTolerant(s, "Get Attributes", requestFor(id, reference));
+                    Item attributes = payload.child(Tag.ATTRIBUTES);
+                    List<Item> byHand = attributes != null ? attributes.children() : List.of();
+                    s.note("read by hand, accepting the server's encoding, the value is "
+                        + (has(byHand, expected) ? "the one that was set" : "another"));
+                } catch (Fail ignored) {
+                    // The failure that counts is the first one.
+                }
+            }
+            throw failure;
+        }
+        if (found.isEmpty()) {
+            throw Fail.wrong("Get Attributes does not return the attribute");
+        }
+        Session.ensure(has(found, expected), () -> "Get Attributes returns " + Kit.itemsLine(found));
+    }
+
+    /** Create: an AES-256 key with this attribute. */
+    private static String createWith(Session s, Item attribute) throws Fail {
+        io.github.kmipkit.Attributes attributes = new io.github.kmipkit.Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+            .addItem(attribute);
+        // A key has one Cryptographic Usage Mask: the one being tried, if that
+        // is the attribute.
+        if (attribute.tag() != Tag.CRYPTOGRAPHIC_USAGE_MASK) {
+            attributes.addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, Kit.CIPHER_USAGE);
+        }
+        String id = Kit.text(s.go("Create",
+            new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
+        s.track(id);
+        return id;
+    }
+
+    /** "None" or "Some(...)": how the Rust verifier prints an attribute that may not be there. */
+    private static String optionalLine(Item attribute) {
+        return attribute == null ? "None" : "Some(" + Kit.itemLine(attribute) + ")";
+    }
+
+    // ---- Attributes a client sets
+
+    /** When a client may set an attribute. */
+    private enum Settable {
+        /** When the object is created and later. */
+        ALWAYS,
+        /** Only when the object is created. */
+        AT_CREATION
+    }
+
+    /**
+     * An attribute of the table. {@code printed} is the attribute as the Rust
+     * verifier prints it: the report lists what was sent with it, and the
+     * reports of every language are to say the same.
+     */
+    private record ClientAttribute(String row, String printed, Function<Session, Item> build, Settable settable) {}
+
+    private static ClientAttribute fixed(String row, String printed, Item item, Settable settable) {
+        return new ClientAttribute(row, printed, s -> item, settable);
+    }
+
+    /** A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0 made it a Text String. */
+    private static Item rotateName(Session s) {
+        if (s.version() == KmipVersion.V3_0) {
+            return Item.text(Tag.ROTATE_NAME, "kmipkit-interop-rotated");
+        }
+        return Item.structure(Tag.ROTATE_NAME, Item.text(Tag.ROTATE_NAME_VALUE, "kmipkit-interop-rotated"),
+            Item.enumeration(Tag.ROTATE_NAME_TYPE, RotateNameType.UNINTERPRETED_TEXT_STRING));
+    }
+
+    /** Usage Limits of {@code total} objects, with no count: the server keeps it. */
+    private static Item usageLimits(long total) {
+        return Item.structure(Tag.USAGE_LIMITS, Item.longInteger(Tag.USAGE_LIMITS_TOTAL, total),
+            Item.enumeration(Tag.USAGE_LIMITS_UNIT, UsageLimitsUnit.OBJECT));
+    }
+
+    private static List<ClientAttribute> clientAttributes() {
+        Settable always = Settable.ALWAYS;
+        Settable atCreation = Settable.AT_CREATION;
+        List<ClientAttribute> all = new ArrayList<>();
+        all.add(fixed("Activation Date", "ActivationDate(4102444800)",
+            Item.dateTime(Tag.ACTIVATION_DATE, LATER), always));
+        all.add(fixed("Alternative Name",
+            "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", "
+                + "name_type: Known(UninterpretedTextString) })",
+            Item.structure(Tag.ALTERNATIVE_NAME, Item.text(Tag.ALTERNATIVE_NAME_VALUE, "kmipkit-interop-alternative"),
+                Item.enumeration(Tag.ALTERNATIVE_NAME_TYPE, AlternativeNameType.UNINTERPRETED_TEXT_STRING)),
+            always));
+        all.add(fixed("Application Specific Information",
+            "ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "
+                + "\"kmipkit-interop\", data: Some(\"application data\") })",
+            Item.structure(Tag.APPLICATION_SPECIFIC_INFORMATION, Item.text(Tag.APPLICATION_NAMESPACE, "kmipkit-interop"),
+                Item.text(Tag.APPLICATION_DATA, "application data")),
+            always));
+        all.add(fixed("Comment", "Comment(\"a comment by kmipkit-interop\")",
+            Item.text(Tag.COMMENT, "a comment by kmipkit-interop"), always));
+        all.add(fixed("Contact Information", "ContactInformation(\"kmipkit-interop@example.com\")",
+            Item.text(Tag.CONTACT_INFORMATION, "kmipkit-interop@example.com"), always));
+        all.add(fixed("Cryptographic Parameters",
+            "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), "
+                + "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+                + "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
+                + "iv_length: None, tag_length: None, fixed_field_length: None, "
+                + "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
+                + "salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, "
+                + "p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, "
+                + "context_string: None, input_key_material: None, internal: None, external_mu: None, "
+                + "random: None })",
+            new Kit.Parameters().mode(BlockCipherMode.CBC).padding(PaddingMethod.PKCS5).item(), always));
+        all.add(fixed("Cryptographic Usage Mask", "CryptographicUsageMask(CryptographicUsageMask(20))",
+            Item.mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.WRAP_KEY),
+            atCreation));
+        all.add(fixed("Deactivation Date", "DeactivationDate(4102531200)",
+            Item.dateTime(Tag.DEACTIVATION_DATE, LATER + 86_400), always));
+        all.add(fixed("Description", "Description(\"a description by kmipkit-interop\")",
+            Item.text(Tag.DESCRIPTION, "a description by kmipkit-interop"), always));
+        all.add(fixed("Extractable", "Extractable(false)", Item.bool(Tag.EXTRACTABLE, false), atCreation));
+        all.add(new ClientAttribute("Link",
+            "Link(Link { link_type: Known(ParentLink), linked_object: Id(\"kmipkit-interop-parent\") })",
+            s -> Kit.makeLink(s, LinkType.PARENT_LINK, "kmipkit-interop-parent"), always));
+        all.add(fixed("Name",
+            "Name(Name { value: \"kmipkit-interop-named\", name_type: Known(UninterpretedTextString) })",
+            Kit.makeName("kmipkit-interop-named"), always));
+        all.add(fixed("NIST Key Type", "NistKeyType(Known(SymmetricDataEncryptionKey))",
+            Item.enumeration(Tag.NIST_KEY_TYPE, NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY), always));
+        all.add(fixed("Object Group", "ObjectGroup(\"kmipkit-interop-group\")",
+            Item.text(Tag.OBJECT_GROUP, "kmipkit-interop-group"), always));
+        all.add(fixed("PKCS#12 Friendly Name", "Pkcs12FriendlyName(\"kmipkit-interop-friendly\")",
+            Item.text(Tag.PKCS_12_FRIENDLY_NAME, "kmipkit-interop-friendly"), always));
+        all.add(fixed("Process Start Date", "ProcessStartDate(4102448400)",
+            Item.dateTime(Tag.PROCESS_START_DATE, LATER + 3_600), always));
+        all.add(fixed("Protect Stop Date", "ProtectStopDate(4102452000)",
+            Item.dateTime(Tag.PROTECT_STOP_DATE, LATER + 7_200), always));
+        all.add(fixed("Protection Level", "ProtectionLevel(Known(High))",
+            Item.enumeration(Tag.PROTECTION_LEVEL, ProtectionLevel.HIGH), always));
+        all.add(fixed("Protection Period", "ProtectionPeriod(86400)",
+            Item.interval(Tag.PROTECTION_PERIOD, 86_400), always));
+        all.add(fixed("Protection Storage Mask", "ProtectionStorageMask(ProtectionStorageMask(9))",
+            Item.mask(Tag.PROTECTION_STORAGE_MASK, ProtectionStorageMask.SOFTWARE | ProtectionStorageMask.ON_SYSTEM),
+            atCreation));
+        all.add(fixed("Quantum Safe", "QuantumSafe(true)", Item.bool(Tag.QUANTUM_SAFE, true), always));
+        all.add(fixed("Rotate Automatic", "RotateAutomatic(true)", Item.bool(Tag.ROTATE_AUTOMATIC, true), always));
+        all.add(fixed("Rotate Interval", "RotateInterval(86400)", Item.interval(Tag.ROTATE_INTERVAL, 86_400), always));
+        all.add(new ClientAttribute("Rotate Name",
+            "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: Known(UninterpretedTextString) })",
+            Attributes::rotateName, always));
+        all.add(fixed("Rotate Offset", "RotateOffset(3600)", Item.interval(Tag.ROTATE_OFFSET, 3_600), always));
+        all.add(fixed("Sensitive", "Sensitive(true)", Item.bool(Tag.SENSITIVE, true), always));
+        all.add(fixed("Usage Limits", "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+            usageLimits(1000), atCreation));
+        all.add(fixed("Vendor Attribute",
+            "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: \"interop\", "
+                + "attribute_value: Some(TextString(\"a vendor value\")) })",
+            Item.structure(Tag.ATTRIBUTE, Item.text(Tag.VENDOR_IDENTIFICATION, "kmipkit"),
+                Item.text(Tag.ATTRIBUTE_NAME, "interop"), Item.text(Tag.ATTRIBUTE_VALUE, "a vendor value")),
+            always));
+        return all;
+    }
+
+    private static void setByTheClient(Session s) {
+        for (ClientAttribute attribute : clientAttributes()) {
+            s.check(AREA, attribute.row(), "set with Create and read back",
+                "Create (AES-256, the attribute " + attribute.printed() + "); Get Attributes (the attribute)",
+                x -> {
+                    Item item = attribute.build().apply(x);
+                    String id = createWith(x, item);
+                    expectAttribute(x, id, item);
+                });
+            if (attribute.settable() == Settable.ALWAYS) {
+                s.check(AREA, attribute.row(), "set on an existing object and read back",
+                    "Create (AES-256); Add Attribute (" + attribute.printed() + "); Get Attributes (the attribute)",
+                    x -> {
+                        Item item = attribute.build().apply(x);
+                        String id = Kit.createAes(x, 256, Kit.CIPHER_USAGE);
+                        x.go("Add Attribute", new AddAttributeRequest().uniqueIdentifier(id).newAttribute(item));
+                        expectAttribute(x, id, item);
+                    });
+            }
+            s.check(Area.OPERATION, "Locate", "by " + attribute.row(),
+                "Create (AES-256, the attribute " + attribute.printed()
+                    + "); Create another without it; Locate (the attribute)",
+                x -> locateBy(x, attribute.build().apply(x)));
+        }
+    }
+
+    private static void locateBy(Session s, Item attribute) throws Fail {
+        String with = createWith(s, attribute);
+        String without = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        LocateResponse located = s.go("Locate",
+            new LocateRequest().attributes(new io.github.kmipkit.Attributes().addItem(attribute)));
+        List<Id> found = located.uniqueIdentifiers() != null ? located.uniqueIdentifiers() : List.of();
+        boolean findsWith = false;
+        boolean findsWithout = false;
+        for (Id id : found) {
+            if (with.equals(id.text())) {
+                findsWith = true;
+            }
+            if (without.equals(id.text())) {
+                findsWithout = true;
+            }
+        }
+        int count = found.size();
+        Session.ensure(findsWith, () -> "Locate does not find the object (" + count + " others found)");
+        Session.ensure(!findsWithout, "Locate also finds the object that does not have the attribute");
+    }
+
+    // ---- Attributes the server sets
+
+    /** The object on which an attribute the server sets is read. */
+    private enum Fixture {
+        /** A key just created. */
+        NEW_KEY("Create (AES-256)"),
+        /** A key created and activated. */
+        ACTIVE_KEY("Create (AES-256); Activate"),
+        /** A key revoked as compromised, with a Compromise Occurrence Date. */
+        COMPROMISED_KEY("Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)"),
+        /** A key revoked and destroyed. */
+        DESTROYED_KEY("Create (AES-256); Activate; Revoke; Destroy"),
+        /** The key that replaced another in Re-key. */
+        REPLACEMENT_KEY("Create (AES-256); Activate; Re-key"),
+        /** The private key of an EC P-256 pair the server generated. */
+        EC_PRIVATE_KEY("Create Key Pair (EC, P-256)"),
+        /** A registered X.509 certificate. */
+        CERTIFICATE("Register (Certificate, X.509, self-signed here)"),
+        /** A certificate the server issued with Certify. */
+        ISSUED_CERTIFICATE("Create Key Pair (RSA-2048); Certify (self-signed)"),
+        /** A registered opaque object. */
+        OPAQUE_OBJECT("Register (Opaque Object)");
+
+        final String sent;
+
+        Fixture(String sent) {
+            this.sent = sent;
+        }
+
+        /** Makes the object on the server: its identifier. */
+        String make(Session s) throws Fail {
+            switch (this) {
+                case NEW_KEY:
+                    return Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+                case ACTIVE_KEY:
+                    return Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+                case COMPROMISED_KEY: {
+                    String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+                    revokeAsCompromised(s, id);
+                    return id;
+                }
+                case DESTROYED_KEY: {
+                    String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+                    Kit.revoke(s, id, RevocationReasonCode.CESSATION_OF_OPERATION);
+                    s.go("Destroy", new DestroyRequest().uniqueIdentifier(id));
+                    return id;
+                }
+                case REPLACEMENT_KEY: {
+                    String old = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
+                    String replacement = Kit.text(
+                        s.go("Re-key", new ReKeyRequest().uniqueIdentifier(old)).uniqueIdentifier());
+                    s.track(replacement);
+                    return replacement;
+                }
+                case EC_PRIVATE_KEY:
+                    return Kit.createKeyPair(s, CryptographicAlgorithm.EC, 256, RecommendedCurve.P_256,
+                        CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY).privateId();
+                case CERTIFICATE: {
+                    byte[] der = Local.certificate(Local.rsa(), CERTIFICATE_NAME);
+                    Item certificate = Item.structure(Tag.CERTIFICATE,
+                        Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
+                        Item.bytes(Tag.CERTIFICATE_VALUE, der));
+                    return Kit.register(s, certificate, null);
+                }
+                case ISSUED_CERTIFICATE:
+                    return Operations.selfSigned(s, CERTIFICATE_NAME).certificate();
+                case OPAQUE_OBJECT: {
+                    Item opaque = Item.structure(Tag.OPAQUE_OBJECT,
+                        Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),
+                        Item.bytes(Tag.OPAQUE_DATA_VALUE, Kit.bytes(95, 64)));
+                    return Kit.register(s, opaque, null);
+                }
+                default:
+                    throw new IllegalStateException(name());
+            }
+        }
+    }
+
+    /** Revoke: the key was compromised, at a date the server is told. */
+    private static void revokeAsCompromised(Session s, String id) throws Fail {
+        Item reason = Item.structure(Tag.REVOCATION_REASON,
+            Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.KEY_COMPROMISE),
+            Item.text(Tag.REVOCATION_MESSAGE, "kmipkit interoperability test"));
+        s.go("Revoke", new RevokeRequest().uniqueIdentifier(id).revocationReason(reason)
+            .compromiseOccurrenceDate(EARLIER));
+    }
+
+    private static boolean isBoolean(Item attribute, boolean expected) {
+        return Boolean.valueOf(expected).equals(attribute.booleanValue());
+    }
+
+    private static boolean isEnumeration(Item attribute, int expected) {
+        Integer value = attribute.enumerationValue();
+        return value != null && value == expected;
+    }
+
+    private static boolean isTrue(Item attribute) {
+        return attribute != null && isBoolean(attribute, true);
+    }
+
+    private static boolean isFalse(Item attribute) {
+        return attribute != null && isBoolean(attribute, false);
+    }
+
+    private static boolean isTheCertificateName(Item attribute) {
+        return attribute.type() == ItemType.TEXT_STRING && CERTIFICATE_NAME.equals(attribute.textValue());
+    }
+
+    /** A certificate of an RSA-2048 key is longer than this. */
+    private static boolean isOver500(Item attribute) {
+        Integer length = attribute.integerValue();
+        return length != null && length > 500;
+    }
+
+    private static boolean isX509(Item attribute) {
+        return isEnumeration(attribute, CertificateType.X_509);
+    }
+
+    private static boolean isTheDateGiven(Item attribute) {
+        Long date = attribute.dateTimeValue();
+        return date != null && date == EARLIER;
+    }
+
+    private static boolean hasADigestValue(Item attribute) {
+        byte[] value = Kit.childBytes(attribute, Tag.DIGEST_VALUE);
+        return value != null && value.length > 0;
+    }
+
+    private static boolean isASymmetricKeyFormat(Item attribute) {
+        return isEnumeration(attribute, KeyFormatType.RAW)
+            || isEnumeration(attribute, KeyFormatType.TRANSPARENT_SYMMETRIC_KEY);
+    }
+
+    private static boolean isAtLeastOne(Item attribute) {
+        Integer generation = attribute.integerValue();
+        return generation != null && generation >= 1;
+    }
+
+    /** An attribute the server sets; {@code expected} null when any value will do. */
+    private record ServerAttribute(String row, int tag, Fixture fixture, Predicate<Item> expected) {}
+
+    private static List<ServerAttribute> serverAttributes() {
+        List<ServerAttribute> all = new ArrayList<>();
+        all.add(new ServerAttribute("Activation Date", Tag.ACTIVATION_DATE, Fixture.ACTIVE_KEY, null));
+        all.add(new ServerAttribute("Always Sensitive", Tag.ALWAYS_SENSITIVE, Fixture.NEW_KEY, Attributes::isFalse));
+        all.add(new ServerAttribute("Certificate Attributes", Tag.CERTIFICATE_SUBJECT_CN, Fixture.CERTIFICATE,
+            Attributes::isTheCertificateName));
+        all.add(new ServerAttribute("Certificate Attributes", Tag.CERTIFICATE_ISSUER_CN, Fixture.CERTIFICATE,
+            Attributes::isTheCertificateName));
+        all.add(new ServerAttribute("Certificate Attributes", Tag.CERTIFICATE_SUBJECT_CN, Fixture.ISSUED_CERTIFICATE,
+            Attributes::isTheCertificateName));
+        all.add(new ServerAttribute("Certificate Length", Tag.CERTIFICATE_LENGTH, Fixture.CERTIFICATE,
+            Attributes::isOver500));
+        all.add(new ServerAttribute("Certificate Length", Tag.CERTIFICATE_LENGTH, Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("Certificate Type", Tag.CERTIFICATE_TYPE, Fixture.ISSUED_CERTIFICATE,
+            Attributes::isX509));
+        all.add(new ServerAttribute("Digital Signature Algorithm", Tag.DIGITAL_SIGNATURE_ALGORITHM,
+            Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("X.509 Certificate Identifier", Tag.X_509_CERTIFICATE_IDENTIFIER,
+            Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("X.509 Certificate Issuer", Tag.X_509_CERTIFICATE_ISSUER,
+            Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("X.509 Certificate Subject", Tag.X_509_CERTIFICATE_SUBJECT,
+            Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("Link", Tag.LINK, Fixture.ISSUED_CERTIFICATE, null));
+        all.add(new ServerAttribute("Certificate Type", Tag.CERTIFICATE_TYPE, Fixture.CERTIFICATE, Attributes::isX509));
+        all.add(new ServerAttribute("Compromise Date", Tag.COMPROMISE_DATE, Fixture.COMPROMISED_KEY, null));
+        all.add(new ServerAttribute("Compromise Occurrence Date", Tag.COMPROMISE_OCCURRENCE_DATE,
+            Fixture.COMPROMISED_KEY, Attributes::isTheDateGiven));
+        all.add(new ServerAttribute("Cryptographic Algorithm", Tag.CRYPTOGRAPHIC_ALGORITHM, Fixture.NEW_KEY,
+            a -> isEnumeration(a, CryptographicAlgorithm.AES)));
+        all.add(new ServerAttribute("Cryptographic Domain Parameters", Tag.CRYPTOGRAPHIC_DOMAIN_PARAMETERS,
+            Fixture.EC_PRIVATE_KEY, a -> Kit.childEnumeration(a, Tag.RECOMMENDED_CURVE) == RecommendedCurve.P_256));
+        all.add(new ServerAttribute("Cryptographic Length", Tag.CRYPTOGRAPHIC_LENGTH, Fixture.NEW_KEY,
+            a -> a.integerValue() != null && a.integerValue() == 256));
+        all.add(new ServerAttribute("Deactivation Date", Tag.DEACTIVATION_DATE, Fixture.DESTROYED_KEY, null));
+        all.add(new ServerAttribute("Destroy Date", Tag.DESTROY_DATE, Fixture.DESTROYED_KEY, null));
+        all.add(new ServerAttribute("Digest", Tag.DIGEST, Fixture.NEW_KEY, Attributes::hasADigestValue));
+        all.add(new ServerAttribute("Digital Signature Algorithm", Tag.DIGITAL_SIGNATURE_ALGORITHM, Fixture.CERTIFICATE,
+            null));
+        all.add(new ServerAttribute("Extractable", Tag.EXTRACTABLE, Fixture.NEW_KEY, Attributes::isTrue));
+        all.add(new ServerAttribute("Fresh", Tag.FRESH, Fixture.NEW_KEY, Attributes::isTrue));
+        all.add(new ServerAttribute("Initial Date", Tag.INITIAL_DATE, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("Key Format Type", Tag.KEY_FORMAT_TYPE, Fixture.NEW_KEY,
+            Attributes::isASymmetricKeyFormat));
+        all.add(new ServerAttribute("Key Value Location", Tag.KEY_VALUE_LOCATION, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("Key Value Present", Tag.KEY_VALUE_PRESENT, Fixture.NEW_KEY, Attributes::isTrue));
+        all.add(new ServerAttribute("Last Change Date", Tag.LAST_CHANGE_DATE, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("Lease Time", Tag.LEASE_TIME, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY,
+            a -> Kit.childEnumeration(a, Tag.LINK_TYPE) == LinkType.PUBLIC_KEY_LINK));
+        all.add(new ServerAttribute("Never Extractable", Tag.NEVER_EXTRACTABLE, Fixture.NEW_KEY, Attributes::isFalse));
+        all.add(new ServerAttribute("Object Type", Tag.OBJECT_TYPE, Fixture.NEW_KEY,
+            a -> isEnumeration(a, ObjectType.SYMMETRIC_KEY)));
+        all.add(new ServerAttribute("Opaque Data Type", Tag.OPAQUE_DATA_TYPE, Fixture.OPAQUE_OBJECT,
+            a -> isEnumeration(a, OPAQUE_DATA_TYPE)));
+        all.add(new ServerAttribute("Original Creation Date", Tag.ORIGINAL_CREATION_DATE, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("Random Number Generator", Tag.RANDOM_NUMBER_GENERATOR, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("Revocation Reason", Tag.REVOCATION_REASON, Fixture.COMPROMISED_KEY,
+            a -> Kit.childEnumeration(a, Tag.REVOCATION_REASON_CODE) == RevocationReasonCode.KEY_COMPROMISE));
+        all.add(new ServerAttribute("Rotate Date", Tag.ROTATE_DATE, Fixture.REPLACEMENT_KEY, null));
+        all.add(new ServerAttribute("Rotate Generation", Tag.ROTATE_GENERATION, Fixture.REPLACEMENT_KEY,
+            Attributes::isAtLeastOne));
+        all.add(new ServerAttribute("Rotate Latest", Tag.ROTATE_LATEST, Fixture.REPLACEMENT_KEY, Attributes::isTrue));
+        all.add(new ServerAttribute("Sensitive", Tag.SENSITIVE, Fixture.NEW_KEY, Attributes::isFalse));
+        all.add(new ServerAttribute("State", Tag.STATE, Fixture.ACTIVE_KEY, a -> isEnumeration(a, State.ACTIVE)));
+        all.add(new ServerAttribute("State", Tag.STATE, Fixture.DESTROYED_KEY, a -> isEnumeration(a, State.DESTROYED)));
+        all.add(new ServerAttribute("Unique Identifier", Tag.UNIQUE_IDENTIFIER, Fixture.NEW_KEY, null));
+        all.add(new ServerAttribute("X.509 Certificate Identifier", Tag.X_509_CERTIFICATE_IDENTIFIER,
+            Fixture.CERTIFICATE, null));
+        all.add(new ServerAttribute("X.509 Certificate Issuer", Tag.X_509_CERTIFICATE_ISSUER, Fixture.CERTIFICATE,
+            null));
+        all.add(new ServerAttribute("X.509 Certificate Subject", Tag.X_509_CERTIFICATE_SUBJECT, Fixture.CERTIFICATE,
+            null));
+        return all;
+    }
+
+    private static void setByTheServer(Session s) {
+        for (ServerAttribute wanted : serverAttributes()) {
+            // The name of a standard tag is always known.
+            String name = Kmip.tagName(wanted.tag());
+            String made = wanted.fixture().sent;
+            s.check(AREA, wanted.row(), "set by the server: " + name + " after " + made,
+                made + "; Get Attributes (" + name + ")", x -> setByTheServer(x, wanted));
+        }
+    }
+
+    private static void setByTheServer(Session s, ServerAttribute wanted) throws Fail {
+        String id = wanted.fixture().make(s);
+        List<Item> found = readAttribute(s, id, Kit.makeReference(wanted.tag()));
+        Item attribute = Kit.itemsGet(found, wanted.tag());
+        if (attribute == null) {
+            throw Fail.wrong("Get Attributes does not return the attribute");
+        }
+        s.note("the server's value: " + Kit.itemLine(attribute));
+        if (wanted.tag() == Tag.UNIQUE_IDENTIFIER) {
+            Session.ensure(id.equals(attribute.textValue()), () -> "the attribute is " + Kit.itemLine(attribute));
+        }
+        if (wanted.expected() != null) {
+            Session.ensure(wanted.expected().test(attribute), () -> "the attribute is " + Kit.itemLine(attribute));
+        }
+    }
+
+    // ---- Special cases
+
+    /**
+     * The attribute goes as an item the library does not check (addRaw): a
+     * Rotate Name written as KMIP 3.0 writes it, a Text String, in a message
+     * of a version where it is a structure or does not exist.
+     */
+    private static void rotateNameAsText(Session s) throws Fail {
+        String value = "kmipkit-interop-rotated";
+        io.github.kmipkit.Attributes attributes = new io.github.kmipkit.Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+            .addRaw(Item.text(Tag.ROTATE_NAME, value))
+            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, Kit.CIPHER_USAGE);
+        String id = Kit.text(s.go("Create",
+            new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(attributes)).uniqueIdentifier());
+        s.track(id);
+        // Read by hand: the library would refuse the answer for the same reason.
+        Item payload = Kit.sendTolerant(s, "Get Attributes", requestFor(id, Kit.makeReference(Tag.ROTATE_NAME)));
+        boolean found = false;
+        for (Item field : payload.children()) {
+            Item name = field.child(Tag.ROTATE_NAME);
+            if (name != null && name.type() == ItemType.TEXT_STRING && value.equals(name.textValue())) {
+                found = true;
+            }
+        }
+        Session.ensure(found, () -> "Get Attributes returns " + Kit.itemLine(payload));
+    }
+
+    private static void archiveDate(Session s) throws Fail {
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        s.go("Archive", new ArchiveRequest().uniqueIdentifier(id));
+        Item found = Kit.attribute(s, id, Tag.ARCHIVE_DATE);
+        Session.ensure(found != null, "Get Attributes does not return the attribute");
+    }
+
+    private static void shortIdentifierAsRead(Session s) throws Fail {
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        Item found = Kit.attribute(s, id, Tag.SHORT_UNIQUE_IDENTIFIER);
+        Session.ensure(found != null && found.type() == ItemType.BYTE_STRING && found.bytesValue().length > 0,
+            () -> "Get Attributes returns " + optionalLine(found));
+    }
+
+    /** Bytes as text between quotes, for a note; what is not printable ASCII is written as \xNN. */
+    private static String quoted(byte[] bytes) {
+        StringBuilder out = new StringBuilder("\"");
+        for (byte b : bytes) {
+            int c = b & 0xFF;
+            if (c == '"' || c == '\\') {
+                out.append('\\').append((char) c);
+            } else if (c >= 0x20 && c < 0x7F) {
+                out.append((char) c);
+            } else {
+                out.append(String.format("\\x%02x", c));
+            }
+        }
+        return out.append('"').toString();
+    }
+
+    private static void shortIdentifierByHand(Session s) throws Fail {
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        Item payload = Kit.sendTolerant(s, "Get Attributes",
+            requestFor(id, Kit.makeReference(Tag.SHORT_UNIQUE_IDENTIFIER)));
+        Item attributes = payload.child(Tag.ATTRIBUTES);
+        Item first = attributes != null ? attributes.at(0) : null;
+        if (first == null || first.tag() != Tag.SHORT_UNIQUE_IDENTIFIER || first.type() != ItemType.BYTE_STRING) {
+            throw Fail.wrong("Get Attributes returns " + Kit.itemLine(attributes));
+        }
+        byte[] identifier = first.bytesValue();
+        s.note(identifier.length + " bytes: " + quoted(identifier));
+        Session.ensure(identifier.length > 0, "the Short Unique Identifier is empty");
+    }
+
+    /** Get must not return the key value in the clear. */
+    private static void refusedInTheClear(Session s, String id) throws Fail {
+        GetResponse got;
+        try {
+            got = s.go("Get", new GetRequest().uniqueIdentifier(id));
+        } catch (Fail failure) {
+            if (!failure.wasRefused()) {
+                throw failure;
+            }
+            s.note("Get is refused with " + failure.refusalReason());
+            return;
+        }
+        throw Fail.wrong("Get returns " + Kit.describe(got.object()));
+    }
+
+    /** Create with one Boolean attribute; then either Get must be refused ({@code thenRead} 0) or the attribute {@code thenRead} must be true. */
+    private static void protectedKey(Session s, int createdWith, boolean value, int thenRead) throws Fail {
+        String id = createWith(s, Item.bool(createdWith, value));
+        if (thenRead == 0) {
+            refusedInTheClear(s, id);
+            return;
+        }
+        Item found = Kit.attribute(s, id, thenRead);
+        Session.ensure(isTrue(found), () -> "Get Attributes returns " + optionalLine(found));
+    }
+
+    private static void freshAfterGet(Session s) throws Fail {
+        String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        Kit.get(s, id);
+        Item found = Kit.attribute(s, id, Tag.FRESH);
+        Session.ensure(isFalse(found), () -> "Get Attributes returns " + optionalLine(found));
+    }
+
+    private static void usageLimitsCount(Session s) throws Fail {
+        String id = createWith(s, usageLimits(2));
+        Kit.activate(s, id);
+        // Whether the last of three uses failed, whatever the reason: that
+        // failure is what the check looks for, not its own.
+        boolean refused = false;
+        for (int use = 0; use < 3; use++) {
+            try {
+                s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id).data(Kit.bytes(96, 16)));
+                refused = false;
+            } catch (Fail failure) {
+                refused = true;
+            }
+        }
+        Item found = Kit.attribute(s, id, Tag.USAGE_LIMITS);
+        s.note("after three uses: " + optionalLine(found));
+        Session.ensure(refused, "a key limited to two uses encrypted three times");
+    }
+
+    private static void activationDateInThePast(Session s) throws Fail {
+        String id = createWith(s, Item.dateTime(Tag.ACTIVATION_DATE, EARLIER));
+        Kit.expectState(s, id, State.ACTIVE);
+    }
+
+    private static void specialCases(Session s) {
+        s.check(AREA, "Rotate Name", "written as a Text String, as KMIP 3.0 writes it",
+            "Create (AES-256, Rotate Name as a Text String); Get Attributes (Rotate Name), read by hand",
+            Attributes::rotateNameAsText);
+
+        s.check(AREA, "Archive Date", "set by the server: Archive Date after Archive",
+            "Create (AES-256); Archive; Get Attributes (Archive Date)", Attributes::archiveDate);
+
+        s.check(AREA, "Short Unique Identifier", "set by the server, as the library reads it",
+            "Create (AES-256); Get Attributes (Short Unique Identifier)", Attributes::shortIdentifierAsRead);
+        s.check(AREA, "Short Unique Identifier",
+            "set by the server, accepting a Text String where the standard has a Byte String",
+            "Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand",
+            Attributes::shortIdentifierByHand);
+
+        s.check(AREA, "Sensitive", "a sensitive key is not returned in the clear",
+            "Create (AES-256, Sensitive true); Get", x -> protectedKey(x, Tag.SENSITIVE, true, 0));
+        s.check(AREA, "Always Sensitive", "true for a key created sensitive",
+            "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
+            x -> protectedKey(x, Tag.SENSITIVE, true, Tag.ALWAYS_SENSITIVE));
+        s.check(AREA, "Extractable", "a key that is not extractable is not returned",
+            "Create (AES-256, Extractable false); Get", x -> protectedKey(x, Tag.EXTRACTABLE, false, 0));
+        s.check(AREA, "Never Extractable", "true for a key created not extractable",
+            "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
+            x -> protectedKey(x, Tag.EXTRACTABLE, false, Tag.NEVER_EXTRACTABLE));
+
+        s.check(AREA, "Fresh", "false once the key has been returned",
+            "Create (AES-256); Get; Get Attributes (Fresh)", Attributes::freshAfterGet);
+        s.check(AREA, "Usage Limits", "the count goes down with use",
+            "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes (Usage Limits)",
+            Attributes::usageLimitsCount);
+        s.check(AREA, "Activation Date", "a date in the past at Create makes the key Active",
+            "Create (AES-256, Activation Date in the past); Get Attributes (State)",
+            Attributes::activationDateInThePast);
+    }
+}

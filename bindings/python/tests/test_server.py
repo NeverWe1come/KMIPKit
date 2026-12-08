@@ -1,0 +1,451 @@
+"""The binding against the fake server of the Rust tests, on the loopback
+interface: what crates/kmipkit-ffi/tests/c/abi.c does in C, in Python."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import gc
+import threading
+from collections.abc import Iterator
+
+import pytest
+
+import kmipkit
+from kmipkit import (
+    AsyncPool,
+    Attributes,
+    Batch,
+    Call,
+    Client,
+    Event,
+    Handler,
+    Id,
+    Item,
+    Listener,
+    ListenerOptions,
+    Options,
+    Pool,
+    Refusal,
+    operations,
+)
+from kmipkit.constants import (
+    AsynchronousIndicator,
+    BatchErrorContinuationOption,
+    CryptographicAlgorithm,
+    Encoding,
+    EventKind,
+    ItemType,
+    KeyFormatType,
+    ObjectType,
+    PutFunction,
+    QueryFunction,
+    ResultReason,
+    ServeEnd,
+    State,
+    Status,
+    Tag,
+    Version,
+)
+from kmipkit.operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
+
+from .conftest import Servers
+
+
+def options(servers: Servers, **changes: object) -> Options:
+    base = Options(
+        host="localhost",
+        port=servers.tls_port,
+        ca_file=servers.ca,
+        certificate_file=servers.certificate,
+        key_file=servers.key,
+        timeout_ms=10_000,
+    )
+    return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
+
+
+def aes_attributes(name: str) -> Attributes:
+    return (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_name(name)
+    )
+
+
+def create_key(client: Client, name: str) -> str:
+    created = client.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes(name))
+    assert isinstance(created.unique_identifier, str)
+    return created.unique_identifier
+
+
+@pytest.fixture
+def client(servers: Servers) -> Iterator[Client]:
+    with Client(options(servers)) as client:
+        yield client
+
+
+def test_key_lifecycle(servers: Servers, client: Client) -> None:
+    events: list[Event] = []
+    client.set_trace(events.append)
+    assert client.version == Version.V2_1
+    key = create_key(client, "python-key")
+
+    got = client.get(unique_identifier=key, key_format_type=KeyFormatType.RAW)
+    assert got.unique_identifier == key
+    assert got.object_type == ObjectType.SYMMETRIC_KEY
+    assert got.raw_ttlv is not None and got.raw_json is None
+    assert len(got.object.key_bytes(client.version)) == 32
+    assert got.object.tag == Tag.SYMMETRIC_KEY
+    kinds = {event.kind for event in events}
+    assert {EventKind.REQUEST, EventKind.RESPONSE} <= kinds
+    response = next(event for event in events if event.kind == EventKind.RESPONSE)
+    assert response.message is not None and "ResponsePayload" in response.message
+
+    # A server's refusal.
+    with pytest.raises(kmipkit.ServerError) as refused:
+        client.get(unique_identifier="no-such-object")
+    assert refused.value.result_reason == ResultReason.ITEM_NOT_FOUND
+    assert refused.value.kind == Status.SERVER
+    assert refused.value.result_message
+
+    # Checked and previewed without being sent.
+    request = operations.GetRequest(unique_identifier=key)
+    client.validate_request(request)
+    assert key in client.preview_request(request)
+    by_name = operations.GetRequest(unique_identifier=Id.name("python-key"))
+    with pytest.raises(kmipkit.InvalidRequest) as not_in_2_1:
+        client.validate_request(by_name)
+    assert not_in_2_1.value.is_not_in_version
+    assert not_in_2_1.value.nothing_was_sent
+
+    # What a request is sent with besides its fields.
+    call = Call(asynchronous=AsynchronousIndicator.PROHIBITED)
+    assert client.send(request, call).unique_identifier == key
+
+    # An attribute of a later version is refused, unless it is given raw.
+    checked = Attributes().add_item(Item.text(Tag.ROTATE_NAME, "next"))
+    create = operations.CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=checked)
+    with pytest.raises(kmipkit.InvalidRequest):
+        client.validate_request(create)
+    create.attributes = Attributes().add_raw(Item.text(Tag.ROTATE_NAME, "next"))
+    client.validate_request(create)
+
+    # A value of a later version, unless the call says to send it as given.
+    of_3_0 = Attributes().add_enumeration(
+        Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.ML_KEM_768
+    )
+    create.attributes = of_3_0
+    with pytest.raises(kmipkit.InvalidRequest) as newer:
+        client.validate_request(create, Call())
+    assert newer.value.is_not_in_version
+    as_given = Call(values_as_given=True, asynchronous=AsynchronousIndicator.OPTIONAL)
+    client.validate_request(create, as_given)
+    assert "AsynchronousIndicator" in client.preview_request(create, as_given)
+
+    # The payload as the server wrote it.
+    payload = client.send_raw(request)
+    assert payload.tag == Tag.RESPONSE_PAYLOAD
+    assert payload.child(Tag.UNIQUE_IDENTIFIER) is not None
+
+    assert client.destroy(unique_identifier=key).unique_identifier == key
+    assert servers.stored() == 0
+
+
+def test_kmip_3_0_over_https_in_json(servers: Servers) -> None:
+    settings = options(servers, port=servers.https_port, https=True, encoding=Encoding.JSON)
+    with Client(settings) as client:
+        assert client.version == Version.V3_0
+        key = create_key(client, "python-3-0-key")
+        got = client.get(unique_identifier=key)
+        assert got.unique_identifier == key and got.raw_json is not None
+        by_name = operations.GetRequest(unique_identifier=Id.name("python-3-0-key"))
+        client.validate_request(by_name)
+        assert "python-3-0-key" in client.preview_request(by_name)
+        payload = client.send_raw(operations.GetRequest(unique_identifier=key))
+        identifier = payload.child(Tag.UNIQUE_IDENTIFIER)
+        assert identifier is not None and identifier.type == ItemType.IDENTIFIER
+        client.destroy(unique_identifier=key)
+
+
+def test_batch(servers: Servers, client: Client) -> None:
+    key = create_key(client, "python-batch-key")
+    batch = Batch(error_continuation=BatchErrorContinuationOption.CONTINUE)
+    first = batch.get(unique_identifier=key)
+    second = batch.get(unique_identifier="no-such-object")
+    third = batch.add(operations.DestroyRequest(unique_identifier=key))
+    assert (first.index, second.index, third.index) == (0, 1, 2)
+    results = client.send_batch(batch)
+    assert len(results) == 3
+    assert results.raw_ttlv is not None and results.raw_json is None
+    assert results.get(first).object is not None
+    with pytest.raises(kmipkit.ServerError):
+        results.get(second)
+    assert results.error(second) is not None and results.error(first) is None
+    assert results.get(third).unique_identifier == key
+
+    # A placeholder: the object of the previous operation of the batch.
+    batch = Batch()
+    created = batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes("p"))
+    destroyed = batch.destroy(unique_identifier=Id.placeholder())
+    results = client.send_batch(batch)
+    assert results.get(created).unique_identifier == results.get(destroyed).unique_identifier
+    assert servers.stored() == 0
+
+
+def test_pool(servers: Servers) -> None:
+    with Pool(options(servers, pool_wait_ms=10_000), 2) as pool:
+        assert pool.size == 2
+
+        def work() -> None:
+            for _ in range(3):
+                with pool.get() as client:
+                    client.destroy(unique_identifier=create_key(client, "python-pool-key"))
+
+        workers = [threading.Thread(target=work) for _ in range(4)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        assert 1 <= pool.idle <= 2
+        one, two, three = pool.try_get(), pool.try_get(), pool.try_get()
+        assert one is not None and two is not None and three is None
+        one.close()
+        # The pool gives back what it lent when it closes.
+    assert two.closed
+    assert servers.stored() == 0
+
+
+def test_connection_errors(servers: Servers) -> None:
+    with pytest.raises(kmipkit.TlsError) as untrusted:
+        Client(options(servers, ca_file=None))
+    assert untrusted.value.nothing_was_sent and untrusted.value.hint
+    with pytest.raises(kmipkit.ConnectionFailure) as closed:
+        Client(options(servers, port=1))
+    assert closed.value.is_connection_failure
+    client = Client(options(servers))
+    client.close()
+    client.close()
+    with pytest.raises(ValueError):
+        client.discover_versions()
+
+
+def test_a_forgotten_client_is_closed(servers: Servers) -> None:
+    client = Client(options(servers))
+    finalizer = client._finalizer
+    del client
+    gc.collect()
+    assert not finalizer.alive
+
+
+class Received(Handler):
+    def __init__(self) -> None:
+        self.puts: list[PutRequest] = []
+        self.notifications = 0
+        self.queries = 0
+
+    def on_put(self, request: PutRequest) -> None:
+        if request.unique_identifier == "refuse-me":
+            raise Refusal(ResultReason.PERMISSION_DENIED, "not this one")
+        assert request.put_function == PutFunction.NEW
+        self.puts.append(request)
+
+    def on_notify(self, request: NotifyRequest) -> None:
+        assert request.unique_identifier == "changed-key"
+        assert request.attributes is not None and len(request.attributes) == 1
+        self.notifications += 1
+
+    def on_query(
+        self, request: QueryRequest, version: int, response: QueryResponse
+    ) -> QueryResponse | None:
+        assert version == Version.V2_1
+        assert request.query_functions is not None and len(request.query_functions) == 1
+        self.queries += 1
+        return dataclasses.replace(response, vendor_identification="test_server.py")
+
+
+def symmetric_key() -> Item:
+    return Item.structure(
+        Tag.SYMMETRIC_KEY,
+        Item.structure(
+            Tag.KEY_BLOCK,
+            Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
+            Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, bytes(range(16)))),
+            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+            Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 128),
+        ),
+    )
+
+
+def send_as_server(server: Client, received: Received) -> None:
+    server.put(unique_identifier="pushed-key", put_function=PutFunction.NEW, object=symmetric_key())
+    assert [put.unique_identifier for put in received.puts] == ["pushed-key"]
+    assert received.puts[0].object is not None
+    assert received.puts[0].object.tag == Tag.SYMMETRIC_KEY
+    with pytest.raises(kmipkit.ServerError) as refused:
+        server.put(
+            unique_identifier="refuse-me", put_function=PutFunction.NEW, object=symmetric_key()
+        )
+    assert refused.value.result_reason == ResultReason.PERMISSION_DENIED
+    assert refused.value.result_message == "not this one"
+    changed = Attributes().add_enumeration(Tag.STATE, State.ACTIVE)
+    server.notify(unique_identifier="changed-key", attributes=changed)
+    assert received.notifications == 1
+    answer = server.query(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION])
+    assert answer.vendor_identification == "test_server.py"
+    assert received.queries == 1
+
+
+class LoopBack:
+    """A transport of the caller: straight into a handler."""
+
+    def __init__(self, handler: Handler) -> None:
+        self.handler = handler
+        self.closed = 0
+
+    def exchange(self, request: bytes) -> bytes:
+        response, _role = kmipkit.respond(self.handler, request)
+        return response
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+class Broken:
+    def exchange(self, request: bytes) -> bytes:
+        raise ConnectionResetError("the tunnel is down")
+
+
+def test_transport_and_handler() -> None:
+    received = Received()
+    transport = LoopBack(received)
+    with Client.over(transport, Version.V2_1) as server:
+        send_as_server(server, received)
+    assert transport.closed == 1
+    with Client.over(Broken(), Version.V2_1) as broken, pytest.raises(kmipkit.KmipError) as error:
+        broken.discover_versions()
+    assert "the tunnel is down" in error.value.message
+    assert isinstance(error.value, kmipkit.ConnectionFailure)
+
+
+def test_listener(servers: Servers) -> None:
+    received = Received()
+    listen = ListenerOptions(
+        address="127.0.0.1:0",
+        certificate_file=servers.server_certificate,
+        key_file=servers.server_key,
+        ca_file=servers.ca,
+        timeout_ms=10_000,
+    )
+    ended: list[ServeEnd] = []
+    with Listener(listen) as listener:
+        assert listener.port != 0
+
+        def accept() -> None:
+            with listener.accept() as connection:
+                assert (connection.peer or "").startswith("127.0.0.1:")
+                assert len(connection.peer_certificate or b"") > 100
+                ended.append(connection.serve(received))
+
+        thread = threading.Thread(target=accept)
+        thread.start()
+        settings = options(servers, port=listener.port, versions=[Version.V2_1])
+        with Client(settings) as server:
+            send_as_server(server, received)
+        thread.join()
+    assert ended == [ServeEnd.CLOSED]
+
+
+def test_async_pool(servers: Servers) -> None:
+    async def run() -> None:
+        async with await AsyncPool.connect(options(servers), 3) as pool:
+            assert pool.version == Version.V2_1
+            assert pool.size == 3 and pool.idle == 1
+            ask = operations.GetRequest(unique_identifier="a-key")
+            await pool.validate_request(ask)
+            assert "a-key" in await pool.preview_request(ask)
+            with pytest.raises(kmipkit.InvalidRequest) as not_in_version:
+                await pool.validate_request(
+                    operations.GetRequest(unique_identifier=Id.name("a-key"))
+                )
+            assert not_in_version.value.is_not_in_version
+
+            async def create_and_destroy() -> str:
+                created = await pool.create(
+                    object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes("python-async")
+                )
+                destroyed = await pool.destroy(unique_identifier=created.unique_identifier)
+                assert isinstance(destroyed.unique_identifier, str)
+                return destroyed.unique_identifier
+
+            keys = await asyncio.gather(*(create_and_destroy() for _ in range(6)))
+            assert len(set(keys)) == 6
+
+            with pytest.raises(kmipkit.ServerError) as refused:
+                await pool.get(unique_identifier="no-such-object")
+            assert refused.value.result_reason != 0
+
+            # A request the library cannot read fails at once.
+            with pytest.raises(kmipkit.InvalidArgument):
+                await pool.send(
+                    operations.GetRequest(unique_identifier=Id(77, None, 0))  # type: ignore[arg-type]
+                )
+
+            batch = Batch()
+            created = batch.create(
+                object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes("python-batch")
+            )
+            destroyed = batch.destroy(unique_identifier=Id.placeholder())
+            results = await pool.send_batch(batch)
+            assert (
+                results.get(created).unique_identifier == results.get(destroyed).unique_identifier
+            )
+            assert pool.in_flight == 0
+
+    asyncio.run(run())
+    assert servers.stored() == 0
+
+
+def test_async_conversion_failure_settles_the_future(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kmipkit import _convert, aio
+
+    def broken(*_: object) -> object:
+        raise RuntimeError("conversion failed")
+
+    async def run() -> None:
+        async with await AsyncPool.connect(options(servers), 1) as pool:
+            monkeypatch.setattr(_convert, "payload_from_c", broken)
+            # The answer cannot be read: the awaiting coroutine gets the error.
+            with pytest.raises(RuntimeError, match="conversion failed"):
+                await asyncio.wait_for(pool.discover_versions(), 10)
+            monkeypatch.undo()
+            # A refusal is not converted: it still arrives.
+            with pytest.raises(kmipkit.ServerError):
+                await pool.get(unique_identifier="no-such-object")
+
+    asyncio.run(run())
+    assert not aio._pending
+
+
+def test_async_loop_closed_with_requests_in_flight(servers: Servers) -> None:
+    from kmipkit import aio
+
+    pool = AsyncPool(options(servers), 2)
+    loop = asyncio.new_event_loop()
+
+    async def start() -> list[asyncio.Task[object]]:
+        tasks: list[asyncio.Task[object]] = [
+            asyncio.ensure_future(pool.get(unique_identifier=f"missing-{i}")) for i in range(8)
+        ]
+        await asyncio.sleep(0)  # every request is handed to the pool
+        return tasks
+
+    tasks = loop.run_until_complete(start())
+    assert tasks
+    # The loop goes away while the answers are on their way: they are dropped.
+    loop.close()
+    pool.close()  # waits for every answer; none may crash or stay registered
+    assert not aio._pending
+    gc.collect()

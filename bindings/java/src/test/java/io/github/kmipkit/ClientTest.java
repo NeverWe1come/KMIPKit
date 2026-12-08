@@ -1,0 +1,310 @@
+package io.github.kmipkit;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.spec.AsynchronousIndicator;
+import io.github.kmipkit.spec.BatchErrorContinuationOption;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.CryptographicUsageMask;
+import io.github.kmipkit.spec.ItemType;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.ResultReason;
+import io.github.kmipkit.spec.ResultStatus;
+import io.github.kmipkit.spec.Tag;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+
+/** The client against the fake server (tests/c/abi.c, the client's part). */
+class ClientTest {
+    @AfterAll
+    static void everythingCreatedWasDestroyed() {
+        assertEquals(0, TestServer.get().stored());
+    }
+
+    /** An AES key of 256 bits called {@code name}: its identifier. */
+    static String createKey(Client client, String name) {
+        CreateRequest request = new CreateRequest()
+            .objectType(ObjectType.SYMMETRIC_KEY)
+            .attributes(new Attributes()
+                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
+                    CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+                .addName(name));
+        CreateResponse response = client.create(request);
+        assertEquals(ObjectType.SYMMETRIC_KEY, response.objectType());
+        assertEquals(IdKind.TEXT, response.uniqueIdentifier().kind());
+        // The response as it arrived, in the encoding of the connection.
+        assertTrue((response.rawTtlv() != null && response.rawTtlv().length > 8)
+            || (response.rawJson() != null && response.rawJson().length > 8));
+        return response.uniqueIdentifier().text();
+    }
+
+    static void destroy(Client client, String id) {
+        assertEquals(id, client.destroy(new DestroyRequest().uniqueIdentifier(id)).uniqueIdentifier().text());
+    }
+
+    @Test
+    void keyLifecycle() {
+        TestServer server = TestServer.get();
+        List<Event> events = new ArrayList<>();
+        try (Client client = Client.connect(server.options().trace(events::add))) {
+            assertEquals(KmipVersion.V2_1, client.version());
+            String id = createKey(client, "java-test-key");
+
+            GetRequest get = new GetRequest().uniqueIdentifier(id);
+            GetResponse got = client.get(get);
+            assertEquals(ObjectType.SYMMETRIC_KEY, got.objectType());
+            assertEquals(id, got.uniqueIdentifier().text());
+            assertEquals(Tag.SYMMETRIC_KEY, got.object().tag());
+            byte[] material = got.object().find(Tag.KEY_MATERIAL).bytesValue();
+            assertEquals(32, material.length);
+            assertArrayEquals(material, client.keyBytes(got.object()));
+            // The key is not printed.
+            assertFalse(got.toString().contains(hex(material)), got.toString());
+
+            // What the server refuses comes back with its reason.
+            GetRequest missing = new GetRequest().uniqueIdentifier("no-such-object");
+            KmipException refused = assertThrows(KmipException.class, () -> client.get(missing));
+            assertEquals(ErrorKind.SERVER, refused.kind());
+            assertEquals(ResultStatus.OPERATION_FAILED, refused.resultStatus());
+            assertTrue(refused.resultReason() == ResultReason.ITEM_NOT_FOUND
+                || refused.resultReason() == ResultReason.OBJECT_NOT_FOUND);
+            assertFalse(refused.nothingWasSent());
+            assertFalse(refused.isConnectionFailure());
+
+            // A request can be checked and read before it is sent.
+            client.validateRequest(get);
+            String preview = client.previewRequest(get);
+            assertTrue(preview.contains("Get") && preview.contains(id), preview);
+            GetRequest byName = new GetRequest().uniqueIdentifier(Id.name("a-name"));
+            KmipException notIn = assertThrows(KmipException.class, () -> client.validateRequest(byName));
+            assertEquals(ErrorKind.INVALID_REQUEST, notIn.kind());
+            assertTrue(notIn.nothingWasSent());
+            assertTrue(notIn.isNotInVersion());
+            assertNotNull(notIn.hint());
+            assertFalse(notIn.hint().contains("::"), notIn.hint());
+            assertThrows(KmipException.class, () -> client.previewRequest(byName));
+
+            // A request is sent with more than its fields: an Asynchronous
+            // Indicator and fields of a vendor, which the server must find.
+            Call call = new Call()
+                .asynchronous(AsynchronousIndicator.PROHIBITED)
+                .extension(Item.text(0x540002, "a vendor's field"));
+            KmipException unknown = assertThrows(KmipException.class, () -> client.send(get, call));
+            assertEquals(ErrorKind.SERVER, unknown.kind());
+            assertTrue(unknown.resultMessage().contains("0x540002"), unknown.resultMessage());
+            assertFalse(unknown.isNotInVersion());
+            assertTrue(lastRequest(events).contains("a vendor's field"));
+            GetResponse again = client.send(get, new Call().asynchronous(AsynchronousIndicator.PROHIBITED));
+            assertEquals(ObjectType.SYMMETRIC_KEY, again.objectType());
+            assertTrue(lastRequest(events).contains("AsynchronousIndicator"));
+            assertThrows(KmipException.class, () -> client.send(get, new Call().asynchronous(77)));
+
+            // An attribute of a later version is refused by the library,
+            // unless it is given to be sent as it is.
+            CreateRequest later = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY)
+                .attributes(new Attributes().addItem(Item.text(Tag.ROTATE_NAME, "next")));
+            assertEquals(ErrorKind.INVALID_REQUEST,
+                assertThrows(KmipException.class, () -> client.validateRequest(later)).kind());
+            client.validateRequest(new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY)
+                .attributes(new Attributes().addRaw(Item.text(Tag.ROTATE_NAME, "next"))));
+
+            // A value of a later version is refused unless the call says to
+            // send the numbers as given.
+            CreateRequest newer = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY)
+                .attributes(new Attributes()
+                    .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.ML_KEM_768));
+            assertTrue(assertThrows(KmipException.class,
+                () -> client.validateRequest(newer, new Call())).isNotInVersion());
+            Call asGiven = new Call().valuesAsGiven(true);
+            client.validateRequest(newer, asGiven);
+            assertTrue(client.previewRequest(newer, asGiven.asynchronous(AsynchronousIndicator.OPTIONAL))
+                .contains("AsynchronousIndicator"));
+
+            // The payload of a response as it arrived, without reading it.
+            Item payload = client.sendRaw(get, null);
+            assertEquals(Tag.RESPONSE_PAYLOAD, payload.tag());
+            assertEquals(ObjectType.SYMMETRIC_KEY, payload.child(Tag.OBJECT_TYPE).enumerationValue());
+            assertNotNull(payload.child(Tag.SYMMETRIC_KEY));
+            assertEquals(ErrorKind.SERVER,
+                assertThrows(KmipException.class, () -> client.sendRaw(missing, null)).kind());
+
+            // An operation the server does not have.
+            KmipException unsupported = assertThrows(KmipException.class,
+                () -> client.activate(new ActivateRequest().uniqueIdentifier(id)));
+            assertEquals(ResultReason.OPERATION_NOT_SUPPORTED, unsupported.resultReason());
+            assertNotNull(unsupported.hint());
+
+            destroy(client, id);
+        }
+        assertTrue(count(events, EventKind.REQUEST) >= 5);
+        assertTrue(count(events, EventKind.RESPONSE) >= 5);
+        assertTrue(count(events, EventKind.FAILED) >= 2);
+        for (Event event : events) {
+            assertNotNull(event.text());
+        }
+    }
+
+    private static String lastRequest(List<Event> events) {
+        for (int index = events.size() - 1; index >= 0; index--) {
+            if (events.get(index).kind() == EventKind.REQUEST) {
+                return events.get(index).message();
+            }
+        }
+        return "";
+    }
+
+    private static long count(List<Event> events, EventKind kind) {
+        return events.stream().filter(event -> event.kind() == kind).count();
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder text = new StringBuilder();
+        for (byte b : bytes) {
+            text.append(String.format("%02x", b));
+        }
+        return text.toString();
+    }
+
+    /** KMIP 3.0: identifiers are their own type, and objects have names. */
+    @Test
+    void kmip30() {
+        TestServer server = TestServer.get();
+        ClientOptions options = server.options().port(server.httpsPort).https(true).encoding(Encoding.JSON);
+        try (Client client = Client.connect(options)) {
+            assertEquals(KmipVersion.V3_0, client.version());
+            String id = createKey(client, "java-3-0-key");
+            GetRequest get = new GetRequest().uniqueIdentifier(id);
+            GetResponse got = client.get(get);
+            assertEquals(Id.of(id), got.uniqueIdentifier());
+            assertNull(got.rawTtlv());
+            assertNotNull(got.rawJson());
+
+            GetRequest byName = new GetRequest().uniqueIdentifier(Id.name("java-3-0-key"));
+            client.validateRequest(byName);
+            assertTrue(client.previewRequest(byName).contains("java-3-0-key"));
+
+            Item payload = client.sendRaw(get, null);
+            assertEquals(ItemType.IDENTIFIER, payload.child(Tag.UNIQUE_IDENTIFIER).type());
+            assertEquals(ItemType.IDENTIFIER, client.uniqueIdentifier(Tag.UNIQUE_IDENTIFIER, id).type());
+            destroy(client, id);
+        }
+    }
+
+    @Test
+    void batch() {
+        try (Client client = Client.connect(TestServer.get().options())) {
+            String id = createKey(client, "java-batch-key");
+            try (Batch batch = client.batch()) {
+                batch.onError(BatchErrorContinuationOption.CONTINUE);
+                Receipt<GetResponse> first = batch.add(new GetRequest().uniqueIdentifier(id));
+                Receipt<GetResponse> second = batch.add(new GetRequest().uniqueIdentifier("no-such-object"));
+                Receipt<DestroyResponse> third = batch.add(new DestroyRequest().uniqueIdentifier(id));
+                assertEquals(0, first.number());
+                assertEquals(2, third.number());
+                BatchResults results = batch.send();
+                assertEquals(3, results.size());
+                assertNotNull(results.rawTtlv());
+                assertNull(results.rawJson());
+                assertNotNull(results.get(first).object());
+                assertTrue(results.succeeded(first));
+                assertFalse(results.succeeded(second));
+                assertEquals(ErrorKind.SERVER, assertThrows(KmipException.class, () -> results.get(second)).kind());
+                assertEquals(id, results.get(third).uniqueIdentifier().text());
+                // A receipt of another batch is refused.
+                try (Batch other = client.batch()) {
+                    Receipt<GetResponse> foreign = other.add(new GetRequest().uniqueIdentifier(id));
+                    assertThrows(IllegalArgumentException.class, () -> results.get(foreign));
+                }
+            }
+        }
+    }
+
+    @Test
+    void pool() throws Exception {
+        ClientOptions options = TestServer.get().options().poolWait(Duration.ofSeconds(10));
+        Client kept;
+        try (Pool pool = Pool.open(options, 2)) {
+            assertEquals(2, pool.size());
+            ExecutorService workers = Executors.newFixedThreadPool(4);
+            AtomicInteger done = new AtomicInteger();
+            List<Future<?>> futures = new ArrayList<>();
+            for (int worker = 0; worker < 4; worker++) {
+                futures.add(workers.submit(() -> {
+                    for (int i = 0; i < 3; i++) {
+                        try (Client client = pool.get()) {
+                            destroy(client, createKey(client, "java-pool-key"));
+                            done.incrementAndGet();
+                        }
+                    }
+                }));
+            }
+            for (Future<?> future : futures) {
+                future.get();
+            }
+            workers.shutdown();
+            assertEquals(12, done.get());
+            assertTrue(pool.idle() >= 1 && pool.idle() <= 2);
+
+            Optional<Client> one = pool.tryGet();
+            Optional<Client> two = pool.tryGet();
+            Optional<Client> three = pool.tryGet();
+            assertTrue(one.isPresent() && two.isPresent());
+            assertTrue(three.isEmpty());
+            one.get().close();
+            kept = two.get();
+        }
+        // A client the pool lent is closed with the pool.
+        assertTrue(kept.isClosed());
+        assertThrows(IllegalStateException.class, kept::version);
+    }
+
+    @Test
+    void connectionErrors() {
+        TestServer server = TestServer.get();
+        assertEquals(ErrorKind.INVALID_ARGUMENT,
+            assertThrows(KmipException.class, () -> Client.connect(new ClientOptions())).kind());
+
+        // Without the CA the server's certificate is not trusted.
+        ClientOptions untrusting = new ClientOptions().host("localhost").port(server.port)
+            .certificateFile(server.file("client.pem")).keyFile(server.file("client.key"));
+        KmipException tls = assertThrows(KmipException.class, () -> Client.connect(untrusting));
+        assertEquals(ErrorKind.TLS, tls.kind());
+        assertTrue(tls.nothingWasSent());
+        assertNotNull(tls.hint());
+
+        // Nobody listens on port 1.
+        KmipException closed = assertThrows(KmipException.class, () -> Client.connect(server.options().port(1)));
+        assertEquals(ErrorKind.CONNECTION, closed.kind());
+        assertTrue(closed.isConnectionFailure());
+
+        // A closed client says so, whatever is asked.
+        Client client = Client.connect(server.options());
+        client.close();
+        client.close();
+        assertThrows(IllegalStateException.class, () -> client.get(new GetRequest().uniqueIdentifier("x")));
+    }
+
+    @Test
+    void optionsDoNotShowSecrets() {
+        ClientOptions options = new ClientOptions().host("h").credential("user", "hunter2")
+            .keyPem("-----BEGIN PRIVATE KEY-----".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertFalse(options.toString().contains("hunter2"), options.toString());
+        assertFalse(options.toString().contains("PRIVATE"), options.toString());
+    }
+}

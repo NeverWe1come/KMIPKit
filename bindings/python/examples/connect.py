@@ -1,0 +1,89 @@
+"""Connect to a KMIP server with mutual TLS and ask it what it can do.
+
+This is the first thing to run against a new server: if it works, the
+certificates are right, and it prints which KMIP versions and operations
+the server offers.
+
+    KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \\
+        python connect.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import Sequence
+
+from _common import name_of, report
+
+from kmipkit import Client, KmipError, Options
+from kmipkit.constants import QueryFunction, Tag
+
+
+def print_values(what: str, tag: int, values: Sequence[int] | None) -> None:
+    """Writes the names of the values of a list, separated by commas."""
+    print(f"{what}: " + ", ".join(name_of(tag, value) for value in values or ()))
+
+
+def example() -> None:
+    host = os.environ.get("KMIP_HOST", "localhost")
+
+    # What is left at 0 or None is the default of the library.
+    options = Options(host=host)
+
+    # Mutual TLS: the client checks the server's certificate against an
+    # authority, and proves who it is with a certificate of its own. Most
+    # KMIP servers identify the user by that certificate.
+    options.ca_file = os.environ.get("KMIP_CA")  # if None, the authorities of the system
+    if "KMIP_CERT" in os.environ and "KMIP_KEY" in os.environ:
+        options.certificate_file = os.environ["KMIP_CERT"]
+        options.key_file = os.environ["KMIP_KEY"]
+
+    # TTLV over TLS on port 5696 is what every KMIP server offers. Others:
+    #   options.port = 9998; options.https = True   messages in HTTPS requests
+    #   options.encoding = Encoding.JSON            JSON instead of TTLV
+    #   options.versions = [Version.V2_1]           do not ask, speak this version
+    #   options.username, options.password          a user name and password too
+    if "KMIP_PORT" in os.environ:
+        options.port = int(os.environ["KMIP_PORT"])
+
+    # Connecting agrees on the newest KMIP version both ends speak. The
+    # connection is closed when the `with` block ends.
+    with Client(options) as client:
+        # A version is one number: the major in the high byte, the minor in the low.
+        version = client.version
+        print(f"connected to {host}, speaking KMIP {version >> 8}.{version & 0xFF}")
+
+        versions = client.discover_versions()
+        spoken = []
+        for item in versions.protocol_versions or ():
+            # A Protocol Version is a structure, read as an item: two Integers.
+            major = item.child(Tag.PROTOCOL_VERSION_MAJOR)
+            minor = item.child(Tag.PROTOCOL_VERSION_MINOR)
+            if major is not None and minor is not None:
+                spoken.append(f"{major.get_integer()}.{minor.get_integer()}")
+        print("the server speaks KMIP " + ", ".join(spoken))
+
+        answer = client.query(
+            query_functions=[
+                QueryFunction.QUERY_SERVER_INFORMATION,
+                QueryFunction.QUERY_OPERATIONS,
+                QueryFunction.QUERY_OBJECTS,
+            ]
+        )
+        if answer.vendor_identification is not None:
+            print(f"vendor: {answer.vendor_identification}")
+        print_values("operations", Tag.OPERATION, answer.operations)
+        print_values("object types", Tag.OBJECT_TYPE, answer.object_types)
+
+
+def main() -> int:
+    try:
+        example()
+    except KmipError as error:
+        return report(error)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

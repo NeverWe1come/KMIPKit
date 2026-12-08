@@ -1,0 +1,142 @@
+name: Python
+
+# The Python package (bindings/python) and the battery written with it
+# (verifications/python). docs/python.md says how they are made and tested.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays: a new Python, uv, Rust or OpenSSL on the runners can break
+    # what no commit touched.
+    - cron: '37 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: generated code, ruff, mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The generated modules are up to date
+        run: cargo xtask python --check
+      - name: The package
+        working-directory: bindings/python
+        run: |
+          uv venv --python 3.10
+          uv pip install -e . pytest ruff mypy
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+          .venv/bin/mypy
+      - name: The battery
+        working-directory: verifications/python
+        run: |
+          uv venv --python 3.10
+          uv pip install -e . -e ../../bindings/python ruff mypy
+          .venv/bin/ruff check src
+          .venv/bin/ruff format --check src
+          .venv/bin/mypy
+
+  test:
+    name: test / ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The oldest Python the package supports and the newest.
+        python: ['3.10', '3.15']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Point the build at the runner's OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
+          echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      # Python does not look for the DLLs a library needs in PATH: the
+      # OpenSSL of the runner goes next to kmipkit_c.dll, whose directory
+      # the package adds to the search.
+      - name: Put OpenSSL next to the library
+        if: runner.os == 'Windows'
+        shell: bash
+        run: cp "/c/Program Files/OpenSSL/bin/"libcrypto-3-x64.dll "/c/Program Files/OpenSSL/bin/"libssl-3-x64.dll target/debug/
+      - name: Install the package
+        working-directory: bindings/python
+        shell: bash
+        run: |
+          uv venv --python "$PYTHON"
+          uv pip install -e . pytest mypy
+        env:
+          PYTHON: ${{ matrix.python }}
+      # The tests start the fake servers of the Rust tests with a small
+      # Rust program (tests/server), which they build with cargo.
+      - name: Test
+        working-directory: bindings/python
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
+          "$PY" -m pytest -v
+
+  verifier:
+    name: battery / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      # There is no KMIP server here: the battery is installed, its
+      # command line and its claims file are read, and it fails as it must
+      # when the server cannot be reached.
+      - name: Install and start the battery
+        working-directory: verifications/python
+        run: |
+          uv venv --python 3.10
+          uv pip install -e . -e ../../bindings/python
+          export KMIPKIT_LIBRARY="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so"
+          .venv/bin/kmipkit-verify-python --help
+          if .venv/bin/python -m kmipkit_verify --host 127.0.0.1 --tls-port 1 \
+              --claims ../claims/cosmian-kms-5.30.0.claims; then
+            echo "the battery says it ran without a server" >&2
+            exit 1
+          fi

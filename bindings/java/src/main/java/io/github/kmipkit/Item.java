@@ -1,0 +1,759 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import io.github.kmipkit.spec.ItemType;
+import io.github.kmipkit.spec.Tag;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * An item of a KMIP message: a value with its tag, or a structure of items.
+ * Any structure of KMIP that a request or a response does not spell out as a
+ * field (<em>Cryptographic Parameters</em>, a managed object, an attribute) is
+ * one, built with its tag and the items inside it:
+ *
+ * <pre>{@code
+ * Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
+ *     Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
+ *     Item.integer(Tag.TAG_LENGTH, 16));
+ * }</pre>
+ *
+ * <p>An item is a value of Java and cannot change: it holds no memory of the
+ * library. The library checks it against the specification when the request
+ * that carries it is read, before anything is sent. The items inside a
+ * structure can be in any order: the library writes them in the order of the
+ * specification.
+ *
+ * <p>{@link #toString()} does not show the bytes of an item, which may be a key,
+ * nor a password: only how many there are. {@link #describe()} is what the library writes for
+ * a person.
+ */
+public final class Item {
+    private final int tag;
+    private final int type;
+    /** Integer, Long, Boolean, String, byte[] or List of Item, by type. */
+    private final Object value;
+
+    private Item(int tag, int type, Object value) {
+        this.tag = tag;
+        this.type = type;
+        this.value = value;
+    }
+
+    // ---- Building
+
+    /**
+     * A structure with these items inside.
+     *
+     * @param tag its tag ({@link io.github.kmipkit.spec.Tag})
+     * @param items what is inside, in any order
+     * @return the structure
+     */
+    public static Item structure(int tag, Item... items) {
+        return structure(tag, Arrays.asList(items));
+    }
+
+    /**
+     * A structure with these items inside.
+     *
+     * @param tag its tag
+     * @param items what is inside, in any order
+     * @return the structure
+     */
+    public static Item structure(int tag, List<Item> items) {
+        for (Item item : items) {
+            Objects.requireNonNull(item, "an item of a structure");
+        }
+        return new Item(tag, ItemType.STRUCTURE, List.copyOf(items));
+    }
+
+    /**
+     * The same structure with one item more at its end.
+     *
+     * @param item the item to add
+     * @return a new structure
+     * @throws IllegalStateException if this item is not a structure
+     */
+    public Item with(Item item) {
+        List<Item> items = new ArrayList<>(children());
+        if (type != ItemType.STRUCTURE) {
+            throw new IllegalStateException("only a structure has items inside");
+        }
+        items.add(Objects.requireNonNull(item, "item"));
+        return new Item(tag, type, List.copyOf(items));
+    }
+
+    /**
+     * An Integer.
+     *
+     * @param tag its tag
+     * @param value the value
+     * @return the item
+     */
+    public static Item integer(int tag, int value) {
+        return new Item(tag, ItemType.INTEGER, value);
+    }
+
+    /**
+     * An Integer that is a bit mask ({@link io.github.kmipkit.spec.CryptographicUsageMask}...).
+     *
+     * @param tag its tag
+     * @param bits the bits
+     * @return the item
+     */
+    public static Item mask(int tag, int bits) {
+        return new Item(tag, ItemType.INTEGER, bits);
+    }
+
+    /**
+     * A Long Integer.
+     *
+     * @param tag its tag
+     * @param value the value
+     * @return the item
+     */
+    public static Item longInteger(int tag, long value) {
+        return new Item(tag, ItemType.LONG_INTEGER, value);
+    }
+
+    /**
+     * A Big Integer: two's complement, big endian.
+     *
+     * @param tag its tag
+     * @param bytes the value
+     * @return the item
+     */
+    public static Item bigInteger(int tag, byte[] bytes) {
+        return new Item(tag, ItemType.BIG_INTEGER, bytes.clone());
+    }
+
+    /**
+     * An Enumeration.
+     *
+     * @param tag its tag
+     * @param value a value of the enumeration the tag holds
+     * @return the item
+     */
+    public static Item enumeration(int tag, int value) {
+        return new Item(tag, ItemType.ENUMERATION, value);
+    }
+
+    /**
+     * A Boolean.
+     *
+     * @param tag its tag
+     * @param value the value
+     * @return the item
+     */
+    public static Item bool(int tag, boolean value) {
+        return new Item(tag, ItemType.BOOLEAN, value);
+    }
+
+    /**
+     * A Text String.
+     *
+     * @param tag its tag
+     * @param text the text
+     * @return the item
+     */
+    public static Item text(int tag, String text) {
+        return new Item(tag, ItemType.TEXT_STRING, Objects.requireNonNull(text, "text"));
+    }
+
+    /**
+     * A Byte String. The bytes are copied.
+     *
+     * @param tag its tag
+     * @param bytes the bytes
+     * @return the item
+     */
+    public static Item bytes(int tag, byte[] bytes) {
+        return new Item(tag, ItemType.BYTE_STRING, bytes.clone());
+    }
+
+    /**
+     * A Date Time.
+     *
+     * @param tag its tag
+     * @param seconds seconds since 1970-01-01 UTC
+     * @return the item
+     */
+    public static Item dateTime(int tag, long seconds) {
+        return new Item(tag, ItemType.DATE_TIME, seconds);
+    }
+
+    /**
+     * A Date Time.
+     *
+     * @param tag its tag
+     * @param instant the moment, to the second
+     * @return the item
+     */
+    public static Item dateTime(int tag, Instant instant) {
+        return dateTime(tag, instant.getEpochSecond());
+    }
+
+    /**
+     * An Interval.
+     *
+     * @param tag its tag
+     * @param seconds the seconds, unsigned
+     * @return the item
+     */
+    public static Item interval(int tag, int seconds) {
+        return new Item(tag, ItemType.INTERVAL, seconds);
+    }
+
+    /**
+     * A Date Time Extended.
+     *
+     * @param tag its tag
+     * @param microseconds microseconds since 1970-01-01 UTC
+     * @return the item
+     */
+    public static Item dateTimeExtended(int tag, long microseconds) {
+        return new Item(tag, ItemType.DATE_TIME_EXTENDED, microseconds);
+    }
+
+    /**
+     * An Identifier (KMIP 3.0).
+     *
+     * @param tag its tag
+     * @param text the identifier
+     * @return the item
+     */
+    public static Item identifier(int tag, String text) {
+        return new Item(tag, ItemType.IDENTIFIER, Objects.requireNonNull(text, "text"));
+    }
+
+    /**
+     * A Reference (KMIP 3.0).
+     *
+     * @param tag its tag
+     * @param text the reference
+     * @return the item
+     */
+    public static Item reference(int tag, String text) {
+        return new Item(tag, ItemType.REFERENCE, Objects.requireNonNull(text, "text"));
+    }
+
+    /**
+     * A Name Reference (KMIP 3.0).
+     *
+     * @param tag its tag
+     * @param text the name
+     * @return the item
+     */
+    public static Item nameReference(int tag, String text) {
+        return new Item(tag, ItemType.NAME_REFERENCE, Objects.requireNonNull(text, "text"));
+    }
+
+    /**
+     * The identifier of an object inside a structure built by hand (the
+     * <em>Unique Identifier</em> of an <em>Encryption Key Information</em>), in
+     * the type the version gives it: a Text String in KMIP 2.x, an Identifier
+     * from 3.0. The library decides which.
+     *
+     * @param tag its tag
+     * @param text the identifier
+     * @param version the version of the connection ({@link Client#version()})
+     * @return the item
+     */
+    public static Item uniqueIdentifier(int tag, String text, KmipVersion version) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment pointer = Native.kmip_item_unique_identifier(
+                tag, arena.allocateFrom(text, StandardCharsets.UTF_8), version.number());
+            return owned(pointer, "the identifier " + text);
+        }
+    }
+
+    /** An item the library made for the caller: read, then freed. */
+    static Item owned(MemorySegment pointer, String what) {
+        if (pointer.equals(MemorySegment.NULL)) {
+            throw new KmipException(ErrorKind.INVALID_ARGUMENT, what + " is not a valid item");
+        }
+        try {
+            return read(pointer);
+        } finally {
+            Native.kmip_item_free(pointer);
+        }
+    }
+
+    // ---- Reading
+
+    /**
+     * Its tag ({@link io.github.kmipkit.spec.Tag}, or a vendor's).
+     *
+     * @return the tag
+     */
+    public int tag() {
+        return tag;
+    }
+
+    /**
+     * Its type ({@link io.github.kmipkit.spec.ItemType}).
+     *
+     * @return the type
+     */
+    public int type() {
+        return type;
+    }
+
+    /**
+     * Whether it is a structure.
+     *
+     * @return whether it is a structure
+     */
+    public boolean isStructure() {
+        return type == ItemType.STRUCTURE;
+    }
+
+    /**
+     * The items inside a structure; empty if it is not one.
+     *
+     * @return the items, which cannot be changed
+     */
+    @SuppressWarnings("unchecked")
+    public List<Item> children() {
+        return type == ItemType.STRUCTURE ? (List<Item>) value : List.of();
+    }
+
+    /**
+     * How many items a structure has; 0 if it is not one.
+     *
+     * @return how many
+     */
+    public int count() {
+        return children().size();
+    }
+
+    /**
+     * The item at {@code index} of a structure, or null.
+     *
+     * @param index from 0
+     * @return the item, or null
+     */
+    public Item at(int index) {
+        List<Item> children = children();
+        return index >= 0 && index < children.size() ? children.get(index) : null;
+    }
+
+    /**
+     * The first item with this tag directly inside a structure, or null.
+     *
+     * @param tag the tag
+     * @return the item, or null
+     */
+    public Item child(int tag) {
+        for (Item item : children()) {
+            if (item.tag == tag) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Every item with this tag directly inside a structure.
+     *
+     * @param tag the tag
+     * @return the items, maybe none
+     */
+    public List<Item> childrenWith(int tag) {
+        List<Item> found = new ArrayList<>();
+        for (Item item : children()) {
+            if (item.tag == tag) {
+                found.add(item);
+            }
+        }
+        return Collections.unmodifiableList(found);
+    }
+
+    /**
+     * The first item with this tag anywhere inside (or this item itself),
+     * looking in depth and in order; null if there is none.
+     *
+     * @param tag the tag
+     * @return the item, or null
+     */
+    public Item find(int tag) {
+        if (this.tag == tag) {
+            return this;
+        }
+        for (Item item : children()) {
+            Item found = item.find(tag);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The value of an Integer, or null if it is not one.
+     *
+     * @return the value, or null
+     */
+    public Integer integerValue() {
+        return type == ItemType.INTEGER ? (Integer) value : null;
+    }
+
+    /**
+     * The value of a Long Integer, or null if it is not one.
+     *
+     * @return the value, or null
+     */
+    public Long longValue() {
+        return type == ItemType.LONG_INTEGER ? (Long) value : null;
+    }
+
+    /**
+     * The value of an Enumeration, or null if it is not one.
+     *
+     * @return the value, or null
+     */
+    public Integer enumerationValue() {
+        return type == ItemType.ENUMERATION ? (Integer) value : null;
+    }
+
+    /**
+     * The value of a Boolean, or null if it is not one.
+     *
+     * @return the value, or null
+     */
+    public Boolean booleanValue() {
+        return type == ItemType.BOOLEAN ? (Boolean) value : null;
+    }
+
+    /**
+     * The value of a Date Time (seconds) or a Date Time Extended
+     * (microseconds), or null if it is neither.
+     *
+     * @return the value, or null
+     */
+    public Long dateTimeValue() {
+        return type == ItemType.DATE_TIME || type == ItemType.DATE_TIME_EXTENDED ? (Long) value : null;
+    }
+
+    /**
+     * The value of an Interval in seconds (unsigned), or null if it is not one.
+     *
+     * @return the value, or null
+     */
+    public Integer intervalValue() {
+        return type == ItemType.INTERVAL ? (Integer) value : null;
+    }
+
+    /**
+     * The text of a Text String, Identifier, Reference or Name Reference, or
+     * null if it has none.
+     *
+     * @return the text, or null
+     */
+    public String textValue() {
+        return value instanceof String text ? text : null;
+    }
+
+    /**
+     * A copy of the bytes of a Byte String or Big Integer, or null if it is
+     * neither.
+     *
+     * @return the bytes, or null
+     */
+    public byte[] bytesValue() {
+        return value instanceof byte[] bytes ? bytes.clone() : null;
+    }
+
+    // ---- What the library does with items
+
+    /**
+     * The item as text for a person, as the library writes it: names instead
+     * of numbers, one item per line. Unlike {@link #toString()}, it shows
+     * every value, bytes included.
+     *
+     * @return the text
+     */
+    public String describe() {
+        MemorySegment pointer = toNative();
+        try {
+            return Read.ownedText(Native.kmip_item_describe(pointer));
+        } finally {
+            Native.kmip_item_free(pointer);
+        }
+    }
+
+    /**
+     * The item in an encoding: the bytes of TTLV, or the UTF-8 text of JSON or
+     * XML, with the names of the specification only.
+     *
+     * @param encoding the encoding
+     * @return the bytes
+     * @throws KmipException if the item cannot be written
+     */
+    public byte[] encode(Encoding encoding) {
+        return encode(encoding, null);
+    }
+
+    /**
+     * The item in an encoding, with the names {@code naming} says (null: those
+     * of the specification only), which TTLV does not use.
+     *
+     * @param encoding the encoding
+     * @param naming the names, or null
+     * @return the bytes
+     * @throws KmipException if the item cannot be written
+     */
+    public byte[] encode(Encoding encoding, Naming naming) {
+        MemorySegment pointer = toNative();
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment buffer = marshal.allocate(Structs.KMIP_BUFFER);
+            MemorySegment error = marshal.pointer();
+            MemorySegment names = naming == null ? MemorySegment.NULL : naming.write(marshal);
+            int status = Native.kmip_item_encode_naming(pointer, encoding.number(), names, buffer, error);
+            KmipException.check(status, error);
+            try {
+                byte[] bytes = Read.bytes(buffer, 0);
+                return bytes == null ? new byte[0] : bytes;
+            } finally {
+                Native.kmip_buffer_free(buffer);
+            }
+        } finally {
+            Native.kmip_item_free(pointer);
+        }
+    }
+
+    /**
+     * Reads an item from an encoding.
+     *
+     * @param encoding the encoding
+     * @param bytes the bytes of TTLV, or the UTF-8 text of JSON or XML
+     * @return the item
+     * @throws KmipException if it is not an item in that encoding
+     */
+    public static Item decode(Encoding encoding, byte[] bytes) {
+        return decode(encoding, bytes, null);
+    }
+
+    /**
+     * Reads an item from an encoding with the names {@code naming} says.
+     *
+     * @param encoding the encoding
+     * @param bytes the bytes of TTLV, or the UTF-8 text of JSON or XML
+     * @param naming the names, or null for those of the specification only
+     * @return the item
+     * @throws KmipException if it is not an item in that encoding
+     */
+    public static Item decode(Encoding encoding, byte[] bytes, Naming naming) {
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            MemorySegment names = naming == null ? MemorySegment.NULL : naming.write(marshal);
+            int status = Native.kmip_item_decode_naming(
+                encoding.number(), marshal.cBytes(bytes), bytes.length, names, out, error);
+            KmipException.check(status, error);
+            return owned(out.get(ADDRESS, 0), "the decoded item");
+        }
+    }
+
+    /**
+     * The C item, for the caller to free with {@code kmip_item_free} (or to give
+     * to a function that takes it).
+     *
+     * @throws KmipException if the library does not accept it (a tag that is
+     *     not one)
+     */
+    MemorySegment toNative() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment pointer = build(arena);
+            if (pointer.equals(MemorySegment.NULL)) {
+                throw new KmipException(ErrorKind.INVALID_ARGUMENT,
+                    "the item " + label() + " cannot be made: its tag is not one");
+            }
+            if (type == ItemType.STRUCTURE) {
+                for (Item child : children()) {
+                    // kmip_item_add takes the child whatever happens.
+                    MemorySegment made;
+                    try {
+                        made = child.toNative();
+                    } catch (RuntimeException failure) {
+                        Native.kmip_item_free(pointer);
+                        throw failure;
+                    }
+                    if (!Native.kmip_item_add(pointer, made)) {
+                        Native.kmip_item_free(pointer);
+                        throw new KmipException(ErrorKind.INVALID_ARGUMENT,
+                            "the item " + child.label() + " cannot be put in " + label());
+                    }
+                }
+            }
+            return pointer;
+        }
+    }
+
+    private MemorySegment build(Arena arena) {
+        return switch (type) {
+            case ItemType.STRUCTURE -> Native.kmip_item_structure(tag);
+            case ItemType.INTEGER -> Native.kmip_item_integer(tag, (Integer) value);
+            case ItemType.LONG_INTEGER -> Native.kmip_item_long_integer(tag, (Long) value);
+            case ItemType.BIG_INTEGER -> withBytes(arena, bytes -> Native.kmip_item_big_integer(tag, bytes, ((byte[]) value).length));
+            case ItemType.ENUMERATION -> Native.kmip_item_enumeration(tag, (Integer) value);
+            case ItemType.BOOLEAN -> Native.kmip_item_boolean(tag, (Boolean) value);
+            case ItemType.TEXT_STRING -> withText(arena, text -> Native.kmip_item_text(tag, text));
+            case ItemType.BYTE_STRING -> withBytes(arena, bytes -> Native.kmip_item_bytes(tag, bytes, ((byte[]) value).length));
+            case ItemType.DATE_TIME -> Native.kmip_item_date_time(tag, (Long) value);
+            case ItemType.INTERVAL -> Native.kmip_item_interval(tag, (Integer) value);
+            case ItemType.DATE_TIME_EXTENDED -> Native.kmip_item_date_time_extended(tag, (Long) value);
+            case ItemType.IDENTIFIER -> withText(arena, text -> Native.kmip_item_identifier(tag, text));
+            case ItemType.REFERENCE -> withText(arena, text -> Native.kmip_item_reference(tag, text));
+            case ItemType.NAME_REFERENCE -> withText(arena, text -> Native.kmip_item_name_reference(tag, text));
+            default -> throw new IllegalStateException("an item of type " + type);
+        };
+    }
+
+    /** Calls {@code make} with the text as C text, erased afterwards. */
+    private MemorySegment withText(Arena arena, java.util.function.Function<MemorySegment, MemorySegment> make) {
+        MemorySegment text = arena.allocateFrom((String) value, StandardCharsets.UTF_8);
+        try {
+            return make.apply(text);
+        } finally {
+            text.fill((byte) 0);
+        }
+    }
+
+    /** Calls {@code make} with a copy of the bytes, erased afterwards. */
+    private MemorySegment withBytes(Arena arena, java.util.function.Function<MemorySegment, MemorySegment> make) {
+        byte[] bytes = (byte[]) value;
+        MemorySegment copy = arena.allocate(Math.max(bytes.length, 1));
+        MemorySegment.copy(bytes, 0, copy, JAVA_BYTE, 0, bytes.length);
+        try {
+            return make.apply(copy);
+        } finally {
+            copy.fill((byte) 0);
+        }
+    }
+
+    /** The Java copy of a C item; null for NULL. */
+    static Item read(MemorySegment pointer) {
+        if (pointer == null || pointer.equals(MemorySegment.NULL)) {
+            return null;
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            return read(pointer, arena);
+        }
+    }
+
+    private static Item read(MemorySegment pointer, Arena arena) {
+        int tag = Native.kmip_item_tag(pointer);
+        int type = Native.kmip_item_type(pointer);
+        Object value = switch (type) {
+            case ItemType.STRUCTURE -> {
+                long count = Native.kmip_item_count(pointer);
+                List<Item> items = new ArrayList<>();
+                for (long index = 0; index < count; index++) {
+                    items.add(read(Native.kmip_item_at(pointer, index), arena));
+                }
+                yield Collections.unmodifiableList(items);
+            }
+            case ItemType.INTEGER -> {
+                MemorySegment out = arena.allocate(JAVA_INT);
+                Native.kmip_item_get_integer(pointer, out);
+                yield out.get(JAVA_INT, 0);
+            }
+            case ItemType.ENUMERATION -> {
+                MemorySegment out = arena.allocate(JAVA_INT);
+                Native.kmip_item_get_enumeration(pointer, out);
+                yield out.get(JAVA_INT, 0);
+            }
+            case ItemType.INTERVAL -> {
+                MemorySegment out = arena.allocate(JAVA_INT);
+                Native.kmip_item_get_interval(pointer, out);
+                yield out.get(JAVA_INT, 0);
+            }
+            case ItemType.LONG_INTEGER -> {
+                MemorySegment out = arena.allocate(JAVA_LONG);
+                Native.kmip_item_get_long_integer(pointer, out);
+                yield out.get(JAVA_LONG, 0);
+            }
+            case ItemType.DATE_TIME, ItemType.DATE_TIME_EXTENDED -> {
+                MemorySegment out = arena.allocate(JAVA_LONG);
+                Native.kmip_item_get_date_time(pointer, out);
+                yield out.get(JAVA_LONG, 0);
+            }
+            case ItemType.BOOLEAN -> {
+                MemorySegment out = arena.allocate(JAVA_BOOLEAN);
+                Native.kmip_item_get_boolean(pointer, out);
+                yield out.get(JAVA_BOOLEAN, 0);
+            }
+            case ItemType.TEXT_STRING, ItemType.IDENTIFIER, ItemType.REFERENCE, ItemType.NAME_REFERENCE -> {
+                byte[] utf8 = Read.bytes(Native.kmip_item_get_text(arena, pointer), 0);
+                yield new String(utf8 == null ? new byte[0] : utf8, StandardCharsets.UTF_8);
+            }
+            case ItemType.BYTE_STRING, ItemType.BIG_INTEGER -> {
+                byte[] bytes = Read.bytes(Native.kmip_item_get_bytes(arena, pointer), 0);
+                yield bytes == null ? new byte[0] : bytes;
+            }
+            default -> throw new IllegalStateException("the library gave an item of type " + type);
+        };
+        return new Item(tag, type, value);
+    }
+
+    // ---- Object
+
+    /** Same tag, same type and same value, all the way down. */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof Item that
+            && tag == that.tag
+            && type == that.type
+            && (value instanceof byte[] bytes
+                ? that.value instanceof byte[] those && Arrays.equals(bytes, those)
+                : value.equals(that.value));
+    }
+
+    @Override
+    public int hashCode() {
+        int hash = 31 * tag + type;
+        return 31 * hash + (value instanceof byte[] bytes ? Arrays.hashCode(bytes) : value.hashCode());
+    }
+
+    private String label() {
+        String name = Kmip.tagName(tag);
+        return name != null ? name : String.format("0x%06X", tag);
+    }
+
+    /**
+     * The tag by its name and the value, without the bytes, which may be
+     * secret: {@code Cryptographic Length=256},
+     * {@code Key Material=<32 bytes>}, {@code Name{Name Value=k, Name Type=1}}.
+     */
+    @Override
+    public String toString() {
+        StringBuilder out = new StringBuilder(label());
+        switch (value) {
+            case List<?> items -> {
+                out.append('{');
+                for (int index = 0; index < items.size(); index++) {
+                    out.append(index == 0 ? "" : ", ").append(items.get(index));
+                }
+                out.append('}');
+            }
+            case byte[] bytes -> out.append("=<").append(bytes.length).append(" bytes>");
+            // A password is the one text that is a secret.
+            case String text when tag == Tag.PASSWORD -> out.append("=<").append(text.length()).append(" characters>");
+            default -> out.append('=').append(value);
+        }
+        return out.toString();
+    }
+}

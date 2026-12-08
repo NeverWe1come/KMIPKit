@@ -1,0 +1,10 @@
+# Build and tool products.
+/target/
+/dist/
+/.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+# The library a platform wheel carries (docs/python.md, "Wheels").
+/src/kmipkit/_lib/

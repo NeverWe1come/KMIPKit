@@ -1,0 +1,123 @@
+package kmipkit
+
+// The Go side of the functions the library calls back. Each is called by a
+// function of shim.c with the cgo.Handle the Go value was given as. A panic
+// must not cross into the library: each function recovers from the
+// caller's, and fails the way the library expects of a function that fails.
+
+/*
+#include <stdint.h>
+#include "kmipkit.h"
+*/
+import "C"
+
+import (
+	"fmt"
+	"runtime/cgo"
+	"unsafe"
+)
+
+//export goTrace
+func goTrace(user C.uintptr_t, event *C.kmip_event) {
+	defer func() { _ = recover() }()
+	trace, ok := cgo.Handle(user).Value().(func(Event))
+	if ok && trace != nil {
+		trace(getEvent(event))
+	}
+}
+
+//export goExchange
+func goExchange(user C.uintptr_t, request *C.uint8_t, length C.size_t, reply *C.kmip_reply) {
+	a := newArena()
+	defer a.free()
+	defer func() {
+		if failure := recover(); failure != nil {
+			C.kmip_reply_fail(reply, a.cText(fmt.Sprint("the transport panicked: ", failure)))
+		}
+	}()
+	transport := cgo.Handle(user).Value().(Transport)
+	message := C.GoBytes(unsafe.Pointer(request), C.int(length))
+	response, err := transport.Exchange(message)
+	clear(message)
+	if err != nil {
+		C.kmip_reply_fail(reply, a.cText(err.Error()))
+		return
+	}
+	bytes := a.bytes(nonNil(response))
+	C.kmip_reply_set(reply, bytes.data, bytes.len)
+}
+
+//export goClose
+func goClose(user C.uintptr_t) {
+	handle := cgo.Handle(user)
+	defer handle.Delete()
+	defer func() { _ = recover() }()
+	if closer, ok := handle.Value().(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
+}
+
+// refuse sets the refusal of a handler's function and returns its reason.
+func refuse(refusal *C.kmip_refusal, state *handlerState, r *Refusal) C.uint32_t {
+	if r == nil {
+		return 0
+	}
+	if r.Message != "" {
+		a := state.keep()
+		C.kmip_refusal_set_message(refusal, a.cText(r.Message))
+	}
+	reason := r.Reason
+	if reason == 0 {
+		reason = ResultReasonGeneralFailure
+	}
+	return C.uint32_t(reason)
+}
+
+// recovered turns a panic of a handler's function into a refusal.
+func recovered(refusal *C.kmip_refusal, state *handlerState, reason *C.uint32_t) {
+	if failure := recover(); failure != nil {
+		*reason = refuse(refusal, state, &Refusal{
+			Reason:  ResultReasonGeneralFailure,
+			Message: fmt.Sprint("the handler panicked: ", failure),
+		})
+	}
+}
+
+//export goOnPut
+func goOnPut(user C.uintptr_t, request *C.kmip_put_request, refusal *C.kmip_refusal) (reason C.uint32_t) {
+	state := cgo.Handle(user).Value().(*handlerState)
+	defer recovered(refusal, state, &reason)
+	put := new(PutRequest)
+	put.fromC(unsafe.Pointer(request))
+	return refuse(refusal, state, state.handler.OnPut(put))
+}
+
+//export goOnNotify
+func goOnNotify(user C.uintptr_t, request *C.kmip_notify_request, refusal *C.kmip_refusal) (reason C.uint32_t) {
+	state := cgo.Handle(user).Value().(*handlerState)
+	defer recovered(refusal, state, &reason)
+	notify := new(NotifyRequest)
+	notify.fromC(unsafe.Pointer(request))
+	return refuse(refusal, state, state.handler.OnNotify(notify))
+}
+
+//export goOnQuery
+func goOnQuery(user C.uintptr_t, request *C.kmip_query_request, version C.uint32_t,
+	response *C.kmip_query_response, refusal *C.kmip_refusal) (reason C.uint32_t) {
+	state := cgo.Handle(user).Value().(*handlerState)
+	defer recovered(refusal, state, &reason)
+	query := new(QueryRequest)
+	query.fromC(unsafe.Pointer(request))
+	answer := new(QueryResponse)
+	answer.fromC(unsafe.Pointer(response))
+	if r := state.handler.OnQuery(query, Version(version), answer); r != nil {
+		return refuse(refusal, state, r)
+	}
+	// The answer is written back where the library left its own, in memory
+	// that lives until the serving ends (the library reads it after this
+	// function returns).
+	owner := response.owner
+	*response = *(*C.kmip_query_response)(answer.toC(state.keep()))
+	response.owner = owner
+	return 0
+}

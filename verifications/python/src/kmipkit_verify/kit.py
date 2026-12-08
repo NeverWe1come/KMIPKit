@@ -1,0 +1,718 @@
+"""Small steps most checks share: making keys on the server, reading
+attributes, building parameters. The counterpart of verifications/c/kit.c
+and verifications/rust/src/kit.rs.
+
+Every step that talks to the server returns a false value (False, or None
+where it gives something) with the failure recorded in the session if the
+server or the library did not do it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from kmipkit import Attributes, Item, KmipError, Request, tag_in_version, tag_name
+from kmipkit.constants import (
+    CryptographicUsageMask,
+    ItemType,
+    KeyFormatType,
+    ObjectType,
+    Tag,
+)
+from kmipkit.operations import (
+    ActivateRequest,
+    CreateKeyPairRequest,
+    CreateRequest,
+    ExportRequest,
+    GetAttributesRequest,
+    GetRequest,
+    RegisterRequest,
+    RevokeRequest,
+)
+
+from .harness import Session
+
+# Encrypt and Decrypt.
+CIPHER_USAGE = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
+# MAC Generate and MAC Verify.
+MAC_USAGE = CryptographicUsageMask.MAC_GENERATE | CryptographicUsageMask.MAC_VERIFY
+# Wrap Key and Unwrap Key, and Encrypt and Decrypt (the server wraps by
+# encrypting).
+WRAP_USAGE = CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.UNWRAP_KEY | CIPHER_USAGE
+
+# ---- Bytes --------------------------------------------------------------------
+
+
+def kit_bytes(seed: int, length: int) -> bytes:
+    """Bytes that are different for every `seed`, to use as keys and data."""
+    return bytes(((i * 31) + seed) & 0xFF for i in range(length))
+
+
+def hex_of(data: bytes) -> str:
+    """Lower-case hexadecimal, shortened in the middle when long."""
+    text = data.hex()
+    if len(text) > 48:
+        return f"{text[:16]}…{text[-16:]} ({len(data)} bytes)"
+    return text
+
+
+# ---- Reading items ----------------------------------------------------------
+
+
+def items_get(items: Sequence[Item], tag: int) -> Item | None:
+    """The first item with this tag, or None."""
+    return next((item for item in items if item.tag == tag), None)
+
+
+def items_contain(items: Sequence[Item], item: Item) -> bool:
+    """Whether one of the items is equal to `item`."""
+    return any(item_equal(one, item) for one in items)
+
+
+def item_equal(a: Item | None, b: Item | None) -> bool:
+    """Whether two items are the same: tag, type and value, all the way down
+    (they are written the same)."""
+    if a is None or b is None:
+        return a is b
+    return a == b
+
+
+def child_enumeration(parent: Item | None, tag: int) -> int:
+    """The value of the Enumeration `tag` directly inside `parent`; 0 if there
+    is none (no enumeration of KMIP has the value 0 but Result Status)."""
+    child = parent.child(tag) if parent is not None else None
+    value = child.get_enumeration() if child is not None else None
+    return value or 0
+
+
+def child_bytes(parent: Item | None, tag: int) -> bytes | None:
+    """The bytes of the Byte String or Big Integer `tag` directly inside
+    `parent`; None if there is none."""
+    child = parent.child(tag) if parent is not None else None
+    return child.get_bytes() if child is not None else None
+
+
+def item_text(item: Item | None) -> str | None:
+    """The text of an item, or None."""
+    return item.get_text() if item is not None else None
+
+
+def child_text(parent: Item | None, tag: int) -> str | None:
+    """The text of the item `tag` directly inside `parent`, or None."""
+    return item_text(parent.child(tag) if parent is not None else None)
+
+
+def item_line(item: Item | None) -> str:
+    """An item in one line, for messages: what `Item.describe()` says, with
+    its lines joined. "nothing" for None."""
+    if item is None:
+        return "nothing"
+    described = item.describe()
+    # One item per line, indented, becomes "Parent, Child: value, ...": the
+    # lines joined with commas, without the indentation.
+    lines = [line.lstrip(" ") for line in described.split("\n")]
+    return ", ".join(line for line in lines if line)
+
+
+def items_line(items: Sequence[Item]) -> str:
+    """The same for several items: "[a; b]"."""
+    return "[" + "; ".join(item_line(item) for item in items) + "]"
+
+
+# ---- Building items ---------------------------------------------------------
+
+
+def make_name(name: str) -> Item:
+    """The attribute Name, of type Uninterpreted Text String."""
+    from kmipkit.constants import NameType
+
+    return Item.structure(
+        Tag.NAME,
+        Item.text(Tag.NAME_VALUE, name),
+        Item.enumeration(Tag.NAME_TYPE, NameType.UNINTERPRETED_TEXT_STRING),
+    )
+
+
+def make_link(s: Session, link_type: int, linked: str) -> Item:
+    """A Link attribute of `link_type` to the object `linked`."""
+    return Item.structure(
+        Tag.LINK,
+        Item.enumeration(Tag.LINK_TYPE, link_type),
+        Item.unique_identifier(Tag.LINKED_OBJECT_IDENTIFIER, linked, s.version),
+    )
+
+
+def make_reference(attribute_tag: int) -> Item:
+    """An Attribute Reference to a standard attribute."""
+    return Item.enumeration(Tag.ATTRIBUTE_REFERENCE, attribute_tag)
+
+
+def _finish_block(block: Item, algorithm: int, bits: int) -> Item:
+    """The fields every key block ends with."""
+    if algorithm != 0:
+        block.add(Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm))
+    if bits != 0:
+        block.add(Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, bits))
+    return block
+
+
+def make_key_block(format_type: int, material: bytes, algorithm: int = 0, bits: int = 0) -> Item:
+    """A key block whose key material is a byte string in `format_type`.
+    `algorithm` 0 and `bits` 0 leave those fields out."""
+    return _finish_block(
+        Item.structure(
+            Tag.KEY_BLOCK,
+            Item.enumeration(Tag.KEY_FORMAT_TYPE, format_type),
+            Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, material)),
+        ),
+        algorithm,
+        bits,
+    )
+
+
+def make_transparent_block(
+    format_type: int, material: Item, algorithm: int = 0, bits: int = 0
+) -> Item:
+    """A key block with a transparent key structure: `material` is the Key
+    Material structure."""
+    return _finish_block(
+        Item.structure(
+            Tag.KEY_BLOCK,
+            Item.enumeration(Tag.KEY_FORMAT_TYPE, format_type),
+            Item.structure(Tag.KEY_VALUE, material),
+        ),
+        algorithm,
+        bits,
+    )
+
+
+def make_key(tag: int, block: Item) -> Item:
+    """A managed object that is a key block and nothing else: `tag` is
+    Tag.SYMMETRIC_KEY, Tag.PUBLIC_KEY or Tag.PRIVATE_KEY."""
+    return Item.structure(tag, block)
+
+
+def symmetric_key(material: bytes, algorithm: int, bits: int) -> Item:
+    """A Symmetric Key with `material` in the Raw format."""
+    return make_key(Tag.SYMMETRIC_KEY, make_key_block(KeyFormatType.RAW, material, algorithm, bits))
+
+
+_OBJECT_TYPES = {
+    Tag.CERTIFICATE: ObjectType.CERTIFICATE,
+    Tag.SYMMETRIC_KEY: ObjectType.SYMMETRIC_KEY,
+    Tag.PUBLIC_KEY: ObjectType.PUBLIC_KEY,
+    Tag.PRIVATE_KEY: ObjectType.PRIVATE_KEY,
+    Tag.SPLIT_KEY: ObjectType.SPLIT_KEY,
+    Tag.SECRET_DATA: ObjectType.SECRET_DATA,
+    Tag.OPAQUE_OBJECT: ObjectType.OPAQUE_OBJECT,
+    Tag.PGP_KEY: ObjectType.PGP_KEY,
+    Tag.CERTIFICATE_REQUEST: ObjectType.CERTIFICATE_REQUEST,
+}
+
+
+def object_type(item: Item | None) -> int:
+    """The Object Type of a managed object item, from its tag; 0 if it is
+    not one."""
+    return int(_OBJECT_TYPES.get(item.tag, 0)) if item is not None else 0  # type: ignore[call-overload]
+
+
+@dataclass
+class CryptoParameters:
+    """Cryptographic Parameters. 0 and None mean "not given"."""
+
+    block_cipher_mode: int = 0
+    padding_method: int = 0
+    hashing_algorithm: int = 0
+    key_role_type: int = 0
+    digital_signature_algorithm: int = 0
+    cryptographic_algorithm: int = 0
+    random_iv: bool | None = None
+    iv_length: int | None = None
+    tag_length: int | None = None
+    fixed_field_length: int | None = None
+    invocation_field_length: int | None = None
+    counter_length: int | None = None
+    initial_counter_value: int | None = None
+    salt_length: int | None = None
+    mask_generator: int = 0
+    mask_generator_hashing_algorithm: int = 0
+    p_source: bytes | None = None
+    trailer_field: int | None = None
+
+
+def make_parameters(p: CryptoParameters) -> Item:
+    """The Cryptographic Parameters structure, in the order the specification
+    lists the fields."""
+    item = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS)
+
+    def enumeration(tag: int, value: int) -> None:
+        if value != 0:
+            item.add(Item.enumeration(tag, value))
+
+    def integer(tag: int, value: int | None) -> None:
+        if value is not None:
+            item.add(Item.integer(tag, value))
+
+    enumeration(Tag.BLOCK_CIPHER_MODE, p.block_cipher_mode)
+    enumeration(Tag.PADDING_METHOD, p.padding_method)
+    enumeration(Tag.HASHING_ALGORITHM, p.hashing_algorithm)
+    enumeration(Tag.KEY_ROLE_TYPE, p.key_role_type)
+    enumeration(Tag.DIGITAL_SIGNATURE_ALGORITHM, p.digital_signature_algorithm)
+    enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, p.cryptographic_algorithm)
+    if p.random_iv is not None:
+        item.add(Item.boolean(Tag.RANDOM_IV, p.random_iv))
+    integer(Tag.IV_LENGTH, p.iv_length)
+    integer(Tag.TAG_LENGTH, p.tag_length)
+    integer(Tag.FIXED_FIELD_LENGTH, p.fixed_field_length)
+    integer(Tag.INVOCATION_FIELD_LENGTH, p.invocation_field_length)
+    integer(Tag.COUNTER_LENGTH, p.counter_length)
+    integer(Tag.INITIAL_COUNTER_VALUE, p.initial_counter_value)
+    integer(Tag.SALT_LENGTH, p.salt_length)
+    enumeration(Tag.MASK_GENERATOR, p.mask_generator)
+    enumeration(Tag.MASK_GENERATOR_HASHING_ALGORITHM, p.mask_generator_hashing_algorithm)
+    if p.p_source is not None:
+        item.add(Item.byte_string(Tag.P_SOURCE, p.p_source))
+    integer(Tag.TRAILER_FIELD, p.trailer_field)
+    return item
+
+
+def mode(algorithm: int, block_cipher_mode: int, padding: int = 0) -> Item:
+    """Cryptographic parameters for a block cipher mode (`padding` 0: none)."""
+    return make_parameters(
+        CryptoParameters(
+            block_cipher_mode=block_cipher_mode,
+            padding_method=padding,
+            cryptographic_algorithm=algorithm,
+        )
+    )
+
+
+def padded(algorithm: int, padding: int, hashing: int = 0) -> Item:
+    """Cryptographic parameters naming an algorithm, a padding and a hash (0:
+    not given)."""
+    return make_parameters(
+        CryptoParameters(
+            padding_method=padding, hashing_algorithm=hashing, cryptographic_algorithm=algorithm
+        )
+    )
+
+
+def key_attributes(algorithm: int, bits: int, usage: int) -> Attributes:
+    """The attributes for registering a key: Cryptographic Algorithm,
+    Cryptographic Length and Cryptographic Usage Mask."""
+    return (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, bits)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage)
+    )
+
+
+# ---- Steps ------------------------------------------------------------------
+
+
+def create_aes(s: Session, bits: int, usage: int) -> str | None:
+    """Create: an AES key, named, in the Pre-Active state. Its identifier."""
+    from kmipkit.constants import CryptographicAlgorithm
+
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, bits)
+        .add_name(s.new_name())
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage)
+    )
+    created = s.go(
+        "Create", CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    )
+    if created is None:
+        return None
+    s.track(created.unique_identifier)
+    return str(created.unique_identifier)
+
+
+def activate(s: Session, identifier: str) -> bool:
+    """Activate."""
+    return s.go("Activate", ActivateRequest(unique_identifier=identifier)) is not None
+
+
+def active_aes(s: Session, bits: int, usage: int) -> str | None:
+    """Create and Activate: an AES key ready to use."""
+    identifier = create_aes(s, bits, usage)
+    if identifier is None or not activate(s, identifier):
+        return None
+    return identifier
+
+
+def register(s: Session, item: Item, attributes: Attributes | None = None) -> str | None:
+    """Register: stores `item` with `attributes` and a name."""
+    if attributes is None:
+        attributes = Attributes()
+    attributes.add_name(s.new_name())
+    registered = s.go(
+        "Register",
+        RegisterRequest(object_type=object_type(item), attributes=attributes, object=item),
+    )
+    if registered is None:
+        return None
+    s.track(registered.unique_identifier)
+    return str(registered.unique_identifier)
+
+
+def register_symmetric(s: Session, algorithm: int, material: bytes, usage: int) -> str | None:
+    """Register and Activate: a symmetric key the check knows the bytes of."""
+    bits = len(material) * 8
+    key = symmetric_key(material, algorithm, bits)
+    identifier = register(s, key, key_attributes(algorithm, bits, usage))
+    if identifier is None or not activate(s, identifier):
+        return None
+    return identifier
+
+
+def _create_key_pair(
+    s: Session,
+    algorithm: int,
+    by_value: bool,
+    bits: int,
+    curve: int,
+    private_usage: int,
+    public_usage: int,
+) -> tuple[str, str] | None:
+    """`by_value`: the algorithm goes as its number, unchecked, which is how
+    an algorithm of a later KMIP version is put in a message of this one."""
+    name = s.new_name()
+    common = Attributes()
+    if by_value:
+        common.add_raw(Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm))
+    else:
+        common.add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm)
+    if bits != 0:
+        common.add_integer(Tag.CRYPTOGRAPHIC_LENGTH, bits)
+    if curve != 0:
+        common.add_item(
+            Item.structure(
+                Tag.CRYPTOGRAPHIC_DOMAIN_PARAMETERS, Item.enumeration(Tag.RECOMMENDED_CURVE, curve)
+            )
+        )
+    private_attributes = (
+        Attributes()
+        .add_name(f"{name}-private")
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, private_usage)
+    )
+    public_attributes = (
+        Attributes().add_name(f"{name}-public").add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, public_usage)
+    )
+    pair = s.go(
+        "Create Key Pair",
+        CreateKeyPairRequest(
+            common_attributes=common,
+            private_key_attributes=private_attributes,
+            public_key_attributes=public_attributes,
+        ),
+    )
+    if pair is None:
+        return None
+    s.track(pair.public_key_unique_identifier)
+    s.track(pair.private_key_unique_identifier)
+    return str(pair.private_key_unique_identifier), str(pair.public_key_unique_identifier)
+
+
+def create_key_pair(
+    s: Session, algorithm: int, bits: int, curve: int, private_usage: int, public_usage: int
+) -> tuple[str, str] | None:
+    """Create Key Pair, leaving both keys Pre-Active: (private, public).
+    `bits` 0 and `curve` 0 leave Cryptographic Length and Cryptographic
+    Domain Parameters out."""
+    return _create_key_pair(s, algorithm, False, bits, curve, private_usage, public_usage)
+
+
+def create_key_pair_by_value(
+    s: Session, algorithm: int, bits: int, curve: int, private_usage: int, public_usage: int
+) -> tuple[str, str] | None:
+    """The same, with the algorithm sent as its number, unchecked: an
+    algorithm of a later KMIP version in a message of this one."""
+    return _create_key_pair(s, algorithm, True, bits, curve, private_usage, public_usage)
+
+
+def key_pair(
+    s: Session, algorithm: int, bits: int, curve: int, private_usage: int, public_usage: int
+) -> tuple[str, str] | None:
+    """Create Key Pair and Activate both keys."""
+    pair = create_key_pair(s, algorithm, bits, curve, private_usage, public_usage)
+    if pair is None or not activate(s, pair[0]) or not activate(s, pair[1]):
+        return None
+    return pair
+
+
+def key_pair_by_value(
+    s: Session, algorithm: int, bits: int, curve: int, private_usage: int, public_usage: int
+) -> tuple[str, str] | None:
+    """The same, with the algorithm sent as its number."""
+    pair = create_key_pair_by_value(s, algorithm, bits, curve, private_usage, public_usage)
+    if pair is None or not activate(s, pair[0]) or not activate(s, pair[1]):
+        return None
+    return pair
+
+
+def attributes(s: Session, identifier: str, tags: Sequence[int] = ()) -> list[Item] | None:
+    """Get Attributes: the attributes with these tags (all, if none)."""
+    request = GetAttributesRequest(unique_identifier=identifier)
+    if tags:
+        request.attribute_references = [make_reference(tag) for tag in tags]
+    answer = s.go("Get Attributes", request)
+    if answer is None:
+        return None
+    return list(answer.attributes)
+
+
+class Failed:
+    """What `attribute()` gives when the step failed, apart from None (the
+    object does not have the attribute)."""
+
+
+FAILED = Failed()
+
+
+def attribute(s: Session, identifier: str, tag: int) -> Item | Failed | None:
+    """Get Attributes: the one attribute with this tag; None if the object
+    does not have it; FAILED if the step failed."""
+    found = attributes(s, identifier, [tag])
+    if found is None:
+        return FAILED
+    return items_get(found, tag)
+
+
+def state(s: Session, identifier: str) -> int | None:
+    """Get Attributes: the State of an object."""
+    found = attribute(s, identifier, Tag.STATE)
+    if isinstance(found, Failed):
+        return None
+    value = found.get_enumeration() if found is not None else None
+    if value is None:
+        s.fail_wrong(f"Get Attributes(State) returned {item_line(found)}")
+        return None
+    return value
+
+
+def expect_state(s: Session, identifier: str, expected: int) -> bool:
+    """Fails unless the object is in `expected` state."""
+    found = state(s, identifier)
+    if found is None:
+        return False
+    return s.ensure(
+        found == expected,
+        f"the State is {s.enum_name(Tag.STATE, found)}, "
+        f"expected {s.enum_name(Tag.STATE, expected)}",
+    )
+
+
+def revoke(s: Session, identifier: str, revocation_reason_code: int) -> bool:
+    """Revoke with this reason."""
+    reason = Item.structure(
+        Tag.REVOCATION_REASON,
+        Item.enumeration(Tag.REVOCATION_REASON_CODE, revocation_reason_code),
+        Item.text(Tag.REVOCATION_MESSAGE, "kmipkit interoperability test"),
+    )
+    return (
+        s.go("Revoke", RevokeRequest(unique_identifier=identifier, revocation_reason=reason))
+        is not None
+    )
+
+
+def get(s: Session, identifier: str) -> Item | None:
+    """Get: the object."""
+    got = s.go("Get", GetRequest(unique_identifier=identifier))
+    return got.object if got is not None else None
+
+
+def key_block(item: Item | None) -> Item | None:
+    """The key block of an object, or None if it is one that has none."""
+    if item is None or item.tag not in (
+        Tag.PRIVATE_KEY,
+        Tag.PUBLIC_KEY,
+        Tag.SYMMETRIC_KEY,
+        Tag.PGP_KEY,
+        Tag.SECRET_DATA,
+        Tag.SPLIT_KEY,
+    ):
+        return None
+    return item.child(Tag.KEY_BLOCK)
+
+
+def key_material(block: Item | None) -> Item | None:
+    """The Key Material of a key block that is not wrapped, or None."""
+    # A wrapped key has Key Wrapping Data, and its Key Value is not to be
+    # read as key material.
+    if block is None or block.child(Tag.KEY_WRAPPING_DATA) is not None:
+        return None
+    value = block.child(Tag.KEY_VALUE)
+    return value.child(Tag.KEY_MATERIAL) if value is not None else None
+
+
+def key_bytes(s: Session, item: Item | None) -> bytes | None:
+    """The key (or secret) of an object as bytes, if its key material is a
+    byte string that is not wrapped; None, recording nothing, if it is not."""
+    if item is None:
+        return None
+    try:
+        return item.key_bytes(s.version)
+    except KmipError:
+        return None
+
+
+def get_bytes(s: Session, identifier: str) -> bytes | None:
+    """Get: the key material as bytes."""
+    item = get(s, identifier)
+    if item is None:
+        return None
+    found = key_bytes(s, item)
+    if found is None:
+        s.fail_wrong(f"Get returned no key bytes: {describe(s, item)}")
+    return found
+
+
+def get_block(s: Session, identifier: str, format_type: int = 0) -> Item | None:
+    """Get in a format (0: the server's choice): the key block."""
+    got = s.go("Get", GetRequest(unique_identifier=identifier, key_format_type=format_type))
+    if got is None:
+        return None
+    block = key_block(got.object)
+    if block is None:
+        s.fail_wrong(f"Get returned no key block: {describe(s, got.object)}")
+    return block
+
+
+def block_bytes(s: Session, block: Item | None) -> bytes | None:
+    """The byte-string key material of a key block; fails the check if it
+    has none."""
+    material = key_material(block)
+    format_type = child_enumeration(block, Tag.KEY_FORMAT_TYPE)
+    if material is not None and material.type == ItemType.BYTE_STRING:
+        return material.get_bytes() or b""
+    if (
+        material is not None
+        and format_type == KeyFormatType.TRANSPARENT_SYMMETRIC_KEY
+        and material.child(Tag.KEY) is not None
+    ):
+        return child_bytes(material, Tag.KEY) or b""
+    s.fail_wrong(
+        f"the key block ({s.enum_name(Tag.KEY_FORMAT_TYPE, format_type)}) has no byte-string "
+        f"key material: {'nothing' if material is None else 'another structure'}"
+    )
+    return None
+
+
+def describe(s: Session, item: Item | None) -> str:
+    """What an object is, without its secrets, for messages."""
+    kind = s.enum_name(Tag.OBJECT_TYPE, object_type(item))
+    block = key_block(item)
+    if block is None:
+        return kind
+    wrapped = " (wrapped)" if block.child(Tag.KEY_WRAPPING_DATA) is not None else ""
+    format_type = s.enum_name(Tag.KEY_FORMAT_TYPE, child_enumeration(block, Tag.KEY_FORMAT_TYPE))
+    return f"{kind} with a {format_type} key block{wrapped}"
+
+
+# ---- Reading what the library rejects ---------------------------------------
+
+# INTEROP (2026-12-08, Cosmian KMS 5.30.0)
+# Change: a copy of an item of a response in which Short Unique Identifier
+#   sent as a Text String becomes a Byte String, and Protection Period,
+#   Rotate Interval and Rotate Offset sent as Long Integers become Intervals.
+# Reason: Cosmian KMS sends them so, the library rejects the whole response
+#   (rightly), and the checks of Export and Get Attributes could not look at
+#   the rest of it. The variants "as the library reads it" of those checks
+#   record the rejection itself.
+# Standard: KMIP 2.1 section 4.47 (Short Unique Identifier is a Byte String),
+#   4.38, 4.63 and 4.66 (Interval).
+#
+# The attributes of a later KMIP version than the message's are left out
+# too: the server has no business sending them, and the library rejects them.
+
+
+def _tolerable(item: Item, version: int) -> Item:
+    tag = item.tag
+    kind = item.type
+    if kind == ItemType.STRUCTURE:
+        copy = Item.structure(tag)
+        for child in item:
+            # A tag the standard does not define at all (a vendor's) stays.
+            if (
+                tag == Tag.ATTRIBUTES
+                and tag_name(child.tag) is not None
+                and not tag_in_version(child.tag, version)
+            ):
+                continue
+            copy.add(_tolerable(child, version))
+        return copy
+    if kind == ItemType.TEXT_STRING and tag == Tag.SHORT_UNIQUE_IDENTIFIER:
+        return Item.byte_string(tag, (item.get_text() or "").encode())
+    seconds = item.get_long_integer() if kind == ItemType.LONG_INTEGER else None
+    if seconds is not None and tag in (
+        Tag.PROTECTION_PERIOD,
+        Tag.ROTATE_INTERVAL,
+        Tag.ROTATE_OFFSET,
+    ):
+        return Item.interval(tag, 0xFFFFFFFF if seconds < 0 or seconds > 0xFFFFFFFF else seconds)
+    return item.clone()
+
+
+def send_tolerant(s: Session, step: str, request: Request[Any]) -> Item | None:
+    """Sends a request and gives the payload of the response as the server
+    sent it (`send_raw`), after tolerating what Cosmian KMS 5.30.0 sends in a
+    way the library rejects (see above)."""
+    client = s.client()
+    if client is None:
+        return None
+    try:
+        sent = client.send_raw(request)
+    except KmipError as error:
+        if error.is_connection_failure:
+            s.reconnect()
+        s.fail_step(step, error)
+        return None
+    return _tolerable(sent, s.version)
+
+
+@dataclass
+class Exported:
+    """What Export answered, read by `export()`."""
+
+    object_type: int
+    unique_identifier: str | None
+    object: Item
+    attributes: list[Item]
+
+
+def export(s: Session, request: ExportRequest) -> Exported | None:
+    """Export, read tolerantly (see send_tolerant): the check "Export as the
+    library reads it" records what happens without that."""
+    payload = send_tolerant(s, "Export", request)
+    if payload is None:
+        return None
+    attributes_item = payload.child(Tag.ATTRIBUTES)
+    # The object is the field that is a managed object.
+    found = None
+    for child in payload:
+        if object_type(child) != 0:
+            found = child
+    if found is None:
+        s.fail_wrong("Export: the response has no object")
+        return None
+    return Exported(
+        object_type=child_enumeration(payload, Tag.OBJECT_TYPE),
+        unique_identifier=child_text(payload, Tag.UNIQUE_IDENTIFIER),
+        object=found,
+        attributes=list(attributes_item) if attributes_item is not None else [],
+    )
+
+
+def all_attributes(s: Session, identifier: str) -> list[Item] | None:
+    """Get Attributes for every attribute, read tolerantly."""
+    payload = send_tolerant(s, "Get Attributes", GetAttributesRequest(unique_identifier=identifier))
+    if payload is None:
+        return None
+    found = payload.child(Tag.ATTRIBUTES)
+    return list(found) if found is not None else []

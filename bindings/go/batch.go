@@ -1,0 +1,191 @@
+package kmipkit
+
+/*
+#include "kmipkit.h"
+*/
+import "C"
+
+import (
+	"context"
+)
+
+// Batch is several operations to send in one message. Each request is
+// added with the response it is to fill, and gives a receipt to ask its
+// result with:
+//
+//	batch := kmipkit.NewBatch()
+//	var activated kmipkit.ActivateResponse
+//	first := batch.Add(&kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(id)}, &activated)
+//	results, err := client.SendBatch(ctx, batch)
+//	if err == nil && results.Err(first) == nil { ... activated ... }
+//
+// A batch is only Go values until it is sent: requests are read, and
+// refused if they cannot be written, when SendBatch is called. It can be
+// sent again, and through any client.
+type Batch struct {
+	// ErrorContinuation says what the server does with the rest of the
+	// batch when an operation fails. 0: what the server does by default.
+	ErrorContinuation BatchErrorContinuationOption
+	// Asynchronous says whether the server may answer later. 0: nothing is
+	// said.
+	Asynchronous AsynchronousIndicator
+	entries      []batchEntry
+}
+
+type batchEntry struct {
+	request  Request
+	response Response
+}
+
+// Receipt is what a request added to a batch is asked for with.
+type Receipt int
+
+// NewBatch is an empty batch.
+func NewBatch() *Batch { return &Batch{} }
+
+// Add adds a request to the batch, with the response it fills when the
+// batch is sent (nil if only its success matters), which must be of the
+// same operation.
+func (b *Batch) Add(request Request, response Response) Receipt {
+	b.entries = append(b.entries, batchEntry{request, response})
+	return Receipt(len(b.entries) - 1)
+}
+
+// Len is how many requests the batch has.
+func (b *Batch) Len() int { return len(b.entries) }
+
+// BatchResults are the results of a batch that was sent: the responses
+// given to Add are filled, and Err says how each request went.
+type BatchResults struct {
+	errs []error
+	raw  map[Encoding]Secret
+}
+
+// Len is how many requests the batch had.
+func (r *BatchResults) Len() int { return len(r.errs) }
+
+// Err is nil if the request with the receipt succeeded (and its response
+// was filled), or how it failed, as it would have alone; a request the
+// server did not perform because an earlier one failed is StatusNotPerformed.
+func (r *BatchResults) Err(receipt Receipt) error {
+	if receipt < 0 || int(receipt) >= len(r.errs) {
+		return argumentError("no request of the batch has receipt %d", int(receipt))
+	}
+	return r.errs[receipt]
+}
+
+// Raw is the whole response message as it arrived in the encoding; nil if
+// it did not arrive in that one.
+func (r *BatchResults) Raw(encoding Encoding) Secret { return r.raw[encoding] }
+
+// Wipe overwrites the messages with zeros.
+func (r *BatchResults) Wipe() {
+	for _, raw := range r.raw {
+		raw.Wipe()
+	}
+}
+
+// sentBatch is a batch as it was when it was sent, with the receipts the
+// library gave to its requests.
+type sentBatch struct {
+	entries  []batchEntry
+	receipts []C.size_t
+}
+
+// fill adds the requests of the batch to a C batch.
+func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
+	if len(b.entries) == 0 {
+		return nil, argumentError("the batch is empty")
+	}
+	var failure *C.kmip_error
+	if b.ErrorContinuation != 0 {
+		if status := C.kmip_batch_set_error_continuation(batch, C.uint32_t(b.ErrorContinuation), &failure); status != C.KMIP_STATUS_OK {
+			return nil, newError(status, failure)
+		}
+	}
+	if b.Asynchronous != 0 {
+		if status := C.kmip_batch_set_asynchronous(batch, C.uint32_t(b.Asynchronous), &failure); status != C.KMIP_STATUS_OK {
+			return nil, newError(status, failure)
+		}
+	}
+	sent := &sentBatch{entries: append([]batchEntry{}, b.entries...)}
+	for n, entry := range sent.entries {
+		if err := check(nil, entry.request, entry.response); err != nil {
+			return nil, argumentError("request %d of the batch: %v", n, err)
+		}
+		request := entry.request.toC(a)
+		if a.err != nil {
+			return nil, a.err
+		}
+		var receipt C.size_t
+		if status := C.kmip_batch_add(batch, C.uint32_t(entry.request.Op()), request, &receipt, &failure); status != C.KMIP_STATUS_OK {
+			return nil, newError(status, failure)
+		}
+		sent.receipts = append(sent.receipts, receipt)
+	}
+	return sent, nil
+}
+
+// read fills the responses from the results of the library, which it does
+// not free.
+func (s *sentBatch) read(results *C.kmip_batch_results) *BatchResults {
+	out := &BatchResults{errs: make([]error, len(s.entries)), raw: map[Encoding]Secret{}}
+	a := newArena()
+	defer a.free()
+	for n, entry := range s.entries {
+		operation := entry.request.Op()
+		response := entry.response
+		if response == nil {
+			response = NewResponse(operation)
+		}
+		c := response.newC(a)
+		var failure *C.kmip_error
+		status := C.kmip_batch_get(results, s.receipts[n], C.uint32_t(operation), c, &failure)
+		if status != C.KMIP_STATUS_OK {
+			out.errs[n] = newError(status, failure)
+			continue
+		}
+		response.fromC(c)
+		C.kmip_response_free(c)
+	}
+	for _, encoding := range []Encoding{EncodingTTLV, EncodingJSON, EncodingXML} {
+		if raw := getBytes(C.kmip_batch_results_raw(results, C.uint32_t(encoding))); raw != nil {
+			out.raw[encoding] = raw
+		}
+	}
+	return out
+}
+
+// SendBatch sends the batch and waits for the answer. The error is the
+// failure of the whole message; the failure of each request is
+// BatchResults.Err.
+func (c *Client) SendBatch(ctx context.Context, batch *Batch) (*BatchResults, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	if batch == nil {
+		return nil, argumentError("no batch")
+	}
+	var results *BatchResults
+	err := c.with(func(client *C.kmip_client) error {
+		cBatch := C.kmip_batch_new(client)
+		defer C.kmip_batch_free(cBatch)
+		a := newArena()
+		defer a.free()
+		sent, err := batch.fill(a, cBatch)
+		if err != nil {
+			return err
+		}
+		var out *C.kmip_batch_results
+		var failure *C.kmip_error
+		if status := C.kmip_batch_send(cBatch, &out, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		defer C.kmip_batch_results_free(out)
+		results = sent.read(out)
+		return nil
+	})
+	return results, err
+}

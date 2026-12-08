@@ -1,0 +1,5 @@
+# What `go build` writes here: the program, named or not
+/kmipkit-verify-go
+/kmipkit-verify-go.exe
+/go
+/go.exe

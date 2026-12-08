@@ -1,0 +1,54 @@
+//! The fake servers of the Rust tests on the loopback interface, for the
+//! tests of the Go binding: KMIP 2.1 over TLS, and KMIP 3.0 (and 2.1) over
+//! HTTPS. The same ones `crates/kmipkit-ffi/tests/c.rs` runs the C program
+//! of the C ABI against.
+//!
+//! `kmipkit-go-testserver <directory>` writes the certificates there (ca.pem,
+//! client.pem, client.key, server.pem, server.key), prints one line
+//! `ready <tls port> <https port>`, and then answers each line it reads on
+//! its standard input with `stored <n>`: how many objects the TLS server
+//! holds (a test that cleans up after itself leaves none). It ends when its
+//! standard input is closed.
+
+#![allow(missing_docs)]
+
+#[path = "../../../../crates/kmipkit/tests/certificates/mod.rs"]
+mod certificates;
+#[path = "../../../../crates/kmipkit/tests/fake/mod.rs"]
+mod fake;
+#[path = "../../../../crates/kmipkit/tests/servers/mod.rs"]
+mod servers;
+
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::{env, fs, io};
+
+fn main() {
+    let directory = PathBuf::from(
+        env::args()
+            .nth(1)
+            .expect("usage: kmipkit-go-testserver <dir>"),
+    );
+    fs::create_dir_all(&directory).unwrap();
+    let certificates = certificates::Certificates::new();
+    let write = |name: &str, contents: Vec<u8>| fs::write(directory.join(name), contents).unwrap();
+    write("ca.pem", certificates.authority.certificate_pem());
+    write("client.pem", certificates.client.certificate_pem());
+    write("client.key", certificates.client.key_pem());
+    write("server.pem", certificates.server.certificate_pem());
+    write("server.key", certificates.server.key_pem());
+
+    let server = servers::serve(&certificates, 0);
+    let (https_port, _seen) = servers::serve_https(&certificates, servers::Reply::KeepAlive);
+    let mut out = io::stdout().lock();
+    writeln!(out, "ready {} {https_port}", server.port).unwrap();
+    out.flush().unwrap();
+    for line in io::stdin().lock().lines() {
+        if line.is_err() {
+            break;
+        }
+        let stored = server.state.lock().unwrap().stored();
+        writeln!(out, "stored {stored}").unwrap();
+        out.flush().unwrap();
+    }
+}

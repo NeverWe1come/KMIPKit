@@ -1,0 +1,150 @@
+// Package common is what every example shares: where the server is, and
+// what to do when a call fails. It is not an example itself.
+//
+// The server is named with environment variables, so that the examples run
+// against any KMIP server without editing them:
+//
+//	KMIP_HOST              Host name of the server.            localhost
+//	KMIP_PORT              Port.                               5696
+//	KMIP_CA                PEM file with the authority that    the system's
+//	                       signed the server's certificate.
+//	KMIP_CERT, KMIP_KEY    PEM files with the client           none
+//	                       certificate and its key.
+//	KMIP_TRACE             Set to anything to print every      off
+//	                       message exchanged.
+package common
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// Variable is a variable of the environment, or "" if it is not set.
+func Variable(name string) string { return os.Getenv(name) }
+
+// Options says how to connect to the server the environment names.
+// connect/main.go does the same step by step.
+func Options() *kmipkit.Options {
+	options := &kmipkit.Options{Host: Variable("KMIP_HOST"), CAFile: Variable("KMIP_CA")}
+	if options.Host == "" {
+		options.Host = "localhost"
+	}
+	if Variable("KMIP_CERT") != "" && Variable("KMIP_KEY") != "" {
+		options.CertificateFile = Variable("KMIP_CERT")
+		options.KeyFile = Variable("KMIP_KEY")
+	}
+	if port := Variable("KMIP_PORT"); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || number == 0 {
+			fmt.Fprintf(os.Stderr, "KMIP_PORT is not a port number: %s\n", port)
+			os.Exit(1)
+		}
+		options.Port = uint16(number)
+	}
+	if Variable("KMIP_TRACE") != "" {
+		options.Trace = func(event kmipkit.Event) { fmt.Fprintln(os.Stderr, event.Text) }
+	}
+	return options
+}
+
+// PrintError says why a call failed: the kind of error, what happened, what
+// the server gave as its reason if it was the server that refused, and,
+// when the library knows, what may fix it.
+func PrintError(err error) {
+	var failure *kmipkit.Error
+	if !errors.As(err, &failure) {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "error (%s): %s\n", failure.Kind, failure.Message)
+	if failure.ResultReason != 0 {
+		fmt.Fprintf(os.Stderr, "result reason: %s\n", failure.ResultReason)
+	}
+	if failure.Hint != "" {
+		fmt.Fprintf(os.Stderr, "hint: %s\n", failure.Hint)
+	}
+}
+
+// Exit ends the program: with success if err is nil, else after saying why.
+func Exit(err error) {
+	if err != nil {
+		PrintError(err)
+		os.Exit(1)
+	}
+}
+
+// Run connects and runs an example, reporting its error if it fails.
+func Run(example func(ctx context.Context, client *kmipkit.Client) error) {
+	client, err := kmipkit.Connect(Options())
+	if err == nil {
+		err = example(context.Background(), client)
+		client.Close()
+	}
+	Exit(err)
+}
+
+// RevocationReason is why an object is revoked: the Revocation Reason
+// structure, built as an item. The examples always give the same code;
+// message may be "".
+func RevocationReason(message string) *kmipkit.Item {
+	reason := kmipkit.Structure(kmipkit.TagRevocationReason,
+		kmipkit.Enumeration(kmipkit.TagRevocationReasonCode,
+			kmipkit.RevocationReasonCodeCessationOfOperation))
+	if message != "" {
+		reason.Add(kmipkit.TextString(kmipkit.TagRevocationMessage, message))
+	}
+	return reason
+}
+
+// CreateAESKey creates an AES key of 256 bits called name that may do what
+// usage says, and gives its identifier. key_lifecycle/main.go does the same
+// step by step.
+func CreateAESKey(ctx context.Context, client *kmipkit.Client, name string,
+	usage kmipkit.CryptographicUsageMask) (string, error) {
+	attributes := kmipkit.NewAttributes().
+		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+		AddInteger(kmipkit.TagCryptographicLength, 256).
+		AddName(name, kmipkit.NameTypeUninterpretedTextString).
+		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, usage))
+	created, err := client.Create(ctx, &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: attributes,
+	})
+	if err != nil {
+		return "", err
+	}
+	return created.UniqueIdentifier.Text, nil
+}
+
+// Activate activates an object: from then on it can be used.
+func Activate(ctx context.Context, client *kmipkit.Client, id string) error {
+	_, err := client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	return err
+}
+
+// Retire removes an object from the server whatever state it is in, so that
+// an example leaves nothing behind. key_lifecycle/main.go explains the
+// steps. "" is accepted: an object that was never created.
+func Retire(ctx context.Context, client *kmipkit.Client, id string) {
+	if id == "" {
+		return
+	}
+	// Only an active object needs revoking: the result does not matter.
+	_, _ = client.Revoke(ctx, &kmipkit.RevokeRequest{
+		UniqueIdentifier: kmipkit.TextID(id),
+		RevocationReason: RevocationReason(""),
+	})
+	if _, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)}); err != nil {
+		fmt.Fprintf(os.Stderr, "could not destroy %s: %v\n", id, err)
+	}
+}
+
+// UniqueName is a name no other run of the examples uses.
+func UniqueName(what string) string {
+	return fmt.Sprintf("kmipkit-example-%s-%d", what, os.Getpid())
+}
