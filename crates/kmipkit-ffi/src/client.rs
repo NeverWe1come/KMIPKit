@@ -577,6 +577,12 @@ pub unsafe extern "C" fn kmip_connect(
 }
 
 /// Closes a connection, or gives it back to its pool. Null is accepted.
+///
+/// What was changed on a client of a pool (`kmip_client_set_trace`,
+/// `kmip_client_add_credential`, `kmip_client_add_vendor`,
+/// `kmip_client_set_unreadable_attributes`) ends here: the pool lends the
+/// connection again as it makes them, and a trace function set on it is not
+/// called after this returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_free(client: *mut kmip_client) {
     if !client.is_null() {

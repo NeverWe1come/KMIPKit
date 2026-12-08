@@ -405,6 +405,11 @@ pub unsafe extern "C" fn kmip_listener_port(listener_pointer: *const kmip_listen
 
 /// Waits for a server to connect and does the TLS handshake with it.
 /// `connection` receives it, to free with `kmip_connection_free`.
+///
+/// It waits for as long as it takes: nothing interrupts it. The listener
+/// must not be freed while a thread waits here; a program that wants to stop
+/// such a thread connects to the port itself, and frees the listener when
+/// the call has returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_accept(
     listener_pointer: *const kmip_listener,
@@ -422,7 +427,8 @@ pub unsafe extern "C" fn kmip_listener_accept(
     })
 }
 
-/// Stops listening. Null is accepted.
+/// Stops listening, once no thread is inside `kmip_listener_accept` with
+/// it. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_free(listener: *mut kmip_listener) {
     if !listener.is_null() {

@@ -62,8 +62,6 @@ impl Core {
         }
     }
 
-    /// Takes from the builder what it says about a client, once the
-    /// connection is open and the version agreed.
     /// A message as text for people (traces, previews), with the items of
     /// the client's vendors by their names.
     pub(crate) fn describe(&self, tree: &crate::ttlv::Ttlv) -> String {
@@ -74,6 +72,8 @@ impl Core {
         codec::describe_naming(tree, &names)
     }
 
+    /// Takes from the builder what it says about a client, once the
+    /// connection is open and the version agreed.
     pub(crate) fn configure(&mut self, builder: &mut ClientBuilder) {
         self.credentials = std::mem::take(&mut builder.credentials);
         self.products = builder.products.clone();

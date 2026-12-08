@@ -1318,6 +1318,12 @@ kmip_status kmip_connect(const kmip_options *options, kmip_client **client, kmip
 
 /**
  * Closes a connection, or gives it back to its pool. Null is accepted.
+ *
+ * What was changed on a client of a pool (`kmip_client_set_trace`,
+ * `kmip_client_add_credential`, `kmip_client_add_vendor`,
+ * `kmip_client_set_unreadable_attributes`) ends here: the pool lends the
+ * connection again as it makes them, and a trace function set on it is not
+ * called after this returns.
  */
 void kmip_client_free(kmip_client *client);
 
@@ -1999,6 +2005,11 @@ uint16_t kmip_listener_port(const kmip_listener *listener_pointer);
 /**
  * Waits for a server to connect and does the TLS handshake with it.
  * `connection` receives it, to free with `kmip_connection_free`.
+ *
+ * It waits for as long as it takes: nothing interrupts it. The listener
+ * must not be freed while a thread waits here; a program that wants to stop
+ * such a thread connects to the port itself, and frees the listener when
+ * the call has returned.
  */
 kmip_status kmip_listener_accept(
     const kmip_listener *listener_pointer,
@@ -2006,7 +2017,8 @@ kmip_status kmip_listener_accept(
     kmip_error **error);
 
 /**
- * Stops listening. Null is accepted.
+ * Stops listening, once no thread is inside `kmip_listener_accept` with
+ * it. Null is accepted.
  */
 void kmip_listener_free(kmip_listener *listener);
 

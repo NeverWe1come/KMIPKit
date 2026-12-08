@@ -212,6 +212,10 @@ impl fmt::Debug for Pool {
 
 /// A [`Client`] taken from a [`Pool`]: use it like one. It goes back to
 /// the pool when dropped.
+///
+/// What is changed on it (`set_trace`, `add_credential`, `add_vendor`,
+/// `set_unreadable_attributes`) lasts until then: the next to take the
+/// connection gets it as the pool's builder says.
 pub struct PooledClient {
     client: Option<Client>,
     shared: Arc<Shared>,
@@ -233,7 +237,11 @@ impl DerefMut for PooledClient {
 
 impl Drop for PooledClient {
     fn drop(&mut self) {
-        if let Some(client) = self.client.take() {
+        if let Some(mut client) = self.client.take() {
+            // What its borrower changed on it (a trace, a credential, a
+            // vendor) was the borrower's: the next one gets a client as the
+            // pool makes them.
+            client.core.configure(&mut self.shared.builder.clone());
             let mut state = self
                 .shared
                 .state

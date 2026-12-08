@@ -199,6 +199,39 @@ fn a_pool_that_cannot_connect_says_so_and_recovers() {
 }
 
 #[test]
+fn what_a_borrower_changes_on_a_pooled_client_does_not_reach_the_next() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 2);
+    let of_the_pool = Arc::new(Mutex::new(0));
+    let of_the_borrower = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&of_the_pool);
+    let pool = builder(&certificates, &server)
+        .trace(move |_| *counted.lock().unwrap() += 1)
+        .pool(1);
+    {
+        let mut client = pool.get().unwrap();
+        let counted = Arc::clone(&of_the_borrower);
+        client.set_trace(move |_| *counted.lock().unwrap() += 1);
+        client.add_credential(Credential::UsernameAndPassword {
+            username: "ana".into(),
+            password: None,
+        });
+        client.discover_versions().send().unwrap();
+    }
+    let told = *of_the_borrower.lock().unwrap();
+    assert!(told > 0);
+    assert_eq!(*of_the_pool.lock().unwrap(), 0);
+
+    // The same connection, lent again: the pool's trace, no credential.
+    let mut client = pool.get().unwrap();
+    let preview = client.discover_versions().preview().unwrap();
+    assert!(!preview.contains("Username"), "{preview}");
+    client.discover_versions().send().unwrap();
+    assert_eq!(*of_the_borrower.lock().unwrap(), told);
+    assert!(*of_the_pool.lock().unwrap() > 0);
+}
+
+#[test]
 fn a_trace_shows_every_exchange_without_its_secrets() {
     let certificates = Certificates::new();
     let server = serve(&certificates, 2);
