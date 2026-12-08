@@ -61,7 +61,7 @@ use super::layout::{
 use super::{Enumerated, Identifier};
 use crate::Version;
 use crate::spec::{self, Tag};
-use crate::ttlv::Ttlv;
+use crate::ttlv::{Ttlv, Value};
 
 // --- The attributes ---------------------------------------------------------------
 
@@ -440,5 +440,38 @@ impl Attribute {
             .iter()
             .map(|attribute| Attribute::decode(attribute, version))
             .collect()
+    }
+
+    /// Takes out of `fields`, wherever they are (a payload, the *Key Value*
+    /// of an object...), the attributes [`Attribute::decode`] cannot read
+    /// in `version`, and returns them in the order they were in.
+    ///
+    /// Only the structures that are lists of attributes are looked at:
+    /// *Attributes*, *Common Attributes*, *Private Key Attributes* and
+    /// *Public Key Attributes*. What is left reads as if the server had
+    /// never sent the rest.
+    pub fn take_unreadable(fields: &mut [Ttlv], version: Version) -> Vec<Ttlv> {
+        const LISTS: [Tag; 4] = [
+            Tag::Attributes,
+            Tag::CommonAttributes,
+            Tag::PrivateKeyAttributes,
+            Tag::PublicKeyAttributes,
+        ];
+        let mut unreadable = Vec::new();
+        for field in fields {
+            let is_list = field.tag.known().is_some_and(|tag| LISTS.contains(&tag));
+            let Value::Structure(children) = &mut field.value else {
+                continue;
+            };
+            if is_list {
+                let (readable, rest) = std::mem::take(children)
+                    .into_iter()
+                    .partition(|child| Attribute::decode(child, version).is_ok());
+                *children = readable;
+                unreadable.extend::<Vec<Ttlv>>(rest);
+            }
+            unreadable.extend(Attribute::take_unreadable(children, version));
+        }
+        unreadable
     }
 }

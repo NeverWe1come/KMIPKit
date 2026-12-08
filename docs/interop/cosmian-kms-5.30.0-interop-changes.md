@@ -8,8 +8,29 @@ facts and the citations of the standard are in
 (same numbers: D1, D2...); the measurements are in
 [`cosmian-kms-5.30.0-results.md`](cosmian-kms-5.30.0-results.md).
 
-Each entry can be read alone. Nothing here has been implemented: the work that
-produced this document did not touch `crates/kmipkit/src/`.
+Each entry can be read alone. The document was written on 2026-12-07 before any
+change; what was decided and done since is in [Status](#status).
+
+## Status
+
+Decided on 2026-12-08: **the default behaviour of the library is always what
+KMIP says; what a server needs beyond that is an option.** So the two library
+changes recommended below were made as options that are off by default, not
+as changes of the default:
+
+| Recommendation | Done as | Closes, when turned on |
+|---|---|---|
+| D1 option A: enumerations as hexadecimal strings | `ClientBuilder::enumeration_names(EnumerationNames::Hexadecimal)`, in JSON and XML. Default: `ByName`. `INTEROP` block in `crates/kmipkit/src/codec/mod.rs`, `enumeration_text`. | D1, D2 |
+| D6 option A: keep unreadable attributes | `ClientBuilder::unreadable_attributes(UnreadableAttributes::Keep)`; the attributes are in the response's `unread_attributes` field. Default: `Fail`. `INTEROP` block in `crates/kmipkit/src/client/mod.rs`, `result`. | D6, D7, D9 (the response is read; those attributes are not) |
+| D5, D13: Cosmian's own structure | `kmipkit::vendors::cosmian` and `ExtensionNames::ByName` (see `docs/vendors.md`). | D5 |
+
+The suite now tries every check the standard way and, if that does not pass,
+the flexible way (the three options on); the results report marks which one
+passed. Measured: over JSON, 218 (KMIP 2.0) and 224 (2.1) checks pass the
+standard way and 394 and 400 counting the flexible way; over TTLV, 395 and
+401, and 397 and 403.
+
+Not done: D3 options A and C, and none of the issues has been filed.
 
 Conventions used in every entry:
 
@@ -68,7 +89,7 @@ The third one covers reading only. Its counterpart for writing is D1.
 which are the names Profiles 2.1 §5.5.1.1 prescribes. It accepts the number,
 the hexadecimal string, and the name without the underscore. About 160 of the
 checks of each configuration fail over JSON for this reason alone (the
-difference between the `JSON/HTTPS` and `JSON#/HTTPS` columns of the results).
+difference between the *Pass* and *Pass, flexible only* columns of the results).
 
 **Library change, option A (recommended): write enumerations as hexadecimal
 strings in JSON.**
@@ -123,7 +144,7 @@ TTLV it works; over JSON it works as the number 1 or by omission.
 
 **Library change, option A: none specific; adopt D1's option A.** With
 enumerations as hexadecimal strings the placeholder travels as
-`"0x00000001"`. Verified both ways: the suite's check passes over `JSON#/HTTPS`
+`"0x00000001"`. Verified both ways: the suite's check passes the flexible way
 (which writes that form), and a batch *Create* + *Activate* sent by hand with
 `curl` and `"value":"0x00000001"` answers Success for both items.
 
@@ -242,6 +263,9 @@ JSON.
 
 **Recommendation.** Nothing now. It disappears if Cosmian accepts the standard
 certificate attributes (D13). Mention it in the D13 issue.
+
+**Update, 2026-12-08.** Isolated: the server reads its tag in JSON only by
+name. With `ExtensionNames::ByName` *Certify* passes over JSON.
 
 ---
 

@@ -30,7 +30,7 @@ use zeroize::Zeroizing;
 
 use super::tls::TlsConfig;
 use super::{Encoding, Error, Received, Transport};
-use crate::codec::VendorNames;
+use crate::codec::Naming;
 use crate::ttlv::Limits;
 
 /// The path KMIP servers receive requests on.
@@ -47,7 +47,7 @@ pub struct HttpsTransport {
     config: TlsConfig,
     path: String,
     encoding: Encoding,
-    names: VendorNames,
+    names: Naming,
     /// `None` after the server closed the connection.
     stream: Option<SslStream<TcpStream>>,
 }
@@ -63,7 +63,7 @@ impl HttpsTransport {
             config: config.clone(),
             path: DEFAULT_PATH.to_string(),
             encoding: Encoding::Ttlv,
-            names: VendorNames::default(),
+            names: Naming::default(),
         })
     }
 
@@ -81,8 +81,8 @@ impl HttpsTransport {
 
     /// Says which vendors' names are read in JSON and XML messages, and
     /// whether their items are written by name instead of in hexadecimal
-    /// (see [`VendorNames`]). Nothing changes in TTLV.
-    pub fn with_vendor_names(mut self, names: VendorNames) -> HttpsTransport {
+    /// (see [`Naming`]). Nothing changes in TTLV.
+    pub fn with_naming(mut self, names: Naming) -> HttpsTransport {
         self.names = names;
         self
     }

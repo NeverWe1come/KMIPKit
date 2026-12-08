@@ -412,9 +412,9 @@ macro_rules! structure {
 /// Declares a request or response payload and its `Payload` implementation
 /// from a table of fields. `in RequestPayload` or `in ResponsePayload` says
 /// which of the two it is; a response also gets the `raw_ttlv`, `raw_json`
-/// and `raw_xml` fields ([`Raw`](super::operations::Raw)) and `extensions`
-/// (the fields with a vendor's tag, which it keeps instead of failing), and
-/// implements `Response`. See the [module documentation](self).
+/// and `raw_xml` fields ([`Raw`](super::operations::Raw)), `extensions` (the
+/// fields with a vendor's tag, which it keeps instead of failing) and
+/// `unread_attributes`, and implements `Response`. See the [module documentation](self).
 macro_rules! payload {
     // A response also has the raw fields and implements `Response`.
     (
@@ -433,9 +433,14 @@ macro_rules! payload {
                 /// The fields of the payload with a vendor's tag, as they
                 /// arrived (see [`vendors`](crate::vendors)).
                 pub extensions: Vec<$crate::ttlv::Ttlv>,
+                /// The attributes the server sent that could not be read,
+                /// as they arrived, if the client was told to keep them
+                /// instead of failing (`UnreadableAttributes::Keep`).
+                pub unread_attributes: Vec<$crate::ttlv::Ttlv>,
             ]
             [
                 extensions: Vec::new(),
+                unread_attributes: Vec::new(),
                 raw_ttlv: $crate::protocol::operations::Raw::default(),
                 raw_json: $crate::protocol::operations::Raw::default(),
                 raw_xml: $crate::protocol::operations::Raw::default(),
@@ -452,6 +457,14 @@ macro_rules! payload {
 
             fn extensions(&self) -> &[$crate::ttlv::Ttlv] {
                 &self.extensions
+            }
+
+            fn unread_attributes(&self) -> &[$crate::ttlv::Ttlv] {
+                &self.unread_attributes
+            }
+
+            fn set_unread_attributes(&mut self, attributes: Vec<$crate::ttlv::Ttlv>) {
+                self.unread_attributes = attributes;
             }
         }
     };

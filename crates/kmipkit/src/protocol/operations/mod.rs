@@ -204,6 +204,16 @@ pub trait Response: Payload {
     /// for vendors, as they arrived: the `extensions` field. The traits of
     /// [`vendors`](crate::vendors) read them.
     fn extensions(&self) -> &[Ttlv];
+
+    /// The attributes the server sent that could not be read, as they
+    /// arrived: the `unread_attributes` field. Empty unless the client was
+    /// told to keep them instead of failing
+    /// ([`UnreadableAttributes::Keep`](crate::client::UnreadableAttributes)).
+    fn unread_attributes(&self) -> &[Ttlv];
+
+    /// Sets the `unread_attributes` field. The client does, when the
+    /// response arrives.
+    fn set_unread_attributes(&mut self, attributes: Vec<Ttlv>);
 }
 
 /// A request payload: it knows which operation it asks for and what the

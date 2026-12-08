@@ -30,7 +30,7 @@
 use serde_json::Value as Json;
 
 use super::{
-    Error, Syntax, VendorNames, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
+    Error, Naming, Syntax, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
     value_from_text, value_text,
 };
 use crate::spec::{Enumeration, ItemType, Tag};
@@ -44,11 +44,11 @@ const EXACT_LIMIT: i64 = 1 << 52;
 ///
 /// Fails only if the tree is deeper than [`Limits::default`] allows.
 pub fn encode(item: &Ttlv) -> Result<String, Error> {
-    encode_naming(item, &VendorNames::default())
+    encode_naming(item, &Naming::default())
 }
 
 /// Like [`encode`], writing the items of vendors as `names` says.
-pub fn encode_naming(item: &Ttlv, names: &VendorNames) -> Result<String, Error> {
+pub fn encode_naming(item: &Ttlv, names: &Naming) -> Result<String, Error> {
     let mut out = String::new();
     write_item(&mut out, item, 1, Limits::default().max_depth, "", names)?;
     Ok(out)
@@ -64,11 +64,11 @@ pub fn decode(text: &str) -> Result<Ttlv, Error> {
 ///
 /// `limits.max_message_size` applies to the length of `text`, in bytes.
 pub fn decode_with(text: &str, limits: &Limits) -> Result<Ttlv, Error> {
-    decode_naming(text, limits, &VendorNames::default())
+    decode_naming(text, limits, &Naming::default())
 }
 
 /// Like [`decode_with`], also reading the names of the vendors in `names`.
-pub fn decode_naming(text: &str, limits: &Limits, names: &VendorNames) -> Result<Ttlv, Error> {
+pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv, Error> {
     if text.len() > limits.max_message_size {
         return Err(Error::new(
             "",
@@ -88,7 +88,7 @@ fn write_item(
     depth: usize,
     max_depth: usize,
     parent: &str,
-    names: &VendorNames,
+    names: &Naming,
 ) -> Result<(), Error> {
     let path = join(parent, &tag_label(item.tag));
     if depth > max_depth {
@@ -123,7 +123,7 @@ fn write_item(
 }
 
 /// The JSON text of a value that is not a structure.
-fn value_json(tag: TagId, value: &Value, names: &VendorNames) -> String {
+fn value_json(tag: TagId, value: &Value, names: &Naming) -> String {
     match value {
         // INTEROP
         // Date:     2026-12-07
@@ -162,7 +162,7 @@ fn read_item(
     depth: usize,
     max_depth: usize,
     parent: &str,
-    names: &VendorNames,
+    names: &Naming,
 ) -> Result<Ttlv, Error> {
     let Json::Object(members) = json else {
         return Err(Error::new(parent, "an item must be a JSON object"));

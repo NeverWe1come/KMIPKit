@@ -11,7 +11,7 @@
 
 use std::env;
 
-use kmipkit::client::{ExtensionNames, WithAttributes};
+use kmipkit::client::{EnumerationNames, ExtensionNames, UnreadableAttributes, WithAttributes};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
@@ -88,6 +88,18 @@ fn connect() -> Client {
         Some(other) => {
             panic!("KMIPKIT_INTEROP_EXTENSION_NAMES is hexadecimal or names, not {other}")
         }
+    };
+    builder = match variable("ENUMERATION_NAMES").as_deref() {
+        None | Some("names") => builder,
+        Some("hexadecimal") => builder.enumeration_names(EnumerationNames::Hexadecimal),
+        Some(other) => {
+            panic!("KMIPKIT_INTEROP_ENUMERATION_NAMES is names or hexadecimal, not {other}")
+        }
+    };
+    builder = match variable("UNREADABLE_ATTRIBUTES").as_deref() {
+        None | Some("fail") => builder,
+        Some("keep") => builder.unreadable_attributes(UnreadableAttributes::Keep),
+        Some(other) => panic!("KMIPKIT_INTEROP_UNREADABLE_ATTRIBUTES is fail or keep, not {other}"),
     };
     let client = builder
         .connect()

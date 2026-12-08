@@ -7,7 +7,8 @@ about each discrepancy is in
 
 - Server: Cosmian KMS 5.30.0 (Docker image, non-FIPS build, mutual TLS), ports
   5696 (TTLV over TLS) and 9998 (HTTPS, path `/kmip`, TTLV and JSON).
-- Client: KMIPKit at commit `a9ff2e3` of `master`, KMIP 2.0 and 2.1.
+- Client: KMIPKit `master`, KMIP 2.0 and 2.1. First run on 2026-12-07 at commit
+  `a9ff2e3`; run again on 2026-12-08 with every check tried two ways (below).
 - Claims: `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms>
   at tag `5.30.0`, read on 2026-12-07.
 - Standards: the OASIS documents in `KMIP-Docs/`: *KMIP Specification* 2.0 and
@@ -34,15 +35,21 @@ message or from Cosmian's sources and not isolated by a check of its own.
 
 ## Headline
 
-538 checks in each of eight configurations (4304 in total). Checks that pass,
-from the run that generated the results report:
+538 checks in each of six configurations (3228 in total). Every check is tried
+**the standard way** (KMIPKit as it is by default, strictly what KMIP says)
+and, if that does not pass, **the flexible way**: with the library's options
+to adapt to a server turned on (`EnumerationNames::Hexadecimal`,
+`UnreadableAttributes::Keep`, Cosmian's own items declared and written by
+name). Passing either way counts as compatible; a check fails only if both
+ways fail. Checks that pass, from the run that generated the results report
+(in brackets, how many of them only the flexible way):
 
-| | TTLV/TLS | TTLV/HTTPS | JSON/HTTPS | JSON#/HTTPS |
-|---|---:|---:|---:|---:|
-| KMIP 2.0 | 395 | 395 | 218 | 378 |
-| KMIP 2.1 | 401 | 401 | 224 | 384 |
+| | TTLV/TLS | TTLV/HTTPS | JSON/HTTPS |
+|---|---:|---:|---:|
+| KMIP 2.0 | 397 (2) | 397 (2) | 394 (176) |
+| KMIP 2.1 | 403 (2) | 403 (2) | 400 (176) |
 
-A check that does not pass is not necessarily a defect: of the 137 that do not
+A check that does not pass is not necessarily a defect: of the 135 that do not
 pass in KMIP 2.1 over TTLV, most are features Cosmian documents as missing
 (clean refusals), 4 are things KMIP 2.1 does not define, and the rest are the
 discrepancies below. After the run, a *Locate* with no attributes shows no
@@ -56,12 +63,14 @@ object of the suite left on the server.
 - **JSON.** Out of the box the library's JSON is of little use against this
   server: the server does not read the standard enumeration names that contain
   an underscore (D1), and those are everywhere (`PKCS_8`, `SHA_256`, `X_509`,
-  `P_256`, `HMAC_SHA256`). With enumerations written as numbers (the
-  `JSON#/HTTPS` column, a transport the suite builds for this purpose) the
-  results are close to TTLV; what remains is D3, D4 and D5.
+  `P_256`, `HMAC_SHA256`). The flexible way, with enumerations written as numbers
+  (`EnumerationNames::Hexadecimal`), brings the results close to TTLV; what
+  remains is D3 and D4. D5 goes away when Cosmian's tag is written by name.
 - **No library defect that violates the standard was found.** Every "library
   error" in the results is the library refusing a response that the standard
-  does not allow (D6, D7). Two documentation issues in the library are in
+  does not allow (D6, D7); with `UnreadableAttributes::Keep` it reads the rest
+  of such a response, which is what makes *Export* and a full *Get Attributes*
+  pass the flexible way in every configuration. Two documentation issues in the library are in
   [Library findings](#library-findings).
 - Operations Cosmian marks as unsupported answer with a clean *Operation Not
   Supported* in every configuration (list in
@@ -134,8 +143,8 @@ Names seen rejected in the run: `PKCS_1`, `PKCS_8`, `PKCS_10`, `PKCS_11`,
 `ML_KEM_768`, `ML_DSA_65`, `SLH_DSA_SHA2_128s`.
 
 **Effect.** It is the largest single cause of failures: per configuration,
-about 220 checks pass over `JSON/HTTPS` and about 380 over `JSON#/HTTPS`, whose
-only difference is how enumerations are written.
+about 220 checks pass over JSON the standard way and about 395 counting the
+flexible way, whose main difference is how enumerations are written.
 
 **Standard.** Profiles 2.1 §5.5.1.1 "Normalizing Names": "KMIP text values of
 Tags, Types and Enumerations SHALL be normalized to create a 'CamelCase'
@@ -158,7 +167,7 @@ name with an underscore (see [Library findings](#library-findings)).
 third items carry the *Unique Identifier* as the Enumeration value *ID
 Placeholder* fails over JSON at *Activate*. The same batch works over TTLV,
 over JSON when the *Unique Identifier* is left out, and over JSON when the
-enumeration is written as the number 1 (`JSON#/HTTPS`).
+enumeration is written as the number 1 (the flexible way).
 
 **Reproduction.** Row *Batch: ID Placeholder*, checks *written as the Unique
 Identifier Enumeration value ID Placeholder* and *by leaving the Unique
@@ -212,7 +221,7 @@ ResponseMessage/BatchItem/ResponsePayload/PGPKey/KeyBlock/KeyFormatType:
 unknown value "OpenPgpSecretKey"`, and `.../OpaqueObject/OpaqueDataType: no
 enumeration names are known for this tag`. Over TTLV the same four checks pass,
 which shows the values themselves are readable. The first two rows are visible
-only over `JSON#/HTTPS`, because over `JSON/HTTPS` the request already fails
+only the flexible way, because the standard way the request already fails
 with D1.
 
 **Standard.** Profiles 2.1 §5.5.1.6.7: an enumeration is a number, a
@@ -234,7 +243,7 @@ refused, and a *Create* carrying it succeeds but the attribute is not stored.
 
 **Reproduction.** Attributes, row *PKCS#12 Friendly Name*, checks *set on an
 existing object and read back* and *set with Create and read back*, over
-`JSON/HTTPS` and `JSON#/HTTPS`. Over TTLV both pass.
+`JSON/HTTPS`, the standard way and the flexible way. Over TTLV both pass.
 
 **Evidence.** ``server refuses Add Attribute: Invalid Message: unknown variant
 `PKCS_12FriendlyName`, expected one of `ActivationDate`, `AlternativeName`,
@@ -251,14 +260,18 @@ Silently dropping the attribute at *Create* is the worse half.
 
 **What happens.** *Certify* needs the subject inside a vendor structure (D13).
 Over TTLV the suite sends it with Cosmian's extension tag and it works. Over
-`JSON#/HTTPS` the same request is refused with "the subject name is not found
-in the attributes"; over `JSON/HTTPS` it fails earlier (D1, `X_509`). Every
+JSON with enumerations as numbers and the tag in hexadecimal the same request
+is refused with "the subject name is not found in the attributes"; with the
+tag written by name (the flexible way) it passes; the standard way it fails
+earlier (D1, `X_509`). Every
 check that needs a certificate made by the server fails over JSON for this
 reason (*Certify*, *Re-certify*, *Validate*, attributes of a certified
 certificate).
 
 **Evidence.** Row *Certify*, check *a public key, subject in Cosmian's
-Certificate Attributes structure*: pass over TTLV, refused over `JSON#/HTTPS`.
+Certificate Attributes structure*: pass over TTLV; over JSON, refused with the
+tag in hexadecimal (run of 2026-12-07) and pass with it by name (the flexible
+way, run of 2026-12-08).
 The library writes an unknown tag in JSON as a hexadecimal string, as Profiles
 2.1 §5.5.1.6 shows (`{"tag": "0x54FFFF", "name":"SomeExtension", ...}`);
 Cosmian's documentation writes this structure by name
@@ -383,7 +396,7 @@ Encryption, and so on) gives a correct PKCS#1 v1.5 signature.
 
 **Reproduction.** *Sign and Signature Verify*, rows *RSA PKCS#1 v1.5, SHA-256 /
 SHA-384 / SHA-512 / SHA-1*, check *Padding Method PKCS1 v1.5 and Hashing
-Algorithm*, over TTLV and `JSON#/HTTPS`.
+Algorithm*, over TTLV and over JSON the flexible way.
 
 **Evidence.** `wrong result: OpenSSL does not accept the server's signature for
 these parameters; it is a valid RSASSA-PSS with SHA-256 signature`. The suite

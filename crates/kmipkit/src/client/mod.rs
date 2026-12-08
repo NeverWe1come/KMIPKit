@@ -49,7 +49,8 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use crate::codec::VendorNames;
+use crate::codec::Naming;
+use crate::protocol::attributes::Attribute;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
@@ -212,6 +213,7 @@ pub struct Client {
     version: Version,
     credentials: Vec<Credential>,
     products: Vec<Product>,
+    unreadable_attributes: UnreadableAttributes,
     limits: Limits,
 }
 
@@ -229,6 +231,8 @@ impl Client {
             credentials: Vec::new(),
             products: Vec::new(),
             extension_names: ExtensionNames::Hexadecimal,
+            enumeration_names: EnumerationNames::ByName,
+            unreadable_attributes: UnreadableAttributes::Fail,
         }
     }
 
@@ -240,6 +244,7 @@ impl Client {
             version,
             credentials: Vec::new(),
             products: Vec::new(),
+            unreadable_attributes: UnreadableAttributes::Fail,
             limits: Limits::default(),
         }
     }
@@ -317,6 +322,12 @@ impl Client {
         self.products.push(product.into());
     }
 
+    /// What to do with an attribute of a response that cannot be read: see
+    /// [`ClientBuilder::unreadable_attributes`].
+    pub fn set_unreadable_attributes(&mut self, unreadable: UnreadableAttributes) {
+        self.unreadable_attributes = unreadable;
+    }
+
     /// The KMIP version this client speaks.
     pub fn version(&self) -> Version {
         self.version
@@ -392,7 +403,12 @@ impl Client {
                 response.batch_items.len()
             )));
         };
-        result::<O>(item, response.header.version, &raw)
+        result::<O>(
+            item,
+            response.header.version,
+            &raw,
+            self.unreadable_attributes,
+        )
     }
 
     /// Sends a message and returns the server's, whatever it says, read and
@@ -441,6 +457,7 @@ fn result<O: Operation>(
     item: &ResponseBatchItem,
     version: Version,
     raw: &RawMessages,
+    unreadable: UnreadableAttributes,
 ) -> Result<O::Response, Error> {
     if item.result_status == ResultStatus::OperationPending
         && let Some(correlation_value) = &item.asynchronous_correlation_value
@@ -466,7 +483,36 @@ fn result<O: Operation>(
     }
     // The server says which version it wrote the response in.
     let fields = item.payload.as_deref().unwrap_or_default();
-    let mut response = O::Response::decode(fields, version)?;
+    let mut response = match unreadable {
+        UnreadableAttributes::Fail => O::Response::decode(fields, version)?,
+        // INTEROP
+        // Date:     2026-12-08
+        // Server:   Cosmian KMS 5.30.0
+        // Change:   an option, off by default (`UnreadableAttributes::Keep`),
+        //           reads a response without the attributes that cannot be
+        //           read and keeps those, as they arrived, in its
+        //           `unread_attributes` field, instead of failing.
+        // Reason:   the server sends attributes that are not as KMIP
+        //           defines them, in the answer to an ordinary Get
+        //           Attributes: Short Unique Identifier as a Text String
+        //           (a Byte String), Rotate Interval and others as a Long
+        //           Integer (an Interval), and attributes of KMIP 2.1 in a
+        //           2.0 response. One of them made the whole response
+        //           unreadable.
+        // Standard: nothing allows those encodings (KMIP 2.1 §4.56 Short
+        //           Unique Identifier; §4.51 Rotate Interval), and nothing
+        //           says what a client does with a response that has them:
+        //           failing stays the default.
+        // Tested:   `unreadable_attributes_fail_unless_kept`
+        //           (tests/client_calls.rs); docs/interop.md.
+        UnreadableAttributes::Keep => {
+            let mut fields = fields.to_vec();
+            let unread = Attribute::take_unreadable(&mut fields, version);
+            let mut response = O::Response::decode(&fields, version)?;
+            response.set_unread_attributes(unread);
+            response
+        }
+    };
     response.set_raw(raw.clone());
     Ok(response)
 }
@@ -493,6 +539,35 @@ pub struct ClientBuilder {
     credentials: Vec<Credential>,
     products: Vec<Product>,
     extension_names: ExtensionNames,
+    enumeration_names: EnumerationNames,
+    unreadable_attributes: UnreadableAttributes,
+}
+
+/// How the values of KMIP's enumerations are written in JSON and XML
+/// ([`ClientBuilder::enumeration_names`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EnumerationNames {
+    /// By name (`"SymmetricKey"`, `"SHA_256"`), as the examples and test
+    /// cases of KMIP do.
+    #[default]
+    ByName,
+    /// As the number, in hexadecimal (`"0x00000002"`): the other form the
+    /// KMIP Profiles define, for a server that does not read every name.
+    Hexadecimal,
+}
+
+/// What a client does with an attribute of a response that it cannot read
+/// ([`ClientBuilder::unreadable_attributes`]): one that does not exist in
+/// the KMIP version of the response, or is not encoded as KMIP defines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnreadableAttributes {
+    /// The response fails ([`Error::Protocol`]): it is not valid KMIP.
+    #[default]
+    Fail,
+    /// The response is read without them, and they are kept as they
+    /// arrived in its `unread_attributes` field, for a server whose
+    /// attributes are not all as KMIP defines them.
+    Keep,
 }
 
 /// How the items of vendors are written in JSON and XML
@@ -583,24 +658,40 @@ impl ClientBuilder {
         self
     }
 
+    /// How the values of KMIP's enumerations are written in JSON and XML:
+    /// by name unless told otherwise. Both forms are KMIP's; reading
+    /// accepts both.
+    pub fn enumeration_names(mut self, names: EnumerationNames) -> ClientBuilder {
+        self.enumeration_names = names;
+        self
+    }
+
+    /// What to do with an attribute of a response that cannot be read:
+    /// fail, unless told to keep it.
+    pub fn unreadable_attributes(mut self, unreadable: UnreadableAttributes) -> ClientBuilder {
+        self.unreadable_attributes = unreadable;
+        self
+    }
+
     /// Connects, and agrees on the KMIP version unless one was fixed.
     pub fn connect(self) -> Result<Client, Error> {
         let (host, port) = (self.host.as_str(), self.port);
-        let names = VendorNames {
+        let names = Naming {
             vendors: self.products.iter().map(|product| product.vendor).collect(),
-            write: self.extension_names == ExtensionNames::ByName,
+            vendor_names: self.extension_names == ExtensionNames::ByName,
+            hexadecimal_enumerations: self.enumeration_names == EnumerationNames::Hexadecimal,
         };
         let transport: Box<dyn Transport> = match self.http_path {
             Some(path) => Box::new(
                 HttpsTransport::connect(host, port, &self.tls)?
                     .with_path(path)
                     .with_encoding(self.encoding)
-                    .with_vendor_names(names),
+                    .with_naming(names),
             ),
             None => Box::new(
                 TlsTransport::connect(host, port, &self.tls)?
                     .with_encoding(self.encoding)
-                    .with_vendor_names(names),
+                    .with_naming(names),
             ),
         };
         let mut client = match self.version {
@@ -609,6 +700,7 @@ impl ClientBuilder {
         };
         client.credentials = self.credentials;
         client.products = self.products;
+        client.unreadable_attributes = self.unreadable_attributes;
         Ok(client)
     }
 }

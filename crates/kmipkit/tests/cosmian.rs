@@ -14,15 +14,20 @@
 //! One run tries every check in KMIP 2.0 and 2.1 over the three ways the
 //! server listens: TTLV over TLS (`KMIPKIT_INTEROP_TLS_PORT`, 5696), and TTLV
 //! and JSON over HTTPS (`KMIPKIT_INTEROP_HTTPS_PORT`, 9998, at
-//! `KMIPKIT_INTEROP_HTTPS_PATH`, `/kmip`). JSON is tried twice: as the
-//! library writes it and, with the suite's own transport (`cosmian/json.rs`),
-//! with enumerations as numbers, because the server does not read some of
-//! the standard's names. `KMIPKIT_INTEROP_VERSION` and
-//! `KMIPKIT_INTEROP_ENCODING` (`ttlv`, `json`, `json-numbers`) narrow the run
-//! to one of them, and
+//! `KMIPKIT_INTEROP_HTTPS_PATH`, `/kmip`). `KMIPKIT_INTEROP_VERSION` and
+//! `KMIPKIT_INTEROP_ENCODING` (`ttlv`, `json`) narrow the run to one of
+//! them, and
 //! `KMIPKIT_INTEROP_ONLY` to the rows whose name contains its value; the
 //! report is only written by a complete run. `KMIPKIT_INTEROP_VERBOSE` prints
 //! the checks that pass too.
+//!
+//! Every check is tried two ways. First the standard way: the library as it
+//! is by default, which is what KMIP says and nothing else. If that does not
+//! pass, the flexible way: with the options the library has to adapt to a
+//! server (enumerations in hexadecimal in JSON, unreadable attributes kept
+//! instead of failing, Cosmian's own items by name). A check that passes
+//! either way passes, and the report says which; only one that fails both
+//! ways fails.
 //!
 //! A check never stops the run: its outcome is recorded (pass, the server
 //! refuses, the library fails, the result is wrong) and the next one starts.
@@ -41,8 +46,6 @@ mod attributes;
 mod claims;
 #[path = "cosmian/harness.rs"]
 mod harness;
-#[path = "cosmian/json.rs"]
-mod json;
 #[path = "cosmian/kit.rs"]
 mod kit;
 #[path = "cosmian/local.rs"]
@@ -58,12 +61,14 @@ mod report;
 
 use std::path::Path;
 
-use harness::{Config, Session, variable};
+use harness::{Config, Session, Way, variable};
 use kmipkit::spec::QueryFunction;
 
 /// Asks the server who it is, for the header of the report.
 fn identify(config: Config) -> report::Server {
-    let mut client = config.connect().expect("the server accepts the connection");
+    let mut client = config
+        .connect(Way::Standard)
+        .expect("the server accepts the connection");
     let mut server = report::Server::default();
     if let Ok(versions) = client.discover_versions().send() {
         let listed: Vec<String> = versions
@@ -107,8 +112,13 @@ fn cosmian_kms_does_what_it_claims() {
             .iter()
             .filter(|r| r.outcome.is_pass())
             .count();
+        let flexible = session
+            .records
+            .iter()
+            .filter(|r| r.outcome.is_pass() && !r.outcome.is_standard_pass())
+            .count();
         println!(
-            "{}: {passed} of {} checks pass",
+            "{}: {passed} of {} checks pass, {flexible} of them only the flexible way",
             config.label(),
             session.records.len()
         );

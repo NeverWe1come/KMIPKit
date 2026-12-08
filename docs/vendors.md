@@ -116,8 +116,10 @@ A vendor's name that KMIP also uses stays with KMIP (the table leaves its
 `wire_name` empty, and generation fails otherwise): Cosmian KMS calls its
 `88800006` *X25519MLKEM768*, the name KMIP 3.0 gives to `0000005C`.
 
-For a transport built by hand, `TlsTransport::with_vendor_names` and
-`HttpsTransport::with_vendor_names` take a `codec::VendorNames`; the codec
+For a transport built by hand, `TlsTransport::with_naming` and
+`HttpsTransport::with_naming` take a `codec::Naming` (which also says
+whether KMIP's own enumeration values go by name, the default, or in
+hexadecimal); the codec
 functions are `json::encode_naming` / `decode_naming` and the same in `xml`.
 
 ## The tables

@@ -5,6 +5,7 @@ use std::env;
 use std::fmt;
 
 use kmipkit::client::Call;
+use kmipkit::client::{EnumerationNames, ExtensionNames, UnreadableAttributes};
 use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::operations::{Operation, Payload, RawMessages, Response};
@@ -13,9 +14,8 @@ use kmipkit::spec::{ResultReason, RevocationReasonCode};
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::ttlv::Ttlv;
+use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error, Version};
-
-use super::json::NumericJson;
 
 /// The value of `KMIPKIT_INTEROP_<name>`, if set and not empty.
 pub fn variable(name: &str) -> Option<String> {
@@ -33,17 +33,25 @@ pub enum Transport {
     TtlvHttps,
     /// JSON in HTTPS requests (the same port).
     JsonHttps,
-    /// JSON in HTTPS requests, with enumerations written as numbers by this
-    /// suite's own transport (`json.rs`) instead of as names by the library.
-    NumericJsonHttps,
+}
+
+/// How the library behaves in a check. Every check is tried the standard
+/// way first, and the flexible way only if that does not pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// The library as it is by default: what KMIP says and nothing else.
+    Standard,
+    /// With the options it has to adapt to a server turned on: enumerations
+    /// in hexadecimal in JSON, the attributes of a response that cannot be
+    /// read kept instead of failing, and Cosmian's own items by name.
+    Flexible,
 }
 
 impl Transport {
-    pub const ALL: [Transport; 4] = [
+    pub const ALL: [Transport; 3] = [
         Transport::TtlvTls,
         Transport::TtlvHttps,
         Transport::JsonHttps,
-        Transport::NumericJsonHttps,
     ];
 
     pub fn label(self) -> &'static str {
@@ -51,7 +59,6 @@ impl Transport {
             Transport::TtlvTls => "TTLV/TLS",
             Transport::TtlvHttps => "TTLV/HTTPS",
             Transport::JsonHttps => "JSON/HTTPS",
-            Transport::NumericJsonHttps => "JSON#/HTTPS",
         }
     }
 }
@@ -65,7 +72,7 @@ pub struct Config {
 }
 
 impl Config {
-    /// KMIP 2.0 and 2.1 over the four transports, in the order of the
+    /// KMIP 2.0 and 2.1 over the three transports, in the order of the
     /// report.
     pub fn all() -> Vec<Config> {
         let mut all = Vec::new();
@@ -84,13 +91,10 @@ impl Config {
         let version = variable("VERSION");
         let transport = match (variable("ENCODING").as_deref(), variable("HTTPS_PATH")) {
             (Some("json"), _) => Some(Transport::JsonHttps),
-            (Some("json-numbers"), _) => Some(Transport::NumericJsonHttps),
             (Some("ttlv"), Some(_)) | (None, Some(_)) => Some(Transport::TtlvHttps),
             (Some("ttlv"), None) => Some(Transport::TtlvTls),
             (None, None) => None,
-            (Some(other), _) => {
-                panic!("KMIPKIT_INTEROP_ENCODING is ttlv, json or json-numbers, not {other}")
-            }
+            (Some(other), _) => panic!("KMIPKIT_INTEROP_ENCODING is ttlv or json, not {other}"),
         };
         Config::all()
             .into_iter()
@@ -108,8 +112,9 @@ impl Config {
     }
 
     /// Connects as the `KMIPKIT_INTEROP_*` variables say, with this
-    /// configuration's transport, encoding and version.
-    pub fn connect(self) -> Result<Client, Error> {
+    /// configuration's transport, encoding and version, and the library
+    /// behaving the `way` asked.
+    pub fn connect(self, way: Way) -> Result<Client, Error> {
         let host = variable("HOST").expect("set KMIPKIT_INTEROP_HOST (see docs/interop.md)");
         let mut tls = TlsConfig::new();
         if let Some(ca) = variable("CA") {
@@ -136,17 +141,6 @@ impl Config {
             variable(name).map_or(default, |port| port.parse().expect("a port is a number"))
         };
         let path = variable("HTTPS_PATH").unwrap_or_else(|| "/kmip".into());
-        if self.transport == Transport::NumericJsonHttps {
-            let transport = NumericJson::new(host, port("HTTPS_PORT", 9998), path)?;
-            let mut client = Client::over(transport, self.version);
-            if let Some(username) = variable("USERNAME") {
-                client.add_credential(Credential::UsernameAndPassword {
-                    username,
-                    password: variable("PASSWORD").map(|password| password.as_str().into()),
-                });
-            }
-            return Ok(client);
-        }
         let mut builder = Client::builder(host).tls(tls).version(self.version);
         builder = match self.transport {
             Transport::TtlvTls => builder.port(port("TLS_PORT", 5696)),
@@ -154,6 +148,13 @@ impl Config {
         };
         if self.transport == Transport::JsonHttps {
             builder = builder.encoding(Encoding::Json);
+        }
+        if way == Way::Flexible {
+            builder = builder
+                .enumeration_names(EnumerationNames::Hexadecimal)
+                .unreadable_attributes(UnreadableAttributes::Keep)
+                .vendor(&cosmian::VENDOR)
+                .extension_names(ExtensionNames::ByName);
         }
         if let Some(username) = variable("USERNAME") {
             builder = builder.credential(Credential::UsernameAndPassword {
@@ -204,10 +205,20 @@ pub enum Outcome {
     NotInVersion(String),
     /// The message could not be exchanged.
     Transport { step: String, error: String },
+    /// The check passes only the flexible way ([`Way::Flexible`]); the
+    /// outcome of the standard way is kept.
+    Flexible(Box<Outcome>),
 }
 
 impl Outcome {
+    /// The check passes, the standard way or the flexible one: the server
+    /// can be used for it.
     pub fn is_pass(&self) -> bool {
+        matches!(self, Outcome::Pass | Outcome::Flexible(_))
+    }
+
+    /// The check passes with the library as it is by default.
+    pub fn is_standard_pass(&self) -> bool {
         *self == Outcome::Pass
     }
 
@@ -226,6 +237,7 @@ impl Outcome {
             Outcome::Wrong(_) => "wrong result",
             Outcome::NotInVersion(_) => "not in this version",
             Outcome::Transport { .. } => "transport error",
+            Outcome::Flexible(_) => "pass, flexible only",
         }
     }
 }
@@ -243,6 +255,12 @@ impl fmt::Display for Outcome {
             Outcome::Wrong(what) => write!(f, "wrong result: {what}"),
             Outcome::NotInVersion(what) => write!(f, "not in this version: {what}"),
             Outcome::Transport { step, error } => write!(f, "transport error at {step}: {error}"),
+            Outcome::Flexible(standard) => {
+                write!(
+                    f,
+                    "pass only the flexible way; the standard way: {standard}"
+                )
+            }
         }
     }
 }
@@ -324,6 +342,8 @@ fn classify(step: &str, error: Error, encoding: bool) -> Outcome {
 /// A connection in one configuration, and what the checks did with it.
 pub struct Session {
     pub config: Config,
+    /// How the library behaves in the attempt that is running.
+    way: Way,
     client: Option<Client>,
     pub records: Vec<Record>,
     created: Vec<Identifier>,
@@ -339,6 +359,7 @@ impl Session {
     pub fn new(config: Config) -> Session {
         Session {
             config,
+            way: Way::Standard,
             client: None,
             records: Vec::new(),
             created: Vec::new(),
@@ -356,7 +377,7 @@ impl Session {
     /// The client, connecting first if there is no connection.
     pub fn client(&mut self) -> Checked<&mut Client> {
         if self.client.is_none() {
-            let client = self.config.connect().map_err(|error| {
+            let client = self.config.connect(self.way).map_err(|error| {
                 Fail(Outcome::Transport {
                     step: "connect".into(),
                     error: error.to_string(),
@@ -449,23 +470,47 @@ impl Session {
 
     /// Runs one check and records its outcome; whatever it created is
     /// destroyed afterwards.
+    ///
+    /// The check is tried the standard way. If it does not pass, it is
+    /// tried again the flexible way, from the start and on a new
+    /// connection: passing either way is passing (the record says which),
+    /// and only failing both is failing.
     pub fn check(
         &mut self,
         area: Area,
         row: &str,
         variant: &str,
         sent: &str,
-        body: impl FnOnce(&mut Session) -> Checked,
+        body: impl Fn(&mut Session) -> Checked,
     ) {
         self.ran = variable("ONLY").is_none_or(|only| row.contains(&only));
         if !self.ran {
             return;
         }
         self.notes.clear();
-        let outcome = match body(self) {
+        let mut outcome = match body(self) {
             Ok(()) => Outcome::Pass,
             Err(Fail(outcome)) => outcome,
         };
+        // What the standard does not have in this version, no option adds.
+        if !outcome.is_pass() && !matches!(outcome, Outcome::NotInVersion(_)) {
+            self.clean_up();
+            let standard_notes = std::mem::take(&mut self.notes);
+            self.way = Way::Flexible;
+            self.client = None;
+            match body(self) {
+                Ok(()) => outcome = Outcome::Flexible(Box::new(outcome)),
+                Err(Fail(flexible)) => {
+                    self.notes = standard_notes;
+                    if flexible != outcome {
+                        self.notes.push(format!("the flexible way: {flexible}"));
+                    }
+                }
+            }
+            self.clean_up();
+            self.way = Way::Standard;
+            self.client = None;
+        }
         if env::var_os("KMIPKIT_INTEROP_VERBOSE").is_some() || !outcome.is_pass() {
             println!("[{}] {row} / {variant}: {outcome}", self.config.label());
         }
@@ -547,6 +592,13 @@ impl Response for Fields {
     fn extensions(&self) -> &[Ttlv] {
         &[]
     }
+
+    // No field is read, so none is unreadable.
+    fn unread_attributes(&self) -> &[Ttlv] {
+        &[]
+    }
+
+    fn set_unread_attributes(&mut self, _attributes: Vec<Ttlv>) {}
 }
 
 impl<O: Operation> Payload for Raw<O> {

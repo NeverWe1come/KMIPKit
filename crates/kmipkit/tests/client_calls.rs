@@ -6,12 +6,14 @@ mod fake;
 use std::collections::BTreeSet;
 
 use fake::Shared;
+use kmipkit::client::UnreadableAttributes;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::Ticket;
 use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
-    AdjustmentValue, CreateResponse, DerivationParameters, LeaseTime, Payload, Rights,
+    AdjustmentValue, CreateResponse, DerivationParameters, GetAttributesRequest, LeaseTime,
+    Payload, Response, Rights,
 };
 use kmipkit::spec::{
     AdjustmentType, CredentialType, CryptographicAlgorithm, CryptographicUsageMask,
@@ -19,6 +21,7 @@ use kmipkit::spec::{
     QueryFunction, ResultStatus, RevocationReasonCode, SplitKeyMethod, Tag, TicketType,
 };
 use kmipkit::transport::{self, Transport};
+use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version, ttlv};
 
 /// Sends one call of every kind, ignoring the answers.
@@ -242,6 +245,7 @@ fn poll_returns_the_response_of_the_operation_polled() {
         raw_json: Default::default(),
         raw_xml: Default::default(),
         extensions: Vec::new(),
+        unread_attributes: Vec::new(),
     };
     // The server answers a Poll with the batch item of the Create.
     let item = ResponseBatchItem::success(Operation::Create, created.encode(version).unwrap());
@@ -249,6 +253,53 @@ fn poll_returns_the_response_of_the_operation_polled() {
 
     let polled = client.poll([0xAB]).send().unwrap();
     assert_eq!(polled.payload::<CreateResponse>(version).unwrap(), created);
+}
+
+#[test]
+fn unreadable_attributes_fail_unless_kept() {
+    let version = Version::V2_0;
+    // As a server that does not follow KMIP may answer: an attribute with
+    // the wrong type, and one that KMIP 2.0 does not have.
+    let short_id = Ttlv::new(Tag::ShortUniqueIdentifier, Value::TextString("ab12".into()));
+    let later = Ttlv::new(Tag::RotateGeneration, Value::Integer(1));
+    let good = Attribute::CryptographicLength(256);
+    let attributes = Ttlv::structure(
+        Tag::Attributes,
+        vec![
+            short_id.clone(),
+            good.encode(version).unwrap(),
+            later.clone(),
+        ],
+    );
+    let id = Ttlv::new(Tag::UniqueIdentifier, Value::TextString("id-1".into()));
+    let item = ResponseBatchItem::success(Operation::GetAttributes, vec![id, attributes]);
+    let bytes = response(version, item);
+
+    // By default the response is not valid KMIP, and reading it fails.
+    let mut client = Client::over(Canned(bytes.clone()), version);
+    match client.get_attributes("id-1").send() {
+        Err(Error::Protocol(_)) => {}
+        other => panic!("{other:?}"),
+    }
+
+    // Told to, the client reads what it can and keeps the rest as it came.
+    client.set_unreadable_attributes(UnreadableAttributes::Keep);
+    let read = client.get_attributes("id-1").send().unwrap();
+    assert_eq!(read.attributes, std::slice::from_ref(&good));
+    assert_eq!(read.unread_attributes, [short_id.clone(), later.clone()]);
+    assert_eq!(read.unread_attributes(), read.unread_attributes);
+
+    // In a batch too.
+    let mut batch = client.batch();
+    let request = GetAttributesRequest {
+        unique_identifier: Some("id-1".into()),
+        attribute_references: Vec::new(),
+    };
+    let receipt = batch.add(&request).unwrap();
+    let results = batch.send().unwrap();
+    let read = results.get(&receipt).unwrap();
+    assert_eq!(read.attributes, [good]);
+    assert_eq!(read.unread_attributes, [short_id, later]);
 }
 
 #[test]

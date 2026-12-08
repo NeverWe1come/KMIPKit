@@ -38,7 +38,7 @@ use openssl::x509::store::{X509Store, X509StoreBuilder};
 use zeroize::Zeroizing;
 
 use super::{Encoding, Error, Received, Responder, Transport};
-use crate::codec::VendorNames;
+use crate::codec::Naming;
 use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
@@ -367,7 +367,7 @@ impl fmt::Debug for TlsConfig {
 pub struct TlsTransport {
     stream: SslStream<TcpStream>,
     encoding: Encoding,
-    names: VendorNames,
+    names: Naming,
     limits: Limits,
 }
 
@@ -377,7 +377,7 @@ impl TlsTransport {
         Ok(TlsTransport {
             stream: config.open(host, port)?,
             encoding: Encoding::Ttlv,
-            names: VendorNames::default(),
+            names: Naming::default(),
             limits: config.limits,
         })
     }
@@ -391,8 +391,8 @@ impl TlsTransport {
 
     /// Says which vendors' names are read in JSON and XML messages, and
     /// whether their items are written by name instead of in hexadecimal
-    /// (see [`VendorNames`]). Nothing changes in TTLV.
-    pub fn with_vendor_names(mut self, names: VendorNames) -> TlsTransport {
+    /// (see [`Naming`]). Nothing changes in TTLV.
+    pub fn with_naming(mut self, names: Naming) -> TlsTransport {
         self.names = names;
         self
     }

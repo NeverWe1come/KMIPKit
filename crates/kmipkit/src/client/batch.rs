@@ -33,7 +33,7 @@
 
 use std::marker::PhantomData;
 
-use super::{Client, Error, result};
+use super::{Client, Error, UnreadableAttributes, result};
 use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
@@ -70,6 +70,8 @@ pub struct BatchResults {
     items: Vec<Option<ResponseBatchItem>>,
     /// The response message, which every response of the batch shares.
     raw: RawMessages,
+    /// What the client does with the attributes it cannot read.
+    unreadable_attributes: UnreadableAttributes,
 }
 
 impl Client {
@@ -174,6 +176,7 @@ impl Batch<'_> {
             version: response.header.version,
             items,
             raw,
+            unreadable_attributes: self.client.unreadable_attributes,
         })
     }
 }
@@ -190,7 +193,9 @@ impl BatchResults {
     /// earlier request failed ([`Error::NotPerformed`]).
     pub fn get<O: Operation>(&self, receipt: &Receipt<O>) -> Result<O::Response, Error> {
         match self.items.get(receipt.index) {
-            Some(Some(item)) => result::<O>(item, self.version, &self.raw),
+            Some(Some(item)) => {
+                result::<O>(item, self.version, &self.raw, self.unreadable_attributes)
+            }
             Some(None) => Err(Error::NotPerformed),
             None => Err(Error::UnexpectedResponse(
                 "the receipt is from a larger batch".into(),

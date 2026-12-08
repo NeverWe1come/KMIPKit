@@ -41,7 +41,7 @@ use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
 use super::https::{DEFAULT_PATH, Rest, read_line};
 use super::tls::{Identity, Pem, trust_store};
 use super::{Encoding, Error, Responder};
-use crate::codec::VendorNames;
+use crate::codec::Naming;
 use crate::ttlv::Limits;
 
 /// How messages arrive on the connections of a listener.
@@ -314,7 +314,7 @@ impl Connection {
                 .find(|encoding| rest.content_type.starts_with(encoding.content_type()));
             let refusal = match (method, target == path, encoding) {
                 ("POST", true, Some(encoding)) => {
-                    match encoding.read(rest.body, &self.limits, &VendorNames::default()) {
+                    match encoding.read(rest.body, &self.limits, &Naming::default()) {
                         Ok(message) => {
                             self.pending = Some((encoding, rest.keep_alive));
                             return Ok(Some(message));
@@ -361,7 +361,7 @@ impl Responder for Connection {
             Framing::Tls(encoding) => {
                 let request = encoding.read_from_or_end(&mut self.stream, &self.limits)?;
                 request
-                    .map(|request| encoding.read(request, &self.limits, &VendorNames::default()))
+                    .map(|request| encoding.read(request, &self.limits, &Naming::default()))
                     .transpose()
             }
             Framing::Https(path) => self.receive_http(&path),
@@ -371,12 +371,12 @@ impl Responder for Connection {
     fn reply(&mut self, response: &[u8]) -> Result<(), Error> {
         match (&self.framing, self.pending.take()) {
             (Framing::Tls(encoding), _) => {
-                let response = encoding.write(response, &self.limits, &VendorNames::default())?;
+                let response = encoding.write(response, &self.limits, &Naming::default())?;
                 self.stream.write_all(&response)?;
                 Ok(self.stream.flush()?)
             }
             (Framing::Https(_), Some((encoding, keep_alive))) => {
-                let body = encoding.write(response, &self.limits, &VendorNames::default())?;
+                let body = encoding.write(response, &self.limits, &Naming::default())?;
                 self.write_http("200 OK", encoding.content_type(), &body, keep_alive)
             }
             (Framing::Https(_), None) => Err(Error::Http("there is no request to answer".into())),

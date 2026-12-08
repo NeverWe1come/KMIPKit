@@ -4,9 +4,10 @@
 mod values {
     use crate::codec::*;
 
-    const NONE: VendorNames = VendorNames {
+    const NONE: Naming = Naming {
         vendors: Vec::new(),
-        write: false,
+        vendor_names: false,
+        hexadecimal_enumerations: false,
     };
     use crate::spec::{ItemType, Tag};
     use crate::ttlv::{TagId, Value};
@@ -22,6 +23,47 @@ mod values {
         assert!(parse_tag("0x000001", &NONE).is_err(), "unused range");
         assert!(parse_tag("0x4200011", &NONE).is_err(), "seven digits");
         assert!(parse_tag("NoSuchTag", &NONE).is_err());
+    }
+
+    #[test]
+    fn writes_enumerations_in_hexadecimal_on_request() {
+        let hexadecimal = Naming {
+            hexadecimal_enumerations: true,
+            ..Naming::default()
+        };
+        let algorithm = TagId::from(Tag::HashingAlgorithm);
+        let sha256 = Value::Enumeration(6);
+        let placeholder = TagId::from(Tag::UniqueIdentifier);
+        for syntax in [Syntax::Json, Syntax::Xml] {
+            // By name unless asked: the default is the form of KMIP's own
+            // examples.
+            assert_eq!(value_text(algorithm, &sha256, syntax, &NONE), "SHA_256");
+            let text = value_text(algorithm, &sha256, syntax, &hexadecimal);
+            assert_eq!(text, "0x00000006");
+            // Both forms read the same, with or without the option.
+            for naming in [&NONE, &hexadecimal] {
+                let read =
+                    |text| value_from_text(algorithm, ItemType::Enumeration, text, syntax, naming);
+                assert_eq!(read("0x00000006"), Ok(sha256.clone()));
+                assert_eq!(read("SHA_256"), Ok(sha256.clone()));
+            }
+            // The enumeration a Unique Identifier can be, too.
+            let first = Value::Enumeration(1);
+            assert_eq!(
+                value_text(placeholder, &first, syntax, &NONE),
+                "IDPlaceholder"
+            );
+            assert_eq!(
+                value_text(placeholder, &first, syntax, &hexadecimal),
+                "0x00000001"
+            );
+        }
+        // Nothing else changes: a mask is not an enumeration.
+        let mask = TagId::from(Tag::CryptographicUsageMask);
+        assert_eq!(
+            value_text(mask, &Value::Integer(0x0C), Syntax::Xml, &hexadecimal),
+            value_text(mask, &Value::Integer(0x0C), Syntax::Xml, &NONE)
+        );
     }
 
     #[test]

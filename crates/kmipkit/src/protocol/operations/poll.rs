@@ -37,6 +37,9 @@ pub struct PollResponse {
     /// The fields of the payload with a vendor's tag, as they arrived (see
     /// [`vendors`](crate::vendors)).
     pub extensions: Vec<Ttlv>,
+    /// The attributes the server sent that could not be read, as they
+    /// arrived, if the client was told to keep them instead of failing.
+    pub unread_attributes: Vec<Ttlv>,
 }
 
 impl PollResponse {
@@ -58,6 +61,14 @@ impl Response for PollResponse {
 
     fn extensions(&self) -> &[Ttlv] {
         &self.extensions
+    }
+
+    fn unread_attributes(&self) -> &[Ttlv] {
+        &self.unread_attributes
+    }
+
+    fn set_unread_attributes(&mut self, attributes: Vec<Ttlv>) {
+        self.unread_attributes = attributes;
     }
 }
 
@@ -82,6 +93,7 @@ impl Payload for PollResponse {
             raw_json: Raw::default(),
             raw_xml: Raw::default(),
             extensions,
+            unread_attributes: Vec::new(),
         })
     }
 }

@@ -18,6 +18,7 @@ supersedes the old one and both stay.
 | [0010](0010-https-and-text-encodings-in-the-transport.md) | HTTPS and the text encodings live in the transport | Accepted |
 | [0011](0011-erase-secrets-with-zeroize.md) | Secrets are erased from memory with `zeroize` | Accepted |
 | [0012](0012-vendor-extensions.md) | Vendor extensions are tables per vendor, named by type | Accepted |
+| [0013](0013-standard-first-flexible-on-request.md) | The standard is the default; flexibility is an option | Accepted |
 
 To add a record, copy the structure of an existing one, take the next number,
 and add it to this table.

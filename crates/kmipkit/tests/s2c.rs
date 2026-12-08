@@ -146,6 +146,7 @@ impl Accepted {
             raw_json: Default::default(),
             raw_xml: Default::default(),
             extensions: Vec::new(),
+            unread_attributes: Vec::new(),
         };
         let payload = accepted.encode(version).unwrap();
         let response = ResponseMessage {

@@ -245,6 +245,7 @@ fn answer(
                     raw_json: Default::default(),
                     raw_xml: Default::default(),
                     extensions: Vec::new(),
+                    unread_attributes: Vec::new(),
                 };
                 Ok(response.encode(version))
             }),
@@ -293,6 +294,7 @@ fn discover_versions(request: &DiscoverVersionsRequest) -> DiscoverVersionsRespo
         raw_json: Default::default(),
         raw_xml: Default::default(),
         extensions: Vec::new(),
+        unread_attributes: Vec::new(),
     }
 }
 

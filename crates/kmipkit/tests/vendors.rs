@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use fake::Shared;
 use kmipkit::client::WithAttributes;
-use kmipkit::codec::{VendorNames, json, xml};
+use kmipkit::codec::{Naming, json, xml};
 use kmipkit::protocol::message::{
     RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
 };
@@ -62,6 +62,7 @@ fn created() -> Vec<Ttlv> {
         raw_json: Default::default(),
         raw_xml: Default::default(),
         extensions: Vec::new(),
+        unread_attributes: Vec::new(),
     }
     .encode(VERSION)
     .unwrap()
@@ -250,13 +251,14 @@ fn vendor_names_in_json_and_xml() {
     let limits = Limits::default();
     let curve = Ttlv::new(Tag::RecommendedCurve, Value::Enumeration(0x8000_0001));
     let item = cosmian::Tag::CertificateAttributes.structure(vec![curve.clone()]);
-    let nobody = VendorNames::default();
-    let reading = VendorNames {
+    let nobody = Naming::default();
+    let reading = Naming {
         vendors: vec![&cosmian::VENDOR],
-        write: false,
+        vendor_names: false,
+        ..Naming::default()
     };
-    let writing = VendorNames {
-        write: true,
+    let writing = Naming {
+        vendor_names: true,
         ..reading.clone()
     };
 
@@ -301,9 +303,10 @@ fn vendor_names_in_json_and_xml() {
     assert!(xml::decode(xml_named).is_err());
 
     // Each vendor's names are its own: the first of the list that has one.
-    let both = VendorNames {
+    let both = Naming {
         vendors: vec![&EXAMPLE, &cosmian::VENDOR],
-        write: true,
+        vendor_names: true,
+        ..Naming::default()
     };
     let text = json::encode_naming(&item, &both).unwrap();
     assert!(text.contains(r#""tag":"Tenant""#) && text.contains("ExampleCurve"));
@@ -316,9 +319,10 @@ fn a_name_kmip_uses_stays_with_kmip() {
     // gives to another value: the table leaves the vendor's without a name.
     let algorithm = cosmian::CryptographicAlgorithm::X25519MlKem768;
     assert_eq!(algorithm.entry().wire_name, "");
-    let names = VendorNames {
+    let names = Naming {
         vendors: vec![&cosmian::VENDOR],
-        write: true,
+        vendor_names: true,
+        ..Naming::default()
     };
     let item = Ttlv::new(
         Tag::CryptographicAlgorithm,

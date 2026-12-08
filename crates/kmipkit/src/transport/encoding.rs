@@ -10,7 +10,7 @@ use std::io::Read;
 use zeroize::Zeroizing;
 
 use super::{Error, Received};
-use crate::codec::{self, VendorNames};
+use crate::codec::{self, Naming};
 use crate::ttlv::{self, Limits};
 
 /// How messages are written on the connection. Every KMIP server speaks TTLV;
@@ -47,9 +47,9 @@ impl Encoding {
         self,
         message: &[u8],
         limits: &Limits,
-        names: &VendorNames,
+        names: &Naming,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let text = |encode: fn(&ttlv::Ttlv, &VendorNames) -> Result<String, codec::Error>| {
+        let text = |encode: fn(&ttlv::Ttlv, &Naming) -> Result<String, codec::Error>| {
             let tree = ttlv::decode_with(message, limits).map_err(Error::Framing)?;
             let text = encode(&tree, names).map_err(|e| Error::Encoding(e.to_string()))?;
             Ok(Zeroizing::new(text.into_bytes()))
@@ -68,7 +68,7 @@ impl Encoding {
         self,
         message: Vec<u8>,
         limits: &Limits,
-        names: &VendorNames,
+        names: &Naming,
     ) -> Result<Vec<u8>, Error> {
         let received = self.read_keeping_text(message, limits, names)?;
         drop(received.text.map(|(_, text)| Zeroizing::new(text)));
@@ -81,9 +81,9 @@ impl Encoding {
         self,
         message: Vec<u8>,
         limits: &Limits,
-        names: &VendorNames,
+        names: &Naming,
     ) -> Result<Received, Error> {
-        type Decode = fn(&str, &Limits, &VendorNames) -> Result<ttlv::Ttlv, codec::Error>;
+        type Decode = fn(&str, &Limits, &Naming) -> Result<ttlv::Ttlv, codec::Error>;
         let decode: Decode = match self {
             Encoding::Ttlv => {
                 return Ok(Received {

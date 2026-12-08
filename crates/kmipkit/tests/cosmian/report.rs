@@ -25,6 +25,8 @@ const VERSIONS: [Version; 2] = [Version::V2_0, Version::V2_1];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mark {
     Yes,
+    /// Every check passed, some of them only the flexible way.
+    Flexible,
     No,
     Partial,
     NotApplicable,
@@ -36,6 +38,7 @@ impl Mark {
     fn symbol(self) -> &'static str {
         match self {
             Mark::Yes => "✅",
+            Mark::Flexible => "🔧",
             Mark::No => "❌",
             Mark::Partial => "⚠️",
             Mark::NotApplicable => "N/A",
@@ -55,8 +58,11 @@ impl Mark {
             return Mark::NotApplicable;
         }
         let passed = applicable.iter().filter(|o| o.is_pass()).count();
-        if passed == applicable.len() {
+        let standard = applicable.iter().filter(|o| o.is_standard_pass()).count();
+        if standard == applicable.len() {
             Mark::Yes
+        } else if passed == applicable.len() {
+            Mark::Flexible
         } else if passed == 0 {
             Mark::No
         } else {
@@ -115,10 +121,7 @@ fn stable(text: &str) -> String {
         {
             out.push_str("<name>");
             i += name.len();
-            // '#' is in the label of the JSON#/HTTPS transport.
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'-' | b'#'))
-            {
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-') {
                 i += 1;
             }
         } else {
@@ -216,7 +219,12 @@ impl<'a> RowRecords<'a> {
             return "–".into();
         }
         let passed = outcomes.iter().filter(|o| o.is_pass()).count();
-        format!("{passed}/{}", outcomes.len())
+        let flexible = passed - outcomes.iter().filter(|o| o.is_standard_pass()).count();
+        if flexible == 0 {
+            format!("{passed}/{}", outcomes.len())
+        } else {
+            format!("{passed}/{} ({flexible} 🔧)", outcomes.len())
+        }
     }
 }
 
@@ -322,7 +330,9 @@ pub fn render(
     writeln!(
         w,
         "A *check* is one thing tried in one configuration (KMIP version, transport and encoding). \
-         Its outcome is one of: **pass** (the server did it and the result was verified); \
+         Its outcome is one of: **pass** (the server did it and the result was verified, with \
+         KMIPKit as it is by default: strictly what KMIP says); **pass, flexible only** (it did not \
+         pass that way, and passed with KMIPKit's options to adapt to a server turned on); \
          **server refuses** (a *Result Status* other than *Success*); **library error** (KMIPKit \
          could not write the request or read the response); **wrong result** (everything was \
          exchanged, and the result is not what it must be); **not in this version** (KMIPKit says \
@@ -331,15 +341,20 @@ pub fn render(
     .unwrap();
     writeln!(
         w,
-        "The transports: **TTLV/TLS** (port 5696), **TTLV/HTTPS** and **JSON/HTTPS** (port 9998) are \
-         KMIPKit's own. **JSON#/HTTPS** is JSON written by the suite with every enumeration as its \
-         number instead of its name: Cosmian KMS does not read the standard's enumeration names \
-         that have an underscore (`PKCS_8`, `SHA_256`...), which hides what else it does over JSON.\n"
+        "The transports: **TTLV/TLS** (port 5696), **TTLV/HTTPS** and **JSON/HTTPS** (port 9998).\n\n\
+         Every check is tried **the standard way** first. If it does not pass, it is tried again, \
+         from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values \
+         written as numbers in JSON, the other form the KMIP Profiles define), \
+         `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
+         KMIP defines them, which are kept apart), and Cosmian's own tags and values declared and \
+         written by name. Passing either way counts as compatible, and the outcome says which; a \
+         check fails only if both ways fail, and then the outcome shown is that of the standard \
+         way (with a note if the flexible way failed differently).\n"
     )
     .unwrap();
     writeln!(
         w,
-        "| Configuration | Checks | Pass | Server refuses | Library error | Wrong result | Not in this version | Transport error |\n|---|---:|---:|---:|---:|---:|---:|---:|"
+        "| Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|"
     )
     .unwrap();
     let count = |config: Option<Config>, kind: &str| {
@@ -352,6 +367,7 @@ pub fn render(
     let kinds = [
         "",
         "pass",
+        "pass, flexible only",
         "server refuses",
         "library error",
         "wrong result",
@@ -390,12 +406,14 @@ pub fn render(
         "### How to read the tables\n\n\
          - **Claimed**: what Cosmian's documentation says. ✅ supported, ❌ not implemented, N/A not \
          defined in that KMIP version, — not mentioned.\n\
-         - **Measured**: ✅ every check of the row passed; ❌ none passed; ⚠️ some passed and some did \
+         - **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, \
+         some of them only the flexible way; ❌ none passed either way; ⚠️ some passed and some did \
          not; N/A KMIPKit does not send it in that version because the standard does not define it \
          there; · nothing was tried. When the transports disagree the cell lists them.\n\
-         - **Passed**: checks passed / checks run for that version, over the four transports.\n\
+         - **Passed**: checks passed / checks run for that version, over the three transports; in \
+         brackets, how many of them only the flexible way.\n\
          - **≠**: what was measured is not what is claimed (or works without being documented). \
-         Every ≠ and every ⚠️ is explained in the detail list at the end.\n"
+         Every ≠, 🔧 and ⚠️ is explained in the detail list at the end.\n"
     )
     .unwrap();
 
@@ -475,7 +493,7 @@ pub fn render(
             // show: its passing checks are the evidence.
             let fails = records
                 .iter()
-                .any(|r| r.area == *area && r.row == row.name && !r.outcome.is_pass());
+                .any(|r| r.area == *area && r.row == row.name && !r.outcome.is_standard_pass());
             detail(w, records, configs, *area, row, !fails);
         }
     }
@@ -483,7 +501,7 @@ pub fn render(
     number += 1;
     writeln!(
         w,
-        "## {number}. Other checks that did not pass\n\n\
+        "## {number}. Other checks that did not pass the standard way\n\n\
          Rows where the outcome is what the documentation says (not implemented, or not \
          mentioned and refused), for the record of what was sent and what came back.\n"
     )
@@ -495,7 +513,7 @@ pub fn render(
             .filter(|row| {
                 records
                     .iter()
-                    .any(|r| r.area == *area && r.row == row.name && !r.outcome.is_pass())
+                    .any(|r| r.area == *area && r.row == row.name && !r.outcome.is_standard_pass())
             })
             .collect();
         if of_area.is_empty() {
@@ -512,7 +530,7 @@ pub fn render(
         w,
         "## {number}. Every check\n\n\
          One line per check: what was sent and, when the check noted something, what the server \
-         answered. \"pass\" without more means every configuration passed.\n"
+         answered. \"pass\" without more means every configuration passed the standard way.\n"
     )
     .unwrap();
     for (area, title, _, _, rows) in TABLES {
@@ -559,7 +577,7 @@ fn detail(
     }
     writeln!(w, "- **{}**", row.name).unwrap();
     for (variant, list) in &found.variants {
-        let all_pass = list.iter().all(|r| r.outcome.is_pass());
+        let all_pass = list.iter().all(|r| r.outcome.is_standard_pass());
         if all_pass && !everything {
             continue;
         }

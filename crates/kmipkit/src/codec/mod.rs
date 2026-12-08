@@ -12,8 +12,9 @@
 //! `ActivationDate`; see [`crate::spec::Enumeration::wire_name`]). Tags and
 //! values this library does not know are written in hexadecimal, as the
 //! Profiles allow, so every tree can be converted and nothing is lost. That
-//! includes the items of vendors, unless [`VendorNames`] says that a product
-//! names its own.
+//! includes the items of vendors, unless [`Naming`] says that a product
+//! names its own; and [`Naming`] can ask for the hexadecimal form of KMIP's
+//! enumeration values too.
 //!
 //! Decoding a document and decoding the TTLV bytes of the same message give
 //! equal [`Ttlv`](crate::ttlv::Ttlv) trees.
@@ -41,41 +42,55 @@ use crate::spec::{Enumeration, ItemType, Tag, TagValues, tag_values};
 use crate::ttlv::{TagId, Value};
 use crate::vendors::Vendor;
 
-/// The names vendors give to their tags and enumeration values in XML and
-/// JSON (see [`vendors`](crate::vendors)).
+/// How names are written and read in XML and JSON: those of KMIP's
+/// enumeration values, and those vendors give to their own tags and values
+/// (see [`vendors`](crate::vendors)).
 ///
-/// The Profiles give no name to a vendor's items: they are written in
-/// hexadecimal, which every server must read, and that is what this library
-/// does unless told otherwise. A product may still write its own by name;
-/// to talk to it:
+/// The default is what the KMIP Profiles say, and nothing else:
 ///
-/// - reading, the names of every vendor in `vendors` are understood, after
-///   those of KMIP and, between vendors, in the order of the list;
-/// - writing, the items of those vendors go by name only if `write` is set.
+/// - an enumeration value of KMIP is written by its name. The Profiles
+///   allow its number in hexadecimal too, which every server must read;
+///   `hexadecimal_enumerations` writes that instead, for a server that does
+///   not know every name. Reading always accepts both;
+/// - the Profiles give no name to a vendor's items: they are written in
+///   hexadecimal. A product may still write its own by name; to talk to it,
+///   the names of every vendor in `vendors` are understood when reading
+///   (after those of KMIP and, between vendors, in the order of the list),
+///   and their items are written by name only if `vendor_names` is set.
 ///
 /// ```
-/// use kmipkit::codec::{VendorNames, json};
-/// use kmipkit::ttlv::Limits;
+/// use kmipkit::codec::{Naming, json};
+/// use kmipkit::spec::Tag;
+/// use kmipkit::ttlv::{Limits, Ttlv, Value};
 /// use kmipkit::vendors::cosmian;
 ///
 /// let item = cosmian::Tag::CertificateAttributes.structure(Vec::new());
 /// assert_eq!(json::encode(&item)?, r#"{"tag":"0x540001","value":[]}"#);
 ///
-/// let names = VendorNames { vendors: vec![&cosmian::VENDOR], write: true };
+/// let names = Naming { vendors: vec![&cosmian::VENDOR], vendor_names: true, ..Naming::default() };
 /// let text = json::encode_naming(&item, &names)?;
 /// assert_eq!(text, r#"{"tag":"CertificateAttributes","value":[]}"#);
 /// assert_eq!(json::decode_naming(&text, &Limits::default(), &names)?, item);
+///
+/// let item = Ttlv::new(Tag::ObjectType, Value::Enumeration(2));
+/// let numbers = Naming { hexadecimal_enumerations: true, ..Naming::default() };
+/// let text = json::encode_naming(&item, &numbers)?;
+/// assert_eq!(text, r#"{"tag":"ObjectType","type":"Enumeration","value":"0x00000002"}"#);
+/// assert_eq!(json::decode(&text)?, item);
 /// # Ok::<(), kmipkit::codec::Error>(())
 /// ```
 #[derive(Debug, Clone, Default)]
-pub struct VendorNames {
+pub struct Naming {
     /// The vendors whose names are read.
     pub vendors: Vec<&'static Vendor>,
     /// Whether their items are written by name instead of in hexadecimal.
-    pub write: bool,
+    pub vendor_names: bool,
+    /// Whether KMIP's enumeration values are written in hexadecimal instead
+    /// of by name.
+    pub hexadecimal_enumerations: bool,
 }
 
-impl VendorNames {
+impl Naming {
     /// The vendor tag with this name.
     fn tag_named(&self, name: &str) -> Option<TagId> {
         let entry = self.vendors.iter().find_map(|v| v.tag_named(name))?;
@@ -85,7 +100,7 @@ impl VendorNames {
     /// The name to write a vendor tag with, if it is written by name.
     fn tag_name(&self, tag: TagId) -> Option<&'static str> {
         let entry = self.vendors.iter().find_map(|v| v.tag(tag))?;
-        (self.write && !entry.wire_name.is_empty()).then_some(entry.wire_name)
+        (self.vendor_names && !entry.wire_name.is_empty()).then_some(entry.wire_name)
     }
 
     /// The vendor value with this name, of the enumeration `tag` holds.
@@ -99,7 +114,7 @@ impl VendorNames {
     fn value_name(&self, tag: TagId, value: u32) -> Option<&'static str> {
         let tag = tag.known()?;
         let entry = self.vendors.iter().find_map(|v| v.value(tag, value))?;
-        (self.write && !entry.wire_name.is_empty()).then_some(entry.wire_name)
+        (self.vendor_names && !entry.wire_name.is_empty()).then_some(entry.wire_name)
     }
 }
 
@@ -157,7 +172,7 @@ impl Syntax {
 
 /// Parses a tag written as `0x` and six hexadecimal digits, as a
 /// normalized name or as the name a vendor in `names` gives it.
-fn parse_tag(text: &str, names: &VendorNames) -> Result<TagId, String> {
+fn parse_tag(text: &str, names: &Naming) -> Result<TagId, String> {
     if let Some(raw) = parse_hex_number(text, 6) {
         let raw = u32::try_from(raw).expect("six hex digits fit in u32");
         return TagId::new(raw).map_err(|e| e.to_string());
@@ -172,7 +187,7 @@ fn parse_tag(text: &str, names: &VendorNames) -> Result<TagId, String> {
 
 /// The name to write a tag with: the normalized name of a tag of KMIP, or
 /// a vendor's, if `names` says to write those. `None`: in hexadecimal.
-fn tag_name(tag: TagId, names: &VendorNames) -> Option<&'static str> {
+fn tag_name(tag: TagId, names: &Naming) -> Option<&'static str> {
     let known = tag.known().map(Enumeration::wire_name);
     known.or_else(|| names.tag_name(tag))
 }
@@ -256,7 +271,7 @@ fn value_from_text(
     item_type: ItemType,
     text: &str,
     syntax: Syntax,
-    vendors: &VendorNames,
+    vendors: &Naming,
 ) -> Result<Value, String> {
     let invalid = || format!("invalid {} value {text:?}", item_type.wire_name());
     let names = tag.known().and_then(tag_values);
@@ -355,7 +370,7 @@ fn value_from_text(
 ///
 /// JSON writes some types as JSON numbers or booleans instead; it uses this
 /// function for the rest.
-fn value_text(tag: TagId, value: &Value, syntax: Syntax, vendors: &VendorNames) -> String {
+fn value_text(tag: TagId, value: &Value, syntax: Syntax, vendors: &Naming) -> String {
     match value {
         Value::Structure(_) => unreachable!("structures have no text value"),
         Value::Integer(v) => mask_text(tag, *v, syntax).unwrap_or_else(|| v.to_string()),
@@ -380,15 +395,37 @@ fn value_text(tag: TagId, value: &Value, syntax: Syntax, vendors: &VendorNames) 
     }
 }
 
-/// The name of an enumeration value (a vendor's, if `vendors` says to write
+/// The name of an enumeration value (a vendor's, if `naming` says to write
 /// those), or `0x` and eight hexadecimal digits.
-fn enumeration_text(tag: TagId, value: u32, vendors: &VendorNames) -> String {
+fn enumeration_text(tag: TagId, value: u32, naming: &Naming) -> String {
+    let hexadecimal = || format!("0x{value:08X}");
+    // INTEROP
+    // Date:     2026-12-08
+    // Server:   Cosmian KMS 5.30.0
+    // Change:   an option, off by default
+    //           (`Naming::hexadecimal_enumerations`), writes every
+    //           enumeration value as its number in hexadecimal instead of
+    //           by name. The decoder reads both, whatever the option says.
+    // Reason:   over JSON the server does not read the names of the
+    //           Profiles that have an underscore ("PKCS_8", "SHA_256",
+    //           "P_256", "X_509"...), nor "IDPlaceholder" as the value of a
+    //           Unique Identifier; it reads their numbers.
+    // Standard: both forms are valid. XML: the value "is either a hex
+    //           string or the CamelCase enum text" (KMIP Profiles 2.1
+    //           §5.4.1.6.7, Enumeration); JSON: the value may contain a
+    //           "Hex string representation of 32-bit unsigned big-endian
+    //           value" (§5.5.1.6.7). The name stays the default.
+    // Tested:   `writes_enumerations_in_hexadecimal_on_request`
+    //           (codec/tests.rs); docs/interop.md.
+    if naming.hexadecimal_enumerations {
+        return hexadecimal();
+    }
     match tag.known().and_then(tag_values) {
         Some(TagValues::Enumeration(e)) => (e.name_of)(value),
         _ => None,
     }
-    .or_else(|| vendors.value_name(tag, value))
-    .map_or_else(|| format!("0x{value:08X}"), str::to_string)
+    .or_else(|| naming.value_name(tag, value))
+    .map_or_else(hexadecimal, str::to_string)
 }
 
 /// A mask value as the names of its bits, then any bits without a name in
