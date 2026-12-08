@@ -21,7 +21,28 @@ use crate::Version;
 use crate::spec::{AttestationType, CredentialType, HashingAlgorithm, Tag, TicketType};
 use crate::ttlv::{Ttlv, Value};
 
-/// One credential of a request.
+/// One credential of a request: who the client says it is, besides (or
+/// instead of) its TLS certificate.
+///
+/// Given to [`ClientBuilder::credential`](crate::client::ClientBuilder::credential),
+/// it is sent with every request.
+///
+/// ```no_run
+/// use kmipkit::Client;
+/// use kmipkit::protocol::credential::Credential;
+///
+/// let mut client = Client::builder("kms.example.com")
+///     .credential(Credential::UsernameAndPassword {
+///         username: "ana".into(),
+///         password: Some("the password".into()),
+///     })
+///     .connect()?;
+/// # let _ = &mut client;
+/// # Ok::<(), kmipkit::Error>(())
+/// ```
+///
+/// Passwords and ticket values are [`Secret`]s: erased from memory when
+/// dropped, and not shown by `{:?}`, by a preview or by a trace.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Credential {
     /// *Username and Password*.

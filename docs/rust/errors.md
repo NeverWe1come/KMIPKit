@@ -1,0 +1,133 @@
+# Errors in Rust
+
+Part of the [Rust guide](../rust.md). Every call returns
+`Result<_, kmipkit::Error>`. This page is how a Rust program reads that
+error. The twelve kinds, what causes each and what to do about it are the
+same in every language and live in
+[diagnostics.md](../diagnostics.md#0-the-kind-of-error); hints, previews
+and traces are there too.
+
+## Three questions, three methods
+
+```rust
+use kmipkit::ErrorKind;
+
+if let Err(error) = client.get(&id).send() {
+    eprintln!("error: {error}");               // what happened (Display)
+    if let Some(hint) = error.hint() {         // what may fix it, when the library can tell
+        eprintln!("hint: {hint}");
+    }
+    match error.kind() {                       // what to do about it
+        ErrorKind::Connection | ErrorKind::Timeout => { /* the server may be down: try later */ }
+        ErrorKind::Server => { /* the server said no: read why */ }
+        _ => {}
+    }
+}
+```
+
+`ErrorKind` is the stable part: twelve kinds, each with a number that never
+changes (`kind.code()`), the same in every language. Decide by the kind
+first; look inside the error only for what the kind does not say.
+
+## Was anything sent?
+
+The question that matters after a failed *Create* or *Destroy* is whether
+the server may have done it:
+
+```rust
+match client.create_aes_key(256).name("backups").send() {
+    Ok(created) => println!("{}", created.unique_identifier),
+    // The request never left: asking again cannot make a second key.
+    Err(error) if error.kind().nothing_was_sent() => return Err(error.into()),
+    // The connection failed or timed out half way. Was it made? The name tells.
+    Err(error) if error.is_connection_failure() => {
+        let found = client.locate().name("backups").send()?;
+        println!("{} keys have that name", found.unique_identifiers.len());
+    }
+    Err(error) => return Err(error.into()),
+}
+```
+
+The library already repeats what is safe to repeat
+([connections.md](../connections.md#what-is-sent-again-and-what-is-not)):
+an error that reaches the program is one it did not, or could not, retry.
+
+## What the server said
+
+When the server understood the request and refused it, the error is
+`Error::Server` with the three things KMIP returns:
+
+```rust
+use kmipkit::Error;
+use kmipkit::protocol::Enumerated;
+use kmipkit::spec::ResultReason;
+
+match client.get(&id).send() {
+    Err(Error::Server { reason: Some(Enumerated::Known(ResultReason::ItemNotFound)), .. }) => {
+        println!("no such object");
+    }
+    Err(Error::Server { status, reason, message }) => {
+        // status: the Result Status (Operation Failed, Operation Undone).
+        // reason: the Result Reason, if the server gave one.
+        // message: the server's own words, for people.
+        println!("{status}: {reason:?}: {message:?}");
+    }
+    other => { other?; }
+}
+```
+
+A *Result Reason* is `Enumerated<ResultReason>`: `Known(..)` for the ones
+KMIP defines, `Unknown(number)` for a vendor's. KMIP has more than one
+reason for some failures (an object that is not there can be *Item Not
+Found* or *Object Not Found*), so match the reasons the server you use
+really sends; a [trace](../diagnostics.md#3-a-trace-of-every-exchange)
+shows them.
+
+## Every variant
+
+`Error` is `#[non_exhaustive]`: a `match` needs a `_` arm, and a variant
+can be added without breaking programs.
+
+| `Error::` | Kind | It means |
+|---|---|---|
+| `Transport(transport::Error::Configuration(_))` | `Configuration` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. |
+| `Transport(transport::Error::Io(_))` | `Connection`, or `Timeout` when the `io::Error` is `TimedOut` or `WouldBlock` | The connection could not be opened, was lost, or the server did not answer in time. `is_connection_failure()` is true for these, and only these. |
+| `Transport(transport::Error::Handshake(_))` | `Tls` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. |
+| `Transport(transport::Error::Framing(_))`, `Transport(transport::Error::Encoding(_))` | `InvalidResponse` | What arrived is not a KMIP message: not TTLV, larger than the limit, or not KMIP's JSON or XML. |
+| `Transport(transport::Error::Http(_))` | `Http` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. |
+| `InvalidRequest(protocol::Error)` | `InvalidRequest` | The request cannot be written in the connection's KMIP version. `protocol::Error::NotInVersion` says what the version lacks. |
+| `Encode(_)` | `InvalidRequest` | The request is too large or too deeply nested to encode. |
+| `NotInProduct { what, product, version }` | `InvalidRequest` | The request uses something of a vendor that the declared version of its product does not have ([vendors.md](../vendors.md#the-version-of-the-product)). |
+| `InvalidResponse(protocol::Error)` | `InvalidResponse` | The response is not valid KMIP in the connection's version. |
+| `UnreadableAttributes { attributes, error }` | `InvalidResponse` | The response would be valid without these attributes, which are not as KMIP defines them. `UnreadableAttributes::Keep` reads it without them. |
+| `Decode(_)` | `InvalidResponse` | The response is not valid TTLV. |
+| `UnexpectedResponse(_)` | `InvalidResponse` | Valid KMIP, but not an answer to the request. |
+| `Server { status, reason, message }` | `Server` | The server refused or failed. |
+| `Pending(correlation_value)` | `Pending` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). |
+| `NotPerformed` | `NotPerformed` | A request of a batch the server skipped after an earlier one failed. |
+| `PoolTimeout { waited }` | `PoolTimeout` | Every connection of the pool was in use for as long as `pool_wait` allows. |
+| `NoCommonVersion { server }` | `NoCommonVersion` | The server offers none of the KMIP versions the client may speak. `server` is what it offers. |
+
+`Error` implements `std::error::Error`; `source()` is the error below it
+(the `transport::Error`, and under that the `std::io::Error`). It is `Send`,
+`Sync` and `'static`, so it goes into `Box<dyn Error + Send + Sync>` and
+into the error types built on that.
+
+## Hints
+
+`error.hint()` is advice for whoever writes or runs the program: a setting
+to check, an option to turn on. It is not part of `Display`, so that the
+message of an error stays what happened; print it next to the error, as the
+examples do (`report` in
+[`examples/common/mod.rs`](../../crates/kmipkit/examples/common/mod.rs)).
+It is `None` when there is nothing to add. Its text is for people and may
+change between versions: do not match on it.
+
+## What is not an error
+
+- A signature or MAC that does not verify: the call succeeds with
+  `validity_indicator` set to `Invalid`
+  ([cryptography](cryptography.md#sign-and-verify)).
+- *Locate* that finds nothing: an empty `unique_identifiers`.
+- A request of a batch that failed: `batch.send()` succeeds, and
+  `results.get(..)` returns that request's error.

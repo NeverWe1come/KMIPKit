@@ -1,14 +1,27 @@
 # Connections: reconnecting, retries, pools and threads
 
-What the client does about the connection, so that programs do not have to.
-The reasons are in
-[decision 0014](decisions/0014-connections-reconnect-retry-pool.md).
+What the client does about the connection, so that programs do not have
+to: it opens it again when it is lost, sends again what is safe to send
+again and nothing else, and shares a few connections among many threads.
+All of it is the same in every language; the code here is Rust. The reasons
+are in [decision 0014](decisions/0014-connections-reconnect-retry-pool.md).
+
+| To know | Read |
+|---|---|
+| Whether a client can be shared between threads | [One client, one connection](#one-client-one-connection), [A pool for several threads](#a-pool-for-several-threads) |
+| What happens when the server closes an idle connection | [A lost connection is opened again](#a-lost-connection-is-opened-again) |
+| Whether a request can be performed twice by a retry | [What is sent again, and what is not](#what-is-sent-again-and-what-is-not) |
+| How long a call can wait | [Timeouts](#timeouts) |
+| How to use it from `async` code | [From asynchronous code](#from-asynchronous-code) |
 
 ## One client, one connection
 
-A `Client` is one connection and serves one request at a time (`&mut self`).
-It can be moved to another thread (`Client: Send`); to use the server from
-several threads at once, use a [pool](#a-pool-for-several-threads).
+A client is one connection and serves one request at a time. It can be
+handed from one thread to another, but two threads cannot use it at once;
+to use the server from several threads at once, use a
+[pool](#a-pool-for-several-threads). In Rust the compiler holds this: every
+call takes `&mut self`, and `Client` is `Send`
+([what is safe](rust/safety.md#threads)).
 
 Everything on this page is a setting of the client, said once on
 `Client::builder` and the same for every request:
@@ -47,12 +60,21 @@ transport and cannot open another: it reconnects nothing.
 
 ## Closing
 
+There is nothing to call: a client closes its connection when the program
+lets go of it (in Rust, when it is dropped; each other language's guide
+says what its `close` is).
+
 A connection the client closes (a client dropped, a connection per request,
 an HTTPS response that says `Connection: close`) is closed as TLS asks:
 the client says so first (`close_notify`), without waiting for the server's
 answer. A server that closes without saying so, as many do, is understood
 all the same: it is the end of the connection, not an error of its own,
 whichever version of OpenSSL the program is built with.
+
+One exception: an asynchronous client that is dropped closes its socket
+without the TLS notice, because a drop cannot wait for a write. It sends
+the notice when it closes a connection itself (one connection per request,
+or after an error). A server sees the connection end either way.
 
 An asynchronous transport of your own closes in order by implementing
 `AsyncTransport::close`; the ones of the library do.
@@ -119,7 +141,10 @@ for ever) bounds every read and write, and connecting too unless
 times out is a connection failure like any other: the connection is
 discarded, and the request is sent again only if the table above says so.
 
-Every setting of the client and its default is in
+A call can therefore take longer than one timeout: opening the connection,
+writing and reading are separate waits, and a repetition starts again.
+
+Every setting of the client, its default and when to change it is in
 [configuration.md](configuration.md).
 
 ## A pool for several threads
@@ -147,7 +172,8 @@ client.encrypt(&key, data).send()?;
 - Hold a client for one unit of work, not for the life of a thread, or the
   other threads wait.
 
-`crates/kmipkit/examples/pool.rs` is a complete program.
+[`crates/kmipkit/examples/pool.rs`](../crates/kmipkit/examples/pool.rs) is a
+complete program.
 
 ## From asynchronous code
 
@@ -156,8 +182,11 @@ block a thread while a request is in flight, `kmipkit::aio::Client`
 ([decision 0015](decisions/0015-async-is-a-second-client.md)):
 
 ```toml
-kmipkit = { version = "0.1", features = ["tokio"] }
+kmipkit = { path = "../KMIPKit-Final/crates/kmipkit", features = ["tokio"] }
 ```
+
+(The crate is not on crates.io yet, so it is used from a clone:
+[install](rust.md#install).)
 
 ```rust
 let mut client = Client::builder("kms.example.com")
@@ -187,7 +216,8 @@ share an `aio::Pool`. Dropping the future of a call before it ends (in a
 client opens another connection for its next call, and whether the server
 performed the abandoned request is not known, as with any lost connection.
 
-`crates/kmipkit/examples/async_pool.rs` is a complete program.
+[`crates/kmipkit/examples/async_pool.rs`](../crates/kmipkit/examples/async_pool.rs)
+is a complete program.
 
 On another runtime, or without the feature, the synchronous client works
 from asynchronous code on the runtime's threads for blocking work, with a
@@ -205,6 +235,6 @@ let created = tokio::task::spawn_blocking(move || {
 
 ## Tests
 
-`crates/kmipkit/tests/connection.rs` runs all of this over real TLS on the
+For whoever changes this code: `crates/kmipkit/tests/connection.rs` runs all of this over real TLS on the
 loopback interface, against a server that closes its connections, and
 `crates/kmipkit/tests/aio.rs` does the same with the asynchronous client.

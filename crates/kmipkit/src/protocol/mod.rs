@@ -1,5 +1,5 @@
-//! The typed model of KMIP: messages, and later objects, attributes and
-//! operations.
+//! The typed model of KMIP: messages, attributes, objects, and a request and
+//! a response type for every operation.
 //!
 //! This layer turns typed values into [`Ttlv`](crate::ttlv::Ttlv) trees and
 //! back for a given [`Version`]. It does no I/O and knows nothing about TTLV

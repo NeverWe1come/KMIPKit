@@ -23,7 +23,9 @@
 //! both be written and read, so the same types serve a client and the server
 //! side of the server-to-client operations.
 //!
-//! See `docs/adding-an-operation.md` for how to add one.
+//! See [`docs/adding-an-operation.md`] for how to add one.
+//!
+//! [`docs/adding-an-operation.md`]: https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/adding-an-operation.md
 
 mod activate;
 mod add_attribute;

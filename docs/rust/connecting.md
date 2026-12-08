@@ -1,0 +1,226 @@
+# Connecting
+
+Part of the [Rust guide](../rust.md). The program to start from is
+[`connect.rs`](../../crates/kmipkit/examples/connect.rs): it connects with
+mutual TLS and prints which KMIP versions, operations and object types the
+server offers. Run it first against a new server; if it works, the
+certificates are right.
+
+```bash
+KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
+    cargo run -p kmipkit --example connect
+```
+
+Everything about a connection is said once, on `Client::builder(host)`, and
+ends in `connect()`:
+
+```rust
+use kmipkit::Client;
+use kmipkit::transport::tls::TlsConfig;
+
+let tls = TlsConfig::new()
+    .ca_file("ca.pem")                               // whom to trust
+    .identity_files("client.pem", "client.key");     // who we are
+let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+println!("speaking KMIP {}", client.version());
+```
+
+That is TTLV over TLS on port 5696, which every KMIP server offers. The
+rest of this page is what to add when the server wants something else.
+Every setting, with its default, is in
+[configuration.md](../configuration.md).
+
+## The server's certificate
+
+The client verifies the server's certificate and that it is for the host it
+connected to. That is always on; what can be said is against what:
+
+| The server's certificate is signed by | Say |
+|---|---|
+| An authority the system trusts | Nothing: `TlsConfig::new()` trusts the authorities OpenSSL finds on the system. |
+| Your own authority, in a PEM file | `.ca_file("ca.pem")`. Then only that authority is trusted, not the system's. It may be called several times. |
+| The same, held in memory | `.ca_pem(bytes)` |
+
+When the certificate is for another name than the one used to connect (an
+IP address, a tunnel), say the name it is for:
+
+```rust
+let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.internal");
+let client = Client::builder("10.0.0.7").tls(tls).connect()?;
+```
+
+`TlsConfig::insecure_skip_verification()` accepts any certificate. The
+connection is then encrypted but not authenticated: whoever can intercept
+it reads and changes every message. It is for tests against servers with
+throwaway certificates, and for nothing else.
+
+## Who the client is: mutual TLS
+
+Most KMIP servers identify the user by the certificate the client presents.
+The certificate and its private key are given in one of three forms:
+
+```rust
+// Two PEM files: the certificate (followed by its chain, if any) and its
+// private key, not encrypted.
+let tls = TlsConfig::new().identity_files("client.pem", "client.key");
+
+// The same, held in memory.
+let tls = TlsConfig::new().identity_pem(certificate_pem, key_pem);
+
+// A PKCS#12 archive (.p12, .pfx) and its password.
+let archive = std::fs::read("client.p12")?;
+let tls = TlsConfig::new().identity_pkcs12(archive, "the password");
+```
+
+A private key in an encrypted PEM file is not supported: the library has no
+setting for its pass phrase, so OpenSSL asks for it on the terminal if the
+program has one, and connecting fails if it has not. Decrypt the key, or
+use PKCS#12, which carries its password. The key and the password are erased
+from memory when the configuration is dropped ([secrets.md](../secrets.md)).
+
+Files are read when connecting, not when `TlsConfig` is built, so a file
+that is missing or not PEM is an error of `connect()`, of the kind
+`Configuration`.
+
+## TLS versions and cipher suites
+
+TLS 1.2 and 1.3 are accepted, with the cipher suites OpenSSL offers by
+default. KMIP allows nothing older than 1.2, so nothing older can be asked
+for.
+
+```rust
+use kmipkit::transport::tls::TlsVersion;
+
+let tls = TlsConfig::new()
+    .minimum_version(TlsVersion::Tls13)
+    .cipher_suites("TLS_AES_256_GCM_SHA384");                   // TLS 1.3
+let old = TlsConfig::new()
+    .cipher_list("ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256");  // TLS 1.2
+```
+
+Both lists are in OpenSSL's format. The KMIP Profiles name suites that a
+server must offer; whether the library should offer only those by default
+is an open question
+([decision 0008](../decisions/0008-tls-with-openssl.md)). Today it leaves
+the choice to OpenSSL.
+
+## HTTPS, JSON and XML
+
+A server may take messages as HTTPS requests, and in JSON or XML instead of
+TTLV. Each is one line on the builder, and nothing else in the program
+changes:
+
+```rust
+use kmipkit::transport::Encoding;
+
+let mut client = Client::builder("kms.example.com")
+    .port(9998)
+    .https()                       // POST to /kmip; .https_path("/other") for another
+    .encoding(Encoding::Json)      // or Encoding::Xml; TTLV if not said
+    .tls(tls)
+    .connect()?;
+```
+
+The library sends any of the three encodings either way. Which
+combinations a server takes is the server's to say: Cosmian KMS 5.30.0, for
+one, takes TTLV over both and JSON over HTTPS only
+([interop.md](../interop.md)). A combination the server does not offer shows
+as a closed connection, an HTTP status or a timeout
+([troubleshooting](troubleshooting.md#the-first-request-hangs-or-the-server-closes-the-connection)).
+
+A server that reads JSON or XML but not every name KMIP gives its values is
+talked to with `.enumeration_names(EnumerationNames::Hexadecimal)`: see
+[standard first, flexible on request](../interop.md#standard-first-flexible-on-request).
+
+## A user name and password, or another credential
+
+Besides the certificate, a server may ask for a credential in every
+request. Given to the builder, it is sent with each one:
+
+```rust
+use kmipkit::protocol::credential::Credential;
+
+let mut client = Client::builder("kms.example.com")
+    .tls(tls)
+    .credential(Credential::UsernameAndPassword {
+        username: "ana".into(),
+        password: Some("the password".into()),
+    })
+    .connect()?;
+```
+
+`Credential` has the other kinds KMIP defines: device, attestation, one-time
+password, hashed password and ticket. A ticket comes from the server
+(`client.login().send()?.ticket`) and is added to a client that is already
+connected with `client.add_credential(Credential::Ticket(ticket))`.
+
+Passwords are held in `Secret`s: erased from memory when dropped and never
+shown by `{:?}`, in previews or in traces.
+
+## The KMIP version
+
+By default `connect()` asks the server which versions it speaks (*Discover
+Versions*) and uses the newest one both have. The program can narrow that:
+
+```rust
+use kmipkit::Version;
+
+// One of these two only, the newest the server has.
+let builder = Client::builder("kms.example.com").versions([Version::V2_0, Version::V2_1]);
+// This one, without asking.
+let builder = Client::builder("kms.example.com").version(Version::V2_1);
+```
+
+The calls are the same in every version. What a version does not have is
+refused before it is sent, with an error that says so
+([versioning.md](../versioning.md)).
+
+## What the server supports
+
+```rust
+use kmipkit::spec::QueryFunction;
+
+let answer = client
+    .query([QueryFunction::QueryOperations, QueryFunction::QueryObjects])
+    .send()?;
+for operation in &answer.operations {
+    println!("{operation}");
+}
+```
+
+`connect.rs` prints this and the versions. A server answers an operation it
+does not have with an error of the kind `Server`, whose *Result Reason*
+says so (*Operation Not Supported*).
+
+## How long to wait, and what happens when the connection is lost
+
+A client waits 30 seconds for each read and write unless told otherwise
+(`.timeout(..)`, `.connect_timeout(..)`), opens its connection again when
+it is lost, and sends again only the requests that only read. The rules
+are in [connections.md](../connections.md); the settings
+in [configuration.md](../configuration.md).
+
+## Closing
+
+There is nothing to call. Dropping the client closes the connection, telling
+the server first as TLS asks ([connections.md](../connections.md#closing)).
+
+## A transport of your own
+
+`Client::builder` covers TLS and HTTPS. For anything else (a tunnel, a test
+double, a transport the library does not have) implement
+`kmipkit::transport::Transport`, one method that takes an encoded request
+and returns the encoded response, and give it to `Client::over` (the KMIP
+version is said) or `Client::negotiate` (it is asked):
+
+```rust
+use kmipkit::Version;
+use kmipkit::transport::tls::TlsTransport;
+
+let transport = TlsTransport::connect("kms.example.com", 5696, &tls)?;
+let mut client = Client::over(transport, Version::V2_1);
+```
+
+A client made this way was given its connection and cannot open another:
+it does not reconnect and repeats nothing. The asynchronous counterpart is
+`kmipkit::aio::AsyncTransport`.

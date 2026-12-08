@@ -131,7 +131,8 @@ impl Drop for Value {
     /// Overwrites bytes and text with zeros before the memory is released.
     ///
     /// A tree cannot tell a key from a certificate, so every byte string, big
-    /// integer and string is wiped (see `docs/secrets.md`).
+    /// integer and string is wiped (see
+    /// [`docs/secrets.md`](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/secrets.md)).
     fn drop(&mut self) {
         match self {
             Value::BigInteger(bytes) | Value::ByteString(bytes) => bytes.zeroize(),

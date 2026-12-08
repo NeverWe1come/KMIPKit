@@ -1,0 +1,73 @@
+# kmipkit-verify
+
+The verification of a KMIP server, written with the Rust library: it tries
+everything KMIP defines against the server, check by check, and writes what
+it found as a report. What a run does, every option, the report and the
+claims files are described once for the five languages, in
+[`verifications/README.md`](../README.md). This page is what is particular
+to the Rust program.
+
+It is the first of the five and the one the others follow: a check is
+added here first.
+
+## Running it
+
+From anywhere in the repository; it needs what the library needs
+([platforms](../../docs/platforms.md)):
+
+```bash
+cargo run -p kmipkit-verify -- --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem
+```
+
+`--help` lists the options. The program ends with 0 when the verification
+was done, whatever the server supports, and with 1 when it could not be
+done or it left objects on the server:
+
+```bash
+cargo run -p kmipkit-verify -- --host 127.0.0.1 --tls-port 1
+```
+
+```text
+kmipkit-verify: cannot connect over TTLV/TLS: connection failed: Connection refused (os error 111). nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
+```
+
+**Run it against a test server**: it creates, revokes and destroys
+objects.
+
+## How it is made
+
+It uses the library as any other program does, through its public
+interface, and nothing in it names a server
+([decision 0016](../../docs/decisions/0016-verification-is-its-own-project.md)).
+
+| File in `src/` | What it has |
+|---|---|
+| `main.rs` | The run: the configurations (a KMIP version over a transport), each check in each. |
+| `options.rs` | The options: flags, or the same names in the environment (`--tls-port` is `KMIPKIT_INTEROP_TLS_PORT`). A flag wins. |
+| `catalogue.rs` | What is verified: the tables of the report and their rows, in the order they are shown. |
+| `checks/operations.rs` | One or more checks for every operation, the ones the server says it does not support included. |
+| `checks/objects.rs` | Managed objects, base objects, transparent key structures, key format types. |
+| `checks/algorithms.rs` | Algorithms and modes: key generation, encryption, signatures, MACs, hashes, derivation, wrapping. |
+| `checks/attributes.rs` | For each attribute, whether a client can set it, read it back and find objects by it, or whether the server sets it. |
+| `checks/messages.rs` | Batches, the *ID Placeholder*, what happens when a request of a batch fails, the *Asynchronous Indicator*. |
+| `harness.rs` | Connecting, running one check without letting it stop the run, the standard way and then the flexible way, recording, cleaning up. |
+| `kit.rs` | Steps most checks share: making keys on the server, reading attributes, building parameters. |
+| `local.rs` | Cryptography done on this side with OpenSSL, to compare with what the server computes: a round trip through the server alone does not show that both ends mean the same algorithm. |
+| `claims.rs` | Reading a claims file ([`../claims/`](../README.md#claims)). |
+| `report.rs` | Writing the report. |
+
+Its only dependencies are `kmipkit` and `openssl` (for `local.rs`).
+
+## Adding a check
+
+A check goes in the file of `src/checks/` for its part of KMIP, and its row
+in `src/catalogue.rs` if it is new. It is about KMIP, not about a server:
+what only one product does is tried only when `--vendor` names it
+(`Session::server_is`). Try it alone with `--only TEXT`, which runs the
+rows whose name contains the text and writes no report.
+
+Then add it to the programs of the other languages
+([`c/`](../c/README.md), [`java/`](../java/README.md),
+[`python/`](../python/README.md), [`go/`](../go/README.md)): the five must
+give the same counts against the same server.

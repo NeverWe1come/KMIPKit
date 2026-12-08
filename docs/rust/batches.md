@@ -1,0 +1,138 @@
+# Batches and asynchronous operations
+
+Part of the [Rust guide](../rust.md). Two things that are said about the
+message rather than about one request: several requests in one message, and
+a server that answers later.
+
+## Several requests in one message
+
+Program: [`batch.rs`](../../crates/kmipkit/examples/batch.rs).
+
+```bash
+cargo run -p kmipkit --example batch
+```
+
+```text
+one message created fake-2 and returned its 32 bytes
+destroy: done
+get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-2)
+```
+
+A KMIP message carries one or more requests, which the server performs in
+order and answers in one message. That saves round trips, and it lets a
+request act on the object of the request before it without the client
+knowing its identifier yet.
+
+```rust
+use kmipkit::protocol::Identifier;
+
+// The calls build the requests as usual: `into_request` instead of `send`.
+let create = client.create_aes_key(256).name("backups").into_request();
+let activate = client.activate(Identifier::placeholder()).into_request();
+
+let mut batch = client.batch();
+let created = batch.add(&create)?;
+let activated = batch.add(&activate)?;
+let results = batch.send()?;          // one message
+
+let key = results.get(&created)?.unique_identifier;
+results.get(&activated)?;
+```
+
+- **`batch.add`** gives a receipt that remembers the operation, so
+  **`results.get(&receipt)`** returns that operation's response type.
+- **`Identifier::placeholder()`** is the *ID Placeholder*: the object of the
+  last request of the batch that had one. The server keeps it; the client
+  never sees the identifier in between.
+- **`add` fails at once** if the request cannot be written in the KMIP
+  version of the connection: nothing was sent.
+
+### Each request has its own outcome
+
+`batch.send()` fails only if the message could not be exchanged or the
+answer is not valid KMIP. A request the server refuses is not a failure of
+`send`: its error is what `results.get` returns for that request.
+
+| `results.get(&receipt)` returns | Meaning |
+|---|---|
+| `Ok(response)` | The server performed it. |
+| `Err(Error::Server { .. })` | The server refused or failed this request. |
+| `Err(Error::NotPerformed)` | The server never got to it: an earlier request failed and the batch stopped there. |
+| `Err(Error::Pending(value))` | The server will perform it later ([below](#a-server-that-answers-later)). |
+
+What the server does with the rest of a batch when a request fails is said
+on the batch:
+
+```rust
+use kmipkit::spec::BatchErrorContinuationOption;
+
+let mut batch = client.batch().on_error(BatchErrorContinuationOption::Continue);
+```
+
+`Stop` is what happens when nothing is said; `Continue` goes on with the
+next request; `Undo` asks the server to undo the ones already performed,
+where the server can.
+
+### What to know
+
+- **Retries.** After a lost connection a batch is sent again only if every
+  request in it only reads
+  ([connections.md](../connections.md#what-is-sent-again-and-what-is-not)).
+- **Credentials** of the client are sent with the batch as with any
+  request.
+- **Vendor fields.** A field added to a call with `extension_field` belongs
+  to the call: `into_request()` does not carry it into a batch
+  ([vendors.md](../vendors.md)).
+- **The raw message.** `results.raw_ttlv()` (or `raw_json`, `raw_xml`) is
+  the response message as it arrived, readable even when no request
+  succeeded.
+- **JSON and one server.** Cosmian KMS 5.30.0 does not read the placeholder
+  in JSON unless the client writes enumerations in hexadecimal
+  ([interop.md](../interop.md)). In TTLV it does.
+
+With the asynchronous client a batch is the same, with `.await` after
+`send()`.
+
+## A server that answers later
+
+A server may take a request and perform it later (*asynchronous
+operations*, which have nothing to do with `async` in Rust: both clients
+have them). It does so only when the request lets it:
+
+```rust
+use std::time::Duration;
+use kmipkit::Error;
+use kmipkit::protocol::operations::CreateResponse;
+use kmipkit::spec::AsynchronousIndicator;
+
+let asked = client
+    .create_aes_key(256)
+    .asynchronous(AsynchronousIndicator::Optional)
+    .send();
+let created: CreateResponse = match asked {
+    // Not a failure: the server gives a value to ask with later.
+    Err(Error::Pending(correlation_value)) => loop {
+        std::thread::sleep(Duration::from_secs(1));
+        match client.poll(correlation_value.clone()).send() {
+            Err(Error::Pending(_)) => continue,
+            // The answer to Poll is that of the operation polled.
+            polled => break polled?.payload(client.version())?,
+        }
+    },
+    answered => answered?,
+};
+```
+
+| `AsynchronousIndicator` | The server |
+|---|---|
+| not said, or `Prohibited` | must answer now. |
+| `Optional` | may answer *Operation Pending*: `send` returns `Error::Pending` with the *Asynchronous Correlation Value*. |
+| `Mandatory` | must perform it asynchronously. |
+
+With the correlation value: `client.poll(value)` asks for the result,
+`client.cancel(value)` asks the server to stop, and, from KMIP 2.1,
+`client.process(value)` asks it to start without waiting and
+`client.query_asynchronous_requests()` lists what is pending.
+
+`error.kind()` of a pending request is `ErrorKind::Pending`: the one kind
+that is not a failure.

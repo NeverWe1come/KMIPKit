@@ -16,7 +16,8 @@ checks that the code agrees with itself is of little value.
 | Asynchronous client | The client of the feature `tokio` against the same loopback servers (`tests/servers/mod.rs`): the calls, batches, reconnection and retries, timeouts, the pool between tasks, the trace, and both transports in every encoding. Run with `cargo test --all-features`. | `crates/kmipkit/tests/aio.rs` |
 | Batch tests | Several requests in one message against the fake server, in every version: answers matched by identifier or position, stopping or continuing after a failure, credentials, the asynchronous indicator and pending answers. | `crates/kmipkit/tests/batch.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
-| Interoperability | Real servers (Cosmian KMS, Utimaco ESKM). Opt-in, because it needs a server: see [interop.md](interop.md). | `crates/kmipkit/tests/interop.rs` |
+| Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). One has been tested so far, Cosmian KMS 5.30.0. | `crates/kmipkit/tests/interop.rs` |
+| Verification of a server | Everything KMIP defines, tried against a real server and written as a report: some 540 checks per configuration, the same from Rust, C, Java, Python and Go. Not a test of the library alone: it measures the server too. | [`verifications/`](../verifications/README.md) |
 
 ## Specification examples
 
@@ -125,6 +126,25 @@ A negative test must show that its server works: `tls_older_than_1_2_is_refused`
 first connects a lenient OpenSSL client to the TLS 1.1 server, then checks that
 KMIPKit refuses it.
 
+The same servers are a program, `kmipkit-test-server`
+(`crates/kmipkit-test-server`), which the tests of every binding start, and
+which serves for a first request by hand when there is no KMIP server
+around ([README](../README.md#try-it-now-without-a-kmip-server)):
+
+```bash
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
+```
+
+It writes `ca.pem`, `client.pem`, `client.key`, `server.pem` and
+`server.key` in that directory, prints `ready <TLS port> <HTTPS port>`
+(KMIP 2.1 in TTLV over TLS on the first; KMIP 3.0 and 2.1 over HTTPS on the
+second), and answers each line it reads on its standard input with
+`stored <n>`, the number of objects it holds, so that a test can tell it
+cleaned up. It ends when its input is closed. It answers *Create*, *Get*,
+*Destroy* and *Discover Versions*, and refuses everything else with
+*Operation Not Supported*. It is not a KMIP server to use for anything
+else.
+
 ## Fuzzing
 
 `fuzz/` has nine fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))
@@ -145,16 +165,27 @@ CI runs each for a minute on every change and for ten every night
 
 ## The examples of the documentation
 
-The guides and the README show fragments: they use a `client` or a `tls`
-they do not declare. `cargo xtask doc-examples` copies every ```` ```rust ````
-block of `README.md` and `docs/` into `tests/doc_examples.rs`, each in a
-function that declares the names the fragment takes for granted (the list is
-at the top of `crates/xtask/src/doc_examples.rs`), and the file is built
-with the other tests. Nothing in it runs: an example only has to compile.
+A sample that is shown and not built is a sample that will stop being
+true. Every code block of the documentation is checked by something:
 
-After changing an example, run `cargo xtask doc-examples` and commit the
-file; CI fails if it is not what the documentation says. A block that
-cannot compile by nature is opened with ```` ```rust,ignore ````.
+| Language | What is checked | By |
+|---|---|---|
+| Rust, fragments | Every ```` ```rust ```` block of `README.md`, of `docs/` and of the READMEs of `crates/kmipkit` compiles. | `cargo xtask doc-examples` copies each into `crates/kmipkit/tests/doc_examples.rs`, in a function that declares the names a fragment takes for granted (a `client`, a `tls`, a `key`: the list is at the top of `crates/xtask/src/doc_examples.rs`). The file is built with the other tests; nothing in it runs. |
+| Rust, whole programs | A block preceded by the line `<!-- example: crates/kmipkit/examples/<name>.rs -->` is that file, to the letter. | `cargo xtask doc-examples` writes the block from the file, and cargo builds the file with the other examples. |
+| Rust, every call | [`rust/operations.md`](rust/operations.md) lists the call of every operation. | `cargo xtask doc-examples --check` fails when a method of `Client` that starts a call is not in it. |
+| C | Every ```` ```c ```` block of `docs/c-abi.md` compiles against the header. | `cargo test -p kmipkit-ffi` ([below](#the-c-abi)) |
+| Java | Every block of `docs/java.md` compiles, and so does every program of `bindings/java/examples`, with every warning an error. | `GuideTest` and `ExamplesTest` in `bindings/java` |
+| Python | The blocks of `docs/python.md` and of the binding's README are type-checked. | `tests/test_docs.py` in `bindings/python` |
+| Go | The blocks of `docs/go.md` and of the binding's README compile against the package (`go vet`). | `docs_test.go` in `bindings/go` |
+
+After changing a Rust example in a document, run `cargo xtask doc-examples`
+and commit what it wrote; CI runs it with `--check` and fails if the file,
+or a program shown in a document, is not what the sources say. A block
+that cannot compile by nature (pseudocode, a macro's input) is opened
+with ```` ```rust,ignore ```` and says why next to it.
+
+Commands shown in the documentation are not checked by a job: whoever
+writes one runs it ([CONTRIBUTING.md](../CONTRIBUTING.md#documentation)).
 
 ## The C ABI
 
@@ -205,17 +236,26 @@ after `cargo xtask ffi`, run the three.
 
 ## Continuous integration
 
-Five workflows in `.github/workflows/`, all on every push to `master`, on
-every pull request and on a schedule (what breaks without a commit: a new
-Rust, a new advisory):
+Eight workflows in [`.github/workflows/`](../.github/workflows), all on
+every push to `master`, on every pull request and on a schedule (what
+breaks without a commit: a new Rust, a new OpenSSL, a new advisory). The
+systems are GitHub's hosted runners for Linux, macOS and Windows
+([platforms.md](platforms.md#where-it-is-tested)).
 
-| Workflow | What it checks |
-|---|---|
-| `ci.yml` | Format, Clippy, rustdoc and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`) on Linux; on Linux, macOS and Windows, the C library and its examples built as a C program would use them (with every warning as an error where the compiler is GCC or Clang), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and the library without its asynchronous pool; the tests on Linux, macOS and Windows, with and without every feature; the build with the minimum supported Rust. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. It can be started by hand on a branch (`gh workflow run ci.yml --ref <branch>`). |
-| `dependencies.yml` | `cargo-deny` with the policy in `deny.toml`: no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers. Daily. |
-| `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. |
-| `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. |
-| `codeql.yml` | CodeQL on the Rust code and on the workflows. |
+| Workflow | What it checks | Also runs |
+|---|---|---|
+| `ci.yml` | **Checks**, on Linux: format, Clippy with and without every feature (warnings are errors), rustdoc, and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`). **Tests** on Linux, macOS and Windows, with and without every feature. **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and the library without its asynchronous pool. **The oldest Rust supported** (1.94) builds the workspace. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
+| `java.yml` | The generated classes are up to date (`xtask java --check`); the binding's lint, tests and package on the three systems, with Java 22 and 25; the verification program builds and starts. | Weekly; by hand |
+| `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. | Weekly; by hand |
+| `go.yml` | The generated files are up to date (`xtask go --check`); gofmt and `go vet`; the tests on the three systems, with Go 1.24 and the current one, and under the race detector on Linux; the examples and the verification program build. | Weekly; by hand |
+| `dependencies.yml` | `cargo-deny` with the policy in [`deny.toml`](../deny.toml): no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers ([supply chain](evaluating/supply-chain.md#the-policy-and-who-enforces-it)). | Daily |
+| `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. | Nightly; by hand |
+| `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
+| `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
+
+No job has a real KMIP server: the tests run against the fake servers, and
+the verification programs are only built and started. A real server is
+tested by hand ([interop.md](interop.md)).
 
 The rules the workflows keep, so that a new one keeps them too:
 

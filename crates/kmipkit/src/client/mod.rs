@@ -83,7 +83,43 @@ use crate::transport::{self, Encoding, Transport};
 use crate::ttlv::{self, Limits, TagId};
 use crate::vendors::{Product, ProductVersion};
 
-/// Why a call to the server failed. [`Error::hint`] says what may fix it.
+/// Why a call to the server failed.
+///
+/// An error answers three questions, each with a method:
+///
+/// - what happened: its `Display` text;
+/// - what may fix it: [`Error::hint`], when the library can tell;
+/// - what a program should do: [`Error::kind`], one of twelve
+///   [`ErrorKind`]s whose numbers never change.
+///
+/// ```no_run
+/// # use kmipkit::Client;
+/// use kmipkit::{Error, ErrorKind};
+/// use kmipkit::spec::ResultReason;
+///
+/// # fn example(client: &mut Client) {
+/// match client.get("an-identifier").send() {
+///     Ok(got) => println!("{:?}", got.object_type),
+///     // The server understood the request and refused it.
+///     Err(Error::Server { reason: Some(reason), .. }) if reason == ResultReason::ItemNotFound => {
+///         println!("no such object");
+///     }
+///     // The server may be down: the request can be tried later.
+///     Err(error) if matches!(error.kind(), ErrorKind::Connection | ErrorKind::Timeout) => {
+///         eprintln!("{error}");
+///     }
+///     Err(error) => {
+///         eprintln!("{error}");
+///         if let Some(hint) = error.hint() {
+///             eprintln!("hint: {hint}");
+///         }
+///     }
+/// }
+/// # }
+/// ```
+///
+/// The enum is `#[non_exhaustive]`: a `match` on it needs a `_` arm, and a
+/// new variant is not a breaking change.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -561,9 +597,35 @@ impl From<ttlv::DecodeError> for Error {
     }
 }
 
-/// A connection to a KMIP server.
+/// A connection to a KMIP server, and the calls of every operation.
 ///
-/// See the [module documentation](self).
+/// A client is made by [`Client::builder`]. Each operation is a method that
+/// starts a [`Call`]; nothing is sent until the call's `send()`.
+///
+/// ```no_run
+/// use kmipkit::Client;
+/// use kmipkit::client::WithAttributes;
+/// use kmipkit::transport::tls::TlsConfig;
+///
+/// let tls = TlsConfig::new()
+///     .ca_file("ca.pem")
+///     .identity_files("client.pem", "client.key");
+/// let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+/// println!("speaking KMIP {}", client.version());
+///
+/// let key = client.create_aes_key(256).name("backups").send()?.unique_identifier;
+/// let found = client.locate().name("backups").send()?;
+/// assert!(found.unique_identifiers.contains(&key));
+/// # Ok::<(), kmipkit::Error>(())
+/// ```
+///
+/// A client is one connection and serves one request at a time: its calls
+/// take `&mut self`. It is `Send`. To use the server from several threads
+/// at once, share a [`Pool`]. Dropping a client closes its connection.
+///
+/// A client made by the builder opens its connection again when it is lost
+/// ([`ClientBuilder::retry`] says which requests are then sent again). The
+/// [module documentation](self) has the rest.
 pub struct Client {
     /// `None` after the connection failed, until the next request opens
     /// another: only for a client that knows how (`connector`).
@@ -577,6 +639,23 @@ pub struct Client {
 impl Client {
     /// Starts configuring a connection to `host`: TTLV over TLS on port
     /// 5696, unless the builder is told otherwise.
+    ///
+    /// Nothing is opened until [`ClientBuilder::connect`] (or
+    /// [`ClientBuilder::pool`], which opens connections as they are
+    /// needed).
+    ///
+    /// ```no_run
+    /// use std::time::Duration;
+    /// use kmipkit::Client;
+    /// use kmipkit::transport::tls::TlsConfig;
+    ///
+    /// let mut client = Client::builder("kms.example.com")
+    ///     .tls(TlsConfig::new().ca_file("ca.pem"))
+    ///     .timeout(Some(Duration::from_secs(10)))
+    ///     .connect()?;
+    /// # let _ = &mut client;
+    /// # Ok::<(), kmipkit::Error>(())
+    /// ```
     pub fn builder(host: impl Into<String>) -> ClientBuilder {
         ClientBuilder {
             host: host.into(),
@@ -946,6 +1025,31 @@ impl fmt::Debug for Client {
 }
 
 /// The settings of a connection; made by [`Client::builder`].
+///
+/// Every setting has a default, so only what differs is said. A builder
+/// ends in one of:
+///
+/// | Method | Gives |
+/// |---|---|
+/// | [`connect`](ClientBuilder::connect) | A [`Client`]: one connection. |
+/// | [`pool`](ClientBuilder::pool) | A [`Pool`] of connections, for several threads. |
+/// | `connect_async`, `pool_async` | The same two for `async` code (feature `tokio`). |
+///
+/// The settings, by what they decide:
+///
+/// | | Methods | Default |
+/// |---|---|---|
+/// | Where and who | [`port`](ClientBuilder::port), [`tls`](ClientBuilder::tls), [`credential`](ClientBuilder::credential) | 5696; the system's authorities and no client certificate; no credential |
+/// | How messages travel | [`https`](ClientBuilder::https), [`https_path`](ClientBuilder::https_path), [`encoding`](ClientBuilder::encoding) | TTLV straight over TLS |
+/// | The KMIP version | [`versions`](ClientBuilder::versions), [`version`](ClientBuilder::version) | The newest the server also speaks |
+/// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; for as long as it takes |
+/// | A lost connection | [`retry`](ClientBuilder::retry), [`connection`](ClientBuilder::connection) | One repetition of requests that only read; the connection stays open |
+/// | What is accepted | [`limits`](ClientBuilder::limits) | Responses up to 16 MiB and 64 levels |
+/// | A server that is not strict, or a vendor's product | [`enumeration_names`](ClientBuilder::enumeration_names), [`unreadable_attributes`](ClientBuilder::unreadable_attributes), [`vendor`](ClientBuilder::vendor), [`extension_names`](ClientBuilder::extension_names) | What KMIP says |
+/// | Seeing what happens | [`trace`](ClientBuilder::trace) | Nothing is reported |
+///
+/// A builder is `Clone`, `Send` and `Sync`: it can be kept and connected
+/// from more than once.
 #[derive(Debug, Clone)]
 pub struct ClientBuilder {
     host: String,

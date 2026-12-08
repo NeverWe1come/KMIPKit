@@ -2,11 +2,13 @@
 
 Complete programs, one per task, that run against any KMIP server. Each is a
 single file meant to be read from top to bottom and copied from; none needs
-any knowledge of the protocol.
+any knowledge of the protocol. The guide that explains them is
+[docs/rust.md](../../../docs/rust.md).
 
 | Example | What it shows |
 |---|---|
-| [`connect.rs`](connect.rs) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first.** |
+| [`quickstart.rs`](quickstart.rs) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the `src/main.rs` of a new project. |
+| [`connect.rs`](connect.rs) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a real server.** |
 | [`key_lifecycle.rs`](key_lifecycle.rs) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
 | [`encrypt.rs`](encrypt.rs) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.rs`](sign.rs) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
@@ -14,7 +16,9 @@ any knowledge of the protocol.
 | [`certificate.rs`](certificate.rs) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
 | [`pool.rs`](pool.rs) | Share a pool of connections between threads; retries. |
 | [`async_pool.rs`](async_pool.rs) | The asynchronous client (tokio): tasks that share a pool of connections. Run it with `--features tokio`. |
+| [`batch.rs`](batch.rs) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
 | [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`listener.rs`](listener.rs) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
 ## Running them
 
@@ -43,9 +47,52 @@ and, when the library can tell, a hint of what to check.
 
 [`common/mod.rs`](common/mod.rs) holds what they share (reading those
 variables, reporting an error, removing an object); it is not an example.
+`quickstart.rs` and `listener.rs` do not use it.
+
+### Without a KMIP server
+
+The server the tests of this repository use answers *Create*, *Get*,
+*Destroy* and *Discover Versions*, and nothing else. That is enough for
+`quickstart` and `batch`; the others need a real server.
+
+```bash
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
+```
+
+It writes `ca.pem`, `client.pem` and `client.key` into that directory,
+prints `ready` and two ports (KMIP over TLS, then HTTPS), and runs until
+its standard input is closed. In another terminal, with the first port:
+
+```bash
+export KMIP_PORT=38797
+export KMIP_CA=/tmp/kmipkit-certs/ca.pem
+export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key
+cargo run -p kmipkit --example quickstart
+```
+
+### The listener
+
+`listener.rs` is a server for the five operations a KMIP server may send to
+a client, so its variables are other:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KMIP_LISTEN` | The address and port to listen on. | `127.0.0.1:5696` |
+| `KMIP_CERT`, `KMIP_KEY` | PEM files with the certificate this program presents and its private key. | required |
+| `KMIP_CA` | PEM file with the authority that signed the certificates of the servers allowed to connect. | required |
+
+```bash
+KMIP_LISTEN=0.0.0.0:5696 KMIP_CERT=listener.pem KMIP_KEY=listener.key KMIP_CA=ca.pem \
+    cargo run --example listener
+```
+
+It runs until it is stopped. [Answering the server](../../../docs/rust/server-requests.md)
+explains it.
 
 ## Tested against
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass, `async_pool` included; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `connect`, `key_lifecycle`, `encrypt`, `sign`, `wrap_export`, `certificate`, `pool`, `async_pool` and `diagnostics` pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
+| 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `quickstart` and `batch` pass. They were written after the run above and have not been run against a real server. |
+| 2026-12-09 | The library's own client, sending *Put* and *Notify* | `listener` receives and answers both. No real server that pushes to clients has been tried. |

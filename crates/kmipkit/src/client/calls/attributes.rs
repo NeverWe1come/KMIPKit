@@ -87,7 +87,7 @@ for_both_clients! {
     }
 
     /// *Adjust Attribute*: increments, decrements or negates a numeric
-    /// attribute on the server. KMIP 3.0.
+    /// attribute on the server.
     pub fn adjust_attribute(
         &mut self,
         unique_identifier: impl Into<Identifier>,

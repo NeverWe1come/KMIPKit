@@ -6,10 +6,12 @@
 //! [`TlsTransport::with_encoding`] the messages are JSON or XML instead, and
 //! end where the document does.
 //!
-//! TLS is OpenSSL (see `docs/decisions/0008-tls-with-openssl.md`). The
-//! connection always requires TLS 1.2 or later and, unless
-//! [`TlsConfig::insecure_skip_verification`] is called, a server certificate
-//! that chains to a trusted authority and matches the server's name.
+//! TLS is OpenSSL (see [decision 0008]). The connection always requires
+//! TLS 1.2 or later and, unless [`TlsConfig::insecure_skip_verification`] is
+//! called, a server certificate that chains to a trusted authority and
+//! matches the server's name.
+//!
+//! [decision 0008]: https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/decisions/0008-tls-with-openssl.md
 //!
 //! ```no_run
 //! use kmipkit::transport::tls::{TlsConfig, TlsTransport};
@@ -91,6 +93,32 @@ pub(super) enum Identity {
 /// The defaults are: trust the system's certificate authorities, present no
 /// client certificate, verify the server's certificate and name, TLS 1.2 or
 /// later with OpenSSL's default cipher suites, and a 30 second timeout.
+///
+/// ```
+/// use kmipkit::transport::tls::{TlsConfig, TlsVersion};
+///
+/// // The usual one for a KMIP server: a private authority, and a client
+/// // certificate that says who the client is.
+/// let tls = TlsConfig::new()
+///     .ca_file("ca.pem")
+///     .identity_files("client.pem", "client.key");
+///
+/// // The certificate was issued for another name than the one connected to.
+/// let tls = tls.server_name("kms.example.com");
+///
+/// // Only TLS 1.3.
+/// let tls = tls.minimum_version(TlsVersion::Tls13);
+/// # let _ = tls;
+/// ```
+///
+/// The files are read when connecting, not here: a file that is missing or
+/// is not PEM is an error of `connect()`. A private key in an encrypted PEM
+/// file is not supported (there is no setting for its pass phrase); a
+/// PKCS#12 archive carries its password
+/// ([`identity_pkcs12`](TlsConfig::identity_pkcs12)).
+///
+/// The key, the archive and the password are erased from memory when the
+/// configuration is dropped, and `{:?}` shows none of them.
 #[derive(Clone)]
 pub struct TlsConfig {
     authorities: Vec<Pem>,

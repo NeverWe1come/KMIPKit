@@ -53,6 +53,27 @@ use crate::ttlv::Ttlv;
 
 /// A request that is being prepared: refine it with the methods available
 /// for its operation, then [`send`](Call::send) it.
+///
+/// A call is what the methods of [`Client`] return. It borrows the client
+/// until it is sent or dropped, and does nothing by itself.
+///
+/// ```no_run
+/// # use kmipkit::Client;
+/// use kmipkit::client::WithAttributes;
+///
+/// # fn example(client: &mut Client) -> Result<(), kmipkit::Error> {
+/// let call = client.create_aes_key(256).name("backups").extractable(false);
+/// call.validate()?;                    // can it be sent on this connection?
+/// println!("{}", call.preview()?);     // the message, without its secrets
+/// let created = call.send()?;          // the exchange
+/// println!("{}", created.unique_identifier);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Besides `send`, a call can be turned into its request with
+/// [`into_request`](Call::into_request), to put it in a
+/// [`Batch`](crate::client::Batch) or send it later with [`Client::send`].
 #[derive(Debug)]
 #[must_use = "a call does nothing until it is sent"]
 pub struct Call<'c, O: Operation, C = Client> {

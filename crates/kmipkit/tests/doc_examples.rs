@@ -13,6 +13,25 @@ mod given {
     pub use kmipkit::transport::tls::TlsConfig;
     pub use kmipkit::ttlv::Ttlv;
     pub use kmipkit::vendors::cosmian;
+
+    /// The `handler` a fragment takes for granted.
+    pub struct AnyHandler;
+
+    impl kmipkit::s2c::Handler for AnyHandler {
+        fn on_put(
+            &mut self,
+            _: kmipkit::protocol::operations::PutRequest,
+        ) -> Result<(), kmipkit::s2c::Refusal> {
+            Ok(())
+        }
+
+        fn on_notify(
+            &mut self,
+            _: kmipkit::protocol::operations::NotifyRequest,
+        ) -> Result<(), kmipkit::s2c::Refusal> {
+            Ok(())
+        }
+    }
 }
 
 /// `README.md`, example 1.
@@ -24,22 +43,99 @@ mod readme_1 {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
+        let certificate: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
         use kmipkit::Client;
         use kmipkit::spec::CryptographicUsageMask;
         use kmipkit::transport::tls::TlsConfig;
 
+        // The server is verified with ca.pem; the client proves who it is with a
+        // certificate of its own.
         let tls = TlsConfig::new()
             .ca_file("ca.pem")
-            .identity_files("client-cert.pem", "client-key.pem");
-        let mut kms = Client::builder("kms.example.com").tls(tls).connect()?;
+            .identity_files("client.pem", "client.key");
+        let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
 
-        let key = kms
+        let key = client
             .create_aes_key(256)
             .name("payments")
             .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
-            .send()?;
-        let bytes = kms.get(&key.unique_identifier).send()?;
-        kms.destroy(&key.unique_identifier).send()?;
+            .send()?
+            .unique_identifier;
+        client.activate(&key).send()?;
+
+        let encrypted = client.encrypt(&key, b"the data to protect").send()?;
+        Ok(())
+    }
+}
+
+/// `crates/kmipkit/README.md`, example 1.
+#[rustfmt::skip]
+mod crates_kmipkit_readme_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        use kmipkit::Client;
+        use kmipkit::spec::CryptographicUsageMask;
+        use kmipkit::transport::tls::TlsConfig;
+
+        // Whom to trust, and who the client is.
+        let tls = TlsConfig::new()
+            .ca_file("ca.pem")
+            .identity_files("client.pem", "client.key");
+        let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+
+        // The server makes the key and keeps it.
+        let key = client
+            .create_aes_key(256)
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?
+            .unique_identifier;
+        client.activate(&key).send()?;
+
+        // The server encrypts with it.
+        let encrypted = client.encrypt(&key, b"the data to protect").send()?;
+        Ok(())
+    }
+}
+
+/// `crates/kmipkit/README.md`, example 2.
+#[rustfmt::skip]
+mod crates_kmipkit_readme_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        // With the feature `tokio`: the same client, with `.await`.
+        let mut client = Client::builder("kms.example.com").tls(tls).connect_async().await?;
+        let created = client.create_aes_key(256).send().await?;
+        Ok(())
+    }
+}
+
+/// `crates/kmipkit/README.md`, example 3.
+#[rustfmt::skip]
+mod crates_kmipkit_readme_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        if let Err(error) = client.get(&id).send() {
+            eprintln!("error: {error}");            // what happened
+            if let Some(hint) = error.hint() {      // what may fix it
+                eprintln!("hint: {hint}");
+            }
+            if error.kind().nothing_was_sent() {    // what a program decides by
+                // safe to try again
+            }
+        }
         Ok(())
     }
 }
@@ -253,6 +349,72 @@ mod docs_diagnostics_4 {
     }
 }
 
+/// `docs/evaluating/adoption.md`, example 1.
+#[rustfmt::skip]
+mod docs_evaluating_adoption_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let id: kmipkit::protocol::Identifier = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::{Client, Error};
+
+        /// What this application needs from a key manager.
+        trait KeyService {
+            /// Makes a 256-bit key with this name; returns its identifier.
+            fn new_key(&mut self, name: &str) -> Result<String, ServiceError>;
+            /// The bytes of a key.
+            fn key_bytes(&mut self, id: &str) -> Result<Vec<u8>, ServiceError>;
+            /// Removes a key.
+            fn destroy_key(&mut self, id: &str) -> Result<(), ServiceError>;
+        }
+
+        /// The application's own error: what it decides by, not the library's type.
+        enum ServiceError {
+            /// Nothing reached the server: asking again is safe.
+            NotSent(String),
+            /// Anything else.
+            Failed(String),
+        }
+
+        impl From<Error> for ServiceError {
+            fn from(error: Error) -> ServiceError {
+                if error.kind().nothing_was_sent() {
+                    ServiceError::NotSent(error.to_string())
+                } else {
+                    ServiceError::Failed(error.to_string())
+                }
+            }
+        }
+
+        /// The only type that knows KMIPKit.
+        struct KmipKeys(Client);
+
+        impl KeyService for KmipKeys {
+            fn new_key(&mut self, name: &str) -> Result<String, ServiceError> {
+                let created = self.0.create_aes_key(256).name(name).send()?;
+                Ok(created.unique_identifier.to_string())
+            }
+
+            fn key_bytes(&mut self, id: &str) -> Result<Vec<u8>, ServiceError> {
+                let got = self.0.get(id).send()?;
+                match got.object.key_bytes() {
+                    Some(bytes) => Ok(bytes.to_vec()),
+                    None => Err(ServiceError::Failed("not a key in bytes".into())),
+                }
+            }
+
+            fn destroy_key(&mut self, id: &str) -> Result<(), ServiceError> {
+                self.0.destroy(id).send()?;
+                Ok(())
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `docs/interop.md`, example 1.
 #[rustfmt::skip]
 mod docs_interop_1 {
@@ -270,6 +432,1242 @@ mod docs_interop_1 {
     }
 }
 
+/// `docs/rust/batches.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_batches_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::protocol::Identifier;
+
+        // The calls build the requests as usual: `into_request` instead of `send`.
+        let create = client.create_aes_key(256).name("backups").into_request();
+        let activate = client.activate(Identifier::placeholder()).into_request();
+
+        let mut batch = client.batch();
+        let created = batch.add(&create)?;
+        let activated = batch.add(&activate)?;
+        let results = batch.send()?;          // one message
+
+        let key = results.get(&created)?.unique_identifier;
+        results.get(&activated)?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/batches.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_batches_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use kmipkit::spec::BatchErrorContinuationOption;
+
+        let mut batch = client.batch().on_error(BatchErrorContinuationOption::Continue);
+        Ok(())
+    }
+}
+
+/// `docs/rust/batches.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_batches_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let correlation_value: Vec<u8> = todo!();
+        use std::time::Duration;
+        use kmipkit::Error;
+        use kmipkit::protocol::operations::CreateResponse;
+        use kmipkit::spec::AsynchronousIndicator;
+
+        let asked = client
+            .create_aes_key(256)
+            .asynchronous(AsynchronousIndicator::Optional)
+            .send();
+        let created: CreateResponse = match asked {
+            // Not a failure: the server gives a value to ask with later.
+            Err(Error::Pending(correlation_value)) => loop {
+                std::thread::sleep(Duration::from_secs(1));
+                match client.poll(correlation_value.clone()).send() {
+                    Err(Error::Pending(_)) => continue,
+                    // The answer to Poll is that of the operation polled.
+                    polled => break polled?.payload(client.version())?,
+                }
+            },
+            answered => answered?,
+        };
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_connecting_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::Client;
+        use kmipkit::transport::tls::TlsConfig;
+
+        let tls = TlsConfig::new()
+            .ca_file("ca.pem")                               // whom to trust
+            .identity_files("client.pem", "client.key");     // who we are
+        let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+        println!("speaking KMIP {}", client.version());
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_connecting_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.internal");
+        let client = Client::builder("10.0.0.7").tls(tls).connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_connecting_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let certificate: kmipkit::protocol::Identifier = todo!();
+        let certificate_pem: Vec<u8> = todo!();
+        let key_pem: Vec<u8> = todo!();
+        // Two PEM files: the certificate (followed by its chain, if any) and its
+        // private key, not encrypted.
+        let tls = TlsConfig::new().identity_files("client.pem", "client.key");
+
+        // The same, held in memory.
+        let tls = TlsConfig::new().identity_pem(certificate_pem, key_pem);
+
+        // A PKCS#12 archive (.p12, .pfx) and its password.
+        let archive = std::fs::read("client.p12")?;
+        let tls = TlsConfig::new().identity_pkcs12(archive, "the password");
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_connecting_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        use kmipkit::transport::tls::TlsVersion;
+
+        let tls = TlsConfig::new()
+            .minimum_version(TlsVersion::Tls13)
+            .cipher_suites("TLS_AES_256_GCM_SHA384");                   // TLS 1.3
+        let old = TlsConfig::new()
+            .cipher_list("ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256");  // TLS 1.2
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 5.
+#[rustfmt::skip]
+mod docs_rust_connecting_5 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::transport::Encoding;
+
+        let mut client = Client::builder("kms.example.com")
+            .port(9998)
+            .https()                       // POST to /kmip; .https_path("/other") for another
+            .encoding(Encoding::Json)      // or Encoding::Xml; TTLV if not said
+            .tls(tls)
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 6.
+#[rustfmt::skip]
+mod docs_rust_connecting_6 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::protocol::credential::Credential;
+
+        let mut client = Client::builder("kms.example.com")
+            .tls(tls)
+            .credential(Credential::UsernameAndPassword {
+                username: "ana".into(),
+                password: Some("the password".into()),
+            })
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 7.
+#[rustfmt::skip]
+mod docs_rust_connecting_7 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        use kmipkit::Version;
+
+        // One of these two only, the newest the server has.
+        let builder = Client::builder("kms.example.com").versions([Version::V2_0, Version::V2_1]);
+        // This one, without asking.
+        let builder = Client::builder("kms.example.com").version(Version::V2_1);
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 8.
+#[rustfmt::skip]
+mod docs_rust_connecting_8 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use kmipkit::spec::QueryFunction;
+
+        let answer = client
+            .query([QueryFunction::QueryOperations, QueryFunction::QueryObjects])
+            .send()?;
+        for operation in &answer.operations {
+            println!("{operation}");
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 9.
+#[rustfmt::skip]
+mod docs_rust_connecting_9 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::Version;
+        use kmipkit::transport::tls::TlsTransport;
+
+        let transport = TlsTransport::connect("kms.example.com", 5696, &tls)?;
+        let mut client = Client::over(transport, Version::V2_1);
+        Ok(())
+    }
+}
+
+/// `docs/rust/cryptography.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_cryptography_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let ciphertext: Vec<u8> = todo!();
+        let iv: Vec<u8> = todo!();
+        let tag: Vec<u8> = todo!();
+        let parameters: kmipkit::protocol::attributes::CryptographicDomainParameters = todo!();
+        use kmipkit::protocol::attributes::CryptographicParameters;
+        use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm};
+
+        // How to encrypt: AES in GCM mode, which also authenticates the data.
+        let gcm = || CryptographicParameters {
+            cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+            block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+            ..CryptographicParameters::default()
+        };
+
+        let encrypted = client
+            .encrypt(&key, b"the invoice of March")
+            .parameters(gcm())
+            .additional_data(b"customer 42")     // authenticated, not encrypted
+            .send()?;
+        // Three things come back, and all three are needed to decrypt: store them
+        // together. None of them is secret.
+        let ciphertext = encrypted.data.expect("the ciphertext");
+        let iv = encrypted.iv_counter_nonce.expect("the IV the server chose");
+        let tag = encrypted.authenticated_encryption_tag.expect("the GCM tag");
+
+        let decrypted = client
+            .decrypt(&key, ciphertext.to_vec())
+            .parameters(gcm())
+            .iv(iv)
+            .tag(tag)
+            .additional_data(b"customer 42")
+            .send()?;
+        let plaintext = decrypted.data.expect("the plaintext");
+        assert_eq!(&plaintext[..], b"the invoice of March");
+        Ok(())
+    }
+}
+
+/// `docs/rust/cryptography.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_cryptography_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let public_key: kmipkit::protocol::Identifier = todo!();
+        let private_key: kmipkit::protocol::Identifier = todo!();
+        let signature: Vec<u8> = todo!();
+        let parameters: kmipkit::protocol::attributes::CryptographicDomainParameters = todo!();
+        use kmipkit::protocol::attributes::CryptographicParameters;
+        use kmipkit::spec::{CryptographicAlgorithm, HashingAlgorithm, PaddingMethod, ValidityIndicator};
+
+        let pss = || CryptographicParameters {
+            cryptographic_algorithm: Some(CryptographicAlgorithm::Rsa.into()),
+            padding_method: Some(PaddingMethod::Pss.into()),
+            hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
+            ..CryptographicParameters::default()
+        };
+        let document = b"pay 100 to Ana";
+
+        let signed = client.sign(&private_key, document).parameters(pss()).send()?;
+        let signature = signed.signature_data.expect("the signature");
+
+        let verified = client
+            .signature_verify(&public_key, document, signature)
+            .parameters(pss())
+            .send()?;
+        let valid = verified.validity_indicator == Some(ValidityIndicator::Valid.into());
+        Ok(())
+    }
+}
+
+/// `docs/rust/cryptography.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_cryptography_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let parameters: kmipkit::protocol::attributes::CryptographicDomainParameters = todo!();
+        use kmipkit::protocol::attributes::CryptographicParameters;
+        use kmipkit::spec::{HashingAlgorithm, ValidityIndicator};
+
+        // A message authentication code, and its check.
+        let mac = client.mac(&key, b"a message").send()?.mac_data.expect("the MAC");
+        let checked = client.mac_verify(&key, b"a message", mac).send()?;
+        let valid = checked.validity_indicator == Some(ValidityIndicator::Valid.into());
+
+        // A digest: no key, the algorithm in the parameters.
+        let sha256 = CryptographicParameters {
+            hashing_algorithm: Some(HashingAlgorithm::Sha256.into()),
+            ..CryptographicParameters::default()
+        };
+        let digest = client.hash(sha256, b"a message").send()?.data.expect("the digest");
+
+        // Random bytes from the server's generator.
+        let random = client.rng_retrieve(32).send()?.data;
+        Ok(())
+    }
+}
+
+/// `docs/rust/cryptography.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_cryptography_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let correlation_value: Vec<u8> = todo!();
+        let first = client.encrypt(&key, b"part one, ").first_part().send()?;
+        let correlation = first.correlation_value.expect("the server streams");
+        let middle = client
+            .encrypt(&key, b"part two, ")
+            .next_part(correlation.clone())
+            .send()?;
+        let last = client
+            .encrypt(&key, b"part three")
+            .next_part(correlation)
+            .last_part()
+            .send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/errors.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_errors_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::ErrorKind;
+
+        if let Err(error) = client.get(&id).send() {
+            eprintln!("error: {error}");               // what happened (Display)
+            if let Some(hint) = error.hint() {         // what may fix it, when the library can tell
+                eprintln!("hint: {hint}");
+            }
+            match error.kind() {                       // what to do about it
+                ErrorKind::Connection | ErrorKind::Timeout => { /* the server may be down: try later */ }
+                ErrorKind::Server => { /* the server said no: read why */ }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/errors.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_errors_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        match client.create_aes_key(256).name("backups").send() {
+            Ok(created) => println!("{}", created.unique_identifier),
+            // The request never left: asking again cannot make a second key.
+            Err(error) if error.kind().nothing_was_sent() => return Err(error.into()),
+            // The connection failed or timed out half way. Was it made? The name tells.
+            Err(error) if error.is_connection_failure() => {
+                let found = client.locate().name("backups").send()?;
+                println!("{} keys have that name", found.unique_identifiers.len());
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/errors.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_errors_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::Error;
+        use kmipkit::protocol::Enumerated;
+        use kmipkit::spec::ResultReason;
+
+        match client.get(&id).send() {
+            Err(Error::Server { reason: Some(Enumerated::Known(ResultReason::ItemNotFound)), .. }) => {
+                println!("no such object");
+            }
+            Err(Error::Server { status, reason, message }) => {
+                // status: the Result Status (Operation Failed, Operation Undone).
+                // reason: the Result Reason, if the server gave one.
+                // message: the server's own words, for people.
+                println!("{status}: {reason:?}: {message:?}");
+            }
+            other => { other?; }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_keys_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::protocol::attributes::RevocationReason;
+        use kmipkit::spec::{CryptographicUsageMask, RevocationReasonCode};
+
+        // Create. The server makes the key and answers with its identifier. The
+        // usage mask says what the key may do; the server refuses the rest.
+        let key = client
+            .create_aes_key(256)
+            .name("backups-2026")
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?
+            .unique_identifier;
+
+        // Activate: from now on it can be used.
+        client.activate(&key).send()?;
+
+        // Rotate: a new key with the same attributes. The server links the two, so
+        // the old one still decrypts what it encrypted.
+        let replacement = client.re_key(&key).send()?.unique_identifier;
+
+        // Retire. Revoking says why; an active key cannot be destroyed.
+        let reason = RevocationReason {
+            code: RevocationReasonCode::CessationOfOperation.into(),
+            message: Some("replaced".into()),
+        };
+        client.revoke(&key, reason).send()?;
+        client.destroy(&key).send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_keys_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let public_key: kmipkit::protocol::Identifier = todo!();
+        let private_key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::client::WithAttributes;
+        use kmipkit::protocol::attributes::CryptographicDomainParameters;
+        use kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask, ObjectType, RecommendedCurve};
+
+        // Any symmetric algorithm.
+        client
+            .create_symmetric_key(CryptographicAlgorithm::HmacSha256, 256)
+            .usage(CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY)
+            .send()?;
+
+        // A key pair: two objects, each with its usage.
+        let pair = client
+            .create_key_pair(CryptographicAlgorithm::Rsa, 2048)
+            .usage(CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY)
+            .send()?;
+        let (private_key, public_key) = (
+            pair.private_key_unique_identifier,
+            pair.public_key_unique_identifier,
+        );
+
+        // An elliptic curve pair: the curve is an attribute of both keys.
+        client
+            .create_key_pair(CryptographicAlgorithm::Ec, 256)
+            .cryptographic_domain_parameters(CryptographicDomainParameters {
+                recommended_curve: Some(RecommendedCurve::P256.into()),
+                ..CryptographicDomainParameters::default()
+            })
+            .usage(CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY)
+            .send()?;
+
+        // Anything else: the object type, and every attribute by its name.
+        client
+            .create(ObjectType::SymmetricKey)
+            .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+            .cryptographic_length(256)
+            .cryptographic_usage_mask(CryptographicUsageMask::WRAP_KEY)
+            .extractable(false)
+            .send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_keys_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use kmipkit::client::WithAttributes;      // the methods named after attributes
+        use kmipkit::protocol::attributes::Attribute;
+
+        client
+            .create_aes_key(256)
+            .attribute(Attribute::Sensitive(true))   // any attribute, as a value
+            .sensitive(true)                         // the same, by its name
+            .contact_information("ops@example.com")
+            .send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_keys_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let tag: Vec<u8> = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::attributes::Attribute;
+        use kmipkit::spec::Tag;
+
+        // Only the ones asked for, by tag. Without any, the server returns all.
+        let read = client
+            .get_attributes(&key)
+            .attribute(Tag::State)
+            .attribute(Tag::Name)
+            .send()?;
+        for attribute in &read.attributes {
+            match attribute {
+                Attribute::State(state) => println!("state: {state}"),
+                Attribute::Name(name) => println!("name: {}", name.value),
+                other => println!("{other:?}"),
+            }
+        }
+
+        // Which attributes the object has, without their values.
+        let list = client.get_attribute_list(&key).send()?;
+        println!("{} attributes", list.attribute_references.len());
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 5.
+#[rustfmt::skip]
+mod docs_rust_keys_5 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::attributes::{Attribute, Name};
+        use kmipkit::spec::Tag;
+
+        // One more value of an attribute that can have several.
+        client.add_attribute(&key, Attribute::Name(Name::new("backups"))).send()?;
+        // This value, whether the attribute had one or not.
+        client.set_attribute(&key, Attribute::Description("nightly backups".into())).send()?;
+        // Another value for an attribute the object has.
+        client.modify_attribute(&key, Attribute::ContactInformation("sec@example.com".into())).send()?;
+        client.delete_attribute(&key, Tag::ContactInformation).send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 6.
+#[rustfmt::skip]
+mod docs_rust_keys_6 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::client::WithAttributes;
+        use kmipkit::spec::{CryptographicAlgorithm, ObjectType, State};
+
+        let found = client.locate().name("backups-2026").send()?;
+        for id in &found.unique_identifiers {
+            println!("{id}");
+        }
+
+        // By any attributes; a page at a time.
+        let page = client
+            .locate()
+            .object_type(ObjectType::SymmetricKey)
+            .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+            .state(State::Active)
+            .maximum_items(50)
+            .offset_items(100)
+            .send()?;
+        println!("{} of {:?}", page.unique_identifiers.len(), page.located_items);
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 7.
+#[rustfmt::skip]
+mod docs_rust_keys_7 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        let got = client.get(&key).send()?;
+        if let Some(bytes) = got.object.key_bytes() {
+            println!("{} bytes", bytes.len());
+        }
+        // `got` holds the key: its bytes are erased from memory when it is dropped.
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 8.
+#[rustfmt::skip]
+mod docs_rust_keys_8 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let wrapping_key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::attributes::CryptographicParameters;
+        use kmipkit::protocol::objects::{KeyInformation, KeyValue};
+        use kmipkit::protocol::operations::KeyWrappingSpecification;
+        use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, EncodingOption, WrappingMethod};
+
+        let specification = KeyWrappingSpecification {
+            wrapping_method: WrappingMethod::Encrypt.into(),
+            encryption_key_information: Some(KeyInformation {
+                unique_identifier: wrapping_key.clone(),
+                cryptographic_parameters: Some(CryptographicParameters {
+                    cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+                    block_cipher_mode: Some(BlockCipherMode::NISTKeyWrap.into()),  // RFC 3394
+                    ..CryptographicParameters::default()
+                }),
+            }),
+            mac_signature_key_information: None,
+            attribute_names: Vec::new(),
+            // The key bytes alone, not a TTLV structure around them: what any
+            // other implementation of RFC 3394 unwraps.
+            encoding_option: Some(EncodingOption::NoEncoding.into()),
+        };
+        let wrapped = client.get(&key).wrapped_with(specification).send()?;
+        let block = wrapped.object.key_block().expect("a key has a key block");
+        if let Some(KeyValue::Wrapped(bytes)) = &block.key_value {
+            println!("{} bytes, wrapped", bytes.len());
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 9.
+#[rustfmt::skip]
+mod docs_rust_keys_9 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+        use kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask};
+
+        let bytes = vec![0x2B; 32];    // the key the program has
+        let object = ManagedObject::SymmetricKey(KeyBlock::raw(bytes, CryptographicAlgorithm::Aes, 256));
+        let id = client
+            .register(object)
+            .name("imported")
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?
+            .unique_identifier;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 10.
+#[rustfmt::skip]
+mod docs_rust_keys_10 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        let exported = client.export(&key).send()?;
+        let mut other = Client::builder("kms2.example.com").tls(tls).connect()?;
+        other
+            .import(exported.unique_identifier, exported.object)
+            .with(|request| request.attributes = exported.attributes)
+            .send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 11.
+#[rustfmt::skip]
+mod docs_rust_keys_11 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let public_key: kmipkit::protocol::Identifier = todo!();
+        let certificate: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::attributes::Attribute;
+        use kmipkit::protocol::objects::ManagedObject;
+        use kmipkit::spec::CertificateType;
+
+        // Without an issuer, the certificate is signed with the private key of the
+        // same pair: self-signed. The subject is one attribute per field.
+        let certificate = client
+            .certify(&public_key)
+            .attribute(Attribute::CertificateType(CertificateType::X509.into()))
+            .attribute(Attribute::CertificateSubjectCn("service.example.com".into()))
+            .attribute(Attribute::CertificateSubjectO("Example".into()))
+            .send()?
+            .unique_identifier;
+
+        let got = client.get(&certificate).send()?;
+        if let ManagedObject::Certificate(object) = got.object {
+            println!("{} bytes of DER", object.certificate_value.len());
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/operations.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_operations_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let public_key: kmipkit::protocol::Identifier = todo!();
+        let private_key: kmipkit::protocol::Identifier = todo!();
+        let certificate: kmipkit::protocol::Identifier = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::protocol::Identifier;
+        use kmipkit::protocol::operations::DerivationParameters;
+        use kmipkit::spec::{CredentialType, CryptographicAlgorithm, DerivationMethod, ObjectType, SplitKeyMethod};
+
+        client.create(ObjectType::SymmetricKey);                          // Create
+        client.create_symmetric_key(CryptographicAlgorithm::Aes, 256);    // Create, a symmetric key
+        client.create_aes_key(256);                                       // Create, an AES key
+        client.create_key_pair(CryptographicAlgorithm::Rsa, 2048);        // Create Key Pair
+        client.register(object.clone());                                  // Register
+        client.import(&id, object.clone());                               // Import
+        client.get(&id);                                                  // Get
+        client.export(&id);                                               // Export
+        client.locate();                                                  // Locate
+        client.check(&id);                                                // Check
+        client.activate(&id);                                             // Activate
+        client.revoke(&id, reason);                                       // Revoke; `reason` is a RevocationReason
+        client.deactivate(&id);                                           // Deactivate (3.0)
+        client.destroy(&id);                                              // Destroy
+        client.obliterate(&id);                                           // Obliterate (3.0)
+        client.archive(&id);                                              // Archive
+        client.recover(&id);                                              // Recover
+        client.obtain_lease(&id);                                         // Obtain Lease
+        client.get_usage_allocation(&id, 1000);                           // Get Usage Allocation
+        client.re_key(&key);                                              // Re-key
+        client.re_key_key_pair(&private_key);                             // Re-key Key Pair
+        client.derive_key(                                                // Derive Key
+            ObjectType::SymmetricKey,
+            &key,
+            DerivationMethod::Hmac,
+            DerivationParameters::default(),
+        );
+        client.create_split_key(5, 3, SplitKeyMethod::Xor);               // Create Split Key: 5 parts, any 3 rebuild it
+        client.join_split_key(ObjectType::SymmetricKey, [&id]);           // Join Split Key
+        client.certify(&public_key);                                      // Certify
+        client.re_certify(&certificate);                                  // Re-certify
+        client.validate();                                                // Validate
+        client.re_provision();                                            // Re-Provision
+        client.create_user();                                             // Create User (3.0)
+        client.create_group();                                            // Create Group (3.0)
+        client.create_credential(CredentialType::UsernameAndPassword, object);   // Create Credential (3.0)
+        Ok(())
+    }
+}
+
+/// `docs/rust/operations.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_operations_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::protocol::attributes::Attribute;
+        use kmipkit::spec::{AdjustmentType, Tag};
+
+        client.get_attributes(&id);                                             // Get Attributes
+        client.get_attribute_list(&id);                                         // Get Attribute List
+        client.add_attribute(&id, Attribute::Comment("first".into()));          // Add Attribute
+        client.set_attribute(&id, Attribute::Comment("only".into()));           // Set Attribute
+        client.modify_attribute(&id, Attribute::Comment("other".into()));       // Modify Attribute
+        client.delete_attribute(&id, Tag::Comment);                             // Delete Attribute
+        client.adjust_attribute(&id, Tag::RotateGeneration, AdjustmentType::Increment);   // Adjust Attribute
+        Ok(())
+    }
+}
+
+/// `docs/rust/operations.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_operations_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let public_key: kmipkit::protocol::Identifier = todo!();
+        let private_key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let signature: Vec<u8> = todo!();
+        use kmipkit::protocol::attributes::CryptographicParameters;
+
+        client.encrypt(&key, data.clone());                               // Encrypt
+        client.decrypt(&key, data.clone());                               // Decrypt
+        client.sign(&private_key, data.clone());                          // Sign
+        client.signature_verify(&public_key, data.clone(), signature.clone());   // Signature Verify
+        client.mac(&key, data.clone());                                   // MAC
+        client.mac_verify(&key, data.clone(), signature);                 // MAC Verify
+        client.hash(CryptographicParameters::default(), data.clone());    // Hash
+        client.rng_retrieve(32);                                          // RNG Retrieve
+        client.rng_seed(data.clone());                                    // RNG Seed
+        client.encapsulate(&public_key);                                  // Encapsulate (3.0)
+        client.decapsulate(&private_key, data);                           // Decapsulate (3.0)
+        Ok(())
+    }
+}
+
+/// `docs/rust/operations.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_operations_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let correlation_value: Vec<u8> = todo!();
+        let rights: kmipkit::protocol::operations::Rights = todo!();
+        let ticket: kmipkit::protocol::credential::Ticket = todo!();
+        use kmipkit::spec::{EndpointRole, InteropFunction, QueryFunction};
+
+        client.discover_versions();                                       // Discover Versions
+        client.query([QueryFunction::QueryOperations]);                   // Query
+        client.ping();                                                    // Ping (2.1, 3.0)
+        client.log("a message for the server's log");                     // Log
+        client.login();                                                   // Login
+        client.delegated_login(rights);                                   // Delegated Login; `rights` is a Rights
+        client.logout(ticket);                                            // Logout; `ticket` is a Ticket
+        client.set_defaults(None);                                        // Set Defaults (2.1, 3.0)
+        client.set_constraints(None);                                     // Set Constraints (2.1, 3.0)
+        client.get_constraints();                                         // Get Constraints (2.1, 3.0)
+        client.poll(correlation_value.clone());                           // Poll
+        client.cancel(correlation_value.clone());                         // Cancel
+        client.process(correlation_value);                                // Process (2.1, 3.0)
+        client.query_asynchronous_requests();                             // Query Asynchronous Requests (2.1, 3.0)
+        client.set_endpoint_role(EndpointRole::Server);                   // Set Endpoint Role
+        client.pkcs11(0);                                                 // PKCS#11; the number of the function in the profile
+        client.interop(InteropFunction::Begin, "TC-1");                   // Interop
+        Ok(())
+    }
+}
+
+/// `docs/rust/safety.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_safety_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        fn is_send<T: Send>() {}
+        fn is_sync<T: Sync>() {}
+
+        is_send::<kmipkit::Client>();
+        is_send::<kmipkit::client::Pool>();
+        is_sync::<kmipkit::client::Pool>();
+        is_send::<kmipkit::client::PooledClient>();
+        is_send::<kmipkit::aio::Client>();
+        is_send::<kmipkit::aio::Pool>();
+        is_sync::<kmipkit::aio::Pool>();
+        is_send::<kmipkit::Error>();
+        is_sync::<kmipkit::Error>();
+        is_send::<kmipkit::client::ClientBuilder>();
+        is_sync::<kmipkit::client::ClientBuilder>();
+        is_send::<kmipkit::protocol::operations::GetResponse>();
+        Ok(())
+    }
+}
+
+/// `docs/rust/server-requests.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_server_requests_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
+        use kmipkit::s2c::{Handler, Refusal};
+        use kmipkit::spec::ResultReason;
+
+        struct Store;
+
+        impl Handler for Store {
+            fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
+                if put.object.key_bytes().is_none() {
+                    // What the server reads as Result Reason and Result Message.
+                    return Err(Refusal::new(ResultReason::InvalidField, "only keys are kept"));
+                }
+                // ... store put.object under put.unique_identifier ...
+                Ok(())                // tells the server the client has it
+            }
+
+            fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal> {
+                // notification.attributes: the new values; .deleted_attributes: what went.
+                Ok(())
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/server-requests.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_server_requests_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let certificate: kmipkit::protocol::Identifier = todo!();
+        let mut handler = AnyHandler;
+        let listener: kmipkit::transport::listener::Listener = todo!();
+        use kmipkit::s2c;
+        use kmipkit::transport::listener::{Listener, ListenerConfig};
+
+        let config = ListenerConfig::new()
+            .identity_files("client.pem", "client.key")   // the certificate this end presents
+            .ca_file("kms-ca.pem");                       // who signed the servers to accept
+        let listener = Listener::bind("0.0.0.0:5696", &config)?;
+        loop {
+            let mut connection = listener.accept()?;      // waits for a server
+            let end = s2c::serve(&mut connection, &mut handler)?;   // until it closes
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/server-requests.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_server_requests_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut handler = AnyHandler;
+        let new_handler = || AnyHandler;
+        let listener: kmipkit::transport::listener::Listener = todo!();
+        use kmipkit::s2c;
+
+        loop {
+            let mut connection = listener.accept()?;
+            std::thread::spawn(move || {
+                let mut handler = new_handler();
+                let _ = s2c::serve(&mut connection, &mut handler);
+            });
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/server-requests.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_server_requests_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let mut handler = AnyHandler;
+        use kmipkit::s2c::End;
+
+        match client.serve(&mut handler)? {
+            End::RolesRestored => { /* the client can send requests again */ }
+            End::Closed => { /* the server closed the connection */ }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/stability.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_stability_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let error: kmipkit::Error = todo!();
+        use kmipkit::ErrorKind;
+
+        match error.kind() {
+            ErrorKind::Connection | ErrorKind::Timeout => println!("the server may be down"),
+            ErrorKind::Server => println!("the server refused"),
+            _ => println!("something else: {error}"),
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        if let Err(error) = client.get(&id).send() {
+            eprintln!("error: {error}");
+            if let Some(hint) = error.hint() {
+                eprintln!("hint: {hint}");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let tls = TlsConfig::new().ca_file("ca.pem");
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.example.com");
+        let mut client = Client::builder("10.0.0.7").tls(tls).connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let tls = TlsConfig::new()
+            .ca_file("ca.pem")
+            .identity_files("client.pem", "client.key");
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 5.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_5 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::transport::Encoding;
+
+        let mut client = Client::builder("kms.example.com")
+            .port(9998)
+            .https()                    // and .https_path("/kmip") if it is not that
+            .encoding(Encoding::Json)
+            .tls(tls)
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 6.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_6 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::Version;
+
+        let mut client = Client::builder("kms.example.com")
+            .tls(tls)
+            .version(Version::V2_1)
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/troubleshooting.md`, example 7.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_7 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::Version;
+
+        if client.version() >= Version::V3_0 {
+            client.deactivate(&key).send()?;
+        } else {
+            client.revoke(&key, reason).send()?;
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+        let key = client.create_aes_key(256).name("backups").send()?.unique_identifier;
+        let encrypted = client.encrypt(&key, b"the data").send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::client::WithAttributes;
+
+        let response = client             // a `Client`: one connection
+            .create_aes_key(256)          // a method per operation starts a call...
+            .name("backups")              // ...more methods refine the request...
+            .extractable(false)
+            .send()?;                     // ...and `send` exchanges it.
+        let key = response.unique_identifier;   // a response type per operation
+        Ok(())
+    }
+}
+
 /// `docs/secrets.md`, example 1.
 #[rustfmt::skip]
 mod docs_secrets_1 {
@@ -281,6 +1679,7 @@ mod docs_secrets_1 {
         let key: kmipkit::protocol::Identifier = todo!();
         let data: Vec<u8> = todo!();
         let ciphertext: Vec<u8> = todo!();
+        let object: kmipkit::protocol::objects::ManagedObject = todo!();
         let key = client.get(&id).send()?.object;      // erased when `key` is dropped
         let bytes: &[u8] = key.key_bytes().unwrap();   // borrow: no copy
 
@@ -299,6 +1698,7 @@ mod docs_vendors_1 {
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
+        let tag: Vec<u8> = todo!();
         let fields: Vec<Ttlv> = todo!();
         let item: Ttlv = todo!();
         use kmipkit::client::WithAttributes;
@@ -328,6 +1728,7 @@ mod docs_vendors_2 {
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
+        let tag: Vec<u8> = todo!();
         let parameters: kmipkit::protocol::attributes::CryptographicDomainParameters = todo!();
         use kmipkit::vendors::cosmian::{self, Extensions};
 
@@ -382,6 +1783,26 @@ mod docs_vendors_4 {
 /// `docs/versioning.md`, example 1.
 #[rustfmt::skip]
 mod docs_versioning_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::Version;
+
+        let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+        println!("speaking KMIP {}", client.version());
+
+        if client.version() >= Version::V2_1 {
+            client.ping().send()?;      // Ping exists since 2.1
+        }
+        Ok(())
+    }
+}
+
+/// `docs/versioning.md`, example 2.
+#[rustfmt::skip]
+mod docs_versioning_2 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

@@ -1,0 +1,133 @@
+# Stability of the Rust interface
+
+Part of the [Rust guide](../rust.md). What can be relied on today, what can
+change, and how to live with that. The project's releases, versions and
+promises that hold for every language are in
+[governance](../evaluating/governance.md#releases-and-versions); this page
+is what they mean for a Rust program.
+
+## Where it stands
+
+| | Today |
+|---|---|
+| Version | `0.1.0` in `Cargo.toml`. |
+| Releases | None. No tag, no crate on crates.io, no documentation on docs.rs. |
+| Changelog | None. The history is the commit log. |
+| Compatibility promise | None for the Rust interface before a first release: it can change from one commit to the next. |
+
+So a version of `kmipkit` is a commit. A program uses a clone of the
+repository by path ([install](../rust.md#install)), and the commit that
+clone is at is the version it has:
+
+```bash
+git -C ../KMIPKit-Final rev-parse HEAD          # which commit is this
+git -C ../KMIPKit-Final checkout <commit>       # stay at, or go back to, one
+```
+
+`Cargo.lock` does not record the commit of a path dependency, so write it
+down where a reviewer reads it, for example in the project's own README.
+The usual way to pin a commit, a cargo `git` dependency with `rev`, does
+not work with this repository today ([why](../rust.md#install)).
+
+## What does not change
+
+These are fixed already, and a test or a generator holds each:
+
+| What | Why it can be relied on |
+|---|---|
+| The number of each `ErrorKind` (`kind.code()`) | A number is never changed or used again; a new kind gets the next one ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test holds the list. |
+| The names in `kmipkit::spec` | Tags, enumerations and masks are generated from the tables of the specification and are named as it names them ([codegen.md](../codegen.md)). |
+| What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
+| The oldest Rust that builds it | 1.94: `rust-version` in `Cargo.toml`, built on every change by the job `msrv` of [`ci.yml`](../../.github/workflows/ci.yml). |
+
+## What can change
+
+Everything else, before a first release: the names of methods and types,
+what a builder takes, the fields of a response, the variants of an error.
+The shape (a builder, a method per operation, `send`, a response type per
+operation, one `Error` with a kind) is what the examples and the other four
+languages are built on; that is a reason to expect it to stay, not a
+promise.
+
+KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
+draft, and will follow the standard if it changes.
+
+## Written to grow without breaking
+
+Three types are `#[non_exhaustive]`, so that a new variant is not a
+breaking change. A `match` on them needs a `_` arm:
+
+| Type | What may be added |
+|---|---|
+| `kmipkit::Error` | A variant. |
+| `kmipkit::ErrorKind` | A kind, with the next number. |
+| `kmipkit::client::Event` | An event of the trace. |
+
+```rust
+use kmipkit::ErrorKind;
+
+match error.kind() {
+    ErrorKind::Connection | ErrorKind::Timeout => println!("the server may be down"),
+    ErrorKind::Server => println!("the server refused"),
+    _ => println!("something else: {error}"),
+}
+```
+
+The other public enums and structs are not marked so
+(`transport::Error`, `protocol::Error`, the request and response types
+with public fields): adding to one of them is a breaking change, and
+before a release it can happen. The enumerations of `kmipkit::spec` grow
+when a KMIP version adds values.
+
+## Features
+
+| Feature | Default | What it adds |
+|---|---|---|
+| `tokio` | off | The asynchronous client, `kmipkit::aio`, and the crates `tokio` and `tokio-openssl`. Without it the crate has no asynchronous dependency. |
+
+There is no other feature. The three encodings and both transports are
+always built.
+
+## Dependencies in the interface
+
+No type of `openssl`, `tokio`, `serde_json` or `roxmltree` appears in the
+public interface, so a new major version of one of them does not change it.
+The exception is `zeroize`: `Secret<T>` asks `T: zeroize::Zeroize`.
+
+What the crate brings into a build, and how that is kept small, is in
+[supply chain](../evaluating/supply-chain.md#the-dependency-tree).
+
+## The oldest Rust
+
+Rust 1.94, the edition 2024. It is checked on every change. When it may be
+raised is not decided: there is no policy yet, such as "the last N stable
+versions". Raising it changes `rust-version`, so cargo says so instead of
+failing in the middle of a build.
+
+## Moving from one commit to the next
+
+There is no migration guide because there is nothing yet to migrate from.
+Until there are releases and a changelog:
+
+1. Stay at a commit, and write down which.
+2. To move, read `git log <old>..<new> -- crates/kmipkit` in the clone: the
+   commit messages say what changed.
+3. Build. The compiler finds what was renamed. What it cannot find is a
+   change of behaviour, and those are the commits to read: a default, what
+   is retried, what is validated.
+4. Run the program against your server before trusting it. The library is
+   tested against one real server
+   ([what was tested](../interop.md#servers-tested)); yours may be
+   another.
+
+A program that keeps `kmipkit` behind an interface of its own has one place
+to change ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)).
+
+## What does not exist
+
+- A release, a tag, a crate on crates.io, hosted rustdoc.
+- A changelog, a deprecation policy, or a written promise of semantic
+  versioning. Cargo assumes it of every crate; nothing here states it or
+  checks it yet (no `cargo-semver-checks` or similar in CI).
+- A long-term-support branch or backports.
+- A policy for raising the minimum Rust version.

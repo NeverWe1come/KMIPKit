@@ -1,8 +1,10 @@
 # Architecture decision records
 
 Each record explains one decision: the context, what was decided, and its
-consequences. Records are never rewritten to change a decision; a new record
-supersedes the old one and both stay.
+consequences. Records are never rewritten to change a decision; a new
+record supersedes the old one and both stay. So a record says what was true
+when it was written: where the repository has moved on since, the note
+under the table says so.
 
 | # | Decision | Status |
 |---|---|---|
@@ -27,5 +29,48 @@ supersedes the old one and both stay.
 | [0019](0019-the-c-abi.md) | The C ABI: a function per operation, generated from the Rust source | Accepted |
 | [0020](0020-the-bindings.md) | The bindings: a generated layer and a small runtime over the C ABI | Accepted |
 
-To add a record, copy the structure of an existing one, take the next number,
-and add it to this table.
+No record has been superseded.
+
+## By question
+
+| If you ask | Read |
+|---|---|
+| What is in scope, and what will never be? | [0002](0002-scope.md) |
+| Why OpenSSL and not rustls? Why no HTTP library? | [0008](0008-tls-with-openssl.md), [0010](0010-https-and-text-encodings-in-the-transport.md) |
+| Where do the protocol's numbers come from? | [0001](0001-rewrite-from-the-specification.md), [0005](0005-no-hardcoded-protocol-constants.md), [0004](0004-generic-enums-with-version-metadata.md) |
+| How are three KMIP versions one code base? | [0004](0004-generic-enums-with-version-metadata.md), [0006](0006-request-response-per-operation.md) |
+| What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
+| What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
+| How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md) |
+| How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |
+| What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), and [governance](../evaluating/governance.md#stability) |
+| How are changes made and reviewed? | [0009](0009-commit-directly-to-master.md) |
+
+## Where the repository has moved on
+
+Not changes of a decision, but things an old record could not know:
+
+- [0002](0002-scope.md) names C, Java and Python after Rust. All three
+  exist, and Go was added with them ([0020](0020-the-bindings.md)). Its
+  last paragraph says the library will be tested against the KMIP profiles
+  to state which it meets: no such statement has been made
+  ([adoption](../evaluating/adoption.md#what-it-is-and-what-it-is-not)).
+- [0003](0003-repository-layout.md) marks `crates/kmipkit-ffi` and
+  `bindings/` as future. They exist, and the layout has since gained
+  `verifications/` ([0016](0016-verification-is-its-own-project.md)),
+  `vendors/` ([0012](0012-vendor-extensions.md)), `fuzz/` and
+  `crates/kmipkit-test-server`. [architecture.md](../architecture.md) has
+  the layout as it is.
+- [0008](0008-tls-with-openssl.md) leaves open whether the default TLS 1.2
+  cipher suites follow the profile strictly. It is still open: the default
+  is OpenSSL's, and a program can set its own
+  ([configuration.md](../configuration.md#what-is-accepted)).
+- [0016](0016-verification-is-its-own-project.md) describes one
+  verification program. There are five, one per language
+  ([`verifications/`](../../verifications/README.md)).
+
+## Adding a record
+
+Copy the structure of an existing one, take the next number, and add it to
+the first table. A record that replaces another says so in its status, and
+the old one gets "Superseded by" with a link; neither is deleted.

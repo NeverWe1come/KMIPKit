@@ -1,0 +1,157 @@
+# Governance and maintenance
+
+Who maintains KMIPKit, how changes and decisions are made, what a version
+number means today, what support exists, and what the library does with
+your data. Stated as it is.
+
+## In short
+
+| Question | Answer |
+|---|---|
+| Who maintains it? | One person, the owner of the repository. |
+| Is there an organisation behind it? | None is named. |
+| How long has it existed? | The history of the repository starts on 2026-12-07. |
+| Is there a release? | No. Version 0.1.0, no tag, no published package, one branch. |
+| What compatibility is promised? | Before a first release, none between commits. A few things are already fixed for good: see [Stability](#stability). |
+| What support is there? | The issue tracker of the repository, answered by the maintainer when he can. No contract, no response times. |
+| How do I report a vulnerability? | Privately, as [`SECURITY.md`](../../SECURITY.md) says. |
+| Telemetry, data collection? | None. |
+| If the maintainer stops? | The licence lets you keep and change the code, and everything needed to build, test and regenerate it is in the repository. |
+
+## Who maintains it
+
+One maintainer: the owner of the repository,
+[NeverWe1come](https://github.com/NeverWe1come) on GitHub. Every commit so
+far is his (`git shortlog -sn` shows it). There is no second maintainer, no
+company, foundation or sponsor named behind the project, and no list of
+adopters.
+
+For a dependency in a product, that is the main risk of this project, and
+there is no way to write around it. What limits it:
+
+- **The licence.** Apache-2.0: you may keep using, changing and
+  distributing the code whatever happens to the project
+  ([licensing](licensing.md)).
+- **Nothing is kept outside the repository.** The source, the tables every
+  protocol number is generated from, the generators, the tests, the 609
+  OASIS test cases, the fuzzers and the CI definitions are all in it. The
+  only input that is not is the OASIS specification itself, which is
+  public; the tables record the SHA-256 of each file they came from.
+- **It is written to be taken over.** One request and one response type
+  per operation, each a table that reads like the specification's
+  ([adding-an-operation.md](../adding-an-operation.md)); the reasons for
+  every structural choice are written down ([decisions/](../decisions/README.md));
+  rules that matter are enforced by a command, not by memory
+  ([CONTRIBUTING.md](../../CONTRIBUTING.md#hard-rules)).
+- **It can be wrapped and left** ([adoption](adoption.md#leaving)).
+
+## How changes are made
+
+- **Directly on `master`**, by the maintainer, without pull requests
+  ([decision 0009](../decisions/0009-commit-directly-to-master.md)). The
+  record says this is for the initial build-out and is to be replaced by
+  pull requests and review rules when other contributors join.
+- So **no second person reviews a change** before it lands, and the
+  automated checks run after the push, not as a gate before it.
+- **The checks are many**, and they are the same for everyone: formatting,
+  Clippy with warnings as errors, the tests on three systems, generated
+  code compared with its sources, the dependency policy, the fuzzers,
+  static analysis ([testing.md](../testing.md#continuous-integration),
+  [security](security.md#what-ci-checks)).
+- **Contributions** are welcome as pull requests;
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) has the rules. There is no
+  contributor agreement to sign.
+
+## How decisions are recorded
+
+Every decision that shapes the library has a record in
+[`docs/decisions/`](../decisions/README.md): the context, what was decided
+and what follows from it. There are twenty. A record is never rewritten to
+change a decision: a new one supersedes it and both stay, so the history of
+why is in the repository, not in someone's head.
+
+Decisions about one server are recorded apart: each difference found
+between a server and the standard, with the evidence and what was done
+about it, in [`docs/interop/`](../interop/README.md), and each piece of code
+written for one server is marked where it is
+([interop.md](../interop.md#marking-code-written-for-a-server)).
+
+## Releases and versions
+
+What exists today:
+
+| | State |
+|---|---|
+| Version | `0.1.0`, the same in the Rust crates, the Java `pom.xml` and the Python `pyproject.toml`. |
+| Tags and releases | None. |
+| Published packages | None: not on crates.io, Maven Central or PyPI; no Go module tag. |
+| Changelog | None. The history is the commit log, whose messages say what changed and why. |
+| Branches | One, `master`. No stable or long-term-support branch, and so no backports. |
+| Release process | Not written, because none has been made. |
+
+So today a "version" of KMIPKit is a commit. If you evaluate or use it,
+record the commit you built ([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
+
+## Stability
+
+Before a first release, the interface may change from one commit to the
+next, in every language. What is already fixed, and checked:
+
+| What | The promise | Where it is written |
+|---|---|---|
+| The number of each kind of error (`ErrorKind`, the statuses of C and of every binding) | Never changes, never reused; a new kind gets the next number. | [Decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md); a test holds the list. |
+| The names of KMIP's things | They are the specification's, generated from its tables. They change only if the specification does. | [codegen.md](../codegen.md) |
+| What is sent on the wire by default | What KMIP says. Anything a particular server needs is an option that is off by default, never a change of the default. | [Decision 0013](../decisions/0013-standard-first-flexible-on-request.md) |
+| The C ABI, from the first release on | Numbers of statuses and constants never change; a structure only grows at its end; a function keeps its signature. | [c-abi.md](../c-abi.md) |
+| The oldest Rust that builds it | 1.94, built on every change. | `rust-version` in `Cargo.toml`; `msrv` in `ci.yml` |
+
+What is not promised: source compatibility of the Rust API or of any
+binding before 1.0; when the minimum Rust, Java, Python or Go version may
+be raised; anything about KMIP 3.0 beyond following the standard, which is
+itself still a draft. What each language's guide says about its own
+interface is under "Stability" there: [Rust](../rust/stability.md),
+[C](../c-abi.md), [Java](../java.md), [Python](../python.md), [Go](../go.md).
+
+## Support
+
+- **Questions and bugs:** the issue tracker of the repository on GitHub.
+  The maintainer answers when he can.
+- **Vulnerabilities:** privately, see [`SECURITY.md`](../../SECURITY.md).
+- **What there is not:** paid support, a support contract, guaranteed
+  response or fix times, a mailing list, a chat, security patches for old
+  versions (there are no old versions).
+
+If your policy requires a supplier with a contract behind a dependency,
+this project does not meet it today.
+
+## Which servers it is known to work with
+
+One: Cosmian KMS 5.30.0, verified in KMIP 2.0 and 2.1 over TTLV and JSON,
+with every difference found written down and reported to its vendor
+([interop](../interop/README.md)). Against any other server the library
+does what the standard says, and that server has not been tried. The
+program that did the verification is in the repository so that you can run
+it against yours before deciding: one command, a report
+([`verifications/`](../../verifications/README.md)).
+
+## Privacy and telemetry
+
+- **No telemetry.** The library collects nothing and reports nothing, to
+  the project or to anyone.
+- **Network.** It opens connections to the host and port the program gives
+  it, and to nothing else. It listens only if the program starts a
+  listener, on the address the program gives. It makes no other request:
+  no update check, no download.
+- **Files.** It reads the certificate, key and PKCS#12 files the program
+  names, and no others. It writes none.
+- **Environment.** The Rust library reads no environment variable. The
+  bindings read what they document to find the native library (for
+  example `KMIPKIT_LIBRARY` in Python).
+- **Logs.** It writes none. What it gives a program to log hides key
+  material ([security](security.md#who-it-defends-against)).
+
+These can be checked in the source: all network and file access of the
+library is in `crates/kmipkit/src/transport/`.
+
+The verification programs are different by purpose: they talk to the
+server you point them at and write a report in the directory you choose.

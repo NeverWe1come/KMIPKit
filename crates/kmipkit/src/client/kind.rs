@@ -17,6 +17,19 @@ use crate::transport;
 /// Each kind has a number ([`ErrorKind::code`]) that is part of the
 /// interface of the library: it is never reused for another kind nor
 /// changed, and a new kind gets a new number. Zero is never an error.
+///
+/// ```
+/// use kmipkit::{Error, ErrorKind};
+///
+/// let error = Error::NotPerformed;
+/// assert_eq!(error.kind(), ErrorKind::NotPerformed);
+/// assert_eq!(error.kind().code(), 9);
+/// assert_eq!(ErrorKind::from_code(9), Some(ErrorKind::NotPerformed));
+///
+/// // Nothing left the program, so the request can be made again safely.
+/// assert!(ErrorKind::Tls.nothing_was_sent());
+/// assert!(!ErrorKind::Timeout.nothing_was_sent());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(u32)]

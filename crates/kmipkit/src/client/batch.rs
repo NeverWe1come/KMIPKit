@@ -2,7 +2,7 @@
 //!
 //! A KMIP message carries one or more requests (*batch items*), which the
 //! server performs in order. Besides saving round trips, a request of a batch
-//! can leave out the *Unique Identifier* of the object it acts on: the
+//! can act on the object of the request before it without naming it (the *ID
 //! Placeholder*, [`Identifier::placeholder`]), so a key can be created and
 //! activated without the client handling its identifier in between.
 //!

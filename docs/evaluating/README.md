@@ -1,0 +1,169 @@
+# Evaluating KMIPKit
+
+For the people who approve a dependency and will never write a line with
+it. Each reviewer's question is answered here in a few lines, with a link
+to the evidence: a file, a command you can run, a job of the continuous
+integration. Where the project has no answer, this page says so.
+
+Everything here describes the repository as it is at the commit you are
+reading; nothing is a plan.
+
+| Page | For |
+|---|---|
+| This one | Everyone: the answers in short, and the list of what does not exist |
+| [Adoption](adoption.md) | Tech lead: scope, fit, cost to learn, cost to leave |
+| [Security](security.md) | Application security: threat model, attack surface, fuzzing, `unsafe`, CI checks |
+| [Supply chain](supply-chain.md) | Application security, architecture: the dependency tree, building and verifying |
+| [Licensing](licensing.md) | Legal, open-source office: licences, notices, patents, cryptography |
+| [Governance](governance.md) | Third-party risk: maintainer, releases, stability, support, privacy |
+
+## The answers in short
+
+### Tech lead: does it fit, is it mature, what does it cost to learn and to leave?
+
+- **What it is.** A KMIP client for KMIP 2.0, 2.1 and 3.0: every
+  operation, TTLV, JSON and XML, over TLS and HTTPS, from Rust, C, Java,
+  Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
+  ([scope](adoption.md#what-it-is-and-what-it-is-not)).
+- **Maturity.** Complete against the specification and its 609 OASIS test
+  cases; young in every other way. Version 0.1.0, no release, history
+  since 2026-12-07, one real server tested (Cosmian KMS 5.30.0). The
+  interface may change before a first release
+  ([stability](governance.md#stability)).
+- **Cost to learn.** One call shape for every operation, a guide per
+  language that starts from a program that runs, a program per task
+  ([adoption](adoption.md#what-it-costs-to-learn)).
+- **Cost to leave.** Low. Keys stay in the server as standard KMIP
+  objects; identifiers are the server's text; nothing of the library is
+  stored. A sketch of an interface of your own that hides it is in
+  [adoption](adoption.md#keeping-it-behind-an-interface-of-your-own).
+- **When not to use it:** [the list](adoption.md#when-not-to-use-it).
+
+### Architecture board: is it coherent with our stack, what does it bring in, does it duplicate something?
+
+- **One core.** The Rust library is the only implementation. C is the
+  same library behind a generated header; Java, Python and Go call that C
+  library with their language's own mechanism. No logic is written twice
+  ([diagram](adoption.md#one-core-under-every-language),
+  [architecture](../architecture.md)).
+- **What it brings in.** OpenSSL, from the system, for TLS. In Rust, 14
+  linked crates (20 with the optional asynchronous client). In Java,
+  Python and Go: one native library and no package
+  ([the tree, justified](supply-chain.md#the-dependency-tree)).
+- **What it does not bring.** No HTTP library, no logging or
+  serialization framework, no async runtime unless asked for.
+- **Duplication.** It uses the OpenSSL you already have. In a product
+  that is rustls-only it adds OpenSSL, by a recorded decision
+  ([0008](../decisions/0008-tls-with-openssl.md)).
+- **Platforms.** Tested on Linux, macOS and Windows on every change;
+  Rust 1.94+, Java 22+, Python 3.10+, Go 1.24+
+  ([platforms](../platforms.md)).
+
+### Application security: vulnerability history, supply chain, attack surface, transitive dependencies?
+
+- **History.** No vulnerability reported; no audit; the history of
+  the repository is days old, so the absence proves little
+  ([security](security.md#in-short)).
+- **Disclosure.** Private reporting through GitHub; one maintainer, no
+  committed response time ([`SECURITY.md`](../../SECURITY.md)).
+- **Attack surface.** What a peer can make it parse: TTLV, JSON, XML,
+  HTTP/1.1 and KMIP messages; TLS itself is OpenSSL's. All of it bounded
+  in size, depth and time ([what is read](security.md#what-is-read-from-the-network)).
+- **Fuzzing.** Nine fuzzers over all of that, on every change and every
+  night ([`fuzz.yml`](../../.github/workflows/fuzz.yml),
+  [how](security.md#how-it-is-fuzzed)).
+- **`unsafe`.** Forbidden by the compiler in the library; confined to the
+  C ABI crate, where no panic crosses into C and the test program runs
+  under sanitizers ([the boundary](security.md#unsafe-and-the-boundary-with-other-languages)).
+- **Secrets.** Erased from memory when freed, where the library controls
+  it; never in traces or `Debug` output; the limits are listed
+  ([secrets.md](../secrets.md)).
+- **Supply chain.** crates.io only, lock file committed, `--locked`
+  builds, cargo-deny daily against RustSec, actions pinned by commit, no
+  secrets in workflows, CodeQL and zizmor
+  ([policy](supply-chain.md#the-policy-and-who-enforces-it),
+  [CI](security.md#what-ci-checks)).
+- **Verifying a build.** There are no binaries to verify: you build the
+  commit you reviewed
+  ([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
+
+### Legal and open-source office: licence, attribution, patents, export?
+
+- **Licence.** Apache-2.0 for everything in the project
+  ([`LICENSE`](../../LICENSE)).
+- **Dependencies.** All available under MIT or Apache-2.0; no copyleft in
+  what is linked; enforced by a job
+  ([the list](licensing.md#the-licences-of-the-dependencies)).
+- **Attribution.** No `NOTICE` file and no copyright headers exist;
+  collect the dependencies' notices with your usual tool
+  ([details](licensing.md#the-licence-of-kmipkit)).
+- **Patents.** The Apache-2.0 grant from contributors. KMIP itself is an
+  OASIS standard under OASIS's IPR policy, which the project cannot speak
+  for ([details](licensing.md#kmip-and-patents)).
+- **Export.** It implements no cryptographic algorithm; it uses OpenSSL
+  for TLS and asks a server for everything else. No classification has
+  been obtained ([the facts](licensing.md#cryptography-for-an-export-or-compliance-review)).
+- **Third-party content.** OASIS test cases and tables extracted from the
+  OASIS specification are in the repository, under OASIS's terms, and are
+  not linked into programs ([what and where](licensing.md#what-is-in-the-repository-that-is-not-kmipkits)).
+
+### Third-party risk: who maintains it, what support, telemetry, privacy?
+
+- **Maintainer.** One person. No organisation named behind it
+  ([governance](governance.md#who-maintains-it)).
+- **Continuity.** Apache-2.0, and everything needed to build, test and
+  regenerate the library is in the repository.
+- **Support.** The issue tracker, best effort. No contract, no response
+  times ([support](governance.md#support)).
+- **Releases.** None; a version is a commit
+  ([releases](governance.md#releases-and-versions)).
+- **Telemetry.** None. It connects only to the server it is given, reads
+  only the certificate files it is given, writes nothing
+  ([privacy](governance.md#privacy-and-telemetry)).
+- **Known to work with.** One server product, with a report in this
+  repository of every difference found; a program to produce the same report for yours
+  ([interop](../interop/README.md)).
+
+## What does not exist
+
+In one place, so that nobody has to discover it. Each line links to where
+the current state is described.
+
+| A reviewer will look for | State today |
+|---|---|
+| A release, a tag, a changelog | None. Version 0.1.0; a version is a commit. [Governance](governance.md#releases-and-versions) |
+| Packages on crates.io, Maven Central, PyPI; a Go module tag | None. Built from source. [Platforms](../platforms.md) |
+| Signed artifacts, checksums, an SBOM, SLSA provenance | None, as there are no artifacts. [Supply chain](supply-chain.md#what-does-not-exist) |
+| A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
+| Review of every change by a second person | No: commits go to `master` directly. [Governance](governance.md#how-changes-are-made) |
+| Stable or long-term-support branches, backports | None. |
+| A compatibility promise | Not before a first release, except what is listed under [Stability](governance.md#stability). |
+| A support contract, response times | None. [Governance](governance.md#support) |
+| An external security audit, a bug bounty | None. [Security](security.md#what-does-not-exist) |
+| A record of vulnerabilities handled | None yet to show. |
+| FIPS validation, or tests with OpenSSL's FIPS provider | None. |
+| A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |
+| More than one real server tested | One: Cosmian KMS 5.30.0. [Interop](../interop/README.md) |
+| Tests against KMIP 3.0 or XML on a real server | None: the one server tested offers neither. |
+| Benchmarks | None published. |
+| A `NOTICE` file, copyright headers, a contributor agreement | None. [Licensing](licensing.md#the-licence-of-kmipkit) |
+| An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
+| Automated dependency updates | None; advisories are checked daily. [Supply chain](supply-chain.md#what-does-not-exist) |
+| Static analysis of the Java, Python, Go and C code | CodeQL covers Rust and the workflows only. [Security](security.md#what-ci-checks) |
+| Hosted API documentation | None; `cargo doc` builds it from a clone. |
+
+## Checking it yourself
+
+In a clone, with Rust and OpenSSL installed. Each command is the evidence
+for a line above:
+
+| To check | Run |
+|---|---|
+| What the library links | `cargo tree -p kmipkit -e normal --locked` |
+| The licence of each crate | `cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"` |
+| That the library has no `unsafe` | `grep -rn "unsafe" crates/kmipkit/src` (nothing), and `unsafe_code = "forbid"` in `Cargo.toml` |
+| Every use of cryptographic code | `grep -rn "openssl::" crates/kmipkit/src` |
+| That nothing is typed by hand that should be generated | `cargo xtask check`, `cargo xtask codegen --check`, `cargo xtask ffi --check` |
+| That it works on your system | `cargo test --workspace --locked` |
+| Who wrote it, and when | `git shortlog -sn`, `git log --reverse --format=%ad --date=short` |
+| What a server of yours does with it | `cargo run -p kmipkit-verify -- --host <server> --ca ... --cert ... --key ...` ([`verifications/`](../../verifications/README.md)) |

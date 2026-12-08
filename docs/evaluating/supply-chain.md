@@ -1,0 +1,238 @@
+# Supply chain and dependencies
+
+What comes into your build when you depend on KMIPKit, why each piece is
+there, and how to check it yourself. Every number on this page comes from a
+command you can run in a clone; the numbers are those of `Cargo.lock` at
+the time of writing.
+
+## In short
+
+| Question | Answer |
+|---|---|
+| How many crates does the Rust library bring? | 19 on Linux: 4 chosen, 15 that those bring. 14 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more. |
+| And the native library every other language loads? | The same 25, and nothing else. |
+| What does each binding add? | Nothing beyond its language's standard library. |
+| What native code? | The system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. KMIPKit does not carry a copy. |
+| Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
+| Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. |
+| Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. |
+| Are there prebuilt binaries? | No. Nothing is published; you build from source. So there are no signatures, no SBOM and no provenance attestations either. |
+
+## The dependency tree
+
+```bash
+cargo tree -p kmipkit -e normal --locked
+```
+
+```text
+kmipkit v0.1.0
+├── openssl v0.10.82
+│   ├── bitflags v2.13.2
+│   ├── cfg-if v1.0.5
+│   ├── foreign-types v0.3.2
+│   │   └── foreign-types-shared v0.1.1
+│   ├── libc v0.2.191
+│   ├── openssl-macros v0.1.1 (proc-macro)
+│   │   ├── proc-macro2 v1.0.107
+│   │   │   └── unicode-ident v1.0.27
+│   │   ├── quote v1.0.47
+│   │   │   └── proc-macro2 v1.0.107 (*)
+│   │   └── syn v2.0.119
+│   │       ├── proc-macro2 v1.0.107 (*)
+│   │       ├── quote v1.0.47 (*)
+│   │       └── unicode-ident v1.0.27
+│   └── openssl-sys v0.9.118
+│       └── libc v0.2.191
+├── roxmltree v0.21.2
+│   └── memchr v2.8.4
+├── serde_json v1.0.157
+│   ├── itoa v1.0.19
+│   ├── memchr v2.8.4
+│   ├── serde_core v1.0.229
+│   └── zmij v1.0.23
+└── zeroize v1.9.2
+```
+
+### The four that were chosen
+
+| Crate | What KMIPKit uses it for | Why this one | What it brings |
+|---|---|---|---|
+| [`openssl`](https://crates.io/crates/openssl) | TLS; reading certificates, keys and PKCS#12 archives; comparing secrets in constant time. | The KMIP profiles require TLS 1.2 cipher suites that rustls does not implement ([decision 0008](../decisions/0008-tls-with-openssl.md)). It is the Rust interface to the system's OpenSSL. | `openssl-sys` (the C declarations), `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `libc`; and `openssl-macros`, a procedural macro, with `proc-macro2`, `quote`, `syn` and `unicode-ident`. |
+| [`roxmltree`](https://crates.io/crates/roxmltree) | Reading the XML encoding. | Read-only, small, and it refuses DTDs and never fetches external entities. XML is written by KMIPKit's own code. | `memchr` |
+| [`serde_json`](https://crates.io/crates/serde_json) | Reading the JSON encoding. | The JSON parser most Rust programs already have. JSON is written by KMIPKit's own code. | `itoa`, `memchr`, `serde_core`, `zmij` |
+| [`zeroize`](https://crates.io/crates/zeroize) | Overwriting keys, passwords and plaintext in memory before it is freed ([secrets.md](../secrets.md)). | Small, and what RustCrypto and rustls use ([decision 0011](../decisions/0011-erase-secrets-with-zeroize.md)). | Nothing. |
+
+There is no HTTP library: the HTTPS transport is a few hundred lines of
+KMIPKit's own, because KMIP needs one `POST`
+([decision 0010](../decisions/0010-https-and-text-encodings-in-the-transport.md)).
+There is no logging, serialization framework or error-handling crate.
+
+### What ends in your program, and what only runs when compiling
+
+Of the 19, five exist only while the compiler runs (`openssl-macros` and
+the four crates it is written with). They generate code and are not part of
+the binary. Leaving them out:
+
+```bash
+cargo tree -p kmipkit -e normal,no-proc-macro --locked --prefix none
+```
+
+lists the 14 that are linked: `bitflags`, `cfg-if`, `foreign-types`,
+`foreign-types-shared`, `itoa`, `libc`, `memchr`, `openssl`, `openssl-sys`,
+`roxmltree`, `serde_core`, `serde_json`, `zeroize`, `zmij`.
+
+Building also runs the build script of `openssl-sys`, which finds the
+system's OpenSSL. It uses five more crates that are never linked: `cc`,
+`find-msvc-tools`, `pkg-config`, `shlex` and `vcpkg`
+(`cargo tree -p kmipkit -e normal,build --locked` shows them).
+
+### With the asynchronous client
+
+The feature `tokio` is off by default. Turned on, it adds `tokio` (with
+only its `net`, `time`, `io-util` and `sync` parts) and `tokio-openssl`,
+which bring `bytes`, `mio`, `pin-project-lite` and `socket2`: 25 crates on
+Linux. On Windows `tokio` also brings Microsoft's `windows-sys`.
+
+```bash
+cargo tree -p kmipkit -e normal --locked --features tokio
+```
+
+### The native library of C, Java, Python and Go
+
+`kmipkit-ffi` (the library `kmipkit_c`) depends on `kmipkit` with the
+asynchronous client, and on `tokio` and `zeroize`, which are already there:
+the same 25 crates.
+
+```bash
+cargo tree -p kmipkit-ffi -e normal --locked
+```
+
+Built without its `async` feature
+(`cargo build -p kmipkit-ffi --no-default-features`) it is the 19 of the
+first tree.
+
+### What is in `Cargo.lock` and not in the library
+
+`Cargo.lock` lists 74 packages: the 5 of this workspace and 69 from
+crates.io. More than the trees above, because it also holds:
+
+- **the repository's tooling**, `crates/xtask`: `zip`, `sha2` and what they
+  bring, to read the OASIS documents and generate code. Its output is
+  committed, so building the library never runs it, and the library has no
+  build script of its own;
+- **what only tests use**: `tokio`'s runtime and macros;
+- **what only other systems use**: `windows-sys`, `wasi`.
+
+None of these is a dependency of a program that uses KMIPKit. The fuzzers
+are a separate project with their own `fuzz/Cargo.lock`.
+
+## What each binding adds
+
+Nothing outside the standard library of its language, at run time. This is
+a rule of the project ([decision 0020](../decisions/0020-the-bindings.md)),
+and each manifest shows it:
+
+| Binding | Calls C with | Run-time dependencies | Where to look | Only to build or test |
+|---|---|---|---|---|
+| Java | `java.lang.foreign` (Java 22), no JNI | None | [`bindings/java/pom.xml`](../../bindings/java/pom.xml): one `<dependency>`, JUnit, with scope `test` | Maven and its standard plugins; JUnit |
+| Python | `ctypes` | None | [`bindings/python/pyproject.toml`](../../bindings/python/pyproject.toml): `dependencies = []` | `hatchling` to build a wheel; `pytest`, `ruff`, `mypy` |
+| Go | cgo | None | [`bindings/go/go.mod`](../../bindings/go/go.mod): no `require`, and no `go.sum` | A C compiler, as all cgo needs |
+
+For Go, `go list -m all` in `bindings/go` prints one line, the module
+itself.
+
+What every binding does need is the native library, `kmipkit_c`, at run
+time, and through it the system's OpenSSL. That is one shared library you
+build ([below](#building-from-source-and-checking-what-you-built)), not a
+download.
+
+## Native code
+
+| | |
+|---|---|
+| OpenSSL | Linked dynamically: `ldd target/debug/libkmipkit_c.so` shows `libssl.so.3` and `libcrypto.so.3` of the system. Its patches are your system's, not KMIPKit's to ship. The `vendored` option of the `openssl` crate, which compiles a copy, is not used. |
+| C in this repository | No C is compiled into the library. The C here is examples, tests and the verification program; the Go binding has about a hundred lines of C glue that cgo compiles (`bindings/go/shim.c`). |
+| The headers | `crates/kmipkit-ffi/include/*.h` are generated from the Rust source, and CI fails if they are not what it generates (`cargo xtask ffi --check`). |
+
+## The policy, and who enforces it
+
+[`deny.toml`](../../deny.toml) says what a dependency must be, and
+[`dependencies.yml`](../../.github/workflows/dependencies.yml) runs
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with it on every
+push, every pull request and every day:
+
+| Rule | Setting |
+|---|---|
+| No known vulnerability, no unmaintained crate | `[advisories]`, with an empty list of exceptions |
+| Only licences that keep the library Apache-2.0 | `[licenses] allow = ["Apache-2.0", "MIT", "Unicode-3.0", "Zlib"]` ([licensing](licensing.md)) |
+| Crates from crates.io and nowhere else | `[sources] unknown-registry = "deny"`, `unknown-git = "deny"` |
+| No `*` version | `[bans] wildcards = "deny"` |
+| Two versions of one crate | A warning, not an error |
+
+It checks the workspace with every feature, and the fuzzers apart. With
+cargo-deny installed, `cargo deny check` runs the same locally.
+
+The workflows themselves follow rules too: every action is named by its
+commit, not by a tag that can move; jobs have the least permissions they
+need; no workflow uses a secret; cargo always runs with `--locked`
+([security](security.md#what-ci-checks)).
+
+## Building from source and checking what you built
+
+There is nothing to download but the source, so "verifying the artifact"
+is building it:
+
+```bash
+git clone https://github.com/NeverWe1come/KMIPKit-Final
+cd KMIPKit-Final
+git rev-parse HEAD
+```
+
+Record that commit: it is the version you reviewed. Then, with the
+dependencies exactly as locked:
+
+```bash
+cargo build --release --locked -p kmipkit-ffi
+```
+
+leaves `libkmipkit_c.so` (or `.dylib`, or `kmipkit_c.dll`) and
+`libkmipkit_c.a` in `target/release/`. A Rust program needs no such step:
+it depends on `crates/kmipkit` by path and cargo builds it with the
+program.
+
+What you can check on that tree:
+
+| Check | Command |
+|---|---|
+| The tests pass on your system | `cargo test --workspace --locked` |
+| The generated code is what the tables generate | `cargo xtask codegen --check` |
+| The C headers are what the Rust source generates | `cargo xtask ffi --check` |
+| No protocol number is typed by hand, and the other rules of the repository | `cargo xtask check` |
+| The tables come from the OASIS documents | `spec/sources.csv` has the SHA-256 of each specification file they were extracted from ([codegen.md](../codegen.md)) |
+| The dependency policy holds | `cargo deny check` (needs cargo-deny) |
+| The licence of every crate | `cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"` |
+
+To review or mirror the dependencies offline, `cargo vendor --locked`
+copies the source of every crate of `Cargo.lock` into `vendor/`.
+
+## What does not exist
+
+- **Published packages.** No crate on crates.io, no artifact on Maven
+  Central, no wheel on PyPI, no tagged Go module.
+- **Releases, and anything attached to one.** No tags, no signed
+  artifacts, no checksums, no SBOM, no SLSA provenance. Commits are not
+  signed as a rule (`git log --format=%G?` shows it).
+- **Reproducible-build verification.** Nobody has checked that two builds
+  of the same commit give the same bytes.
+- **Independent review of the dependencies.** No `cargo vet` or `cargo
+  crev` audits; the check is cargo-deny's advisories and licences.
+- **Automated dependency updates.** No Dependabot or Renovate: the lock
+  file and the pinned actions are updated by hand. The daily cargo-deny
+  run says when an update is needed for security.
+- **A check of the bindings' build tools.** cargo-deny covers Rust.
+  Maven's plugins, `hatchling` and the test tools of each binding are
+  pinned or bounded in their manifests and not audited by a job.
+
+If your process needs an SBOM today, generate it from the lock file with
+your own tool (for example CycloneDX's cargo plugin); it will list the
+crates of this page.

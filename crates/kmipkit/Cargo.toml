@@ -1,7 +1,7 @@
 [package]
 name = "kmipkit"
 description = "A KMIP 2.0, 2.1 and 3.0 client library with a high-level, fluent API."
-readme = "../../README.md"
+readme = "README.md"
 keywords = ["kmip", "key-management", "kms", "cryptography"]
 categories = ["cryptography", "network-programming"]
 version.workspace = true

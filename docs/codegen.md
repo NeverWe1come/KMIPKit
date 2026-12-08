@@ -2,7 +2,11 @@
 
 Protocol numbers (tags, enumeration values and mask bits) are never typed by
 hand ([decision 0005](decisions/0005-no-hardcoded-protocol-constants.md)).
-They are extracted from the OASIS specification and turned into Rust.
+They are extracted from the OASIS specification and turned into Rust, and
+from there into C, Java, Python and Go: one source for every language.
+
+Everything here is run with `cargo xtask <command>`, the repository's own
+tool (`crates/xtask`); `cargo xtask help` lists the commands.
 
 ## Pipeline
 
@@ -15,7 +19,18 @@ spec/corrections.csv                             committed; written by hand
    │  cargo xtask codegen
    ▼
 crates/kmipkit/src/spec/generated/{tags,enumerations,masks}.rs   committed; never edited
+   │  cargo xtask ffi          (with the Rust source of the payloads)
+   ▼
+crates/kmipkit-ffi/include/*.h, src/generated.rs                 committed; never edited
+   │  cargo xtask java | python | go
+   ▼
+the generated part of each binding                               committed; never edited
 ```
+
+Generated files are committed, so building the library runs no generator:
+a build needs only the compiler. Every generator has `--check`, which
+fails when a committed file is not what its sources generate; CI runs them
+all.
 
 | Command | When to run it |
 |---|---|
@@ -23,6 +38,7 @@ crates/kmipkit/src/spec/generated/{tags,enumerations,masks}.rs   committed; neve
 | `cargo xtask codegen` | After changing anything in `spec/` or in the generator. |
 | `cargo xtask codegen --check` | Run by CI: fails if the committed generated code is out of date. |
 | `cargo xtask ffi` | Generates the C ABI of the operations and the C headers, constants included, from the Rust source and these tables ([c-abi.md](c-abi.md#how-it-is-made)). `--check` is run by CI. |
+| `cargo xtask java`, `python`, `go` | Generate the requests, responses and constants of each binding from the C headers and these tables ([java.md](java.md), [python.md](python.md), [go.md](go.md)). Run the three after `cargo xtask ffi`. `--check` is run by CI. |
 
 ## Step 1: extraction
 

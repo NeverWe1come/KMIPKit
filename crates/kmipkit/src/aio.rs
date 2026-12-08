@@ -1,9 +1,13 @@
-//! The asynchronous client, on the tokio runtime. Needs the feature
-//! `tokio`:
+//! The asynchronous client, on the tokio runtime.
+//!
+//! It needs the feature `tokio`:
 //!
 //! ```toml
-//! kmipkit = { version = "0.1", features = ["tokio"] }
+//! kmipkit = { path = "../KMIPKit-Final/crates/kmipkit", features = ["tokio"] }
 //! ```
+//!
+//! (The crate is not on crates.io yet, so it is used from a clone of the
+//! repository.)
 //!
 //! It is the client of [`client`](crate::client) with `.await` after
 //! `send()`, and nothing else changes: the same builder and options, the

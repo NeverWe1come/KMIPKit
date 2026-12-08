@@ -1,0 +1,215 @@
+# Adopting it: scope, fit, and how to leave
+
+For whoever decides whether KMIPKit goes into a product: what it covers,
+when it is the wrong choice, what it costs to learn, how to keep it behind
+an interface of your own, and what leaving it involves.
+
+## What it is, and what it is not
+
+The scope was decided at the start and has not moved
+([decision 0002](../decisions/0002-scope.md)):
+
+| In scope | |
+|---|---|
+| A KMIP **client** | Every client-to-server operation of the specification, and answering every server-to-client one. |
+| KMIP **2.0, 2.1 and 3.0** | One code base; the version is agreed with the server. 3.0 follows the OASIS draft. |
+| **TTLV, JSON and XML**, over **TLS** and **HTTPS** | Every combination. |
+| A **high-level interface** | An application does not need to know a tag, TTLV or a batch item. The lower layers are public too, for who needs them. |
+| **Rust, C, Java, Python, Go** | One implementation, in Rust; the others call it. |
+
+| Out of scope | |
+|---|---|
+| A KMIP **server**, a proxy, a gateway | The repository has a small server for its own tests. It is not a product. |
+| **KMIP 1.x** | Not written, not read. A server that only speaks 1.x cannot be used. |
+| **Cryptography on the client** | It asks the server to encrypt or sign; it does not do it locally. It has no cipher of its own ([licensing](licensing.md#cryptography-for-an-export-or-compliance-review)). |
+| **A key store, a cache, a policy engine** | It keeps no state between calls except connections. What to do with a key once fetched is the application's. |
+| **The non-KMIP interfaces of a product** | A vendor's own REST API is not KMIP. What a vendor adds *inside* KMIP is covered ([vendors.md](../vendors.md)). |
+
+No claim of conformance to a named KMIP profile is made. The library reads
+and writes every message of the 609 OASIS test cases, with the exceptions
+listed one by one in [testing.md](../testing.md#known-deviations); that is
+evidence, not a certificate.
+
+## When not to use it
+
+- **You need something released and supported today.** There is no
+  release, no package in a registry and one maintainer
+  ([governance](governance.md)). If your policy needs a supplier, a
+  contract or a stable branch, this is not it yet.
+- **Your server speaks only KMIP 1.x.**
+- **You cannot have OpenSSL.** TLS is OpenSSL's, by decision
+  ([0008](../decisions/0008-tls-with-openssl.md)): the cipher suites the
+  KMIP profiles require are not in rustls. A build with another TLS
+  library does not exist.
+- **You need a FIPS-validated client stack with papers.** The library
+  uses the OpenSSL of the system and has not been tested with its FIPS
+  provider.
+- **Your key manager is not a KMIP server.** The key services of the large
+  cloud providers have their own protocols and SDKs. KMIP is for servers
+  that implement it: many HSMs and on-premises key managers.
+- **Your server's vendor gives you a client it supports**, and you use
+  nothing else. The vendor's client will follow that server's quirks
+  first; KMIPKit follows the standard first.
+- **Your platform is not among the tested ones** and you cannot test it
+  yourself ([platforms](../platforms.md#what-is-not-tested)).
+- **Your Java is older than 22**, your Python older than 3.10 or your Go
+  older than 1.24.
+- **You only need to read one key once.** A dependency with a native
+  library is a lot for that; your server's command-line tool may do.
+
+And when it fits: you talk to a KMIP 2.x or 3.0 server, perhaps to more
+than one product, from one or several of these five languages; you want
+the standard's behaviour by default and a written record of where a server
+departs from it; and you can build from source.
+
+## Does it duplicate something you have?
+
+It replaces a KMIP client, not a TLS stack or a cryptographic library:
+
+- If your product already links OpenSSL, KMIPKit uses that same OpenSSL;
+  it does not bring a second TLS implementation.
+- If your product is rustls-only, KMIPKit adds OpenSSL to it. That is the
+  cost of the decision above.
+- It brings no HTTP client, no async runtime unless you ask for one
+  (`tokio`, optional), no logging framework and no serialization framework
+  ([the dependency tree](supply-chain.md#the-dependency-tree)).
+- In Java, Python and Go it adds one native library and no package.
+
+## One core under every language
+
+```mermaid
+flowchart TD
+    R["Rust program"] --> K
+    C["C or C++ program"] --> F
+    J["Java (FFM)"] --> F
+    P["Python (ctypes)"] --> F
+    G["Go (cgo)"] --> F
+    F["kmipkit_c: the C ABI<br/>no behaviour of its own"] --> K
+    K["kmipkit: the Rust library"] --> O["OpenSSL (the system's)"]
+    O --> S[("KMIP server")]
+```
+
+A request written in Go and one written in Rust are encoded, sent and
+checked by the same code. So a behaviour is fixed once, a difference with a
+server is found once, and the five verification programs must give the
+same report for the same server
+([architecture](../architecture.md), [decision 0020](../decisions/0020-the-bindings.md)).
+The cost: every language needs the native library, and through it OpenSSL,
+on the machine where it runs.
+
+## What it costs to learn
+
+- **One shape.** Every operation is a call that takes what the operation
+  needs and is sent: in Rust, `client.create_aes_key(256).name("k").send()`.
+  The other languages have a request and a response per operation, with the
+  same names.
+- **One page to start** in each language, from a program that runs, and a
+  program per task to copy from (connecting, the life of a key, encrypting,
+  signing, wrapping, certificates, pools, diagnostics):
+  [Rust](../rust.md), [C](../c-abi.md), [Java](../java.md),
+  [Python](../python.md), [Go](../go.md).
+- **KMIP itself** is the larger part of what there is to learn: what an
+  object's state allows, which attributes a server sets. [What KMIP
+  is](../kmip.md) and the [glossary](../glossary.md) are the start; the
+  rest is your server's documentation, and what it really does can be
+  measured ([`verifications/`](../../verifications/README.md)).
+- **When something fails**, the error has a kind, and usually a hint that
+  says what to check ([diagnostics.md](../diagnostics.md)).
+
+## Keeping it behind an interface of your own
+
+An application usually needs a handful of things from a key manager.
+Declare those in your own words and let one type be the only place that
+names KMIPKit:
+
+```rust
+use kmipkit::{Client, Error};
+
+/// What this application needs from a key manager.
+trait KeyService {
+    /// Makes a 256-bit key with this name; returns its identifier.
+    fn new_key(&mut self, name: &str) -> Result<String, ServiceError>;
+    /// The bytes of a key.
+    fn key_bytes(&mut self, id: &str) -> Result<Vec<u8>, ServiceError>;
+    /// Removes a key.
+    fn destroy_key(&mut self, id: &str) -> Result<(), ServiceError>;
+}
+
+/// The application's own error: what it decides by, not the library's type.
+enum ServiceError {
+    /// Nothing reached the server: asking again is safe.
+    NotSent(String),
+    /// Anything else.
+    Failed(String),
+}
+
+impl From<Error> for ServiceError {
+    fn from(error: Error) -> ServiceError {
+        if error.kind().nothing_was_sent() {
+            ServiceError::NotSent(error.to_string())
+        } else {
+            ServiceError::Failed(error.to_string())
+        }
+    }
+}
+
+/// The only type that knows KMIPKit.
+struct KmipKeys(Client);
+
+impl KeyService for KmipKeys {
+    fn new_key(&mut self, name: &str) -> Result<String, ServiceError> {
+        let created = self.0.create_aes_key(256).name(name).send()?;
+        Ok(created.unique_identifier.to_string())
+    }
+
+    fn key_bytes(&mut self, id: &str) -> Result<Vec<u8>, ServiceError> {
+        let got = self.0.get(id).send()?;
+        match got.object.key_bytes() {
+            Some(bytes) => Ok(bytes.to_vec()),
+            None => Err(ServiceError::Failed("not a key in bytes".into())),
+        }
+    }
+
+    fn destroy_key(&mut self, id: &str) -> Result<(), ServiceError> {
+        self.0.destroy(id).send()?;
+        Ok(())
+    }
+}
+```
+
+What makes this easy with KMIPKit:
+
+- **Identifiers are text**, the server's own. Nothing of the library is
+  stored with your data.
+- **Keys and data come out as bytes.** (`to_vec()` above makes a copy that
+  is yours to erase; see [secrets.md](../secrets.md).)
+- **Errors reduce to a number**: twelve kinds, the same in every language
+  ([diagnostics.md](../diagnostics.md#0-the-kind-of-error)).
+- **A client is a plain value**, or a pool that lends one. No global
+  state, no initialisation call, no background thread unless you use the
+  asynchronous pool from C or a binding.
+
+The same wrapper in the other languages is a class or a struct around
+their `Client`; their guides show the calls.
+
+A wrapper also gives you the place to test without a server: implement
+your interface in memory. If you want the real client against a fake
+server instead, `Client::over(transport, version)` takes any transport,
+which is how the library's own tests run.
+
+## Leaving
+
+What you would have to change, and what you would not:
+
+| | |
+|---|---|
+| **Your keys** | Nothing. They are in the server, as standard KMIP objects with standard attributes. Any other KMIP client, or the server's own tools, reads them. KMIPKit adds no attribute or naming scheme of its own. |
+| **Your stored identifiers** | Nothing. They are the server's *Unique Identifiers*, as text. |
+| **Your code** | The type behind your interface, if you made one; otherwise every place that calls the library. The calls map one to one to KMIP operations, so they translate to any client that has them. |
+| **Options you turned on for a server** (`EnumerationNames`, `UnreadableAttributes`, vendor tables) | They compensate for what your server does differently from the standard. Another client will meet the same server: the report of what it does differently ([`docs/interop/`](../interop/README.md), or your own run of the verification) is what you take with you. |
+| **Your build** | Remove the native library and, if nothing else uses it, OpenSSL. |
+| **Data formats, files, services** | None to migrate. The library writes no file and runs no service. |
+
+And the other way of leaving, if the project stops: the licence lets you
+keep the code and change it, and the repository has everything needed to
+do so ([governance](governance.md#who-maintains-it)).

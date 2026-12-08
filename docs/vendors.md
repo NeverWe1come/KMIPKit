@@ -6,6 +6,12 @@ the standard, with one difference that everything else follows from: **two
 vendors may use the same number for different things**, so a vendor's items
 are never merged with the specification's or with another vendor's.
 
+A program that uses only what KMIP defines needs nothing of this page: no
+setting, no import. The page is for a program that uses what one product
+adds. To use it, read [Sending](#sending), [Receiving](#receiving) and
+[What is included](#what-is-included); the rest is how it is built and how
+to add a vendor.
+
 ```
 spec/              →  kmipkit::spec               the standard
 vendors/cosmian/   →  kmipkit::vendors::cosmian   what Cosmian KMS adds
@@ -124,7 +130,7 @@ functions are `json::encode_naming` / `decode_naming` and the same in `xml`.
 
 ## The tables
 
-`vendors/<vendor>/` has three CSV files, described in
+For whoever adds or changes a vendor. `vendors/<vendor>/` has three CSV files, described in
 [`vendors/README.md`](../vendors/README.md). `cargo xtask codegen` generates
 `crates/kmipkit/src/vendors/generated/<vendor>.rs` from them, and
 `cargo xtask codegen --check` (run by CI) fails if it is out of date. The

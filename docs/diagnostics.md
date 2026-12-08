@@ -1,27 +1,45 @@
 # Diagnostics: finding out why something does not work
 
-Four tools, from the cheapest to the most detailed.
-`crates/kmipkit/examples/diagnostics.rs` uses all of them.
+Five tools, from the cheapest to the most detailed. They are the same in
+every language; the code here is Rust.
+[`crates/kmipkit/examples/diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs)
+uses them.
+
+| To find out | Use |
+|---|---|
+| What sort of failure it is, and what a program should do | [The kind of error](#0-the-kind-of-error) |
+| What may fix it | [The error's hint](#1-the-errors-hint) |
+| Whether a request is valid, and what would be sent, without a server | [Checking and seeing a request](#2-checking-and-seeing-a-request-before-sending-it) |
+| What was sent and what came back | [A trace](#3-a-trace-of-every-exchange) |
+| The exact bytes the server sent | [The message as it arrived](#4-the-message-as-it-arrived) |
+
+The errors met first when starting, with what each looks like and its cure,
+are in [troubleshooting](rust/troubleshooting.md).
 
 ## 0. The kind of error
 
 `Error::kind()` says which of twelve kinds a failure is: what a program
 decides by before, or instead of, looking inside the error.
 
-| Number | `ErrorKind` | What happened | Was anything sent? |
-|---|---|---|---|
-| 1 | `Configuration` | A setting cannot be used: an unreadable certificate, a refused cipher list. | No. |
-| 2 | `Connection` | The connection could not be opened, or was lost. | Perhaps. |
-| 3 | `Timeout` | The server did not answer in the time allowed. | Perhaps. |
-| 4 | `Tls` | The TLS handshake failed. | No. |
-| 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, or uses what the declared product lacks. | No. |
-| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. |
-| 7 | `Server` | The server refused or failed: `Error::Server` has its *Result Reason* and message. | Yes. |
-| 8 | `Pending` | The server is doing it asynchronously: ask later (`Client::poll`). | Yes. |
-| 9 | `NotPerformed` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. |
-| 10 | `PoolTimeout` | Every connection of the pool was in use for too long. | No. |
-| 11 | `NoCommonVersion` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. |
-| 12 | `Http` | The HTTPS request was not answered with a KMIP message: a status other than 200. | Perhaps. |
+| Number | `ErrorKind` | What happened | Was anything sent? | What to do |
+|---|---|---|---|---|
+| 1 | `Configuration` | A setting cannot be used: an unreadable certificate, a refused cipher list. | No. | Fix the setting; trying again changes nothing. |
+| 2 | `Connection` | The connection could not be opened, or was lost. | Perhaps. | The server or the network may be down: try later. If the request changes something, find out whether it was done before sending it again. |
+| 3 | `Timeout` | The server did not answer in the time allowed. | Perhaps. | As for `Connection`. If it is the first request ever, check the port and the transport. |
+| 4 | `Tls` | The TLS handshake failed. | No. | Check the certificates and the name of the server. |
+| 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, or uses what the declared product lacks. | No. | Change the request: it is a mistake of the program, or a server older than it was written for. |
+| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. | Look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server). |
+| 7 | `Server` | The server refused or failed: `Error::Server` has its *Result Reason* and message. | Yes. | Read the reason: it says whether the request, the object's state or the user's rights are at fault. |
+| 8 | `Pending` | The server is doing it asynchronously: ask later (`Client::poll`). | Yes. | Not a failure. Keep the value in the error and poll. |
+| 9 | `NotPerformed` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. | Deal with the request that failed; this one can be sent again. |
+| 10 | `PoolTimeout` | Every connection of the pool was in use for too long. | No. | A larger pool, a longer wait, or clients given back sooner. |
+| 11 | `NoCommonVersion` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. | The server is KMIP 1.x, or the client was limited to versions it lacks. |
+| 12 | `Http` | The HTTPS request was not answered with a KMIP message: a status other than 200. | Perhaps. | Check the path and the port; a proxy or a gateway may have answered instead of the server. |
+
+"Perhaps" is the case that needs care: the request may have reached the
+server and been performed. The library never sends such a request again by
+itself unless it only reads
+([what is sent again](connections.md#what-is-sent-again-and-what-is-not)).
 
 ```rust
 use kmipkit::ErrorKind;
@@ -57,8 +75,8 @@ if let Err(error) = client.get(&id).send() {
 ```
 
 ```text
-error: TLS handshake failed: ... unable to get local issuer certificate
-hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, ...
+error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
 ```
 
 A hint is advice for whoever writes the program: it is not part of
@@ -69,10 +87,6 @@ does not read KMIP's enumeration names (`EnumerationNames::Hexadecimal`),
 and a response with attributes that are not as KMIP defines them
 (`Error::UnreadableAttributes`, which names them, and
 `UnreadableAttributes::Keep`).
-
-When you add an error or meet a failure whose cause took time to find, add
-its hint in `Error::hint` (`client/mod.rs`) and a line to
-`errors_say_what_may_fix_them` (`tests/client_calls.rs`).
 
 ## 2. Checking and seeing a request before sending it
 
@@ -157,3 +171,12 @@ dropped ([secrets.md](secrets.md)).
 For a response the library refuses to read, the trace shows it (it is
 traced before it is interpreted), and `kmipkit::codec::xml::encode` of a
 tree gives the standard XML form with everything in it.
+
+## For contributors
+
+When you add an error or meet a failure whose cause took time to find, add
+its hint in `Error::hint` (`client/mod.rs`) and a line to
+`errors_say_what_may_fix_them` (`tests/client_calls.rs`).
+
+The numbers of the kinds are held by a test in `client/kind.rs`; a new kind
+is added at the end, there and in the table above.

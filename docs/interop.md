@@ -1,4 +1,34 @@
-# Interoperability testing
+# Interoperability: real servers
+
+A KMIP server implements the part of the standard it needs, and not always
+as the standard says. This page is about meeting real ones:
+
+- [Standard first, flexible on request](#standard-first-flexible-on-request):
+  what the library does when a server is not strict.
+- [Quick tests against a real server](#quick-tests-against-a-real-server):
+  six tests of the library, a minute.
+- [Verifying a server completely](#verifying-a-server-completely): some
+  540 checks and a report.
+- [Servers tested](#servers-tested): the record. One so far, Cosmian KMS
+  5.30.0.
+- [Marking code written for a server](#marking-code-written-for-a-server):
+  the `INTEROP` note.
+
+## Standard first, flexible on request
+
+The library does what KMIP says, and only that, unless it is told otherwise.
+What a server needs beyond that is an option, off by default, never a change
+of the default:
+
+| Option (`Client::builder`) | Default: the standard | The alternative | For |
+|---|---|---|---|
+| `.enumeration_names(EnumerationNames::...)` | `ByName`: `"SHA_256"`, the form of KMIP's examples and test cases. | `Hexadecimal`: `"0x00000006"`, the other form the Profiles define (2.1 §5.4.1.6.7, §5.5.1.6.7). | A server that does not read every name in JSON or XML. |
+| `.unreadable_attributes(UnreadableAttributes::...)` | `Fail`: a response with an attribute that is not as KMIP defines it is not read. | `Keep`: the response is read without those attributes, which stay, as they arrived, in its `unread_attributes` field. | A server whose attributes are not all as KMIP defines them. |
+| `.extension_names(ExtensionNames::...)` | `Hexadecimal`: a vendor's items have no name in KMIP. | `ByName`: the names of the declared vendors ([vendors.md](vendors.md)). | A product that only reads its own items by name. |
+
+Reading always accepts both forms of an enumeration, whatever the option says.
+
+## Quick tests against a real server
 
 `crates/kmipkit/tests/interop.rs` runs the client against a real KMIP server.
 The tests are ignored by default (CI has no server); they run when asked for,
@@ -32,7 +62,7 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `CONNECTION` | `persistent` or `per-request`: whether the connection stays open between requests or one is opened and closed for each (`Connection`). | `persistent` |
 | `UNREADABLE_ATTRIBUTES` | `fail` or `keep`: what to do with an attribute of a response that is not as KMIP defines it (`UnreadableAttributes`). | `fail` |
 
-## What the tests do
+### What the tests do
 
 | Test | Operations |
 |---|---|
@@ -46,14 +76,6 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 Each test creates the objects it uses, with names starting with
 `kmipkit-interop-`, and destroys them at the end. A test that fails halfway
 may leave its object behind.
-
-## Recording results
-
-When a server is tested, add a row here with the date, the server and its
-version, the KMIP version negotiated, the transports and encodings tried, and
-what failed. A difference between a server and the specification is recorded
-as a row first; whether and where the code accommodates it is decided
-afterwards.
 
 ## Verifying a server completely
 
@@ -74,11 +96,69 @@ check that did not pass, what was sent and what came back.
 
 Every check is tried two ways: first **the standard way** (the library as it
 is by default, strictly what KMIP says), and, only if that does not pass,
-**the flexible way** (with the options below turned on). A check that passes
+**the flexible way** (with the options of
+[the section above](#standard-first-flexible-on-request) turned on). A check that passes
 either way counts as compatible, and the report says which; it fails only if
 both ways fail.
 
+The same verification exists in C, Java, Python and Go, written with each
+language's library, with the same options and the same report:
+[`verifications/`](../verifications/README.md) has them all.
+
+## Servers tested
+
+When a server is tested, a row is added here with the date, the server and
+its version, the KMIP version negotiated, the transports and encodings
+tried, and what failed. A difference between a server and the
+specification is recorded as a row first; whether and where the code
+accommodates it is decided afterwards.
+
+| Date | Server | KMIP | Transport | Result |
+|---|---|---|---|---|
+| 2026-12-07 | Cosmian KMS 5.30.0 (Docker, non-FIPS, mutual TLS) | 2.1 (negotiated), 2.0 | TTLV over TLS, port 5696 | All four tests pass. |
+| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | TTLV over HTTPS, port 9998, `/kmip` | All four tests pass. |
+| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | JSON over HTTPS, port 9998, `/kmip` | All four tests pass. |
+| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 | XML over HTTPS; JSON over TLS | Not offered by the server (HTTP 422; connection closed). |
+| 2026-12-08 | Cosmian KMS 5.30.0, its extensions (`VENDOR=cosmian`) | 2.1 | TTLV over TLS and over HTTPS | `cosmian_takes_and_gives_its_own_items` passes. |
+| 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, `EXTENSION_NAMES=names` | Passes: the server takes its structure by name and its curve name is read. |
+| 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, vendor items in hexadecimal | *Certify* refused ("the subject name is not found in the attributes"): the server does not read its own tag written `0x540001`. |
+| 2026-12-08 | Cosmian KMS 5.30.0 | 2.1 | JSON over HTTPS, `ENUMERATION_NAMES=hexadecimal`, `UNREADABLE_ATTRIBUTES=keep`, `VENDOR=cosmian`, `EXTENSION_NAMES=names` | All six tests pass, the batch with the ID Placeholder included. |
+| 2026-12-08 | Cosmian KMS 5.30.0, `CONNECTION=per-request` | 2.1 | TTLV over TLS; TTLV and JSON over HTTPS (JSON with `ENUMERATION_NAMES=hexadecimal`, `EXTENSION_NAMES=names`) | All six tests pass. |
+| 2026-12-08 | Cosmian KMS 5.30.0, the asynchronous client (`--features tokio`) | 2.0, 2.1 | TTLV over TLS (also with `CONNECTION=per-request`); TTLV and JSON over HTTPS (JSON with the flexible options) | `the_asynchronous_client_does_the_same` passes: the life of a key, a batch, and six tasks encrypting over a pool of three connections. |
+
+No other server has been tested. Utimaco ESKM is the next one intended.
+
 ### Cosmian KMS 5.30.0
+
+The server supports KMIP 1.0 to 2.1, not 3.0. What it does differently from
+the specification, and what the library does about it is in the table below.
+
+The differences were reported to Cosmian
+(<https://github.com/Cosmian/kms/issues/1674>), which accepted most of them as
+defects of the server and asked nothing of the client:
+[what Cosmian answered](interop/cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered)
+has the issue that tracks each. No release has the fixes yet (2026-12-08).
+When one does, the suite is run against it and each `INTEROP` note that is no
+longer needed gets a second `Date` line with the version that made it so; the
+code stays for as long as 5.30.0 is in use. Two differences of this table are
+not in that report: masks as numbers in JSON, and the answer to KMIP 3.0.
+
+| Difference | Handling | `INTEROP` note |
+|---|---|---|
+| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. | `client/mod.rs` |
+| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
+| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. | `spec/mod.rs` |
+| In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md). It reads the numbers. | **Option, off by default:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `codec/mod.rs` |
+| *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)). In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names and `.extension_names(ExtensionNames::ByName)` writes them. | none needed |
+| The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
+| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same option: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `codec/mod.rs` |
+| Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Option, off by default:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `client/mod.rs` |
+
+The quick tests do not exercise key pairs, signatures, MAC, certificates,
+attribute changes, *Export*/*Import*, *Re-key* or split keys against this
+server; the complete verification does.
+
+#### The complete verification
 
 The documents of a verified server are kept in `docs/interop/`:
 
@@ -103,10 +183,11 @@ cargo run -p kmipkit-verify -- --host localhost \
 ```
 
 The same verification in C, [`verifications/c`](../verifications/c/README.md),
-is how the C ABI is checked against a real server: `kmipkit-verify-c` takes
+is how the C ABI is checked against a real server: `kmipkit-verify-c`
+(built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
-both give the same numbers in each of the six configurations (2038 of 3216
-checks pass, 360 of them only the flexible way); the reports differ only in
+both give the same numbers in each of the six configurations (of 3216
+checks, 2038 pass the standard way and 360 more only the flexible way); the reports differ only in
 how some notes print a value and in three messages the C ABI words as an
 unreadable response where Rust says transport error.
 
@@ -116,24 +197,6 @@ The bindings are checked the same way: [`verifications/java`](../verifications/j
 written with each binding, with the same options and report. Against Cosmian
 KMS 5.30.0 the three give the numbers of Rust and C in the six
 configurations, and the text of the C report.
-
-```bash
-cargo build -p kmipkit-ffi && make -C verifications/c
-```
-
-## Standard first, flexible on request
-
-The library does what KMIP says, and only that, unless it is told otherwise.
-What a server needs beyond that is an option, off by default, never a change
-of the default:
-
-| Option (`Client::builder`) | Default: the standard | The alternative | For |
-|---|---|---|---|
-| `.enumeration_names(EnumerationNames::...)` | `ByName`: `"SHA_256"`, the form of KMIP's examples and test cases. | `Hexadecimal`: `"0x00000006"`, the other form the Profiles define (2.1 §5.4.1.6.7, §5.5.1.6.7). | A server that does not read every name in JSON or XML. |
-| `.unreadable_attributes(UnreadableAttributes::...)` | `Fail`: a response with an attribute that is not as KMIP defines it is not read. | `Keep`: the response is read without those attributes, which stay, as they arrived, in its `unread_attributes` field. | A server whose attributes are not all as KMIP defines them. |
-| `.extension_names(ExtensionNames::...)` | `Hexadecimal`: a vendor's items have no name in KMIP. | `ByName`: the names of the declared vendors ([vendors.md](vendors.md)). | A product that only reads its own items by name. |
-
-Reading always accepts both forms of an enumeration, whatever the option says.
 
 ## Marking code written for a server
 
@@ -164,54 +227,11 @@ Rules:
 
 - The word `INTEROP` alone on the first line, so that
   `grep -rn "INTEROP" crates/` lists every accommodation in the code.
-- Every note has a row in the table of its server below, and every row that
+- Every note has a row in the table of its server
+  ([Servers tested](#servers-tested)), and every row that
   says the library does something has a note.
 - An accommodation must not change what is sent to servers that follow the
   specification in a way they could reject. If it would, it becomes an
   option instead of the default.
 - When a server version stops needing a change, the note says so (a second
   `Date` line); the code is removed when no supported version needs it.
-
-
-| Date | Server | KMIP | Transport | Result |
-|---|---|---|---|---|
-| 2026-12-07 | Cosmian KMS 5.30.0 (Docker, non-FIPS, mutual TLS) | 2.1 (negotiated), 2.0 | TTLV over TLS, port 5696 | All four tests pass. |
-| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | TTLV over HTTPS, port 9998, `/kmip` | All four tests pass. |
-| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | JSON over HTTPS, port 9998, `/kmip` | All four tests pass. |
-| 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 | XML over HTTPS; JSON over TLS | Not offered by the server (HTTP 422; connection closed). |
-| 2026-12-08 | Cosmian KMS 5.30.0, its extensions (`VENDOR=cosmian`) | 2.1 | TTLV over TLS and over HTTPS | `cosmian_takes_and_gives_its_own_items` passes. |
-| 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, `EXTENSION_NAMES=names` | Passes: the server takes its structure by name and its curve name is read. |
-| 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, vendor items in hexadecimal | *Certify* refused ("the subject name is not found in the attributes"): the server does not read its own tag written `0x540001`. |
-| 2026-12-08 | Cosmian KMS 5.30.0 | 2.1 | JSON over HTTPS, `ENUMERATION_NAMES=hexadecimal`, `UNREADABLE_ATTRIBUTES=keep`, `VENDOR=cosmian`, `EXTENSION_NAMES=names` | All six tests pass, the batch with the ID Placeholder included. |
-| 2026-12-08 | Cosmian KMS 5.30.0, `CONNECTION=per-request` | 2.1 | TTLV over TLS; TTLV and JSON over HTTPS (JSON with `ENUMERATION_NAMES=hexadecimal`, `EXTENSION_NAMES=names`) | All six tests pass. |
-| 2026-12-08 | Cosmian KMS 5.30.0, the asynchronous client (`--features tokio`) | 2.0, 2.1 | TTLV over TLS (also with `CONNECTION=per-request`); TTLV and JSON over HTTPS (JSON with the flexible options) | `the_asynchronous_client_does_the_same` passes: the life of a key, a batch, and six tasks encrypting over a pool of three connections. |
-| | Utimaco ESKM | | | not tested yet |
-
-### Cosmian KMS 5.30.0
-
-The server supports KMIP 1.0 to 2.1, not 3.0. What it does differently from
-the specification, and what the library does about it is in the table below.
-
-The differences were reported to Cosmian
-(<https://github.com/Cosmian/kms/issues/1674>), which accepted most of them as
-defects of the server and asked nothing of the client:
-[what Cosmian answered](interop/cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered)
-has the issue that tracks each. No release has the fixes yet (2026-12-08).
-When one does, the suite is run against it and each `INTEROP` note that is no
-longer needed gets a second `Date` line with the version that made it so; the
-code stays for as long as 5.30.0 is in use. Two differences of this table are
-not in that report: masks as numbers in JSON, and the answer to KMIP 3.0.
-
-| Difference | Handling | `INTEROP` note |
-|---|---|---|
-| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. | `client/mod.rs` |
-| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
-| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. | `spec/mod.rs` |
-| In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md). It reads the numbers. | **Option, off by default:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `codec/mod.rs` |
-| *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)). In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names and `.extension_names(ExtensionNames::ByName)` writes them. | none needed |
-| The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
-| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same option: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `codec/mod.rs` |
-| Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Option, off by default:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `client/mod.rs` |
-
-Not exercised yet against this server: key pairs, signatures, MAC,
-certificates, attribute changes, *Export*/*Import*, *Re-key*, split keys.

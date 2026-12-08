@@ -1,31 +1,163 @@
-//! # KMIPKit
+//! A client for KMIP, the OASIS Key Management Interoperability Protocol:
+//! the protocol that key management servers and HSM front ends speak. A
+//! program uses it to have a server create, store, hand out and use keys,
+//! certificates and secrets, without writing the protocol: no tags, no TTLV,
+//! no batch items.
 //!
-//! A client library for the OASIS Key Management Interoperability Protocol
-//! (KMIP), versions 2.0, 2.1 and 3.0.
+//! ```no_run
+//! use kmipkit::Client;
+//! use kmipkit::spec::CryptographicUsageMask;
+//! use kmipkit::transport::tls::TlsConfig;
 //!
-//! KMIPKit is designed so that applications can talk to a KMIP server without
-//! knowing the protocol's internals: no tags, no TTLV, no batch items. Those
-//! layers exist and are documented, but the public entry point is a typed,
-//! fluent client.
+//! // Whom to trust, and who the client is.
+//! let tls = TlsConfig::new()
+//!     .ca_file("ca.pem")
+//!     .identity_files("client.pem", "client.key");
+//! let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
 //!
-//! **Status:** early development. Every operation of the specification works
-//! over TLS and HTTPS, in TTLV, JSON and XML; see `docs/architecture.md` for
-//! the module layout and build order. Start at [`Client`].
+//! // The server makes the key and keeps it.
+//! let key = client
+//!     .create_aes_key(256)
+//!     .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+//!     .send()?
+//!     .unique_identifier;
+//! client.activate(&key).send()?;
 //!
-//! ## Modules
+//! // The server encrypts with it.
+//! let encrypted = client.encrypt(&key, b"the data to protect").send()?;
+//! # let _ = encrypted;
+//! # Ok::<(), kmipkit::Error>(())
+//! ```
 //!
-//! - [`version`]: the supported KMIP versions and version sets.
-//! - [`spec`]: tags, enumerations and bit masks generated from the
-//!   specification.
-//! - [`ttlv`]: the TTLV tree and its binary encoder and decoder.
-//! - [`codec`]: the XML and JSON encodings of the same tree.
-//! - [`protocol`]: the typed model of KMIP: messages, attributes, objects and
-//!   operations.
-//! - [`transport`]: moving encoded messages to a server (TLS and HTTPS).
-//! - [`client`]: the fluent client applications use.
-//! - `aio`: the same client without blocking, on tokio (feature `tokio`).
-//! - [`s2c`]: answering the requests a server sends to a client.
-//! - [`secret`]: values that are erased from memory when dropped.
+//! | | |
+//! |---|---|
+//! | KMIP | 2.0, 2.1 and 3.0 (3.0 is a draft at OASIS); not 1.x. The version is agreed with the server when connecting. |
+//! | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS is OpenSSL's. |
+//! | Clients | Blocking ([`Client`]) and, with the feature `tokio`, asynchronous (`kmipkit::aio`). |
+//! | It is not | A KMIP server or a proxy, nor a cryptography library: the server makes and uses the keys. |
+//! | State | Version 0.1.0, not released: the interface may change. |
+//!
+//! The crate is not on crates.io yet. Clone the repository and depend on
+//! it by path (a cargo `git` dependency does not work with it today: see
+//! [install](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust.md#install)):
+//!
+//! ```toml
+//! [dependencies]
+//! kmipkit = { path = "../KMIPKit-Final/crates/kmipkit" }
+//! ```
+//!
+//! # How every call is shaped
+//!
+//! 1. [`Client::builder`] takes the server's name and returns a
+//!    [`ClientBuilder`](client::ClientBuilder), where everything about the
+//!    connection is said once: TLS
+//!    ([`TlsConfig`](transport::tls::TlsConfig)), timeouts, retries. Its
+//!    `connect()` gives a [`Client`]: one connection.
+//! 2. A method of [`Client`] for each operation (`create_aes_key`, `get`,
+//!    `locate`, `encrypt`, `sign`...) starts a [`Call`](client::Call).
+//!    Nothing is sent yet.
+//! 3. More methods refine the request: `.name("backups")`,
+//!    `.extractable(false)`. Those that set attributes come from the trait
+//!    [`WithAttributes`](client::WithAttributes), which must be in scope.
+//! 4. [`send`](client::Call::send) exchanges it and returns the response of
+//!    that operation, a type of [`protocol::operations`] with the fields the
+//!    specification gives it.
+//!
+//! When it fails, the [`Error`] says what happened, its
+//! [`hint`](Error::hint) what may fix it, and its [`kind`](Error::kind)
+//! which of twelve kinds it is: what a program decides by.
+//!
+//! ```no_run
+//! # use kmipkit::Client;
+//! # fn example(client: &mut Client) {
+//! if let Err(error) = client.get("an-identifier").send() {
+//!     eprintln!("error: {error}");
+//!     if let Some(hint) = error.hint() {
+//!         eprintln!("hint: {hint}");
+//!     }
+//!     if error.kind().nothing_was_sent() {
+//!         // Safe to try again: the request never left.
+//!     }
+//! }
+//! # }
+//! ```
+//!
+//! # Where to look
+//!
+//! | To | Look at |
+//! |---|---|
+//! | Connect, and every setting of a connection | [`Client::builder`], [`ClientBuilder`](client::ClientBuilder), [`TlsConfig`](transport::tls::TlsConfig) |
+//! | Find the call of an operation | The methods of [`Client`] |
+//! | Set attributes on a call, or read them | [`WithAttributes`](client::WithAttributes), [`protocol::attributes`] |
+//! | Read a response, a key, a certificate | [`protocol::operations`], [`ManagedObject`](protocol::objects::ManagedObject) |
+//! | Handle an error | [`Error`], [`ErrorKind`], [`Error::hint`] |
+//! | Use the server from several threads | [`Pool`](client::Pool) |
+//! | Use it from `async` code | `kmipkit::aio`, with the feature `tokio` |
+//! | Send several requests in one message | [`Batch`](client::Batch) |
+//! | Decide what is sent again after a lost connection | [`Retry`](client::Retry) |
+//! | See what is sent and received | [`Call::preview`](client::Call::preview), [`ClientBuilder::trace`](client::ClientBuilder::trace), [`Event`](client::Event) |
+//! | Receive what a server sends (*Put*, *Notify*) | [`s2c`], [`transport::listener`] |
+//! | Use what a product adds to KMIP | [`vendors`] |
+//! | Name a tag, an enumeration value or a mask of KMIP | [`spec`] |
+//!
+//! # Features
+//!
+//! | Feature | Default | Adds |
+//! |---|---|---|
+//! | `tokio` | off | The asynchronous client, `kmipkit::aio`, on the tokio runtime, and the crates `tokio` and `tokio-openssl`. |
+//!
+//! Building needs Rust 1.94 or later and OpenSSL with its headers.
+//!
+//! # What is safe
+//!
+//! - A [`Client`] is one connection and serves one request at a time: its
+//!   calls take `&mut self`. It is `Send`. Threads share a
+//!   [`Pool`](client::Pool), which is `Send + Sync`.
+//! - There is nothing to close: dropping a client closes its connection.
+//! - A client made by the builder opens its connection again when it is
+//!   lost, and sends again only the requests that only read
+//!   ([`ClientBuilder::retry`](client::ClientBuilder::retry)).
+//! - Key material, passwords and the data of cryptographic operations are
+//!   [`Secret`]s: overwritten in memory when dropped, and printed as
+//!   `<redacted>`.
+//! - The crate has no `unsafe` code.
+//!
+//! # The layers
+//!
+//! Most programs use [`client`] and the types it returns. The layers under
+//! it are public for the programs that need them: a proxy, a test double, a
+//! tool that reads messages.
+//!
+//! | Module | What it is |
+//! |---|---|
+//! | [`client`] | The client applications use: builder, calls, batches, pool, errors, trace. |
+//! | `aio` | The same client without blocking, on tokio (feature `tokio`). |
+//! | [`s2c`] | Answering the requests a server sends to a client. |
+//! | [`vendors`] | What each vendor's product adds to KMIP, in tables of its own. |
+//! | [`protocol`] | The typed model of KMIP: messages, attributes, objects, and a request and a response type per operation. No I/O. |
+//! | [`transport`] | Moving encoded messages: TLS, HTTPS, and a listener. |
+//! | [`codec`] | The JSON and XML encodings, and messages as text without their secrets. |
+//! | [`ttlv`] | The TTLV tree and its binary encoder and decoder. |
+//! | [`spec`] | Tags, enumerations and bit masks, generated from the specification. |
+//! | [`version`] | The KMIP versions supported, and sets of them. |
+//! | [`secret`] | Values that are erased from memory when dropped. |
+//!
+//! # The guide
+//!
+//! This reference says what each item is. The guide in the repository says
+//! how to do each task, starting from programs that run:
+//!
+//! - [The Rust guide](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust.md): install, the first request, and a
+//!   guide per task.
+//! - [Examples](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/crates/kmipkit/examples/README.md): complete programs,
+//!   one per task.
+//! - [Every operation and its call](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust/operations.md).
+//! - [Every setting](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/configuration.md), its default and when to
+//!   change it.
+//! - [Errors](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust/errors.md) and
+//!   [troubleshooting](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust/troubleshooting.md).
+//! - [What is safe](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust/safety.md) and
+//!   [what is stable](https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/rust/stability.md).
 
 #[cfg(feature = "tokio")]
 pub mod aio;
@@ -40,6 +172,9 @@ pub mod ttlv;
 pub mod vendors;
 pub mod version;
 
+#[doc(inline)]
 pub use client::{Client, Error, ErrorKind};
+#[doc(inline)]
 pub use secret::Secret;
+#[doc(inline)]
 pub use version::{Version, VersionSet};

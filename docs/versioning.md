@@ -1,8 +1,71 @@
 # Handling KMIP versions
 
-KMIPKit supports KMIP **2.0**, **2.1** and **3.0** in one code base. Getting
-version handling wrong is the easiest way to make the code unreadable, so this
-document sets firm rules. The reasoning is in
+KMIPKit supports KMIP **2.0**, **2.1** and **3.0** in one code base, and a
+program written against it works with a server of any of the three. The
+first part of this page is what a program sees; the second, from
+[The model](#the-model) on, is how the library is built and the rules for
+whoever changes it. It is the same in every language; the code is Rust.
+
+KMIP 1.x is not supported. KMIP 3.0 is still a draft at OASIS, and what the
+library has of it follows the draft.
+
+## Which version a connection speaks
+
+One connection speaks one version, from its first message to its last.
+
+1. When connecting, the client asks the server which versions it speaks
+   (*Discover Versions*) and takes the first of the server's list that the
+   client also speaks. The server lists them in its order of preference,
+   newest first in practice, so that is the newest both have.
+2. If the server has none of them, connecting fails
+   (`Error::NoCommonVersion`, with the versions the server offered).
+3. When the connection is lost and opened again, it speaks the version
+   agreed the first time, without asking again. The connections of a pool
+   all speak the version the first one agreed.
+
+```rust
+use kmipkit::Version;
+
+let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
+println!("speaking KMIP {}", client.version());
+
+if client.version() >= Version::V2_1 {
+    client.ping().send()?;      // Ping exists since 2.1
+}
+```
+
+| Setting | What it does | When |
+|---|---|---|
+| `.versions([Version::V2_0, Version::V2_1])` | Agrees only on one of these. | The program must not speak one the library has. |
+| `.version(Version::V2_1)` | Speaks this one, and asks nothing. | The server does not answer *Discover Versions*. |
+
+## What a program sees of the differences
+
+Nothing, most of the time: a call is written once, and the library writes
+the message as the connection's version wants it. *Name* is a structure in
+2.x and a text in 3.0, and a batch is laid out differently in 3.0: the same
+`.name("backups")` and the same `client.batch()` produce each.
+
+What does show:
+
+| | What happens |
+|---|---|
+| An operation the version does not have (*Ping* in 2.0, *Deactivate* before 3.0) | The call fails before anything is sent: `Operation Deactivate does not exist in KMIP 2.1`. [Every call](rust/operations.md) says which versions have it. |
+| A value the version does not have (an object type, an algorithm, a way to refer to an object by name) | The same: `a Name Reference does not exist in KMIP 2.1`. |
+| A value the library does not know (a newer version's, or a vendor's) in a response | It is kept as its number; the response is read ([vendors.md](vendors.md)). |
+
+The error is of the kind `InvalidRequest`: nothing was sent, and it says
+which version the thing does not exist in. `call.validate()` makes the same
+check without sending ([diagnostics.md](diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)).
+
+What exists in which version can be asked of the library itself, without a
+connection: [In code](#in-code).
+
+---
+
+The rest of this page is for whoever works on the library. Getting version
+handling wrong is the easiest way to make the code unreadable, so it sets
+firm rules. The reasoning is in
 [decision 0004](decisions/0004-generic-enums-with-version-metadata.md).
 
 ## The model
@@ -37,8 +100,8 @@ document sets firm rules. The reasoning is in
 3. **Cite every version.** Doc comments name the specification section for each
    version they implement.
 4. **Fail clearly.** Using something unavailable in the negotiated version
-   returns an error that says which version it needs, for example
-   `"Object Type User requires KMIP 3.0; the server negotiated 2.1"`.
+   returns an error that says what does not exist and in which version, for
+   example `Operation Deactivate does not exist in KMIP 2.1`.
 5. **Unknown values are not fatal.** Servers may send values from newer
    versions or vendor extensions. Generated enums only list the values the
    specification defines (`ObjectType::from_value` returns `None` for others);

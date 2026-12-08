@@ -6,6 +6,11 @@ hang or contradict itself. A library that other languages call through C
 must never panic on what it reads: there, a panic ends the caller's
 process.
 
+They run in CI on every change, a minute each, and every night, ten minutes
+each ([`fuzz.yml`](../.github/workflows/fuzz.yml)). What they cover of the
+library's attack surface, and what they do not, is in
+[docs/evaluating/security.md](../docs/evaluating/security.md#how-it-is-fuzzed).
+
 | Fuzzer | What it reads |
 |---|---|
 | `ttlv` | Any bytes as TTLV; what is read is written and read again, in TTLV, JSON and XML. |
@@ -28,6 +33,11 @@ rustup toolchain install nightly --profile minimal
 ```bash
 cargo install cargo-fuzz --locked
 ```
+
+CI does not use whatever nightly is newest: it names one by its date, and a
+version of cargo-fuzz (`NIGHTLY` and the install line in `fuzz.yml`), so
+that the fuzzers do not break because of a compiler nobody chose. Use the
+same ones to repeat exactly what CI ran.
 
 The fuzzers start from the messages of the OASIS test vectors, written in
 the form each one reads (into `fuzz/corpus`, which is not committed):

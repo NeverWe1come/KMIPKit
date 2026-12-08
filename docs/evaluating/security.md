@@ -1,0 +1,185 @@
+# Security
+
+What KMIPKit is trusted with, who it defends against and how, what it
+reads from the network, where its `unsafe` code is, and what checks run on
+every change. To report a vulnerability, see
+[`SECURITY.md`](../../SECURITY.md).
+
+## In short
+
+| Question | Answer |
+|---|---|
+| Vulnerability history | None reported, no advisory published. The history of the repository starts on 2026-12-07, so that says little yet. |
+| Has it been audited? | No. No external security audit, no penetration test, no bug bounty. |
+| What does it parse from the network? | KMIP messages in TTLV (its own decoder), JSON (`serde_json`), XML (`roxmltree`, no DTDs), and HTTP/1.1 responses (its own reader). TLS records are OpenSSL's. |
+| Is that fuzzed? | Yes: nine fuzzers, a minute each on every change and ten minutes each every night. |
+| `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in one crate, the C ABI, which is `unsafe` by nature. |
+| Secrets in memory | Overwritten with zeros when freed, where the library controls the memory. A reduction, not a guarantee; the limits are listed. |
+| Secrets in logs | The library logs nothing. What it gives a program to log (traces, previews, `Debug` output) hides keys, passwords and every byte string. |
+| TLS defaults | TLS 1.2 or later; the server's certificate and name are verified. Turning verification off is a method with `insecure` in its name. |
+| Telemetry | None. The library connects to the server it is told and to nothing else. |
+| Dependencies | [Supply chain](supply-chain.md): 14 crates linked, checked daily against the RustSec advisories. |
+
+## What it is trusted with
+
+A KMIP client sits between an application and the server that holds its
+keys. What passes through KMIPKit, and so what an attacker would want from
+it:
+
+- **Key material**, when the application asks for a key (*Get*, *Export*)
+  or sends one (*Register*, *Import*), and the **plaintext** of what it
+  asks the server to encrypt, decrypt or sign.
+- **Credentials**: the private key of the client's TLS certificate, and
+  any password or ticket sent in a request.
+- **The authority to act**: whoever can send requests as this client can
+  use, revoke or destroy the keys the server lets it touch.
+
+## Who it defends against
+
+| Threat | What the library does | What it does not do |
+|---|---|---|
+| **Someone on the network** reading or changing the traffic, or posing as the server | Every connection is TLS (OpenSSL), 1.2 or later; KMIP allows nothing older and nothing older is offered. The server's certificate chain and host name are verified against the authorities given, or the system's. The library's own transports have no plaintext mode. | It does not pin certificates. It uses OpenSSL's default cipher suites unless told others (`TlsConfig::cipher_list`, `cipher_suites`). `insecure_skip_verification()` exists, for tests, and turns the check off for who calls it. |
+| **A server that is hostile, compromised or just wrong**, sending anything at all | Nothing read from the other end makes the library panic or read out of bounds: it ends in an error. Decoders are strict (lengths, padding sizes, UTF-8, nesting, no trailing bytes) and bounded: a response larger than 16 MiB or nested deeper than 64 levels is refused, an HTTP line longer than 8 KiB or more than 100 headers is refused, and every read has a timeout (30 seconds by default). [Fuzzing](#how-it-is-fuzzed) looks for the exceptions. | It cannot know that a well-formed answer is a lie. A hostile server can return the wrong key or say "destroyed" and keep it. Trust in the server is the premise of KMIP. |
+| **Someone who gets the process's memory later**: a core dump, swap, a bug elsewhere that reads freed memory | Keys, passwords, plaintext and whole messages are overwritten with zeros when dropped ([secrets.md](../secrets.md)). | It does not protect a running process from someone who can read its memory. OpenSSL's buffers, the JSON and XML parsers' copies and the copies the application makes are outside its control; [secrets.md](../secrets.md#what-is-not-erased) lists them. |
+| **Secrets leaking through logs and error messages** | The library writes to no log, file or standard stream. The `Debug` output of keys and credentials shows `<redacted>`. Traces and previews hide every byte string and big integer, and passwords ([diagnostics.md](../diagnostics.md#what-a-trace-never-shows)). | Names and identifiers of objects do appear in traces. A response's raw message (`raw_ttlv`...) is the message, key included: it is erased when dropped, and it is the program's to keep out of logs. |
+| **A request performed twice** because a connection dropped | A request is sent again only if it only reads, or if the connection failed while opening, when nothing had been sent ([connections.md](../connections.md#what-is-sent-again-and-what-is-not)). | |
+| **An incoming connection from anyone**, when the program listens for server-to-client requests | The listener is off unless the program starts one. It must be given a certificate and the authority of the servers it accepts; accepting any peer is `insecure_accept_anyone()`. | |
+
+Outside what the library defends: the security of the KMIP server; a
+host that is already compromised; the application's own handling of what
+it receives; timing and other side channels of the server's operations;
+vulnerabilities in OpenSSL, which is the system's to patch.
+
+**The caller is trusted.** The application, and in C the caller of the
+ABI, is inside the trust boundary: the library validates what comes from
+the network, not that a C program kept the rules of the header.
+
+## What is read from the network
+
+Everything a peer can make the library read, and what reads it:
+
+| Input | Read by | Notes |
+|---|---|---|
+| TLS records and certificates | OpenSSL | Not KMIPKit's code. |
+| The framing of a message on a TLS stream | `ttlv::message_length` | The 8-byte header says the length; a length over the limit is refused before anything is allocated for it. |
+| TTLV | `ttlv::decode`, written for this library | Fixed lengths per type, sizes that are multiples of eight, booleans 0 or 1, valid UTF-8, children that end where their structure ends. |
+| JSON | `serde_json`, then `codec::json` | Anything the KMIP Profiles do not allow (unknown members, fractional numbers) is an error. |
+| XML | `roxmltree`, then `codec::xml` | DTDs are refused, and the parser has no external entities to resolve. Unknown attributes and stray text are errors. |
+| HTTP/1.1 responses (and requests, in the listener) | `transport/https.rs`, written for this library | Status line, headers, `Content-Length` and chunked bodies. Bounded lines and header counts. No redirects, no cookies, no compression. |
+| KMIP messages, payloads, attributes, objects | `protocol` | Every field is checked against the version of the message; a field that is not understood is an error, not skipped. Unknown enumeration values and vendors' items are kept as they are, not interpreted. |
+
+Two parsers are dependencies (`serde_json`, `roxmltree`); the rest is in
+`crates/kmipkit/src`. A program that only uses TTLV over TLS never reaches
+the JSON, XML or HTTP code.
+
+## How it is fuzzed
+
+[`fuzz/`](../../fuzz/README.md) has nine fuzzers
+([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), libFuzzer) that
+cover every row of the table above that is KMIPKit's:
+
+| Fuzzer | What it feeds |
+|---|---|
+| `ttlv`, `json`, `xml` | Any bytes or text to each decoder; what is read is written and read again. |
+| `messages` | Any tree as a request and as a response message. |
+| `payloads` | Any structure as the payload of every operation, request and response, in KMIP 2.0, 2.1 and 3.0. |
+| `client` | The whole client against a server that answers anything. |
+| `serve` | The client answering a server that sends anything. |
+| `http`, `stream` | HTTP as the transport and the listener read it; where a message ends on a stream. |
+
+They start from the OASIS test cases, so that the fuzzer mutates real
+messages. [`fuzz.yml`](../../.github/workflows/fuzz.yml) runs each for a
+minute on every push and pull request and for ten minutes every night; an
+input that makes one fail is kept with the run. `cargo xtask check` fails
+if an operation is added without adding it to `payloads`.
+
+What that is not: the project is not in OSS-Fuzz, there is no continuous
+fuzzing beyond those minutes, and no coverage figure is published. The
+fuzzers exercise the Rust library; the C ABI's own conversions are tested
+by the C program below, not fuzzed.
+
+## `unsafe` and the boundary with other languages
+
+**The Rust library has no `unsafe` code**, and cannot gain any by
+accident: `unsafe_code = "forbid"` in the workspace's `Cargo.toml` makes it
+a compile error in `kmipkit`, in the tools and in the verification program.
+Its memory safety is the compiler's, plus that of its dependencies.
+
+**One crate allows it: `crates/kmipkit-ffi`, the C ABI.** A C interface is
+pointers, so it cannot be otherwise. What bounds the risk there:
+
+- It adds no behaviour. Each of its functions converts what C gives into
+  the Rust types, calls the library and converts the answer back
+  ([decision 0019](../decisions/0019-the-c-abi.md)). About 13,000 lines,
+  7,400 of them generated from the Rust source by `cargo xtask ffi`.
+- The contract is short and stated once, at the top of the header: seven
+  rules on who owns what and for how long ([c-abi.md](../c-abi.md)).
+- `unsafe_op_in_unsafe_fn` is denied: every unsafe operation is in a
+  block of its own.
+- **No panic crosses into C.** Every function of the ABI runs inside
+  `catch_unwind`; a panic becomes the status `KMIP_STATUS_INTERNAL`
+  (`crates/kmipkit-ffi/src/status.rs`).
+- Memory handed to C that may hold a secret is erased before it is freed.
+- It is tested from C, as C: `crates/kmipkit-ffi/tests/c/abi.c` is
+  compiled with every warning as an error and with the address and
+  undefined-behaviour sanitizers, and run against a server on every change;
+  on Linux a leak is a failure ([testing.md](../testing.md#the-c-abi)).
+
+**The bindings** reach that ABI with what each language has for it: the
+Foreign Function & Memory API in Java, `ctypes` in Python, cgo in Go. None
+has native glue code of its own to audit, except about a hundred lines of
+C in the Go binding (`bindings/go/shim.c`). Values are copied out of
+native memory, which lives inside one call; only connections are handles
+([decision 0020](../decisions/0020-the-bindings.md)). A mistake in a
+binding's hand-written runtime can still crash the process, as with any
+foreign call; each binding's tests run on Linux, macOS and Windows.
+
+## Secrets in memory
+
+[secrets.md](../secrets.md) is the full account: which fields are secrets,
+what is erased and when, and what is not. In two lines: a field whose KMIP
+tag can hold a key, a password or plaintext is a `Secret`, which is erased
+on drop, prints as `<redacted>` and compares in constant time; and every
+byte string of every message tree is erased, because a tree cannot tell a
+key from a certificate.
+
+## What CI checks
+
+Eight workflows in [`.github/workflows/`](../../.github/workflows). The
+ones that matter here:
+
+| Workflow | What it checks | When |
+|---|---|---|
+| `dependencies.yml` | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with [`deny.toml`](../../deny.toml): no known vulnerability or unmaintained crate, only the allowed licences, only crates.io. | Every change, and daily. |
+| `fuzz.yml` | The nine fuzzers. | Every change (a minute each), and nightly (ten). |
+| `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change, and weekly. |
+| `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change, and weekly. |
+| `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
+| `java.yml`, `python.yml`, `go.yml` | Each binding's tests on the three systems; Go also under the race detector. | Every change, and weekly. |
+
+The rules the workflows themselves keep
+([testing.md](../testing.md#continuous-integration)):
+
+- every action is named by its commit hash, with the version in a comment;
+- `permissions` are `contents: read`, or nothing; only the two analysis
+  jobs may write, and only security findings;
+- checkouts do not keep the token (`persist-credentials: false`);
+- no workflow uses a secret;
+- cargo runs with `--locked`.
+
+What is not checked: CodeQL analyses Rust and the workflows, not the Java,
+Python, Go or C in the repository. Changes are committed directly to
+`master` by the maintainer, so the checks run after a commit lands, not
+before, and no second person reviews it
+([governance](governance.md#how-changes-are-made)).
+
+## What does not exist
+
+- An external audit, a penetration test or a bug bounty.
+- A history of handled vulnerabilities to judge the response by.
+- Published security advisories (none has been needed).
+- Signed releases, or releases at all
+  ([supply chain](supply-chain.md#what-does-not-exist)).
+- FIPS validation. The library uses whatever OpenSSL the system has; with
+  OpenSSL's FIPS provider it has not been tested.
+- Memory protection beyond erasing: no `mlock`, no guard pages.

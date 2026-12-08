@@ -1,7 +1,58 @@
 # Architecture
 
-KMIPKit is a single Rust library crate, `kmipkit`, split into layers. Each layer
-only depends on the layers below it.
+Where everything lives and how a request flows. For why it is this way,
+each section links to its [decision record](decisions/README.md).
+
+## The whole, in one picture
+
+There is one implementation of KMIP in this repository: the Rust library,
+`kmipkit`. Every other language reaches it through one door, the C ABI.
+
+```mermaid
+flowchart TD
+    subgraph Applications
+        R["Rust"]
+        C["C, C++"]
+        J["Java<br/>bindings/java (FFM)"]
+        P["Python<br/>bindings/python (ctypes)"]
+        G["Go<br/>bindings/go (cgo)"]
+    end
+    F["crates/kmipkit-ffi: the library kmipkit_c<br/>extern &quot;C&quot; functions, generated headers<br/>no behaviour of its own; the only crate with unsafe"]
+    K["crates/kmipkit: the Rust library<br/>client, protocol, encodings, transport"]
+    O["OpenSSL, the system's: TLS"]
+    S[("KMIP server")]
+    X["spec/, vendors/: tables from the specification<br/>crates/xtask generates code for every language"]
+    R --> K
+    C --> F
+    J --> F
+    P --> F
+    G --> F
+    F --> K
+    K --> O --> S
+    X -. generates .-> K
+    X -. generates .-> F
+    X -. generates .-> J
+    X -. generates .-> P
+    X -. generates .-> G
+```
+
+Three consequences, which the rest of the repository relies on:
+
+- **A behaviour exists once.** How a message is encoded, when a request
+  is sent again, what an error means: decided in `kmipkit`, the same in
+  five languages ([decision 0019](decisions/0019-the-c-abi.md),
+  [0020](decisions/0020-the-bindings.md)).
+- **A protocol number is written once**, in the tables of `spec/`, copied
+  from the OASIS documents. Every constant in every language is generated
+  from them ([codegen.md](codegen.md)).
+- **A server is verified the same way from every language**: the
+  programs of `verifications/` must give the same report
+  ([decision 0016](decisions/0016-verification-is-its-own-project.md)).
+
+## The Rust library
+
+`kmipkit` is a single crate split into layers. Each layer only depends on
+the layers below it.
 
 ```
             ┌────────────────────────────────────────────────┐
@@ -22,10 +73,12 @@ only depends on the layers below it.
             └────────────────────────────────────────────────┘
 ```
 
-> **Status:** every layer exists: every client-to-server and server-to-client
-> operation of KMIP 2.0, 2.1 and 3.0, over TLS and HTTPS, in TTLV, JSON and
-> XML. What remains is testing against real servers (the last step of the
-> build order at the end of this document).
+Every layer is complete: every client-to-server and server-to-client
+operation of KMIP 2.0, 2.1 and 3.0, over TLS and HTTPS, in TTLV, JSON and
+XML. Only `transport` touches the network or the file system; everything
+below it is pure, which is what lets the asynchronous client share it
+([decision 0007](decisions/0007-synchronous-first-io-free-core.md),
+[0015](decisions/0015-async-is-a-second-client.md)).
 
 ## Layers
 
@@ -70,9 +123,6 @@ functions (KMIP §10.1 in all three versions).
   ones. Whether an item type or tag is valid for the negotiated version is
   checked by `protocol`.
 
-Open question for the `protocol` layer: whether key material (Byte Strings
-holding keys) should be wiped from memory when dropped.
-
 ### `codec`
 Converts between the TTLV tree and the XML and JSON encodings defined in the
 KMIP Profiles (§5.4.1 and §5.5.1, the same in all three versions):
@@ -98,20 +148,20 @@ KMIP Profiles (§5.4.1 and §5.5.1, the same in all three versions):
 The typed model of KMIP:
 
 - `message`: request and response messages, headers and batch items. **All**
-  message-level differences between 2.x and 3.0 live here. *(exists)*
+  message-level differences between 2.x and 3.0 live here.
 - `credential`: the credentials of a request header. `Debug` output never
-  shows passwords, hashes or tickets. *(exists)*
+  shows passwords, hashes or tickets.
 - `attributes`: `Attribute`, one variant per attribute of the specification,
   declared as a table (one line per attribute: Rust value and encoding);
   structured values (`Name`, `Link`, `CryptographicParameters`, ...) have their
   own types. Attributes this library does not know are kept whole
-  (`Attribute::Other`). *(exists)*
+  (`Attribute::Other`).
 - `Identifier`: how one object refers to another (*Unique Identifier* fields
-  and links), with its per-version encodings. *(exists)*
+  and links), with its per-version encodings.
 - `objects`: `ManagedObject` (keys, certificates, secret data, ... and the
   KMIP 3.0 credential objects), the `KeyBlock` they carry and `KeyMaterial`,
   with one variant per *Transparent* key layout. `Debug` output never shows
-  key material. *(exists)*
+  key material.
 - `operations/`: one file per operation, each with an `XxxRequest` and an
   `XxxResponse` type. Both implement `Payload` (`encode` to and `decode` from
   the fields of a payload); the request also implements `Operation`, which
@@ -120,14 +170,14 @@ The typed model of KMIP:
   The payloads are declared as tables with the `payload!` and `structure!`
   macros of `layout` (see [adding-an-operation.md](adding-an-operation.md));
   the few a table cannot express are written by hand and say why.
-  *(exists: all 64 client-to-server operations, and Notify and Put, which
-  only servers send)*
+  There are 66: the 64 client-to-server operations, and *Notify* and
+  *Put*, which only servers send.
 - `layout`: the vocabulary of those tables. A field is `kind[tag]`: how often
   it appears (`Required`, `Optional`, `Repeated`, or `Target` for the *Unique
   Identifier* that 2.x lets a request omit) and how its value is encoded
   (`Integer`, `TextString`, `Enumerate<T>`, `Typed<T>`, ...). The macros only
   call `fields::Reader` and `fields::Writer`, so declared and hand-written
-  structures behave the same. *(exists)*
+  structures behave the same.
 
 Everything in `protocol` is pure: it turns typed values into TTLV and back for a
 given `Version`, without I/O.
@@ -155,7 +205,7 @@ Moves bytes: the `Transport` trait has one method, `exchange(request bytes) ->
 response bytes`, both in TTLV (and `Responder` is its reverse, for
 [`s2c`](#s2c)). Straight over TLS on port 5696
 (`transport::tls`) and HTTPS (`transport::https`: HTTP/1.1 `POST` to `/kmip`),
-both on OpenSSL *(exist)*. `transport::aio` has the same two for the
+both on OpenSSL. `transport::aio` has the same two for the
 asynchronous client (feature `tokio`): only reading and writing are written
 again; what a message is, where it ends and what an HTTP response means is
 the code of the synchronous ones. The layers below never do I/O, so nothing
@@ -174,7 +224,7 @@ and the server's certificate and name are verified unless
 `Configuration`, `Io`, `Handshake`, `Framing`, `Encoding` or `Http`.
 
 ### `client`
-What applications use *(exists)*: `Client::builder(host).tls(config).connect()`
+What applications use: `Client::builder(host).tls(config).connect()`
 (with `.https()` and `.encoding(Encoding::Json)` for the other transports),
 version negotiation, and fluent calls such as
 `client.create_aes_key(256).name("x").send()`.
@@ -223,11 +273,29 @@ version negotiation, and fluent calls such as
   (one batch item to a typed response or an error).
 - The version is negotiated with *Discover Versions* (asked in 3.0, then 2.1,
   then 2.0, without credentials) unless the application fixes it.
+- What a client is apart from its connection (the version it speaks, what
+  it sends with every request, what an answer means, whether a request may
+  be sent again) is `client/core.rs`, which does no I/O. The synchronous
+  `Client` and the asynchronous one (`kmipkit::aio`, feature `tokio`) each
+  have a `Core` and differ only in how they carry the bytes
+  ([decision 0015](decisions/0015-async-is-a-second-client.md)).
+- A lost connection is opened again, and a request is repeated only when
+  doing it twice cannot differ from doing it once; `client/pool.rs` shares
+  connections between threads
+  ([connections.md](connections.md),
+  [decision 0014](decisions/0014-connections-reconnect-retry-pool.md)).
+- Everything the client decides (timeouts, retries, sizes, versions) is a
+  setting of the builder with a default ([configuration.md](configuration.md),
+  [decision 0017](decisions/0017-client-decisions-are-settings.md)).
+- Every error has one of twelve kinds with a fixed number (`client/kind.rs`)
+  and, when the library can tell, a hint; `client/trace.rs` tells a program
+  about every exchange without its secrets ([diagnostics.md](diagnostics.md),
+  [decision 0018](decisions/0018-errors-have-a-kind-with-a-number.md)).
 - `Client::over(transport, version)` accepts any `Transport`, which is how the
   tests run the client against an in-memory server.
 
 ### `s2c`
-Answering the requests a server sends *(exists)*. Applications implement
+Answering the requests a server sends. Applications implement
 `s2c::Handler` (`on_put`, `on_notify`, and optionally `on_query`); *Discover
 Versions*, *Query* and *Set Endpoint Role* are answered by the library.
 
@@ -266,8 +334,11 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | `cargo xtask check`, `extract-spec` and `codegen`. |
+| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)). |
 | `spec/` | Tables extracted from the specification (input to code generation). |
+| `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor ([vendors.md](vendors.md)). |
+| `fuzz/` | The fuzzers of everything the library reads from the other end ([testing.md](testing.md#fuzzing)). A project of its own: it needs a nightly compiler. |
+| `tests/vectors/oasis/` | The OASIS test cases, unchanged ([testing.md](testing.md#oasis-test-vectors)). |
 | `verifications/` | The verification of a server ([interop.md](interop.md#verifying-a-server-completely)): `rust/` is `kmipkit-verify`, built on the library like any other program; `claims/` is what each server's documentation says, as data. One project per language, as in `bindings/`. |
 | `crates/kmipkit-ffi/` | The C ABI ([c-abi.md](c-abi.md)): `extern "C"` functions over the public API of `kmipkit`, with no behaviour of their own. The only crate that allows `unsafe`. `include/` (the headers) and `src/generated.rs` are generated by `cargo xtask ffi` from the Rust source and from `spec/`. `examples/` are the C examples. |
 | `bindings/` | The bindings ([java.md](java.md), [python.md](python.md), [go.md](go.md)): a small runtime written by hand over the C ABI, and the requests, responses and constants generated by `cargo xtask java`, `python` and `go` ([decision 0020](decisions/0020-the-bindings.md)). |
@@ -289,3 +360,6 @@ client.encrypt(&key, data).send()
 10. Interoperability testing against real servers. *(done for Cosmian KMS
     5.30.0, see [interop.md](interop.md); `verifications/` verifies any
     other server)*
+11. The C ABI, generated from the Rust source. *(done)*
+12. The Java, Python and Go bindings on the C ABI, each with its examples
+    and its verification of a server. *(done)*

@@ -1,21 +1,68 @@
 # Language bindings
 
-KMIPKit in other languages, built on the C ABI in
-[`crates/kmipkit-ffi`](../crates/kmipkit-ffi) ([docs/c-abi.md](../docs/c-abi.md)).
+KMIPKit in other languages. Each binding is the whole library: every
+operation, setting and feature of the Rust one, with its guide, its
+examples and its verification of a server.
 
-| | Built with | Guide |
-|---|---|---|
-| [`java/`](java/README.md) | The Foreign Function & Memory API (Java 22 or later): no JNI, no dependency. | [docs/java.md](../docs/java.md) |
-| [`python/`](python/README.md) | `ctypes` (Python 3.10 or later): pure Python, no dependency. | [docs/python.md](../docs/python.md) |
-| [`go/`](go/README.md) | cgo (Go 1.24 or later): the standard library only. | [docs/go.md](../docs/go.md) |
+| | Guide | Calls C with | Needs | Examples | Verification |
+|---|---|---|---|---|---|
+| [`java/`](java/README.md) | [docs/java.md](../docs/java.md) | The Foreign Function & Memory API: no JNI | Java 22 or later | [`java/examples`](java/examples/README.md) | [`verifications/java`](../verifications/java/README.md) |
+| [`python/`](python/README.md) | [docs/python.md](../docs/python.md) | `ctypes`: pure Python | Python 3.10 or later | [`python/examples`](python/examples/README.md) | [`verifications/python`](../verifications/python/README.md) |
+| [`go/`](go/README.md) | [docs/go.md](../docs/go.md) | cgo | Go 1.24 or later, a C compiler | [`go/examples`](go/examples/README.md) | [`verifications/go`](../verifications/go/README.md) |
 
-Each one is the whole library: every operation, setting and feature of the
-Rust one, with its documentation, its examples and its verification project
-in [`verifications/<language>`](../verifications/README.md). The requests,
-the responses and the constants are generated (`cargo xtask java`,
-`cargo xtask python`, `cargo xtask go`) from the same source as the C
-headers; what is written by hand is a small runtime
-([decision 0020](../docs/decisions/0020-the-bindings.md)).
+C and C++ need no binding: they use the C ABI itself
+([docs/c-abi.md](../docs/c-abi.md)), in
+[`crates/kmipkit-ffi`](../crates/kmipkit-ffi).
 
-None is published in a package registry yet: each is used from this
-repository, with the library built by `cargo build -p kmipkit-ffi`.
+## What they share
+
+All three are built the same way
+([decision 0020](../docs/decisions/0020-the-bindings.md)):
+
+- **On the C ABI and nothing else.** A binding loads the native library
+  `kmipkit_c` and calls it. None reads the Rust crate or reimplements any
+  of it: what the ABI cannot do is added to the ABI, for all.
+- **No dependency** outside the language's standard library, and no glue
+  code to compile except what cgo needs
+  ([supply chain](../docs/evaluating/supply-chain.md#what-each-binding-adds)).
+- **What KMIP defines is generated**: the request and the response of each
+  operation, the tags, the enumerations, the masks and the vendors'
+  constants, by `cargo xtask java`, `cargo xtask python` and
+  `cargo xtask go`, from the C headers and `spec/`. Nothing of KMIP is
+  typed by hand in a binding.
+- **What is written by hand is a small runtime** in the idiom of the
+  language: finding the library, clients and pools that close, errors as
+  the language's own, the asynchronous pool as `CompletableFuture`,
+  `asyncio` and channels.
+- **The names are Rust's**, in the case of each language: `validate_request`,
+  `validateRequest`, `ValidateRequest`.
+- **Values are copied out of C.** Native memory lives inside one call, and
+  what held a secret is erased. Only a connection is a handle.
+
+## Building
+
+None is published in a package registry yet. Each is used from this
+repository, with the native library built first:
+
+```bash
+cargo build -p kmipkit-ffi
+```
+
+That leaves `libkmipkit_c.so` (`.dylib` on macOS, `kmipkit_c.dll` on
+Windows) in `target/debug/`; add `--release` for `target/release/`. It
+needs Rust and OpenSSL ([docs/platforms.md](../docs/platforms.md)). How a
+binding finds the library, and how it is built and tested, is in its
+guide.
+
+## Changing one
+
+- The generated files are never edited: change the generator in
+  `crates/xtask` and run it. `cargo xtask java --check`, `python --check`
+  and `go --check` fail when a generated file is not what its sources
+  generate; CI runs them.
+- After `cargo xtask ffi`, run the three: an operation or a constant
+  reaches every binding without writing a line. A new function of the ABI
+  gets a wrapper in each runtime, with its test.
+- The tests of every binding run against the same program,
+  `kmipkit-test-server`
+  ([docs/testing.md](../docs/testing.md#the-bindings)).

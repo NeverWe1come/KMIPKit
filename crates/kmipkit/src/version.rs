@@ -1,8 +1,10 @@
 //! KMIP protocol versions supported by this library.
 //!
 //! Every version-dependent rule in the crate is expressed in terms of
-//! [`Version`] and [`VersionSet`]. See `docs/versioning.md` for where each kind
+//! [`Version`] and [`VersionSet`]. See [`docs/versioning.md`] for where each kind
 //! of version difference is allowed to live.
+//!
+//! [`docs/versioning.md`]: https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/versioning.md
 
 use std::fmt;
 

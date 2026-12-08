@@ -1,0 +1,342 @@
+# Troubleshooting
+
+Part of the [Rust guide](../rust.md). The things that go wrong first, in the
+order they tend to: building, connecting, the first request, the requests
+after it. Each entry has what is seen and what to do.
+
+Every error and hint shown here is what the library printed when the case
+was reproduced, with OpenSSL 3.5 on Linux, against the test server of this
+repository. The text between `error:0A...` and the last colon is OpenSSL's
+and changes with its version; the rest is the library's.
+
+Print both the error and its hint, as
+[`quickstart.rs`](../../crates/kmipkit/examples/quickstart.rs) does. The hint
+is often the answer:
+
+```rust
+if let Err(error) = client.get(&id).send() {
+    eprintln!("error: {error}");
+    if let Some(hint) = error.hint() {
+        eprintln!("hint: {hint}");
+    }
+}
+```
+
+| What is seen | Go to |
+|---|---|
+| `unknown object format 'sha256'` when cargo fetches the repository | [Cargo cannot fetch the repository](#cargo-cannot-fetch-the-repository) |
+| `Could not find directory of OpenSSL installation` when building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
+| `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `alert certificate required`, `alert unknown ca`, `alert bad certificate` | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `Enter PEM pass phrase:`, `invalid private key`, `cannot read ...` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| The first request waits and then fails, or `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
+| `the server supports no KMIP version this client speaks` | [No KMIP version in common](#no-kmip-version-in-common) |
+| `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
+| `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
+| A response that cannot be read (`InvalidResponse`, `UnreadableAttributes`) | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| `no method named name found`, `could not find aio in kmipkit` when compiling | [It does not compile](#it-does-not-compile) |
+
+## Cargo cannot fetch the repository
+
+```text
+Caused by:
+  failed to fetch into: /home/you/.cargo/git/db/KMIPKit-Final-ea649c31c37eb5da
+
+Caused by:
+  unknown object format 'sha256'; class=Repository (6)
+```
+
+This is a `kmipkit = { git = "..." }` line in `Cargo.toml`. The repository
+uses Git's SHA-256 object format and cargo cannot fetch such a repository
+(seen with cargo 1.100; setting `net.git-fetch-with-cli` does not help).
+Clone the repository with Git and depend on the clone by path
+([install](../rust.md#install)).
+
+## The build does not find OpenSSL
+
+The build stops in the crate `openssl-sys`, with a message that starts
+`Could not find directory of OpenSSL installation`. The library links to the
+system's OpenSSL and needs its headers ([platforms.md](../platforms.md)).
+
+| System | What to do |
+|---|---|
+| Debian, Ubuntu | `sudo apt install build-essential pkg-config libssl-dev` |
+| macOS | `brew install openssl@3`; the `openssl` crate looks in Homebrew by itself |
+| Windows | Install an OpenSSL build and set `OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR` to its `lib` and `include` directories, as [`ci.yml`](../../.github/workflows/ci.yml) does |
+| Anywhere, OpenSSL in an unusual place | Set `OPENSSL_DIR` to the directory that has `lib` and `include` |
+
+The variables are the `openssl` crate's, and
+[its documentation](https://docs.rs/openssl/latest/openssl/#building) has
+them all. Building OpenSSL from source with the crate's `vendored` feature
+is not something this project turns on or tests.
+
+## The server's certificate is not trusted
+
+```text
+error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
+```
+
+The words after the last `::` are the reason. `self-signed certificate in
+certificate chain` and `unable to get local issuer certificate` mean that
+the authority that signed the server's certificate is not one the client
+trusts. Without `ca_file` the client trusts the system's authorities, and a
+KMIP server's certificate is usually signed by a private one. Give it:
+
+```rust
+let tls = TlsConfig::new().ca_file("ca.pem");
+```
+
+To see the certificate the server presents:
+
+```bash
+openssl s_client -connect kms.example.com:5696 -showcerts </dev/null
+```
+
+`insecure_skip_verification()` makes the error go away by not checking who
+the server is. It is for a test with throwaway certificates
+([Connecting](connecting.md#the-servers-certificate)).
+
+## The name in the certificate is not the host
+
+```text
+error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+```
+
+`IP address mismatch` or `hostname mismatch`: the certificate is trusted but
+was issued for another name than the one the client connected to. This is
+usual when connecting by IP address or through a tunnel. Say which name the
+certificate has:
+
+```rust
+let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.example.com");
+let mut client = Client::builder("10.0.0.7").tls(tls).connect()?;
+```
+
+## The server does not accept the client
+
+```text
+error: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:../ssl/record/rec_layer_s3.c:918:SSL alert number 116
+hint: the server did not accept the client's certificate, or wants one: `TlsConfig::identity_files`.
+```
+
+The server asks every client for a certificate and this one sent none, or
+sent one the server does not trust (`alert unknown ca`, `alert bad
+certificate`, `alert certificate expired`). Most KMIP servers know the user
+by that certificate:
+
+```rust
+let tls = TlsConfig::new()
+    .ca_file("ca.pem")
+    .identity_files("client.pem", "client.key");
+```
+
+With TLS 1.3 the server's refusal arrives after the handshake, with the
+first message, so the kind of this error is `Connection` and not `Tls`.
+
+If the certificate is right and the server still refuses, the server's
+own log says why: the library sees only the alert.
+
+## The certificate or key files cannot be read
+
+They are read when connecting, and the error is of the kind `Configuration`:
+nothing was sent.
+
+```text
+error: invalid transport settings: cannot read /nonexistent/ca.pem: No such file or directory (os error 2)
+hint: check the files given to `TlsConfig`: PEM certificates and keys, or a PKCS#12 archive with its password.
+```
+
+```text
+error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:../crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input type: PEM
+```
+
+| Seen | Cause |
+|---|---|
+| `cannot read <path>` | The path is wrong or the program may not read the file. A relative path is relative to where the program runs. |
+| `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate was given twice, or the key is in DER. Convert it with `openssl pkey -inform DER -in key.der -out key.pem`. |
+| `Enter PEM pass phrase:` on the terminal, and the program waits | The PEM key is encrypted. The library has no setting for its pass phrase, so OpenSSL asks on the terminal; without a terminal, connecting fails with `invalid private key ... problems getting password`. Decrypt the key (`openssl pkey -in client.key -out client.clear.key`) or use a PKCS#12 archive with `identity_pkcs12`. |
+
+## Nothing answers
+
+```text
+error: connection failed: Connection refused (os error 111)
+hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
+```
+
+```text
+error: connection failed: failed to lookup address information: Name or service not known
+```
+
+The first is a wrong port, a server that is not running, or a firewall that
+refuses. The second is a host name that does not resolve. A firewall that
+drops packets without refusing gives neither: `connect()` waits for the
+connection timeout (30 seconds unless told otherwise) and fails with the
+kind `Timeout`. `connect_timeout` makes that shorter
+([configuration.md](../configuration.md#waiting)).
+
+## The first request hangs, or the server closes the connection
+
+The client and the server do not speak the same thing on that port. KMIP
+travels in two ways, each usually on its own port, and in three encodings:
+
+| The client | The port | What is seen |
+|---|---|---|
+| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing, until the timeout (30 seconds by default): `connection failed: Resource temporarily unavailable (os error 11)`, kind `Timeout`. The server is waiting for an HTTP request. |
+| Sends HTTPS (`.https()`) | Is the server's KMIP port | `connection failed: Connection reset by peer (os error 104)` |
+| Sends JSON or XML (`.encoding(..)`) | Reads only TTLV | `connection failed: unexpected end of file` |
+| Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `Http` |
+
+The hint of the first case speaks only of the timeout: when the very first
+request to a server times out, look at the port and the transport before
+making the timeout longer.
+
+What to do: find out from the server's documentation which port takes what,
+and say it in the builder ([Connecting](connecting.md#https-json-and-xml)):
+
+```rust
+use kmipkit::transport::Encoding;
+
+let mut client = Client::builder("kms.example.com")
+    .port(9998)
+    .https()                    // and .https_path("/kmip") if it is not that
+    .encoding(Encoding::Json)
+    .tls(tls)
+    .connect()?;
+```
+
+A connection that the server closes on the first request can also be a
+client certificate it wanted and did not get
+([above](#the-server-does-not-accept-the-client)).
+
+## No KMIP version in common
+
+```text
+error: the server supports no KMIP version this client speaks; it offers 1.4 1.3 1.2 1.1 1.0
+hint: this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was limited to (`ClientBuilder::versions`); the server offers none of them.
+```
+
+`connect()` asks the server which versions it speaks (*Discover Versions*)
+and takes the newest that both have. A server that speaks only KMIP 1.x
+cannot be used with this library. If the builder was limited with
+`.versions([...])`, widen it. A server that does not answer *Discover
+Versions* can be told the version instead, which asks nothing:
+
+```rust
+use kmipkit::Version;
+
+let mut client = Client::builder("kms.example.com")
+    .tls(tls)
+    .version(Version::V2_1)
+    .connect()?;
+```
+
+(The message above is the library's, shown with the versions a KMIP 1.x
+server would offer; that case was not reproduced against a server.)
+
+## The request is not of the connection's version
+
+```text
+error: Operation Deactivate does not exist in KMIP 2.1
+hint: the connection speaks the KMIP version `Client::version` says, agreed with the server when connecting; what the request uses belongs to another.
+```
+
+```text
+error: a Name Reference does not exist in KMIP 2.1
+```
+
+Nothing was sent (kind `InvalidRequest`). The library knows what each KMIP
+version has, and refuses to send a request the agreed version does not
+define instead of letting the server answer something obscure.
+`client.version()` says which version the connection speaks;
+[operations.md](operations.md) marks the calls that are not in all three.
+A program that must work with servers of several versions asks before:
+
+```rust
+use kmipkit::Version;
+
+if client.version() >= Version::V3_0 {
+    client.deactivate(&key).send()?;
+} else {
+    client.revoke(&key, reason).send()?;
+}
+```
+
+## The server refuses
+
+```text
+error: the server answered Operation Failed (Operation Not Supported): Activate is not supported
+hint: `client.query([QueryFunction::QueryOperations])` lists what the server supports.
+```
+
+```text
+error: the server answered Operation Failed (Item Not Found): no object nothing
+hint: no object has that identifier for this client: `client.locate()` finds objects by name or other attributes.
+```
+
+The kind is `Server`: the request arrived, was understood and was refused.
+What is in parentheses is KMIP's *Result Reason*; what follows is the
+server's own message, in the server's words.
+
+| Reason | Usually |
+|---|---|
+| *Operation Not Supported* | No server has every operation. [Ask it](connecting.md#what-the-server-supports) what it has. |
+| *Item Not Found*, *Object Not Found* | No such identifier, or the object belongs to another user: a server may answer the same to both. |
+| *Wrong Key Lifecycle State*, *Permission Denied* | The object's state does not allow it (a key that is not *Active* does not encrypt; an *Active* key is not destroyed before it is revoked: [the life of a key](keys.md#the-life-of-a-key)), or the user may not. Which of the two reasons comes depends on the server. |
+| *Invalid Field*, *Invalid Message*, *Feature Not Supported* | The server does not take something the request has: an attribute, a parameter, a key format. [A preview](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it) shows what is sent. |
+
+How to read the reason in code is in [errors](errors.md#what-the-server-said).
+
+## The server answers something the library does not read
+
+The kinds `InvalidResponse` and `Decode`: the answer is not what KMIP
+defines for that request. The server may have done what was asked.
+
+1. Turn on [a trace](../diagnostics.md#3-a-trace-of-every-exchange) and
+   look at the message.
+2. If the error is `UnreadableAttributes`, its hint names the setting:
+   `.unreadable_attributes(UnreadableAttributes::Keep)` reads the rest and
+   keeps those attributes as they arrived.
+3. Over JSON or XML, a server that does not read every enumeration by name
+   may take `.enumeration_names(EnumerationNames::Hexadecimal)`.
+4. If the server is a product with items of its own, see
+   [vendors.md](../vendors.md).
+
+These settings are off by default because the default is what KMIP says;
+[interop.md](../interop.md#standard-first-flexible-on-request) has the rule
+and what each tested server needed.
+
+## The pool has no free connection
+
+```text
+error: no connection of the pool was free after 200ms
+hint: every connection was in use: make the pool larger, wait longer (`ClientBuilder::pool_wait`), or give clients back sooner.
+```
+
+This happens only when `pool_wait` was set: by default `pool.get()` waits
+for as long as it takes. A client goes back to the pool when it is dropped,
+so the usual cause is a client kept in a variable across work that does not
+use it ([A pool for several threads](../connections.md#a-pool-for-several-threads)).
+
+## It does not compile
+
+| The compiler says | Cause |
+|---|---|
+| No method named `name` (or `attribute`, `extractable`, `usage`...) for a call | Those come from a trait: add `use kmipkit::client::WithAttributes;`. |
+| It cannot find `aio` in `kmipkit`, or `connect_async` in `ClientBuilder` | The asynchronous client is behind a feature: `features = ["tokio"]` in `Cargo.toml`. |
+| A call cannot be sent to another thread, or `client` is borrowed | A call borrows its client until `send`. One client is one connection, used by one thread at a time: use a pool ([safety](safety.md#threads)). |
+| `?` cannot convert the error in `main` | `kmipkit::Error` implements `std::error::Error`: return `Result<(), Box<dyn std::error::Error>>` or `Result<(), kmipkit::Error>`. |
+
+## Still stuck
+
+- [diagnostics.md](../diagnostics.md): validating and previewing a request
+  without a server, and a trace of every message sent and received.
+- [`examples/diagnostics.rs`](../../crates/kmipkit/examples/diagnostics.rs)
+  does both.
+- The issue tracker of the repository. Say the server and its version, the
+  KMIP version of the connection (`client.version()`), the error and its
+  hint, and the trace of the exchange. A trace never shows key material
+  ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)),
+  but read it before posting it: it has identifiers and names.

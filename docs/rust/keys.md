@@ -1,0 +1,369 @@
+# Keys, certificates and attributes
+
+Part of the [Rust guide](../rust.md). The fragments below use a `client`
+that is already connected ([Connecting](connecting.md)); each section names
+the complete program it comes from.
+
+- [The life of a key](#the-life-of-a-key)
+- [Other kinds of key](#other-kinds-of-key)
+- [Attributes](#attributes)
+- [Finding objects: Locate](#finding-objects-locate)
+- [Getting keys in and out](#getting-keys-in-and-out)
+- [Certificates](#certificates)
+
+## The life of a key
+
+Program: [`key_lifecycle.rs`](../../crates/kmipkit/examples/key_lifecycle.rs).
+
+```bash
+cargo run -p kmipkit --example key_lifecycle
+```
+
+An object on a KMIP server has a *state*, and the server enforces the order:
+a key is created Pre-Active, must be activated before it is used, and must
+be revoked before it is destroyed.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> PreActive: create, register
+    PreActive --> Active: activate
+    PreActive --> Destroyed: destroy
+    Active --> Deactivated: revoke
+    Active --> Compromised: revoke (compromise)
+    Deactivated --> Destroyed: destroy
+    Deactivated --> Compromised: revoke (compromise)
+    Compromised --> DestroyedCompromised: destroy
+```
+
+```rust
+use kmipkit::protocol::attributes::RevocationReason;
+use kmipkit::spec::{CryptographicUsageMask, RevocationReasonCode};
+
+// Create. The server makes the key and answers with its identifier. The
+// usage mask says what the key may do; the server refuses the rest.
+let key = client
+    .create_aes_key(256)
+    .name("backups-2026")
+    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+    .send()?
+    .unique_identifier;
+
+// Activate: from now on it can be used.
+client.activate(&key).send()?;
+
+// Rotate: a new key with the same attributes. The server links the two, so
+// the old one still decrypts what it encrypted.
+let replacement = client.re_key(&key).send()?.unique_identifier;
+
+// Retire. Revoking says why; an active key cannot be destroyed.
+let reason = RevocationReason {
+    code: RevocationReasonCode::CessationOfOperation.into(),
+    message: Some("replaced".into()),
+};
+client.revoke(&key, reason).send()?;
+client.destroy(&key).send()?;
+```
+
+- The identifier (`unique_identifier`) is the server's choice. It is an
+  `Identifier`; it prints as its text, and every call takes `&key`, a
+  `String` or a `&str`.
+- A *Revocation Reason Code* of `KeyCompromise` or `CaCompromise` takes the
+  object to Compromised instead of Deactivated;
+  `.compromised_at(seconds_since_the_epoch)` on the call says when.
+- KMIP 3.0 adds *Deactivate* (`client.deactivate(&key)`) and *Obliterate*
+  (`client.obliterate(&key)`). On a 2.x connection they are refused before
+  anything is sent.
+- `client.archive(&key)` and `client.recover(&key)` move an object to
+  offline storage and back, where the server has such a thing.
+
+If the connection is lost during a `create`, the library does **not** send
+it again: the server may have made the key. What to do then is in
+[connections.md](../connections.md#what-is-sent-again-and-what-is-not).
+
+## Other kinds of key
+
+`create_aes_key(bits)` is a shortcut. The general forms:
+
+```rust
+use kmipkit::client::WithAttributes;
+use kmipkit::protocol::attributes::CryptographicDomainParameters;
+use kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask, ObjectType, RecommendedCurve};
+
+// Any symmetric algorithm.
+client
+    .create_symmetric_key(CryptographicAlgorithm::HmacSha256, 256)
+    .usage(CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY)
+    .send()?;
+
+// A key pair: two objects, each with its usage.
+let pair = client
+    .create_key_pair(CryptographicAlgorithm::Rsa, 2048)
+    .usage(CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY)
+    .send()?;
+let (private_key, public_key) = (
+    pair.private_key_unique_identifier,
+    pair.public_key_unique_identifier,
+);
+
+// An elliptic curve pair: the curve is an attribute of both keys.
+client
+    .create_key_pair(CryptographicAlgorithm::Ec, 256)
+    .cryptographic_domain_parameters(CryptographicDomainParameters {
+        recommended_curve: Some(RecommendedCurve::P256.into()),
+        ..CryptographicDomainParameters::default()
+    })
+    .usage(CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY)
+    .send()?;
+
+// Anything else: the object type, and every attribute by its name.
+client
+    .create(ObjectType::SymmetricKey)
+    .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+    .cryptographic_length(256)
+    .cryptographic_usage_mask(CryptographicUsageMask::WRAP_KEY)
+    .extractable(false)
+    .send()?;
+```
+
+Related calls, all of the same shape: `re_key_key_pair`, `derive_key`,
+`create_split_key` and `join_split_key`. They are listed with their
+arguments in [operations.md](operations.md).
+
+## Attributes
+
+Everything a server knows about an object besides its bytes is an
+attribute: its name, state, algorithm, length, usage mask, dates, links to
+other objects. `Attribute` has one variant per attribute of KMIP, with a
+Rust value inside.
+
+**Giving attributes to a new object.** The calls that create, register or
+look for objects take attributes in two ways, which can be mixed:
+
+```rust
+use kmipkit::client::WithAttributes;      // the methods named after attributes
+use kmipkit::protocol::attributes::Attribute;
+
+client
+    .create_aes_key(256)
+    .attribute(Attribute::Sensitive(true))   // any attribute, as a value
+    .sensitive(true)                         // the same, by its name
+    .contact_information("ops@example.com")
+    .send()?;
+```
+
+**Reading them.**
+
+```rust
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::spec::Tag;
+
+// Only the ones asked for, by tag. Without any, the server returns all.
+let read = client
+    .get_attributes(&key)
+    .attribute(Tag::State)
+    .attribute(Tag::Name)
+    .send()?;
+for attribute in &read.attributes {
+    match attribute {
+        Attribute::State(state) => println!("state: {state}"),
+        Attribute::Name(name) => println!("name: {}", name.value),
+        other => println!("{other:?}"),
+    }
+}
+
+// Which attributes the object has, without their values.
+let list = client.get_attribute_list(&key).send()?;
+println!("{} attributes", list.attribute_references.len());
+```
+
+**Changing them.**
+
+```rust
+use kmipkit::protocol::attributes::{Attribute, Name};
+use kmipkit::spec::Tag;
+
+// One more value of an attribute that can have several.
+client.add_attribute(&key, Attribute::Name(Name::new("backups"))).send()?;
+// This value, whether the attribute had one or not.
+client.set_attribute(&key, Attribute::Description("nightly backups".into())).send()?;
+// Another value for an attribute the object has.
+client.modify_attribute(&key, Attribute::ContactInformation("sec@example.com".into())).send()?;
+client.delete_attribute(&key, Tag::ContactInformation).send()?;
+```
+
+What may be changed, and when, is the server's to decide: most attributes
+that describe the key itself (algorithm, length) are read-only, and a
+server answers *Attribute Read Only* or *Permission Denied*.
+
+**An attribute the library cannot read.** An attribute of a newer KMIP
+version or a vendor's own is kept whole, as `Attribute::Other`; a vendor's
+is read with its trait ([vendors.md](../vendors.md)). One that is not
+encoded as KMIP says makes the response fail, unless the client was built
+with `.unreadable_attributes(UnreadableAttributes::Keep)`
+([interop.md](../interop.md#standard-first-flexible-on-request)).
+
+## Finding objects: Locate
+
+A program usually keeps the name it gave a key, not the identifier the
+server chose. *Locate* returns the identifiers of the objects that have
+every attribute given:
+
+```rust
+use kmipkit::client::WithAttributes;
+use kmipkit::spec::{CryptographicAlgorithm, ObjectType, State};
+
+let found = client.locate().name("backups-2026").send()?;
+for id in &found.unique_identifiers {
+    println!("{id}");
+}
+
+// By any attributes; a page at a time.
+let page = client
+    .locate()
+    .object_type(ObjectType::SymmetricKey)
+    .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+    .state(State::Active)
+    .maximum_items(50)
+    .offset_items(100)
+    .send()?;
+println!("{} of {:?}", page.unique_identifiers.len(), page.located_items);
+```
+
+Without attributes, *Locate* returns every object the client may see.
+`located_items`, when the server sends it, is how many objects match in
+all. The fields of the request that have no method of their own are reached
+with `with`: `.with(|request| request.storage_status_mask = ...)`.
+
+## Getting keys in and out
+
+Program: [`wrap_export.rs`](../../crates/kmipkit/examples/wrap_export.rs).
+
+```bash
+cargo run -p kmipkit --example wrap_export
+```
+
+**Out, in the clear.** *Get* returns the object. A server lets a key out
+only if it is extractable and not sensitive; many keys should be neither.
+
+```rust
+let got = client.get(&key).send()?;
+if let Some(bytes) = got.object.key_bytes() {
+    println!("{} bytes", bytes.len());
+}
+// `got` holds the key: its bytes are erased from memory when it is dropped.
+```
+
+`key_bytes()` is the key when it came as bytes (the Raw, PKCS#1, PKCS#8,
+X.509 formats...). `key_format(..)` on the call asks for a format;
+`got.object.key_block()` has the format, the algorithm, the length and, for
+the *Transparent* formats, each number of the key as a field.
+
+**Out, wrapped.** The server encrypts the key with another key before
+returning it, so it never travels or rests in the clear:
+
+```rust
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::protocol::objects::{KeyInformation, KeyValue};
+use kmipkit::protocol::operations::KeyWrappingSpecification;
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, EncodingOption, WrappingMethod};
+
+let specification = KeyWrappingSpecification {
+    wrapping_method: WrappingMethod::Encrypt.into(),
+    encryption_key_information: Some(KeyInformation {
+        unique_identifier: wrapping_key.clone(),
+        cryptographic_parameters: Some(CryptographicParameters {
+            cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+            block_cipher_mode: Some(BlockCipherMode::NISTKeyWrap.into()),  // RFC 3394
+            ..CryptographicParameters::default()
+        }),
+    }),
+    mac_signature_key_information: None,
+    attribute_names: Vec::new(),
+    // The key bytes alone, not a TTLV structure around them: what any
+    // other implementation of RFC 3394 unwraps.
+    encoding_option: Some(EncodingOption::NoEncoding.into()),
+};
+let wrapped = client.get(&key).wrapped_with(specification).send()?;
+let block = wrapped.object.key_block().expect("a key has a key block");
+if let Some(KeyValue::Wrapped(bytes)) = &block.key_value {
+    println!("{} bytes, wrapped", bytes.len());
+}
+```
+
+The wrapping key needs `CryptographicUsageMask::WRAP_KEY`, and must be
+active.
+
+**In.** *Register* stores an object the program has:
+
+```rust
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+use kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask};
+
+let bytes = vec![0x2B; 32];    // the key the program has
+let object = ManagedObject::SymmetricKey(KeyBlock::raw(bytes, CryptographicAlgorithm::Aes, 256));
+let id = client
+    .register(object)
+    .name("imported")
+    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+    .send()?
+    .unique_identifier;
+```
+
+`KeyBlock::raw` takes the bytes over and erases them when the request is
+dropped. `ManagedObject` has a variant for each kind of object: keys,
+certificates, secret data, opaque objects, split keys, PGP keys.
+
+**From one server to another.** *Export* returns an object with all its
+attributes, and *Import* stores it elsewhere under the identifier it had:
+
+```rust
+let exported = client.export(&key).send()?;
+let mut other = Client::builder("kms2.example.com").tls(tls).connect()?;
+other
+    .import(exported.unique_identifier, exported.object)
+    .with(|request| request.attributes = exported.attributes)
+    .send()?;
+```
+
+## Certificates
+
+Program: [`certificate.rs`](../../crates/kmipkit/examples/certificate.rs).
+
+```bash
+cargo run -p kmipkit --example certificate
+```
+
+A certificate is a managed object like a key. *Certify* has the server
+issue one for a public key it holds (or for a certificate request object);
+*Get* returns it in DER.
+
+```rust
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::objects::ManagedObject;
+use kmipkit::spec::CertificateType;
+
+// Without an issuer, the certificate is signed with the private key of the
+// same pair: self-signed. The subject is one attribute per field.
+let certificate = client
+    .certify(&public_key)
+    .attribute(Attribute::CertificateType(CertificateType::X509.into()))
+    .attribute(Attribute::CertificateSubjectCn("service.example.com".into()))
+    .attribute(Attribute::CertificateSubjectO("Example".into()))
+    .send()?
+    .unique_identifier;
+
+let got = client.get(&certificate).send()?;
+if let ManagedObject::Certificate(object) = got.object {
+    println!("{} bytes of DER", object.certificate_value.len());
+}
+```
+
+- `client.re_certify(&certificate)` renews one. `client.validate()` asks
+  the server to validate a chain, given with `with` as certificates or as
+  identifiers.
+- A certificate you already have is stored with `register`, as
+  `ManagedObject::Certificate`.
+- How a server reads the subject varies. Cosmian KMS 5.30.0 reads it only
+  from a structure of its own; the program shows that form too
+  (`KMIP_VENDOR=cosmian`), and [vendors.md](../vendors.md) explains it.

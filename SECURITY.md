@@ -1,20 +1,64 @@
 # Security policy
 
-KMIPKit handles cryptographic keys and credentials. We take vulnerabilities
-seriously.
-
-## Supported versions
-
-The project is in early development and has no released versions yet. Security
-fixes are applied to `master`.
+KMIPKit carries cryptographic keys and credentials between an application
+and a key management server. A defect in it can expose them.
 
 ## Reporting a vulnerability
 
-Please **do not** open a public issue for security problems. Report them
-privately through GitHub's
-[private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
-on this repository.
+**Do not open a public issue.** Report it privately with GitHub's
+[private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability):
+on the repository's page, *Security*, then *Report a vulnerability*.
 
-Include what you found, how to reproduce it, and the impact you expect. We will
-acknowledge the report, keep you informed, and credit you in the fix unless you
-prefer otherwise.
+Say what you found, how to reproduce it (a message, a program, the input a
+fuzzer found), which commit you used, and what you think an attacker gains.
+
+## What to expect
+
+The project has one maintainer and makes no promise of response times.
+The maintainer will acknowledge the report, keep you informed of what is
+done with it, and credit you in the fix unless you prefer otherwise.
+
+There is no bug bounty and no fixed disclosure timetable.
+
+## Supported versions
+
+No version has been released. There is one branch, `master`, and fixes are
+made there; there are no older versions to patch
+([governance](docs/evaluating/governance.md#releases-and-versions)).
+
+## What counts
+
+In scope, in the code of this repository:
+
+- anything a KMIP server, or anyone on the network, can send that makes
+  the library crash, hang, read or write memory it should not, or
+  misreport what the server answered;
+- a secret (key material, a password, plaintext) shown in a trace, a
+  preview, an error message or `Debug` output, or left in memory where
+  [docs/secrets.md](docs/secrets.md) says it is erased;
+- a TLS connection accepted that should have been refused: a certificate
+  or a host name not verified, a protocol older than TLS 1.2;
+- a request sent twice that the library says it does not repeat;
+- memory errors in the C ABI or in a binding, for a caller that keeps the
+  rules of the header;
+- anything in the build, the generated code or the workflows that would
+  let someone else change what is built.
+
+Not vulnerabilities of this project, though worth knowing:
+
+- what a particular KMIP server does wrong: report it to its vendor (the
+  differences this project has found are in
+  [docs/interop/](docs/interop/README.md));
+- vulnerabilities in OpenSSL, which the library uses from the system;
+- the effects of options that say what they do: `insecure_skip_verification`,
+  `insecure_accept_anyone`;
+- the limits already listed under "What is not erased" in
+  [docs/secrets.md](docs/secrets.md);
+- the fake server of the tests (`kmipkit-test-server`), which is not meant
+  to face a network.
+
+## More
+
+The threat model, what is parsed from the network and how it is fuzzed,
+where `unsafe` code is, and the checks that run on every change are in
+[docs/evaluating/security.md](docs/evaluating/security.md).

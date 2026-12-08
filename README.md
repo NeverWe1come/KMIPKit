@@ -1,121 +1,186 @@
 # KMIPKit
 
-A client library for the OASIS **Key Management Interoperability Protocol (KMIP)**,
-versions **2.0**, **2.1** and **3.0** (draft).
+A client library for **KMIP**, the OASIS Key Management Interoperability
+Protocol: the protocol key managers and HSMs speak, so that an application
+can create, find, use and retire keys that never leave the server
+([what KMIP is, in one page](docs/kmip.md)).
 
-> **Status: early development.** Every operation of the specification works,
-> client-to-server and server-to-client, over TLS and HTTPS, in TTLV, JSON and
-> XML, tested against the OASIS test cases; testing against real servers is
-> still to come. Nothing here is ready for production use.
+One library written in Rust, and the same library from **C**, **Java**,
+**Python** and **Go**.
 
-## Goals
+> **Status: version 0.1.0, not released.** Nothing is published in a package
+> registry: the library is built from this repository. Every operation of
+> KMIP 2.0, 2.1 and 3.0 is implemented and tested against the OASIS test
+> cases; one real server has been tested so far (Cosmian KMS 5.30.0). The
+> interface may still change. [What exists and what does not](docs/evaluating/README.md)
+> is written down for whoever has to approve it.
 
-- **Complete client.** Every client-to-server (C2S) and server-to-client (S2C)
-  operation of KMIP 2.0, 2.1 and 3.0.
-- **Easy to use.** A typed, fluent, high-level API: you should be able to create
-  a key or encrypt data without knowing what a KMIP tag, TTLV or a batch item is.
-- **Easy to audit.** Small, readable modules that map one-to-one to sections of
-  the specification. Protocol constants are generated from the specification,
-  never typed by hand.
-- **All encodings and transports.** TTLV, JSON and XML, over TLS (port 5696) and
-  HTTPS, with TLS provided by OpenSSL.
-- **Synchronous and asynchronous.** The same calls with or without `.await`:
-  `kmipkit::aio`, on tokio, is an optional feature.
-- **Multi-language.** Rust first, and all of it from C: a C ABI with every
-  operation, the same examples and the same verification of a server
-  ([docs/c-abi.md](docs/c-abi.md)). On it, bindings for
-  [Java](docs/java.md), [Python](docs/python.md) and [Go](docs/go.md): each
-  one generated from the same source, with every operation, the same
-  examples and the same verification of a server.
+## What it does
 
-## What it looks like
+| | |
+|---|---|
+| KMIP versions | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). The client agrees with the server on the newest both speak. KMIP 1.x is not supported. |
+| Operations | Every one in the specification: the 64 a client sends (*Create*, *Get*, *Locate*, *Encrypt*, *Sign*, *Re-key*, *Certify*...), and answering the 5 a server can send (*Notify*, *Put*, *Query*, *Discover Versions*, *Set Endpoint Role*). |
+| Encodings | TTLV (binary), JSON and XML. |
+| Transports | TLS on port 5696, and HTTPS. TLS is OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
+| Client | Blocking, and asynchronous on tokio. Reconnects, repeats only requests that only read, pools of connections, batches. |
+| When it fails | Every error has a kind and, when the library can tell, a hint of what to check. Requests can be validated and previewed before they are sent; traces show every message without its secrets. |
+| Servers that are not strict | The default is what KMIP says. What a particular server needs beyond that is an option, off unless asked for, and each vendor's additions are tables of their own. |
 
-This works today; every client-to-server operation of the specification has
-a call of the same shape. Add `.https()` or `.encoding(Encoding::Json)` to
-the builder for the other transports; `kmipkit::s2c` answers the requests a
-server sends (*Put*, *Notify*...):
+It is a client. It is not a KMIP server or a proxy, and it contains no
+cryptographic algorithm of its own: keys are made and used by the server,
+and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.md).
+
+## Languages
+
+| Language | It needs | Guide |
+|---|---|---|
+| Rust | Rust 1.94 or later | [docs/rust.md](docs/rust.md) |
+| C, C++ | A C11 or C++11 compiler | [docs/c-abi.md](docs/c-abi.md) |
+| Java | Java 22 or later (no JNI) | [docs/java.md](docs/java.md) |
+| Python | Python 3.10 or later | [docs/python.md](docs/python.md) |
+| Go | Go 1.24 or later, with cgo | [docs/go.md](docs/go.md) |
+
+Every language has every operation, setting and feature of the Rust library,
+its own guide and examples, and the same verification of a server. C, Java, Python and
+Go call one native library, `kmipkit_c`, which is the Rust library behind a C
+header; none of them adds a dependency beyond its language's standard
+library.
+
+Today every language also needs what builds that library: a Rust toolchain
+and OpenSSL with its headers. [Platforms and requirements](docs/platforms.md)
+has the systems and versions that are tested.
+
+## A first request
+
+Connect with mutual TLS, have the server make an AES key, and encrypt with
+it. The key never leaves the server:
 
 ```rust
 use kmipkit::Client;
 use kmipkit::spec::CryptographicUsageMask;
 use kmipkit::transport::tls::TlsConfig;
 
+// The server is verified with ca.pem; the client proves who it is with a
+// certificate of its own.
 let tls = TlsConfig::new()
     .ca_file("ca.pem")
-    .identity_files("client-cert.pem", "client-key.pem");
-let mut kms = Client::builder("kms.example.com").tls(tls).connect()?;
+    .identity_files("client.pem", "client.key");
+let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
 
-let key = kms
+let key = client
     .create_aes_key(256)
     .name("payments")
     .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
-    .send()?;
-let bytes = kms.get(&key.unique_identifier).send()?;
-kms.destroy(&key.unique_identifier).send()?;
+    .send()?
+    .unique_identifier;
+client.activate(&key).send()?;
+
+let encrypted = client.encrypt(&key, b"the data to protect").send()?;
 ```
 
-## Examples
+No tags, no TTLV, no batch items: every operation of the specification has
+a call of this shape. A first program in [C](docs/c-abi.md),
+[Java](docs/java.md), [Python](docs/python.md) and [Go](docs/go.md) is at
+the top of each guide.
 
-Complete programs, one per task, in
-[`crates/kmipkit/examples/`](crates/kmipkit/examples/README.md): connecting
-with mutual TLS, the life of a key (create, activate, rotate, destroy),
-encrypting and signing with keys that never leave the server, exporting a
-wrapped key, issuing a certificate, a pool of connections for several
-threads, and finding out why something fails. The same programs in C are in
-[`crates/kmipkit-ffi/examples/`](crates/kmipkit-ffi/examples/README.md).
+### Try it now, without a KMIP server
+
+The repository has the small server its own tests use. It answers *Create*,
+*Get*, *Destroy* and *Discover Versions* and keeps its keys in memory: enough
+for a first request. You need Rust and OpenSSL's headers (on Debian and
+Ubuntu, the packages `libssl-dev` and `pkg-config`).
 
 ```bash
-export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
-cargo run --example connect
+git clone https://github.com/NeverWe1come/KMIPKit-Final
+cd KMIPKit-Final
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
 ```
 
-## Built for production
+```text
+ready 38221 39661
+```
 
-- **Connections take care of themselves.** A lost connection is opened
-  again; requests that only read are sent again, and nothing that could be
-  performed twice ever is. `Client::builder(...).pool(8)` shares
-  connections between threads, and `.pool_async(8)` between tokio tasks.
-  See [`docs/connections.md`](docs/connections.md).
-- **Failures explain themselves.** `error.hint()` says what to check;
-  `.trace(|event| ...)` shows every message without its secrets;
-  `call.preview()` and `call.validate()` work before anything is sent. See
-  [`docs/diagnostics.md`](docs/diagnostics.md).
-- **Standard by default.** What a particular server needs beyond KMIP is an
-  option, off unless asked for.
-- **Reasonable defaults, all of them yours to change.** Timeouts, retries,
-  what is sent again, the pool, the versions of KMIP and TLS accepted: see
-  [`docs/configuration.md`](docs/configuration.md).
+It wrote certificates in `/tmp/kmipkit-certs` and listens on the first port
+it printed (yours will be another) until its input is closed. In a second
+terminal, in the same directory, run
+[`quickstart.rs`](crates/kmipkit/examples/quickstart.rs), a whole program
+that connects, creates a key, reads it back and destroys it:
 
-## Repository layout
+```bash
+export KMIP_PORT=38221
+export KMIP_CA=/tmp/kmipkit-certs/ca.pem
+export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key
+cargo run -p kmipkit --example quickstart
+```
+
+```text
+connected, speaking KMIP 2.1
+created fake-1
+read it back: 32 bytes of key
+destroyed fake-1
+```
+
+Against your own server, set `KMIP_HOST` and the three files to its own.
+From there:
+
+- The guide of your language starts from a program like this one and goes
+  on to everything else: [Rust](docs/rust.md), [C](docs/c-abi.md),
+  [Java](docs/java.md), [Python](docs/python.md), [Go](docs/go.md).
+- Complete programs, one per task (connecting, the life of a key,
+  encrypting, signing, exporting a wrapped key, certificates, pools,
+  diagnostics), are in
+  [`crates/kmipkit/examples/`](crates/kmipkit/examples/README.md), and in
+  [C](crates/kmipkit-ffi/examples/README.md),
+  [Java](bindings/java/examples/README.md),
+  [Python](bindings/python/examples/README.md) and
+  [Go](bindings/go/examples/README.md).
+
+## Where to go next
+
+| You | Start at |
+|---|---|
+| Write Rust | [docs/rust.md](docs/rust.md) |
+| Write C or C++, or a binding for another language | [docs/c-abi.md](docs/c-abi.md) |
+| Write Java, Python or Go | [docs/java.md](docs/java.md), [docs/python.md](docs/python.md), [docs/go.md](docs/go.md) |
+| Have never used KMIP | [What KMIP is](docs/kmip.md) and the [glossary](docs/glossary.md) |
+| Have to approve it as a dependency (security, legal, architecture, risk) | [docs/evaluating/](docs/evaluating/README.md): each question answered in a few lines, with the evidence |
+| Want to know what a server really does | [`verifications/`](verifications/README.md): some 540 checks against any KMIP server, written as a report. [The one of Cosmian KMS 5.30.0](docs/interop/README.md) |
+| Want to change KMIPKit | [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md) |
+| Found a vulnerability | [SECURITY.md](SECURITY.md) |
+
+Everything else is in the index, [docs/README.md](docs/README.md).
+
+## What is in the repository
 
 | Path | Contents |
 |---|---|
 | `crates/kmipkit` | The Rust library. |
-| `crates/xtask` | Repository tooling: spec extraction, code generation, checks. |
 | `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
-| `bindings/` | The bindings for Java, Python and Go, on the C ABI. |
-| `verifications/` | Verifies what a KMIP server does and writes it as a report: one project per language, the same checks. |
-| `spec/` | Tables extracted from the OASIS specification; the single source for generated code. |
-| `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor. |
-| `docs/` | Developer documentation and architecture decision records. |
+| `bindings/` | The Java, Python and Go bindings, on the C ABI. |
+| `verifications/` | Programs that verify what a KMIP server does and write it as a report: one per language, the same checks. |
+| `spec/` | Tables extracted from the OASIS specification: the one source of every protocol number, in every language. |
+| `vendors/` | Tables of what each vendor's product adds to KMIP. |
+| `fuzz/` | Fuzzers for everything the library reads from the network. |
+| `tests/vectors/oasis/` | The 609 test cases OASIS publishes with KMIP, unchanged. |
+| `crates/xtask`, `crates/kmipkit-test-server` | The repository's tooling (code generation, checks) and the server of the tests. |
+| `docs/` | The guides, the pages for evaluators, the developer documentation and the decision records. |
 
-## Building
-
-Requires Rust 1.94 or newer.
+To build and test everything Rust in it (Rust 1.94 or later, OpenSSL):
 
 ```bash
-cargo build --workspace
-cargo test --workspace
-cargo xtask check
-cargo xtask codegen --check
-cargo xtask ffi --check
+cargo build --workspace --locked
 ```
 
-## Documentation
+```bash
+cargo test --workspace --locked
+```
 
-Start with [`docs/README.md`](docs/README.md). Contributors should read
-[`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md).
+[docs/testing.md](docs/testing.md) says what the tests check and how each
+binding is tested.
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+[Apache License, Version 2.0](LICENSE). The licenses of what it depends on,
+and what it contains itself, are in
+[docs/evaluating/licensing.md](docs/evaluating/licensing.md).

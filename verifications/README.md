@@ -4,9 +4,17 @@ Programs that verify what a KMIP server does: they try everything KMIP
 defines against it, check by check, and write what they found as a document.
 The same checks for every server, so that the documents can be compared.
 
+Use one before you depend on a server: to know which operations, object
+types, algorithms and attributes it really has, in which KMIP versions and
+encodings, and where it departs from the standard. A report looks like
+[the one of Cosmian KMS 5.30.0](../docs/interop/README.md).
+
+**Run it against a test server.** The checks create, revoke and destroy
+objects, and try operations such as *Archive* and *Re-key*.
+
 | | |
 |---|---|
-| `rust/` | `kmipkit-verify`, built on the Rust library. |
+| `rust/` | `kmipkit-verify`, built on the Rust library ([`rust/README.md`](rust/README.md)). |
 | `c/` | `kmipkit-verify-c`, built on the C ABI ([`c/README.md`](c/README.md)): the same checks, options and report. |
 | `java/` | `kmipkit-verify-java`, built on the Java binding ([`java/README.md`](java/README.md)). |
 | `python/` | `kmipkit-verify-python`, built on the Python binding ([`python/README.md`](python/README.md)). |
@@ -86,9 +94,7 @@ have and gives no way to learn. There is one: a *Rotate Name* is then the
 
 A check never stops the run. The objects it creates have a name that starts
 with `kmipkit-interop-` and are destroyed when it ends; the report lists any
-that could not be. **Run it against a test server**: the checks create,
-revoke and destroy objects, and try operations such as *Archive* and
-*Re-key*.
+that could not be, and the program then ends with 1.
 
 ## The report
 
@@ -99,8 +105,8 @@ revoke and destroy objects, and try operations such as *Archive* and
   came back.
 - Every check, one line each.
 
-The reports of the servers verified so far are in
-[`docs/interop/`](../docs/interop.md#verifying-a-server-completely).
+The reports of the servers verified so far, and the analysis of each, are
+in [`docs/interop/`](../docs/interop/README.md).
 
 ## Claims
 
@@ -117,7 +123,19 @@ row in `rust/src/catalogue.rs` if it is new. It is about KMIP, not about a
 server: what only one product does is tried only when `--vendor` names it
 (`Session::server_is`).
 
+A check added to the Rust program is added to the other four: the five
+must give the same counts against the same server, and that is how a
+forgotten one is noticed
+([decision 0020](../docs/decisions/0020-the-bindings.md)).
+
 ## Status
 
-Verified against Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over TTLV and
-JSON. KMIP 3.0 and XML are accepted and have not met a server yet.
+One server has been verified: Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over
+TTLV and JSON, with the five programs
+([the record](../docs/interop.md#servers-tested)). KMIP 3.0 and XML are
+accepted by the programs and have not met a server yet. What another server
+shows to be an assumption about Cosmian in a check is a defect of the
+check ([decision 0016](../docs/decisions/0016-verification-is-its-own-project.md)).
+
+In CI the programs are built and started, not run: no job has a KMIP
+server ([testing.md](../docs/testing.md#continuous-integration)).

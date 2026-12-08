@@ -90,6 +90,10 @@ structures; `register.rs` shows a payload written by hand.
    structures and its `kmip_<operation>` functions from the payloads just
    written ([c-abi.md](c-abi.md#how-it-is-made)); if a field has a type the
    ABI has no C form for, the command says so.
+   Then the bindings: `cargo xtask java`, `cargo xtask python` and
+   `cargo xtask go` give the operation its request and response in each
+   language, without writing a line
+   ([decision 0020](decisions/0020-the-bindings.md)).
 9. **Test it:**
    - add the operation to the `implemented!` table of
      `crates/kmipkit/tests/oasis_operations.rs`: every payload of the
@@ -103,6 +107,12 @@ structures; `register.rs` shows a payload written by hand.
    - add its request and its response to the list at the end of
      `fuzz/fuzz_targets/payloads.rs`, so that the fuzzer reads them too
      (`cargo xtask check` fails while they are missing).
+10. **Document it.** The doc comments of the payload are what C, Java,
+    Python and Go show too: they are copied into the generated code. The
+    Rust guide lists the call of every operation in
+    [`rust/operations.md`](rust/operations.md);
+    `cargo xtask doc-examples --check` fails while a call is missing from
+    it.
 
 ## What not to do
 

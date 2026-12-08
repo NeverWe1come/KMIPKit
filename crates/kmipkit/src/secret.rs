@@ -7,7 +7,9 @@
 //!
 //! The fields of [`protocol`](crate::protocol) that hold key material,
 //! passwords or the data of cryptographic operations are `Secret`s;
-//! `docs/secrets.md` lists them and says what is, and is not, erased.
+//! [`docs/secrets.md`] lists them and says what is, and is not, erased.
+//!
+//! [`docs/secrets.md`]: https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/secrets.md
 //!
 //! ```
 //! use kmipkit::Secret;

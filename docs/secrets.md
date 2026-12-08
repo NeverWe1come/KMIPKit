@@ -11,6 +11,24 @@ cannot optimize the write away. The reasons are in
 This reduces how long a secret lives in memory. It does not make the process
 safe to inspect while it runs: see [What is not erased](#what-is-not-erased).
 
+It is the same in every language, because the memory is the library's. A
+binding copies a secret into its own language's memory when the program
+asks for it (a `byte[]`, a `bytes`), and that copy is the program's: each
+language's guide says what it offers for it.
+
+What a program needs to know is short:
+
+- Nothing has to be called. A key, a plaintext or a password held by the
+  library is overwritten when the value that holds it is let go.
+- A copy the program makes is the program's to erase.
+- Secrets do not show in what the library prints: a `Secret` prints as
+  `<redacted>`, and traces and previews leave out every byte string
+  ([diagnostics.md](diagnostics.md#what-a-trace-never-shows)). Two things
+  do show everything and are not for a log: the message as it arrived
+  (`raw_ttlv`, `raw_json`, `raw_xml`) and, in Rust, the debug form of a raw
+  tree ([what shows in logs](rust/safety.md#secrets)).
+- TTLV keeps fewer copies than JSON or XML ([below](#what-is-not-erased)).
+
 ## What is erased, and when
 
 | Where | What | How |
@@ -43,11 +61,6 @@ A field is a `Secret` if its **tag** can hold a secret, whoever sends it:
 Wrapped key values, initialization vectors, signatures, MACs, salts,
 certificates and correlation values are not secrets and stay `Vec<u8>`.
 
-When you add a field, use `SecretByteString` instead of `ByteString` in the
-layout (or `Secret<...>` as the field type in hand-written code;
-`fields::bytes` and `fields::text` return whichever the field is) if its tag
-is in this table or belongs in it, and add it here.
-
 ## Using a `Secret`
 
 ```rust
@@ -79,3 +92,11 @@ erases) or a slice or array (which it copies: the original is the caller's).
 - **The stack and registers**, and anything the operating system copied
   (swap, hibernation). Lock memory or disable swap and core dumps at the
   deployment level if the threat model needs it.
+
+## For contributors
+
+When you add a field, use `SecretByteString` instead of `ByteString` in the
+layout (or `Secret<...>` as the field type in hand-written code;
+`fields::bytes` and `fields::text` return whichever the field is) if its tag
+is in the table of [the secret fields](#the-secret-fields) or belongs in it,
+and add it there.
